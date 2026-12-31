@@ -23,8 +23,13 @@ use crate::rename::{RenameError, rename};
 use crate::structure::SymbolKind;
 use crate::transaction::{FileValidator, RefactoringTransaction, TextEdit, TransactionError};
 
+mod joined;
+mod links;
+mod modules;
 mod package_name;
 mod packages;
+mod reach;
+mod uses;
 
 type PhysicalEdits = FxHashMap<FileId, Vec<(TextRange, String)>>;
 type RewrittenImports = FxHashMap<FileId, Vec<TextRange>>;
@@ -86,6 +91,7 @@ fn compilation_moves(db: &dyn Db, moves: &[FileMove]) -> Result<Vec<FileMove>, R
     let mut planned: FxHashMap<FileId, FileMove> = FxHashMap::default();
     let mut checked = FxHashSet::default();
     for each in moves {
+        db.unwind_if_revision_cancelled();
         let id = each.file.file_id(db);
         let primary = physical_file(db, id);
         if checked.insert(primary) {
@@ -164,6 +170,7 @@ fn physical_transaction(
     ordered.sort_by_key(|(id, _)| *id);
     let mut transaction = RefactoringTransaction::new("Move files");
     for (id, mut edits) in ordered {
+        db.unwind_if_revision_cancelled();
         let validator = shared_validator(db, id)?;
         let views = vlie_salsa::physical_views(db, id);
         for &view in views.iter().filter(|&&view| view != id) {
@@ -194,6 +201,7 @@ fn renamed_types(
         let Some(stem) = &each.stem else {
             continue;
         };
+        db.unwind_if_revision_cancelled();
         let Some(old) = file_stem(db, each.file) else {
             continue;
         };
@@ -270,6 +278,10 @@ fn file_stem(db: &dyn Db, file: SourceFile) -> Option<SmolStr> {
     Some(name.rsplit_once('.').map_or(name, |(stem, _)| stem).into())
 }
 
+#[cfg(test)]
+mod effects_tests;
+#[cfg(test)]
+mod joined_tests;
 #[cfg(test)]
 mod tests;
 
@@ -364,11 +376,11 @@ mod physical_tests {
             ) = if language == Language::Java {
                 (
                     "shared/p/Shared.java",
-                    "package p;\nclass Shared { One a; Two b; }\n",
+                    "package p;\npublic class Shared { One a; Two b; }\n",
                     "one/p/One.java",
-                    "package p; class One {}",
+                    "package p; public class One {}",
                     "two/p/Two.java",
-                    "package p; class Two {}",
+                    "package p; public class Two {}",
                     "two/p/User.java",
                     "package p; class User { Shared s; }",
                     "p.",

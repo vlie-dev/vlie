@@ -292,21 +292,26 @@ name shadows the outer parameter and does not trigger this diagnostic.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2026-12-31
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/TypedReceiverConformanceReifiedClassReference.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_class-type-parameter-used-in-method-body.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_recovery.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_reified-class-literal.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_type-parameter-named-as-class.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_type-parameter-named-as-package.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_type-parameter-names-no-package.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_type-parameter-used-as-argument.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_type-parameter-used-as-receiver.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterNotAValue_unknown-name.kt]
 
 When a bare name in a Kotlin function body, alone or as a dot receiver,
 names an enclosing type parameter and no nearer local or parameter, the
-type inference MUST report K09016 TypeParameterNotAValue. `T::class` of
-a `reified` type parameter MUST NOT be reported.
+type inference MUST report K09016 TypeParameterNotAValue. A name that
+reaches a class, or before a dot a package, names that and not the type
+parameter. `T::class` of a `reified` type parameter MUST NOT be
+reported.
 
 ## REQ-6017
 

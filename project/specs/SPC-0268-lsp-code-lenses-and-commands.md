@@ -2,7 +2,7 @@
 id: SPC-0268
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-31
 states:
   [
     REQ-9837,
@@ -70,14 +70,16 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
   identifying the document's archive view.
 - **References lens (`REQ-9837`)**: Placed on the declaration name range
   of every class, interface, enum, record, annotation, object, method,
-  Kotlin top-level function, constructor, field, and Kotlin property;
-  resolves through a bounded Salsa memo of exact reference targets
-  (`reference_lens_targets`), using the symbol's archive view for
-  library declarations and counting uses through every copy with the
-  same usage identity (`SPC-0270`). The memo supplies the count and
-  command locations together, including zero references. A repeated
-  resolve reuses its targets while dependencies hold. After an edit the
-  search reuses unchanged per-file confirmed keys (`SPC-0290`).
+  Kotlin top-level function, constructor, field, and Kotlin property. A
+  Kotlin constructor has it at its `constructor` keyword; one written
+  without the keyword has none, because the class's lens counts its
+  calls. The lens resolves through a bounded Salsa memo of exact
+  reference targets (`reference_lens_targets`), using the symbol's
+  archive view for library declarations and counting uses through every
+  copy with the same usage identity (`SPC-0270`). The memo supplies the
+  count and command locations together, including zero references. A
+  repeated resolve reuses its targets while dependencies hold. After an
+  edit the search reuses unchanged per-file confirmed keys (`SPC-0290`).
 - **Implementations lens (`REQ-9939`)**:
 - Always shown (even at count `0`) on declarations that must be
   implemented: interfaces (`Interface`, `FunInterface`), `abstract` or
@@ -87,9 +89,10 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 - Shown only when at least one implementation/override exists
   (`vlie_service::implementation::is_implemented`) on optionally
   overridable declarations: non-`final` Java classes/methods, Kotlin
-  `open` classes/methods/properties, and non-`final` Kotlin `override`
-  methods/properties inside extendable classes. An implementation is
-  whatever go to implementation returns, so the `actual`s of an `expect`
+  `open` classes/methods/properties, non-`final` Kotlin `override`
+  methods/properties inside extendable classes, and enums, which the
+  class bodies of their constants extend. An implementation is whatever
+  go to implementation returns, so the `actual`s of an `expect`
   declaration count (`SPC-0280`). Nearly every Java class and method is
   overridable, so displaying `0 implementations` above each would bury
   useful counts.

@@ -6,7 +6,7 @@
 use crate::semantic::{header_class_id, is_header_type_parameter};
 use rustc_hash::FxHashSet;
 use vlie_common::SyntaxKind;
-use vlie_def::TypeRef;
+use vlie_def::{ClassifierLookup, TypeRef};
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
@@ -115,13 +115,8 @@ pub fn imported_member<'db>(
     let segments = import_ending_at(token)?;
     let (_, qualifier) = segments.split_last()?;
     let name = vlie_parser::identifier_name(token.text());
-    if projected
-        && let Some(owner) = resolve_segments(db, file, qualifier, &[])
-        && let Some(member) = type_decl(db, view_of(db, file), owner)
-            .members_by_name(db, &vlie_def::Name::new(name))
-            .first()
-    {
-        return Some(crate::symbol::member_symbol(owner, member));
+    if projected && let Some(member) = members_as_read(db, file, qualifier, name).next() {
+        return Some(member);
     }
     imported_class_members(db, file, qualifier, name)
         .into_iter()
@@ -176,8 +171,9 @@ fn unique_declarations(mut symbols: Vec<DefKind<'_>>) -> Vec<DefKind<'_>> {
     symbols
 }
 
-/// The members named `name` of the class that `qualifier` spells, one for
-/// each declaration.
+/// The members that an import of `name` from the class that `qualifier` spells
+/// binds in `file`, one for each declaration. An instance member is none of
+/// them unless a Kotlin object holds it.
 pub fn imported_class_members<'db>(
     db: &'db dyn Db,
     file: SourceFile,
@@ -187,28 +183,37 @@ pub fn imported_class_members<'db>(
     unique_declarations(class_imports(db, file, qualifier, name))
 }
 
+/// The declarations of the members that the import binds, some of them
+/// several times.
 fn class_imports<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     qualifier: &[SyntaxToken],
     name: &str,
 ) -> Vec<DefKind<'db>> {
-    let Some(owner) = resolve_segments(db, file, qualifier, &[]) else {
-        return Vec::new();
-    };
-    // The import reads the members as the file's analysis does, so a Java
-    // static import names a Kotlin class's JVM members.
     let view = view_of(db, file);
-    let decl = type_decl(db, view, owner);
-    let mut out = Vec::new();
-    for member in decl
-        .members_named_in(db, file.language(db), &vlie_def::Name::new(name))
-        .iter()
-    {
-        let member = crate::symbol::member_symbol(owner, member);
-        out.push(crate::symbol::declared_symbol(db, view, &member));
-    }
-    out
+    members_as_read(db, file, qualifier, name)
+        .map(|member| crate::symbol::declared_symbol(db, view, &member))
+        .collect()
+}
+
+/// The members that the resolver binds the import to, own and inherited
+/// ones alike, as the analysis of `file` reads them: a Java static import
+/// names a Kotlin class's JVM members.
+fn members_as_read<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    qualifier: &[SyntaxToken],
+    name: &str,
+) -> impl Iterator<Item = DefKind<'db>> {
+    let view = view_of(db, file);
+    resolve_segments(db, file, qualifier, &[])
+        .into_iter()
+        .flat_map(move |owner| vlie_resolve::members_imported_from(db, file, owner, name))
+        .filter_map(move |member| {
+            let found = type_decl(db, view, member.owner).member(db, member.index)?;
+            Some(crate::symbol::member_symbol(member.owner, &found))
+        })
 }
 
 /// The symbol of a top-level Kotlin declaration.
@@ -365,6 +370,18 @@ pub fn qualified_symbol<'db>(
             || vlie_def::TypeScope::in_classes(db, from, &enclosing),
             |owner| vlie_def::TypeScope::for_header(db, from, owner, &enclosing, &[]),
         );
+        // A Kotlin type parameter hides no name before a dot.
+        if shadowed && is_before_dot(name) {
+            let scope = vlie_def::TypeScope {
+                type_parameters: scope.type_parameters.for_qualifier(),
+                ..scope
+            };
+            if let Some(ClassifierLookup::Class { type_id, .. }) =
+                vlie_def::classifier_in_declaration_scope(db, scope, &reference)
+            {
+                return Some(DefKind::Type(type_id));
+            }
+        }
         if !shadowed
             && let Some(alias) = vlie_def::type_alias_in_declaration_scope(db, scope, &reference)
         {
@@ -384,17 +401,33 @@ pub fn qualified_symbol<'db>(
     )))
 }
 
+/// Whether the next token after `name` is a dot, spaces and comments aside.
+fn is_before_dot(name: &SyntaxToken) -> bool {
+    std::iter::successors(name.next_token(), SyntaxToken::next_token)
+        .find(|token| !token.kind().is_trivia())
+        .is_some_and(|token| token.kind() == SyntaxKind::DOT)
+}
+
 pub(super) fn in_header<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     token: &SyntaxToken,
 ) -> Option<DefKind<'db>> {
-    let outer = token
+    let (outer, segments) = token
         .parent_ancestors()
         .take_while(|n| !is_type_arguments(n.kind()))
         .filter(|n| is_qualified_name(n.kind()))
-        .last()?;
-    let segments = name_segments(&outer);
+        .last()
+        .map(|outer| (outer.clone(), name_segments(&outer)))
+        .or_else(|| {
+            let directive = token
+                .parent_ancestors()
+                .find(|n| n.kind() == SyntaxKind::MODULE_DIRECTIVE)?;
+            let named = directive_type_names(&directive)
+                .into_iter()
+                .find(|name| name.contains(token))?;
+            Some((directive, named))
+        })?;
     let end = segments.iter().position(|t| t == token)?;
     qualified_symbol(
         db,
@@ -447,6 +480,38 @@ pub fn name_segments(reference: &SyntaxNode) -> Vec<SyntaxToken> {
     segments
 }
 
+/// The keyword of the module directive `directive` and the names it lists,
+/// each by its segments: of `exports p to m, n`, the package and then the
+/// modules.
+pub fn directive_names(
+    directive: &SyntaxNode,
+) -> (Option<smol_str::SmolStr>, Vec<Vec<SyntaxToken>>) {
+    let (keyword, names) = crate::module_graph::directive_operand_segments(directive);
+    let segment = |range| match directive.covering_element(range) {
+        rowan::NodeOrToken::Node(reference) => name_of(&reference),
+        rowan::NodeOrToken::Token(token) => Some(token),
+    };
+    let names = names
+        .into_iter()
+        .map(|name| {
+            name.into_iter()
+                .filter_map(|(_, range)| segment(range))
+                .collect()
+        })
+        .collect();
+    (keyword, names)
+}
+
+/// The names of the types that the module directive `directive` lists: the
+/// service of a `uses`, or the service of a `provides` and then its providers
+/// (JLS 7.7.3, 7.7.4). Any other directive names modules and packages.
+pub fn directive_type_names(directive: &SyntaxNode) -> Vec<Vec<SyntaxToken>> {
+    match directive_names(directive) {
+        (Some(keyword), names) if matches!(keyword.as_str(), "uses" | "provides") => names,
+        _ => Vec::new(),
+    }
+}
+
 /// Whether nodes of `kind` spell a qualified name that names a type: a
 /// type reference or an import.
 pub fn is_name_reference(kind: SyntaxKind) -> bool {
@@ -460,7 +525,8 @@ pub fn is_name_reference(kind: SyntaxKind) -> bool {
 }
 
 /// The type the qualified name `segments` names, resolved in the scope of
-/// the classes `enclosing` names.
+/// the classes `enclosing` names. A type parameter of the class whose header
+/// holds the name hides it, in Kotlin only a name of one segment.
 pub fn resolve_segments<'db>(
     db: &'db dyn Db,
     file: SourceFile,
@@ -469,9 +535,12 @@ pub fn resolve_segments<'db>(
 ) -> Option<TypeId<'db>> {
     let (name, qualifier) = segments.split_last()?;
     let head = segments.first()?;
-    if head.parent().is_some_and(|node| {
-        is_header_type_parameter(&node, vlie_parser::identifier_name(head.text()))
-    }) {
+    let hides_head = qualifier.is_empty() || !file.language(db).is_kotlin();
+    if hides_head
+        && head.parent().is_some_and(|node| {
+            is_header_type_parameter(&node, vlie_parser::identifier_name(head.text()))
+        })
+    {
         return None;
     }
     let type_ref = TypeRef::Named {
@@ -524,6 +593,8 @@ mod tests {
         let jars: std::sync::Arc<[vlie_salsa::JarEntry]> = std::sync::Arc::from(vec![
             vlie_salsa::JarEntry::new(fixtures.join("kotlin-fixtures.jar"), [1u8; 16]),
             vlie_salsa::JarEntry::new(fixtures.join("java-fixtures.jar"), [2u8; 16]),
+            vlie_salsa::JarEntry::new(fixtures.join("kotlin-legacy-1.3.jar"), [3u8; 16]),
+            vlie_salsa::JarEntry::new(fixtures.join("kotlin-java-overloads.jar"), [4u8; 16]),
         ]);
         let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
         db.db_mut().set_classpath(cp);
@@ -546,45 +617,124 @@ mod tests {
         segments[..segments.len() - 1].to_vec()
     }
 
-    /// `imported_class_members` honors Kotlin's metadata member visibility on
-    /// compiled Kotlin classes (hiding `PropertyPart` getters and
-    /// `DefaultBridge` methods while resolving Kotlin properties, functions,
-    /// and Java binary getters), and preserves JVM-name resolution for Java
-    /// static imports.
+    /// The members that `import`, of a class, brings into a file that is
+    /// Kotlin or else Java.
+    fn library_members(import: &str, kotlin: bool) -> Vec<&'static str> {
+        let (db, file) = test_db_with_fixtures(import, kotlin);
+        let db = db.db();
+        let qualifier = import_qualifier_tokens(db, file);
+        let name = import
+            .trim_end_matches(['\n', ';'])
+            .rsplit('.')
+            .next()
+            .unwrap();
+        imported_class_members(db, file, &qualifier, name)
+            .iter()
+            .map(|member| match member {
+                DefKind::Function(_) => "function",
+                DefKind::Property(_) => "property",
+                DefKind::Field(_) => "field",
+                _ => "other",
+            })
+            .collect()
+    }
+
+    /// A Kotlin import of a compiled object's member reads the metadata, so
+    /// it finds no getter and no `$default` bridge. A Java static import
+    /// reads the JVM's members.
     #[test]
-    fn imported_class_members_respects_kotlin_and_java_views_on_binary_class() {
-        let (db, kt_file) = test_db_with_fixtures("import com.example.DataPoint.x\n", true);
-        let qualifier = import_qualifier_tokens(db.db(), kt_file);
+    fn an_import_names_the_members_of_a_compiled_class_that_take_no_instance() {
+        for (import, kotlin, members) in [
+            (
+                "lib13.Greeter.Companion.DEFAULT_NAME",
+                true,
+                &["property"][..],
+            ),
+            ("lib13.Greeter.Companion.create", true, &["function"]),
+            ("lib13.Greeter.Companion.getDEFAULT_NAME", true, &[]),
+            ("lib13.Greeter.Companion.create$default", true, &[]),
+            (
+                "lib.overloads.VisibleOverloads.pick",
+                true,
+                &["function"; 2],
+            ),
+            ("com.example.Consts.I", true, &["field"]),
+            ("lib13.Greeter.Companion", false, &["field"]),
+            (
+                "lib.overloads.VisibleOverloads.pick",
+                false,
+                &["function"; 2],
+            ),
+            ("com.example.Consts.I", false, &["field"]),
+        ] {
+            let text = if kotlin {
+                format!("import {import}\n")
+            } else {
+                format!("import static {import};\n")
+            };
+            assert_eq!(library_members(&text, kotlin), members, "{text}");
+        }
+    }
 
-        assert!(imported_class_members(db.db(), kt_file, &qualifier, "getX").is_empty());
-        assert!(imported_class_members(db.db(), kt_file, &qualifier, "copy$default").is_empty());
-        assert!(matches!(
-            imported_class_members(db.db(), kt_file, &qualifier, "x").as_slice(),
-            [DefKind::Property(_)]
-        ));
-        assert!(matches!(
-            imported_class_members(db.db(), kt_file, &qualifier, "copy").as_slice(),
-            [DefKind::Function(_)]
-        ));
+    /// JLS 7.5.3: a static import names no instance member, and a Kotlin
+    /// import of a class that is no object does neither.
+    #[test]
+    fn an_import_names_no_instance_member_of_a_compiled_class() {
+        for (import, kotlin) in [
+            ("com.example.DataPoint.x", true),
+            ("com.example.DataPoint.copy", true),
+            ("com.example.Animal.getName", true),
+            ("com.example.DataPoint.getX", false),
+            ("com.example.Animal.getName", false),
+        ] {
+            let text = if kotlin {
+                format!("import {import}\n")
+            } else {
+                format!("import static {import};\n")
+            };
+            assert!(library_members(&text, kotlin).is_empty(), "{text}");
+        }
+    }
 
-        let (db, kt_java_file) = test_db_with_fixtures("import com.example.Animal.getName\n", true);
-        let java_qualifier = import_qualifier_tokens(db.db(), kt_java_file);
-        assert!(matches!(
-            imported_class_members(db.db(), kt_java_file, &java_qualifier, "getName").as_slice(),
-            [DefKind::Function(_)]
-        ));
-
-        let (db, java_file) =
-            test_db_with_fixtures("import static com.example.DataPoint.getX;\n", false);
-        let java_dp_qualifier = import_qualifier_tokens(db.db(), java_file);
-        assert!(matches!(
-            imported_class_members(db.db(), java_file, &java_dp_qualifier, "getX").as_slice(),
-            [DefKind::Property(_)]
-        ));
-        assert!(matches!(
-            imported_class_members(db.db(), java_file, &java_dp_qualifier, "getLabel").as_slice(),
-            [DefKind::Property(_)]
-        ));
+    /// Before a dot, a Kotlin type parameter hides neither the package nor
+    /// the class of its name, in a class header, a class body or a function.
+    #[test]
+    fn a_kotlin_type_parameter_hides_no_name_before_a_dot() {
+        let library = "package p\nopen class Base\nopen class Helper { open class Inner }\n";
+        let text = "package q\nimport p.Helper\n\
+                    class A<p> : p.Base()\n\
+                    class B<Helper> : Helper.Inner() { val x: Helper.Inner? = null }\n\
+                    class C<p, Helper>(val y: p.Helper) { val z: Helper? = null }\n\
+                    fun <p, Helper> f(a: p.Base, b: Helper.Inner) {}\n";
+        let mut db = TestDb::new();
+        let (declared, _) = db.add_kotlin(library);
+        let (file, _) = db.add_kotlin(text);
+        db.seal_workspace();
+        let db = db.db();
+        let class = |name: &str| {
+            let at = library.find(&format!("class {name}")).unwrap() + "class ".len();
+            super::super::symbol_at(db, declared, u32::try_from(at).unwrap().into())
+        };
+        let mut checked = 0;
+        for (written, expected) in [("p.Base", "Base"), ("Helper.Inner", "Inner")] {
+            for (at, _) in text.match_indices(written) {
+                let (qualifier, _) = written.split_once('.').unwrap();
+                let symbol = |at: usize| {
+                    super::super::symbol_at(db, file, u32::try_from(at).unwrap().into())
+                };
+                assert!(symbol(at + qualifier.len() + 1) == class(expected), "{at}");
+                match symbol(at) {
+                    Some(DefKind::Package(name)) => assert_eq!(name.text(db), "p"),
+                    found => assert!(found.is_some() && found == class(qualifier), "{at}"),
+                }
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 5);
+        // The whole name `Helper` is the type parameter.
+        let whole = text.find("Helper? = null").unwrap();
+        let found = super::super::symbol_at(db, file, u32::try_from(whole).unwrap().into());
+        assert!(matches!(found, Some(DefKind::TypeParam { index: 1, .. })));
     }
 
     #[test]

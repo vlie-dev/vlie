@@ -218,6 +218,23 @@ fn a_name_a_java_use_cannot_spell_is_refused() {
     assert!(rename(db.db(), file, at(kotlin, "old", 0), "in").is_ok());
 }
 
+/// Kotlin declares a class `record`, which a Java type use can't name (JLS
+/// 3.9). A class no Java file names takes it.
+#[test]
+fn a_restricted_type_name_is_refused_for_a_java_use_alone() {
+    let kotlin = "package p\nclass Box\nclass Lone\n";
+    let java = "package p;\nclass U { Box b; }\n";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_file_at("src/p/Box.kt", kotlin, Language::Kotlin);
+    db.add_file_at("src/p/U.java", java, Language::Java);
+    db.seal_workspace();
+    assert!(matches!(
+        rename(db.db(), file, at(kotlin, "Box", 0), "record"),
+        Err(RenameError::NotRenamable { .. })
+    ));
+    assert!(rename(db.db(), file, at(kotlin, "Lone", 0), "record").is_ok());
+}
+
 #[test]
 fn an_aliased_import_keeps_its_alias() {
     let lib = "package a\nclass Foo\nfun make(old: Int = 0) = Foo()\n";
@@ -257,6 +274,20 @@ fn an_import_shared_with_another_overload_stays() {
         out[3],
         java.replace("pad;", "pad;\nimport static a.J.fill;")
             .replace("pad(1)", "fill(1)")
+    );
+}
+
+/// The line of an added import ends as the file's other lines do.
+#[test]
+fn an_added_import_keeps_the_line_ends() {
+    let lib = "package a\nfun make(x: Int) = x\nfun make(x: String) = x\n";
+    let user = "package q\r\nimport a.make\r\nfun g() { make(1); make(\"\") }\r\n";
+    let (db, files) = kotlin(&[("src/a/L.kt", lib), ("src/q/U.kt", user)]);
+    let out = renamed(&db, &files, 0, "make", "build");
+    assert_eq!(
+        out[1],
+        user.replace("import a.make", "import a.make\r\nimport a.build")
+            .replace("make(1)", "build(1)")
     );
 }
 

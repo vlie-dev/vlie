@@ -15,11 +15,12 @@ use vlie_gold::GoldWriter;
 use vlie_parser::ParseMode;
 use vlie_salsa::AvailabilityLevel;
 
-use super::correspond::{Change, Finding, introduced, moved, stands_at, written};
+use super::correspond::{Change, Edits, Finding, introduced, stands_at};
 use super::*;
 use crate::transaction::apply;
 
 mod fixtures;
+mod qualify;
 
 /// What makes a provider offer its actions on a fixture.
 #[derive(Copy, Clone)]
@@ -243,8 +244,9 @@ fn verify_action(
         .map(|failure| failed(failure, text.clone()))
         .collect();
     if let Some(fixed) = fixed {
-        let mut positions = written(&edits[0]);
-        positions.push(moved(&edits[0], fixed.range));
+        let edits = Edits::new(&edits[0]);
+        let mut positions = edits.written().to_vec();
+        positions.push(edits.moved(fixed.range));
         let remains = after[0]
             .iter()
             .any(|d| d.kind == fixed.kind && positions.iter().any(|&at| stands_at(d.range, at)));

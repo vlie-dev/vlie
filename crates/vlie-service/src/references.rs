@@ -246,9 +246,11 @@ fn search_references_in<'db>(
     // both accessors of a Java property is in the family of each, and is
     // searched once.
     let mut searches = Vec::new();
+    let mut searched = FxHashSet::default();
     let members = named().flat_map(|symbol| {
         let constructors = class_constructors(db, symbol).into_iter();
         reference_family(db, view, symbol)
+            .members
             .into_iter()
             .chain(constructors.map(|member| (view, member)))
     });
@@ -291,12 +293,9 @@ fn search_references_in<'db>(
         let library = key.is_some()
             && crate::symbol::owner_of(&member)
                 .is_some_and(|owner| matches!(owner.origin(db), DeclOrigin::Bytecode));
-        if !searches
-            .iter()
-            .any(|(previous, previous_key, previous_names)| {
-                previous_key == &key && previous_names == &names && (library || previous == &member)
-            })
-        {
+        // One usage key is one library member, whichever copy it was read in.
+        let declared = (!library).then_some(member);
+        if searched.insert((declared, key.clone(), names.clone())) {
             searches.push((member, key, names));
         }
     }
@@ -397,15 +396,30 @@ fn search_references_in<'db>(
     work.report();
 }
 
-/// The uses of `symbol` by the name an import alias gives it, by file. They
-/// spell the symbol nowhere, so [`find_references`] leaves them out, and a
-/// rename leaves them as they are. One that two compilation views of a file
-/// report is kept at its first view only.
+/// The names by which code creates instances of `class`: its own and those of
+/// the typealiases that stand for it.
+pub(crate) fn constructed_names(db: &dyn Db, class: TypeId<'_>) -> Vec<SmolStr> {
+    let mut names = Spellings::of(db, &DefKind::Type(class))
+        .map(|spellings| spellings.names())
+        .unwrap_or_default();
+    names.extend(crate::spelling::typealias_names(db, class));
+    names
+}
+
+/// The uses of `symbol` by the name an import alias gives it, and those of a
+/// constructor by a typealias of its class, by file. They spell the symbol
+/// nowhere, so [`find_references`] leaves them out, and a rename leaves them
+/// as they are. One that two compilation views of a file report is kept at its
+/// first view only.
 pub(crate) fn aliased_references(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<(FileId, TextRange)> {
     let Some(spellings) = Spellings::of(db, symbol) else {
         return Vec::new();
     };
     let names = spellings.names();
+    let typealiases = match symbol {
+        DefKind::Constructor(member) => crate::spelling::typealias_names(db, member.owner),
+        _ => Vec::new(),
+    };
     let mut seen: FxHashSet<(SmolStr, TextRange)> = FxHashSet::default();
     let mut uses = Vec::new();
     for file in candidate_files(db, symbol) {
@@ -413,10 +427,19 @@ pub(crate) fn aliased_references(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<(File
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
-        if !may_spell(db, source, &names) {
-            continue;
+        let mut found = Vec::new();
+        if may_spell(db, source, &names) {
+            found = crate::spelling::aliased_uses(db, source, symbol);
         }
-        for range in crate::spelling::aliased_uses(db, source, symbol) {
+        if !typealiases.is_empty() && may_spell(db, source, &typealiases) {
+            found.extend(crate::spelling::typealiased_uses(
+                db,
+                source,
+                symbol,
+                &typealiases,
+            ));
+        }
+        for range in found {
             if seen.insert((source.path(db).clone(), range)) {
                 uses.push((file, range));
             }
@@ -430,13 +453,14 @@ pub(crate) fn aliased_references(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<(File
 /// between them, and the pool's first copies.
 pub(crate) fn family_views(db: &dyn Db) -> Vec<vlie_def::ClassViewKey<'_>> {
     let mut views = vec![vlie_def::ClassViewKey::POOL];
+    let mut seen = FxHashSet::from_iter([vlie_def::ClassViewKey::POOL]);
     if let Some(compilations) = db.file_compilations() {
         for id in compilations.compilations(db).keys() {
             for view in [
                 vlie_def::ClassViewKey::of_compilation(db, id.clone()),
                 vlie_def::ClassViewKey::of_kotlin_compilation(db, id.clone()),
             ] {
-                if !views.contains(&view) {
+                if seen.insert(view) {
                     views.push(view);
                 }
             }
@@ -445,16 +469,39 @@ pub(crate) fn family_views(db: &dyn Db) -> Vec<vlie_def::ClassViewKey<'_>> {
     views
 }
 
+/// The connected override family of a member.
+pub(crate) struct OverrideFamily<M> {
+    /// The member itself and then each other one.
+    pub(crate) members: Vec<M>,
+    /// Whether each override is one for certain: none depends on a type that
+    /// doesn't resolve.
+    pub(crate) certain: bool,
+}
+
 /// The connected override family of an overridable member (REQ-8604,
-/// REQ-1337), including sibling overrides and Java/Kotlin accessors.
+/// REQ-1337), including sibling overrides and Java/Kotlin accessors. A member
+/// that may belong to it is included.
 pub(crate) fn override_family<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Vec<DefKind<'db>> {
-    let mut family = Vec::new();
-    for (_, member) in reference_family(db, ClassViewKey::POOL, symbol) {
-        if !family.contains(&member) {
-            family.push(member);
-        }
+    judged_override_family(db, symbol).members
+}
+
+/// [`override_family`], for an edit, which can't change a member that may
+/// belong to the family and may not.
+pub(crate) fn judged_override_family<'db>(
+    db: &'db dyn Db,
+    symbol: &DefKind<'db>,
+) -> OverrideFamily<DefKind<'db>> {
+    let family = reference_family(db, ClassViewKey::POOL, symbol);
+    let mut seen = FxHashSet::default();
+    OverrideFamily {
+        members: family
+            .members
+            .into_iter()
+            .map(|(_, member)| member)
+            .filter(|&member| seen.insert(member))
+            .collect(),
+        certain: family.certain,
     }
-    family
 }
 
 /// A workspace declaration's class view, including anonymous and local
@@ -511,21 +558,26 @@ fn reference_family<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     symbol: &DefKind<'db>,
-) -> Vec<(ClassViewKey<'db>, DefKind<'db>)> {
+) -> OverrideFamily<(ClassViewKey<'db>, DefKind<'db>)> {
+    let alone = || OverrideFamily {
+        members: vec![(view, *symbol)],
+        certain: true,
+    };
     let Some(owner) = crate::symbol::owner_of(symbol) else {
-        return vec![(view, *symbol)];
+        return alone();
     };
     let library = matches!(owner.origin(db), DeclOrigin::Bytecode);
     if matches!(symbol, DefKind::Type(_))
         || !library && !matches!(symbol, DefKind::Function(_) | DefKind::Property(_))
     {
-        return vec![(view, *symbol)];
+        return alone();
     }
     let mut views = family_views(db);
     if !views.contains(&view) {
         views.push(view);
     }
     let mut family = vec![(declaring_view(db, owner).unwrap_or(view), *symbol)];
+    let mut certain = true;
     let mut seen = FxHashSet::default();
     seen.insert(family[0]);
     let mut expanded = FxHashSet::default();
@@ -539,37 +591,33 @@ fn reference_family<'db>(
             if !expanded.insert((reader, equivalent)) {
                 continue;
             }
-            let Some(equivalent_owner) = crate::symbol::owner_of(&equivalent) else {
+            let Some(owner) = crate::symbol::owner_of(&equivalent) else {
                 continue;
             };
-            let actual = declaring_view(db, equivalent_owner);
+            let actual = declaring_view(db, owner);
             if actual.is_none() && seen.insert((reader, equivalent)) {
                 family.push((reader, equivalent));
             }
             if actual.is_none_or(|actual| actual == reader) {
-                for ancestor in crate::implementation::overridden(db, reader, equivalent) {
-                    if seen.insert((reader, ancestor)) {
-                        family.push((reader, ancestor));
+                for related in crate::implementation::related_above(db, reader, equivalent) {
+                    certain &= related.certain;
+                    if seen.insert((reader, related.member)) {
+                        family.push((reader, related.member));
                     }
                 }
             }
-            for candidate in crate::implementation::overriders(db, reader, equivalent) {
-                let Some(sub) = crate::symbol::owner_of(&candidate) else {
-                    continue;
-                };
-                if declaring_view(db, sub).is_some_and(|actual| actual != reader)
-                    || !crate::implementation::all_supertypes(db, reader, sub)
-                        .contains(&equivalent_owner)
-                {
-                    continue;
-                }
-                if seen.insert((reader, candidate)) {
-                    family.push((reader, candidate));
+            for related in crate::implementation::overriders_declared_in(db, reader, equivalent) {
+                certain &= related.certain;
+                if seen.insert((reader, related.member)) {
+                    family.push((reader, related.member));
                 }
             }
         }
     }
-    family
+    OverrideFamily {
+        members: family,
+        certain,
+    }
 }
 
 #[cfg(test)]
@@ -708,6 +756,61 @@ pub(crate) mod tests {
         assert_eq!(found.iter().filter(|(f, _, _)| *f == lib_id).count(), 2);
     }
 
+    /// A module declaration names the services it uses and the classes that
+    /// provide them.
+    #[test]
+    fn a_class_is_found_in_module_directives() {
+        let mut db = TestDb::new();
+        let text = "package p;\npublic class A {}\n";
+        let (class, _) = db.add_file_at("p/A.java", text, vlie_salsa::Language::Java);
+        let module = "module m {\n    uses p.A;\n    provides p.A with p.A;\n}\n";
+        let (_, id) = db.add_file_at("module-info.java", module, vlie_salsa::Language::Java);
+        db.seal_workspace();
+        let symbol = crate::navigation::symbol_at(db.db(), class, at(text, "A", 0)).unwrap();
+        let found = find_references(db.db(), &symbol, false);
+        assert_eq!(
+            found
+                .iter()
+                .map(|r| (r.file, &module[..usize::from(r.range.start())], r.kind))
+                .collect::<Vec<_>>(),
+            [
+                "module m {\n    uses p.",
+                "module m {\n    uses p.A;\n    provides p.",
+                "module m {\n    uses p.A;\n    provides p.A with p.",
+            ]
+            .map(|before| (id, before, ReferenceKind::TypeRef))
+        );
+    }
+
+    /// SPC-0290: an import that names an inherited static through a subclass is
+    /// a use of it (JLS 7.5.3).
+    #[test]
+    fn a_static_is_found_at_the_import_of_a_subclass() {
+        let above = "package p; public class A { public static void bar() {} }";
+        let java = "import static p.B.bar; class C { void f() { bar(); } }";
+        let kotlin = "import p.B.bar\nfun f() = bar()";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_java(above);
+        db.add_java("package p; public class B extends A {}");
+        let (_, java_id) = db.add_java(java);
+        let (_, kotlin_id) = db.add_kotlin(kotlin);
+        db.seal_workspace();
+        let symbol = symbol_at(db.db(), file, at(above, "bar", 0)).unwrap();
+        let found: Vec<_> = find_references(db.db(), &symbol, false)
+            .into_iter()
+            .map(|r| (r.file, r.range.start()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (java_id, at(java, "bar", 0)),
+                (java_id, at(java, "bar", 1)),
+                (kotlin_id, at(kotlin, "bar", 0)),
+                (kotlin_id, at(kotlin, "bar", 1)),
+            ]
+        );
+    }
+
     #[test]
     fn a_method_is_found_through_its_overrides() {
         let text = "class Base { void run() {} }\nclass Sub extends Base { void run() {} }\n\
@@ -722,6 +825,30 @@ pub(crate) mod tests {
         // From the overridden method and from the override alike.
         assert_eq!(refs(&db, file, text, "run", 0, false), calls);
         assert_eq!(refs(&db, file, text, "run", 1, false), calls);
+    }
+
+    /// A call through the enum can run the method of any constant's body.
+    #[test]
+    fn a_method_is_found_through_the_bodies_of_enum_constants() {
+        let java = "enum E { A { void run() {} }; abstract void run(); }\n\
+                    class User { void f(E e) { e.run(); } }";
+        let kotlin = "enum class E { A { override fun run() {} }; abstract fun run() }\n\
+                      fun f(e: E) { e.run() }";
+        for (text, language) in [
+            (java, vlie_salsa::Language::Java),
+            (kotlin, vlie_salsa::Language::Kotlin),
+        ] {
+            let mut db = TestDb::new();
+            let (file, id) = db.add_file_lang(text, language);
+            db.seal_workspace();
+            for declaration in [0, 1] {
+                assert_eq!(
+                    refs(&db, file, text, "run", declaration, false),
+                    [(id, at(text, "run", 2), ReferenceKind::Read)],
+                    "{text} #{declaration}"
+                );
+            }
+        }
     }
 
     #[test]

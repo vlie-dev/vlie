@@ -10,7 +10,7 @@
 //! [`pairs`] matches the two sides one to one, so finding the declaration of
 //! a member and the member of a declaration undo each other.
 
-use vlie_def::{FileAstId, FunctionItem, Item, ItemTree, Modifiers, TypeRef, WildcardBound};
+use vlie_def::{FileAstId, FunctionItem, Item, Modifiers, TypeRef, WildcardBound};
 use vlie_hir::{DefKind, MemberId};
 use vlie_salsa::Db;
 use vlie_stubs::kotlin_model::{
@@ -42,54 +42,58 @@ pub(super) fn is_facade(stub: &ClassStub) -> bool {
 /// The ranges of the declaration of a facade's `declared` in the facade's
 /// document, and of its name.
 pub(super) fn locate(
-    document: &LibraryDocument,
+    parsed: &Parsed,
     stub: &ClassStub,
     declared: Declared,
 ) -> Option<(rowan::TextRange, rowan::TextRange)> {
-    let parsed = Parsed::of(document);
-    let (_, ast_id) = pairs(document, &parsed.tree, stub)
+    let (_, ast_id) = pairs(parsed, stub)
         .into_iter()
         .find(|(found, _)| *found == declared)?;
     parsed.ranges(ast_id)
 }
 
-/// The member that the top-level declaration `ast_id` of a facade's document
-/// declares.
-pub(super) fn member_at<'db>(
+/// The members and typealiases of the facade whose document `document` is,
+/// each with the top-level declaration that writes it. None for a class's
+/// document, whose file can hold top-level declarations of another facade.
+pub(super) fn symbols<'db>(
     db: &'db dyn Db,
     jar_index: u32,
     document: &LibraryDocument,
-    tree: &ItemTree,
-    ast_id: FileAstId,
-) -> Option<DefKind<'db>> {
+    parsed: &Parsed,
+) -> Vec<(FileAstId, DefKind<'db>)> {
     let (package, class) = document
         .binary_name
         .rsplit_once('/')
         .unwrap_or(("", &document.binary_name));
-    let owner = type_in_archive(db, jar_index, &package.replace('/', "."), &[class.into()])?;
-    let stub = stub_of(db, jar_index, owner)?;
-    let found = pairs(document, tree, &stub)
+    let package = package.replace('/', ".");
+    let facade = type_in_archive(db, jar_index, &package, &[class.into()]).and_then(|owner| {
+        let stub = stub_of(db, jar_index, owner)?;
+        is_facade(&stub).then_some((owner, stub))
+    });
+    let Some((owner, stub)) = facade else {
+        return Vec::new();
+    };
+    pairs(parsed, &stub)
         .into_iter()
-        .find_map(|(declared, id)| (id == ast_id).then_some(declared))?;
-    match found {
-        Declared::Member(index) => {
-            let id = MemberId::new(owner, u32::try_from(index).ok()?);
-            Some(super::symbol_of(id, stub.members.get(index)?))
-        }
-        Declared::TypeAlias(index) => Some(DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library {
-            facade: owner,
-            index: u32::try_from(index).ok()?,
-        })),
-    }
+        .filter_map(|(declared, ast_id)| {
+            let symbol = match declared {
+                Declared::Member(index) => {
+                    let id = MemberId::new(owner, u32::try_from(index).ok()?);
+                    super::symbol_of(id, stub.members.get(index)?)
+                }
+                Declared::TypeAlias(index) => DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library {
+                    facade: owner,
+                    index: u32::try_from(index).ok()?,
+                }),
+            };
+            Some((ast_id, symbol))
+        })
+        .collect()
 }
 
-/// Whether the source `tree` declares something of the facade `stub`.
-pub(super) fn is_declared_in(
-    document: &LibraryDocument,
-    tree: &ItemTree,
-    stub: &ClassStub,
-) -> bool {
-    !pairs(document, tree, stub).is_empty()
+/// Whether the source `parsed` declares something of the facade `stub`.
+pub(super) fn is_declared_in(parsed: &Parsed, stub: &ClassStub) -> bool {
+    !pairs(parsed, stub).is_empty()
 }
 
 /// What tells two declarations of one document apart before their types do:
@@ -104,7 +108,7 @@ struct Side<'a, Id, Types> {
     types: Types,
 }
 
-/// Each declaration of the facade `stub` with the declaration of `tree`, the
+/// Each declaration of the facade `stub` with the declaration of `parsed`, the
 /// facade's document, that writes it. None is in two pairs.
 ///
 /// Of the declarations that share a shape, the two whose types agree in most
@@ -112,12 +116,9 @@ struct Side<'a, Id, Types> {
 /// so types that don't agree don't exclude a pair, and what is left goes
 /// together in order. The rendered document lists its members in the order of
 /// the stub, which is all their order needs to say.
-fn pairs(
-    document: &LibraryDocument,
-    tree: &ItemTree,
-    stub: &ClassStub,
-) -> Vec<(Declared, FileAstId)> {
-    let written: Vec<_> = tree
+fn pairs(parsed: &Parsed, stub: &ClassStub) -> Vec<(Declared, FileAstId)> {
+    let written: Vec<_> = parsed
+        .tree
         .items
         .iter()
         .filter_map(|item| {
@@ -144,7 +145,7 @@ fn pairs(
             })
         })
         .collect();
-    let declared = if document.from_source {
+    let declared = if parsed.from_source {
         declared_in_source(stub)
     } else {
         declared_in_rendering(stub)
@@ -440,8 +441,9 @@ mod tests {
     }
 
     /// Each declaration of a facade is found under its Kotlin name in the
-    /// facade's source and in a document rendered from the stub. The declaration found is that of no other member, so the
-    /// member at it is the one looked for.
+    /// facade's source and in a document rendered from the stub. The
+    /// declaration found is that of no other member, so the member at it is
+    /// the one looked for.
     #[test]
     fn every_facade_declaration_has_its_own_place_in_both_documents() {
         for (jar, class, source, expected) in [
@@ -456,8 +458,7 @@ mod tests {
             let stub = stub_in(jar, class);
             let source = document(class, source, true);
             let rendered = document(class, &render_kotlin(&stub, &[]), false);
-            let found =
-                |document: &LibraryDocument| pairs(document, &Parsed::of(document).tree, &stub);
+            let found = |document: &LibraryDocument| pairs(&Parsed::of(document), &stub);
             for document in [&source, &rendered] {
                 let found = found(document);
                 let mut places: Vec<u32> = found.iter().map(|(_, id)| id.0).collect();
@@ -472,10 +473,11 @@ mod tests {
                     _ => continue,
                 };
                 let at = Declared::Member(at);
-                let (_, focus) = locate(&source, &stub, at).expect("a declaration in source");
+                let (_, focus) =
+                    locate(&Parsed::of(&source), &stub, at).expect("a declaration in source");
                 assert_eq!(&source.text[focus], name.as_str());
                 if member.visibility != vlie_stubs::Visibility::Private {
-                    let (_, focus) = locate(&rendered, &stub, at)
+                    let (_, focus) = locate(&Parsed::of(&rendered), &stub, at)
                         .unwrap_or_else(|| panic!("{name} is in {}", rendered.text));
                     assert_eq!(&rendered.text[focus], name.as_str());
                 }
@@ -511,14 +513,14 @@ mod tests {
         ] {
             let named = |m: &MemberStub| m.name == "pick" && m.jvm_descriptor == descriptor;
             let at = Declared::Member(stub.members.iter().position(named).expect(descriptor));
-            let (full, _) = locate(&source, &stub, at).unwrap();
+            let (full, _) = locate(&Parsed::of(&source), &stub, at).unwrap();
             assert_eq!(line(&source.text, full), written);
-            let (full, _) = locate(&rendered, &stub, at).unwrap();
+            let (full, _) = locate(&Parsed::of(&rendered), &stub, at).unwrap();
             assert_eq!(line(&rendered.text, full), shown);
         }
         let numbers = stub.members.iter().position(|m| m.name == "pickNumbers");
         let at = Declared::Member(numbers.unwrap());
-        let (full, _) = locate(&source, &stub, at).unwrap();
+        let (full, _) = locate(&Parsed::of(&source), &stub, at).unwrap();
         assert!(source.text[full].contains("numbers: List<Int>"));
     }
 
@@ -538,11 +540,12 @@ mod tests {
             ),
         ] {
             let at = aliases.iter().position(|a| a.name == name).unwrap();
-            let (full, focus) = locate(&rendered, &stub, Declared::TypeAlias(at)).unwrap();
+            let (full, focus) =
+                locate(&Parsed::of(&rendered), &stub, Declared::TypeAlias(at)).unwrap();
             assert_eq!(line(&rendered.text, full), shown);
             assert_eq!(&rendered.text[focus], name);
             let source = document(class, TOOLS, true);
-            let (_, focus) = locate(&source, &stub, Declared::TypeAlias(at)).unwrap();
+            let (_, focus) = locate(&Parsed::of(&source), &stub, Declared::TypeAlias(at)).unwrap();
             assert_eq!(&TOOLS[focus], name);
         }
     }

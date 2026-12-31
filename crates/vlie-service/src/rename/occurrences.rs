@@ -29,8 +29,10 @@ pub(super) fn text_occurrences<'db>(
             }
             let body = vlie_hir::function_body(db, *body_owner);
             let body_base = vlie_hir::body_base_offset(db, *body_owner);
+            let name = body.source_map.binding_name_range_at(*binding, body_base);
             let doc = parameter_doc(&root, &body, *binding, body_base);
-            Some((body, *binding, doc, body_base))
+            let scopes = expression_scopes(&body, body_base);
+            Some((body, *binding, doc, name, scopes))
         }
         _ => None,
     };
@@ -49,22 +51,33 @@ pub(super) fn text_occurrences<'db>(
         ) {
             continue;
         }
+        let text = token.text();
+        let mut words = crate::text_search::whole_word_matches(text, old).peekable();
+        if words.peek().is_none() {
+            continue;
+        }
         let doc = token.kind() == SyntaxKind::DOC_COMMENT;
         let comment = matches!(
             token.kind(),
             SyntaxKind::DOC_COMMENT | SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT
         );
-        if let Some((body, binding, parameter_doc, body_base)) = &local
+        if let Some((body, binding, parameter_doc, name, scopes)) = &local
             && parameter_doc.as_ref() != Some(&token)
-            && !visible_in_expression(body, *binding, token.text_range(), *body_base)
         {
-            continue;
+            let at = token.text_range();
+            let visible = name.is_some_and(|name| name.end() <= at.start())
+                && scopes
+                    .enclosing(at)
+                    .next()
+                    .is_some_and(|&scope| in_scope(body, *binding, scope));
+            if !visible {
+                continue;
+            }
         }
-        let text = token.text();
         let escaped = !comment && !(source.language(db) != Language::Java && raw_string(&token));
         let mut escapes = text.match_indices('\\').map(|(i, _)| i).peekable();
         let mut escape_end = 0;
-        for (start, _) in crate::text_search::whole_word_matches(text, old) {
+        for (start, _) in words {
             if escaped {
                 while let Some(backslash) = escapes.next_if(|&i| i < start + old.len()) {
                     if backslash >= escape_end {

@@ -10,8 +10,9 @@
 //! with a [`Refusal`] and no edit (REQ-1440).
 
 pub(super) mod call;
-pub(super) mod conflicts;
+pub(crate) mod conflicts;
 mod declaration;
+mod default_check;
 mod defaults;
 pub(super) mod doc;
 pub(super) mod edits;
@@ -72,11 +73,15 @@ pub enum Refusal {
     /// The inserted parameter gives no default expression.
     #[error("the added parameter needs a default value")]
     MissingDefault,
+    /// Kotlin rejects the inserted parameter's default expression, or its type
+    /// can't be told from the source.
+    #[error("the added parameter can't have that default value: {0}")]
+    InvalidDefault(SmolStr),
     /// An omitted default cannot be expressed as a Java constant.
     #[error("a Java call needs a default value that cannot be written as a constant")]
     DefaultValue,
-    /// Reordering would put a parameter after a default that reads it.
-    #[error("a default value depends on a parameter that would move after it")]
+    /// A default would read its own parameter or one after it.
+    #[error("a default value depends on a parameter that would come after it")]
     DefaultDependency,
     /// Removing an omitted argument would skip evaluation of its default.
     #[error("removing the parameter would skip a default value's effects")]
@@ -179,6 +184,29 @@ enum Change<'a> {
     /// The parameters at the index and after it trade places.
     Swap(usize),
     Add(&'a defaults::AddedParameter),
+}
+
+impl Change<'_> {
+    /// What `parameters` holds once the change is made: one item for each of
+    /// the `receivers` that come first, then one for each parameter. `added`
+    /// gives the item of an inserted parameter.
+    fn apply<T>(
+        self,
+        receivers: usize,
+        mut parameters: Vec<T>,
+        added: impl FnOnce(&defaults::AddedParameter) -> T,
+    ) -> Vec<T> {
+        match self {
+            Change::Remove(index) => {
+                parameters.remove(index + receivers);
+            }
+            Change::Swap(left) => parameters.swap(left + receivers, left + receivers + 1),
+            Change::Add(parameter) => {
+                parameters.insert(parameter.index + receivers, added(parameter));
+            }
+        }
+        parameters
+    }
 }
 
 /// Insert a defaulted value parameter at `index` in a Kotlin function and

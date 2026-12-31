@@ -18,7 +18,7 @@ fn hashes(path: &str, text: &str) -> (Arc<[(Name, DeclarationHash)]>, Declaratio
     db.seal_workspace();
     let full = vlie_parser::queries::full_cst(db.db(), file).cst();
     let tree = vlie_def::queries::item_tree(db.db(), file);
-    let each = declaration_hashes(db.db(), file);
+    let each = declaration_hashes(db.db(), file).hashes;
     assert_eq!(
         each,
         hash_each_with_headers(&full, tree, file.language(db.db())).hashes,
@@ -239,22 +239,18 @@ fn an_import_counts_for_the_declarations_that_use_it() {
 #[test]
 fn an_edit_in_one_database_hashes_the_new_text() {
     let (mut db, file) = TestDb::single_java("class A extends X { int f() { return 1; } }");
-    let before = super::super::declaration_hashes_with_headers(db.db(), file);
-    assert_eq!(declaration_hashes(db.db(), file), before.hashes);
+    let before = declaration_hashes(db.db(), file);
     // Body-only edit preserves both declaration and header hashes.
     db.set_file_text(file, "class A extends X { int f() { return 2; } }");
-    assert_eq!(
-        super::super::declaration_hashes_with_headers(db.db(), file),
-        before
-    );
+    assert_eq!(declaration_hashes(db.db(), file), before);
     // Member-only edit changes declaration hashes while preserving the type header hash.
     db.set_file_text(file, "class A extends X { long f() { return 2; } }");
-    let member_edited = super::super::declaration_hashes_with_headers(db.db(), file);
+    let member_edited = declaration_hashes(db.db(), file);
     assert_ne!(member_edited.hashes, before.hashes);
     assert_eq!(member_edited.headers, before.headers);
     // Header edit invalidates the type header hash as well.
     db.set_file_text(file, "class A { long f() { return 2; } }");
-    let header_edited = super::super::declaration_hashes_with_headers(db.db(), file);
+    let header_edited = declaration_hashes(db.db(), file);
     assert_ne!(header_edited.headers, before.headers);
 }
 

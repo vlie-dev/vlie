@@ -2,7 +2,7 @@
 id: SPC-0360
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-1440,
@@ -139,7 +139,7 @@ flowchart LR
  A["renamable (named_symbols_at + guards)"] --> B["is_identifier (declaring language)"]
  B --> C["conflict (declaration scope)"]
  C --> D["Collect ranges (refs + record/override/ctor + file rename)"]
- D --> E["shadowing (reference scopes)"]
+ D --> E["shadowing, hiding (reference scopes)"]
  E --> F["Spellings::after + facade_edits"]
  F --> G["RefactoringTransaction::validate"]
 ```
@@ -179,9 +179,18 @@ flowchart LR
 - Rejects reserved methods (`reserved_method`, `REQ-1454`): `static`
   Java `main` methods, top-level Kotlin file-facade `main` functions,
   and any `toString` method.
-- Checks every member of `references::override_family` for eligibility,
-  including library declarations, sibling overrides and methods in other
-  compilations.
+- Collects the declarations that keep one name
+  (`implementation::connected_family`): the override family
+  (`references::judged_override_family`), and the family of each method
+  that a workspace subclass inherits together with a member of it, one
+  implementing the other. With `class A` that has `put(String)` and
+  `class C extends A implements I<String>`, `A.put` and `I.put` take a
+  new name together.
+- Checks every one of them for eligibility, including library
+  declarations, sibling overrides and methods in other compilations.
+- Refuses the family with `NotRenamable` when it holds a method of which
+  isn't known whether it overrides another one, because a type of its
+  parameters doesn't resolve (`SPC-0280`).
 - Refuses a function that a Kotlin operator or construct calls
   (`ReferenceKind::Operator`: an operator, a `by` delegate, a `for`
   loop, a destructuring declaration, `componentN` included, or a call of
@@ -198,11 +207,13 @@ flowchart LR
 
 - Validates `new_name` in the **declaring file's** language
   (`declaring_language`, falling back to the request file's language).
-- Accepts non-empty unquoted identifiers starting with a Unicode
-  alphabetic character, `_`, or (for Java only) `$`, followed by
-  alphanumeric characters, `_`, or (for Java only) `$`, that are no hard
-  keyword of the declaring language (Java keywords including `_`; Kotlin
-  hard keywords).
+- For a Java declaration, accepts what the lexer reads as one identifier
+  of the latest release: the characters `java.lang.Character` classifies
+  (JLS 3.8), currency signs and connectors among them, and no keyword,
+  literal or `_`. A type also takes none of the names its file's release
+  restricts (JLS 3.9): `var`, `yield`, `record`, `sealed` and `permits`.
+- For a Kotlin declaration, accepts what the lexer reads as one
+  identifier, without quotes.
 - For a Kotlin declaration, also accepts any other non-empty name
   backticks can write, a hard keyword included: one without a backtick,
   `.`, `;`, `:`, `\`, `/`, `[`, `]`, `<`, `>`, or any control character
@@ -230,7 +241,34 @@ flowchart LR
   file's compilation for a method with its new declared spelling and the
   same erased parameter signature (JLS 8.4.2). The comparison uses
   `crate::moniker::erased_parameters` with type-variable erasure and
-  written-type fallback.
+  written-type fallback, and `erased_jvm_parameters` for the parameters
+  of the JVM method. So `context(a: A) fun f(x: Int)` conflicts with
+  `fun f(a: A, x: Int)`, whose JVM signature it has, and with
+  `fun f(x: Int)`, since a call with an `A` in context can mean both.
+- **Method or Kotlin property in a hierarchy**: refuses a name under
+  which a member of the family would override, implement or hide a
+  member of a related class, or be overridden or hidden by one, since
+  calls would then reach another member. With `A.bar()` above `B.foo()`,
+  `foo` doesn't become `bar`. `implementation::replaced_under` compares
+  the member, under its new name, by the override relation of `SPC-0280`
+  with the members of `related_classes`: the supertypes of its class,
+  library classes and `kotlin.Any` among them, its workspace subtypes,
+  and their supertypes. A Kotlin property is compared with the Java
+  methods that are its accessors under the new name, and a Java method
+  with the Kotlin properties it would be an accessor of.
+- In that comparison the class below has to inherit the member above
+  (JLS 8.4.8). A private member of a supertype, a static method of an
+  interface, and a member of package access in another package don't
+  conflict. A static method conflicts with one it would hide, and so
+  does a private member below one its class inherits, which the language
+  refuses.
+- The members renamed together don't conflict with one another, so a
+  whole family takes a new name. A method with other parameters is an
+  overload and doesn't conflict, unless the declared parameter types of
+  the two have one erasure, which the language refuses (JLS 8.4.8.3). A
+  method of which isn't known whether it would override conflicts.
+- A record component checks its field, its accessor and the parameter of
+  its canonical constructor in the same way.
 
 1. **Collect affected ranges** (`REQ-1455`, `REQ-8754`):
 
@@ -253,8 +291,9 @@ flowchart LR
 - Runs `find_references_with_members` (including declarations) for the
   symbol and any record-component family members, retaining the member
   each reference names.
-- For methods and properties, includes the declaration focus range of
-  every member of the override family.
+- For methods and properties, searches each override family among the
+  declarations that keep one name, and includes the declaration focus
+  range of every member.
 - For `DefKind::Type`, the class reference query supplies uses of every
   constructor, including implicit default constructions. Rename also
   adds Java constructor declaration names. Kotlin constructor
@@ -278,6 +317,20 @@ flowchart LR
   use; Java accessor calls are method names and do not participate in
   property shadowing checks. A matching local in a disjoint scope leaves
   the use intact.
+- A renamed Java field may hide a field that its class inherits (JLS
+  8.3), or a field or Java local around a class that has the renamed one
+  (JLS 6.4.1), as long as no use changes its meaning. `hiding` refuses
+  the rename for a use of the hidden variable through the class of the
+  renamed field or a subtype of it, and for a use of the renamed field
+  through a class that has a nearer field or property `new_name`.
+  `super.bar`, or `a.bar` for an `a` of the superclass, still names the
+  inherited field and refuses nothing.
+- A qualified use, an import of one name included, goes through the
+  class of what stands before the dot: the classes of its bounds for a
+  type variable, and each class of an intersection. A simple name goes
+  through the classes around it, innermost first and the implicit
+  receivers of Kotlin before them, until one has the field, and then
+  through the classes of static imports on demand.
 
 1. **Compute per-use-site spellings (`Spellings::after`)** (`REQ-9916`):
 
@@ -307,7 +360,11 @@ flowchart LR
 - Writes a name in a Kotlin file in backticks where Kotlin needs them,
   at declarations, uses, imports, argument labels and short template
   entries. A use in a Java file whose new text is no Java identifier
-  refuses the rename with `NotRenamable`.
+  refuses the rename with `NotRenamable`. So does one whose new text the
+  release of the file that holds the use reserves where the use stands
+  (JLS 3.9, `NameContext`): a type use, or from Java 14 on a call by the
+  simple name `yield`. A qualified call, `this.yield()`, a method
+  reference and a call in a Java 8 file take that name.
 - Leaves a use through an import alias as it is: with
   `import a.Foo as Bar`, renaming `Foo` changes the imported path, and
   `Bar` and its uses keep their text. A rename that starts at a use of
@@ -315,9 +372,11 @@ flowchart LR
   `import a.Foo as Foo`, keeps its uses the same way, while the imported
   path, the declaration and each qualified use (`a.Foo`) take the new
   name. A qualified call of an extension is a use of its alias.
+- A class takes its new name in the `uses` and `provides` directives of
+  a Java module declaration too, and a rename can start there.
 - Keeps an import that also names a declaration the rename leaves, such
   as another overload of a function, and inserts after it a copy that
-  imports the new name, with the same alias.
+  imports the new name, with the same alias and the file's line ends.
 - With `[refactor.rename].rename_in_strings_and_comments` (default
   `false`, `SPC-0770`), rename replaces whole words in documentation,
   ordinary comments and string text, including template parts and text

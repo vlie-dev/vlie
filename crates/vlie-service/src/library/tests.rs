@@ -4,7 +4,12 @@
 use super::*;
 use vlie_stubs::TypeRef;
 
-fn member(name: &str, kind: MemberKind, params: Vec<TypeRef>, ret: Option<TypeRef>) -> MemberStub {
+pub(super) fn member(
+    name: &str,
+    kind: MemberKind,
+    params: Vec<TypeRef>,
+    ret: Option<TypeRef>,
+) -> MemberStub {
     MemberStub {
         name: name.into(),
         kind,
@@ -17,7 +22,7 @@ fn member(name: &str, kind: MemberKind, params: Vec<TypeRef>, ret: Option<TypeRe
     }
 }
 
-fn stub(fqn: &str, members: Vec<MemberStub>) -> ClassStub {
+pub(super) fn stub(fqn: &str, members: Vec<MemberStub>) -> ClassStub {
     ClassStub {
         fqn: fqn.into(),
         members,
@@ -25,7 +30,7 @@ fn stub(fqn: &str, members: Vec<MemberStub>) -> ClassStub {
     }
 }
 
-fn document(text: String, language: Language) -> LibraryDocument {
+pub(super) fn document(text: String, language: Language) -> LibraryDocument {
     LibraryDocument {
         archive: "00".into(),
         binary_name: "p/Box".into(),
@@ -35,7 +40,7 @@ fn document(text: String, language: Language) -> LibraryDocument {
     }
 }
 
-fn method(name: &str, params: Vec<TypeRef>, ret: Option<TypeRef>) -> MemberStub {
+pub(super) fn method(name: &str, params: Vec<TypeRef>, ret: Option<TypeRef>) -> MemberStub {
     member(
         name,
         MemberKind::Method {
@@ -81,11 +86,12 @@ fn a_rendered_java_stub_locates_its_members() {
         doc.text
     );
     for m in &class.members {
-        let (full, focus) = locate(&doc, &fqn, Some(m)).unwrap_or_else(|| panic!("{}", doc.text));
+        let (full, focus) =
+            locate(&Parsed::of(&doc), &fqn, Some(m)).unwrap_or_else(|| panic!("{}", doc.text));
         assert_eq!(&doc.text[focus], m.name.as_str());
         assert!(full.contains_range(focus));
     }
-    let (_, focus) = locate(&doc, &fqn, None).unwrap();
+    let (_, focus) = locate(&Parsed::of(&doc), &fqn, None).unwrap();
     assert_eq!(&doc.text[focus], "Box");
 }
 
@@ -138,7 +144,7 @@ fn a_rendered_kotlin_stub_shows_properties_without_accessors() {
     assert!(doc.text.contains("var size: Int"), "{}", doc.text);
     assert!(!doc.text.contains("getSize"), "{}", doc.text);
     assert!(doc.text.contains("fun grow(arg0: Int)"), "{}", doc.text);
-    let (_, focus) = locate(&doc, &fqn, Some(&class.members[0])).unwrap();
+    let (_, focus) = locate(&Parsed::of(&doc), &fqn, Some(&class.members[0])).unwrap();
     assert_eq!(&doc.text[focus], "size");
 }
 
@@ -355,6 +361,29 @@ fn a_climbing_binary_name_has_no_relative_path() {
     }
 }
 
+/// A minimal Java 8 class `name` with a public field `value` of the type
+/// `descriptor` names.
+fn field_class(name: &str, descriptor: &str) -> Vec<u8> {
+    let mut bytes = vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52, 0, 7];
+    for (i, text) in [
+        (1, name),
+        (3, "java/lang/Object"),
+        (5, "value"),
+        (6, descriptor),
+    ] {
+        bytes.push(1);
+        bytes.extend_from_slice(&u16::try_from(text.len()).unwrap().to_be_bytes());
+        bytes.extend_from_slice(text.as_bytes());
+        if i < 5 {
+            bytes.extend_from_slice(&[7, 0, i]);
+        }
+    }
+    for word in [0x21_u16, 2, 4, 0, 1, 1, 5, 6, 0, 0, 0] {
+        bytes.extend_from_slice(&word.to_be_bytes());
+    }
+    bytes
+}
+
 /// Both jars declare p.Box.value at index zero with a different descriptor.
 /// A source request selects the compilation copy and an open library
 /// document selects its own archive, even for the destination.
@@ -363,28 +392,6 @@ fn the_member_index_belongs_to_the_selected_archive() {
     use std::collections::BTreeMap;
     use std::io::Write;
     use vlie_salsa::{Compilation, CompilationId, FileCompilations, TestDb};
-
-    // Minimal Java 8 class with a public field named value.
-    fn class(name: &str, descriptor: &str) -> Vec<u8> {
-        let mut bytes = vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52, 0, 7];
-        for (i, text) in [
-            (1, name),
-            (3, "java/lang/Object"),
-            (5, "value"),
-            (6, descriptor),
-        ] {
-            bytes.push(1);
-            bytes.extend_from_slice(&u16::try_from(text.len()).unwrap().to_be_bytes());
-            bytes.extend_from_slice(text.as_bytes());
-            if i < 5 {
-                bytes.extend_from_slice(&[7, 0, i]);
-            }
-        }
-        for word in [0x21_u16, 2, 4, 0, 1, 1, 5, 6, 0, 0, 0] {
-            bytes.extend_from_slice(&word.to_be_bytes());
-        }
-        bytes
-    }
 
     let dir = tempfile::tempdir().unwrap();
     let mut entries = Vec::new();
@@ -397,7 +404,7 @@ fn the_member_index_belongs_to_the_selected_archive() {
                 zip::write::SimpleFileOptions::default(),
             )
             .unwrap();
-            zip.write_all(&class(name, descriptor)).unwrap();
+            zip.write_all(&field_class(name, descriptor)).unwrap();
         }
         zip.finish().unwrap();
         entries.push(vlie_salsa::JarEntry::new(path, [n; 16]));
@@ -446,7 +453,7 @@ fn the_member_index_belongs_to_the_selected_archive() {
 
 /// A class file `name`, `p/Gate`, of major version `major`, extending
 /// `java/lang/Object`, with no members.
-fn class_file(name: &str, major: u16) -> Vec<u8> {
+pub(super) fn class_file(name: &str, major: u16) -> Vec<u8> {
     let mut bytes = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0];
     bytes.extend_from_slice(&major.to_be_bytes());
     bytes.extend_from_slice(&5u16.to_be_bytes());
@@ -682,8 +689,9 @@ fn matched_names(text: &str, name: &str, params: Vec<TypeRef>) -> Option<String>
     let parsed = Parsed::of(&doc);
     let fqn = FqName::new("p".into(), Box::new(["Box".into()]));
     let class = vlie_def::class_item_for_fqn(&parsed.tree, &fqn).unwrap();
-    matching_parameter_names(class, &method(name, params, None), Language::Java)
-        .map(|names| names.join(","))
+    let member = method(name, params, None);
+    let names = parameters::matching_parameter_names(class, &[member], Language::Java);
+    names[0].as_ref().map(|names| names.join(","))
 }
 
 /// REQ-8706: overloads are told apart by their parameter types, a type
@@ -1030,7 +1038,7 @@ fn library_overloads_match_kotlin_and_annotated_java_parameters() {
             "apply(value: (Int) -> String)",
         ),
     ] {
-        let (_, focus) = locate(&doc, &fqn, Some(&method(name, vec![ty], None)))
+        let (_, focus) = locate(&Parsed::of(&doc), &fqn, Some(&method(name, vec![ty], None)))
             .unwrap_or_else(|| panic!("{header}"));
         assert_eq!(
             usize::from(focus.start()),
@@ -1039,10 +1047,10 @@ fn library_overloads_match_kotlin_and_annotated_java_parameters() {
         );
     }
     let unmatched = method("nextBytes", vec![TypeRef::simple("long")], None);
-    assert!(locate(&doc, &fqn, Some(&unmatched)).is_none());
+    assert!(locate(&Parsed::of(&doc), &fqn, Some(&unmatched)).is_none());
     let doc = document(java.into(), Language::Java);
     let (_, focus) = locate(
-        &doc,
+        &Parsed::of(&doc),
         &fqn,
         Some(&method(
             "put",
@@ -1093,5 +1101,350 @@ fn a_nested_library_type_alias_has_a_location_and_target() {
         owner.nested.iter().any(
             |nested| nested.name == "Text" && nested.kind == vlie_ext_abi::ClassKind::TypeAlias
         )
+    );
+}
+
+/// An archive at `path` with `entries`, and its classpath entry under its
+/// own content's digest.
+pub(super) fn jar_of(path: PathBuf, entries: &[(&str, &[u8])]) -> vlie_salsa::JarEntry {
+    use std::io::Write as _;
+
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for (name, bytes) in entries {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    let hash = vlie_common::ContentHash::of_archive(&path).unwrap();
+    vlie_salsa::JarEntry::new(path, *hash.as_bytes())
+}
+
+/// A database whose classpath is `entry`.
+pub(super) fn archive_db(entry: vlie_salsa::JarEntry) -> vlie_salsa::TestDb {
+    let mut db = vlie_salsa::TestDb::new();
+    db.add_java("class User {}");
+    db.seal_workspace();
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
+    db.db_mut().set_classpath(classpath);
+    db
+}
+
+/// A document rendered from class files holds every member class, whatever
+/// its depth, so each has a location in it, and none of an anonymous class
+/// or of one that no source name can spell.
+#[test]
+fn a_rendered_document_holds_classes_nested_at_any_depth() {
+    let dir = tempfile::tempdir().unwrap();
+    let names = [
+        "p/A", "p/A$B", "p/A$B$C", "p/A$B2", "p/A$1", "p/A$1$D", "p/A$", "p/A$-E",
+    ];
+    let classes = names.map(|name| (format!("{name}.class"), class_file(name, 52)));
+    let entries: Vec<(&str, &[u8])> = classes
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    let db = archive_db(jar_of(dir.path().join("deep.jar"), &entries));
+    let document = library_document(db.db(), 0, "p.A").unwrap();
+    let headers: Vec<&str> = document
+        .text
+        .lines()
+        .filter(|line| line.contains("class ") && !line.starts_with("//"))
+        .collect();
+    assert_eq!(
+        headers,
+        [
+            "public class A {",
+            "    public static class B {",
+            "        public static class C {",
+            "    public static class B2 {",
+        ],
+        "{}",
+        document.text
+    );
+    let deep = type_in_archive(db.db(), 0, "p", &["A".into(), "B".into(), "C".into()]).unwrap();
+    let symbol = DefKind::Type(deep);
+    let found = library_location_in(db.db(), vlie_def::ClassViewKey::POOL, &symbol).unwrap();
+    assert_eq!(&found.document.text[found.focus_range], "C");
+    let at = library_symbol_at(db.db(), &found.document, found.focus_range.start());
+    assert!(at.is_some_and(|(there, _)| there == symbol));
+}
+
+/// Rendered Java declares names as Java writes them: a Kotlin keyword is one
+/// as it stands, a Java keyword a class file names a parameter with gives
+/// way to `argN`, and a member no Java name can spell is left out.
+#[test]
+fn a_rendered_java_stub_uses_java_names() {
+    let mut when = method("when", vec![TypeRef::simple("int")], None);
+    when.signature.param_names = Box::new([Some("default".into())]);
+    let class = stub(
+        "p.Box",
+        vec![
+            when,
+            method("two-words", vec![], None),
+            method("fun", vec![], None),
+        ],
+    );
+    let doc = document(render_java(&class, &[]), Language::Java);
+    assert!(
+        doc.text.contains("public void when(int arg0) {}"),
+        "{}",
+        doc.text
+    );
+    assert!(!doc.text.contains("two-words"), "{}", doc.text);
+    let fqn = FqName::new("p".into(), Box::new(["Box".into()]));
+    for index in [0, 2] {
+        let member = &class.members[index];
+        let (_, focus) = locate(&Parsed::of(&doc), &fqn, Some(member)).unwrap();
+        assert_eq!(&doc.text[focus], member.name.as_str());
+    }
+}
+
+/// A record without components is a record, and a sealed type names the
+/// types it permits.
+#[test]
+fn a_rendered_java_stub_keeps_records_and_sealed_types() {
+    let mut empty = stub("p.Empty", vec![]);
+    empty.superclass = Some(TypeRef::simple("java.lang.Record"));
+    let text = render_java(&empty, &[]);
+    assert!(text.contains("record Empty() {"), "{text}");
+    let mut shape = stub("p.Shape", vec![]);
+    shape.kind = vlie_stubs::ClassKind::Interface;
+    shape.modality = vlie_stubs::Modality::Sealed;
+    shape.permitted_subclasses = vec![TypeRef::simple("p.Square"), TypeRef::simple("p.Circle")];
+    let text = render_java(&shape, &[]);
+    assert!(
+        text.contains("public sealed interface Shape permits p.Square, p.Circle {"),
+        "{text}"
+    );
+}
+
+/// Rendered Kotlin quotes a package segment and a class that a keyword
+/// names, and declares an enum class's entries, so each is located.
+#[test]
+fn a_rendered_kotlin_stub_quotes_names_and_declares_entries() {
+    let mut class = stub(
+        "in.co.object",
+        vec![
+            member("RED", MemberKind::EnumConstant, vec![], None),
+            member("when", MemberKind::EnumConstant, vec![], None),
+            method("mix", vec![], None),
+        ],
+    );
+    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo {
+        kind: vlie_stubs::KotlinClassKind::EnumClass,
+        ..Default::default()
+    });
+    let doc = document(render_kotlin(&class, &[]), Language::Kotlin);
+    assert!(doc.text.contains("package `in`.co\n"), "{}", doc.text);
+    assert!(doc.text.contains("enum class `object` {"), "{}", doc.text);
+    assert_eq!(Parsed::of(&doc).package(), "in.co");
+    let fqn = FqName::new("in.co".into(), Box::new(["object".into()]));
+    for (index, written) in [(0, "RED"), (1, "`when`"), (2, "mix")] {
+        let (_, focus) = locate(&Parsed::of(&doc), &fqn, Some(&class.members[index]))
+            .unwrap_or_else(|| panic!("{written}: {}", doc.text));
+        assert_eq!(&doc.text[focus], written);
+    }
+}
+
+/// A type of another package is written by its qualified name, which a
+/// keyword in it would end without backticks.
+#[test]
+fn a_rendered_kotlin_stub_quotes_a_keyword_in_a_type_name() {
+    let mut class = stub(
+        "p.Box",
+        vec![method("open", vec![TypeRef::simple("in.co.object")], None)],
+    );
+    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+    let text = render_kotlin(&class, &[]);
+    assert!(text.contains("fun open(arg0: `in`.co.`object`)"), "{text}");
+}
+
+/// A use of a type parameter named by a Kotlin keyword has the backticks of
+/// its declaration. Java's rendering has none, and neither has a plain name.
+#[test]
+fn a_rendered_stub_quotes_a_type_parameter_where_it_is_used() {
+    let of = |name: &str| TypeRef::TypeVariable(name.into());
+    let mut class = stub(
+        "p.Box",
+        vec![method(
+            "swap",
+            vec![of("object"), of("T")],
+            Some(of("object")),
+        )],
+    );
+    class.type_params = ["object", "T"]
+        .map(|name| vlie_stubs::TypeParam {
+            name: name.into(),
+            bounds: vec![],
+        })
+        .into();
+    let java = render_java(&class, &[]);
+    assert!(
+        java.contains("public object swap(object arg0, T arg1)"),
+        "{java}"
+    );
+    class.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+    let kotlin = render_kotlin(&class, &[]);
+    assert!(kotlin.contains("class Box<`object`, T>"), "{kotlin}");
+    assert!(
+        kotlin.contains("fun swap(arg0: `object`, arg1: T): `object`"),
+        "{kotlin}"
+    );
+}
+
+/// The source file named after a class is its document only when it declares
+/// the class, as a file the class file names is.
+#[test]
+fn a_source_file_that_declares_another_class_is_passed_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let class = crate::test_jar::nameless_box_class("Boxes.java");
+    let entry = jar_of(dir.path().join("box.jar"), &[("p/Box.class", &class)]);
+    jar_of(
+        dir.path().join("box-sources.jar"),
+        &[
+            ("p/Box.java", b"package p; class Other {}"),
+            ("p/Boxes.java", crate::test_jar::BOX_SOURCE.as_bytes()),
+        ],
+    );
+    let db = archive_db(entry);
+    let document = library_document(db.db(), 0, "p.Box").unwrap();
+    assert_eq!(&*document.text, crate::test_jar::BOX_SOURCE);
+    let owner = type_in_archive(db.db(), 0, "p", &["Box".into()]).unwrap();
+    let view = vlie_def::ClassViewKey::POOL;
+    assert!(library_location_in(db.db(), view, &DefKind::Type(owner)).is_some());
+}
+
+/// A source file that isn't UTF-8 is still the class's document, and its
+/// comments are still its documentation.
+#[test]
+fn a_source_file_in_another_encoding_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let class = crate::test_jar::nameless_box_class("Box.java");
+    let entry = jar_of(dir.path().join("box.jar"), &[("p/Box.class", &class)]);
+    let mut source = b"package p;\n/** Caf\xe9 box. */\n".to_vec();
+    source.extend_from_slice(b"public abstract class Box {}\n");
+    jar_of(
+        dir.path().join("box-sources.jar"),
+        &[("p/Box.java", &source)],
+    );
+    let db = archive_db(entry);
+    let document = library_document(db.db(), 0, "p.Box").unwrap();
+    assert!(document.from_source, "{}", document.text);
+    let at = TextSize::from(document.text.find("Box {").unwrap() as u32);
+    let hover = library_hover(db.db(), &document, at).unwrap();
+    assert!(hover.markdown.contains("box."), "{}", hover.markdown);
+}
+
+/// The fields of one Java declaration each have their own name in a library
+/// source, for a location and for the symbol at it.
+#[test]
+fn a_later_java_declarator_has_its_own_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let class = field_class("p/Box", "Lp/First;");
+    let entry = jar_of(dir.path().join("box.jar"), &[("p/Box.class", &class)]);
+    let source = "package p;\npublic class Box { public First other, value; }\n";
+    jar_of(
+        dir.path().join("box-sources.jar"),
+        &[("p/Box.java", source.as_bytes())],
+    );
+    let db = archive_db(entry);
+    let owner = type_in_archive(db.db(), 0, "p", &["Box".into()]).unwrap();
+    let field = DefKind::Field(vlie_hir::MemberId::new(owner, 0));
+    let view = vlie_def::ClassViewKey::POOL;
+    let found = library_location_in(db.db(), view, &field).unwrap();
+    assert_eq!(&source[found.focus_range], "value");
+    let at = |name: &str| TextSize::from(source.find(name).unwrap() as u32);
+    let named = library_symbol_at(db.db(), &found.document, at("value"));
+    assert!(named.is_some_and(|(symbol, _)| symbol == field));
+    assert!(library_symbol_at(db.db(), &found.document, at("other")).is_none());
+    let declared = declaration_symbols(db.db(), &found.document);
+    assert!(declared.contains(&(field, found.focus_range)));
+}
+
+/// The declarations of a facade's document are its top-level functions and
+/// properties, in the order the text declares them, as a class's are.
+#[test]
+fn declaration_symbols_follow_the_text() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+    let jar = fixtures.join("kotlin-callables.jar");
+    let hash = vlie_common::ContentHash::of_archive(&jar).unwrap();
+    let db = archive_db(vlie_salsa::JarEntry::new(jar, *hash.as_bytes()));
+    for (class, name) in [
+        ("lib.calls.CallablesKt", "shout"),
+        ("lib.calls.Box", "item"),
+    ] {
+        let document = library_document(db.db(), 0, class).unwrap();
+        let declared = declaration_symbols(db.db(), &document);
+        assert!(declared.is_sorted_by_key(|(_, range)| range.start()));
+        assert!(
+            declared
+                .iter()
+                .any(|(_, range)| &document.text[*range] == name),
+            "{class}: {}",
+            document.text
+        );
+        for (symbol, range) in declared {
+            let found = library_symbol_at(db.db(), &document, range.start());
+            assert!(found.is_some_and(|(there, _)| there == symbol), "{class}");
+        }
+    }
+}
+
+/// The idle flush of the memo budget evicts the parameter names read from
+/// source archives.
+#[test]
+fn a_memo_flush_evicts_source_parameter_names() {
+    let logs = Arc::new(parking_lot::Mutex::new(None));
+    let dir = tempfile::tempdir().unwrap();
+    let boxes = ["p/Box", "p/Case"].map(|name| {
+        let class = crate::library_jar::abstract_class(name, "Any.java", &[("put", "(I)V")]);
+        (format!("{name}.class"), class)
+    });
+    let entries: Vec<(&str, &[u8])> = boxes
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    let entry = jar_of(dir.path().join("boxes.jar"), &entries);
+    let mut db = vlie_salsa::TestDb::with_logs(logs.clone());
+    let edited = db.add_java("class User {}").0;
+    db.seal_workspace();
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
+    db.db_mut().set_classpath(classpath);
+    let mut read_again = |flush: bool| {
+        if flush {
+            crate::set_memo_capacity(db.db_mut(), vlie_common::MemoBudget::Flush);
+        }
+        let read = |db: &vlie_salsa::TestDb, class: &str| {
+            source_parameter_names(db.db(), 0, &SmolStr::new(class)).unwrap()
+        };
+        read(&db, "p/Box.class");
+        read(&db, "p/Case.class");
+        // Salsa evicts when a revision starts.
+        db.set_file_text(
+            edited,
+            if flush {
+                "class User { }"
+            } else {
+                "class User {  }"
+            },
+        );
+        *logs.lock() = Some(Vec::new());
+        read(&db, "p/Box.class");
+        let queries = logs.lock().take().unwrap().join("\n");
+        queries.contains("source_parameters(")
+    };
+    assert!(!read_again(false));
+    assert!(read_again(true));
+}
+
+/// A source file is read no further than the limit, whatever size the
+/// archive states.
+#[test]
+fn an_endless_source_file_is_not_read() {
+    assert!(sources::read_source(std::io::repeat(b' ')).is_none());
+    assert_eq!(
+        sources::read_source(&b"class A {}"[..]).unwrap(),
+        "class A {}"
     );
 }

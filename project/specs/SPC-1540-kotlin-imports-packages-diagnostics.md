@@ -2,7 +2,7 @@
 id: SPC-1540
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-31
 states:
   [REQ-5701, REQ-5702, REQ-5703, REQ-5704, REQ-5705, REQ-5706, REQ-5707]
 ---
@@ -74,7 +74,9 @@ during `file_import_map`.
 - **Trigger**: In `resolve_kotlin_named_import`, a named import matches
   no workspace source type, no classpath type, no member of a resolved
   owner type, no top-level source or classpath package facade member,
-  and no existing package (`REQ-5701`).
+  and no existing package (`REQ-5701`). A name of one segment is looked
+  up in the root package the same way, functions, properties and
+  typealiases included.
 - Imports of `kotlin.reflect.KFunctionN` and
   `kotlin.reflect.KSuspendFunctionN` resolve to classpath types when the
   compilation sees the synthesized built-ins for that arity (`SPC-0530`,
@@ -161,6 +163,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | Code     | Condition                                       | Kind         | What the fixture shows                                                                                         |
 | -------- | ----------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------- |
 | `K03001` | `missing-type`                                  | `fires`      | a named import targets a nonexistent type                                                                      |
+| `K03001` | `root-package`                                  | `fires`      | of the names a file imports from the root package, only the one it doesn't declare is reported                 |
 | `K03001` | `missing-declaration`                           | `fires`      | a common source set imports a missing declaration from a package declared only in another source set           |
 | `K03001` | `hidden-platform-declaration`                   | `fires`      | a common source set imports a declaration that exists only in a sibling platform source set                    |
 | `K03001` | `platform-only-function`                        | `fires`      | a common source set imports an extension declared only in a refining platform source set                       |

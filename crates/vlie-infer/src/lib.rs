@@ -89,6 +89,7 @@ mod abstract_members;
 #[cfg(test)]
 mod capture_fixtures;
 mod castability;
+mod changed_signature;
 mod context;
 pub mod counters;
 mod declared_bounds;
@@ -118,6 +119,7 @@ mod table;
 mod type_printer;
 /// Compiler-independent semantic type observations.
 pub mod type_records;
+mod type_tests;
 mod walk;
 mod when_case;
 
@@ -132,22 +134,30 @@ pub use castability::{
     boxed_primitive_of, is_unconditional_pattern_match, is_unconditionally_exact_primitive,
     pattern_subtype_applicable,
 };
-pub use context::resolve_type_ref_with_owner;
+pub use changed_signature::{
+    BodyWithChanges, ChangedArgument, ChangedCall, ChangedMethod, ChangedSignatures, NewOverload,
+    inference_with_changes, member_function, moved_calls,
+};
+pub use context::{
+    DetachedArgument, detached_java_argument, detached_kotlin_inference, is_subtype_in_scope,
+    resolve_type_ref_with_owner,
+};
 pub use declared_bounds::{
     bound_is_erroneous, declared_bounds_as_written, type_parameter_upper_bounds,
 };
 pub(crate) use inline_argument::inline_argument_is_transparent;
 pub use inline_argument::{InlineCallee, inline_argument_kind};
+pub use java_nullability::java_null_marked;
+pub use kotlin_view::primitive_of;
 pub use lowering_facts::{
     BodyInferenceWithFacts, BodyLoweringFacts, CapturedMutableLocal, CapturedWrite, Coercion,
     CoercionKind, LoweringInvocation, LoweringLambdaReceiver, LoweringReferenceSite,
 };
-pub(crate) use member_parameters::kotlin_member_type;
 pub use member_parameters::{
     MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
-    erased_parameter_names_given, implementation_return_substitutable, member_field_type,
-    member_parameters, member_throws, method_type_param_names, parameter_erasure,
-    parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
+    erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
+    member_field_type, member_parameters, member_throws, method_type_param_names,
+    parameter_erasure, parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
     same_parameter_erasures, type_variable_parameters,
 };
 pub use override_return::ReturnSubstitution;
@@ -168,16 +178,17 @@ pub use subtypes::{
     warm_subtypes, workspace_subtypes,
 };
 pub use super_members::{SuperAccess, kotlin_super_candidates};
-pub(crate) use supertypes::is_raw_class_type;
 pub use supertypes::{
-    direct_supertypes, lexically_enclosing_class, parameterized_supertypes,
-    resolve_body_class_member_type, supertypes_resolved,
+    body_class_named, direct_supertypes, is_raw_class_type, lexically_enclosing_class,
+    parameterized_supertypes, resolve_body_class_member_type, supertypes_resolved,
 };
 pub use type_printer::{TypePart, TypePrinter};
+pub use type_tests::{tests_castable_type, tests_non_reifiable_type, tests_unconditional_pattern};
 pub use walk::dataframe_enabled;
 pub use walk::{
     ExtensionKind, ExtensionOverload, ImplicitReceivers, callables_applicable_to_call,
-    extension_overloads, extensions_accepting, implicit_receivers_at,
+    extension_overloads, extensions_accepting, for_loop_takes, function_type_throws,
+    implicit_receivers_at, kotlin_value_parameters, operator_functions,
 };
 pub(crate) use when_case::when_case;
 
@@ -1468,42 +1479,7 @@ fn inference_inner<'db>(
     {
         vlie_common::counters::record_stage(codes, 1);
     }
-    // Post-pass: checked-exception flow (J23001 / J23003), which needs the
-    // completed call resolutions and expression types the walk produced.
-    walk::check_exceptions(&mut ctx);
-    // Post-pass: type-name-as-value misuse (J08006), which needs the completed
-    // path resolutions.
-    walk::check_unexpected_type(&mut ctx);
-    // Post-pass: uses of a deprecated member or type (J30001, J30002), which
-    // needs the completed call, field, constructor and path resolutions.
-    walk::check_deprecated_uses(&mut ctx);
-    // Post-pass: members a serializable lambda or class uses that
-    // deserialization may not reach (J31015, J31016), which needs the
-    // completed resolutions and the lambdas' target types.
-    walk::check_serializable_access(&mut ctx);
-    // Post-pass: a value-based class where identity is expected through an
-    // inferred type or an argument (J32006), which needs the completed
-    // types and resolutions.
-    walk::check_requires_identity(&mut ctx);
-    // Post-pass: the off-by-default lint warnings that read the body's
-    // types and resolutions (J07007, J08012, J29002).
-    walk::check_lints(&mut ctx);
-    // Post-pass: the Java rules on a switch's labels together (J22004,
-    // J22006 to J22008), which need every label typed.
-    walk::check_switch_labels(&mut ctx);
-    // Post-pass: assignments to a Java `final` field outside the code that
-    // may initialize it (J21006), which need the targets' resolutions.
-    walk::check_final_field_assignments(&mut ctx);
-    // Post-pass: a guard's assignments to variables it doesn't declare
-    // (J21008), which need the targets' resolutions.
-    walk::check_guard_assignments(&mut ctx);
-    // Post-pass: a Kotlin name read through an implicit receiver that a DSL
-    // marker hides (K06004), which needs the receivers of the function
-    // literals and the completed call and path resolutions.
-    walk::check_dsl_scopes(&mut ctx);
-    // Post-pass: the expressions that read omitted function or property
-    // types, which K10001 reports at when the read reaches a cycle.
-    walk::record_implicit_return_calls(&mut ctx);
+    check_walked_body(&mut ctx);
     // Avoid building and retaining discarded lowering facts on a first-stage
     // pass that will be superseded by capture completion.
     if ctx.stage == InferenceStage::Types
@@ -1513,6 +1489,46 @@ fn inference_inner<'db>(
     }
     let (result, facts) = ctx.fixup_with_lowering_facts();
     (Arc::new(result), facts.map(Arc::new))
+}
+
+/// The checks that read the types and resolutions of a whole walked body.
+fn check_walked_body(ctx: &mut InferenceContext<'_>) {
+    // Post-pass: checked-exception flow (J23001 / J23003), which needs the
+    // completed call resolutions and expression types the walk produced.
+    walk::check_exceptions(ctx);
+    // Post-pass: type-name-as-value misuse (J08006), which needs the completed
+    // path resolutions.
+    walk::check_unexpected_type(ctx);
+    // Post-pass: uses of a deprecated member or type (J30001, J30002), which
+    // needs the completed call, field, constructor and path resolutions.
+    walk::check_deprecated_uses(ctx);
+    // Post-pass: members a serializable lambda or class uses that
+    // deserialization may not reach (J31015, J31016), which needs the
+    // completed resolutions and the lambdas' target types.
+    walk::check_serializable_access(ctx);
+    // Post-pass: a value-based class where identity is expected through an
+    // inferred type or an argument (J32006), which needs the completed
+    // types and resolutions.
+    walk::check_requires_identity(ctx);
+    // Post-pass: the off-by-default lint warnings that read the body's
+    // types and resolutions (J07007, J08012, J29002).
+    walk::check_lints(ctx);
+    // Post-pass: the Java rules on a switch's labels together (J22004,
+    // J22006 to J22008), which need every label typed.
+    walk::check_switch_labels(ctx);
+    // Post-pass: assignments to a Java `final` field outside the code that
+    // may initialize it (J21006), which need the targets' resolutions.
+    walk::check_final_field_assignments(ctx);
+    // Post-pass: a guard's assignments to variables it doesn't declare
+    // (J21008), which need the targets' resolutions.
+    walk::check_guard_assignments(ctx);
+    // Post-pass: a Kotlin name read through an implicit receiver that a DSL
+    // marker hides (K06004), which needs the receivers of the function
+    // literals and the completed call and path resolutions.
+    walk::check_dsl_scopes(ctx);
+    // Post-pass: the expressions that read omitted function or property
+    // types, which K10001 reports at when the read reaches a cycle.
+    walk::record_implicit_return_calls(ctx);
 }
 
 /// Revalidate member assignment values with the declaring body's typed
@@ -1647,9 +1663,9 @@ pub fn type_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
 /// expression-type inference walk: every single-segment `Expr::Path` in a
 /// function body is checked against the enclosing function's and (if it is a
 /// method) enclosing class's own type-parameter names, but only when
-/// the name reaches no value: a type parameter is no candidate for a value, so
-/// a local, or a property of the companion object, of its name is what the
-/// expression reads.
+/// the name reaches nothing else: a type parameter is no candidate in an
+/// expression, so a local, a property of the companion object, a class or,
+/// before a dot, a package of its name is what the expression reads.
 fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     use vlie_common::DiagnosticKind;
     use vlie_def::Modifiers;
@@ -1737,7 +1753,10 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
                 seg,
                 &InferredFacts,
             );
-            if !values.is_empty() {
+            if !values.is_empty()
+                || heads_package_path(db, func, expr_id, seg)
+                || inference(db, func).named_type(expr_id).is_some()
+            {
                 continue;
             }
             let base = *base_offset.get_or_init(|| vlie_hir::body_base_offset(db, func));
@@ -1758,6 +1777,21 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
     }
 
     out
+}
+
+/// Whether the Kotlin name `head`, read at `expr_id` in `func`, stands before
+/// a dot and names a package.
+fn heads_package_path<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    expr_id: vlie_hir::ExprId<'db>,
+    head: &str,
+) -> bool {
+    vlie_hir::body_sites(db, func)
+        .kotlin()
+        .dotted_names_in_body(&expr_id)
+        .is_some_and(|names| names.len() > 1)
+        && vlie_def::package_exists(db, vlie_common::Language::Kotlin, head)
 }
 
 /// Definition-site diagnostics for Kotlin implicit (undeclared) return types:

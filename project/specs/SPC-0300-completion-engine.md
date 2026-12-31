@@ -2,7 +2,7 @@
 id: SPC-0300
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-31
 states:
   [
     REQ-1345,
@@ -89,10 +89,8 @@ flowchart TD
 `vlie_service::completion` exposes three plain (non-Salsa) entry points:
 
 - `completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions`
-- `inline_completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<InlineSuggestion>`
 - `inline_suggestion(found: Completions) -> Option<InlineSuggestion>`
 - `override_insertion(db: &dyn Db, file: SourceFile, replace: TextRange, item: &CompletionItem, options: &FormatOptions) -> Option<OverrideInsertion>`
-- `item_file(item: &CompletionItem) -> Option<FileId>`
 
 Its public data types are `Completions`, `CompletionItem`,
 `CompletionKind`, `InlineSuggestion`, `OverrideInsertion`, and
@@ -121,7 +119,8 @@ suppress suggestions except for Javadoc block tags.
   annotation types qualify.
 - Plain names include language keywords, top-level declarations, members
   of enclosing classes, and in-scope parameters and locals. Block-local
-  declarations stay within their block.
+  declarations stay within their block, and the members of an anonymous
+  class within its body.
 - The syntax path gathers at most 1,000 prefix matches and returns at
   most 100. Matching statement keywords keep their places at a statement
   start. Inline completion uses the same candidates and tie rule.
@@ -150,9 +149,16 @@ authoritative.
 
 - A cursor at a token's start offset is outside that token; a cursor at
   a token's end offset is inside that token only when the token is still
-  open (`LINE_COMMENT`, `STRING_TEMPLATE_START`/`STRING_TEMPLATE_PART`,
-  or an unclosed string, character literal, text block, or comment
-  lacking its closing delimiter).
+  open. A `LINE_COMMENT` is, and so are the parts of a Kotlin string
+  that more of the string follows: `STRING_TEMPLATE_START`,
+  `STRING_TEMPLATE_PART` and the `TEMPLATE_ENTRY_END` of a `${}`. A
+  comment, a string or a text block is open where the lexer (`lexed`)
+  reports that its closing delimiter is missing. So a Kotlin comment is
+  open until the comments nested in it and the comment itself are
+  closed, while a Java comment ends at the first `*/`, and a Java
+  unicode escape closes what the character it stands for closes. A
+  character literal the lexer reports a fault in is open unless its text
+  ends with an unescaped quote.
 - Inside a string literal, character literal, text block, string
   template literal, line comment, or non-doc block comment, completion
   returns an empty list (`REQ-9314`).
@@ -185,18 +191,19 @@ authoritative.
    initializer still supplies context for expected-type ranking and
    local visibility.
 
-| Context variant                     | Trigger in the existing CST                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Members { owner, statics, value }` | After `.` or `?.` when the receiver resolves to a class/interface/enum/record type (including Kotlin primitive types such as `Int` resolving to `kotlin.Int`, `REQ-8773`). `statics` is `Some(true)` after a type name and `Some(false)` after a value expression. `value` is the receiver with its type at the cursor, which extensions are checked against. A Kotlin value whose type is no single class has no `owner`. |
-| `MemberTypes { owner }`             | Triggered by `type_qualifier` in any `CLASS_TYPE` or `KT_USER_TYPE` position after `.` (such as `void g(Outer.\| p)` or `new Outer.\|`) when the qualifier resolves to a type (`REQ-9322`).                                                                                                                                                                                                                                |
-| `ArrayMembers`                      | After `.` on an array receiver (`REQ-9326`).                                                                                                                                                                                                                                                                                                                                                                               |
-| `Untyped`                           | After `.`, `?.`, or `::` whenever `receiver_before` finds no receiver expression or `receiver_class` yields `None` (unknown value type, or array `::` with no `java.lang.Object`); returns an empty list (`REQ-9330`) rather than falling back to `Context::Name`, `Context::Type`, or `java.lang.Object` members, while a valid package qualifier (`Receiver::Package`) routes to `Context::Type`.                        |
-| `MethodReference { owner, value }`  | After `::` when the qualifier is a type or a value.                                                                                                                                                                                                                                                                                                                                                                        |
-| `CallableReference`                 | After a Kotlin `::` with no qualifier.                                                                                                                                                                                                                                                                                                                                                                                     |
-| `Annotation`                        | After `@` outside doc comments (`REQ-9320`, `REQ-9332`).                                                                                                                                                                                                                                                                                                                                                                   |
-| `Import { qualifier }`              | Inside an `IMPORT_DECL` or `KT_IMPORT_DIRECTIVE`.                                                                                                                                                                                                                                                                                                                                                                          |
-| `Type`                              | After `new`, `extends`, `implements`, `throws`, `instanceof`, `is`, `as`, `as?`, or a Kotlin type annotation `:`.                                                                                                                                                                                                                                                                                                          |
-| `Name`                              | Any other code position.                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Context variant                     | Trigger in the existing CST                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Members { owner, statics, value }` | After `.` or `?.` when the receiver resolves to a class/interface/enum/record type (including Kotlin primitive types such as `Int` resolving to `kotlin.Int`, `REQ-8773`). `statics` is `Some(true)` after a type name and `Some(false)` after a value expression. `value` is the receiver with its type at the cursor, which extensions are checked against. A Kotlin value whose type is no single class has no `owner`.                           |
+| `MemberTypes { owner }`             | Triggered by `type_qualifier` in any `CLASS_TYPE` or `KT_USER_TYPE` position after `.` (such as `void g(Outer.\| p)` or `new Outer.\|`) when the qualifier resolves to a type (`REQ-9322`).                                                                                                                                                                                                                                                          |
+| `ArrayMembers`                      | After `.` on an array receiver (`REQ-9326`).                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `Untyped`                           | After `.`, `?.`, or `::` whenever `receiver_before` finds no receiver expression or `receiver_class` yields `None` (unknown value type, or array `::` with no `java.lang.Object`); returns an empty list (`REQ-9330`), as does an import after the last name of its path, rather than falling back to `Context::Name`, `Context::Type`, or `java.lang.Object` members, while a package qualifier (`Receiver::Package`) routes to `Context::Package`. |
+| `MethodReference { owner, value }`  | After `::` when the qualifier is a type or a value.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `CallableReference`                 | After a Kotlin `::` with no qualifier.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `Annotation`                        | After `@` outside doc comments (`REQ-9320`, `REQ-9332`).                                                                                                                                                                                                                                                                                                                                                                                             |
+| `Package { qualifier, types }`      | After `.` outside an import when the qualifier names a package, and, in a type, whenever it names no type. `types` is true in a type and after `new`.                                                                                                                                                                                                                                                                                                |
+| `Import { qualifier }`              | Inside an `IMPORT_DECL` or `KT_IMPORT_DIRECTIVE`, after `import`, `static` or a `.`. The directive ends with its `;` or, in Kotlin, with its line unless the path is still open there.                                                                                                                                                                                                                                                               |
+| `Type`                              | After `new`, `extends`, `implements`, `throws`, `instanceof`, `is`, `as`, `as?`, or a Kotlin type annotation `:`.                                                                                                                                                                                                                                                                                                                                    |
+| `Name`                              | Any other code position.                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 **Receiver lookup (`receiver_before` and `receiver_class`, `REQ-8758`,
 `REQ-8773`)**:
@@ -207,13 +214,14 @@ authoritative.
   the immediately preceding sibling expression (or unterminated
   `EXPR_STMT` expression) in the grandparent when no significant token
   separates it from the operator.
+- A receiver in parentheses, `(b).`, is the expression in them.
 - `receiver_class` resolves the receiver in this order:
   1. A Kotlin `this@Label` whose label names an enclosing class
      declaration returns that class, before any source map lookup, so an
      inner class's own members never stand for the labeled outer class.
   2. The receiver expression's source-map entry, read through HIR
-     accessors across `file_bodies`, whose inferred type or named type
-     gives the receiver.
+     accessors in the bodies `cursor_scope::bodies_at` finds, whose
+     inferred type or named type gives the receiver.
   3. When the receiver has no source map entry, `completion::unlowered`
      resolves it structurally. Java parses `this` after a dot as
      qualified `this` when the receiver is a name such as `Outer`. After
@@ -290,11 +298,16 @@ Each `Context` gathers candidates from the database:
   class of a local class, an anonymous class or a Kotlin object
   expression is found by the declaration site its creating body records,
   so `o.hidden` on `val o = object { private fun hidden() {} }` is
-  offered at `this.` inside the object and not at `o.` outside it. In
-  Java, static vs. instance filtering follows `statics`; in Kotlin, the
-  `want_static != is_static` check is bypassed (`!kotlin`). After a type
-  name (`statics == Some(true)`), accessible member types of `owner`
-  join the list (`REQ-9322`).
+  offered at `this.` inside the object and not at `o.` outside it.
+  `statics` keeps the static members after a type name and the instance
+  ones after a value, in Java and in Kotlin; the name of a Kotlin
+  `object` is a value. After a type name (`statics == Some(true)`),
+  accessible member types of `owner` join the list (`REQ-9322`). The
+  detail of a method, here and in every other context, writes a
+  parameter that takes any number of arguments as the language declares
+  it, `int... xs` or `vararg xs: Int` (`items::parameter_texts`). A
+  member of a local or an anonymous class gains the expected-type points
+  as any other.
 - **`MemberTypes`**: collects accessible member types of `owner` and its
   supertypes (`REQ-9322`), enforcing private (same top-level class) and
   package-private (same package) visibility and discovering classpath
@@ -320,21 +333,31 @@ Each `Context` gathers candidates from the database:
   post-sort ranking, stopping after `LIMIT` matches or `2 * LIMIT` (200)
   non-annotation drops (`REQ-9320`).
 - **`Import`**: offers the next package segment
-  (`CompletionKind::Module`) or type under `qualifier` from workspace
-  types and `classpath_types`.
+  (`CompletionKind::Module`) or type under `qualifier` that the typed
+  prefix matches, from workspace types, the classpath class index and,
+  for member types, `classpath_types` (`REQ-1353`). A workspace type is
+  offered only where the file can access it. A type of the unnamed
+  package is offered to Kotlin alone, since no Java import names one
+  (JLS 7.5).
+- **`Package`**: offers the subpackages and types that an import of the
+  same qualifier offers, and in Kotlin the package's typealiases,
+  functions and properties, or its typealiases alone where a type goes.
+  The qualifier names them already, so none carries an import. A type
+  gains the expected-type match as in `Type`.
 - **`Type`**: in a Kotlin file, the typealiases that the callable index
   finds (below) join the list. It gathers workspace types (same-file
-  `+40`, imported `+30`, same-package `+20`, other top-level or
-  accessible nested member types as qualified imports `+5` per
-  `REQ-9334`), classpath types from `classpath_types` (excluding JDK
-  internal packages and Kotlin `*Kt` file facades; top-level types of
-  the file's own package score `+20` and of an implicit package `+30`,
-  others `+5`; the implicit packages are `java.lang` in Java and
-  `TargetPlatform::kotlin_imports` in Kotlin; a type whose simple name
-  another named import holds scores `+5` and carries its qualified name
-  as the inserted text), and in both languages the member types declared
-  or inherited by enclosing classes (`enclosing_member_types`,
-  `REQ-9338`, JLS 8.5).
+  `+40`, imported `+30`, same-package `+20`, other top-level or nested
+  member types as qualified imports `+5` per `REQ-9334`; a type of
+  another file only where the file can access it, which the ranking asks
+  of a top-level type of another package), classpath types from
+  `classpath_types` (excluding JDK internal packages and Kotlin `*Kt`
+  file facades; top-level types of the file's own package score `+20`
+  and of an implicit package `+30`, others `+5`; the implicit packages
+  are `java.lang` in Java and `TargetPlatform::kotlin_imports` in
+  Kotlin; a type whose simple name another named import holds scores
+  `+5` and carries its qualified name as the inserted text), and in both
+  languages the member types declared or inherited by enclosing classes
+  (`enclosing_member_types`, `REQ-9338`, JLS 8.5).
 - **`Name`**: combines:
 
 1. Locals and parameters (`+50`) come from the scope in force at the
@@ -349,13 +372,15 @@ Each `Context` gathers candidates from the database:
    remain in force, including every bound component of a completed
    Kotlin destructuring declaration. For equal source ranges, both the
    next node and the last node use the outermost scope, since a
-   statement that closes a block records the scope outside it. The body
-   in force is found without lowering unrelated bodies:
-   `cursor_scope::bodies_at` reads the file's declaration ranges from
-   the tracked `owner_ranges(db, file)` (`lru = 128`, sized by
-   `vlie_service::set_memo_capacity`), whose entries are the top-level
-   functions, members, Kotlin class initialization steps (each
-   initializer and `init` block, addressed by
+   statement that closes a block records the scope outside it. A body or
+   a block without its closing brace holds all blanks and comments up to
+   the end of the file, as does the class around it
+   (`cursor_scope::unclosed_around`). The body in force is found without
+   lowering unrelated bodies: `cursor_scope::bodies_at` reads the file's
+   declaration ranges from the tracked `owner_ranges(db, file)`
+   (`lru = 128`, sized by `vlie_service::set_memo_capacity`), whose
+   entries are the top-level functions, members, Kotlin class
+   initialization steps (each initializer and `init` block, addressed by
    `FunctionLoc::class_init`), annotation bodies of the file, and the
    file-scope executable statement body of a Kotlin script, sorted by
    start. It takes the innermost syntax ancestor of the cursor whose
@@ -388,15 +413,16 @@ Each `Context` gathers candidates from the database:
    around the class whose member the cursor's body is. A receiver whose
    class shares a `@DslMarker` annotation with a nearer lambda receiver
    is hidden, as are the members of an enclosing class that shares one.
-   A nullable receiver offers no member, since a bare name can't reach
-   one. A local hides a property or field of its name. A configured
-   Kotlin DataFrame compiler plugin supplies schema properties for each
-   typed receiver. Their completion details give the substituted element
-   or column type, and accepting a property requires no import. An
-   ordinary member or a nearer local hides a generated property of the
-   same name. The same candidates are available after a non-null
-   explicit value receiver or a safe-call qualifier. A nullable receiver
-   does not offer a generated column after an ordinary dot.
+   A receiver whose type is a type parameter offers the members of its
+   bounds. A nullable receiver offers no member, since a bare name can't
+   reach one. A local hides a property or field of its name. A
+   configured Kotlin DataFrame compiler plugin supplies schema
+   properties for each typed receiver. Their completion details give the
+   substituted element or column type, and accepting a property requires
+   no import. An ordinary member or a nearer local hides a generated
+   property of the same name. The same candidates are available after a
+   non-null explicit value receiver or a safe-call qualifier. A nullable
+   receiver does not offer a generated column after an ordinary dot.
 3. Members of enclosing classes (innermost first, `-5` per nesting
    level).
 4. All `Type` candidates (including `enclosing_member_types` in both
@@ -430,11 +456,10 @@ named, star or default import brings in (`+30`), needs no import. Any
 other carries the import of its qualified name (`+5`), or, where another
 named import holds the simple name, inserts the qualified name, in the
 text and in the snippet alike, a segment that is no identifier in
-backticks. A declaration of the root package isn't offered to a file of
-another package, and an extension that only a qualified name could reach
-isn't offered. A declaration imported under an alias is offered by the
-alias. An extension that needs no import is a `Member` candidate
-(`+35`).
+backticks. An extension that only a qualified name could reach isn't
+offered. A type or a declaration imported under an alias is offered by
+the alias alone. An extension that needs no import is a `Member`
+candidate (`+35`).
 
 The overloads of one top-level name in one package are one item. An item
 starts with the declaration's qualified name alone, and the ranking
@@ -471,11 +496,15 @@ ranks with the members (below the locals, ordered with them by the
 expected type), and one that only matches by scattered letters ranks
 with the remote types.
 
-At a statement start (`statement_start`), matching
-`JAVA_STATEMENT_KEYWORDS` or `KOTLIN_STATEMENT_KEYWORDS` are partitioned
-ahead of the `LIMIT = 100` cap without boosting their score and then
-re-sorted among the remaining `LIMIT - required.len` items so classpath
-types cannot push them out (`REQ-9318`).
+A statement starts after a block's or a Kotlin lambda's `{`, a case
+label, the arrow of a `when` entry or of a lambda, a statement header's
+`)`, `else` or `do`, and after a statement of a block that ends there,
+with `;` or `}` in Java and with a line break in Kotlin. At a statement
+start (`statement_start`), matching `JAVA_STATEMENT_KEYWORDS` or
+`KOTLIN_STATEMENT_KEYWORDS` are partitioned ahead of the `LIMIT = 100`
+cap without boosting their score and then re-sorted among the remaining
+`LIMIT - required.len` items so classpath types cannot push them out
+(`REQ-9318`).
 
 ### Kotlin extensions
 
@@ -529,7 +558,8 @@ override and doesn't declare yet (`REQ-8774`). The class is a declared,
 local or anonymous class, an enum constant's body or a Kotlin object
 expression. The position is read from the body's tokens since its last
 member, so a half-written declaration that parses as something else
-still counts.
+still counts. The text of a string and a name spelled as a modifier,
+such as the value in `val x = actual`, are part of the member before.
 
 - **Kotlin**: the cursor follows `override`, with any other modifiers
   around it, and optionally `fun`, `val` or `var`, which limit the list
@@ -548,13 +578,25 @@ Methods come from `vlie_infer::inherited_method_closure`, so private
 members, static interface methods and package-private members of another
 package are absent, and Kotlin properties from the closure's types. Two
 methods are one when their names and parameter erasures as members of
-the class agree; the most derived declaration wins. A `final` or
-`static` member is left out, and so are `equals`, `hashCode` and
-`toString` in an interface of either language, which may not implement
-them. A Kotlin declaration also needs `open`, `abstract`, `override` or
-an interface owner when a Kotlin file reads it, and of
-`java.lang.Object` a Kotlin file takes only `equals`, `hashCode` and
-`toString`.
+the class agree, with a Kotlin class and the JVM class it is taken as
+one; the most derived declaration wins. A `final` or `static` member is
+left out, and so are `equals`, `hashCode` and `toString` in an interface
+of either language, which may not implement them. A Kotlin declaration
+also needs `open`, `abstract`, `override` or an interface owner when a
+Kotlin file reads it, and of `java.lang.Object` a Kotlin file takes only
+`equals`, `hashCode` and `toString`. It takes no accessor of a compiled
+Kotlin property, which it overrides as the property.
+
+A Kotlin file overrides the methods of a Java class that a Kotlin type
+stands for, and of its subclasses, as that type declares them:
+`Collection.size()` as the property `size`, `Map.keySet()` as `keys`,
+`List.remove(int)` as `removeAt`, `Collection.remove(Object)` as
+`remove(element: E)`, and `iterator()` with a `MutableIterator`. The
+match goes by the usage keys of the two members (`SPC-0270`). A Java
+class that narrows the result to another class keeps its own result
+type, as `ConcurrentSkipListMap.keySet()` its `NavigableSet`. Such a
+property isn't offered after `fun`, and a member that the class already
+overrides with Kotlin's parameter types isn't offered again.
 
 An item's label is the member's name, its `detail` the signature it
 declares and its `symbol` the overridden member. An abstract member
@@ -564,17 +606,50 @@ scores `+45`, any other `+40`.
 
 - The declaring type's parameters take the arguments the class gives
   them. A class name the file doesn't read by its simple name is written
-  qualified, so accepting adds no import. A Kotlin override of a Java
-  signature writes `Any`, `Int?` and the other Kotlin classes, and
-  `IntArray` for `int[]`. An unwritten Kotlin result type is the
-  inferred one.
+  qualified, so accepting adds no import; Kotlin quotes a package
+  segment that is a keyword. A type parameter of the method whose name
+  one of those arguments uses gets a new name, as `T2`. An unwritten
+  Kotlin result type is the inferred one, and a member whose inferred
+  type no declaration can write is not offered.
+- A Kotlin override of a Java signature writes the Kotlin class of each
+  mapped Java one: `Any`, `Int?`, `Map.Entry`, and `IntArray` for
+  `int[]`. A raw type takes `*` arguments. A wildcard that opposes the
+  variance of the Kotlin parameter becomes `*`, except that a collection
+  with a `? super` element is the mutable one,
+  `MutableCollection<in T>`. The parameter of a Java `equals(Object)` is
+  `Any?`, or `kotlin.Any?` where the file gives the name `Any` to
+  another class. A type is nullable where an annotation says so, as
+  `String?` for `@Nullable String`, and otherwise non-null, except that
+  the wrapper class of a primitive is nullable unless it is known to be
+  non-null: `Int?` for `Integer` and `Int` for `@NotNull Integer`. In a
+  `@NullMarked` scope (`vlie_infer::java_null_marked`) every unannotated
+  type is known to be, type arguments included, and a type parameter
+  bounded by `Object` is written `<T : Any>`. A class file's annotation
+  on a type argument or a bound is not read.
+- An override of a compiled Kotlin member reads the metadata in Kotlin
+  and the JVM signature in Java. Java writes a `vararg` parameter that
+  isn't the last as an array, and gives a parameter whose name it
+  reserves another one, as `defaultValue`. It overrides an `internal`
+  member by its JVM name, `f$core` in the module `core`, or by its
+  Kotlin name where the compilation has no module name. A member whose
+  JVM name Java can't write, such as a function with a value class
+  parameter, is not offered.
+- A member inherited from a raw supertype has its erased signature (JLS
+  4.8).
+- What a declaration leaves out is decided by the class a type names,
+  not by its spelling: the result `kotlin.Unit`, a bound `kotlin.Any?`,
+  and in Java a lone bound `java.lang.Object`. A class of the project
+  named `Unit`, `Any` or `Object` is written. Java writes `void` for a
+  Kotlin function whose inferred result is `Unit`.
 - Java writes `@Override` unless it is already there
   (`@java.lang.Override` when another type binds the name), keeps a
   written wider visibility, writes `default` in an interface and repeats
   the `throws` clause.
-- Kotlin writes `override`, keeps `protected`, `internal` and `suspend`,
-  writes member extension receivers, and moves the bounds of a multiply
-  bounded type parameter to a `where` clause.
+- Kotlin writes `override`, keeps `protected`, `internal`, `suspend` and
+  a written `public` that widens the inherited visibility, writes the
+  context parameters and the receiver of a function or property, and
+  moves the bounds of a multiply bounded type parameter to a `where`
+  clause.
 - A qualified generic type keeps the type arguments of its enclosing
   classes. Types are rewritten down to 32 levels of nesting; deeper ones
   stand as declared.
@@ -598,8 +673,9 @@ Inline completion never suggests a stub.
 At the start of an argument of a Kotlin call, after `(` or `,`,
 completion offers `name =` for each parameter the argument can name,
 inserting `name = `, or the name alone before an existing `=`. The
-overloads are those signature help lists (`SPC-0310`); only Kotlin
-declarations qualify, since Java parameters can't be named.
+overloads are those signature help lists (`SPC-0310`); a Java method
+qualifies with the names of the Kotlin function it overrides, since no
+other parameter of Java can be named.
 `vlie_infer::kotlin_nameable_parameters` decides for each overload:
 
 - The other arguments, those after the cursor and a trailing lambda
@@ -628,15 +704,27 @@ lines the receiver spans. The receiver's text is the expression written
 before the dot, ending on the dot's line. `super` is no expression, so
 it gets no template.
 
-| Label    | Offered for                                                                                                                                     | Snippet                                        |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `let`    | any expression                                                                                                                                  | `expr.let { $0 }`                              |
-| `also`   | any expression                                                                                                                                  | `expr.also { $0 }`                             |
-| `apply`  | any expression                                                                                                                                  | `expr.apply { $0 }`                            |
-| `if`     | a `kotlin.Boolean` that is not nullable                                                                                                         | `if (expr) {` newline, `$0`, `}`               |
-| `for`    | a non-nullable value whose class declares or inherits `operator fun iterator()`, or is or extends an array, `Iterator`, `Map` or `CharSequence` | `for (${1:item} in expr) {` newline, `$0`, `}` |
-| `val`    | any expression                                                                                                                                  | `val ${1:name} = expr$0`                       |
-| `return` | any expression                                                                                                                                  | `return expr$0`                                |
+| Label    | Offered for                                                                                     | Snippet                                        |
+| -------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `let`    | any expression                                                                                  | `expr.let { $0 }`                              |
+| `also`   | any expression                                                                                  | `expr.also { $0 }`                             |
+| `apply`  | any expression                                                                                  | `expr.apply { $0 }`                            |
+| `if`     | a `kotlin.Boolean` that is not nullable                                                         | `if (expr) {` newline, `$0`, `}`               |
+| `for`    | a non-nullable value that Kotlin's `for` can loop over, as `vlie_infer::for_loop_takes` decides | `for (${1:item} in expr) {` newline, `$0`, `}` |
+| `val`    | any expression                                                                                  | `val ${1:name} = expr$0`                       |
+| `return` | any expression                                                                                  | `return expr$0`                                |
+
+`for_loop_takes` looks up the functions of the loop as the convention
+diagnostics do (`SPC-1690`): `iterator()` on each class that the type at
+the cursor gives the value members of, a smart cast's and a type
+parameter's bounds included, and `hasNext()` and `next()` on its result.
+An array needs no lookup. Each function has to be a member or an
+extension in scope that takes no argument and is an operator, by its
+modifier, by a function it overrides or as a Java method, and
+`hasNext()` has to give a `Boolean` known not to be null, which a Java
+method's boxed `Boolean` without an annotation isn't. A nullable result
+of `iterator()` needs extensions that take `null`. As kotlinc does, the
+lookup accepts a member whatever its visibility.
 
 The receiver text escapes `\`, `$` and `}` as snippet text. A client
 without snippet support receives the same text with no tab stops in
@@ -653,15 +741,24 @@ nullable, so it gets neither `if` nor `for`.
 `expected_type` uses the surrounding syntax and the requesting file’s
 class view.
 
-- A thrown expression expects `Throwable`.
-- `if`, `while`, and `do-while` conditions and operands of `!`, `&&`,
-  and `||` expect a boolean.
+- A thrown expression expects `Throwable`, `kotlin.Throwable` in Kotlin.
+- `if`, `while`, and `do-while` conditions, between the parentheses of
+  the statement, and operands of `!`, `&&`, and `||` expect a boolean,
+  `kotlin.Boolean` in Kotlin.
 - A return expression uses the declared result type of its enclosing
-  method or function.
+  method or function. One in a lambda, an anonymous function or a
+  property accessor expects nothing.
 - Initializers use the declaration’s type annotation. An assignment uses
-  the inferred or declared type of its left operand.
-- An argument uses the corresponding parameter type of the resolved
-  method or constructor.
+  the inferred or declared type of its left operand, for the value on
+  its right alone.
+- An argument uses, by the matching of signature help
+  (`signature::argument_type_ref`), the parameter type of the resolved
+  method or constructor, a named Kotlin argument the parameter of that
+  name. Each argument of a variable number of them uses the element
+  type.
+- The operands of a comparison, an index, and the body of a lambda or of
+  a statement expect nothing from the expression around them. A branch
+  of a Kotlin `if` expects what the `if` does.
 
 The service resolves written types in their declaring scope and reads
 inferred binding types for locals. `type_match` uses `SubtypeChecker`
@@ -670,9 +767,18 @@ gains `+100`. Type positions compare workspace types semantically and
 classpath types by their archive-qualified identity, keeping broad
 classpath searches lazy. Unresolved types receive no bonus.
 
+A Kotlin member or extension that writes no type, a property or a
+function with an expression body, gains the points by its inferred type
+(`expression_types::inferred_member_type`), also when Java reads it. Its
+type is inferred only where a type is expected and only for the items
+the ranking walks to fill the list, at most `LIMIT + 1` a request,
+because it needs the member's body. The list is then sorted again. A
+member ranked below those items keeps its place, and the list is
+`is_incomplete`, so the next typed letter asks again.
+
 Gathering never excludes candidates by expected type; within a locality
 group wrong-type candidates stay in the list ranked below matches,
-because running full expected-type inference during gathering would add
+because telling the type of every candidate during gathering would add
 latency to every gather call (distinct from `TypeRef` bounds filtering).
 
 Every gathered candidate is filtered by `name_score` and scored as the
@@ -773,7 +879,13 @@ collecting external telemetry:
   `vlie_service::imports::ImportBlock`)**:
 - If another named import already binds the same simple name,
   `Imports::offer` emits no import and sets `insert` to the fully
-  qualified name at the call site (`REQ-1349`).
+  qualified name at the call site (`REQ-1349`). Kotlin writes a segment
+  that is no identifier in backticks, in the import too.
+- `importable::package_is_importable` says whether an import can name a
+  declaration of a package, for completion and the import fix alike: no
+  Java import names a type of the unnamed package or a member of one
+  (JLS 7.5.1). A Java file of a named package is therefore offered none,
+  and a file of the unnamed package needs no import for one.
 - Otherwise, `import` holds the FQN and `import_transaction` inserts it
   through `ImportBlock`: Java places single-type imports in path order
   after module imports and, by default, before static imports (after
@@ -861,15 +973,14 @@ boost.
 `textDocument/inlineCompletion` registers at
 `AvailabilityLevel::FullSemantic`. The handler re-ranks
 `vlie_service::completion` with the session recency boosts and picks its
-suggestion through `vlie_service::inline_suggestion`, which
-`vlie_service::inline_completion` also uses on the unboosted list, so
-after an accept it suggests the candidate `textDocument/completion`
-ranks first (`REQ-9836`). Inline completion reuses completion's
-top-ranked candidate rather than a statistical multi-token model because
-guessed suggestions would violate Vlie's zero-false-positive guarantee.
-It returns the first-ranked candidate from `completion`, skipping
-postfix templates because inline text replaces only the typed prefix, as
-inline text over `replace`, and returns `None` when:
+suggestion through `vlie_service::inline_suggestion`, so after an accept
+it suggests the candidate `textDocument/completion` ranks first
+(`REQ-9836`). Inline completion reuses completion's top-ranked candidate
+rather than a statistical multi-token model because guessed suggestions
+would violate Vlie's zero-false-positive guarantee. It returns the
+first-ranked candidate from `completion`, skipping postfix templates
+because inline text replaces only the typed prefix, as inline text over
+`replace`, and returns `None` when:
 
 - no prefix has been typed (`replace` is empty),
 - only postfix templates match,
@@ -885,8 +996,7 @@ inline text over `replace`, and returns `None` when:
   positions, or unreadable positions) return an empty completion list. A
   panic inside `completion` is logged and answers an empty, incomplete
   list instead of an LSP `InternalError`; a `salsa::Cancelled` still
-  unwinds and cancels the request. `inline_completion` inherits this
-  guard because it calls `completion`.
+  unwinds and cancels the request.
 - A newer `textDocument/completion` for the same document supersedes the
   earlier request (`REQ-1355`). Closing the document or sending
   `$/cancelRequest` also stops it. The executor answers

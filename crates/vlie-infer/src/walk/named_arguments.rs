@@ -7,7 +7,7 @@
 
 use rowan::TextRange;
 use vlie_def::{KotlinValueParam, LastArgument};
-use vlie_hir::{Expr, ExprId, FunctionLoc, InferenceResult};
+use vlie_hir::{Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{InferTy, Type};
@@ -15,7 +15,7 @@ use vlie_types::{InferTy, Type};
 use crate::context::InferenceContext;
 
 use super::candidate::{Candidate, Site};
-use super::kotlin_call::KotlinSelection;
+use super::kotlin_call::{KotlinSelection, effective_kotlin_parameters};
 use super::overload::arg_type;
 
 /// [`crate::kotlin_nameable_parameters`], reading the argument types from
@@ -73,21 +73,8 @@ pub(crate) fn nameable_parameters<'db>(
             .iter()
             .map(|&(owner, member_index)| {
                 db.unwind_if_revision_cancelled();
-                // A facade's member is a top-level function of its file.
-                let name = match owner.origin(db) {
-                    DeclOrigin::Source(file) if ctx.type_decl(owner).is_kotlin_file_facade(db) => {
-                        ResolvedName::TopLevelFn {
-                            file,
-                            item_index: member_index,
-                        }
-                    }
-                    _ => ResolvedName::Member {
-                        owner,
-                        member_index,
-                    },
-                };
-                let Some((params, vararg_is_element)) =
-                    super::kotlin_call::effective_kotlin_parameters(&ctx, &name)
+                let name = declared_name(&ctx, owner, member_index);
+                let Some((params, vararg_is_element)) = effective_kotlin_parameters(&ctx, &name)
                 else {
                     return Vec::new();
                 };
@@ -108,6 +95,50 @@ pub(crate) fn nameable_parameters<'db>(
             })
             .collect(),
     )
+}
+
+/// The method or constructor `member_index` of `owner` as a call resolves to it.
+fn declared_name<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> ResolvedName<'db> {
+    match owner.origin(ctx.db) {
+        // A facade's member is a top-level function of its file.
+        DeclOrigin::Source(file) if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db) => {
+            ResolvedName::TopLevelFn {
+                file,
+                item_index: member_index,
+            }
+        }
+        _ => ResolvedName::Member {
+            owner,
+            member_index,
+        },
+    }
+}
+
+/// The value parameters to which a Kotlin call in the body of `func` passes
+/// the arguments of each of `members`: with the names an argument can give
+/// them, empty where it can give none, and the defaults, those inherited from
+/// an overridden function too. `None` for a Java method that inherits neither.
+pub fn kotlin_value_parameters<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    members: &[MemberId<'db>],
+) -> Vec<Option<Vec<KotlinValueParam>>> {
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return vec![None; members.len()];
+    };
+    let body = vlie_hir::function_body(db, func);
+    let ctx = InferenceContext::new(db, func, body, vlie_resolve::file_import_map(db, file));
+    members
+        .iter()
+        .map(|member| {
+            let name = declared_name(&ctx, member.owner, member.index);
+            effective_kotlin_parameters(&ctx, &name).map(|(params, _)| params)
+        })
+        .collect()
 }
 
 #[expect(

@@ -11,13 +11,13 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::SyntaxKind;
 use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
-use vlie_parser::SyntaxNode;
+use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::Nullability;
 
 use crate::navigation::{
-    annotation_name, enclosing_class_path, imported_callables, in_annotation, is_qualified_name,
-    is_type_arguments, name_of, name_segments, qualified_symbol,
+    annotation_name, directive_type_names, enclosing_class_path, imported_callables, in_annotation,
+    is_qualified_name, is_type_arguments, name_of, name_segments, qualified_symbol,
 };
 use crate::spelling::{
     Spellings, UseToken, convention_resolutions, naming_expr, operator_resolutions, operator_use,
@@ -547,14 +547,24 @@ fn access(expr: &SyntaxNode) -> ReferenceKind {
     }
 }
 
-/// The packages and types each qualified name mentions, segment by segment.
+/// The packages and types each qualified name mentions, segment by segment,
+/// those of Java module directives included.
 fn qualified_references<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     root: &SyntaxNode,
     found: &mut FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)>,
 ) {
-    for reference in root.descendants().filter(|n| is_qualified_name(n.kind())) {
+    for reference in root.descendants() {
+        if reference.kind() == SyntaxKind::MODULE_DIRECTIVE {
+            for name in directive_type_names(&reference) {
+                name_references(db, file, &reference, &name, ReferenceKind::TypeRef, found);
+            }
+            continue;
+        }
+        if !is_qualified_name(reference.kind()) {
+            continue;
+        }
         let nested = reference
             .ancestors()
             .skip(1)
@@ -570,23 +580,42 @@ fn qualified_references<'db>(
             }
             _ => ReferenceKind::TypeRef,
         };
-        let segments = name_segments(&reference);
-        let Some(first) = segments.first() else {
-            continue;
-        };
-        let enclosing = enclosing_class_path(first);
-        for end in 1..=segments.len() {
-            let prefix = &segments[..end];
-            let range = prefix[end - 1].text_range();
-            if let Some(symbol) = qualified_symbol(db, file, reference.kind(), prefix, &enclosing) {
+        name_references(
+            db,
+            file,
+            &reference,
+            &name_segments(&reference),
+            kind,
+            found,
+        );
+    }
+}
+
+/// The packages and types that the qualified name `segments`, a use of
+/// `kind` in `reference`, mentions.
+fn name_references<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    reference: &SyntaxNode,
+    segments: &[SyntaxToken],
+    kind: ReferenceKind,
+    found: &mut FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)>,
+) {
+    let Some(first) = segments.first() else {
+        return;
+    };
+    let enclosing = enclosing_class_path(first);
+    for end in 1..=segments.len() {
+        let prefix = &segments[..end];
+        let range = prefix[end - 1].text_range();
+        if let Some(symbol) = qualified_symbol(db, file, reference.kind(), prefix, &enclosing) {
+            found.insert((symbol, range, kind));
+        }
+        // An import's last name names the functions and properties of that
+        // name too.
+        if kind == ReferenceKind::Import && end == segments.len() {
+            for symbol in imported_callables(db, file, prefix) {
                 found.insert((symbol, range, kind));
-            }
-            // An import's last name names the functions and properties of
-            // that name too.
-            if kind == ReferenceKind::Import && end == segments.len() {
-                for symbol in imported_callables(db, file, prefix) {
-                    found.insert((symbol, range, kind));
-                }
             }
         }
     }

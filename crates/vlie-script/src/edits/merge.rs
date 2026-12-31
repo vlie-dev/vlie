@@ -130,14 +130,20 @@ pub(super) fn merge(
             .map_err(|e| e.to_string())?;
     }
     postprocess.sort_unstable();
+    let (rewritten, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut tx.file_edits)
+        .into_iter()
+        .partition(|edit| postprocess.binary_search(&edit.file).is_ok());
+    tx.file_edits = kept;
+    let rewritten: FxHashMap<FileId, FileEdit> = rewritten
+        .into_iter()
+        .map(|edit| (edit.file, edit))
+        .collect();
     for id in postprocess {
         let file = db.lookup_file(id).ok_or("the file is gone")?;
         let original = file.content(db);
         let crlf = original.contains("\r\n");
-        let mut text = tx
-            .file_edits
-            .iter()
-            .find(|edit| edit.file == id)
+        let mut text = rewritten
+            .get(&id)
             .map_or_else(|| original.to_string(), |edit| apply(original, &edit.edits));
         let options = run.analysis().format_options(db, id);
         if organize.contains(&id) {
@@ -163,7 +169,6 @@ pub(super) fn merge(
             .map_err(|error| error.to_string())?;
             text = match_line_endings(&formatted, crlf);
         }
-        tx.file_edits.retain(|edit| edit.file != id);
         if text != original.as_ref() {
             if mode == MergeMode::Final {
                 run.charge_items(1 + text.len() as u64);
@@ -380,22 +385,19 @@ mod tests {
             range: TextRange::new(25.into(), 26.into()),
             new_text: "b".into(),
         };
-        let tx = RefactoringTransaction {
-            label: "multi-view".into(),
-            file_edits: vec![
-                FileEdit {
-                    file: file_id,
-                    content_hash: hash,
-                    edits: vec![edit_x.clone()],
-                },
-                FileEdit {
-                    file: file_id,
-                    content_hash: hash,
-                    edits: vec![edit_x, edit_y],
-                },
-            ],
-            ..RefactoringTransaction::default()
-        };
+        let mut tx = RefactoringTransaction::new("multi-view");
+        tx.file_edits = vec![
+            FileEdit {
+                file: file_id,
+                content_hash: hash,
+                edits: vec![edit_x.clone()],
+            },
+            FileEdit {
+                file: file_id,
+                content_hash: hash,
+                edits: vec![edit_x, edit_y],
+            },
+        ];
         let merged = merge(
             &run,
             db.db(),

@@ -1,9 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+mod detached;
+mod detached_java;
+
 use std::cell::OnceCell;
 use std::sync::Arc;
 
+pub use detached::{detached_kotlin_inference, is_subtype_in_scope};
+pub use detached_java::{DetachedArgument, detached_java_argument};
 use la_arena::ArenaMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -1008,6 +1013,11 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) enclosing_write_values: FxHashMap<ExprId<'db>, Option<Type<'db>>>,
     /// Lexical results available during member revalidation.
     pub(crate) enclosing_overrides: FxHashMap<FunctionLoc<'db>, LexicalEnvironment<'db>>,
+    /// The signatures methods are read with in place of those they declare.
+    pub(crate) changed_signatures: Option<Arc<crate::ChangedSignatures<'db>>>,
+    /// With changed signatures, the Kotlin calls that several methods take as
+    /// far as inference knows.
+    pub(crate) undecided_calls: FxHashSet<ExprId<'db>>,
     /// Ephemeral lexical frames of live ancestors of an inner PCLA pass.
     pub(crate) live_pcla_ancestors: FxHashMap<FunctionLoc<'db>, Arc<LivePclaFrame<'db>>>,
     /// Whether a lexical ancestor has candidate captures.
@@ -1604,6 +1614,8 @@ impl<'db> InferenceContext<'db> {
             enclosing_captures: FxHashMap::default(),
             enclosing_write_values: FxHashMap::default(),
             enclosing_overrides: FxHashMap::default(),
+            changed_signatures: None,
+            undecided_calls: FxHashSet::default(),
             live_pcla_ancestors: FxHashMap::default(),
             enclosing_has_captures: false,
             assignment_values: FxHashMap::default(),

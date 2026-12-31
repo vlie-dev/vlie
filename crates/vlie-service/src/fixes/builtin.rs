@@ -3,10 +3,12 @@
 
 //! Built-in quick-fix providers for imports.
 
-use rowan::TextRange;
+use std::cell::LazyCell;
+
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 
+use super::qualify::NameUse;
 use super::{FixData, FixProvider, QuickFixContext};
 
 /// Import a type an unresolved name names (REQ-8770), in Java and Kotlin.
@@ -53,42 +55,26 @@ impl FixProvider for AddImport {
             return Vec::new();
         };
         let (db, file) = context.file();
-        let qualify_range = {
-            let content = file.content(db);
-            let start: usize = diagnostic.range.start().into();
-            let end: usize = diagnostic.range.end().into();
-            if content.get(start..end) == Some(name.as_str()) {
-                diagnostic.range
-            } else if content
-                .get(start..end)
-                .is_some_and(|slice| slice.starts_with(name.as_str()))
-            {
-                TextRange::new(
-                    diagnostic.range.start(),
-                    diagnostic.range.start() + rowan::TextSize::of(name.as_str()),
-                )
-            } else {
-                diagnostic.range
-            }
-        };
-        context
-            .choices(diagnostic, name)
-            .iter()
-            .map(|(fqn, qualify)| {
-                if *qualify {
-                    let title = format!("Qualify as '{fqn}'");
-                    let fix = FixData::QualifyName {
-                        fqn: fqn.clone(),
-                        start: qualify_range.start().into(),
-                        end: qualify_range.end().into(),
-                    };
-                    (title, fix)
-                } else {
-                    (
-                        format!("Import '{fqn}'"),
-                        FixData::AddImport { fqn: fqn.clone() },
-                    )
+        let choices = context.choices(diagnostic, name).into_owned();
+        // Read only where a candidate has to be qualified.
+        let site = LazyCell::new(|| NameUse::find(context.root(), diagnostic.range, name));
+        choices
+            .into_iter()
+            .filter_map(|(fqn, qualify)| {
+                if !qualify {
+                    return Some((format!("Import '{fqn}'"), FixData::AddImport { fqn }));
                 }
+                let site = site.as_ref()?;
+                if !site.reaches(db, file, context.root(), diagnostic.kind, &fqn) {
+                    return None;
+                }
+                let title = format!("Qualify as '{fqn}'");
+                let fix = FixData::QualifyName {
+                    fqn,
+                    start: site.range.start().into(),
+                    end: site.range.end().into(),
+                };
+                Some((title, fix))
             })
             .collect()
     }

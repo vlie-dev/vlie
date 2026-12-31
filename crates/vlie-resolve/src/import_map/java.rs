@@ -574,38 +574,8 @@ pub(super) fn resolve_static_member<'db>(
         }
     };
 
-    // JLS §7.5.3: a single-static-import names *every* static member of the
-    // type with that simple name — the whole overload set, inherited members
-    // included, and a member is inherited unless one the type declares or
-    // inherits nearer hides it by signature (JLS 8.4.8). That is the member
-    // set a static-import-on-demand reads at its use site, so both come from
-    // one closure. A member the file's package can't use is no member the
-    // import finds.
     let package = package_name(db, file);
-    let mut targets: SmallVec<[ImportTarget<'db>; 1]> =
-        crate::resolve::members_over_type_closure_keyed(
-            db,
-            type_id,
-            member.as_str(),
-            from_file,
-            false,
-            crate::resolve::ParamKeys::Written,
-        )
-        .into_iter()
-        .filter(|resolved| {
-            crate::resolve::is_java_static_importable(db, from_file, &package, resolved)
-        })
-        .filter_map(|resolved| match resolved {
-            crate::ResolvedName::Member {
-                owner,
-                member_index,
-            } => Some(ImportTarget::Member {
-                owner,
-                member_index,
-            }),
-            _ => None,
-        })
-        .collect();
+    let mut targets = java_static_members(db, file, type_id, member.as_str());
 
     // A member type is a static member too (JLS 8.5.1), so the same import
     // brings a member type of the name into scope beside the fields and
@@ -648,4 +618,45 @@ pub(super) fn resolve_static_member<'db>(
         ));
     }
     targets
+}
+
+/// The static members `name` of `owner` that a static import of the Java
+/// `file` binds.
+///
+/// JLS §7.5.3: a single-static-import names *every* static member of the
+/// type with that simple name — the whole overload set, inherited members
+/// included, and a member is inherited unless one the type declares or
+/// inherits nearer hides it by signature (JLS 8.4.8). That is the member
+/// set a static-import-on-demand reads at its use site, so both come from
+/// one closure. A member the file's package can't use is no member the
+/// import finds.
+pub(super) fn java_static_members<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    owner: TypeId<'db>,
+    name: &str,
+) -> SmallVec<[ImportTarget<'db>; 1]> {
+    let from = file.file_id(db);
+    let package = package_name(db, file);
+    crate::resolve::members_over_type_closure_keyed(
+        db,
+        owner,
+        name,
+        from,
+        false,
+        crate::resolve::ParamKeys::Written,
+    )
+    .into_iter()
+    .filter(|resolved| crate::resolve::is_java_static_importable(db, from, &package, resolved))
+    .filter_map(|resolved| match resolved {
+        crate::ResolvedName::Member {
+            owner,
+            member_index,
+        } => Some(ImportTarget::Member {
+            owner,
+            member_index,
+        }),
+        _ => None,
+    })
+    .collect()
 }

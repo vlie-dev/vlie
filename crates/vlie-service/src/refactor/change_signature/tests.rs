@@ -9,6 +9,7 @@ use vlie_gold::GoldWriter;
 
 use super::*;
 
+mod default_values;
 mod defaults;
 mod layout;
 mod moves;

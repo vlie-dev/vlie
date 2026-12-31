@@ -13,6 +13,8 @@ use vlie_parser::SyntaxNode;
 pub(crate) mod annotations;
 pub mod class_init;
 mod ctx;
+mod detached;
+mod detached_java;
 mod entry;
 mod inner;
 mod java_field_init;
@@ -28,6 +30,8 @@ pub(crate) mod lower_java;
 pub(crate) mod lower_kotlin;
 
 pub(crate) use ctx::LoweringCtx;
+pub use detached::{DetachedBody, lower_detached_kotlin_function};
+pub use detached_java::lower_detached_java_expression;
 pub use entry::{is_default_constructor, is_enum_constant, is_initializer, lower_function_body};
 pub(crate) use entry::{member_ast_id, record_sites};
 pub use inner::{

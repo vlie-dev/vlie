@@ -4,20 +4,27 @@
 //! The functions and constructors a call can mean, once the bodies around it
 //! are inferred.
 
-use rowan::TextRange;
-use vlie_common::Language;
-use vlie_def::{MemberDeclKind, TypeRef};
-use vlie_hir::{Body, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
+use std::sync::Arc;
+
+use rowan::{NodeOrToken, TextRange};
+use vlie_common::{Language, SyntaxKind};
+use vlie_def::{DeclKind, LastArgument, MemberDeclKind, TypeRef, map_kotlin_arguments};
+use vlie_hir::{
+    Body, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId,
+};
+use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, TypeId};
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::access::Access;
 use crate::implementation::{all_supertypes, class_of};
 use crate::navigation::type_decl;
+use crate::render::array_element;
 
-use super::call_parameters;
-use super::instantiate::Instantiation;
+use super::instantiate::{Instantiation, declared_type};
+use super::members::{member, members, members_named};
 use super::top_level::{extensions_in_scope, functions_in_scope, functions_of_package};
+use super::{call_parameters, declared_parameters, declared_type_of};
 
 /// What a call means.
 pub(crate) enum Call<'db> {
@@ -39,122 +46,163 @@ pub(crate) struct MemberCall<'db> {
     pub(super) instantiation: Instantiation<'db>,
 }
 
+/// A lowered call and the body that writes it.
+pub(super) struct CallExpr<'db> {
+    pub(super) func: FunctionLoc<'db>,
+    pub(super) body: Arc<BodyWithSourceMap<'db>>,
+    pub(super) inference: Arc<InferenceResult<'db>>,
+    pub(super) expr: ExprId<'db>,
+    /// Whether it is written `x?.f()`.
+    safe: bool,
+}
+
+/// The call whose source is exactly `range`.
+pub(super) fn call_expr<'db>(access: &Access<'db>, range: TextRange) -> Option<CallExpr<'db>> {
+    let db = access.db;
+    let file = access.file;
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    if !root.text_range().contains_range(range) {
+        return None;
+    }
+    let node = match root.covering_element(range) {
+        NodeOrToken::Node(node) => node,
+        NodeOrToken::Token(token) => token.parent()?,
+    };
+    crate::cursor_scope::bodies_around(db, file, &node)
+        .into_iter()
+        .find_map(|func| {
+            let body = vlie_hir::function_body(db, func);
+            let body_base = vlie_hir::body_base_offset(db, func);
+            let (_, &expr) = body
+                .source_map
+                .expr_sources()
+                .find(|(p, _)| p.file_range(body_base) == range)?;
+            // `a?.f()` wraps the call it makes.
+            let (expr, safe) = match body.body.exprs[expr] {
+                Expr::SafeCall { call, .. } => (call, true),
+                _ => (expr, false),
+            };
+            Some(CallExpr {
+                func,
+                body,
+                inference: vlie_infer::inference(db, func),
+                expr,
+                safe,
+            })
+        })
+}
+
 /// The method or constructor at the call site and the alternatives in scope.
 pub(crate) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Option<Call<'db>> {
     let db = access.db;
-    let file = access.file;
-    for func in crate::navigation::file_bodies(db, file) {
-        let body = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
-        let Some((_, &expr)) = body
-            .source_map
-            .expr_sources()
-            .find(|(p, _)| p.file_range(body_base) == range)
-        else {
-            continue;
-        };
-        let inference = vlie_infer::inference(db, func);
-        // `a?.f()` wraps the call it makes.
-        let (expr, safe) = match body.body.exprs[expr] {
-            Expr::SafeCall { call, .. } => (call, true),
-            _ => (expr, false),
-        };
-        // `r.callback(1)` calls the value of a Java getter's property, and
-        // the getter it resolves to doesn't take the arguments (REQ-9917).
-        if inference.calls_java_property(expr) {
-            return None;
-        }
-        let data = &body.body.exprs[expr];
-        let resolved = call_member(&inference, expr);
-        let mut instantiation = Instantiation {
-            call: Some((file, expr)),
-            inference: Some(inference.clone()),
-            ..Instantiation::default()
-        };
-        match data {
-            Expr::Call {
-                receiver,
-                method_name,
-                type_args,
-                args,
-                ..
-            } => {
-                instantiation.written = type_args.clone();
-                if let Some(DefKind::Type(owner)) =
-                    inference.path_resolutions.get(expr).map(|def| def.kind)
-                {
-                    return Some(Call::DefaultConstructor(owner));
-                }
-                // Constructor signatures use the created type for class arguments.
-                let created = inference.expr_types.get(expr);
-                let constructor = inference
+    let CallExpr {
+        func,
+        body,
+        inference,
+        expr,
+        safe,
+    } = call_expr(access, range)?;
+    // `r.callback(1)` calls the value of a Java getter's property, and
+    // the getter it resolves to doesn't take the arguments (REQ-9917).
+    if inference.calls_java_property(expr) {
+        return None;
+    }
+    let classes = classes_around(access, func);
+    let data = &body.body.exprs[expr];
+    let resolved = call_member(&inference, expr);
+    let mut instantiation = Instantiation {
+        call: Some((access.file, expr)),
+        inference: Some(inference.clone()),
+        ..Instantiation::default()
+    };
+    match data {
+        Expr::Call {
+            receiver,
+            method_name,
+            type_args,
+            args,
+            arg_names,
+            ..
+        } => {
+            instantiation.written = type_args.clone();
+            if let Some(DefKind::Type(owner)) =
+                inference.path_resolutions.get(expr).map(|def| def.kind)
+            {
+                return Some(Call::DefaultConstructor(owner));
+            }
+            // Constructor signatures use the created type for class arguments.
+            let created = inference.expr_types.get(expr);
+            let constructor =
+                inference
                     .constructor_resolution(expr)
                     .and_then(|def| match def.kind {
                         DefKind::Constructor(member) => Some(member.owner),
                         _ => None,
                     });
-                // An unfinished bare Kotlin constructor call can still list overloads.
-                let constructor = constructor.or_else(|| {
-                    if resolved.is_some() || !file.language(db).is_kotlin() || receiver.is_some() {
-                        return None;
-                    }
-                    let owner = class_of(db, created?)?;
-                    (owner.fqn_ref(db).class_path.last() == Some(method_name)).then_some(owner)
-                });
-                if let Some(owner) = constructor {
-                    instantiation.receiver = created;
-                    return Some(Call::Members(MemberCall {
-                        resolved,
-                        overloads: constructors(access, owner),
-                        site: (func, expr),
-                        instantiation,
-                    }));
-                }
-                let site = CallSite {
-                    access,
-                    body: &body.body,
-                    inference: &inference,
-                    func,
-                    expr,
-                    receiver: *receiver,
-                    safe,
-                    name: method_name,
-                    args,
-                };
-                return Some(site.call(resolved, instantiation));
-            }
-            // A creation inference couldn't resolve, such as one still being
-            // typed, lists the created class's constructors.
-            Expr::New { type_args, .. } | Expr::NewAnonymous { type_args, .. } => {
-                instantiation.written = type_args.clone();
-                let mut created = inference.expr_types.get(expr)?;
-                if matches!(data, Expr::NewAnonymous { .. }) {
-                    created = vlie_infer::parameterized_supertypes(db, access.view, created)
-                        .first()
-                        .copied()?;
-                }
-                instantiation.receiver = Some(created);
-            }
-            // Such as a Kotlin `this(...)` delegation.
-            _ => instantiation.receiver = inference.expr_types.get(expr),
-        }
-        let overloads = match resolved {
-            Some(member) => overloads(access, member, None),
-            None => {
-                let TypeKind::Applied { base, .. } = instantiation.receiver?.kind(db) else {
+            // An unfinished bare Kotlin constructor call can still list overloads.
+            let constructor = constructor.or_else(|| {
+                if resolved.is_some() || !access.file.language(db).is_kotlin() || receiver.is_some()
+                {
                     return None;
-                };
-                constructors(access, *base)
+                }
+                let owner = class_of(db, created?)?;
+                (owner.fqn_ref(db).class_path.last() == Some(method_name)).then_some(owner)
+            });
+            if let Some(owner) = constructor {
+                instantiation.receiver = created;
+                return Some(Call::Members(MemberCall {
+                    resolved,
+                    overloads: constructors(access, owner),
+                    site: (func, expr),
+                    instantiation,
+                }));
             }
-        };
-        return Some(Call::Members(MemberCall {
-            resolved,
-            overloads,
-            site: (func, expr),
-            instantiation,
-        }));
+            let site = CallSite {
+                access,
+                classes: &classes,
+                body: &body.body,
+                inference: &inference,
+                func,
+                expr,
+                receiver: *receiver,
+                safe,
+                name: method_name,
+                args,
+                arg_names,
+                trailing_lambda: body.source_map.has_trailing_lambda(&expr),
+            };
+            return Some(site.call(resolved, instantiation));
+        }
+        // A creation inference couldn't resolve, such as one still being
+        // typed, lists the created class's constructors.
+        Expr::New { type_args, .. } | Expr::NewAnonymous { type_args, .. } => {
+            instantiation.written = type_args.clone();
+            let mut created = inference.expr_types.get(expr)?;
+            if matches!(data, Expr::NewAnonymous { .. }) {
+                created = vlie_infer::parameterized_supertypes(db, access.view, created)
+                    .first()
+                    .copied()?;
+            }
+            instantiation.receiver = Some(created);
+        }
+        // Such as a Kotlin `this(...)` delegation.
+        _ => instantiation.receiver = inference.expr_types.get(expr),
     }
-    None
+    let overloads = match resolved {
+        Some(member) => overloads(access, &classes, member, None),
+        None => {
+            let TypeKind::Applied { base, .. } = instantiation.receiver?.kind(db) else {
+                return None;
+            };
+            constructors(access, *base)
+        }
+    };
+    Some(Call::Members(MemberCall {
+        resolved,
+        overloads,
+        site: (func, expr),
+        instantiation,
+    }))
 }
 
 /// The callable declaration that inference resolved at `expr`.
@@ -172,8 +220,62 @@ pub(crate) fn call_member<'db>(
     }
 }
 
-/// The class a Kotlin call of `name` would construct.
-fn constructed<'db>(access: &Access<'db>, name: &str) -> Option<TypeId<'db>> {
+/// The class that the Kotlin annotation `annotation` names, read where it is
+/// written. No body has an expression for the annotation itself.
+pub(super) fn annotation_class<'db>(
+    access: &Access<'db>,
+    annotation: &SyntaxNode,
+) -> Option<TypeId<'db>> {
+    let (db, file) = (access.db, access.file);
+    let names = annotation_names(annotation);
+    let enclosing = crate::navigation::enclosing_class_path(names.first()?);
+    let kind = SyntaxKind::KT_ANNOTATION_ENTRY;
+    match crate::navigation::qualified_symbol(db, file, kind, &names, &enclosing)? {
+        DefKind::Type(class) => Some(class),
+        DefKind::TypeAlias(alias) => crate::navigation::alias_class(db, file, alias),
+        _ => None,
+    }
+}
+
+/// The names of the qualified name the Kotlin annotation `annotation` writes,
+/// without its use-site target.
+fn annotation_names(annotation: &SyntaxNode) -> Vec<SyntaxToken> {
+    let names = crate::navigation::annotation_name(annotation);
+    if !names.is_empty() {
+        return names;
+    }
+    // A type's annotation has its names as tokens of its own.
+    annotation
+        .children_with_tokens()
+        .filter_map(NodeOrToken::into_token)
+        .filter(|token| token.kind() == SyntaxKind::IDENT)
+        .collect()
+}
+
+/// The classes around a call in `func`, innermost first, those that bodies
+/// declare included.
+pub(super) fn classes_around<'db>(
+    access: &Access<'db>,
+    func: FunctionLoc<'db>,
+) -> Vec<TypeId<'db>> {
+    let db = access.db;
+    let mut classes: Vec<TypeId<'db>> = std::iter::successors(Some(func), |&func| {
+        let outer = func.parent(db);
+        (outer != func).then_some(outer)
+    })
+    .map_while(|func| vlie_hir::inner_class_type_id(db, func))
+    .collect();
+    classes.extend(&access.classes);
+    classes
+}
+
+/// The class a Kotlin call of `name`, written on the names `qualifier`, would
+/// construct.
+pub(super) fn constructed<'db>(
+    access: &Access<'db>,
+    qualifier: &[&str],
+    name: &str,
+) -> Option<TypeId<'db>> {
     let db = access.db;
     let path: Vec<smol_str::SmolStr> = access
         .classes
@@ -183,16 +285,20 @@ fn constructed<'db>(access: &Access<'db>, name: &str) -> Option<TypeId<'db>> {
     vlie_resolve::resolve_type_ref_to_id_in_class_scope(
         db,
         &vlie_resolve::file_import_map(db, access.file),
-        &TypeRef::named([], vlie_def::Name::new(name)),
+        &TypeRef::named(
+            qualifier
+                .iter()
+                .map(|&name| vlie_def::Name::new(name))
+                .collect::<Box<[_]>>(),
+            vlie_def::Name::new(name),
+        ),
         &path,
     )
 }
 
-/// The constructors `owner` declares.
-fn constructors<'db>(access: &Access<'db>, owner: TypeId<'db>) -> Vec<MemberId<'db>> {
-    let db = access.db;
-    type_decl(db, access.view, owner)
-        .members(db)
+/// The constructors `owner` declares that the call reaches.
+pub(super) fn constructors<'db>(access: &Access<'db>, owner: TypeId<'db>) -> Vec<MemberId<'db>> {
+    members(access.db, access.view, owner)
         .iter()
         .filter(|m| {
             matches!(m.kind, MemberDeclKind::Constructor { .. }) && access.member(owner, owner, m)
@@ -204,6 +310,8 @@ fn constructors<'db>(access: &Access<'db>, owner: TypeId<'db>) -> Vec<MemberId<'
 /// A method call as the functions it can mean are looked up for it.
 struct CallSite<'a, 'db> {
     access: &'a Access<'db>,
+    /// The classes around the call, innermost first.
+    classes: &'a [TypeId<'db>],
     body: &'a Body<'db>,
     inference: &'a InferenceResult<'db>,
     /// The function whose body the call is in.
@@ -217,6 +325,10 @@ struct CallSite<'a, 'db> {
     /// callee's own.
     name: &'a str,
     args: &'a [ExprId<'db>],
+    /// The name each of `args` gives.
+    arg_names: &'a [Option<smol_str::SmolStr>],
+    /// Whether the last of `args` is a lambda after the parentheses.
+    trailing_lambda: bool,
 }
 
 impl<'db> CallSite<'_, 'db> {
@@ -225,13 +337,36 @@ impl<'db> CallSite<'_, 'db> {
         let access = self.access;
         let db = access.db;
         let kotlin = access.file.language(db) != Language::Java;
-        let value = self.value();
-        // A Java type name before the dot takes static methods only.
-        let named = (self.receiver)
-            .and_then(|id| self.inference.named_type(id))
-            .filter(|_| !kotlin);
+        if let Some(class) = self.delegated().filter(|_| resolved.is_none()) {
+            told.receiver = Some(class);
+            return Call::Members(MemberCall {
+                resolved,
+                overloads: class_of(db, class)
+                    .map_or_else(Vec::new, |class| constructors(access, class)),
+                site: (self.func, self.expr),
+                instantiation: told,
+            });
+        }
+        // The name of a class with a companion object is the companion.
+        let named = self.receiver.and_then(|id| self.inference.named_type(id));
+        let companion = named
+            .filter(|_| kotlin)
+            .and_then(|class| vlie_def::companion_type_id_in(db, access.view, class));
+        let value = match companion {
+            Some(companion) => Some(applied(db, companion)),
+            None => self.value(),
+        };
+        // Any other type's name takes its static methods only.
+        let named = named.filter(|&class| {
+            companion.is_none()
+                && !(kotlin
+                    && matches!(
+                        type_decl(db, access.view, class).kind(db),
+                        DeclKind::Object | DeclKind::CompanionObject
+                    ))
+        });
         let receiver = match named {
-            Some(class) => Some(applied(db, class, Vec::new())),
+            Some(class) => Some(applied(db, class)),
             None => value,
         };
         // To Kotlin a file's facade is no class: its members are the
@@ -240,11 +375,12 @@ impl<'db> CallSite<'_, 'db> {
             kotlin && type_decl(db, access.view, m.owner).is_kotlin_file_facade(db)
         };
         let mut overloads = match resolved.filter(|&m| !top_level(m)) {
-            Some(member) => overloads(access, member, receiver),
+            Some(member) => overloads(access, self.classes, member, receiver),
             None => self.methods(receiver, kotlin),
         };
         if named.is_some() {
-            overloads.retain(|&m| is_static(access, m));
+            // A nested class's constructor is called through the outer one.
+            overloads.retain(|&m| is_static(access, m) || is_constructor(access, m));
         }
         if kotlin && !resolved.is_some_and(|m| is_constructor(access, m)) {
             self.add_top_level(value, &mut overloads, &mut told);
@@ -259,18 +395,59 @@ impl<'db> CallSite<'_, 'db> {
             }
         }
         // A Kotlin constructor call that doesn't resolve yet, such as one
-        // missing arguments, is a call of the class of its name.
-        if kotlin && self.receiver.is_none() && resolved.is_none() && overloads.is_empty() {
-            overloads = constructed(access, self.name)
+        // missing arguments, is a call of the class of its name, which a
+        // package or an outer class can qualify.
+        if kotlin
+            && resolved.is_none()
+            && overloads.is_empty()
+            && let Some(qualifier) = self.qualifier()
+        {
+            overloads = constructed(access, &qualifier, self.name)
                 .map_or_else(Vec::new, |class| constructors(access, class));
         }
-        told.receiver = value.or_else(|| implicit_receiver(access, *overloads.first()?));
+        told.receiver =
+            value.or_else(|| implicit_receiver(access, self.classes, *overloads.first()?));
         Call::Members(MemberCall {
             resolved: resolved.or_else(|| self.closest(&overloads).filter(|_| kotlin)),
             overloads,
             site: (self.func, self.expr),
             instantiation: told,
         })
+    }
+
+    /// The type whose constructor a Java `this(...)` or `super(...)` calls.
+    fn delegated(&self) -> Option<Type<'db>> {
+        let (db, view) = (self.access.db, self.access.view);
+        if self.access.file.language(db) != Language::Java || self.receiver.is_some() {
+            return None;
+        }
+        let class = declared_type(db, view, *self.classes.first()?);
+        match self.name {
+            "this" => Some(class),
+            "super" => vlie_infer::parameterized_supertypes(db, view, class)
+                .iter()
+                .copied()
+                .find(|&ty| {
+                    class_of(db, ty).is_some_and(|class| {
+                        type_decl(db, view, class).kind(db) != DeclKind::Interface
+                    })
+                }),
+            _ => None,
+        }
+    }
+
+    /// The names of the package or the class the call is written on, none
+    /// for a call without a receiver, or `None` for a call on a value.
+    fn qualifier(&self) -> Option<Vec<&str>> {
+        let Some(receiver) = self.receiver else {
+            return Some(Vec::new());
+        };
+        let on_value = self.inference.named_type(receiver).is_none()
+            && self.value().is_some_and(|ty| !ty.has_error(self.access.db));
+        if on_value {
+            return None;
+        }
+        dotted_name(self.body, receiver)
     }
 
     /// The type of the value the call is made on.
@@ -295,7 +472,7 @@ impl<'db> CallSite<'_, 'db> {
             Some(_) => (receiver.and_then(|ty| receiver_class(access, ty)))
                 .into_iter()
                 .collect(),
-            None => access.classes.clone(),
+            None => self.classes.to_vec(),
         };
         let mut out = Vec::new();
         for class in classes {
@@ -326,56 +503,130 @@ impl<'db> CallSite<'_, 'db> {
         };
         let Some(value) = value.filter(|ty| !ty.has_error(db)) else {
             if let Some(package) = dotted_name(self.body, receiver) {
-                out.extend(functions_of_package(access, &package, name));
+                out.extend(functions_of_package(access, &package.join("."), name));
             }
             return;
         };
-        let top_level = extensions_in_scope(access, value, name);
-        for extension in
-            vlie_infer::extension_overloads(db, self.func, self.expr, name, value, top_level)
-        {
-            if !out.contains(&extension.member) {
-                out.push(extension.member);
-            }
-            told.extensions
-                .push((extension.member, extension.receiver_type_args));
-        }
+        add_extensions(access, (self.func, self.expr), value, name, out, told);
     }
 
     /// The first of `candidates` whose parameters take the call's arguments.
     fn closest(&self, candidates: &[MemberId<'db>]) -> Option<MemberId<'db>> {
         let access = self.access;
-        let db = access.db;
-        candidates.iter().copied().find(|id| {
-            let (_, params) = call_parameters(db, access.view, *id, true);
-            let mut checker = vlie_infer::SubtypeChecker::new(db, access.view);
-            // A library's types are qualified, so any file's imports do.
-            let source = match id.owner.origin(db) {
-                vlie_salsa::DeclOrigin::Source(source) => db.lookup_file(source),
-                _ => Some(access.file),
-            };
-            let Some(source) = source else {
-                return false;
-            };
-            let imports = vlie_resolve::file_import_map(db, source);
-            params.len() == self.args.len()
-                && params.iter().zip(self.args).all(|((_, ty), &arg)| {
-                    let ty = vlie_infer::resolve_type_ref_with_owner(db, &imports, ty, None);
-                    !ty.has_error(db)
-                        && self.inference.expr_types.get(arg).is_some_and(|actual| {
-                            !actual.has_error(db) && checker.is_subtype(actual, ty)
-                        })
+        let last_argument = if self.trailing_lambda {
+            LastArgument::ToLastParameter
+        } else {
+            LastArgument::InOrder
+        };
+        candidates.iter().copied().find(|&id| {
+            let (_, params) = call_parameters(access.db, access.view, id, true);
+            let declared = declared_parameters(access, Some(self.func), id, &params);
+            let mapping =
+                map_kotlin_arguments(&declared, self.args.len(), self.arg_names, last_argument);
+            mapping.is_ok_and(|mapping| {
+                mapping.into_iter().enumerate().all(|(index, slot)| {
+                    let ty = &params[slot.index()].1;
+                    self.passes(
+                        index,
+                        if slot.is_vararg() {
+                            array_element(ty)
+                        } else {
+                            ty
+                        },
+                        id,
+                    )
                 })
+            })
         })
+    }
+
+    /// Whether the argument at `index` is known to be of the type `written`,
+    /// one that the declaration of `member` gives a parameter. An array given
+    /// to a parameter that takes any number of values isn't one of them.
+    fn passes(&self, index: usize, written: &TypeRef, member: MemberId<'db>) -> bool {
+        let (access, db) = (self.access, self.access.db);
+        let ty = declared_type_of(access, member, written);
+        !ty.has_error(db)
+            && self
+                .inference
+                .expr_types
+                .get(self.args[index])
+                .is_some_and(|actual| {
+                    !actual.has_error(db)
+                        && vlie_infer::SubtypeChecker::new(db, access.view).is_subtype(actual, ty)
+                })
     }
 }
 
-fn applied<'db>(db: &'db dyn Db, class: TypeId<'db>, args: Vec<TypeArg<'db>>) -> Type<'db> {
+/// Add the extensions named `name` that the call at `site` can make on a
+/// value of type `value`.
+fn add_extensions<'db>(
+    access: &Access<'db>,
+    (func, expr): (FunctionLoc<'db>, ExprId<'db>),
+    value: Type<'db>,
+    name: &str,
+    out: &mut Vec<MemberId<'db>>,
+    told: &mut Instantiation<'db>,
+) {
+    let top_level = extensions_in_scope(access, value, name);
+    for extension in vlie_infer::extension_overloads(access.db, func, expr, name, value, top_level)
+    {
+        if !out.contains(&extension.member) {
+            out.push(extension.member);
+        }
+        told.extensions
+            .push((extension.member, extension.receiver_type_args));
+    }
+}
+
+/// The `invoke` functions that `call`, which writes no `invoke`, of a value of
+/// type `value` can mean, or `None` where the value has none. Kotlin calls
+/// only an operator that way.
+pub(super) fn invoke_call<'db>(
+    access: &Access<'db>,
+    call: &CallExpr<'db>,
+    value: Type<'db>,
+) -> Option<MemberCall<'db>> {
+    const INVOKE: &str = "invoke";
+    let site = (call.func, call.expr);
+    let mut told = Instantiation {
+        receiver: Some(value),
+        call: Some((access.file, call.expr)),
+        inference: Some(call.inference.clone()),
+        ..Instantiation::default()
+    };
+    let mut overloads = Vec::new();
+    if let Some(class) = receiver_class(access, value) {
+        methods(access, class, INVOKE, &mut overloads);
+    }
+    if !value.has_error(access.db) {
+        add_extensions(access, site, value, INVOKE, &mut overloads, &mut told);
+    }
+    let operators = vlie_infer::operator_functions(access.db, call.func, &overloads);
+    let mut operators = operators.into_iter();
+    overloads.retain(|_| operators.next().unwrap_or(false));
+    let resolved = call
+        .inference
+        .operator_resolutions_of(call.expr)
+        .find_map(|def| match def.kind {
+            DefKind::Function(member) if overloads.contains(&member) => Some(member),
+            _ => None,
+        });
+    (!overloads.is_empty()).then_some(MemberCall {
+        resolved,
+        overloads,
+        site,
+        instantiation: told,
+    })
+}
+
+/// A value of `class`, with no type arguments.
+pub(super) fn applied<'db>(db: &'db dyn Db, class: TypeId<'db>) -> Type<'db> {
     Type::new(
         db,
         TypeKind::Applied {
             base: class,
-            args: args.into(),
+            args: Box::default(),
             outer: None,
         },
         Nullability::NotNull,
@@ -397,41 +648,47 @@ fn receiver_class<'db>(access: &Access<'db>, ty: Type<'db>) -> Option<TypeId<'db
     vlie_def::resolve_type_id_from(db, access.file.file_id(db), package, name)
 }
 
-fn is_static<'db>(access: &Access<'db>, member: MemberId<'db>) -> bool {
-    type_decl(access.db, access.view, member.owner)
-        .member(access.db, member.index)
+fn is_static<'db>(access: &Access<'db>, id: MemberId<'db>) -> bool {
+    member(access.db, access.view, id)
         .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC))
 }
 
-fn is_constructor<'db>(access: &Access<'db>, member: MemberId<'db>) -> bool {
-    type_decl(access.db, access.view, member.owner)
-        .member(access.db, member.index)
+fn is_constructor<'db>(access: &Access<'db>, id: MemberId<'db>) -> bool {
+    member(access.db, access.view, id)
         .is_some_and(|m| matches!(m.kind, MemberDeclKind::Constructor { .. }))
 }
 
-/// The overloads of `member`, a member of a class: the constructors of its
+/// The class of `classes`, those around a call, that has or inherits the
+/// members of `owner`.
+pub(super) fn inheriting<'db>(
+    access: &Access<'db>,
+    classes: &[TypeId<'db>],
+    owner: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    classes.iter().copied().find(|&class| {
+        class == owner || all_supertypes(access.db, access.view, class).contains(&owner)
+    })
+}
+
+/// The overloads of `resolved`, a member of a class: the constructors of its
 /// class, or the methods of its name in the class of `receiver`, or without
 /// one in the class around the call that has it.
 fn overloads<'db>(
     access: &Access<'db>,
-    member: MemberId<'db>,
+    classes: &[TypeId<'db>],
+    resolved: MemberId<'db>,
     receiver: Option<Type<'db>>,
 ) -> Vec<MemberId<'db>> {
-    let (db, view) = (access.db, access.view);
-    if is_constructor(access, member) {
-        return constructors(access, member.owner);
+    if is_constructor(access, resolved) {
+        return constructors(access, resolved.owner);
     }
-    let Some(target) = type_decl(db, view, member.owner).member(db, member.index) else {
-        return vec![member];
+    let Some(target) = member(access.db, access.view, resolved) else {
+        return vec![resolved];
     };
     let root = receiver
         .and_then(|ty| receiver_class(access, ty))
-        .or_else(|| {
-            access.classes.iter().copied().find(|&id| {
-                id == member.owner || all_supertypes(db, view, id).contains(&member.owner)
-            })
-        })
-        .unwrap_or(member.owner);
+        .or_else(|| inheriting(access, classes, resolved.owner))
+        .unwrap_or(resolved.owner);
     let mut out = Vec::new();
     methods(access, root, target.name.as_str(), &mut out);
     out
@@ -439,33 +696,18 @@ fn overloads<'db>(
 
 /// The class around an unqualified call that inherits `member` from a
 /// supertype, whose type arguments the member's signature takes.
-fn implicit_receiver<'db>(access: &Access<'db>, member: MemberId<'db>) -> Option<Type<'db>> {
-    let db = access.db;
-    let class = access.classes.iter().copied().find(|&id| {
-        id == member.owner || all_supertypes(db, access.view, id).contains(&member.owner)
-    })?;
-    if class == member.owner {
-        return None;
-    }
-    let params = vlie_hir::class_type_params(db, access.view, class);
-    let args = (0..params.len())
-        .map(|index| {
-            TypeArg::Invariant(Type::new(
-                db,
-                TypeKind::TypeParam {
-                    owner: class,
-                    index: index as u16,
-                },
-                Nullability::NotNull,
-            ))
-        })
-        .collect();
-    Some(applied(db, class, args))
+fn implicit_receiver<'db>(
+    access: &Access<'db>,
+    classes: &[TypeId<'db>],
+    member: MemberId<'db>,
+) -> Option<Type<'db>> {
+    let class = inheriting(access, classes, member.owner)?;
+    (class != member.owner).then(|| declared_type(access.db, access.view, class))
 }
 
-/// The dotted name `expr` spells, `a.b` for a call `a.b.f()`, or `None` for
-/// any other expression.
-fn dotted_name(body: &Body<'_>, expr: ExprId<'_>) -> Option<String> {
+/// The names of the dotted name `expr` spells, `a` and `b` for a call
+/// `a.b.f()`, or `None` for any other expression.
+pub(super) fn dotted_name<'a, 'db>(body: &'a Body<'db>, expr: ExprId<'db>) -> Option<Vec<&'a str>> {
     let mut segments: Vec<&str> = Vec::new();
     let mut at = expr;
     loop {
@@ -482,7 +724,7 @@ fn dotted_name(body: &Body<'_>, expr: ExprId<'_>) -> Option<String> {
         }
     }
     segments.reverse();
-    Some(segments.join("."))
+    Some(segments)
 }
 
 /// Add the accessible methods named `name` of the class `root` and its
@@ -492,8 +734,8 @@ fn methods<'db>(access: &Access<'db>, root: TypeId<'db>, name: &str, out: &mut V
     let name = vlie_def::Name::new(name);
     let mut seen = rustc_hash::FxHashSet::default();
     for owner in std::iter::once(root).chain(all_supertypes(db, view, root)) {
-        for m in type_decl(db, view, owner).members_by_name(db, &name).iter() {
-            if !matches!(m.kind, MemberDeclKind::Method { .. }) || !access.member(root, owner, m) {
+        for m in members_named(db, view, owner, &name) {
+            if !matches!(m.kind, MemberDeclKind::Method { .. }) || !access.member(root, owner, &m) {
                 continue;
             }
             // Erase in the receiver's view, after substituting inherited type

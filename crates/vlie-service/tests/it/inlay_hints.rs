@@ -227,6 +227,37 @@ fn literal_arguments_get_parameter_names() {
     assert_eq!(labels(&db, file), ["timeout:"]);
 }
 
+/// Only an argument list gets parameter names: an infix call or an operator
+/// writes none, even around a parenthesized operand, and a parenthesized
+/// argument has its name before the parenthesis.
+#[test]
+fn a_parenthesized_literal_is_named_only_in_an_argument_list() {
+    let text = "class V {\n  infix fun foo(bar: Int) = bar\n  operator fun plus(baz: Int) = baz\n  \
+                operator fun get(ix: Int) = ix\n  fun call(one: Int, two: Int) = one\n}\n\
+                fun g(v: V) {\n  v foo (2)\n  v + (3)\n  v[(4)]\n  v.call((5), ((6)))\n}\n";
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+    let kinds = HintKinds {
+        types: false,
+        ..HintKinds::default()
+    };
+    let owned = |(a, b): (&str, &str)| (a.to_owned(), b.to_owned());
+    assert_eq!(
+        hints(&db, file, kinds),
+        [("call(", "one:"), ("(5), ", "two:")].map(owned)
+    );
+
+    let text = "class A { void f(int one, int two) { f((1), ((2))); } }";
+    let mut db = TestDb::new();
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    assert_eq!(
+        hints(&db, file, kinds),
+        [(" { f(", "one:"), ("(1), ", "two:")].map(owned)
+    );
+}
+
 /// BUG-0927: a Kotlin string with no template is a literal argument
 /// (REQ-9935).
 #[test]

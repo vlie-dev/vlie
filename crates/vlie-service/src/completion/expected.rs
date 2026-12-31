@@ -2,9 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Resolve expected and offered types before rendering completion details.
-use vlie_types::{Nullability, PrimitiveType};
 
-use super::*;
+use std::cell::RefCell;
+
+use rowan::{NodeOrToken, TextRange, TextSize};
+use rustc_hash::FxHashMap;
+use smol_str::SmolStr;
+use vlie_common::{Language, SyntaxKind};
+use vlie_def::{MemberDeclKind, MemberItem, TypeRef};
+use vlie_hir::{DefKind, FunctionLoc, MemberId};
+use vlie_parser::SyntaxNode;
+use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
+
+use super::cursor::CursorSyntax;
+use super::items::{field_type, source_member};
+use super::{CompletionItem, Site};
+use crate::access::Access;
+use crate::expression_types::inferred_member_type;
+use crate::navigation::{NavTarget, type_decl};
+use crate::symbol::SymbolId;
 
 fn resolve<'db>(
     access: &Access<'db>,
@@ -84,23 +101,94 @@ pub(super) fn type_name_match<'db>(
     type_match(access, Some(class_type(db, id)), Some(expected))
 }
 
-pub(super) fn member_match<'db>(
-    access: &Access<'db>,
+/// The members gathered where a type is expected whose declaration writes
+/// none, by the location and the label of the item. Inferring one reads its
+/// body, so the ranking asks only of the items the list can hold.
+#[derive(Default)]
+pub(super) struct Untyped<'db>(RefCell<FxHashMap<(NavTarget, SmolStr), MemberId<'db>>>);
+
+impl<'db> Untyped<'db> {
+    fn insert(&self, item: &CompletionItem, member: MemberId<'db>) {
+        if let Some(target) = item.target.clone() {
+            let key = (target, item.label.clone());
+            self.0.borrow_mut().insert(key, member);
+        }
+    }
+
+    fn get(&self, item: &CompletionItem) -> Option<MemberId<'db>> {
+        let members = self.0.borrow();
+        if members.is_empty() {
+            return None;
+        }
+        let key = (item.target.clone()?, item.label.clone());
+        members.get(&key).copied()
+    }
+}
+
+/// Add to `item`, the member `member` of `site`'s class view, the points it
+/// gains where a type is expected. A member that writes no type waits for
+/// [`score_untyped`].
+pub(super) fn score_member<'db>(
+    site: &Site<'db>,
+    item: &mut CompletionItem,
     member: MemberId<'db>,
-    expected: Type<'db>,
-) -> i32 {
-    let db = access.db;
-    let offered = match type_decl(db, access.view, member.owner)
-        .member(db, member.index)
-        .map(|m| m.kind)
-    {
+) {
+    if site.expected.is_none() {
+        return;
+    }
+    let (db, view) = (site.access.db, site.access.view);
+    if let Some(declared) = source_member(db, view, member) {
+        return score_declared(site, item, member, &declared);
+    }
+    let decl = type_decl(db, view, member.owner);
+    let offered = match decl.member(db, member.index).map(|m| m.kind) {
         Some(MemberDeclKind::EnumConstant) => Some(class_type(db, member.owner)),
-        Some(MemberDeclKind::Method { .. }) => return_type(db, access.view, member)
-            .and_then(|ty| resolve(access, Some(member.owner), &ty)),
-        _ => field_type(db, access.view, member)
-            .and_then(|ty| resolve(access, Some(member.owner), &ty)),
+        _ => decl
+            .member_type_ref(db, member.index)
+            .and_then(|ty| resolve(&site.access, Some(member.owner), &ty)),
     };
-    type_match(access, offered, Some(expected))
+    item.score += type_match(&site.access, offered, site.expected);
+}
+
+/// [`score_member`] for a member of source, which `declared` declares.
+pub(super) fn score_declared<'db>(
+    site: &Site<'db>,
+    item: &mut CompletionItem,
+    member: MemberId<'db>,
+    declared: &MemberItem,
+) {
+    if site.expected.is_none() {
+        return;
+    }
+    let written = match declared {
+        // A block with no type before it gives no value.
+        MemberItem::Method(f) if f.return_type.is_none() && !f.has_expression_body => return,
+        MemberItem::Method(f) => f.return_type.as_ref(),
+        // Java sees a field of the property, whose type isn't known.
+        MemberItem::Field(f) => Some(&f.type_ref).filter(|ty| !matches!(ty, TypeRef::Error)),
+        MemberItem::Property(p) => p.type_ref.as_ref(),
+        MemberItem::EnumConstant(_) => {
+            let offered = class_type(site.access.db, member.owner);
+            item.score += type_match(&site.access, Some(offered), site.expected);
+            return;
+        }
+        _ => return,
+    };
+    let Some(written) = written else {
+        site.untyped.insert(item, member);
+        return;
+    };
+    let offered = resolve(&site.access, Some(member.owner), written);
+    item.score += type_match(&site.access, offered, site.expected);
+}
+
+/// Add to `item` the points of [`score_member`] that the type inference
+/// gives its member brings, where the declaration writes none.
+pub(super) fn score_untyped(site: &Site<'_>, item: &mut CompletionItem) {
+    if let Some(member) = site.untyped.get(item) {
+        let offered = inferred_member_type(site.access.db, site.access.view, member);
+        item.score += type_match(&site.access, offered, site.expected);
+    }
 }
 
 pub(super) fn expected_type<'db>(
@@ -119,52 +207,99 @@ pub(super) fn expected_from_cursor<'db>(
     use SyntaxKind::*;
     let db = access.db;
     let token = cursor.before.as_ref()?;
-    let boolean = || Some(Type::new_primitive(db, PrimitiveType::Boolean));
+    // Kotlin has a class of its own for each.
+    let kotlin_class = |name: &str| {
+        access
+            .file
+            .language(db)
+            .is_kotlin()
+            .then(|| vlie_def::kotlin_builtin_type_id_in_view(db, access.view, name))
+            .flatten()
+            .map(|base| class_type(db, base))
+    };
+    let boolean = || {
+        kotlin_class("Boolean").or_else(|| Some(Type::new_primitive(db, PrimitiveType::Boolean)))
+    };
     if matches!(token.text(), "!" | "&&" | "||") {
         return boolean();
     }
     for node in cursor.anchor()?.parent_ancestors() {
         match node.kind() {
-            THROW_STMT | KT_JUMP_EXPR
-                if node.first_token().is_some_and(|t| t.text() == "throw") =>
-            {
-                let base = vlie_def::resolve_type_id_from(
-                    db,
-                    access.file.file_id(db),
-                    "java.lang",
-                    "Throwable",
-                )?;
-                return Some(class_type(db, base));
+            THROW_STMT | KT_JUMP_EXPR if has_token(&node, &["throw"]) => {
+                return kotlin_class("Throwable").or_else(|| {
+                    let from = access.file.file_id(db);
+                    vlie_def::resolve_type_id_from(db, from, "java.lang", "Throwable")
+                        .map(|base| class_type(db, base))
+                });
             }
             IF_STMT | WHILE_STMT | DO_WHILE_STMT | KT_IF_EXPR | KT_WHILE_STMT
-            | KT_DO_WHILE_STMT => return boolean(),
-            BINARY_EXPR | KT_BINARY_EXPR
-                if node
-                    .children_with_tokens()
-                    .filter_map(|t| t.into_token())
-                    .any(|t| matches!(t.text(), "&&" | "||")) =>
+            | KT_DO_WHILE_STMT
+                if in_parentheses(&node, at) =>
             {
                 return boolean();
             }
+            BINARY_EXPR | KT_BINARY_EXPR if has_token(&node, &["&&", "||"]) => {
+                return boolean();
+            }
+            // The operands of a comparison have a type of their own.
+            BINARY_EXPR | KT_BINARY_EXPR if has_token(&node, COMPARISONS) => return None,
             ASSIGN_EXPR | KT_ASSIGNMENT_STMT => {
-                return expression_type(
-                    access,
-                    cursor.written_range(node.first_child()?.text_range())?,
-                );
+                let target = node.first_child()?.text_range();
+                if at < target.end() {
+                    return None;
+                }
+                return expression_type(access, cursor.written_range(target)?);
             }
             RETURN_STMT | KT_JUMP_EXPR => {
-                let method = node
-                    .ancestors()
-                    .find(|n| matches!(n.kind(), METHOD_DECL | KT_FUN_DECL))?;
-                return declared_type(access, &method);
+                let function = node.ancestors().find(|n| {
+                    matches!(
+                        n.kind(),
+                        METHOD_DECL
+                            | LAMBDA_EXPR
+                            | KT_FUN_DECL
+                            | KT_ANONYMOUS_FUN_EXPR
+                            | KT_GETTER
+                            | KT_SETTER
+                    )
+                })?;
+                return matches!(function.kind(), METHOD_DECL | KT_FUN_DECL)
+                    .then(|| declared_type(access, &function))
+                    .flatten();
             }
             LOCAL_VAR_DECL | FIELD_DECL | KT_PROPERTY_DECL => return declared_type(access, &node),
             ARG_LIST | KT_VALUE_ARG_LIST => return argument_type(access, cursor, &node, at),
-            BLOCK | KT_BLOCK | CLASS_BODY => return None,
+            // An index, a lambda and the parts of a statement don't take the
+            // type of what is around them. A branch of a Kotlin `if` does.
+            ARRAY_ACCESS_EXPR | KT_INDEX_EXPR | LAMBDA_EXPR | KT_LAMBDA_EXPR | IF_STMT
+            | WHILE_STMT | DO_WHILE_STMT | KT_WHILE_STMT | KT_DO_WHILE_STMT | BLOCK | KT_BLOCK
+            | CLASS_BODY => return None,
             _ => {}
         }
     }
     None
+}
+
+/// The operators that compare two values of a type the result doesn't tell.
+const COMPARISONS: &[&str] = &["==", "!=", "===", "!==", "<", ">", "<=", ">="];
+
+/// Whether `node` itself has a token of one of `texts`.
+fn has_token(node: &SyntaxNode, texts: &[&str]) -> bool {
+    node.children_with_tokens()
+        .filter_map(|t| t.into_token())
+        .any(|t| texts.contains(&t.text()))
+}
+
+/// Whether `at` is between the parentheses of the statement `node`, which
+/// hold its condition.
+fn in_parentheses(node: &SyntaxNode, at: TextSize) -> bool {
+    let token = |text: &str| {
+        node.children_with_tokens()
+            .filter_map(|t| t.into_token())
+            .find(|t| t.text() == text)
+            .map(|t| t.text_range())
+    };
+    token("(").is_some_and(|open| open.end() <= at)
+        && token(")").is_none_or(|close| at <= close.start())
 }
 
 fn declared_type<'db>(access: &Access<'db>, node: &SyntaxNode) -> Option<Type<'db>> {
@@ -181,7 +316,7 @@ fn declared_type<'db>(access: &Access<'db>, node: &SyntaxNode) -> Option<Type<'d
 
 fn expression_type<'db>(access: &Access<'db>, range: TextRange) -> Option<Type<'db>> {
     let db = access.db;
-    for func in crate::navigation::file_bodies(db, access.file) {
+    for func in bodies_around(access, range) {
         let body = vlie_hir::function_body(db, func);
         let body_base = vlie_hir::body_base_offset(db, func);
         let Some((_, &id)) = body
@@ -255,6 +390,22 @@ fn expression_type<'db>(access: &Access<'db>, range: TextRange) -> Option<Type<'
     None
 }
 
+/// The bodies the expression at `range` can be lowered in.
+fn bodies_around<'db>(access: &Access<'db>, range: TextRange) -> Vec<FunctionLoc<'db>> {
+    let root = vlie_parser::queries::full_cst(access.db, access.file).cst();
+    if !root.text_range().contains_range(range) {
+        return Vec::new();
+    }
+    let site = match root.covering_element(range) {
+        NodeOrToken::Node(node) => Some(node),
+        NodeOrToken::Token(token) => token.parent(),
+    };
+    site.map_or_else(Vec::new, |site| {
+        crate::cursor_scope::bodies_at(access.db, access.file, &site)
+    })
+}
+
+/// The type of the value the parameter for the argument at `at` takes.
 fn argument_type<'db>(
     access: &Access<'db>,
     cursor: &CursorSyntax,
@@ -263,12 +414,7 @@ fn argument_type<'db>(
 ) -> Option<Type<'db>> {
     let call = cursor.source_range(arguments.parent()?.text_range())?;
     let db = access.db;
-    let index = arguments
-        .children_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| t.text() == "," && t.text_range().end() <= at)
-        .count();
-    for func in crate::navigation::file_bodies(db, access.file) {
+    for func in bodies_around(access, call) {
         let body = vlie_hir::function_body(db, func);
         let body_base = vlie_hir::body_base_offset(db, func);
         let Some((_, &expr)) = body
@@ -280,7 +426,8 @@ fn argument_type<'db>(
         };
         let inference = vlie_infer::inference(db, func);
         let member = crate::signature::call_member(&inference, expr)?;
-        let (_, ty) = parameters(db, access.view, member).into_iter().nth(index)?;
+        let called = (func, member);
+        let ty = crate::signature::argument_type_ref(access, called, arguments.clone(), at)?;
         return resolve(access, Some(member.owner), &ty);
     }
     None

@@ -86,12 +86,17 @@ pub(in crate::walk) fn kotlin_overload_ambiguity<'db>(
     arg_tys: &[InferTy<'db>],
     receiver: Option<Type<'db>>,
 ) {
-    if !ctx.expr_range(expr_id).is_empty()
-        && matches!(
-            kotlin_choice(ctx, selection, arg_tys, receiver),
-            KotlinChoice::Several
-        )
-    {
+    let choice = kotlin_choice(ctx, selection, arg_tys, receiver);
+    let (is_several, is_undecided) = (
+        matches!(choice, KotlinChoice::Several),
+        matches!(choice, KotlinChoice::Undecided),
+    );
+    if is_undecided && ctx.changed_signatures.is_some() {
+        ctx.undecided_calls.insert(expr_id);
+    } else {
+        ctx.undecided_calls.remove(&expr_id);
+    }
+    if is_several && !ctx.expr_range(expr_id).is_empty() {
         let range = ctx.expr_diagnostic_range(expr_id);
         report_kotlin_overload(
             ctx,

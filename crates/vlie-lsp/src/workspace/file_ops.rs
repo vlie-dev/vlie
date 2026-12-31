@@ -468,15 +468,28 @@ pub(super) fn file_moves(state: &ServerState, params: &RenameFilesParams) -> Opt
     Some(moves)
 }
 
-/// Build the edit that renames each type and moves each package, if the
-/// requested moves can be made whole (REQ-9865, REQ-9866).
+/// Tell the user why the files moved without an edit of the code: through
+/// `window/showMessage` for a client that declares it, and in its log for one
+/// that doesn't.
+pub(super) fn tell_refused_move(client: &crate::bridge::Client, reason: &str) {
+    let message = format!("The move updated no code: {reason}");
+    if client.filter().negotiated().show_message {
+        crate::window::show_warning(client, message);
+    } else {
+        crate::window::log_warning(client, message);
+    }
+}
+
+/// Build the edit that renames each type and moves each package, `None` when
+/// the moves change no code, or say why the requested moves can't be made
+/// whole (REQ-9865, REQ-9866).
 pub(super) fn moved_files_edit(
     db: &vlie_salsa::VlieDatabase,
     moves: &[Moved],
     cx: &crate::edits::EditContext,
     configs: &crate::formatting::WorkspaceFormats,
-) -> Option<WorkspaceEdit> {
-    let moves: Vec<vlie_service::file_moves::FileMove> = moves
+) -> Result<Option<WorkspaceEdit>, String> {
+    let moves: Option<Vec<vlie_service::file_moves::FileMove>> = moves
         .iter()
         .map(|(id, package, stem)| {
             Some(vlie_service::file_moves::FileMove {
@@ -485,10 +498,10 @@ pub(super) fn moved_files_edit(
                 stem: stem.as_deref().map(Into::into),
             })
         })
-        .collect::<Option<Vec<_>>>()?;
-    if moves.is_empty() {
-        return None;
-    }
+        .collect();
+    let Some(moves) = moves.filter(|moves| !moves.is_empty()) else {
+        return Ok(None);
+    };
     let transaction = vlie_service::file_moves::moved_files(db, &moves, &|file| {
         db.lookup_file(file)
             .map_or_else(ImportLayout::default, |source| {
@@ -496,8 +509,10 @@ pub(super) fn moved_files_edit(
                 crate::formatting::import_layout(configs, &path, source.language(db))
             })
     })
-    .ok()?;
-    crate::edits::to_workspace_edit(db, &transaction, cx).ok()
+    .map_err(|error| error.to_string())?;
+    crate::edits::to_workspace_edit(db, &transaction, cx)
+        .map(Some)
+        .map_err(|error| error.message)
 }
 
 #[cfg(test)]

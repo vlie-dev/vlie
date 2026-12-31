@@ -146,16 +146,18 @@ fn header(body: &SyntaxNode, at: TextSize) -> Option<Header> {
         .skip(1)
         .take_while(|token| token.text_range().start() < at);
     for token in all {
-        match token.text() {
-            "{" | "(" | "[" => depth += 1,
-            "}" | ")" | "]" => {
+        // By kind, as a Kotlin string has its text and its templates' braces
+        // as tokens of their own.
+        match token.kind() {
+            SyntaxKind::L_BRACE | SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => depth += 1,
+            SyntaxKind::R_BRACE | SyntaxKind::R_PAREN | SyntaxKind::R_BRACKET => {
                 depth = depth.checked_sub(1)?;
-                if depth == 0 && token.text() == "}" {
+                if depth == 0 && token.kind() == SyntaxKind::R_BRACE {
                     tokens.clear();
                     continue;
                 }
             }
-            ";" if depth == 0 => {
+            SyntaxKind::SEMICOLON if depth == 0 => {
                 separated = true;
                 tokens.clear();
                 continue;
@@ -195,6 +197,15 @@ fn written(run: &[SyntaxToken], at: TextSize) -> (Written, Option<TextRange>) {
     (out, remove)
 }
 
+/// Whether `token` is a modifier and not a name spelled as one, such as the
+/// value of the property before the declaration.
+fn is_kotlin_modifier(token: &SyntaxToken) -> bool {
+    KOTLIN_MODIFIERS.contains(&token.text())
+        && token
+            .parent()
+            .is_none_or(|parent| parent.kind() != SyntaxKind::KT_NAME_REF)
+}
+
 fn kotlin_position(body: SyntaxNode, header: &Header, at: TextSize) -> Option<OverridePosition> {
     let mut tokens = header.tokens.as_slice();
     let keyword = match tokens.last().map(SyntaxToken::text) {
@@ -206,7 +217,7 @@ fn kotlin_position(body: SyntaxNode, header: &Header, at: TextSize) -> Option<Ov
     tokens = &tokens[..tokens.len() - usize::from(keyword != Keyword::Unwritten)];
     let start = tokens
         .iter()
-        .rposition(|t| !KOTLIN_MODIFIERS.contains(&t.text()))
+        .rposition(|t| !is_kotlin_modifier(t))
         .map_or(0, |i| i + 1);
     if !tokens[start..].iter().any(|t| t.text() == "override") {
         return None;

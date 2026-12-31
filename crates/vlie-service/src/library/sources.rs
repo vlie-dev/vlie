@@ -1,97 +1,282 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::io::Read as _;
+//! The source archive of a classpath entry, the files in it, and which of
+//! them each class's document shows.
+
+use std::cell::OnceCell;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
+use smol_str::SmolStr;
 use vlie_common::Language;
+use vlie_salsa::{Db, FqName, JarEntry};
+use vlie_stubs::ClassStub;
 
-/// The source archive of a classpath entry, opened to find classes' sources.
-pub(super) struct Sources {
-    zip: zip::ZipArchive<std::fs::File>,
-    /// What the archive's entries start with before their package: a JDK's
-    /// sit under their module.
+use super::{LibraryDocument, Parsed, facade};
+
+/// The longest source file read, the limit of a workspace file. An archive's
+/// index can state any size, so the bytes themselves are counted.
+const MAX_SOURCE_SIZE: u64 = 16 * 1024 * 1024;
+
+/// A source file of an archive.
+pub(crate) struct ArchivedSource {
+    /// The entry that holds it.
+    name: String,
+    language: Language,
+    text: Arc<str>,
+    parsed: OnceCell<Rc<Parsed>>,
+}
+
+impl ArchivedSource {
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn text(&self) -> &Arc<str> {
+        &self.text
+    }
+
+    pub(super) fn language(&self) -> Language {
+        self.language
+    }
+
+    /// The file's declarations, parsed once.
+    pub(super) fn parsed(&self) -> &Rc<Parsed> {
+        self.parsed.get_or_init(|| {
+            Rc::new(Parsed::of(&LibraryDocument {
+                archive: String::new(),
+                binary_name: self.name.clone(),
+                language: self.language,
+                text: self.text.clone(),
+                from_source: true,
+            }))
+        })
+    }
+}
+
+/// A top-level class whose source is looked for.
+pub(super) struct SourceClass<'a> {
+    /// What the archive's entries start with before their package.
     prefix: String,
+    package: &'a str,
+    simple_name: &'a str,
+    stub: &'a ClassStub,
+}
+
+impl<'a> SourceClass<'a> {
+    /// The class `binary_name`, dotted, whose class file `entry` holds at
+    /// `class_path`, in an archive of sources laid out as `layout`.
+    pub(super) fn new(
+        entry: &JarEntry,
+        layout: SourceLayout,
+        class_path: &str,
+        binary_name: &'a str,
+        stub: &'a ClassStub,
+    ) -> Self {
+        let (package, simple_name) = binary_name.rsplit_once('.').unwrap_or(("", binary_name));
+        Self {
+            prefix: entry_prefix(entry, layout, class_path),
+            package,
+            simple_name,
+            stub,
+        }
+    }
+
+    /// Whether `source` declares the class's package and the class, or one of
+    /// the declarations of a facade.
+    fn is_declared_in(&self, source: &Parsed) -> bool {
+        source.package() == self.package
+            && if facade::is_facade(self.stub) {
+                facade::is_declared_in(source, self.stub)
+            } else {
+                let fqn = FqName::new(self.package.into(), [SmolStr::new(self.simple_name)].into());
+                vlie_def::class_item_for_fqn(&source.tree, &fqn).is_some()
+            }
+    }
+}
+
+/// An archive of sources, opened to find the files of classes.
+pub(crate) struct Sources {
+    zip: zip::ZipArchive<std::fs::File>,
+    /// The indices of the source files by their name without directories, once
+    /// one was looked for by it.
+    by_file_name: Option<FxHashMap<Box<str>, Vec<usize>>>,
+    /// The package of each file parsed so far, which spares the classes of
+    /// other packages from parsing it again.
+    packages: FxHashMap<usize, SmolStr>,
+    /// The file read last, which is often the one asked for next.
+    last: Option<(usize, Rc<ArchivedSource>)>,
 }
 
 impl Sources {
-    /// The source archive of `entry`: the one the build model names, else
-    /// `<name>-sources.jar` beside a jar, or the JDK's `lib/src.zip` for the
-    /// runtime image and `ct.sym`, where the class at `class_path` is in the
-    /// module its path names.
-    pub(super) fn open(entry: &vlie_salsa::JarEntry, class_path: &str) -> Option<Self> {
-        let (sources, prefix) = match &entry.sources {
-            Some(sources) if sources.is_file() => (sources.clone(), String::new()),
-            _ => source_archive(&entry.path, class_path)?,
-        };
-        let file = std::fs::File::open(sources).ok()?;
-        let zip = zip::ZipArchive::new(file).ok()?;
-        Some(Self { zip, prefix })
+    pub(crate) fn open(archive: &Path) -> Option<Self> {
+        let zip = zip::ZipArchive::new(std::fs::File::open(archive).ok()?).ok()?;
+        Some(Self {
+            zip,
+            by_file_name: None,
+            packages: FxHashMap::default(),
+            last: None,
+        })
     }
 
-    /// The source file named after the class `internal_name`,
-    /// `java/util/Map`.
-    pub(super) fn of_class(&mut self, internal_name: &str) -> Option<(String, Language)> {
-        [("java", Language::Java), ("kt", Language::Kotlin)]
-            .into_iter()
-            .find_map(|(extension, language)| {
-                let name = format!("{}{internal_name}.{extension}", self.prefix);
-                Some((self.text(&name)?, language))
-            })
+    /// How many entries the archive has.
+    pub(crate) fn len(&self) -> usize {
+        self.zip.len()
     }
 
-    /// The source files named `source_file`, as the class file of
-    /// `internal_name` names its own: a Kotlin file facade and a second class
-    /// of a file have another name than their file. The one in the class's
-    /// package comes first and then any other, because a Kotlin source tree
-    /// can leave directories of the package out and a multiplatform archive
-    /// puts each source set in a directory. The caller checks what a file
-    /// declares.
-    pub(super) fn of_file(
+    /// The entry at `index`, when it is a source file that can be read.
+    pub(crate) fn read(&mut self, index: usize) -> Option<Rc<ArchivedSource>> {
+        if let Some((last, source)) = &self.last
+            && *last == index
+        {
+            return Some(source.clone());
+        }
+        let file = self.zip.by_index(index).ok()?;
+        let name = file.name().ok()?.into_owned();
+        let source = Rc::new(ArchivedSource {
+            language: source_language(&name)?,
+            text: read_source(file)?.into(),
+            name,
+            parsed: OnceCell::new(),
+        });
+        self.last = Some((index, source.clone()));
+        Some(source)
+    }
+
+    /// The file that the document of `class` shows, or `None` when the
+    /// archive has none that declares it. Every reader of a class's document
+    /// asks here, so an offset in the file is one in the document.
+    ///
+    /// The file named after the class comes first. A Kotlin file facade and a
+    /// second class of a file have another name than their file, which the
+    /// class file gives: the one in the class's package comes first and then
+    /// any other, because a Kotlin source tree can leave directories of the
+    /// package out and a multiplatform archive puts each source set in a
+    /// directory.
+    pub(super) fn shown(
         &mut self,
-        internal_name: &str,
-        source_file: &str,
-    ) -> impl Iterator<Item = (String, Language)> + use<'_> {
-        let language = match source_file.rsplit_once('.') {
-            Some((_, "kt")) => Some(Language::Kotlin),
-            Some((_, "java")) => Some(Language::Java),
-            _ => None,
-        };
-        let package = internal_name.rsplit_once('/').map_or("", |(dir, _)| dir);
-        let expected = match package {
-            "" => format!("{}{source_file}", self.prefix),
-            package => format!("{}{package}/{source_file}", self.prefix),
-        };
-        let mut names: Vec<String> = self
-            .zip
-            .file_names()
-            .flatten()
-            .filter(|name| {
-                name.strip_prefix(&*self.prefix)
-                    .is_some_and(|rest| rest.rsplit('/').next() == Some(source_file))
-            })
-            .map(std::borrow::Cow::into_owned)
-            .collect();
-        names.sort_unstable_by(|a, b| (*a != expected, a).cmp(&(*b != expected, b)));
-        names
+        db: &dyn Db,
+        class: &SourceClass<'_>,
+    ) -> Option<Rc<ArchivedSource>> {
+        let mut directory = format!("{}{}", class.prefix, class.package.replace('.', "/"));
+        if !class.package.is_empty() {
+            directory.push('/');
+        }
+        let own = ["java", "kt"].map(|kind| {
+            let name = format!("{directory}{}.{kind}", class.simple_name);
+            self.zip.index_for_name(&name)
+        });
+        let source_file = class.stub.source_file.as_deref();
+        let source_file = source_file.filter(|name| !name.contains('/'));
+        let expected = source_file
+            .and_then(|name| self.zip.index_for_name(&format!("{directory}{name}")))
+            .filter(|index| !own.contains(&Some(*index)));
+        let direct = [own[0], own[1], expected];
+        for index in direct.into_iter().flatten() {
+            if let Some(source) = self.declaring(db, index, class) {
+                return Some(source);
+            }
+        }
+        // Only a file in none of its expected places costs a look at every
+        // name of the archive.
+        let named = self.named(db, source_file?).to_vec();
+        let mut others: Vec<(String, usize)> = named
             .into_iter()
-            .filter_map(move |name| Some((self.text(&name)?, language?)))
+            .filter(|index| !direct.contains(&Some(*index)))
+            .filter_map(|index| {
+                let name = self.zip.name_for_index(index)?.ok()?.into_owned();
+                name.starts_with(&class.prefix).then_some((name, index))
+            })
+            .collect();
+        others.sort_unstable();
+        others
+            .into_iter()
+            .find_map(|(_, index)| self.declaring(db, index, class))
     }
 
-    fn text(&mut self, name: &str) -> Option<String> {
-        let mut text = String::new();
-        let mut entry = self.zip.by_name(name).ok()?;
-        entry.read_to_string(&mut text).ok()?;
-        Some(text)
+    /// The file at `index` when it declares `class`.
+    fn declaring(
+        &mut self,
+        db: &dyn Db,
+        index: usize,
+        class: &SourceClass<'_>,
+    ) -> Option<Rc<ArchivedSource>> {
+        db.unwind_if_revision_cancelled();
+        let known = self.packages.get(&index);
+        if known.is_some_and(|package| package != class.package) {
+            return None;
+        }
+        let source = self.read(index)?;
+        let parsed = source.parsed();
+        self.packages.insert(index, parsed.package());
+        class.is_declared_in(parsed).then_some(source)
     }
+
+    /// The source files called `file_name` in any directory.
+    fn named(&mut self, db: &dyn Db, file_name: &str) -> &[usize] {
+        let zip = &self.zip;
+        let by_file_name = self.by_file_name.get_or_insert_with(|| {
+            let mut files: FxHashMap<Box<str>, Vec<usize>> = FxHashMap::default();
+            for index in 0..zip.len() {
+                db.unwind_if_revision_cancelled();
+                let Some(Ok(name)) = zip.name_for_index(index) else {
+                    continue;
+                };
+                if source_language(&name).is_none() {
+                    continue;
+                }
+                let file = name.rsplit('/').next().unwrap_or(&name);
+                match files.get_mut(file) {
+                    Some(indices) => indices.push(index),
+                    None => {
+                        files.insert(file.into(), vec![index]);
+                    }
+                }
+            }
+            files
+        });
+        by_file_name.get(file_name).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// The language of the source file `name`, or `None` for another file.
+fn source_language(name: &str) -> Option<Language> {
+    match name.rsplit_once('.')?.1 {
+        "java" => Some(Language::Java),
+        "kt" => Some(Language::Kotlin),
+        _ => None,
+    }
+}
+
+/// The text of a source file of an archive, or `None` when it is longer than
+/// a workspace file can be or can't be read. A file in another encoding than
+/// UTF-8 keeps its declarations and loses only the characters that encoding
+/// writes otherwise.
+pub(super) fn read_source(file: impl Read) -> Option<String> {
+    let mut bytes = Vec::new();
+    file.take(MAX_SOURCE_SIZE + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_SOURCE_SIZE {
+        return None;
+    }
+    Some(match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+    })
 }
 
 /// How an archive of sources lays out its entries.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum SourceLayout {
-    /// By package, as a `-sources.jar` does: `java/util/Map.java`.
+    /// By package, as a `-sources.jar` and a JDK 8's `src.zip` do:
+    /// `java/util/Map.java`.
     Packages,
-    /// By module, then package, as a JDK's `src.zip` does:
+    /// By module, then package, as the `src.zip` of a JDK with modules does:
     /// `java.base/java/util/Map.java`.
     Modules,
 }
@@ -100,17 +285,21 @@ pub(crate) enum SourceLayout {
 /// out its entries: the one the build model names, else a `-sources.jar`
 /// beside a jar, else, for a JDK's platform archive, the JDK's `src.zip`.
 /// `None` when it carries none.
-pub(crate) fn attached_sources(entry: &vlie_salsa::JarEntry) -> Option<(PathBuf, SourceLayout)> {
+pub(crate) fn attached_sources(entry: &JarEntry) -> Option<(PathBuf, SourceLayout)> {
     if let Some(sources) = entry.sources.as_ref().filter(|s| s.is_file()) {
         return Some((sources.clone(), SourceLayout::Packages));
     }
     let archive = &entry.path;
     if entry.jdk_platform {
-        let src = archive
-            .ancestors()
-            .map(|dir| dir.join("lib").join("src.zip"))
-            .find(|src| src.is_file())?;
-        return Some((src, SourceLayout::Modules));
+        return archive.ancestors().find_map(|dir| {
+            let modular = dir.join("lib").join("src.zip");
+            if modular.is_file() {
+                return Some((modular, SourceLayout::Modules));
+            }
+            // A JDK 8 has no modules and keeps the archive in its root.
+            let flat = dir.join("src.zip");
+            (!dir.ends_with("lib") && flat.is_file()).then_some((flat, SourceLayout::Packages))
+        });
     }
     let stem = archive.file_stem()?.to_str()?;
     let sibling = archive.with_file_name(format!("{stem}-sources.jar"));
@@ -119,23 +308,20 @@ pub(crate) fn attached_sources(entry: &vlie_salsa::JarEntry) -> Option<(PathBuf,
         .then_some((sibling, SourceLayout::Packages))
 }
 
-/// The source archive for `archive` and the prefix its entries carry.
-fn source_archive(archive: &Path, class_path: &str) -> Option<(PathBuf, String)> {
-    // A runtime image class path names its module first, `/java.base/...`,
-    // and a `ct.sym` one after its release letters, `MNOP/java.base/...`.
-    let module = if vlie_stubs::is_ct_sym_path(archive) {
-        class_path.split('/').nth(1)
-    } else {
-        class_path
+/// What the source archive of `entry`, laid out as `layout`, puts before the
+/// package of the class at `class_path`: a JDK's, the class's module. A
+/// runtime image's class path starts with it, `/java.base/...`, and a
+/// `ct.sym` one has it after the release letters, `MNOP/java.base/...`.
+fn entry_prefix(entry: &JarEntry, layout: SourceLayout, class_path: &str) -> String {
+    let module = match layout {
+        SourceLayout::Packages => None,
+        SourceLayout::Modules if vlie_stubs::is_ct_sym_path(&entry.path) => {
+            class_path.split('/').nth(1)
+        }
+        SourceLayout::Modules => class_path
             .strip_prefix('/')
-            .and_then(|rest| rest.split_once('/'))
-            .map(|(module, _)| module)
+            .and_then(|path| path.split_once('/'))
+            .map(|(module, _)| module),
     };
-    if let Some(module) = module {
-        let src = archive.parent()?.join("src.zip");
-        return src.exists().then(|| (src, format!("{module}/")));
-    }
-    let stem = archive.file_stem()?.to_str()?;
-    let sibling = archive.with_file_name(format!("{stem}-sources.jar"));
-    sibling.exists().then(|| (sibling, String::new()))
+    module.map_or_else(String::new, |module| format!("{module}/"))
 }

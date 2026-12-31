@@ -59,6 +59,22 @@ impl TypeParameterScope {
         }
     }
 
+    /// The scope of a name before a dot. A Java type variable there selects a
+    /// member of its bounds (JLS 6.5.5.2). A Kotlin type parameter qualifies
+    /// nothing, so the lookup passes it and finds the classifier or the
+    /// package of its name.
+    pub fn for_qualifier(self) -> Self {
+        self.without_capture()
+    }
+
+    /// The scope of the first name of `ty`, a type written in this scope.
+    pub fn at_head(self, ty: &TypeRef) -> Self {
+        match ty.unannotated() {
+            TypeRef::Named { qualifier, .. } if !qualifier.is_empty() => self.for_qualifier(),
+            _ => self,
+        }
+    }
+
     /// The scope outside a declared class. Kotlin's FIR supertype scopes
     /// drop the outer type-parameter scope for a static nested class, but
     /// keep its member classifier scopes. A class without a declaration
@@ -143,7 +159,9 @@ impl<'a, 'db> TypeScope<'a, 'db> {
     }
 
     /// Whether a type's first name denotes one of the declaration's own
-    /// parameters, which hides classifier names of the same spelling.
+    /// parameters, which hides classifier names of the same spelling. A
+    /// Kotlin parameter hides none before a dot
+    /// ([`TypeParameterScope::for_qualifier`]).
     pub fn shadows_head(self, ty: &TypeRef) -> bool {
         let TypeRef::Named {
             qualifier, name, ..
@@ -151,8 +169,12 @@ impl<'a, 'db> TypeScope<'a, 'db> {
         else {
             return false;
         };
-        self.own_parameters
-            .contains(&qualifier.first().unwrap_or(name).as_str())
+        let head = match qualifier.first() {
+            Some(_) if self.type_parameters != TypeParameterScope::All => return false,
+            Some(first) => first,
+            None => name,
+        };
+        self.own_parameters.contains(&head.as_str())
     }
 }
 

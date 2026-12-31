@@ -182,7 +182,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   is `K06008`. A declaration's header is outside its body, so its own
   nested classifiers don't count there. A `typealias` gives no access to
   the classes nested in the type it names, so `Alias.Nested` is reported
-  at its last name. (REQ-5851) Type-parameter lookup uses the same
+  at its last name. Nor does a type parameter qualify a name: `p.Name`
+  reads the classifier or the package `p`, and is reported at its last
+  name when they have no `Name`, also where a bound of the type
+  parameter `p` has one. (REQ-5851) Type-parameter lookup uses the same
   lexical query as the semantic resolver, comparing identifiers without
   quoting backticks and stopping at non-inner member classifiers,
   including companion objects. Class modifier annotations exclude their
@@ -911,6 +914,8 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K06001` | `long-type-alias-chain`                                      | `near-miss` | The long type alias chain type position resolves to a valid classifier or type parameter.                                                                 |
 | `K06001` | `nested-imports`                                             | `near-miss` | The nested imports type position resolves to a valid classifier or type parameter.                                                                        |
 | `K06001` | `package-qualified-type`                                     | `near-miss` | The package qualified type type position resolves to a valid classifier or type parameter.                                                                |
+| `K06001` | `type-parameter-as-qualifier`                                | `fires`     | A type parameter qualifies no classifier, one nested in its bound included.                                                                               |
+| `K06001` | `type-parameter-named-as-package`                            | `near-miss` | The package of a type parameter's name qualifies its classes.                                                                                             |
 | `K06001` | `reference-through-a-generic-type`                           | `near-miss` | The reference through a generic type type position resolves to a valid classifier or type parameter.                                                      |
 | `K06001` | `resolved-types`                                             | `near-miss` | The resolved types type position resolves to a valid classifier or type parameter.                                                                        |
 | `K06001` | `syntax-error-in-type-position`                              | `recovery`  | A malformed type reports syntax errors; subsequent named type references still resolve or report independently.                                           |

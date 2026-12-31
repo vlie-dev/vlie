@@ -7,7 +7,7 @@
 //! use sites (`K06004`), filtered by use-site shape and call applicability.
 
 use rowan::TextRange;
-use smol_str::{SmolStr, format_smolstr};
+use smol_str::SmolStr;
 use vlie_common::{DiagnosticKind, SyntaxKind};
 use vlie_hir::{ExprId, FunctionLoc};
 use vlie_infer::ExtensionKind;
@@ -27,6 +27,17 @@ pub(super) struct ImportCandidate {
     /// Whether the use site can be written as a qualified name on a clash.
     /// Kotlin extensions cannot be qualified at the call site.
     pub(super) qualifiable: bool,
+}
+
+impl ImportCandidate {
+    /// `name` of `container`, a package or a class. Outside the unnamed
+    /// package only an import reaches what that package declares.
+    fn new(container: &str, name: &str, qualifiable: bool) -> Self {
+        ImportCandidate {
+            fqn: importable::qualified(container, name),
+            qualifiable: qualifiable && !container.is_empty(),
+        }
+    }
 }
 
 /// The importable declarations named `name` that can resolve a diagnostic of
@@ -120,7 +131,7 @@ fn dedup_candidates(mut found: Vec<ImportCandidate>) -> Vec<ImportCandidate> {
 }
 
 /// Workspace and classpath types named `name` that `file` can import,
-/// excluding unnamed packages and top-level types of `file`'s own package.
+/// excluding the top-level types of `file`'s own package.
 fn collect_types(
     db: &dyn Db,
     file: SourceFile,
@@ -138,27 +149,23 @@ fn collect_types(
         // A top-level type's container is its package.
         let package = file_package(db, source);
         let top_level = symbol.container == package;
-        if package.is_empty()
-            || (top_level && package == own_package)
+        if (top_level && package == own_package)
             || !importable::workspace_type_is_importable(db, file, symbol, &package)
         {
             continue;
         }
-        out.push(ImportCandidate {
-            fqn: format_smolstr!("{}.{name}", symbol.container),
-            qualifiable: true,
-        });
+        out.push(ImportCandidate::new(&symbol.container, name, true));
     }
     let classpath = importable::classpath_types(db);
     let start = classpath.partition_point(|ty| ty.simple.as_str() < name);
     for ty in classpath[start..].iter().take_while(|ty| ty.simple == name) {
-        if ty.package.is_empty() || (ty.is_top_level() && ty.package == own_package) {
+        if ty.is_top_level() && ty.package == own_package {
             continue;
         }
-        if importable::classpath_type_is_nameable(db, file, &ty.fqn) {
+        if importable::classpath_type_is_importable(db, file, ty) {
             out.push(ImportCandidate {
                 fqn: ty.fqn.clone(),
-                qualifiable: true,
+                qualifiable: !ty.package.is_empty(),
             });
         }
     }
@@ -173,16 +180,10 @@ fn collect_typealiases(
     out: &mut Vec<ImportCandidate>,
 ) {
     for found in kotlin_callables(db, file, CallableLookup::Name(name)) {
-        if !matches!(found.target, CallableTarget::TypeAlias(_))
-            || found.package.is_empty()
-            || found.package == own_package
-        {
+        if !matches!(found.target, CallableTarget::TypeAlias(_)) || found.package == own_package {
             continue;
         }
-        out.push(ImportCandidate {
-            fqn: format_smolstr!("{}.{}", found.package, found.name),
-            qualifiable: true,
-        });
+        out.push(ImportCandidate::new(&found.package, &found.name, true));
     }
 }
 
@@ -205,14 +206,11 @@ fn collect_bare_callables<'db>(
     let mut non_extensions = Vec::new();
     let mut extensions = Vec::new();
     for found in kotlin_callables(db, file, CallableLookup::Name(name)) {
-        if found.package.is_empty() || found.package == own_package {
+        if found.package == own_package {
             continue;
         }
         if matches!(found.target, CallableTarget::TypeAlias(_)) {
-            out.push(ImportCandidate {
-                fqn: format_smolstr!("{}.{}", found.package, found.name),
-                qualifiable: true,
-            });
+            out.push(ImportCandidate::new(&found.package, &found.name, true));
             continue;
         }
         let Some(target) = extension_target(&found) else {
@@ -236,19 +234,13 @@ fn collect_bare_callables<'db>(
                     vlie_infer::callables_applicable_to_call(db, func, call, None, &targets);
                 for ((found, _), matched) in non_extensions.into_iter().zip(accepted) {
                     if matched {
-                        out.push(ImportCandidate {
-                            fqn: format_smolstr!("{}.{}", found.package, found.name),
-                            qualifiable: true,
-                        });
+                        out.push(ImportCandidate::new(&found.package, &found.name, true));
                     }
                 }
             }
             _ => {
                 for (found, _) in non_extensions {
-                    out.push(ImportCandidate {
-                        fqn: format_smolstr!("{}.{}", found.package, found.name),
-                        qualifiable: true,
-                    });
+                    out.push(ImportCandidate::new(&found.package, &found.name, true));
                 }
             }
         }
@@ -278,10 +270,7 @@ fn collect_bare_callables<'db>(
     }
     for ((found, _), matched) in extensions.into_iter().zip(accepted) {
         if matched {
-            out.push(ImportCandidate {
-                fqn: format_smolstr!("{}.{}", found.package, found.name),
-                qualifiable: false,
-            });
+            out.push(ImportCandidate::new(&found.package, &found.name, false));
         }
     }
 }
@@ -305,9 +294,7 @@ fn collect_explicit_extensions<'db>(
     let extensions: Vec<_> =
         kotlin_callables(db, file, CallableLookup::Extension { receiver: ty, name })
             .into_iter()
-            .filter(|found| {
-                found.is_extension && !found.package.is_empty() && found.package != own_package
-            })
+            .filter(|found| found.is_extension && found.package != own_package)
             .filter_map(|found| {
                 let target = extension_target(&found)?;
                 shape.allows_kind(target.1).then_some((found, target))
@@ -325,10 +312,7 @@ fn collect_explicit_extensions<'db>(
     };
     for ((found, _), matched) in extensions.into_iter().zip(accepted) {
         if matched {
-            out.push(ImportCandidate {
-                fqn: format_smolstr!("{}.{}", found.package, found.name),
-                qualifiable: false,
-            });
+            out.push(ImportCandidate::new(&found.package, &found.name, false));
         }
     }
 }

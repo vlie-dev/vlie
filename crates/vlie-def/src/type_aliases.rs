@@ -407,7 +407,8 @@ fn classifier_scope<'a, 'db>(scope: TypeScope<'a, 'db>) -> ClassifierScope<'a, '
     }
 }
 
-/// Whether a type parameter occupies the nearest lexical classifier scope.
+/// Whether a type parameter is what the first name of `ty` denotes in its
+/// nearest lexical classifier scope.
 pub(crate) fn type_parameter_shadows_type<'db>(
     db: &'db dyn Db,
     scope: TypeScope<'_, 'db>,
@@ -421,6 +422,10 @@ pub(crate) fn type_parameter_shadows_type<'db>(
     } = ty.unannotated()
     else {
         return false;
+    };
+    let scope = TypeScope {
+        type_parameters: scope.type_parameters.at_head(ty),
+        ..scope
     };
     matches!(
         lookup::lookup_enclosing_simple(

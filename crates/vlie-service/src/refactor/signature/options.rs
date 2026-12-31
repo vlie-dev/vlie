@@ -31,7 +31,7 @@ pub const OPT_KEEP_SIDE_EFFECTS: &str = "keep_side_effects";
 
 /// Declared access level of a Java method or constructor.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum AccessModifier {
+pub(in crate::refactor) enum AccessModifier {
     /// `private`
     Private,
     /// Package-private (no access keyword).
@@ -44,7 +44,7 @@ pub enum AccessModifier {
 
 impl AccessModifier {
     /// The canonical option spelling.
-    pub fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Private => "private",
             Self::Package => "package",
@@ -54,7 +54,7 @@ impl AccessModifier {
     }
 
     /// Converts from HIR/Def [`Visibility`].
-    pub fn from_visibility(visibility: Visibility) -> Self {
+    pub(super) fn from_visibility(visibility: Visibility) -> Self {
         match visibility {
             Visibility::Public => Self::Public,
             Visibility::Protected => Self::Protected,
@@ -82,7 +82,7 @@ impl FromStr for AccessModifier {
 
 /// How a side-effecting argument of a removed parameter is handled.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub enum SideEffectPolicy {
+pub(in crate::refactor) enum SideEffectPolicy {
     /// Hoist the expression as a statement before the enclosing statement.
     #[default]
     KeepAsStatement,
@@ -109,7 +109,7 @@ impl FromStr for SideEffectPolicy {
 
 /// One entry in the requested parameter list.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum ParameterChange {
+pub(in crate::refactor) enum ParameterChange {
     /// Keep an existing parameter (by 0-based index), optionally retyping or
     /// renaming it, or toggling varargs.
     Existing {
@@ -137,57 +137,57 @@ pub enum ParameterChange {
 
 /// Structured options for [`super::change_signature`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ChangeSignatureOptions {
+pub(in crate::refactor) struct ChangeSignatureOptions {
     /// Replacement method name (`None` leaves the name unchanged).
-    pub name: Option<SmolStr>,
+    pub(in crate::refactor) name: Option<SmolStr>,
     /// Replacement Java return type or `"void"` (`None` leaves unchanged).
-    pub return_type: Option<SmolStr>,
+    pub(in crate::refactor) return_type: Option<SmolStr>,
     /// Replacement access modifier (`None` leaves unchanged).
-    pub access: Option<AccessModifier>,
+    pub(in crate::refactor) access: Option<AccessModifier>,
     /// Replacement parameter list (`None` leaves parameters unchanged).
-    pub parameters: Option<Vec<ParameterChange>>,
+    pub(in crate::refactor) parameters: Option<Vec<ParameterChange>>,
     /// Replacement `throws` list (`None` leaves `throws` unchanged;
     /// `Some(vec![])` removes the `throws` clause).
-    pub throws: Option<Vec<SmolStr>>,
+    pub(in crate::refactor) throws: Option<Vec<SmolStr>>,
     /// Keep the old signature as a delegating overload and leave callers unchanged.
-    pub keep_delegating_overload: bool,
+    pub(in crate::refactor) keep_delegating_overload: bool,
     /// Policy for side-effecting arguments of removed parameters.
-    pub side_effect_policy: SideEffectPolicy,
+    pub(in crate::refactor) side_effect_policy: SideEffectPolicy,
 }
 
 /// Declarative metadata for one option of `ChangeSignature`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SignatureOptionSpec {
+pub(super) struct SignatureOptionSpec {
     /// Stable option key.
-    pub key: SmolStr,
+    pub(super) key: SmolStr,
     /// User-facing prompt label.
-    pub label: String,
+    pub(super) label: String,
     /// Default value taken from the current declaration.
-    pub default: SmolStr,
+    pub(super) default: SmolStr,
 }
 
 /// Snapshot of a Java method or constructor's current signature text.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CurrentSignature {
-    pub(crate) is_constructor: bool,
-    pub(crate) name: SmolStr,
-    pub(crate) return_type: Option<SmolStr>,
-    pub(crate) access: AccessModifier,
-    pub(crate) params: Vec<CurrentParam>,
-    pub(crate) throws: Vec<SmolStr>,
+pub(super) struct CurrentSignature {
+    pub(super) is_constructor: bool,
+    pub(super) name: SmolStr,
+    pub(super) return_type: Option<SmolStr>,
+    pub(super) access: AccessModifier,
+    pub(super) params: Vec<CurrentParam>,
+    pub(super) throws: Vec<SmolStr>,
 }
 
 /// One parameter of a [`CurrentSignature`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CurrentParam {
-    pub(crate) ty: SmolStr,
-    pub(crate) name: SmolStr,
-    pub(crate) is_vararg: bool,
+pub(super) struct CurrentParam {
+    pub(super) ty: SmolStr,
+    pub(super) name: SmolStr,
+    pub(super) is_vararg: bool,
 }
 
 impl CurrentSignature {
     /// The default `parameters` option string representing this signature.
-    pub(crate) fn parameters_default(&self) -> SmolStr {
+    pub(super) fn parameters_default(&self) -> SmolStr {
         self.params
             .iter()
             .enumerate()
@@ -201,12 +201,12 @@ impl CurrentSignature {
     }
 
     /// The default `throws` option string.
-    pub(crate) fn throws_default(&self) -> SmolStr {
+    pub(super) fn throws_default(&self) -> SmolStr {
         self.throws.join(", ").into()
     }
 
     /// Declares the option list for this signature.
-    pub(crate) fn option_specs(&self) -> Vec<SignatureOptionSpec> {
+    pub(super) fn option_specs(&self) -> Vec<SignatureOptionSpec> {
         let mut specs = Vec::new();
         if !self.is_constructor {
             specs.push(SignatureOptionSpec {
@@ -257,7 +257,7 @@ impl ChangeSignatureOptions {
     ///
     /// # Errors
     /// Returns [`Refusal::InvalidOption`] when any key or value is malformed.
-    pub(crate) fn from_answers(
+    pub(super) fn from_answers(
         current: &CurrentSignature,
         answers: &BTreeMap<SmolStr, SmolStr>,
     ) -> Result<Self, Refusal> {
@@ -434,87 +434,52 @@ fn parse_bool(key: &str, value: &str) -> Result<bool, Refusal> {
     }
 }
 
-/// Splits `text` on top-level commas outside brackets, angle brackets, parens,
-/// braces, and string/character literals.
-pub(crate) fn split_top_level(text: &str, sep: char) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut start = 0;
-    let mut angle = 0usize;
-    let mut paren = 0usize;
-    let mut bracket = 0usize;
-    let mut brace = 0usize;
-    let mut chars = text.char_indices().peekable();
-    while let Some((idx, ch)) = chars.next() {
-        match ch {
-            '"' | '\'' => {
-                let quote = ch;
-                while let Some((_, c)) = chars.next() {
-                    if c == '\\' {
-                        let _ = chars.next();
-                    } else if c == quote {
-                        break;
-                    }
+/// The offsets of `wanted` in `text` outside brackets of any kind and string
+/// and character literals.
+fn top_level(text: &str, wanted: char) -> Vec<usize> {
+    let mut found = Vec::new();
+    // The nesting of `<>`, `()`, `[]` and `{}`. An unpaired `>` is an operator.
+    let mut depth = [0usize; 4];
+    let mut chars = text.char_indices();
+    while let Some((at, ch)) = chars.next() {
+        if let Some(open) = "<([{".find(ch) {
+            depth[open] += 1;
+        } else if let Some(close) = ">)]}".find(ch) {
+            depth[close] = depth[close].saturating_sub(1);
+        } else if matches!(ch, '"' | '\'') {
+            while let Some((_, inner)) = chars.next() {
+                if inner == '\\' {
+                    chars.next();
+                } else if inner == ch {
+                    break;
                 }
             }
-            '<' => angle += 1,
-            '>' => angle = angle.saturating_sub(1),
-            '(' => paren += 1,
-            ')' => paren = paren.saturating_sub(1),
-            '[' => bracket += 1,
-            ']' => bracket = bracket.saturating_sub(1),
-            '{' => brace += 1,
-            '}' => brace = brace.saturating_sub(1),
-            c if c == sep && angle == 0 && paren == 0 && bracket == 0 && brace == 0 => {
-                parts.push(&text[start..idx]);
-                start = idx + ch.len_utf8();
-            }
-            _ => {}
+        } else if ch == wanted && depth == [0; 4] {
+            found.push(at);
         }
+    }
+    found
+}
+
+/// Splits `text` on the commas between its entries.
+fn split_entries(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for comma in top_level(text, ',') {
+        parts.push(&text[start..comma]);
+        start = comma + 1;
     }
     parts.push(&text[start..]);
     parts
 }
 
-/// Finds the first top-level `=` (not `==`, `!=`, `<=`, `>=`) outside
-/// delimiters and string literals.
-fn find_top_level_eq(text: &str) -> Option<usize> {
-    let mut angle = 0usize;
-    let mut paren = 0usize;
-    let mut bracket = 0usize;
-    let mut brace = 0usize;
+/// The offset of the `=` before a default, which is no part of a comparison.
+fn default_separator(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
-    let mut chars = text.char_indices().peekable();
-    while let Some((idx, ch)) = chars.next() {
-        match ch {
-            '"' | '\'' => {
-                let quote = ch;
-                while let Some((_, c)) = chars.next() {
-                    if c == '\\' {
-                        let _ = chars.next();
-                    } else if c == quote {
-                        break;
-                    }
-                }
-            }
-            '<' => angle += 1,
-            '>' => angle = angle.saturating_sub(1),
-            '(' => paren += 1,
-            ')' => paren = paren.saturating_sub(1),
-            '[' => bracket += 1,
-            ']' => bracket = bracket.saturating_sub(1),
-            '{' => brace += 1,
-            '}' => brace = brace.saturating_sub(1),
-            '=' if angle == 0 && paren == 0 && bracket == 0 && brace == 0 => {
-                let prev = idx.checked_sub(1).and_then(|p| bytes.get(p).copied());
-                let next = bytes.get(idx + 1).copied();
-                if !matches!(prev, Some(b'=' | b'!' | b'<' | b'>')) && next != Some(b'=') {
-                    return Some(idx);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    top_level(text, '=').into_iter().find(|&at| {
+        let previous = at.checked_sub(1).map(|before| bytes[before]);
+        !matches!(previous, Some(b'=' | b'!' | b'<' | b'>')) && bytes.get(at + 1) != Some(&b'=')
+    })
 }
 
 fn parse_throws_list(text: &str) -> Result<Vec<SmolStr>, Refusal> {
@@ -523,7 +488,7 @@ fn parse_throws_list(text: &str) -> Result<Vec<SmolStr>, Refusal> {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
-    for entry in split_top_level(trimmed, ',') {
+    for entry in split_entries(trimmed) {
         let entry = entry.trim();
         if entry.is_empty() {
             return Err(Refusal::InvalidOption(SmolStr::new_static(
@@ -545,7 +510,7 @@ fn parse_parameter_list(
     }
     let mut out = Vec::new();
     let mut claimed = vec![false; current.params.len()];
-    for raw in split_top_level(trimmed, ',') {
+    for raw in split_entries(trimmed) {
         let entry = raw.trim();
         if entry.is_empty() {
             return Err(Refusal::InvalidOption(SmolStr::new_static(
@@ -557,7 +522,7 @@ fn parse_parameter_list(
             continue;
         }
         let entry = entry.strip_prefix('+').map_or(entry, str::trim_start);
-        if let Some(eq_idx) = find_top_level_eq(entry) {
+        if let Some(eq_idx) = default_separator(entry) {
             let lhs = entry[..eq_idx].trim();
             let default_value = entry[eq_idx + 1..].trim();
             let (ty, is_vararg, name) = split_type_and_name(lhs)?;
@@ -713,7 +678,7 @@ fn strip_vararg(text: &str) -> (&str, bool) {
 }
 
 /// Checks that `name` is a valid Java identifier at `release` in `context`.
-pub(crate) fn check_java_identifier(
+pub(super) fn check_java_identifier(
     name: &str,
     release: JavaVersion,
     context: NameContext,
@@ -725,7 +690,7 @@ pub(crate) fn check_java_identifier(
 
 /// Parses a single Java type (excluding `void`) into a [`TypeRef`] and returns
 /// its CST node text.
-pub(crate) fn parse_java_type(value: &str) -> Option<(TypeRef, vlie_parser::ast::java::Type)> {
+pub(super) fn parse_java_type(value: &str) -> Option<(TypeRef, vlie_parser::ast::java::Type)> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed == "void" {
         return None;

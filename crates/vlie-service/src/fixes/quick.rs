@@ -17,6 +17,7 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 
 use super::import::{ImportCandidate, import_candidates};
+use super::qualify::NameUse;
 use super::{ActionKind, FixData, LanguageLevel, PROVIDERS, quick_actions, supports};
 use crate::formatting::FormatOptions;
 use crate::imports::{ImportBlock, declares_top_level, declares_type};
@@ -58,7 +59,7 @@ impl<'a> QuickFixContext<'a> {
     }
 
     /// The file's full syntax tree, parsed once if a provider needs it.
-    fn root(&self) -> &SyntaxNode {
+    pub(crate) fn root(&self) -> &SyntaxNode {
         self.root.get_or_init(|| {
             let parse = vlie_parser::queries::full_cst(self.db, self.file);
             SyntaxNode::new_root(parse.green().clone())
@@ -198,7 +199,7 @@ pub fn resolve_quick_fixes<'a, T: Clone>(
             })
         })
         .collect();
-    let accepted = validate_batch(&source, &fixes);
+    let accepted = validate_batch(db, &source, &fixes);
     let rendered: Vec<_> = fixes
         .into_iter()
         .zip(accepted)
@@ -253,6 +254,100 @@ fn transaction(
     tx
 }
 
+/// The edit of each of `fixes` at its own site, with the type it needs
+/// imported, or `None` for a fix that edits no site, that `file` no longer
+/// has, or that would break its syntax.
+pub(super) fn site_edits(
+    db: &dyn Db,
+    file: SourceFile,
+    fixes: &[&FixData],
+) -> Result<Vec<Option<Site>>, TransactionError> {
+    let source = FileValidator::new(db, file.file_id(db))?;
+    let context = QuickFixContext::new(db, file);
+    let sites: Vec<Option<Site>> = fixes.iter().map(|fix| context.site(fix)).collect();
+    let edits: Vec<_> = sites
+        .iter()
+        .map(|site| {
+            Some(PreparedFix {
+                label: SmolStr::default(),
+                edit: Some(site.as_ref()?.edit.clone()),
+                import: None,
+            })
+        })
+        .collect();
+    let accepted = validate_batch(db, &source, &edits);
+    Ok(sites
+        .into_iter()
+        .zip(accepted)
+        .map(|(site, accepted)| accepted.and(site))
+        .collect())
+}
+
+/// A fix's edit at its own site.
+pub(super) struct Site {
+    label: &'static str,
+    pub(super) edit: TextEdit,
+    /// The type the new text names by its simple name, which an import has to
+    /// bind once every edit is made.
+    pub(super) import: Option<SmolStr>,
+}
+
+impl QuickFixContext<'_> {
+    /// The edit `data` makes at a site of the file, or `None` for a fix of the
+    /// import block or a site the file no longer has.
+    fn site(&self, data: &FixData) -> Option<Site> {
+        let (db, file) = self.file();
+        match data {
+            FixData::QualifyName { fqn, start, end } => {
+                let (_, name) = fqn.rsplit_once('.')?;
+                if name.is_empty() || start > end {
+                    return None;
+                }
+                let range = TextRange::new((*start).into(), (*end).into());
+                let site = NameUse::find(self.root(), range, name)?;
+                // The qualified spelling replaces the name verbatim. It does
+                // not introduce formatting that needs a whole-file pass.
+                (site.range == range).then(|| Site {
+                    label: "Qualify name",
+                    edit: site.qualify(fqn, file.language(db)),
+                    import: None,
+                })
+            }
+            FixData::ReplaceText {
+                start,
+                end,
+                text,
+                import,
+            } => {
+                let content = file.content(db);
+                if start >= end || content.get(*start as usize..*end as usize).is_none() {
+                    return None;
+                }
+                Some(Site {
+                    label: "Simplify library call",
+                    edit: TextEdit {
+                        range: TextRange::new((*start).into(), (*end).into()),
+                        new_text: text.clone(),
+                    },
+                    import: import.clone(),
+                })
+            }
+            FixData::AddImport { .. }
+            | FixData::RemoveImport { .. }
+            | FixData::AddOverride { .. }
+            | FixData::Refactoring { .. }
+            | FixData::ExtractLocal { .. }
+            | FixData::RemoveParameter { .. }
+            | FixData::MoveParameter { .. }
+            | FixData::ChangeSignature { .. }
+            | FixData::OrganizeImports { .. }
+            | FixData::ExpandOnDemandImport { .. }
+            | FixData::ExpandStaticImport { .. }
+            | FixData::FixAll { .. } => None,
+        }
+    }
+}
+
 struct PreparedFix {
     label: SmolStr,
     edit: Option<TextEdit>,
@@ -297,89 +392,47 @@ impl<'view, 'db> Prepare<'view, 'db> {
     }
 
     fn fix(&mut self, data: &FixData) -> Option<PreparedFix> {
-        let (db, file) = self.context.file();
-        let content = file.content(db);
-        let (label, edit, import) = match data {
-            FixData::AddImport { fqn } => {
-                (format_smolstr!("Import '{fqn}'"), self.import(fqn), None)
-            }
-            FixData::QualifyName { fqn, start, end } => {
-                let (_, name) = fqn.rsplit_once('.')?;
-                if name.is_empty() || content.get(*start as usize..*end as usize) != Some(name) {
-                    return None;
-                }
-                let range = TextRange::new((*start).into(), (*end).into());
-                // The qualified spelling replaces the name verbatim. It does
-                // not introduce formatting that needs a whole-file pass.
-                (
-                    "Qualify name".into(),
-                    Some(TextEdit {
-                        range,
-                        new_text: fqn.clone(),
-                    }),
-                    None,
-                )
-            }
+        match data {
+            FixData::AddImport { fqn } => Some(PreparedFix {
+                label: format_smolstr!("Import '{fqn}'"),
+                edit: self.import(fqn),
+                import: None,
+            }),
             FixData::RemoveImport { start, end } => {
                 if start > end {
                     return None;
                 }
-                let range = self
-                    .context
-                    .imports()
-                    .remove_one(content, TextRange::new((*start).into(), (*end).into()))?;
-                (
-                    "Remove unused import".into(),
-                    Some(TextEdit {
+                let (db, file) = self.context.file();
+                let range = self.context.imports().remove_one(
+                    file.content(db),
+                    TextRange::new((*start).into(), (*end).into()),
+                )?;
+                Some(PreparedFix {
+                    label: "Remove unused import".into(),
+                    edit: Some(TextEdit {
                         range,
                         new_text: SmolStr::default(),
                     }),
-                    None,
-                )
+                    import: None,
+                })
             }
-            FixData::ReplaceText {
-                start,
-                end,
-                text,
-                import,
-            } => {
-                if start >= end || content.get(*start as usize..*end as usize).is_none() {
-                    return None;
-                }
-                let import = import
-                    .as_ref()
-                    .filter(|fqn| !self.context.imports().imports_type(fqn))
-                    .and_then(|fqn| self.import(fqn));
-                let range = TextRange::new((*start).into(), (*end).into());
-                (
-                    "Simplify library call".into(),
-                    Some(TextEdit {
-                        range,
-                        new_text: text.clone(),
-                    }),
-                    import,
-                )
+            _ => {
+                let site = self.context.site(data)?;
+                Some(PreparedFix {
+                    label: SmolStr::new_static(site.label),
+                    edit: Some(site.edit),
+                    import: site
+                        .import
+                        .filter(|fqn| !self.context.imports().imports_type(fqn))
+                        .and_then(|fqn| self.import(&fqn)),
+                })
             }
-            FixData::AddOverride { .. }
-            | FixData::Refactoring { .. }
-            | FixData::ExtractLocal { .. }
-            | FixData::RemoveParameter { .. }
-            | FixData::MoveParameter { .. }
-            | FixData::ChangeSignature { .. }
-            | FixData::OrganizeImports { .. }
-            | FixData::ExpandOnDemandImport { .. }
-            | FixData::ExpandStaticImport { .. }
-            | FixData::FixAll { .. } => return None,
-        };
-        Some(PreparedFix {
-            label,
-            edit,
-            import,
-        })
+        }
     }
 }
 
 fn validate_batch(
+    db: &dyn Db,
     source: &FileValidator<'_>,
     fixes: &[Option<PreparedFix>],
 ) -> Vec<Option<Vec<TextEdit>>> {
@@ -402,7 +455,7 @@ fn validate_batch(
     }
     for (import, sites) in by_import {
         for group in disjoint_groups(sites) {
-            validate_group(source, import, &group, &mut accepted);
+            validate_group(db, source, import, &group, &mut accepted);
         }
     }
     accepted
@@ -433,6 +486,7 @@ fn disjoint_groups(mut sites: Vec<(usize, &TextEdit)>) -> Vec<Vec<(usize, &TextE
 }
 
 fn validate_group(
+    db: &dyn Db,
     source: &FileValidator<'_>,
     import: Option<&TextEdit>,
     group: &[(usize, &TextEdit)],
@@ -440,6 +494,7 @@ fn validate_group(
 ) {
     let mut pending = vec![group];
     while let Some(sites) = pending.pop() {
+        db.unwind_if_revision_cancelled();
         let mut edits: Vec<_> = sites
             .iter()
             .map(|(_, edit)| (*edit).clone())

@@ -35,6 +35,17 @@ pub struct Identifier(String);
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct InvalidIdentifier;
 
+/// Whether a Kotlin declaration can take `name` without backticks. One of
+/// underscores alone needs them, as a hard keyword does.
+#[must_use]
+pub fn is_plain_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(is_kotlin_identifier_start)
+        && chars.all(is_kotlin_identifier_part)
+        && name.chars().any(|c| c != '_')
+        && kotlin_keyword(name).is_none()
+}
+
 impl fmt::Display for InvalidIdentifier {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("invalid Kotlin identifier")
@@ -61,12 +72,7 @@ impl FromStr for Identifier {
             return Err(InvalidIdentifier);
         }
 
-        let mut chars = name.chars();
-        let plain = chars.next().is_some_and(is_kotlin_identifier_start)
-            && chars.all(is_kotlin_identifier_part)
-            && !name.chars().all(|c| c == '_')
-            && kotlin_keyword(name).is_none();
-        Ok(Self(if plain {
+        Ok(Self(if is_plain_name(name) {
             name.to_owned()
         } else {
             format!("`{name}`")

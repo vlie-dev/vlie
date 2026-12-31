@@ -176,18 +176,11 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, usages_cap: usize, confirmed_ca
     reference_keys::set_memo_capacity(db, confirmed_cap);
 }
 
-/// The workspace's usage counts, summed from every file's usage list, which
+/// The workspace's usage counts, summed from the files' usage lists, which
 /// completion ranks by once the language server sets them as the
-/// `CompletionStats` input (SPC-0300). Two views of one file count once. A
-/// Kotlin operator doesn't count, because it writes no name to complete.
-///
-/// An explicit collection resolves missing or stale lists for every file.
-pub fn usage_counts(db: &dyn Db) -> vlie_salsa::UsageCounts {
-    usage_counts_for(db, |_| true)
-}
-
-/// Aggregate current archives and resolve missing or stale lists only for
-/// files admitted by `resolve`. Two views of one logical path count once.
+/// `CompletionStats` input (SPC-0300). A missing or stale list is resolved
+/// only for a file that `resolve` admits. Two views of one path count once.
+/// A Kotlin operator doesn't count, because it writes no name to complete.
 pub fn usage_counts_for(
     db: &dyn Db,
     resolve: impl Fn(SourceFile) -> bool,
@@ -273,7 +266,9 @@ impl PerFileIndex for UsageIndex {
     /// 20 records alias expression and annotation uses.
     /// 22 includes the calls whose trailing lambda has a label or an
     /// annotation.
-    const FORMAT_VERSION: u32 = 22;
+    /// 23 includes the services and providers of module declarations, and the
+    /// imports that name a static through a class that inherits it.
+    const FORMAT_VERSION: u32 = 23;
     const NEEDS_CURRENT_CHECK: bool = true;
     type Value = StoredUsages;
 

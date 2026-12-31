@@ -13,23 +13,37 @@ use vlie_hir::DefKind;
 use vlie_parser::positioning::significant_token_before;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_resolve::CompletionCandidateKind;
-use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_salsa::TypeId;
 use vlie_types::Type;
 
 use crate::navigation::def_target;
 
-use super::{
-    CompletionItem, CompletionKind, Locality, Site, Wanted, collect_members,
-    enclosing_member_types, expected, implicit, members, name_score, names_of, schema_items,
-    simple_item, top_level, types,
-};
+use super::context::line_ends;
+use super::items::{schema_items, simple_item};
+use super::library_types::Wanted;
+use super::members::members;
+use super::ranking::{Locality, name_score};
+use super::types::{enclosing_member_types, names_of, types};
+use super::{CompletionItem, CompletionKind, Site, expected, implicit, top_level};
 
-/// What [`names`] found.
+/// The candidates a position offers, and what of them is still unread.
 pub(super) struct Names<'db> {
     pub(super) items: Vec<CompletionItem>,
     /// The top-level candidates still to read.
     pub(super) pending: top_level::Pending<'db>,
+    /// The cursor the receivers of `pending` are judged at.
     pub(super) cursor: Option<crate::cursor_scope::CursorScope<'db>>,
+}
+
+impl Names<'_> {
+    /// `items` with nothing left to read.
+    pub(super) fn of(items: Vec<CompletionItem>) -> Self {
+        Names {
+            items,
+            pending: top_level::Pending::default(),
+            cursor: None,
+        }
+    }
 }
 
 /// The names a plain identifier can be: the locals and parameters in
@@ -76,10 +90,11 @@ pub(super) fn names<'db>(
     let mut shadowed = locals.clone();
     let mut schema_names = FxHashSet::default();
     for (depth, receiver) in lambdas.in_force.iter().enumerate() {
-        let members = receiver.class.map_or_else(Vec::new, |class| {
-            collect_members(db, file, class, Some(false), true, at)
-        });
-        for mut item in members {
+        let found = receiver
+            .classes
+            .iter()
+            .flat_map(|&class| members(site, class, Some(false)));
+        for mut item in found {
             // A local shadows a property or field of its name.
             if item.kind != CompletionKind::Method && locals.contains(&item.label) {
                 continue;
@@ -102,7 +117,7 @@ pub(super) fn names<'db>(
         !lambdas.markers.is_empty() && lambdas.hides(&vlie_resolve::dsl_markers_of(db, file, tid))
     };
     out.extend(
-        extension_receiver_members(db, file, &visible, at)
+        extension_receiver_members(site, &visible)
             .into_iter()
             .map(|item| Locality::Member.place(item)),
     );
@@ -220,13 +235,11 @@ pub(super) const KOTLIN_KEYWORDS: &[&str] = &[
 /// a bare name reaches them inside `fun Foo.bar() { … }`: those `visible`,
 /// the value names visible at the cursor's scope, lists as an extension
 /// receiver's and no local or parameter shadows.
-fn extension_receiver_members(
-    db: &dyn Db,
-    file: SourceFile,
-    visible: &[vlie_resolve::CompletionCandidate<'_>],
-    at: TextSize,
+fn extension_receiver_members<'db>(
+    site: &Site<'db>,
+    visible: &[vlie_resolve::CompletionCandidate<'db>],
 ) -> Vec<CompletionItem> {
-    let mut receivers: Vec<TypeId<'_>> = Vec::new();
+    let mut receivers: Vec<TypeId<'db>> = Vec::new();
     let mut names: FxHashSet<&str> = FxHashSet::default();
     for candidate in visible {
         if let CompletionCandidateKind::Extension { receiver, .. } = candidate.kind {
@@ -238,7 +251,7 @@ fn extension_receiver_members(
     }
     receivers
         .into_iter()
-        .flat_map(|receiver| collect_members(db, file, receiver, Some(false), true, at))
+        .flat_map(|receiver| members(site, receiver, Some(false)))
         .filter(|item| names.contains(item.label.as_str()))
         .collect()
 }
@@ -360,9 +373,7 @@ pub(super) fn still_declaring(node: &SyntaxNode, last: &SyntaxToken, at: TextSiz
         SyntaxKind::KT_PROPERTY_DECL => {
             let ended = node.text_range().end() == last.text_range().end()
                 && last.kind() != SyntaxKind::EQ
-                && std::iter::successors(last.next_token(), SyntaxToken::next_token)
-                    .take_while(|t| t.text_range().start() < at)
-                    .any(|t| t.kind() == SyntaxKind::NEWLINE);
+                && line_ends(last, at);
             holds_last(node) && !ended
         }
         _ => node.ancestors().take(2).any(|n| holds_last(&n)),

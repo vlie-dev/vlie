@@ -1358,11 +1358,14 @@ pub(crate) fn body_declaration_position<'db>(
 /// of the class it declares. With no position, a synthetic expression's,
 /// which stands nowhere in the source, the body's own local class of the
 /// name stands wherever it is declared.
+///
+/// `parameters` tells whether a type variable answers where the name stands.
 pub(crate) fn body_scope_name<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     func: vlie_hir::FunctionLoc<'db>,
     body: &vlie_hir::Body<'db>,
+    parameters: vlie_def::TypeParameterScope,
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> Option<crate::context::BodyTypeName<'db>> {
@@ -1395,7 +1398,9 @@ pub(crate) fn body_scope_name<'db>(
     let mut class = inner_class_of(db, func);
     while let Some(current) = class.filter(|c| vlie_hir::is_local_or_anonymous(db, *c)) {
         let own = vlie_hir::class_type_params(db, view, current);
-        if let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name) {
+        if parameters.includes()
+            && let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name)
+        {
             return Some(match declared_nested_type_in(db, view, current, name) {
                 Some(tid) => BodyTypeName::Class(tid),
                 None => BodyTypeName::TypeVariable {
@@ -1419,6 +1424,26 @@ pub(crate) fn body_scope_name<'db>(
         class = lexically_enclosing_class(db, current);
     }
     None
+}
+
+/// The class that the simple name `name` names at `at` in `body`, the body of
+/// `func`, by the scopes that code in a body adds: the local classes in scope
+/// and the member types of the local and anonymous classes around the body.
+/// `at` counts from the start of the body. `None` leaves the name to the
+/// classes of the file and the imports, which name resolution looks up.
+pub fn body_class_named<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    func: vlie_hir::FunctionLoc<'db>,
+    body: &vlie_hir::Body<'db>,
+    name: &str,
+    at: rowan::TextSize,
+) -> Option<TypeId<'db>> {
+    let parameters = vlie_def::TypeParameterScope::Hidden;
+    match body_scope_name(db, view, func, body, parameters, name, Some(at))? {
+        crate::context::BodyTypeName::Class(class) => Some(class),
+        crate::context::BodyTypeName::TypeVariable { .. } => None,
+    }
 }
 
 /// The body that declares the local or anonymous class `class` as one of

@@ -37,6 +37,7 @@ pub(crate) use checks::{
     check_enhanced_type_mismatch, check_kotlin_lambda_returns,
 };
 pub(crate) use sam::infer_sam_constructor_call;
+pub use source_scopes::java_null_marked;
 
 /// Mode-aware nullability decision for one Java type position.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -108,7 +109,9 @@ pub(crate) fn enhance_java_member_signature<'db>(
                         .find(|c| c.name == m.name)
                         .into_iter()
                         .flat_map(|c| c.annotations.iter())
-                        .filter(|ann| source_scopes::is_type_use_annotation(ctx, &owner_fim, ann))
+                        .filter(|ann| {
+                            source_scopes::is_type_use_annotation(ctx.db, ctx.view, &owner_fim, ann)
+                        })
                         .cloned()
                         .collect()
                 }
@@ -129,7 +132,8 @@ pub(crate) fn enhance_java_member_signature<'db>(
                 ),
                 _ => return,
             };
-            let defaults = source::collect_scope_defaults(ctx, owner, &owner_fim, member_anns);
+            let defaults =
+                source::collect_scope_defaults(ctx.db, ctx.view, owner, &owner_fim, member_anns);
             let env = source::SourceEnhanceEnv {
                 ctx,
                 owner_fim: &owner_fim,
@@ -229,7 +233,8 @@ pub(crate) fn enhance_java_field_type<'db>(
             } else {
                 &field.annotations
             };
-            let defaults = source::collect_scope_defaults(ctx, owner, &owner_fim, field_anns);
+            let defaults =
+                source::collect_scope_defaults(ctx.db, ctx.view, owner, &owner_fim, field_anns);
             let env = source::SourceEnhanceEnv {
                 ctx,
                 owner_fim: &owner_fim,

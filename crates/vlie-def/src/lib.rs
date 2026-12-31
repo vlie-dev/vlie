@@ -152,7 +152,8 @@ pub use item_tree::{
 };
 /// Kotlin call-argument-to-parameter mapping.
 pub use kotlin_args::{
-    ArgumentMappingError, LastArgument, MappedParam, map_kotlin_arguments, map_kotlin_call_args,
+    ArgumentMappingError, LastArgument, MappedParam, map_each_kotlin_argument,
+    map_kotlin_arguments, map_kotlin_call_args, unfilled_parameter,
 };
 pub use module_imports::{
     archive_module_named, module_import_packages, owning_module_info_file, package_info_file,

@@ -655,6 +655,24 @@ fn a_method_renames_with_its_overrides() {
     assert_eq!(starts(&edit, id), expected);
 }
 
+/// The bodies of enum constants override the methods of their enum.
+#[test]
+fn a_method_renames_with_the_bodies_of_enum_constants() {
+    let java = "enum E { A { void run() {} }; abstract void run(); void f() { run(); } }";
+    let kotlin =
+        "enum class E { A { override fun run() {} }; abstract fun run()\n fun f() = run() }";
+    for (text, language) in [(java, Language::Java), (kotlin, Language::Kotlin)] {
+        for declaration in [0, 1] {
+            let mut db = TestDb::new();
+            let (file, id) = db.add_file_lang(text, language);
+            db.seal_workspace();
+            let edit = rename(db.db(), file, at(text, "run", declaration), "go").unwrap();
+            let expected: Vec<TextSize> = (0..3).map(|n| at(text, "run", n)).collect();
+            assert_eq!(starts(&edit, id), expected, "{text} #{declaration}");
+        }
+    }
+}
+
 #[test]
 fn a_rename_is_refused_for_what_it_must_not_change() {
     let text = "class A { int a; int b; public String toString() { return \"\"; } \
@@ -772,6 +790,25 @@ fn identifiers_follow_the_language() {
     for name in ["", "a.b", "a`b", "a/b", "<init>"] {
         assert!(!is_identifier(name, Language::Kotlin), "{name}");
     }
+}
+
+/// JLS 3.8 gives a Java identifier the characters `Character` classifies: a
+/// currency sign and a connector are among them, a circled letter isn't.
+#[test]
+fn a_java_name_takes_the_characters_java_classifies() {
+    for name in ["price\u{20ac}", "a\u{203f}b", "\u{20ac}uro"] {
+        assert!(is_identifier(name, Language::Java), "{name}");
+    }
+    assert!(!is_identifier("\u{24b6}", Language::Java));
+    for keyword in ["class", "goto", "strictfp", "true", "null", "_"] {
+        assert!(!is_identifier(keyword, Language::Java), "{keyword}");
+    }
+    let text = "class A { int price = 1; int f() { return price; } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_java(text);
+    db.seal_workspace();
+    let edit = rename(db.db(), file, at(text, "price", 0), "price\u{20ac}").expect("a rename");
+    assert_eq!(starts(&edit, id).len(), 2);
 }
 
 #[test]
@@ -1560,4 +1597,420 @@ fn rename_shadowing_respects_nested_and_sibling_scopes() {
         rename(db.db(), source, at(java, "count", 0), "target"),
         Err(RenameError::Conflict { .. })
     ));
+}
+
+/// A class is renamed where a module declaration names it as a service or a
+/// provider, from there too.
+#[test]
+fn a_class_rename_follows_module_directives() {
+    let text = "package p;\npublic class A {}\n";
+    let module = "module m {\n    uses p.A;\n    provides p.A with p.A;\n}\n";
+    let mut db = TestDb::new();
+    let (class, class_id) = db.add_file_at("p/A.java", text, Language::Java);
+    let (directives, module_id) = db.add_file_at("module-info.java", module, Language::Java);
+    db.seal_workspace();
+    for (file, offset) in [(class, at(text, "A", 0)), (directives, at(module, "A", 1))] {
+        let renamed = rename(db.db(), file, offset, "Bee").unwrap();
+        let uses = |count| vec![("A".to_owned(), "Bee".to_owned()); count];
+        assert_eq!(texts(&renamed, class_id, text), uses(1));
+        assert_eq!(texts(&renamed, module_id, module), uses(3));
+    }
+}
+
+/// Whether renaming the first `old` of the first of `files` to `new` is
+/// refused as a conflict; any other refusal fails the test.
+fn conflicts(files: &[(&str, Language)], old: &str, new: &str) -> bool {
+    let mut db = TestDb::new();
+    let sources: Vec<_> = files
+        .iter()
+        .map(|(text, language)| db.add_file_lang(text, *language).0)
+        .collect();
+    db.seal_workspace();
+    match rename(db.db(), sources[0], at(files[0].0, old, 0), new) {
+        Ok(_) => false,
+        Err(RenameError::Conflict { conflicting_with }) => {
+            assert_eq!(conflicting_with, new);
+            true
+        }
+        Err(other) => panic!("{old} to {new} in {files:?}: {other:?}"),
+    }
+}
+
+/// REQ-1452: a method takes no name under which it would override, implement
+/// or hide a method of a related class, or be overridden by one, as its calls
+/// would then reach another method (JLS 8.4.8).
+#[test]
+fn a_method_takes_no_name_it_would_override_by() {
+    for text in [
+        "class A { void bar() {} } class B extends A { void foo() {} }",
+        "class A { void foo() {} } class B extends A { void bar() {} }",
+        "class A { void bar() {} } class M extends A {} class B extends M { void foo() {} }",
+        "interface I { void bar(); } abstract class B implements I { public void foo() {} }",
+        "interface I { void bar(); } class A { public void foo() {} } \
+         abstract class C extends A implements I {}",
+        "interface I { void foo(); } class A { public void bar() {} } \
+         class B extends A implements I { public void foo() {} }",
+        "class P {} class A<T> { void bar(T t) {} } class B extends A<P> { void foo(P p) {} }",
+        "class A { static void bar() {} } class B extends A { static void foo() {} }",
+        "class A { static void foo() {} } class B extends A { static void bar() {} }",
+        "class A { void bar() {} } class B extends A { private void foo() {} }",
+        "class A { void bar() {} void f() { new A() { void foo() {} }; } }",
+        "enum E { X { void foo() {} }; void bar() {} }",
+    ] {
+        assert!(conflicts(&[(text, Language::Java)], "foo", "bar"), "{text}");
+    }
+    for text in [
+        // A private method isn't inherited, nor is one of an interface that
+        // is static.
+        "class A { private void bar() {} } class B extends A { void foo() {} }",
+        "class A { private void foo() {} } class B extends A { void bar() {} }",
+        "interface I { static void bar() {} } class B implements I { void foo() {} }",
+        // Other parameters make an overload.
+        "class A { void bar(int i) {} } class B extends A { void foo() {} }",
+        "class P {} class Q {} class A<T> { void bar(T t) {} } \
+         class B extends A<P> { void foo(Q q) {} }",
+        // The family takes the name as a whole.
+        "class A { void foo() {} } class B extends A { void foo() {} }",
+        "class A { void bar() {} } class B { void foo() {} }",
+        "class A { int bar; } class B extends A { void foo() {} }",
+    ] {
+        assert!(
+            !conflicts(&[(text, Language::Java)], "foo", "bar"),
+            "{text}"
+        );
+    }
+    // A method of package access isn't inherited in another package.
+    let above = "package p; public class A { void bar() {} }";
+    let below = "package q; public class B extends p.A { void foo() {} }";
+    let java = Language::Java;
+    assert!(!conflicts(&[(below, java), (above, java)], "foo", "bar"));
+    let public = above.replace("void bar", "public void bar");
+    assert!(conflicts(&[(below, java), (&public, java)], "foo", "bar"));
+}
+
+/// REQ-1452: a Kotlin function or property takes no name that a supertype or a
+/// workspace subtype declares it with, nor does the accessor of a property
+/// take that of a Java method.
+#[test]
+fn a_kotlin_member_takes_no_name_it_would_override_by() {
+    for text in [
+        "open class A { open fun bar() {} }\nclass B : A() { fun foo() {} }",
+        "open class A { fun foo() {} }\nclass B : A() { fun bar() {} }",
+        "interface I { fun bar() }\nabstract class B : I { fun foo() {} }",
+        "open class A { open val bar = 1 }\nclass B : A() { val foo = 2 }",
+        "open class A { open val foo = 1 }\nclass B : A() { var bar = 2 }",
+        "open class A { open val bar = 1 }\nclass B(val foo: Int) : A()",
+        "open class A { open val bar = 1 }\nclass B : A() { private val foo = 2 }",
+        "open class A { open val Int.bar get() = 1 }\nclass B : A() { val Int.foo get() = 2 }",
+    ] {
+        assert!(
+            conflicts(&[(text, Language::Kotlin)], "foo", "bar"),
+            "{text}"
+        );
+    }
+    for text in [
+        "open class A { private fun bar() {} }\nclass B : A() { fun foo() {} }",
+        "open class A { open fun bar(i: Int) {} }\nclass B : A() { fun foo() {} }",
+        "open class A { open fun Int.bar() {} }\nclass B : A() { fun foo() {} }",
+        "open class A { private val bar = 1 }\nclass B : A() { val foo = 2 }",
+        "open class A { open val Int.bar get() = 1 }\nclass B : A() { val foo = 2 }",
+        "open class A { open val foo = 1 }\nclass B : A() { override val foo = 2 }",
+        "open class A { open val bar = 1 }\nclass B { val foo = 2 }",
+    ] {
+        assert!(
+            !conflicts(&[(text, Language::Kotlin)], "foo", "bar"),
+            "{text}"
+        );
+    }
+    let any = "class B { fun same(other: Any?) = true }";
+    let interface = "interface I { fun same(): Int }";
+    assert!(conflicts(&[(any, Language::Kotlin)], "same", "equals"));
+    assert!(conflicts(
+        &[(interface, Language::Kotlin)],
+        "same",
+        "hashCode"
+    ));
+    let kotlin = "open class K { open var bar: Int = 1; open val sum: Int = 1 }";
+    let getter = "class J extends K { public int foo() { return 1; } }";
+    let setter = "class J extends K { public void foo(int v) {} }";
+    let over = |java, new| {
+        let files = [(java, Language::Java), (kotlin, Language::Kotlin)];
+        conflicts(&files, "foo", new)
+    };
+    assert!(over(getter, "getBar"));
+    assert!(over(setter, "setBar"));
+    assert!(!over(setter, "getBar"));
+    assert!(!over(setter, "setSum"));
+    let java = "public class J { public int getBar() { return 1; } public void setSum(int v) {} }";
+    let property = "class K : J() { val foo = 1 }";
+    let over = |new| {
+        let files = [(property, Language::Kotlin), (java, Language::Java)];
+        conflicts(&files, "foo", new)
+    };
+    assert!(over("bar"));
+    assert!(!over("sum"), "a `val` has no setter");
+}
+
+/// REQ-1452: `equals` of `Any` takes any value, so one that takes less is
+/// another overload.
+#[test]
+fn a_kotlin_function_takes_the_name_equals_for_other_parameters() {
+    let text = "class B { fun one(other: Any?) = true\n fun two(other: String) = true }";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_kotlin(text);
+    db.seal_workspace();
+    let stdlib = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-stubs/tests/fixtures/stdlib-slice.jar");
+    crate::callables::tests::use_archives(&mut db, [stdlib]);
+    let renamed = |old| rename(db.db(), file, at(text, old, 0), "equals");
+    assert!(matches!(renamed("one"), Err(RenameError::Conflict { .. })));
+    assert!(renamed("two").is_ok());
+}
+
+/// REQ-1452: a library class declares names a member can't take as well.
+#[test]
+fn a_member_takes_no_name_it_would_override_a_library_method_by() {
+    let dir = tempfile::tempdir().unwrap();
+    let jar = crate::library_jar::library_jar(dir.path(), "lib/Base", &[("getCount", "()I")]);
+    let java = "class J extends lib.Base { public int size() { return 0; } }";
+    let kotlin = "class K : lib.Base() { val size = 1 }";
+    for (text, language, taken, free) in [
+        (java, Language::Java, "getCount", "getTotal"),
+        (kotlin, Language::Kotlin, "count", "total"),
+    ] {
+        let mut db = TestDb::new();
+        let (file, _) = db.add_file_lang(text, language);
+        db.seal_workspace();
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![jar.clone()].into());
+        db.db_mut().set_classpath(classpath);
+        let renamed = |new| rename(db.db(), file, at(text, "size", 0), new);
+        assert!(
+            matches!(renamed(taken), Err(RenameError::Conflict { .. })),
+            "{text}"
+        );
+        assert!(renamed(free).is_ok(), "{text}");
+    }
+}
+
+/// REQ-1452: a record component gives its accessor its name, and that must
+/// not implement another method.
+#[test]
+fn a_record_component_takes_no_name_its_accessor_would_override_by() {
+    for (header, class) in [
+        ("record R(int foo) {", ""),
+        ("record R(int foo) implements I {}", "interface I { default"),
+    ] {
+        for (parameters, taken) in [("()", true), ("(int i)", false)] {
+            let text = format!("{header} {class} int bar{parameters} {{ return 1; }} }}");
+            let java = Language::Java;
+            assert_eq!(conflicts(&[(&text, java)], "foo", "bar"), taken, "{text}");
+        }
+    }
+}
+
+/// REQ-1452, JLS 8.3: a field may hide one it inherits under its new name, but
+/// a use that then names the other field refuses the rename.
+#[test]
+fn a_field_hides_an_inherited_one_only_where_no_use_changes() {
+    let refused = [
+        // A use of the inherited field through the class or a subtype.
+        "class A { int bar; } class B extends A { int foo; int g() { return bar; } }",
+        "class A { int bar; } class B extends A { int foo; int g() { return this.bar; } }",
+        "class A { int bar; } class B extends A { int foo; } \
+         class C { int g(B b) { return b.bar; } }",
+        "class A { int bar; } class B extends A { int foo; } \
+         class C extends B { void g() { bar = 1; } }",
+        "class A { static int bar; } class B extends A { static int foo; } \
+         class C { int g() { return B.bar; } }",
+        "class A { static final int bar = 1; } class B extends A { static int foo; } \
+         @interface X { int value(); } @X(B.bar) class C {}",
+        "interface A { int bar = 1; } class B implements A { int foo; \
+         class N { int g() { return bar; } } }",
+        "class A { int bar; } class B extends A { int foo; } \
+         class C { Object o = new B() { int g() { return bar; } }; }",
+        // A use of the renamed field through a subtype with the other one.
+        "class A { int foo; } class B extends A { int bar; int g() { return foo; } }",
+        "class A { int foo; } class B extends A { int bar; } \
+         class C { int g(B b) { return b.foo; } }",
+        "class O { int foo; class N extends X { int g() { return foo; } } } class X { int bar; }",
+        // A use of a field of an enclosing class.
+        "class O { int bar; class N { int foo; int g() { return bar; } } }",
+    ];
+    for text in refused {
+        assert!(conflicts(&[(text, Language::Java)], "foo", "bar"), "{text}");
+    }
+    let accepted = [
+        "class A { int bar; } class B extends A { int foo; int g() { return foo; } }",
+        "class A { int bar; } class B extends A { int foo; int g() { return super.bar; } }",
+        "class A { int bar; } class B extends A { int foo; int g(A a) { return a.bar; } }",
+        "class A { int bar; int g() { return bar; } } class B extends A { int foo; }",
+        "class A { static int bar; } class B extends A { static int foo; } \
+         class C { int g() { return A.bar; } }",
+        "class A { int foo; int g() { return foo; } } class B extends A { int bar; }",
+        "class A { int foo; } class B extends A { int bar; int g() { return super.foo; } }",
+        "class A { int bar; } class B extends A { int foo; class N extends A { \
+         int g() { return bar; } } }",
+        "class O { int bar; class N { int foo; int g() { return O.this.bar; } } }",
+    ];
+    for text in accepted {
+        assert!(
+            !conflicts(&[(text, Language::Java)], "foo", "bar"),
+            "{text}"
+        );
+    }
+}
+
+/// REQ-1452: an import and a Kotlin use name a Java field through a class too.
+#[test]
+fn an_import_or_a_kotlin_use_of_a_hidden_field_refuses_the_rename() {
+    let fields = "package p; public class B extends A { public static int foo; public int own; }";
+    let above = "package p; public class A { public static int bar; public int mine; }";
+    let refused = |old, new, user: &str, language| {
+        let java = Language::Java;
+        conflicts(&[(fields, java), (above, java), (user, language)], old, new)
+    };
+    let by = |class: &str| format!("import static p.{class}.bar; class C {{ int c = bar; }}");
+    assert!(refused("foo", "bar", &by("B"), Language::Java));
+    assert!(!refused("foo", "bar", &by("A"), Language::Java));
+    let all = |class: &str| format!("import static p.{class}.*; class C {{ int c = bar; }}");
+    assert!(refused("foo", "bar", &all("B"), Language::Java));
+    assert!(!refused("foo", "bar", &all("A"), Language::Java));
+    let read = |class: &str| format!("fun f(x: p.{class}) = x.mine");
+    assert!(refused("own", "mine", &read("B"), Language::Kotlin));
+    assert!(!refused("own", "mine", &read("A"), Language::Kotlin));
+    let implicit = |class: &str| format!("fun p.{class}.f() = \"$mine\"");
+    assert!(refused("own", "mine", &implicit("B"), Language::Kotlin));
+    assert!(!refused("own", "mine", &implicit("A"), Language::Kotlin));
+}
+
+/// REQ-1455, JLS 7.5.3: an import that names a static through a subclass is
+/// renamed with it. It stays beside a copy where the name also imports an
+/// overload that keeps it.
+#[test]
+fn an_inherited_static_renames_with_the_imports_of_a_subclass() {
+    let above = "package p; public class A { public static int bar; \
+                 public static void run() {} public static class Inner {} }";
+    let below = "package p; public class B extends A { public static void run(int i) {} }";
+    let java = "import static p.B.bar;\nimport static p.B.run;\nimport static p.B.Inner;\n\
+                class C { int c = bar; Object o = new Inner(); void f() { run(); run(1); } }";
+    let kotlin = "import p.B.bar\nval c = bar";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(above);
+    db.add_java(below);
+    let (_, java_id) = db.add_java(java);
+    let (_, kotlin_id) = db.add_kotlin(kotlin);
+    db.seal_workspace();
+    let changed = |old: &str, new: &str| {
+        let edit = rename(db.db(), file, at(above, old, 0), new).unwrap();
+        (texts(&edit, java_id, java), texts(&edit, kotlin_id, kotlin))
+    };
+    let edits = |edits: &[(&str, &str)]| -> Vec<(String, String)> {
+        let owned = |&(old, new): &(&str, &str)| (old.to_owned(), new.to_owned());
+        edits.iter().map(owned).collect()
+    };
+    let field = edits(&[("bar", "baz"), ("bar", "baz")]);
+    assert_eq!(changed("bar", "baz"), (field.clone(), field));
+    let class = edits(&[("Inner", "Core"), ("Inner", "Core")]);
+    assert_eq!(changed("Inner", "Core"), (class, Vec::new()));
+    let method = edits(&[("", "\nimport static p.B.go;"), ("run", "go")]);
+    assert_eq!(changed("run", "go"), (method, Vec::new()));
+}
+
+/// REQ-1452: a value of a type variable or an intersection has the fields of
+/// its bounds.
+#[test]
+fn a_field_used_through_a_type_variable_is_judged_by_its_bound() {
+    let classes = "class A { int bar; } class B extends A { int foo; }";
+    for (user, refused) in [
+        (
+            "class C { <T extends B> int g(T t) { return t.bar; } }",
+            true,
+        ),
+        (
+            "class C<T extends B, U extends T> { int g(U u) { return u.bar; } }",
+            true,
+        ),
+        (
+            "interface I {} class C { <T extends B & I> int g(T t) { return t.bar; } }",
+            true,
+        ),
+        (
+            "class C { <T extends A> int g(T t) { return t.bar; } }",
+            false,
+        ),
+        (
+            "class C { <T extends B> int g(T t) { return t.foo; } }",
+            false,
+        ),
+    ] {
+        let files = [(classes, Language::Java), (user, Language::Java)];
+        let text = format!("{classes} {user}");
+        assert_eq!(conflicts(&files, "foo", "bar"), refused, "{text}");
+    }
+}
+
+/// REQ-1452, JLS 6.4.1: an inherited field hides a field or a local around the
+/// class that inherits it, so a use of that one there is judged too.
+#[test]
+fn a_name_around_a_subtype_is_judged_against_the_field_it_inherits() {
+    let field = "class B { int foo; } ";
+    for (user, refused) in [
+        (
+            "class O { int bar; class D extends B { int g() { return bar; } } }",
+            true,
+        ),
+        (
+            "class X { int bar; } class O extends X { class D extends B { int g() { return bar; } } }",
+            true,
+        ),
+        (
+            "class O { int bar; Object o = new B() { int g() { return bar; } }; }",
+            true,
+        ),
+        (
+            "class O { int bar; void f() { class D extends B { int g() { return bar; } } } }",
+            true,
+        ),
+        (
+            "class O { void f() { class L { int bar; \
+             class D extends B { int g() { return bar; } } } } }",
+            true,
+        ),
+        (
+            "class O { Object f(int bar) { return new B() { int g() { return bar; } }; } }",
+            true,
+        ),
+        (
+            "class O { void f(int bar) { class D extends B { class E { int g() { return bar; } } } } }",
+            true,
+        ),
+        (
+            "class O { int bar; int g() { return bar; } class D extends B {} }",
+            false,
+        ),
+        (
+            "class O { int bar; class D extends B { int g() { return O.this.bar; } } }",
+            false,
+        ),
+        (
+            "class O { int bar; class D extends B { int g(int bar) { return bar; } } }",
+            false,
+        ),
+        (
+            "class O { int bar; class D extends B { int bar; int g() { return bar; } } }",
+            false,
+        ),
+        (
+            "class D extends B { int bar; int g() { return bar; } class E extends B {} }",
+            false,
+        ),
+        (
+            "class O { Object f(int bar) { return new B() { int g() { return 1; } }.g() + bar; } }",
+            false,
+        ),
+    ] {
+        let text = format!("{field}{user}");
+        let files = [(text.as_str(), Language::Java)];
+        assert_eq!(conflicts(&files, "foo", "bar"), refused, "{text}");
+    }
 }

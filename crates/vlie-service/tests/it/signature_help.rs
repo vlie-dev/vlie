@@ -67,7 +67,7 @@ fn java_receiver_type_arguments_replace_the_class_parameters() {
             ),
             (
                 "class A { void f(List<List<S>> xs) { xs.all(|); } }",
-                &["all(List<S>[] e)"],
+                &["all(List<S>... e)"],
             ),
             (
                 "class B extends List<S> { void f() { add(|); } }",

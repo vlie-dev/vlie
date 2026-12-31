@@ -77,8 +77,14 @@ fn qualified_type<'db>(ctx: &InferenceContext<'db>, of: ExprId<'db>) -> Option<T
     };
     if path.is_empty() {
         // A bare class-literal operand can name a lexical type parameter,
-        // which has no binding in the value namespace. A local or member
-        // value of the same name still takes precedence (checked above).
+        // which has no binding in the value namespace. A value (checked above)
+        // or a class of the same name still takes precedence.
+        if matches!(
+            ctx.in_progress.path_resolutions.get(of),
+            Some(vlie_resolve::ResolvedName::Type(_))
+        ) {
+            return None;
+        }
         let [name] = root.segments.as_ref() else {
             return None;
         };

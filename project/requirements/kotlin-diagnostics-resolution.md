@@ -29,6 +29,8 @@ revised: 2026-12-30
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_unresolved_in_bound_and_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_typealias_recovery_resolves_nothing.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_syntax_error_in_type_position.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_type-parameter-as-qualifier.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_type-parameter-named-as-package.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_local_type_alias_names_a_type.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_cyclic_type_aliases.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_failed_alias_in_use.kt,

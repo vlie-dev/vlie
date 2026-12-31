@@ -2,7 +2,7 @@
 id: SPC-0370
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-1440,
@@ -49,10 +49,10 @@ states:
 
 ## Status
 
-| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/batch.rs`, `crates/vlie-service/src/fixes/correspond.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-analysis/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`, `crates/vlie-service/src/refactor/extract.rs`, `crates/vlie-service/src/refactor/change_signature.rs`, `crates/vlie-service/src/refactor/signature.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
+| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/batch.rs`, `crates/vlie-service/src/fixes/correspond.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/qualify.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/cursor_scope/meaning.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-analysis/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`, `crates/vlie-service/src/refactor/extract.rs`, `crates/vlie-service/src/refactor/change_signature.rs`, `crates/vlie-service/src/refactor/signature.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
 
 ## Scope
 
@@ -202,8 +202,9 @@ pub fn compute_fix_with_options(
 ```
 
 A client hands `FixData` back unchanged to resolve or apply an action,
-so its variants are part of the editor protocol (`SPC-0260`), and a
-change to them raises `EDITOR_PROTOCOL`.
+and filters actions by the names of `ActionKind`, so both are part of
+the editor protocol (`SPC-0260`), and a change to them raises
+`EDITOR_PROTOCOL`.
 
 `ActionKind::as_str` returns the canonical LSP/CLI kind string
 (`quickfix`, `source.organizeImports`, `source.fixAll`,
@@ -396,14 +397,16 @@ unused-import ranges.
 
 For an unqualified simple name, `AddImport` searches accessible
 workspace, JDK and classpath types, including member types, in the
-file's compilation. It excludes unnamed packages, top-level types of the
-file's package and, in Java, types available only through
+file's compilation. It excludes top-level types of the file's package
+and, in Java, the types of the unnamed package and their members, which
+no Java import names (JLS 7.5.1), and types available only through
 `.kotlin_builtins` (`REQ-1465`, `REQ-8770`, `REQ-9334`, `REQ-9336`).
 
 In Kotlin and Kotlin script files, `AddImport` also queries the Kotlin
 callable index (`vlie_service::callables::kotlin_callables`) by simple
-name, excluding unnamed packages and the file's own package, chosen by
-diagnostic code (`REQ-8411`, `REQ-9807`):
+name, excluding the file's own package. A declaration of the unnamed
+package is imported by its simple name and never written qualified. The
+candidates are chosen by diagnostic code (`REQ-8411`, `REQ-9807`):
 
 - `K06001` (type position) offers accessible types and top-level
   typealiases only, and never functions or properties.
@@ -442,29 +445,60 @@ binds the simple name. Resolve verifies that the original byte range
 still spells the simple name and replaces just that range. A sole
 qualification is preferred like a sole import.
 
+`NameUse` (`crates/vlie-service/src/fixes/qualify.rs`) finds the name in
+the diagnostic's range, such as the type in a cast, and spells the
+qualified name for its place: a short string template `$name` becomes
+`${p.name}`, and a segment that is a Kotlin keyword takes backticks. It
+offers no qualification:
+
+- after `.`, `?.` or `::`, where Kotlin takes no package;
+- where the first segment of `<fqn>` doesn't mean a package: a type of
+  that name is in scope, a class that a body declares included, or,
+  outside a type position, a variable or property is (JLS §6.4.2). In
+  Java a type parameter of a declaration around the name is a type in
+  scope too, also in the declaration's modifiers and in a static member,
+  which can't use it. In Kotlin a type parameter obscures no package.
+
+`NamePlace` (`crates/vlie-service/src/cursor_scope/meaning.rs`) answers
+what a name means at a place for this fix, `ExpandStaticImport` and
+`ReplaceText`.
+
 `FixAll` coalesces additions and removals through one
 `ImportBlock::edit`, so simultaneous imports share one insertion. It
-computes the other sole quick fixes in diagnostic order and accepts each
-single-file transaction as a unit unless any edit overlaps an accepted
-edit. It validates the combined transaction before delivery. Source
-actions and range refactorings cannot be batch members.
+takes the other sole quick fixes in diagnostic order, each with the
+import it needs, unless either edit overlaps an accepted one. The
+imports that the batch leaves decide what an edit needs: an import that
+the batch would remove stays when it alone binds a type that an edit
+names, the import of the type itself before one of its package. An edit
+is left out when an import that stays, or the batch itself, gives the
+simple name of its type to another type. A member that the file no
+longer has or that would break its syntax is left out, and the others
+still apply. A batch with no edit left returns
+`TransactionError::StaleContent`, and so does one with a member that no
+registered provider serves at the file's language level. It validates
+the combined transaction before delivery. Source actions and range
+refactorings cannot be batch members. The fixpoint loop combines each
+pass the same way.
 
 `run_fixpoint` (`crates/vlie-service/src/fixes/batch.rs`) drives the
 shared multi-pass fixpoint loop over one or more `FixpointTarget` files
-with `FixpointOptions { max_rounds, scope }` (default `max_rounds = 8`)
-and a caller-supplied analysis callback returning `AnalyzedDiagnostics`.
-It skips generated-source files (`vlie_salsa::is_generated`), files with
+with `FixpointOptions { max_rounds }` (default `max_rounds = 8`) and a
+caller-supplied analysis callback returning `AnalyzedDiagnostics`. It
+skips generated-source files (`vlie_salsa::is_generated`), files with
 error-level syntax diagnostics
 (`vlie_parser::queries::syntax_diagnostics`), and files with partial
-analysis. Each pass sorts eligible diagnostics in source order
-(intersecting `scope` when set), collects sole safe quick fixes,
-coalesces import changes and drops overlapping site edits in source
-order, applies accepted edits to all compilation views via
-`set_overlay`, and re-analyzes. If a pass introduces any new error-level
-diagnostic or parse error (`correspond::introduced`, `REQ-9802`), that
-file's pass edits are rolled back and further passes on that file halt.
-The loop stops when a pass changes nothing or `max_rounds` is reached,
-returning `FixpointResult` (`changed_files`, `fixed_count`, `rounds`).
+analysis. Each pass sorts eligible diagnostics in source order, collects
+sole safe quick fixes, coalesces import changes and drops overlapping
+site edits in source order, applies accepted edits to all compilation
+views via `set_overlay`, and re-analyzes. If a pass introduces any new
+error-level diagnostic or parse error (`correspond::introduced`,
+`REQ-9802`), that file's pass edits are rolled back and further passes
+on that file halt. A rollback changes what the other files see, so each
+file found sound before it is analyzed again, and one analyzed after it
+is not. After a pass that another one can follow, the files it left
+unchanged are analyzed again too. The loop stops when a pass changes
+nothing or `max_rounds` is reached, returning `FixpointResult`
+(`changed_files`, `fixed_count`, `rounds`).
 
 #### Missing imports
 
@@ -474,8 +508,8 @@ and adds a single-type import for each simple name with exactly one
 candidate among those `AddImport` offers. A name with several
 candidates, a name another single import binds and a name the file
 declares at top level get none. A file with no import receives its first
-ones. A block with a comment between two imports takes the added imports
-in place and is otherwise left as it is.
+ones. A block that holds a comment or code besides its imports takes the
+added imports in place and is otherwise left as it is.
 
 #### On-demand thresholds
 
@@ -500,7 +534,8 @@ documentation comment links to it (`{@link}`, `{@value}`, `@see`,
 read with Java's identifier rules. An annotation of the package
 declaration is an occurrence like any other. The thresholds apply only
 when no shown unresolved-name diagnostic is left after the missing
-imports, and never to a block with a comment between imports.
+imports, and never to a block that holds a comment or code besides its
+imports.
 
 #### Keeping names' meaning
 
@@ -526,14 +561,14 @@ exist or a name would change its meaning.
 with its type's name. Offered on a static import, it covers every name
 the import supplies; offered on a use, every use of that name. Each
 spelling is resolved where the use stands. The type's simple name is
-used when it reads there as that type and no variable takes it, adding
-the type import when the name is free. Otherwise the qualified name is
-used when nothing at the use is a variable, type or type parameter named
-as its first segment. When neither spelling reaches the type from some
-use, the action is not offered. An enum constant in a `case` label of a
-switch on its enum stays bare; every other `case` expression is a use
-like any other. The static import is removed when no use needs it any
-more.
+used when it reads there as that type and no variable or type parameter
+takes it, adding the type import when the name is free. Otherwise the
+qualified name is used when nothing at the use is a variable, type or
+type parameter named as its first segment. When neither spelling reaches
+the type from some use, the action is not offered. An enum constant in a
+`case` label of a switch on its enum stays bare; every other `case`
+expression is a use like any other. The static import is removed when no
+use needs it any more.
 
 #### Rewrites the analysis computed
 
@@ -545,7 +580,10 @@ applied as written, without a formatter pass, because the analysis
 copies it from the source. When the rewrite names a type that needs an
 import and no single-type import or on-demand import of its package
 binds it, the same transaction adds the import through
-`ImportBlock::edit`. As a sole quick fix it is a `FixAll` member.
+`ImportBlock::edit`. The type is written in full where its simple name
+means something else at the place, and the provider offers nothing where
+the full name doesn't reach it either. As a sole quick fix it is a
+`FixAll` member.
 
 #### Java method annotations
 
@@ -598,25 +636,57 @@ with the imports first.
 The provider refuses assignment targets, incomplete expressions, field
 initializers, annotation values, constructor delegation, and moves out
 of conditional or repeated evaluation contexts. Expression bodies
-without a block insertion point are refused. Replace all occurrences
-shares only expressions built from primitive operations, literals and
-resolved non-null local reads when intervening writes can be excluded.
-The first evaluation supplies the initializer in the narrowest common
-block that dominates all replaced occurrences. Nested conditional blocks
-can reuse an earlier dominating evaluation, and bare blocks can share an
-initializer when its evaluation is reached before any intervening
-statement. Conditional sibling branches, loops, deferred bodies, and
-exception boundaries cannot supply an outer initializer. A write
-completing at an occurrence's end is a barrier to replacing a later
-occurrence. The settings in `[refactor.extract_local_variable]` control
-default occurrence replacement, Java `final`, and Java `var` fallback.
-Kotlin declarations carry an explicit type when numeric or generic-call
-context determines the initializer type.
+without a block insertion point are refused. So is an argument whose
+evaluation can change the value it is passed to, as in `h(n())` where
+`n` assigns the property `h`. Replace all occurrences shares only
+expressions built from primitive operations, literals and resolved
+non-null local reads when intervening writes can be excluded. A
+delegated variable and one that a lambda or a local class writes aren't
+shared. The first evaluation supplies the initializer in the narrowest
+common block that dominates all replaced occurrences. Nested conditional
+blocks can reuse an earlier dominating evaluation, and bare blocks can
+share an initializer when its evaluation is reached before any
+intervening statement. Conditional sibling branches, loops, deferred
+bodies, and exception boundaries cannot supply an outer initializer. A
+write completing at an occurrence's end is a barrier to replacing a
+later occurrence. The settings in `[refactor.extract_local_variable]`
+control default occurrence replacement, Java `final`, and Java `var`
+fallback. Kotlin declarations carry an explicit type when the place of
+the expression can determine the type of the initializer: a numeric
+constant, a call with inferred type arguments, a lambda, or a branch of
+an `if`, `when`, `try` or `?:` that is one of these. An operand of
+constant arithmetic has the type of the whole, as `1` in `1 + 2` where a
+`Long` is expected. A Java constant that an assignment or a `return`
+narrows (JLS 5.2) gets a variable of the narrower type. A constant
+expression (JLS 15.29) that something else depends on gets a `final`
+variable whatever the settings say, and `declare_final` set to `false`
+is an `InvalidOption` for it. The elements of an array initializer
+aren't offered.
+
+A Java constant is depended on when it is one of these:
+
+- an operand of a narrowed constant, the condition of a conditional
+  expression included, or a constant of type `byte`, `short`, `char` or
+  `int` that a lambda returns;
+- the condition of a loop, which decides what is reachable (JLS 14.22),
+  or a condition in a body that assigns a variable after its declaration
+  (JLS 16);
+- an `int` operand that gives a conditional expression the narrower type
+  of the other operand (JLS 15.25);
+- an operand of a string constant that `==` or `!=` compares (JLS
+  3.10.5);
+- the initializer of a field of a local or anonymous class;
+- an operand of the initializer of a `final` local variable with one of
+  these uses, or with one in a `case` label or an annotation, in a local
+  or anonymous class too.
 
 The extract-local conditions are exercised by
-`crates/vlie-service/src/refactor/extract/tests.rs`, the provider
-fixtures in `crates/vlie-service/src/fixes/harness/fixtures.rs`, and the
-session checks in `crates/vlie-lsp/tests/it/session/quick_fixes.rs`.
+`crates/vlie-service/src/refactor/extract/tests.rs`,
+`crates/vlie-service/src/refactor/extract/tests/constants.rs` and
+`crates/vlie-service/src/refactor/extract/tests/movement.rs`, the
+provider fixtures in
+`crates/vlie-service/src/fixes/harness/fixtures.rs`, and the session
+checks in `crates/vlie-lsp/tests/it/session/quick_fixes.rs`.
 
 | Condition   | Selection and expected behavior                                                                                               |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -640,13 +710,36 @@ parameter declaration with its default. It returns a validated
 transaction. The script call `tx.add_parameter` (`SPC-0330`) runs it.
 Insertion checks its input before computing edits:
 
-| `Refusal`            | Invalid insertion input                                              |
-| -------------------- | -------------------------------------------------------------------- |
-| `NotKotlin`          | A Java method.                                                       |
-| `ParameterPosition`  | An index past the end of the parameter list.                         |
-| `DuplicateParameter` | A name already declared by a parameter of the function.              |
-| `SyntaxError`        | Malformed parameter source, a missing type, or a `vararg` parameter. |
-| `MissingDefault`     | A typed parameter without a default expression.                      |
+| `Refusal`             | Invalid insertion input                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------ |
+| `NotKotlin`           | A Java method.                                                                             |
+| `ParameterPosition`   | An index past the end of the parameter list.                                               |
+| `DuplicateParameter`  | A name already declared by a parameter of the function.                                    |
+| `SyntaxError`         | Malformed parameter source, a missing type, or a `vararg`, `val` or `var` parameter.       |
+| `MissingDefault`      | A typed parameter without a default expression.                                            |
+| `DefaultDependency`   | A default that can read the inserted parameter or one after it.                            |
+| `UnrepresentableType` | A type with a name that doesn't resolve in the function's scope, type parameters included. |
+| `InvalidDefault`      | A default that Kotlin rejects at the parameter's place, or whose type isn't known.         |
+
+`InvalidDefault` doesn't depend on who calls the function. The default
+is inferred as the initializer of a variable of the parameter's type, in
+a body of the function that binds the parameters before it. So
+`b: Byte = 1`, a member and a smart cast are accepted, and a value of
+another type, `null` for a type that isn't nullable, `null` or `1` for a
+type parameter and an unresolved name are refused. These rules hold for
+a default value alone:
+
+- A `return`, `break` or `continue` stays inside the value.
+- A suspending function is called only in a suspending lambda, also in a
+  default of a suspending function.
+- In a public `inline` function the value names public declarations and
+  those with `@PublishedApi`, and no protected one. A parameter that is
+  inlined takes a lambda, an anonymous function or a callable reference,
+  isn't nullable, and is only called where it is inlined.
+
+A default that declares a class or a `var` is refused too, because only
+a body that a file holds has the types of such a declaration. A use of a
+deprecated declaration or one that needs an opt-in isn't checked.
 
 An offer reads the declaration and its override relation. It searches
 for no calls. Resolve finds the function by its `SymbolId`, checks that
@@ -726,18 +819,19 @@ that ends its line.
   omitted default whose evaluation has effects is refused with
   `DefaultEffect`.
 - **Move** swaps the two arguments. When the order of their evaluation
-  can be told apart, a Kotlin call of a Kotlin function names them and
-  keeps their order, and any other call is refused with
-  `EvaluationOrder`. Named arguments keep their place. A positional
-  argument beside a named one, or after one that gets a name, takes the
-  name of its parameter. A trailing lambda moves into the parentheses
-  when its parameter stops being the last one. If one parameter is
-  omitted, positional Kotlin arguments whose bindings would change take
-  their parameter names. A Java overload that no longer accepts the same
-  arguments receives a constant for the newly required default. The
-  action refuses when swapping would change the order of effectful
-  omitted defaults (`EvaluationOrder`) or put a parameter after a
-  default that reads it (`DefaultDependency`).
+  can be told apart, or Kotlin reads a name in the second by a type that
+  the first proves, as in `f(x!!, x.size)`, a Kotlin call of a Kotlin
+  function names them and keeps their order, and any other call is
+  refused with `EvaluationOrder`. Named arguments keep their place. A
+  positional argument beside a named one, or after one that gets a name,
+  takes the name of its parameter. A trailing lambda moves into the
+  parentheses when its parameter stops being the last one. If one
+  parameter is omitted, positional Kotlin arguments whose bindings would
+  change take their parameter names. A Java overload that no longer
+  accepts the same arguments receives a constant for the newly required
+  default. The action refuses when swapping would change the order of
+  effectful omitted defaults (`EvaluationOrder`) or put a parameter
+  after a default that reads it (`DefaultDependency`).
 
 A form that isn't known to be free of side effects counts as running
 code. These are free of them: literals, lambdas, local variables,
@@ -745,18 +839,21 @@ fields, Kotlin properties with a backing field and no accessor of their
 own that nothing can override, operators on primitive values, and a Java
 `==` of two references. Reading a Java field through a value, array
 access, casts, `!!`, unboxing, and division by anything but a nonzero
-literal can throw. An operand of `==`, `&&`, `||`, `?:`, a Kotlin `if`
-or an assignment counts as unboxed where the language converts it to a
-primitive value. A string that takes in an object, by `+`, `+=` or a
-template, runs its `toString`, and Kotlin's `++` and `--` on an object
-run its `inc` and `dec`. Class initialization isn't counted, and neither
-is which of two arguments throws first.
+literal can throw. A Java argument for a Kotlin parameter that the JVM
+passes as a primitive value, such as `Int`, is unboxed as for a Java
+one. A kept statement would not unbox its value, so removing an argument
+that is unboxed is refused with `NoStatement`. An operand of `==`, `&&`,
+`||`, `?:`, a Kotlin `if` or an assignment counts as unboxed where the
+language converts it to a primitive value. A string that takes in an
+object, by `+`, `+=` or a template, runs its `toString`, and Kotlin's
+`++` and `--` on an object run its `inc` and `dec`. Class initialization
+isn't counted, and neither is which of two arguments throws first.
 
 | `Refusal`           | Condition for a kept argument                                                                                                                                                                                                                                              |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NoStatement`       | Java doesn't take the expression as a statement (JLS 14.8), it declares a pattern variable, or a Kotlin call infers a type argument only from the parameter.                                                                                                               |
+| `NoStatement`       | Java doesn't take the expression as a statement (JLS 14.8), it declares a pattern variable, the call unboxes it, or only the parameter gives a Kotlin lambda or a type argument of a Kotlin call its type, also in a branch that gives the value.                          |
 | `NoStatementBefore` | The call isn't evaluated exactly once with a statement of a block: in a branch without braces, a loop header, a lambda or function with an expression body, the right side of `&&`, `\|\|` or `?:`, a safe call, a field initializer, or a `this(..)` or `super(..)` call. |
-| `EvaluationOrder`   | Something evaluated before the argument in that statement depends on it, or it depends on that.                                                                                                                                                                            |
+| `EvaluationOrder`   | Something evaluated before the argument in that statement depends on it, or it depends on that, also for the type of a name.                                                                                                                                               |
 
 #### Conflicts
 
@@ -766,21 +863,34 @@ is which of two arguments throws first.
   a top-level function, has the new erased parameters of the full
   signature or a generated overload, or the function would have the name
   and parameters of a record component's accessor or of a Kotlin
-  property's accessor. An inserted type variable erases to its leftmost
-  bound or `Object` in the declaration's scope.
+  property's accessor. A Kotlin function that isn't an extension also
+  conflicts with a constructor that isn't private of a class of its name
+  in the same package and module or the same class. An inserted type
+  variable erases to its leftmost bound or `Object` in the declaration's
+  scope.
 - `WouldOverride`: a supertype, a workspace subtype or another supertype
-  of one declares a method with the name and the new erased parameters.
-  A parameter typed by a type variable, or by an array of one, in either
-  declaration counts as equal to any type.
+  of one declares a method that the changed one would override or be
+  overridden by, or that one class can't have beside it because the two
+  have one erasure (JLS 8.4.8.3). The override relation of `SPC-0280`
+  compares the new parameters, those of a generated overload included,
+  as members of the class that has both methods. There a type variable
+  stands for the argument the class gives it, and for its erasure
+  through a raw supertype, so `f(Integer)` is free below `B<String>`
+  with `f(T)`. A type that decides it and doesn't resolve refuses the
+  change. In a Kotlin class a suspending function also conflicts with
+  one of the same declared parameters that isn't. `kotlin.Any` is a
+  supertype of a Kotlin interface here, so `equals(Any?)` and
+  `hashCode()` are taken there too.
 - `OtherOverload`: another overload in scope at a call takes the new
-  number of arguments. Inserting a default also checks calls of other
-  overloads in the declaring package, class, and related classes. When
-  the changed function is in their overload scope and their argument
-  shapes fit the new parameter list or Java projection, the insertion is
-  refused. This search is limited to overloads from those declarations;
-  calls of independently imported overloads outside them can change
-  their binding. Types aren't compared, so this can refuse a call that
-  would keep its target.
+  number of arguments. Each change also checks the calls of other
+  overloads in the declaring package, class, and related classes that
+  take a number of arguments the changed function takes. When the
+  changed function is in the overload scope of such a call and its
+  argument shapes fit the new parameter list or Java projection, the
+  change is refused. This search is limited to overloads from those
+  declarations; calls of independently imported overloads outside them
+  can change their binding. Types aren't compared, so this can refuse a
+  call that would keep its target.
 - `UnresolvedCall`: the overloads in scope at a call aren't known.
 - `Unnameable`: a positional argument that needs a name is for a
   `vararg` parameter.
@@ -856,30 +966,125 @@ malformed parameter lists):
   declarations, syntax errors, `native`/`external`, `expect`/`actual`,
   entry points (`main`, private serialization hooks), Kotlin default
   values or `@JvmOverloads`, and unresolved supertypes on overridable
-  members also refuse before any edit.
-- `signature_clash(db, family, sig)` checks every member of the family
-  against `vlie_infer` canonical parameter erasures
-  (`erased_parameter_names` and `parameter_erasure_name`), treating
-  `T...` (including `int[]...`) as an additional array dimension. A
-  clash with an existing overload or generic erasure in the same class,
-  a record component accessor, or the old signature under
-  `keep_delegating_overload` refuses with `Refusal::SignatureTaken`. A
-  clash with a method in a supertype or workspace subtype refuses with
-  `Refusal::WouldOverride`. Changing the functional shape of an abstract
-  method on a functional interface refuses with `Refusal::Lambda` even
-  with `keep_delegating_overload`. Illegal access changes (such as
-  `public` or `protected` on an enum constructor, `protected` or
-  package-private on an interface, or `private` on an abstract or
-  overridden method) refuse with `Refusal::InvalidAccess`.
+  members also refuse before any edit. A method that may belong to the
+  family and may not, because a type of its parameters doesn't resolve,
+  refuses with `Refusal::InvalidOption`.
+- A new name has to be one that the Java release of each file with a
+  declaration, call, reference or import of the method takes there. From
+  Java 14 on, no call without a qualifier can name `yield` (JLS 3.9), so
+  it refuses with `Refusal::InvalidOption`, and so does a kept overload
+  that would call the changed method by that name.
+- Java's rules for the declarations come first. Changing the functional
+  shape of an abstract method that a lambda can implement, or removing a
+  checked exception from it, refuses with `Refusal::Lambda` even with
+  `keep_delegating_overload`. An access the declaration can't have
+  refuses with `Refusal::InvalidAccess`: `public` or `protected` on an
+  enum constructor, `protected` or package-private on an interface
+  member, package-private on a method whose family spans packages,
+  `private` on an abstract or overridden method, and less than its
+  record's access on a canonical constructor. A record's canonical
+  constructor keeps its parameters and has no `throws` clause, and a
+  component's accessor keeps its whole signature.
+- `signature_clash(db, family, sig)` compares each member of the family
+  with the other methods of its own class by canonical parameter
+  erasures (`vlie_infer::erased_parameter_names` and
+  `parameter_erasure_name`), treating `T...` (including `int[]...`) as
+  an additional array dimension. A clash with an existing overload or
+  generic erasure in the same class, a record component accessor, or the
+  old signature under `keep_delegating_overload` refuses with
+  `Refusal::SignatureTaken`. Methods of supertypes, workspace subtypes
+  and classes that a subtype joins to the member's are compared by
+  `implementation::ChangedMethod`, as the class that has both reads
+  them, with the arguments it gives type variables. One that would
+  override the other or have its erasure, and one that a type that
+  doesn't resolve decides, refuses with `Refusal::WouldOverride`, and so
+  does the accessor of a Kotlin property there.
+- A new name, a changed parameter list or a kept delegating overload
+  gives callers another overload. Each Java and Kotlin call, constructor
+  call and method reference that can see it is resolved again beside it,
+  by the applicability and specificity rules that inference has for the
+  caller's language. One that would mean the changed method, be
+  ambiguous, or no longer find its method because a nearer class or
+  import now has that name refuses with `Refusal::OtherOverload`. An
+  overload that wins no call changes nothing. Such a call can find its
+  method through the class around it, a static import, a Kotlin import
+  with or without an alias, or a typealias of the class it creates. An
+  import that names a method comes before the package of a Kotlin file,
+  and that one before an import of a whole class.
+- The calls of the changed method itself are resolved among the other
+  overloads with their new arguments (`vlie_infer::moved_calls`), and
+  refuse with `Refusal::OtherOverload` where another one takes them or
+  none is the most specific. Where another overload takes as many
+  arguments, a Kotlin call with named arguments, and one that gets a
+  default whose type only the called method decides, such as `null` or
+  an integer constant, refuse too.
+- A method reference that means one of several methods tells the choice
+  of the method around it less (JLS 15.13.1, 15.12.2.2). A body with a
+  reference that a new overload can compete for is inferred with that
+  overload, and a call around the reference that would mean another
+  method, or that inference can't decide any more, refuses with
+  `Refusal::OtherOverload`.
+- A method reference through a class (`B::f`) can mean a method that
+  takes every argument of its function type, or one that is called on
+  the first and takes the rest. A Java reference refuses with
+  `Refusal::OtherOverload` where the change gives it a static method of
+  the first kind beside an instance method of the second (JLS 15.13.1).
+  A Kotlin reference takes the static method then, so it refuses only
+  where that isn't the one it means. An instance method of the first
+  kind and a static one of the second don't compete.
 - Every family member's body is checked before call rewriting: removing
-  a parameter that is still referenced refuses with `Refusal::Used`;
-  adding or renaming a parameter refuses with `Refusal::InvalidOption`
-  if the name collides with an overrider's existing parameter, a local
-  or pattern variable in the body, or an unqualified field or property
-  reference in the body. Body parameter renames are recorded into each
-  file's shared edit buffer before call rewriting so recursive and
-  `super.` calls inherit the renamed identifiers without overlapping
-  edits.
+  a parameter that is still referenced refuses with `Refusal::Used`.
+  Adding or renaming a parameter refuses with `Refusal::InvalidOption`
+  if an overrider's parameter or a local or pattern variable in the body
+  has the name, or if the body uses the name for something else: a field
+  or property, a local around the class, or a class or package that the
+  parameter would obscure (JLS 6.4.2). Body parameter renames and the
+  new declaration headers are recorded into each file's shared edit
+  buffer before call rewriting, so recursive and `super.` calls inherit
+  the renamed identifiers, and an overrider inside an argument moves
+  with it.
+- A parameter or result of another type has to fit the code around it,
+  in Java and Kotlin: each argument that a call passes, each use of the
+  result, each `return`, and each use of a retyped parameter in the
+  body. A use whose requirement isn't known counts as one that doesn't
+  fit, and a type variable fits only itself and the class types above
+  it: what a call gives the variables of the class or method isn't read.
+  A Kotlin integer constant has the type that its value and the new type
+  give it, so `2147483648` fits `long` and not `int`. A constant that a
+  Java method returns is narrowed to `byte`, `short`, `char` or its box
+  by its value (JLS 5.2), that of a constant variable included. Java
+  narrows no constant that is an argument.
+- `vlie_infer::inference_with_changes` then infers each body that reads
+  a changed type, and the bodies of the classes it declares, with the
+  new types, a subtype of the old one included. A body refuses the
+  change when it gets a new error, when a call, field, constructor,
+  reference or operator resolves to another declaration, when a type is
+  no longer known, or when a number becomes another text in a string, a
+  division becomes a floating-point one, or `==` compares identity in
+  place of numbers. A method that overrides the old target, or is
+  overridden by it, is the same one, and so is a library's version for a
+  wider integer, such as `println(long)` for `println(int)`. A Kotlin
+  function or property without a written type keeps its type.
+- The change refuses with `Refusal::InvalidOption`, which names the file
+  and line. An argument that would become the whole array of a new
+  `vararg` parameter refuses as well, and so does a call that passes
+  other than one argument for a parameter that stops being one. A Kotlin
+  overrider whose return type is inferred refuses a new result.
+- A changed `throws` clause names subclasses of `Throwable`. Each body
+  that throws a removed checked exception, and each caller's `catch`
+  clause that would catch nothing without it, refuses with
+  `Refusal::InvalidOption`. A caller that neither catches nor declares
+  an added one refuses with `Refusal::UnhandledException`. The calls
+  inside the family's own bodies count what those newly declare. A
+  constructor that begins with neither `this(...)` nor `super(...)`, a
+  default constructor included, calls the superclass constructor without
+  arguments and throws what it throws, and so do the field initializers
+  and initializer blocks that run in it. A method reference or lambda
+  handles what the method of its functional interface throws.
+- The checked exceptions that an added parameter's default expression
+  throws count at each call that evaluates it as those of the call do.
+  The delegating overload evaluates it in place of the callers and
+  declares them.
 
 #### Declarations, delegating overloads, and calls
 
@@ -893,76 +1098,125 @@ malformed parameter lists):
   `vlie_infer::adapt_member_type`, and printed strictly through
   `vlie_service::refactor::types::TypeWriter` (refusing with
   `Refusal::UnrepresentableType` if out of scope rather than pasting raw
-  text), adding required imports per file via `import_edit`. Javadoc
-  `@param` tags are removed or renamed to match parameter changes.
+  text), adding required imports per file via `import_edit`. The
+  `@param` tags of Javadoc and KDoc comments are removed or renamed to
+  match parameter changes. An interface method gets `default` instead of
+  `private`, and the reverse, where its access changes that way.
   Workspace Kotlin overriders update their signatures, visibility
   (widening `protected`/`internal`/`private` to `public` when the Java
   base widens to `public`), parameter annotations/modifiers/`vararg`
   toggles, and block or expression bodies in the same transaction.
-- Added-parameter default expressions are parsed, resolved, and
-  type-checked against the parameter type (`SubtypeChecker`), rendered
-  per call site with `TypeWriter` imports, and translated for Kotlin
-  callers (`new T(...)` to `T(...)`, static field and method accesses);
-  raw Java expressions that cannot be translated or resolved in another
-  package refuse with `Refusal::InvalidOption`.
+- An added parameter's default expression is read in the declaring
+  class: literals, unary, binary, conditional and cast expressions,
+  static fields, static calls, constructor calls, and, for Java callers
+  only, lambdas and method references.
+  `vlie_infer::detached_java_argument` infers the whole expression there
+  against the parameter's type, lambda bodies included, and an error in
+  any part of it refuses the change. The expression has to fit the
+  parameter as an argument does, which narrows no constant: `byte x = 1`
+  needs a cast. An expression with a part whose type or declaration
+  isn't known, an instance member, arguments that no overload or several
+  take, `this`, a `switch` or a class body refuses, and so does one that
+  nests more than 128 levels.
+- Each caller gets the text that means the same there. A static member
+  is qualified with its class and types are written by `TypeWriter` with
+  their imports. Kotlin callers get Kotlin literals of the parameter's
+  type (`010` is `8`, `0` for a `double` is `0.0`, a text block is a
+  string), `T(...)` for `new T(...)`, and
+  `java.lang.String.valueOf(...)` for a class that Kotlin maps to its
+  own.
+- A caller refuses a default that it can't have. The Java features of
+  the expression are checked against the release of each file that gets
+  it, so a text block isn't written into a Java 11 file, and a library
+  class or member has to exist in the class library that the file
+  compiles against. The caller has to have access to each member, and
+  must have no variable with the name of one that the expression
+  declares, as a lambda does with its parameters. A Kotlin caller also
+  needs a Kotlin form. Each of these refuses with
+  `Refusal::InvalidOption`.
 - With `keep_delegating_overload`, the delegating overload checks return
   and parameter assignability to the new signature, strips only
   `@Override` / `java.lang.Override` (preserving other annotations),
   propagates newly added `throws` types, and leaves callers and
   method/callable references untouched (while still checking Java
   callers and method references for newly added checked exceptions). A
-  standalone method or base class emits a delegating method forwarding
-  old parameter names and rendered defaults; an interface root on Java
-  8+ emits a `default` delegating method; a constructor emits a
-  `this(...)` delegating constructor.
+  call or reference through `super`, with type arguments or a class name
+  before it as well, moves to the new signature, or is refused as a
+  reference, since the delegating overload would call the overriding
+  method again. A standalone method or base class emits a delegating
+  method forwarding old parameter names and rendered defaults; an
+  interface root on Java 8+ emits a `default` delegating method; a
+  constructor emits a `this(...)` delegating constructor. An overload
+  whose own call could mean itself, and one that a class would inherit
+  from two interfaces, refuse with `Refusal::InvalidOption`.
 - Without `keep_delegating_overload`, Java method references and Kotlin
   callable references whose functional shape changes refuse with
-  `Refusal::MethodReference`; name-only changes update the referenced
-  name. Renaming a method also updates static Java imports and Kotlin
-  member imports (renaming in place when no other overload shares the
-  old name, or inserting an additional import alongside the existing one
-  when another overload remains).
+  `Refusal::MethodReference`, whatever else the new name means there;
+  name-only changes update the referenced name. Renaming a method also
+  updates static Java imports and Kotlin member imports: in place where
+  the import brings nothing else, and with a second import beside it
+  where another overload or a field of the old name remains. A call by
+  simple name that would mean the method of a nearer class refuses with
+  `Refusal::InvalidOption`.
 - Java calls (`CALL_EXPR`, `NEW_EXPR`, `this(...)`, `super(...)`, and
   `ENUM_CONSTANT` constructor invocations) and Kotlin calls
-  (`KT_CALL_EXPR`, positional and named arguments, trailing lambdas) are
-  checked for caller access on access narrowing (`InvalidAccess`),
-  enclosing `try`/`catch` or `throws` coverage for newly added checked
-  exceptions (`UnhandledException`), overload ambiguity via
-  `conflicts::overload_for_family` (`OtherOverload`/`UnresolvedCall`),
-  and single-argument non-spread compatibility when toggling a `vararg`
-  parameter to non-vararg (`Vararg`), then rewritten innermost first in
-  one transaction while preserving argument comments on kept arguments.
-  When a zero-argument constructor gains required parameters, explicit
-  constructors of direct workspace Java subclasses receive a
-  `super(...)` call; subclasses relying on an implicit default
-  constructor or Kotlin subclasses without explicit delegation refuse
-  with `Refusal::NotACall`.
+  (`KT_CALL_EXPR`, positional and named arguments, trailing lambdas, and
+  the superclass constructor calls of classes, object expressions and
+  secondary constructors) are checked for caller access on access
+  narrowing (`InvalidAccess`), enclosing `try`/`catch` or `throws`
+  coverage for newly added checked exceptions (`UnhandledException`),
+  and the other overloads that could take them (`OtherOverload`, or
+  `UnresolvedCall` where those aren't known), then rewritten innermost
+  first in one transaction. Parameter and argument lists keep their line
+  breaks, and each comment stays with its item. A Kotlin superclass
+  constructor call that several constructors of the class can take by
+  its number of arguments refuses with `Refusal::UnresolvedCall`. When a
+  constructor without parameters gains required ones, each explicit
+  constructor of a direct workspace Java subclass that calls it without
+  saying so gets a `super(...)` call; a class without a constructor to
+  write it in, and a Kotlin secondary constructor without a delegation,
+  refuse with `Refusal::InvalidOption`.
 - Removed side-effecting arguments follow `keep_side_effects`. Reordered
   positional arguments with conflicting side effects introduce fresh
   locals before the enclosing statement in their original evaluation
   order (Java locals built with `make::local_variable` and typed through
-  `TypeWriter`; Kotlin locals built with `kotlin::make::property`).
-  Kotlin calls using named arguments keep their evaluation order in
-  place, update labels for renamed parameters, drop removed arguments,
-  and append named defaults for added parameters.
+  `TypeWriter`; Kotlin locals built with `kotlin::make::property`). The
+  order also counts where Kotlin compiles one argument only after
+  another, as `x.length` after `x!!`. An argument that can't stand as a
+  statement, a removed one that the call unboxes, and a Kotlin one whose
+  type comes from the parameter refuse with `Refusal::NoStatement`. A
+  dropped argument that assigns a local or proves a type for other code
+  refuses with `Refusal::EvaluationOrder`. Kotlin calls using named
+  arguments keep their evaluation order in place, name each argument by
+  the parameters of the override that they call, drop removed arguments,
+  and append named defaults for added parameters. Kotlin names that are
+  hard keywords are written in backticks.
 
 Additional `change_signature::Refusal` variants for `ChangeSignature`:
 
-| `Refusal`             | Condition                                                                                                        |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `LibraryMember`       | An overridden or overriding member in the family lives outside workspace sources.                                |
-| `MethodReference`     | A Java method reference or Kotlin callable reference would change its functional shape.                          |
-| `InvalidOption`       | A caller-supplied option key, identifier, type, default expression, body collision, or combination is malformed. |
-| `InvalidAccess`       | The requested access modifier is not permitted for the declaration, override family, or an existing caller.      |
-| `UnrepresentableType` | A semantic type needed for a declaration, default expression, or hoisted local cannot be written in scope.       |
-| `UnhandledException`  | A Java caller or method reference does not catch or declare a newly added checked exception.                     |
-| `NoChange`            | The requested signature is identical to the current signature.                                                   |
+| `Refusal`             | Condition                                                                                                   |
+| --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `LibraryMember`       | An overridden or overriding member in the family lives outside workspace sources.                           |
+| `MethodReference`     | A Java method reference or Kotlin callable reference would change its functional shape.                     |
+| `InvalidOption`       | An option is malformed, or code that the message names would not compile or would change its meaning.       |
+| `InvalidAccess`       | The requested access modifier is not permitted for the declaration, override family, or an existing caller. |
+| `UnrepresentableType` | A semantic type needed for a declaration, default expression, or hoisted local cannot be written in scope.  |
+| `UnhandledException`  | A Java caller or method reference does not catch or declare a newly added checked exception.                |
+| `NoChange`            | The requested signature is identical to the current signature.                                              |
 
 The conditions are exercised by
 `crates/vlie-service/src/refactor/signature/tests.rs`,
-`crates/vlie-service/src/refactor/signature/tests/rewrites.rs`,
+`crates/vlie-service/src/refactor/signature/tests/callers.rs`,
+`crates/vlie-service/src/refactor/signature/tests/defaults.rs`,
 `crates/vlie-service/src/refactor/signature/tests/edge_cases.rs`,
-`crates/vlie-service/src/refactor/signature/tests/safety.rs`, and the
+`crates/vlie-service/src/refactor/signature/tests/imports.rs`,
+`crates/vlie-service/src/refactor/signature/tests/names.rs`,
+`crates/vlie-service/src/refactor/signature/tests/overloads.rs`,
+`crates/vlie-service/src/refactor/signature/tests/own_calls.rs`,
+`crates/vlie-service/src/refactor/signature/tests/rewrites.rs`,
+`crates/vlie-service/src/refactor/signature/tests/safety.rs`,
+`crates/vlie-service/src/refactor/signature/tests/thrown.rs`,
+`crates/vlie-service/src/refactor/signature/tests/types.rs`, and the
 provider fixtures in
 `crates/vlie-service/src/fixes/harness/fixtures.rs`.
 
@@ -1104,18 +1358,36 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
 - **Edit normalization (`crates/vlie-service/src/formatting.rs`)**
   applies `format_range`, with the `FormatOptions` of the file the
   transaction edits, to a temporary Java, Kotlin, or Kotlin script
-  document containing the replacement from `fixes::transaction_of`,
-  `imports::import_transaction`, or the Fix all batch's import-block
-  edit. The service incorporates the result only when the entire
-  formatted range lies within the replacement. Deletions and all bytes
-  outside the replacement stay untouched.
+  document containing the replacement from `fixes::transaction_of`, the
+  import rewrites, or the Fix all batch's import-block edit. The service
+  incorporates the result only when the entire formatted range lies
+  within the replacement. Deletions and all bytes outside the
+  replacement stay untouched. The result ends its lines as the
+  replacement does, and an import edit as the file does.
 - **Minimal edits (`edit`, `edit_repathing`)**: Removes, repaths, and
   inserts imports as one non-overlapping spliced `(TextRange, String)`
-  edit while preserving untouched lines and comments. When a file has no
-  package declaration, inserts after `header_end` (shebang, Kotlin
-  `@file:` annotations, and leading comments separated by a blank line).
-  When deleting the last remaining import empties the block, removes the
+  edit while preserving untouched lines and comments. Comments that
+  start on the line of an import or of the package declaration after it
+  belong to it, however many lines they cover, and so do those before
+  the first import on its line. A documentation comment before another
+  declaration belongs to that declaration. An added import goes below
+  the comments after an import and above those before one, and never
+  into a comment without an end. An import that gets a new path takes
+  its comments along, those between its tokens included. Removing an
+  import leaves them. Code that follows an added import on its line goes
+  to the next line where it would continue a Kotlin import without a
+  semicolon or fall into a line comment. When a file has no package
+  declaration, inserts after `header_end` (shebang, Kotlin `@file:`
+  annotations, and leading comments separated by a blank line). When
+  deleting the last remaining import empties the block, removes the
   trailing blank line.
+- **Kotlin names in backticks**: An import that Kotlin code gets is
+  written with backticks around each name Kotlin reads only in them, as
+  in ``import a.`in`.B`` for a type of the Java package `a.in`.
+  `conflicting` and `imports_type` compare names without the backticks.
+  A path with a name that backticks can't write either, such as one with
+  a colon, breaks the file's syntax, and `import_transaction` refuses
+  it.
 - **Organized text (`fixes::organized_text`)**: Returns the file's text
   with its import block organized under the given `FormatOptions`, or
   `None` when the block is organized already or can't be organized.
@@ -1126,10 +1398,12 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
 - **Organize (`organize`)**: Takes the imports to remove and to add and
   rewrites from the first import declaration to the last (or deletes the
   full lines when empty), returning `None` if no change is needed. When
-  a comment lies between two imports it only inserts the added imports,
-  because the block cannot attribute an intervening comment to a
-  specific import declaration and moving or dropping it would lose or
-  misplace user text.
+  a comment or code lies between two imports, or the first or last one
+  has a comment on its line, it only inserts the added imports, because
+  ordering the block would drop that text or hand it to another import.
+  Kotlin reads an import below a declaration and reports it, so code can
+  lie there. A comment on a line above the first import stays at the top
+  of the block.
 
 ### LSP integration (`crates/vlie-lsp/src/actions.rs`)
 

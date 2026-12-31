@@ -107,7 +107,8 @@ pub(super) fn has_api_hidden_target<'db>(
     let use_site = vlie_def::KotlinApiUseSite::Reference;
     if site.receiver.is_none() && site.type_ref.is_none() {
         let pos = ctx.expr_position(site.expr_id);
-        let any_type = super::super::resolve::resolve_name_as_type_id(ctx, site.method_name, pos);
+        let any_type =
+            super::super::resolve::resolve_qualifier_as_type_id(ctx, site.method_name, pos);
         let avail_type =
             super::super::resolve::resolve_callable_name_as_type_id(ctx, site.method_name, pos);
         if any_type.is_some() && avail_type.is_none() {
@@ -192,6 +193,19 @@ pub(super) fn has_api_hidden_target<'db>(
 
 /// Collect all candidate declarations for a Kotlin callable reference at `site`.
 pub(super) fn collect_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    site: &RefSite<'_, 'db>,
+) -> CallableCandidates<'db> {
+    let mut found = declared_candidates(ctx, site);
+    if ctx.changed_signatures.is_some() {
+        super::changed::add_new_overloads(ctx, site, &mut found.candidates);
+    }
+    found
+}
+
+/// The declarations that the source has for a Kotlin callable reference at
+/// `site`.
+pub(super) fn declared_candidates<'db>(
     ctx: &InferenceContext<'db>,
     site: &RefSite<'_, 'db>,
 ) -> CallableCandidates<'db> {

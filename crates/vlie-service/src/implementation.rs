@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 
 use rowan::TextSize;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::Language;
 use vlie_def::expect_actual::{ExpectActualKind, workspace_expect_actual_index};
 use vlie_def::{MemberDeclKind, MemberItem, Modifiers, Visibility};
@@ -21,13 +21,14 @@ pub(crate) use vlie_analysis::reference_types::{all_supertypes, class_of, member
 use crate::expression_types::{expression_type, inferred_property_type};
 use crate::hierarchy::subtypes;
 use crate::moniker::{
-    array_element_in, param_erasures, param_type_refs, primitive_letter, resolve_in,
-    type_descriptor,
+    array_element_in, is_box_of, open_parameter_erasure, own_variable_erasure, param_type_refs,
+    primitive_letter, resolve_in, type_descriptor,
 };
 use crate::navigation::{
     Destination, NavTarget, def_location, def_target, destination, location_target, symbol_at,
     symbol_view, symbols_at, type_decl, use_at,
 };
+use crate::references::OverrideFamily;
 
 /// The declaration of the type of the expression or declaration at
 /// `offset` (REQ-8607): inside a body the type inference gave the
@@ -169,16 +170,8 @@ pub fn implementations<'db>(
         let mut seen = FxHashSet::default();
         for (reader, equivalent) in crate::references::members_in_views(db, &views, view, *symbol) {
             db.unwind_if_revision_cancelled();
-            let Some(owner) = crate::symbol::owner_of(&equivalent) else {
-                continue;
-            };
-            let candidates = overriders(db, reader, equivalent);
-            for candidate in candidates {
-                if let Some(sub) = crate::symbol::owner_of(&candidate)
-                    && crate::references::declaring_view(db, sub)
-                        .is_some_and(|actual| actual == reader)
-                    && all_supertypes(db, reader, sub).contains(&owner)
-                    && let Some(target) = def_target(db, &candidate)
+            for candidate in overriders_declared_in(db, reader, equivalent) {
+                if let Some(target) = def_target(db, &candidate.member)
                     && seen.insert(target.clone())
                 {
                     targets.push(target);
@@ -242,7 +235,7 @@ fn actuals(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<NavTarget> {
 }
 
 /// Every workspace subtype of `tid`, nearest first.
-fn all_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
+pub(crate) fn all_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
     let mut out = Vec::new();
     for_each_subtype(db, tid, |sub| {
         out.push(sub);
@@ -288,50 +281,113 @@ pub fn is_implemented<'db>(
     match symbol {
         DefKind::Type(tid) => !subtypes(db, *tid).is_empty(),
         DefKind::Function(member) | DefKind::Property(member) => {
+            let Some(compared) = Compared::declared(db, view, *symbol) else {
+                return false;
+            };
             instance_member(db, view, *member)
                 && for_each_subtype(db, member.owner, |sub| {
-                    !related_members(db, view, sub, *symbol, Direction::Below).is_empty()
+                    !related_members(db, view, sub, &compared, Direction::Below).is_empty()
                 })
         }
         _ => false,
     }
 }
 
-/// Whether a workspace subtype of `method`'s class inherits `method` as the
-/// implementation of a method that class doesn't declare a supertype of:
+/// Whether a workspace subtype of `method`'s class inherits `method` and one
+/// of a class unrelated to that one, of which either implements the other:
 /// `class B extends A implements I`, where `A` has the method `I` asks for.
 pub(crate) fn implements_through_subtype<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     method: MemberId<'db>,
 ) -> bool {
-    !implemented_through_subtypes(db, view, method).is_empty()
+    joined_through_subtypes(db, view, method, |_| true)
 }
 
-/// The methods of supertypes of workspace subtypes of `method`'s class that
-/// `method` implements through inheritance (`class B extends A implements I`).
-pub(crate) fn implemented_through_subtypes<'db>(
+/// The declarations that are one method or property with `symbol`: its
+/// override family, and the family of each method that a subclass makes one
+/// with a method of it, as it inherits both. `symbol` is the first.
+pub(crate) fn connected_family<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
-    method: MemberId<'db>,
-) -> Vec<DefKind<'db>> {
-    let mut found = Vec::new();
-    for sub in all_subtypes(db, method.owner) {
-        let view = crate::references::declaring_view(db, sub).unwrap_or(view);
-        for class in all_supertypes(db, view, sub) {
-            if class == method.owner {
+    symbol: DefKind<'db>,
+) -> OverrideFamily<DefKind<'db>> {
+    let mut members = Vec::new();
+    let mut certain = true;
+    let mut seen = FxHashSet::default();
+    let mut pending = vec![symbol];
+    while let Some(next) = pending.pop() {
+        if seen.contains(&next) {
+            continue;
+        }
+        db.unwind_if_revision_cancelled();
+        let family = crate::references::judged_override_family(db, &next);
+        certain &= family.certain;
+        for member in family.members {
+            if !seen.insert(member) {
                 continue;
             }
-            for member in
-                related_members(db, view, class, DefKind::Function(method), Direction::Above)
-            {
-                if !found.contains(&member) {
-                    found.push(member);
-                }
+            members.push(member);
+            if let DefKind::Function(method) = member {
+                let view = crate::references::declaring_view(db, method.owner).unwrap_or(view);
+                joined_through_subtypes(db, view, method, |related| {
+                    certain &= related.certain;
+                    pending.push(related.member);
+                    false
+                });
             }
         }
     }
-    found
+    OverrideFamily { members, certain }
+}
+
+/// Visit the methods that a workspace subtype inherits beside `method`, one
+/// implementing the other, until `visit` answers `true`; whether it did. Two
+/// views or two subtypes can give one method twice.
+pub(crate) fn joined_through_subtypes<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    method: MemberId<'db>,
+    visit: impl FnMut(Related<'db>) -> bool,
+) -> bool {
+    if !instance_member(db, view, method) {
+        return false;
+    }
+    Compared::declared(db, view, DefKind::Function(method))
+        .is_some_and(|compared| for_each_joined(db, view, method.owner, &compared, visit))
+}
+
+/// Visit the members related to `compared`, a member of `owner`, in the
+/// classes unrelated to `owner` that a workspace subtype of `owner` has as
+/// supertypes too, until `visit` answers `true`; whether it did. The subtype
+/// decides which member is related, by the arguments it gives both classes.
+fn for_each_joined<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    compared: &Compared<'db>,
+    mut visit: impl FnMut(Related<'db>) -> bool,
+) -> bool {
+    let mut above: FxHashSet<_> = all_supertypes(db, view, owner).into_iter().collect();
+    above.extend(implicit_any(db, view, owner));
+    // Subtypes share most of their supertypes, and few of those have a
+    // member of the name.
+    let mut candidates: FxHashMap<_, bool> = FxHashMap::default();
+    for_each_subtype(db, owner, |sub| {
+        let view = crate::references::declaring_view(db, sub).unwrap_or(view);
+        all_supertypes(db, view, sub)
+            .into_iter()
+            .filter(|&class| {
+                *candidates.entry((view, class)).or_insert_with(|| {
+                    class != owner
+                        && !above.contains(&class)
+                        && !all_supertypes(db, view, class).contains(&owner)
+                        && compared.may_relate_to(db, view, class)
+                })
+            })
+            .flat_map(|class| related_members(db, view, class, compared, Direction::Beside(sub)))
+            .any(&mut visit)
+    })
 }
 
 /// Whether a lambda can implement `class` or a workspace subtype of it, or
@@ -341,8 +397,11 @@ pub(crate) fn has_functional_interface<'db>(
     view: vlie_def::ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> bool {
-    let functional =
-        |view, class| vlie_infer::is_functional_interface(db, view, class) != Some(false);
+    let functional = |view, class: TypeId<'db>| {
+        // An anonymous class has no declaration to read, but is no interface.
+        !matches!(class.origin(db), DeclOrigin::Anonymous { .. })
+            && vlie_infer::is_functional_interface(db, view, class) != Some(false)
+    };
     functional(view, class)
         || for_each_subtype(db, class, |sub| {
             functional(
@@ -354,8 +413,8 @@ pub(crate) fn has_functional_interface<'db>(
 
 /// The classes whose methods a method of `class` can override or be
 /// overridden by, each with the view its declaration reads: the supertypes
-/// of `class`, its workspace subtypes and their supertypes. `Object` is one
-/// though no source names it.
+/// of `class`, its workspace subtypes and their supertypes. The root of the
+/// hierarchy is one though no source names it.
 pub(crate) fn related_classes<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
@@ -363,13 +422,15 @@ pub(crate) fn related_classes<'db>(
 ) -> Vec<(vlie_def::ClassViewKey<'db>, TypeId<'db>)> {
     let mut related: Vec<_> = all_supertypes(db, view, class)
         .into_iter()
+        .chain(implicit_any(db, view, class))
         .map(|sup| (view, sup))
         .collect();
+    let mut seen: FxHashSet<_> = related.iter().copied().collect();
     for sub in all_subtypes(db, class) {
         let view = crate::references::declaring_view(db, sub).unwrap_or(view);
         let above = all_supertypes(db, view, sub);
         for class in std::iter::once(sub).chain(above) {
-            if !related.contains(&(view, class)) {
+            if seen.insert((view, class)) {
                 related.push((view, class));
             }
         }
@@ -378,7 +439,24 @@ pub(crate) fn related_classes<'db>(
     related
 }
 
-/// The members in workspace subtypes that override `symbol`.
+/// `kotlin.Any` for a Kotlin interface, whose supertypes leave it out,
+/// although each of its implementations inherits the members of `Any`.
+fn implicit_any<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    if !crate::spelling::declared_in_kotlin(db, class)
+        || !type_decl(db, view, class).kind(db).is_interface_like()
+    {
+        return None;
+    }
+    vlie_def::resolve_type_id_in_view(db, view, "kotlin", "Any")
+        .or_else(|| vlie_def::kotlin_builtin_type_id_in_view(db, view, "Any"))
+}
+
+/// The members in workspace subtypes that override `symbol`, or that may
+/// override it where a type that decides it doesn't resolve.
 pub fn overriders<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
@@ -392,18 +470,62 @@ pub fn overriders<'db>(
     if !instance_member(db, view, member) {
         return Vec::new();
     }
+    let Some(compared) = Compared::declared(db, view, symbol) else {
+        return Vec::new();
+    };
     all_subtypes(db, member.owner)
         .into_iter()
-        .flat_map(|sub| related_members(db, view, sub, symbol, Direction::Below))
+        .flat_map(|sub| related_members(db, view, sub, &compared, Direction::Below))
+        .map(|related| related.member)
         .collect()
 }
 
-/// The members in supertypes that `symbol` overrides.
+/// The members that override `symbol` in the workspace subtypes `reader`
+/// declares, whose supertypes there lead to `symbol`'s class: another
+/// compilation can give a library class of one name other supertypes.
+pub(crate) fn overriders_declared_in<'db>(
+    db: &'db dyn Db,
+    reader: vlie_def::ClassViewKey<'db>,
+    symbol: DefKind<'db>,
+) -> Vec<Related<'db>> {
+    let (DefKind::Function(member) | DefKind::Property(member)) = symbol else {
+        return Vec::new();
+    };
+    if !instance_member(db, reader, member) {
+        return Vec::new();
+    }
+    let Some(compared) = Compared::declared(db, reader, symbol) else {
+        return Vec::new();
+    };
+    all_subtypes(db, member.owner)
+        .into_iter()
+        .filter(|&sub| {
+            crate::references::declaring_view(db, sub) == Some(reader)
+                && all_supertypes(db, reader, sub).contains(&member.owner)
+        })
+        .flat_map(|sub| related_members(db, reader, sub, &compared, Direction::Below))
+        .collect()
+}
+
+/// The members in supertypes that `symbol` overrides, or may override where a
+/// type that decides it doesn't resolve.
 pub fn overridden<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     symbol: DefKind<'db>,
 ) -> Vec<DefKind<'db>> {
+    related_above(db, view, symbol)
+        .into_iter()
+        .map(|related| related.member)
+        .collect()
+}
+
+/// [`overridden`], each with whether it is certain.
+pub(crate) fn related_above<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    symbol: DefKind<'db>,
+) -> Vec<Related<'db>> {
     let (DefKind::Function(member) | DefKind::Property(member)) = symbol else {
         return Vec::new();
     };
@@ -412,685 +534,80 @@ pub fn overridden<'db>(
     if !instance_member(db, view, member) {
         return Vec::new();
     }
-    all_supertypes(db, view, member.owner)
-        .into_iter()
-        .flat_map(|sup| related_members(db, view, sup, symbol, Direction::Above))
-        .collect()
-}
-
-#[derive(Clone, Copy)]
-enum Direction {
-    Above,
-    Below,
-}
-
-/// Members of a related class connected by the override relation.
-fn related_members<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    symbol: DefKind<'db>,
-    direction: Direction,
-) -> Vec<DefKind<'db>> {
-    let mut found = Vec::new();
-    if let DefKind::Function(method) = symbol {
-        found.extend(
-            matching_methods(db, view, owner, method)
-                .into_iter()
-                .filter(|&m| {
-                    let (sub, sup) = match direction {
-                        Direction::Below => (m, method),
-                        Direction::Above => (method, m),
-                    };
-                    overrides(db, view, sub, sup)
-                })
-                .map(DefKind::Function),
-        );
-        if crate::spelling::declared_in_kotlin(db, method.owner)
-            || !member_name(db, view, method)
-                .is_some_and(|name| !crate::spelling::kotlin_properties(&name).is_empty())
-        {
-            return found;
-        }
-    }
-    let candidates: Vec<_> = if let Some(items) = vlie_hir::local_or_anon_members(db, owner) {
-        items
-            .iter()
-            .enumerate()
-            .filter_map(|(i, item)| {
-                let member = MemberId::new(owner, u32::try_from(i).ok()?);
-                match item {
-                    MemberItem::Property(_) => Some(DefKind::Property(member)),
-                    MemberItem::Method(_) => Some(DefKind::Function(member)),
-                    _ => None,
-                }
-            })
-            .collect()
-    } else {
-        type_decl(db, view, owner)
-            .members(db)
-            .iter()
-            .map(|m| crate::symbol::member_symbol(owner, m))
-            .collect()
-    };
-    found.extend(
-        candidates
-            .into_iter()
-            .filter(|candidate| match (*candidate, symbol) {
-                (DefKind::Property(a), DefKind::Property(b)) => property_matches(db, view, a, b),
-                (DefKind::Property(property), DefKind::Function(method))
-                | (DefKind::Function(method), DefKind::Property(property)) => {
-                    accessor_matches(db, view, property, method)
-                }
-                _ => false,
-            }),
-    );
-    found
-}
-
-fn instance_member(db: &dyn Db, view: vlie_def::ClassViewKey<'_>, member: MemberId<'_>) -> bool {
-    let (visibility, modifiers) =
-        if let Some(item) = crate::navigation::body_member_item(db, member) {
-            match item {
-                MemberItem::Method(m) => (m.visibility, m.modifiers),
-                MemberItem::Property(p) => (p.visibility, p.modifiers),
-                _ => return false,
-            }
-        } else {
-            let Some(m) = type_decl(db, view, member.owner).member(db, member.index) else {
-                return false;
-            };
-            (m.visibility, m.modifiers)
-        };
-    visibility != Visibility::Private && !modifiers.contains(Modifiers::STATIC)
-}
-
-mod properties;
-use properties::{accessor_matches, property_matches};
-
-/// The methods `owner` declares with `method`'s name.
-fn matching_methods<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    method: MemberId<'db>,
-) -> Vec<MemberId<'db>> {
-    let Some(name) = member_name(db, view, method) else {
+    let Some(compared) = Compared::declared(db, view, symbol) else {
         return Vec::new();
     };
-    if let Some(items) = vlie_hir::local_or_anon_members(db, owner) {
-        return items
-            .iter()
-            .enumerate()
-            .filter_map(|(i, item)| {
-                let MemberItem::Method(m) = item else {
-                    return None;
-                };
-                (m.name.as_str() == name.as_str()).then(|| MemberId::new(owner, i as u32))
-            })
-            .collect();
-    }
-    type_decl(db, view, owner)
-        .members_by_name(db, &vlie_def::Name::new(name.as_str()))
-        .iter()
-        .filter(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
-        .map(|m| MemberId::new(owner, m.member_index))
+    all_supertypes(db, view, member.owner)
+        .into_iter()
+        .flat_map(|sup| related_members(db, view, sup, &compared, Direction::Above))
         .collect()
 }
 
-fn member_name<'db>(
+/// The members of related classes that `symbol` would replace, or be replaced
+/// by, if its name were `name`: it would override, implement or hide them, or
+/// they it, or the language would refuse the pair. A member of which that
+/// isn't known counts.
+pub(crate) fn replaced_under<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
-    member: MemberId<'db>,
-) -> Option<smol_str::SmolStr> {
-    crate::navigation::def_name(db, view, &DefKind::Function(member))
-}
-
-/// Whether `sub` overrides `sup`, which the caller has already found in a
-/// supertype with the same name (JLS 8.4.8.1): neither is static or
-/// private, and their parameters have the same erasure, where a type
-/// variable in `sup`'s parameters stands for whatever type a parameterized
-/// supertype gives it.
-fn overrides<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    sub: MemberId<'db>,
-    sup: MemberId<'db>,
-) -> bool {
-    let instance = |m: MemberId<'db>| instance_member(db, view, m);
-    if !instance(sup) {
-        return false;
-    }
-    if matches!(
-        sub.owner.origin(db),
-        DeclOrigin::Anonymous { .. } | DeclOrigin::Local { .. }
-    ) {
-        return body_class_overrides(db, view, sub, sup);
-    }
-    if !instance(sub) {
-        return false;
-    }
-    let mine = param_erasures(db, view, sub.owner, sub.index);
-    let theirs = param_erasures(db, view, sup.owner, sup.index);
-    mine.len() == theirs.len()
-        && mine
-            .iter()
-            .zip(&theirs)
-            .enumerate()
-            .all(|(i, (a, b))| match (a, b) {
-                // A type variable of `sup`'s class stands for the argument
-                // `sub`'s class gives it, which only a parameter of that type
-                // overrides (BUG-0838); one left open matches anything.
-                (_, None) => match substituted_erasure(db, view, sub.owner, sup, i) {
-                    Some(expected) => a.as_ref() == Some(&expected),
-                    None => true,
-                },
-                (Some(a), Some(b)) => a == b,
-                (None, Some(_)) => false,
-            })
-}
-
-/// Whether the method of a local or anonymous class `sub` overrides `sup`. Its
-/// parameters are read from its syntax, which names their types as written:
-/// each is resolved through its file's imports and compared by erasure, and
-/// one its file's imports don't resolve, such as a member type of the class
-/// the expression sits in, by its simple name. A type variable of `sup`'s
-/// class stands for the argument the anonymous class's supertype gives it,
-/// so `compare(String, String)` in `new Comparator<String>() { .. }`
-/// overrides `compare(T, T)` and `compare(Object, Object)` doesn't.
-fn body_class_overrides<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    sub: MemberId<'db>,
-    sup: MemberId<'db>,
-) -> bool {
-    let Some(method) = vlie_hir::local_or_anon_member_method(db, sub.owner, sub.index) else {
-        return false;
+    symbol: DefKind<'db>,
+    name: &str,
+) -> Vec<DefKind<'db>> {
+    let (DefKind::Function(member) | DefKind::Property(member)) = symbol else {
+        return Vec::new();
     };
-    if method.visibility == Visibility::Private || method.modifiers.contains(Modifiers::STATIC) {
-        return false;
-    }
-    let theirs = param_erasures(db, view, sup.owner, sup.index);
-    method.params.len() == theirs.len()
-        && method
-            .params
-            .iter()
-            .zip(&theirs)
-            .enumerate()
-            .all(|(i, (param, erasure))| {
-                let expected = match erasure {
-                    Some(erasure) => erasure.clone(),
-                    None => match substituted_erasure(db, view, sub.owner, sup, i) {
-                        Some(expected) => expected,
-                        None => return true,
-                    },
-                };
-                match crate::moniker::open_parameter_erasure(db, sub.owner, &param.type_ref) {
-                    Some(written) => written == expected,
-                    None => written_matches(&param.type_ref, &expected),
-                }
-            })
-}
-
-/// Whether the type `written` in source, by its simple name, is the one the
-/// descriptor `erasure` names; an array matches element by element.
-fn written_matches(written: &vlie_def::TypeRef, erasure: &str) -> bool {
-    match written.unannotated() {
-        vlie_def::TypeRef::Named { name, .. } => erasure.strip_suffix(';').is_some_and(|binary| {
-            binary.ends_with(&format!("/{name}"))
-                || binary.ends_with(&format!("${name}"))
-                || binary == format!("L{name}")
-        }),
-        vlie_def::TypeRef::Primitive(p) => {
-            erasure.len() == 1 && erasure.starts_with(primitive_letter(*p))
+    let compared = Compared {
+        symbol,
+        name: name.into(),
+        relation: Relation::Replaces,
+    };
+    let owner = member.owner;
+    let mut above: FxHashSet<_> = all_supertypes(db, view, owner).into_iter().collect();
+    above.extend(implicit_any(db, view, owner));
+    let mut found: Vec<Related<'db>> = Vec::new();
+    for (view, class) in related_classes(db, view, owner) {
+        db.unwind_if_revision_cancelled();
+        if above.contains(&class) {
+            found.extend(related_members(
+                db,
+                view,
+                class,
+                &compared,
+                Direction::Above,
+            ));
+        } else if all_supertypes(db, view, class).contains(&owner) {
+            found.extend(related_members(
+                db,
+                view,
+                class,
+                &compared,
+                Direction::Below,
+            ));
         }
-        vlie_def::TypeRef::Array { element, .. } => erasure
-            .strip_prefix('[')
-            .is_some_and(|inner| written_matches(element, inner)),
-        _ => false,
     }
+    for_each_joined(db, view, owner, &compared, |related| {
+        found.push(related);
+        false
+    });
+    let mut seen = FxHashSet::default();
+    found
+        .into_iter()
+        .map(|related| related.member)
+        .filter(|&member| seen.insert(member))
+        .collect()
 }
 
-/// The erasure of the `index`th parameter of `sup` as `sub_owner` sees it,
-/// when that parameter is a type variable of `sup`'s class, or an array of
-/// one, and `sub_owner`'s supertype `sup`'s class gives it a class: `String` for `put(T)` in a
-/// class that extends `A<String>`. `None` when the parameter is the
-/// method's own type variable or the argument is a type variable too.
-fn substituted_erasure<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    sub_owner: TypeId<'db>,
-    sup: MemberId<'db>,
-    index: usize,
-) -> Option<String> {
-    let parameters = param_type_refs(db, view, sup.owner, sup.index);
-    let (element, dimensions, boxed) = array_element_in(db, sup.owner, parameters.get(index)?);
-    let name = match &element {
-        vlie_def::TypeRef::Named {
-            qualifier, name, ..
-        } if qualifier.is_empty() => name,
-        vlie_def::TypeRef::TypeVariable { name, .. } => name,
-        _ => return None,
-    };
-    let position = type_decl(db, view, sup.owner)
-        .type_params(db)
-        .iter()
-        .position(|p| p.name == *name)?;
-    let declared = crate::signature::declared_type(db, view, sub_owner);
-    let argument = vlie_infer::parameterized_supertypes(db, view, declared)
-        .iter()
-        .find_map(|supertype| match supertype.kind(db) {
-            // A supertype takes no wildcard argument (JLS 8.1.4).
-            TypeKind::Applied { base, args, .. } if *base == sup.owner => {
-                match args.get(position)? {
-                    vlie_types::TypeArg::Invariant(argument) => Some(*argument),
-                    _ => None,
-                }
-            }
-            _ => None,
-        })?;
-    let erased = type_descriptor(db, argument, boxed)?;
-    Some(format!("{}{erased}", "[".repeat(dimensions)))
-}
+mod functions;
+mod properties;
+mod relation;
+mod signatures;
+pub(crate) use relation::Related;
+use relation::{Compared, Direction, Relation, instance_member, related_members};
+pub(crate) use signatures::changed::{ChangedMethod, collide};
 
 #[cfg(test)]
-mod tests {
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    fn at(text: &str, needle: &str, nth: usize) -> TextSize {
-        TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)
-    }
-
-    fn starts(targets: &[NavTarget]) -> Vec<TextSize> {
-        targets.iter().map(|t| t.focus_range.start()).collect()
-    }
-
-    fn in_workspace(destinations: Vec<Destination>) -> Vec<NavTarget> {
-        destinations
-            .into_iter()
-            .map(|d| match d {
-                Destination::Workspace(t) => t,
-                Destination::Library(l) => panic!("a library destination: {l:?}"),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_type_definition_follows_the_expression_and_the_declaration() {
-        let text = "class Box {}\nclass A { Box field; Box make() { return field; } \
-                    void f() { Box local = make(); local.hashCode(); } }";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        let box_at = at(text, "Box", 0);
-        for (needle, nth) in [
-            ("field", 0),
-            ("field", 1),
-            ("make", 0),
-            ("make", 1),
-            ("local", 1),
-        ] {
-            assert_eq!(
-                starts(&in_workspace(type_definition(
-                    db.db(),
-                    file,
-                    at(text, needle, nth)
-                ))),
-                [box_at],
-                "{needle} #{nth}"
-            );
-        }
-    }
-
-    /// REQ-8607: type definition answers on a local's, a parameter's and a
-    /// for-each variable's own name, as on their uses.
-    #[test]
-    fn a_type_definition_answers_on_a_local_declaration() {
-        let text = "class Box {}\nclass A { void f(Box param) { Box local = param; \
-                    for (Box each : new Box[0]) {} } }";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        for needle in ["param)", "local", "each"] {
-            assert_eq!(
-                starts(&in_workspace(type_definition(
-                    db.db(),
-                    file,
-                    at(text, needle, 0)
-                ))),
-                [at(text, "Box", 0)],
-                "{needle}"
-            );
-        }
-    }
-
-    #[test]
-    fn property_override_implements_java_getter() {
-        let java = "package p; public interface Named { String getName(); }";
-        let kt = "package p\nclass User(override val name: String) : Named";
-        let mut db = TestDb::new();
-        let (java_file, _) = db.add_java(java);
-        let (_, kt_id) = db.add_kotlin(kt);
-        db.seal_workspace();
-        let targets = implementation(db.db(), java_file, at(java, "getName", 0));
-        assert_eq!(targets.len(), 1);
-        assert_eq!(targets[0].file, kt_id);
-        assert_eq!(targets[0].focus_range.start(), at(kt, "name", 0));
-    }
-
-    #[test]
-    fn non_overridable_members_do_not_search_subtypes() {
-        use crate::references::{Reference, ReferenceKind, find_references};
-        use parking_lot::Mutex;
-        use rowan::TextRange;
-        use std::sync::Arc;
-
-        let at = |text: &str, name: &str, nth| {
-            TextSize::from(text.match_indices(name).nth(nth).unwrap().0 as u32)
-        };
-        for (text, kotlin, name) in [
-            (
-                "class A { private void secret() {} void use() { secret(); } }",
-                false,
-                "secret",
-            ),
-            (
-                "class A { static void secret() {} void use() { secret(); } }",
-                false,
-                "secret",
-            ),
-            (
-                "class A { private fun secret() {} fun use() { secret() } }",
-                true,
-                "secret",
-            ),
-        ] {
-            let logs = Arc::new(Mutex::new(None));
-            let mut db = TestDb::with_logs(logs.clone());
-            let (file, id) = if kotlin {
-                db.add_kotlin(text)
-            } else {
-                db.add_java(text)
-            };
-            db.add_java("class Other { void secret() {} }");
-            db.seal_workspace();
-            let symbol = symbol_at(db.db(), file, at(text, name, 0)).unwrap();
-            *logs.lock() = Some(Vec::new());
-            let found = find_references(db.db(), &symbol, false);
-            let ran = logs.lock().take().unwrap();
-            assert_eq!(
-                found,
-                [Reference {
-                    file: id,
-                    range: TextRange::at(at(text, name, 1), TextSize::of(name)),
-                    kind: ReferenceKind::Read
-                }]
-            );
-            assert!(
-                !ran.iter().any(
-                    |e| e.contains("workspace_spelled_subtypes") || e.contains("body_subtypes")
-                ),
-                "{ran:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn implementations_are_subtypes_and_overriders() {
-        let text = "interface Shape<T> { void draw(T on); void size(int n); }\n\
-                    class Square implements Shape<String> { public void draw(String on) {} \
-                    public void size(long n) {} }\n\
-                    class Big extends Square { public void draw(String on) {} }";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        assert_eq!(
-            starts(&implementation(db.db(), file, at(text, "Shape", 0))),
-            [at(text, "Square", 0), at(text, "Big", 0)]
-        );
-        assert_eq!(
-            starts(&implementation(db.db(), file, at(text, "draw", 0))),
-            [at(text, "draw", 1), at(text, "draw", 2)]
-        );
-        // `size(long)` overloads `size(int)`; it doesn't override it.
-        assert!(implementation(db.db(), file, at(text, "size", 0)).is_empty());
-    }
-
-    /// REQ-8608: a property of a local class's primary constructor overrides
-    /// like one in its body, with or without a body.
-    #[test]
-    fn a_local_class_header_property_implements() {
-        for text in [
-            "interface HasX { val x: Int }\nfun f() { class Local(override val x: Int) : HasX }\n",
-            "interface HasX { val x: Int }\n\
-             fun f() { class Local(override val x: Int) : HasX { fun g() = x } }\n",
-        ] {
-            let mut db = vlie_salsa::TestDb::new();
-            let file = db.add_file_lang(text, vlie_salsa::Language::Kotlin).0;
-            db.seal_workspace();
-            let found = starts(&implementation(db.db(), file, at(text, "x", 0)));
-            assert_eq!(found, [at(text, "x", 1)], "{text}");
-        }
-    }
-
-    /// REQ-9850, REQ-8608: a class declared in a method body implements the
-    /// type and its methods.
-    #[test]
-    fn implementations_include_local_classes() {
-        use vlie_salsa::Language::{Java, Kotlin};
-        for (language, text) in [
-            (
-                Java,
-                "interface Shape { void draw(); }\n\
-                 class User { void f() { class Local implements Shape { public void draw() {} } } }",
-            ),
-            (
-                Kotlin,
-                "interface Shape { fun draw() }\n\
-                 fun f() { class Local : Shape { override fun draw() {} } }\n",
-            ),
-        ] {
-            let mut db = vlie_salsa::TestDb::new();
-            let file = db.add_file_lang(text, language).0;
-            db.seal_workspace();
-            let found = starts(&implementation(db.db(), file, at(text, "Shape", 0)));
-            assert_eq!(found, [at(text, "Local", 0)], "{language:?}");
-            let found = starts(&implementation(db.db(), file, at(text, "draw", 0)));
-            assert_eq!(found, [at(text, "draw", 1)], "{language:?}");
-
-            let shape = crate::type_at(db.db(), file, at(text, "Shape", 0)).unwrap();
-            let items: Vec<_> = crate::subtypes(db.db(), shape)
-                .into_iter()
-                .filter_map(|t| crate::type_item(db.db(), t))
-                .collect();
-            assert_eq!(items.len(), 1, "{language:?}");
-            assert_eq!(items[0].name, "Local");
-            assert!(items[0].symbol.is_none());
-            // The item's selection finds the class again, and its supertypes.
-            let local =
-                crate::hierarchy::body_class_at(db.db(), file, at(text, "Local", 0)).unwrap();
-            assert_eq!(crate::supertypes(db.db(), local).last(), Some(&shape));
-        }
-    }
-
-    /// REQ-8608: an anonymous class implements its supertype and overrides
-    /// its methods, as a named subclass does, and an overload in it doesn't.
-    #[test]
-    fn implementations_include_anonymous_classes() {
-        let text = "interface Greeter { void hi(); }\n\
-                    class U {\n  Greeter g = new Greeter() { public void hi() {} void hi(int n) {} };\n}";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        assert_eq!(
-            implementation(db.db(), file, at(text, "Greeter", 0)).len(),
-            1,
-            "the anonymous class"
-        );
-        assert_eq!(
-            starts(&implementation(db.db(), file, at(text, "hi", 0))),
-            [at(text, "hi", 1)]
-        );
-        let arrays = "interface Sink { void accept(byte[] b); }\n\
-                      class U {\n  Sink s = new Sink() { public void accept(byte[] b) {} };\n}";
-        let mut db = TestDb::new();
-        let file = db.add_java(arrays).0;
-        db.seal_workspace();
-        assert_eq!(
-            starts(&implementation(db.db(), file, at(arrays, "accept", 0))),
-            [at(arrays, "accept", 1)],
-            "an array parameter"
-        );
-    }
-
-    /// JLS 8.4.8.1: an anonymous class's method overrides by the erasure of
-    /// the types its file's imports resolve, so a class of the same simple
-    /// name from another package is an overload, and a type variable of
-    /// the supertype stands for the argument the anonymous class gives it.
-    #[test]
-    fn an_anonymous_override_resolves_its_parameter_types() {
-        let mut db = TestDb::new();
-        let (_, _) = db.add_file_at(
-            "a/Item.java",
-            "package a;\npublic class Item {}",
-            vlie_salsa::Language::Java,
-        );
-        let (_, _) = db.add_file_at(
-            "b/Item.java",
-            "package b;\npublic class Item {}",
-            vlie_salsa::Language::Java,
-        );
-        let api = "package a;\npublic interface Sink<T> { void take(Item i); void put(T t); }";
-        let (api_file, _) = db.add_file_at("a/Sink.java", api, vlie_salsa::Language::Java);
-        let user = "package c;\nimport a.Sink;\nimport a.Item;\nclass S {}\nclass N {}\n\
-                    class U {\n  class Item {}\n  Sink<S> one = new Sink<S>() {\n    \
-                    public void take(b.Item i) {}\n    public void put(S t) {}\n  };\n  \
-                    Sink<S> two = new Sink<S>() {\n    \
-                    public void take(a.Item i) {}\n    public void put(N t) {}\n  };\n  Sink<S> three = new Sink<S>() { public void take(Item i) {} };\n}";
-        let (_, user_id) = db.add_file_at("c/U.java", user, vlie_salsa::Language::Java);
-        db.seal_workspace();
-        let found = |needle: &str| -> Vec<(vlie_common::FileId, TextSize)> {
-            implementation(db.db(), api_file, at(api, needle, 0))
-                .iter()
-                .map(|t| (t.file, t.focus_range.start()))
-                .collect()
-        };
-        assert_eq!(found("take"), [(user_id, at(user, "take", 1))]);
-        assert_eq!(found("put"), [(user_id, at(user, "put", 0))]);
-    }
-
-    /// BUG-0838, JLS 8.4.8.1: a method of a subclass of `A<String>`
-    /// overrides `A<T>.put(T)` only when it takes a `String`, so an overload
-    /// taking an `Integer` is no implementation of it.
-    #[test]
-    fn an_overload_in_a_parameterized_subclass_overrides_nothing() {
-        let text = "class S {}\nclass N {}\nclass A<T> { void put(T value) {} }\n\
-                    class B extends A<S> { void put(N value) {} }\n\
-                    class C extends A<S> { void put(S value) {} }\n\
-                    class D<U> extends A<U> { void put(U value) {} }\n\
-                    class E<U> extends A<S> { void put(N value) {} }\n\
-                    class F<U> extends A<S> { void put(S value) {} }";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        assert_eq!(
-            starts(&implementation(db.db(), file, at(text, "put", 0))),
-            [at(text, "put", 2), at(text, "put", 3), at(text, "put", 5)]
-        );
-    }
-
-    /// An array of a type variable stands for an array of its argument.
-    #[test]
-    fn a_method_that_takes_an_array_of_the_type_argument_overrides() {
-        let text = "class S {}\nclass N {}\nclass A<T> { void put(T[] value) {} }\n\
-                    class B extends A<S> { void put(N[] value) {} }\n\
-                    class C extends A<S> { void put(S[] value) {} }";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        assert_eq!(
-            starts(&implementation(db.db(), file, at(text, "put", 0))),
-            [at(text, "put", 2)]
-        );
-    }
-
-    #[test]
-    fn kotlin_body_class_overrides_methods_with_primitive_parameters() {
-        let text = "interface Adder { fun add(x: Int, ys: IntArray) }\n\
-                    fun f() {\n\
-                      val o = object : Adder { override fun add(x: Int, ys: IntArray) {} }\n\
-                      class Local : Adder { override fun add(x: Int, ys: IntArray) {} }\n\
-                    }\n";
-        let mut db = TestDb::new();
-        let file = db.add_kotlin(text).0;
-        db.seal_workspace();
-        assert_eq!(
-            starts(&implementation(db.db(), file, at(text, "add", 0))),
-            [at(text, "add", 1), at(text, "add", 2)]
-        );
-    }
-
-    #[test]
-    fn kotlin_overrides_match_substituted_generic_array_parameters() {
-        let text = "class Box\n\
-                    class Other\n\
-                    interface I<T> { fun take(a: Array<T>) }\n\
-                    class GoodInt : I<Int> { override fun take(a: Array<Int>) {} }\n\
-                    class GoodBox : I<Box> { override fun take(a: Array<Box>) {} }\n\
-                    class Wrong : I<Box> { fun take(a: Array<Other>) {} }\n";
-        let mut db = TestDb::new();
-        let file = db.add_kotlin(text).0;
-        db.seal_workspace();
-        assert_eq!(
-            starts(&implementation(db.db(), file, at(text, "take", 0))),
-            [at(text, "take", 1), at(text, "take", 2)]
-        );
-    }
-
-    #[test]
-    fn type_definition_handles_multidimensional_arrays_and_top_level_kotlin() {
-        let java = "class Box {}\n\
-                    class A {\n\
-                      Box[][] grid;\n\
-                      void f() {\n\
-                        class L { Box item; Box read() { return item; } }\n\
-                        Object o = new Object() { Box anonItem; };\n\
-                      }\n\
-                    }";
-        let mut db = TestDb::new();
-        let file = db.add_java(java).0;
-        db.seal_workspace();
-        let box_at = at(java, "Box", 0);
-        for needle in ["grid", "item", "anonItem"] {
-            assert_eq!(
-                starts(&in_workspace(type_definition(
-                    db.db(),
-                    file,
-                    at(java, needle, 0)
-                ))),
-                [box_at],
-                "{needle}"
-            );
-        }
-
-        let kt =
-            "class Box\nfun make(): Box = Box()\nval declared: Box = Box()\nval inferred = Box()\n";
-        let mut db = TestDb::new();
-        let file = db.add_kotlin(kt).0;
-        db.seal_workspace();
-        let box_at = at(kt, "Box", 0);
-        for needle in ["make", "declared", "inferred"] {
-            assert_eq!(
-                starts(&in_workspace(type_definition(
-                    db.db(),
-                    file,
-                    at(kt, needle, 0)
-                ))),
-                [box_at],
-                "{needle}"
-            );
-        }
-    }
-}
+mod compiled_parameter_tests;
+#[cfg(test)]
+mod signature_tests;
+#[cfg(test)]
+mod tests;

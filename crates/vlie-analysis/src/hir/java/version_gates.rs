@@ -119,11 +119,8 @@ fn non_reifiable_instanceof_keywords<'db>(
     bwsm.body
         .exprs
         .iter()
-        .filter(|(_, expr)| matches!(expr, Expr::TypeCheck { .. }))
         .filter(|(expr_id, _)| {
-            inference
-                .type_ref_resolution(&vlie_hir::TypeRefSource::TypeCheck { expr: *expr_id })
-                .is_some_and(|tested| !tested.is_reifiable(db))
+            vlie_infer::tests_non_reifiable_type(db, &bwsm.body, &inference, *expr_id)
         })
         .filter_map(|(expr_id, _)| instanceof_keyword(&bwsm, root, expr_id, body_base))
         .collect()
@@ -407,42 +404,14 @@ fn unconditional_instanceof_keywords<'db>(
     let bwsm = vlie_hir::function_body(db, func);
     let body_base = vlie_hir::body_base_offset(db, func);
     let inference = vlie_infer::inference(db, func);
-    let mut checker = vlie_infer::SubtypeChecker::new(db, cx.view());
-    let mut found = Vec::new();
-    for (expr_id, expr) in bwsm.body.exprs.iter() {
-        let Expr::TypeCheck {
-            expr: operand,
-            binding: Some(binding),
-            pattern: None,
-            negated: false,
-            ..
-        } = expr
-        else {
-            continue;
-        };
-        let Some(operand_ty) = inference
-            .expr_types
-            .get(*operand)
-            .map(|t| t.capture_upper_bound(db))
-        else {
-            continue;
-        };
-        let Some(pattern_ty) = inference.binding_types.get(*binding).copied() else {
-            continue;
-        };
-        let reference =
-            |kind: &TypeKind<'db>| matches!(kind, TypeKind::Applied { .. } | TypeKind::Array(_));
-        if !reference(operand_ty.kind(db)) || !reference(pattern_ty.kind(db)) {
-            continue;
-        }
-        if !checker.is_subtype(operand_ty, pattern_ty) {
-            continue;
-        }
-        if let Some(keyword) = instanceof_keyword(&bwsm, root, expr_id, body_base) {
-            found.push(keyword);
-        }
-    }
-    found
+    bwsm.body
+        .exprs
+        .iter()
+        .filter(|(expr_id, _)| {
+            vlie_infer::tests_unconditional_pattern(db, cx.view(), &bwsm.body, &inference, *expr_id)
+        })
+        .filter_map(|(expr_id, _)| instanceof_keyword(&bwsm, root, expr_id, body_base))
+        .collect()
 }
 
 #[cfg(test)]

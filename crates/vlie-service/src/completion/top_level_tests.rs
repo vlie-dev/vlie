@@ -391,6 +391,15 @@ fn a_nullable_lambda_receiver_offers_no_member() {
 }
 
 #[test]
+fn a_lambda_receiver_of_a_type_parameter_offers_its_bounds_members() {
+    let text = "interface Named { fun shownName(): String }\n\
+                fun <T> on(value: T, block: T.() -> Unit) {}\n\
+                fun <T : Named> f(value: T) { on(value) { shown } }";
+    let found = complete(&[text], "{ shown");
+    assert_eq!(labels(&found), ["shownName"]);
+}
+
+#[test]
 fn an_unterminated_template_completes_names() {
     for body in ["val s = \"${nam", "val s = \"$nam"] {
         let text = format!("package p\nfun main() {{\n    val name = 1\n    {body}\n}}");

@@ -146,7 +146,9 @@ pub(crate) fn library_signature<'db>(
         .or_else(|| source_return_type(db, view, member));
     match found.kind {
         MemberDeclKind::Method { .. } | MemberDeclKind::Constructor { .. } => {
-            Some(member_signature(db, view, member, kotlin, &TypeArguments::default())?.label)
+            let params = parameters(db, view, member);
+            let arguments = TypeArguments::default();
+            Some(member_signature(db, view, member, kotlin, &params, &arguments)?.label)
         }
         _ => Some(match (kotlin, ty) {
             (true, Some(ty)) => {
@@ -202,6 +204,7 @@ pub(crate) fn callable(
         label,
         parameters,
         variadic,
+        active_parameter: None,
         documentation: None,
     }
 }
@@ -277,8 +280,8 @@ pub(crate) fn kotlin_metadata_signature(
                 f.value_parameters.iter().map(params),
                 &format!(": {}", ty(&f.return_type)),
                 f.value_parameters
-                    .iter()
-                    .any(|p| p.vararg_element_type.is_some()),
+                    .last()
+                    .is_some_and(|p| p.vararg_element_type.is_some()),
             ))
         }
         KotlinMemberInfo::Constructor(c) => Some(callable(
@@ -286,8 +289,8 @@ pub(crate) fn kotlin_metadata_signature(
             c.value_parameters.iter().map(params),
             "",
             c.value_parameters
-                .iter()
-                .any(|p| p.vararg_element_type.is_some()),
+                .last()
+                .is_some_and(|p| p.vararg_element_type.is_some()),
         )),
         KotlinMemberInfo::Property(p) => {
             let keyword = if p.modifiers.contains(KotlinModifiers::CONST) {
@@ -308,6 +311,7 @@ pub(crate) fn kotlin_metadata_signature(
                 ),
                 parameters: Vec::new(),
                 variadic: false,
+                active_parameter: None,
                 documentation: None,
             })
         }
@@ -366,12 +370,14 @@ fn receiver_text(ty: &TypeRef, text: &str) -> String {
     }
 }
 
-/// Renders a resolved callable in the requesting language.
+/// Renders a resolved callable in the requesting language, one without Kotlin
+/// metadata with the names and types `params`.
 pub(crate) fn member_signature<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     member: MemberId<'db>,
     kotlin: bool,
+    params: &[(Option<String>, TypeRef)],
     arguments: &TypeArguments,
 ) -> Option<Signature> {
     let decl = type_decl(db, view, member.owner);
@@ -396,43 +402,17 @@ pub(crate) fn member_signature<'db>(
         }
         _ => return None,
     };
-    let params = parameters(db, view, member);
-    let variadic = if kotlin {
-        found.modifiers.contains(Modifiers::VARARG) || parameter_decls.iter().any(|p| p.is_vararg)
-    } else if matches!(member.owner.origin(db), DeclOrigin::Bytecode) {
-        decl.jvm_member_is_vararg(member.index)
-    } else {
-        parameter_decls.last().is_some_and(|p| p.is_vararg)
-    };
+    let vararg = vararg_parameter(db, view, member, kotlin);
     let rendered = params.iter().enumerate().map(|(i, (name, ty))| {
-        let declaration = parameter_decls.get(i);
-        let vararg = if kotlin {
-            declaration.is_some_and(|p| p.is_vararg)
-                || found.modifiers.contains(Modifiers::VARARG) && i + 1 == params.len()
+        let vararg = vararg == Some(i);
+        let ty = if vararg { array_element(ty) } else { ty };
+        let ty = if kotlin {
+            &qualify_java_type(db, member, ty.clone())
         } else {
-            variadic && i + 1 == params.len()
+            ty
         };
-        let element = match ty.unannotated() {
-            TypeRef::Array { element, .. } if vararg => element.as_ref(),
-            _ => ty,
-        };
-        let mut ty = if kotlin {
-            instantiated_text(
-                &qualify_java_type(db, member, element.clone()),
-                true,
-                arguments,
-            )
-        } else {
-            instantiated_text(element, false, arguments)
-        };
-        if vararg && !kotlin {
-            ty.push_str("...");
-        }
-        let mut text = declaration_text(name.as_deref(), ty, kotlin);
-        if kotlin && vararg {
-            text.insert_str(0, "vararg ");
-        }
-        if kotlin && declaration.is_some_and(|p| p.has_default) {
+        let mut text = parameter_text(name.as_deref(), ty, vararg, kotlin, arguments);
+        if kotlin && parameter_decls.get(i).is_some_and(|p| p.has_default) {
             text.push_str(" = TODO()");
         }
         text
@@ -502,7 +482,102 @@ pub(crate) fn member_signature<'db>(
             prefix = format!("{generic}{ret} {prefix}");
         }
     }
+    let variadic = vararg.is_some_and(|index| index + 1 == params.len());
     Some(callable(&prefix, rendered, &suffix, variadic))
+}
+
+/// The index of the parameter of `member` that takes any number of arguments,
+/// for a caller in Kotlin or in Java. Java has it last or not at all, so a
+/// Kotlin `vararg` before another parameter is an array to a Java caller.
+pub(crate) fn vararg_parameter<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    member: MemberId<'db>,
+    kotlin: bool,
+) -> Option<usize> {
+    // `MemberDecl` counts the receiver of a top-level extension as a
+    // parameter, which the declaration itself doesn't.
+    if let Some(params) = source_parameters(db, view, member) {
+        return params
+            .iter()
+            .position(|p| p.modifiers.contains(Modifiers::VARARG))
+            .filter(|&index| kotlin || index + 1 == params.len());
+    }
+    let decl = type_decl(db, view, member.owner);
+    let metadata = match decl.kotlin_member(member.index).filter(|_| kotlin) {
+        Some(KotlinMemberInfo::Function(f)) => Some(&f.value_parameters),
+        Some(KotlinMemberInfo::Constructor(c)) => Some(&c.value_parameters),
+        _ => None,
+    };
+    if let Some(params) = metadata {
+        return params.iter().position(|p| p.vararg_element_type.is_some());
+    }
+    let last = parameters(db, view, member).len().checked_sub(1)?;
+    if !kotlin && matches!(member.owner.origin(db), DeclOrigin::Bytecode) {
+        return decl.jvm_member_is_vararg(member.index).then_some(last);
+    }
+    let found = decl.member(db, member.index)?;
+    let (MemberDeclKind::Method { params, .. } | MemberDeclKind::Constructor { params, .. }) =
+        &found.kind
+    else {
+        return None;
+    };
+    params
+        .iter()
+        .position(|p| p.is_vararg)
+        .or_else(|| found.modifiers.contains(Modifiers::VARARG).then_some(last))
+        .filter(|&index| kotlin || index == last)
+}
+
+/// Whether each value parameter of `member`, a function or a constructor that
+/// Kotlin declares, has a default.
+pub(crate) fn parameters_with_default<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    member: MemberId<'db>,
+) -> Vec<bool> {
+    if let Some(params) = source_parameters(db, view, member) {
+        return params
+            .iter()
+            .map(vlie_def::ParamItem::has_default)
+            .collect();
+    }
+    type_decl(db, view, member.owner)
+        .member_kotlin_value_params(db, member.index)
+        .unwrap_or_default()
+        .iter()
+        .map(|param| param.has_default)
+        .collect()
+}
+
+/// The type of each argument of a parameter that takes any number of them,
+/// from the array type its declaration has.
+pub(crate) fn array_element(ty: &TypeRef) -> &TypeRef {
+    match ty.unannotated() {
+        TypeRef::Array { element, .. } => element,
+        _ => ty,
+    }
+}
+
+/// A parameter of type `ty`, or of any number of `ty` for a `vararg`, as the
+/// language declares it.
+pub(crate) fn parameter_text(
+    name: Option<&str>,
+    ty: &TypeRef,
+    vararg: bool,
+    kotlin: bool,
+    arguments: &TypeArguments,
+) -> String {
+    let mut ty = instantiated_text(ty, kotlin, arguments);
+    if vararg && !kotlin {
+        ty.push_str("...");
+    }
+    let text = declaration_text(name, ty, kotlin);
+    if vararg && kotlin {
+        format!("vararg {text}")
+    } else {
+        text
+    }
 }
 
 fn qualify_java_type(db: &dyn Db, member: MemberId<'_>, mut ty: TypeRef) -> TypeRef {
@@ -571,7 +646,8 @@ fn inferred_return_text<'db>(
     )
 }
 
-fn source_return_type(
+/// The type that a source method, field or property of a class writes.
+pub(crate) fn source_return_type(
     db: &dyn Db,
     view: ClassViewKey<'_>,
     member: MemberId<'_>,
@@ -647,14 +723,14 @@ fn source_parameter_names(
 /// parameters as `view` declares them, the view whose members `member`'s
 /// index counts, or `None` for a library member. A Java file's view reads a
 /// Kotlin class through its JVM projection, whose accessors, copies and
-/// facade class have parameters of their own (ADR-0679).
+/// facade class have parameters of their own.
 fn source_parameters(
     db: &dyn Db,
     view: ClassViewKey<'_>,
     member: MemberId<'_>,
 ) -> Option<Box<[vlie_def::ParamItem]>> {
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
-        return None;
+        return body_class_parameters(db, member);
     };
     let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
     if let Some(class) = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
@@ -665,7 +741,7 @@ fn source_parameters(
         };
     }
     // In the declared view, a member of a Kotlin file's facade is the
-    // file's item at its index (ADR-0453).
+    // file's item at its index.
     if !type_decl(db, ClassViewKey::POOL, member.owner).is_kotlin_file_facade(db) {
         return None;
     }
@@ -675,13 +751,18 @@ fn source_parameters(
     }
 }
 
-/// One parameter as its language writes it: `Type name` in Java and
-/// `name: Type` in Kotlin.
-pub(crate) fn param_text(name: Option<&str>, ty: &TypeRef, kotlin: bool) -> String {
-    declaration_text(name, type_ref_text(ty, kotlin), kotlin)
+/// The parameters of `member`, a method or a constructor of a class that a
+/// body declares.
+fn body_class_parameters(db: &dyn Db, member: MemberId<'_>) -> Option<Box<[vlie_def::ParamItem]>> {
+    match vlie_hir::local_or_anon_members(db, member.owner)?.get(member.index as usize)? {
+        MemberItem::Method(f) => Some(f.params.clone()),
+        MemberItem::Constructor(c) => Some(c.params.clone()),
+        _ => None,
+    }
 }
 
-/// A parameter of type `ty` as the language declares it.
+/// A parameter of type `ty` as its language declares it: `Type name` in Java
+/// and `name: Type` in Kotlin.
 pub(crate) fn declaration_text(name: Option<&str>, ty: String, kotlin: bool) -> String {
     match (name, kotlin) {
         (Some(name), true) => format!("{}: {ty}", kotlin_identifier(name)),

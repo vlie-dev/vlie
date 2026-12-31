@@ -12,17 +12,20 @@
 //! the variable and not its bound, so erasing to the bound in source would
 //! give the two sides different identifiers.
 
+use std::borrow::Cow;
+
 use rowan::TextSize;
-use vlie_def::{MemberItem, TypeRef, Visibility};
-use vlie_hir::DefKind;
+use vlie_def::{FunctionItem, MemberItem, Modifiers, TypeRef, Visibility};
+use vlie_hir::{DefKind, MemberId};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 mod erasure;
 pub(crate) use erasure::{
-    array_element_in, descriptor, erased_parameters, kotlin_function_descriptor, kotlin_primitive,
-    named_kotlin_function_arity, open_parameter_erasure, param_erasures, parameter_erasure,
-    primitive_letter, resolve_in, same_erasure, type_descriptor,
+    array_element_in, descriptor, erased_jvm_parameters, erased_parameters, is_box_of,
+    kotlin_function_descriptor, kotlin_primitive, named_kotlin_function_arity,
+    open_parameter_erasure, own_variable_erasure, parameter_erasure, primitive_letter, resolve_in,
+    same_erasure, type_descriptor,
 };
 
 use crate::navigation::{def_target, symbol_at, type_decl, use_at};
@@ -143,7 +146,7 @@ pub(crate) fn identity<'db>(
         }
         if matches!(symbol, DefKind::Function(_) | DefKind::Constructor(_)) {
             identifier.push('(');
-            for param in param_type_refs(db, view, owner, member.index) {
+            for param in jvm_param_type_refs(db, view, owner, member.index) {
                 descriptor(db, owner, &param, &mut identifier);
             }
             identifier.push(')');
@@ -202,22 +205,18 @@ pub(crate) fn jvm_binary_name(dotted: &str) -> String {
     out
 }
 
-/// The declared parameter types of member `index` of `owner`: from the item
-/// tree for a source type, and from the class file for a library one.
+/// The parameter types that member `index` of `owner` takes at a call that
+/// names its receiver: from the item tree for a source type, and from the
+/// class file for a library one. A Kotlin extension compiles its receiver to
+/// its first parameter.
 pub(crate) fn param_type_refs<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     owner: TypeId<'db>,
     index: u32,
 ) -> Vec<TypeRef> {
-    if let Some(MemberItem::Method(f)) =
-        crate::navigation::body_member_item(db, vlie_hir::MemberId::new(owner, index))
-    {
-        return f
-            .receiver_type
-            .into_iter()
-            .chain(f.params.iter().map(|p| p.type_ref.clone()))
-            .collect();
+    if let Some(function) = declared_function(db, MemberId::new(owner, index)) {
+        return called_types(&function).cloned().collect();
     }
     let DeclOrigin::Source(file) = owner.origin(db) else {
         return type_decl(db, view, owner)
@@ -228,28 +227,109 @@ pub(crate) fn param_type_refs<'db>(
         return Vec::new();
     };
     let tree = vlie_def::queries::item_tree(db, source);
-    // A Kotlin extension compiles its receiver to its first parameter.
-    let function = |f: &vlie_def::FunctionItem| {
-        f.receiver_type
-            .iter()
-            .cloned()
-            .chain(f.params.iter().map(|p| p.type_ref.clone()))
-            .collect()
-    };
-    let Some(class) = vlie_def::class_item_for_fqn(tree, &owner.fqn(db)) else {
-        // A member of a file's facade is a top-level function, whose
-        // parameters tell its overloads apart (ADR-0455).
-        return match tree.items.get(index as usize) {
-            Some(vlie_def::Item::Function(f)) => function(f),
-            _ => Vec::new(),
-        };
-    };
-    match class.members.get(index as usize) {
-        Some(MemberItem::Method(f)) => function(f),
+    let class = vlie_def::class_item_for_fqn(tree, &owner.fqn(db));
+    match class.and_then(|class| class.members.get(index as usize)) {
         Some(MemberItem::Constructor(c)) => c.params.iter().map(|p| p.type_ref.clone()).collect(),
         _ => Vec::new(),
     }
 }
+
+/// The parameter types of the JVM method of member `index` of `owner`, as its
+/// class file lists them. Beside those of [`param_type_refs`], a Kotlin
+/// function has its context parameters there and what the compiler adds.
+pub(crate) fn jvm_param_type_refs<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u32,
+) -> Vec<TypeRef> {
+    match declared_function(db, MemberId::new(owner, index)) {
+        Some(function) => {
+            let mut types = written_types(&function);
+            types.extend(compiler_types(db, view, owner, &function));
+            types
+        }
+        None => param_type_refs(db, view, owner, index),
+    }
+}
+
+/// The function that the source declares as `member`: in a class, in a body,
+/// or at the top level of a file, whose facade counts the file's items
+/// (ADR-0455).
+pub(crate) fn declared_function<'db>(
+    db: &'db dyn Db,
+    member: MemberId<'db>,
+) -> Option<Cow<'db, FunctionItem>> {
+    if let Some(MemberItem::Method(function)) = crate::navigation::body_member_item(db, member) {
+        return Some(Cow::Owned(function));
+    }
+    let DeclOrigin::Source(file) = member.owner.origin(db) else {
+        return None;
+    };
+    let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
+    let index = member.index as usize;
+    let Some(class) = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) else {
+        return match tree.items.get(index)? {
+            vlie_def::Item::Function(function) => Some(Cow::Borrowed(function)),
+            _ => None,
+        };
+    };
+    match class.members.get(index)? {
+        MemberItem::Method(function) => Some(Cow::Borrowed(function)),
+        _ => None,
+    }
+}
+
+/// The types of the receiver and the value parameters of `function`.
+fn called_types(function: &FunctionItem) -> impl Iterator<Item = &TypeRef> {
+    let values = function.params.iter().map(|p| &p.type_ref);
+    function.receiver_type.iter().chain(values)
+}
+
+/// The types that `function` writes for what it takes, in the order of the
+/// JVM: the context parameters, the receiver and the value parameters.
+pub(crate) fn written_types(function: &FunctionItem) -> Vec<TypeRef> {
+    let context = function.context_params.iter().map(|p| &p.type_ref);
+    context.chain(called_types(function)).cloned().collect()
+}
+
+/// The types of the parameters that the Kotlin compiler puts behind the
+/// written ones: the continuation of a `suspend` function. Empty for a
+/// function in a body, whose class has no JVM projection.
+pub(crate) fn compiler_types<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    function: &FunctionItem,
+) -> Vec<TypeRef> {
+    // The compiler adds parameters to no other function, and the projection
+    // of a file reads more than its declarations.
+    if !function.modifiers.contains(Modifiers::SUSPEND) {
+        return Vec::new();
+    }
+    let method = || {
+        let DeclOrigin::Source(file) = owner.origin(db) else {
+            return None;
+        };
+        let tree = vlie_def::declarations_in(db, view.jvm(), db.lookup_file(file)?);
+        let class = vlie_def::class_item_for_fqn(tree, &owner.fqn(db))?;
+        // The overloads of `@JvmOverloads` follow the method they copy.
+        class.members.iter().find_map(|member| match member {
+            MemberItem::Method(method) if method.ast_id == function.ast_id => Some(method),
+            _ => None,
+        })
+    };
+    let written = function.context_params.len() + called_types(function).count();
+    method()
+        .map(|method| method.params.iter().skip(written))
+        .into_iter()
+        .flatten()
+        .map(|parameter| parameter.type_ref.clone())
+        .collect()
+}
+
+#[cfg(test)]
+mod compiled_tests;
 
 #[cfg(test)]
 mod tests {

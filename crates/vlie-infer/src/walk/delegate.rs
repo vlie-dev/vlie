@@ -1038,8 +1038,8 @@ fn probe_delegate_receiver_ty<'db>(
         }
         vlie_hir::Expr::Path(path) => {
             let name = path.segments.last()?.as_str();
-            let tid =
-                super::resolve::resolve_name_as_type_id(ctx, name, ctx.expr_position(recv_expr))?;
+            let at = ctx.expr_position(recv_expr);
+            let tid = super::resolve::resolve_qualifier_as_type_id(ctx, name, at)?;
             Some(InferTy::Resolved(super::resolve::identity_class_type(
                 ctx, tid,
             )))

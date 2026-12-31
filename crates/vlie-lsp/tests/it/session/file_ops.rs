@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::start;
+use super::{session_on, start};
 
 /// Write a small Java + Kotlin project with `.vlie/project.json` under `root`.
 fn seed_workspace(root: &Path, absolute_source_roots: bool) {
@@ -669,6 +669,35 @@ async fn file_ops_work_under_short_and_ordinary_windows_paths_with_either_drive_
         let (client_uri, expected_prefix) =
             windows_drive_uris(&client_path, upper_drive, encode_colon);
         assert_file_ops(name, &ordinary, &client_uri, &expected_prefix).await;
+    }
+}
+
+/// A move whose edit is refused answers no edit, since the editor moves the
+/// file either way, and tells the user why its code wasn't updated.
+#[tokio::test]
+async fn a_refused_file_move_says_why() {
+    let files = [
+        ("p/A.java", "package p;\n\npublic class A {}\n"),
+        ("q/A.java", "package q;\n\npublic class A {}\n"),
+    ];
+    let capabilities = json!({"window": {"showMessage": {}}});
+    let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
+    let answer = client
+        .request(
+            2,
+            "workspace/willRenameFiles",
+            json!({"files": [{"oldUri": uris[0], "newUri": uris[1]}]}),
+        )
+        .await;
+    assert_eq!(answer["result"], Value::Null, "{answer}");
+    // The server shows other notices too, such as of an unsynced build.
+    loop {
+        let told = client.notification("window/showMessage").await;
+        let message = told["params"]["message"].as_str().unwrap_or_default();
+        if message.contains("`q.A` is already declared here") {
+            assert!(message.starts_with("The move updated no code"), "{message}");
+            break;
+        }
     }
 }
 

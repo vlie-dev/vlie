@@ -13,6 +13,7 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
+use super::context::dotted_name;
 use super::unlowered;
 use crate::implementation::class_of;
 
@@ -182,6 +183,8 @@ pub(super) enum Receiver<'db> {
 pub(super) struct Value<'db> {
     /// The body the receiver is in, which extensions are checked from.
     pub(super) func: Option<FunctionLoc<'db>>,
+    /// The expression of that body it is, where inference gave it `ty`.
+    pub(super) expr: Option<vlie_hir::ExprId<'db>>,
     /// The type at the cursor, a smart cast's where one is in force.
     pub(super) ty: Type<'db>,
     /// Whether it is `super`, which no extension is called on.
@@ -207,6 +210,7 @@ impl<'db> Value<'db> {
         };
         Value {
             func,
+            expr: None,
             ty: Type::new(db, kind, Nullability::NotNull),
             is_super: false,
         }
@@ -214,38 +218,51 @@ impl<'db> Value<'db> {
 }
 
 /// The value `receiver`, whose class is `owner` where it has one, stands for:
-/// with its inferred type, or without one a value of `owner`.
+/// with its inferred type, or where a part of that is unknown a value of
+/// `owner`, null where the inferred type is.
 pub(super) fn receiver_value<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     receiver: &SyntaxNode,
     owner: Option<TypeId<'db>>,
 ) -> Option<Value<'db>> {
+    let receiver = &unparenthesized(receiver);
     let core = core_range(receiver);
     let bodies = crate::cursor_scope::bodies_at(db, file, receiver);
     let is_super = matches!(
         receiver.kind(),
         SyntaxKind::SUPER_EXPR | SyntaxKind::KT_SUPER_EXPR
     );
-    let typed = bodies.iter().find_map(|&func| {
+    let inferred = bodies.iter().find_map(|&func| {
         let expr = lowered_expr(db, func, core)?;
         let inference = vlie_infer::inference(db, func);
         if inference.named_type(expr).is_some() {
             return None;
         }
-        let ty = inference.expr_types.get(expr)?;
-        (!ty.has_error(db)).then_some(Value {
+        Some(Value {
             func: Some(func),
-            ty,
+            expr: Some(expr),
+            ty: inference.expr_types.get(expr)?,
             is_super,
         })
     });
-    typed.or_else(|| {
-        let view = crate::navigation::view_of(db, file);
-        Some(Value {
+    if let Some(value) = inferred.filter(|value| !value.ty.has_error(db)) {
+        return Some(value);
+    }
+    let view = crate::navigation::view_of(db, file);
+    let of_class = Value::of_class(db, view, bodies.first().copied(), owner?);
+    Some(match inferred {
+        Some(value) => {
+            let kind = of_class.ty.kind(db).clone();
+            Value {
+                ty: Type::new(db, kind, value.ty.nullability(db)),
+                ..value
+            }
+        }
+        None => Value {
             is_super,
-            ..Value::of_class(db, view, bodies.first().copied(), owner?)
-        })
+            ..of_class
+        },
     })
 }
 
@@ -285,7 +302,7 @@ const MAX_TYPE_DEPTH: usize = 8;
 /// class a smart cast intersects, the classes that bound a type parameter,
 /// `Any` for an unbounded one, and the class Kotlin gives a type that names
 /// none.
-pub(super) fn member_classes<'db>(
+pub(crate) fn member_classes<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,
@@ -354,6 +371,7 @@ pub(super) fn receiver_class<'db>(
     receiver: &SyntaxNode,
     kotlin: bool,
 ) -> Option<Receiver<'db>> {
+    let receiver = &unparenthesized(receiver);
     if let Some(tid) = unlowered::labeled_this_class(db, file, receiver) {
         return Some(Receiver::Value(tid));
     }
@@ -396,6 +414,18 @@ pub(super) fn receiver_class<'db>(
     unlowered::receiver_class(db, file, receiver, core, &bodies, kotlin)
 }
 
+/// The expression in the parentheses of `receiver`, or `receiver` where it has
+/// none. A body lowers no expression for the parentheses.
+fn unparenthesized(receiver: &SyntaxNode) -> SyntaxNode {
+    let is_paren =
+        |n: &SyntaxNode| matches!(n.kind(), SyntaxKind::PAREN_EXPR | SyntaxKind::KT_PAREN_EXPR);
+    std::iter::successors(Some(receiver.clone()), |node| {
+        node.first_child().filter(|_| is_paren(node))
+    })
+    .last()
+    .unwrap_or_else(|| receiver.clone())
+}
+
 /// The source range of `receiver` without the trivia before it, which a
 /// source map range can start at.
 fn core_range(receiver: &SyntaxNode) -> TextRange {
@@ -425,24 +455,6 @@ fn lowered_expr<'db>(
         .map(|(_, &expr)| expr)
 }
 
-/// Whether the inferred type of the lowered `receiver` admits `null`, or
-/// `None` where it has no inferred type.
-pub(super) fn receiver_admits_null(
-    db: &dyn Db,
-    file: SourceFile,
-    receiver: &SyntaxNode,
-) -> Option<bool> {
-    let core = core_range(receiver);
-    crate::cursor_scope::bodies_at(db, file, receiver)
-        .into_iter()
-        .find_map(|func| {
-            let expr = lowered_expr(db, func, core)?;
-            let inference = vlie_infer::inference(db, func);
-            let ty = inference.expr_types.get(expr)?;
-            Some(super::postfix::admits_null(ty.nullability(db)))
-        })
-}
-
 /// [`Receiver::Package`] when the dotted names of `receiver` name a
 /// package, as `java.util` does in `java.util.`.
 pub(super) fn package<'db>(
@@ -451,11 +463,26 @@ pub(super) fn package<'db>(
     receiver: &SyntaxNode,
 ) -> Option<Receiver<'db>> {
     let segments = crate::navigation::name_segments(receiver);
-    let dotted = segments
-        .iter()
-        .map(SyntaxToken::text)
-        .collect::<Vec<_>>()
-        .join(".");
-    (!segments.is_empty() && vlie_def::package_exists(db, language, &dotted))
+    (!segments.is_empty() && vlie_def::package_exists(db, language, &dotted_name(&segments)))
         .then_some(Receiver::Package)
+}
+
+pub(super) fn declared_class<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    declaration: &SyntaxNode,
+) -> Option<TypeId<'db>> {
+    let child = declaration.children().find(|child| {
+        matches!(
+            child.kind(),
+            SyntaxKind::CLASS_TYPE | SyntaxKind::KT_USER_TYPE
+        )
+    })?;
+    let segments = crate::navigation::name_segments(&child);
+    let enclosing = segments
+        .first()
+        .map(crate::navigation::enclosing_class_path)
+        .unwrap_or_default();
+    let tid = crate::navigation::resolve_segments(db, file, &segments, &enclosing)?;
+    (!tid.is(db, vlie_salsa::WellKnownType::KotlinBoolean)).then_some(tid)
 }

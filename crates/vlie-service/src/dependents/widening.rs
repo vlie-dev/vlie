@@ -227,19 +227,13 @@ fn widen_file(
         }
         let is_header_subtype = !type_headers.is_empty()
             && declaration.is_type()
-            && declaration
-                .supertype_refs()
-                .iter()
-                .any(|ty| mentions_type(ty, &type_headers));
+            && mentions_through_bounds(&declaration.supertype_refs(), &[], &type_headers);
         if is_header_subtype && !declaration.name.as_str().is_empty() {
             seeds.type_headers.insert(declaration.name.as_str().into());
         }
         let is_type = declaration.is_type()
             && (names.contains(declaration.name.as_str())
-                || declaration
-                    .supertype_refs()
-                    .iter()
-                    .any(|ty| mentions_type(ty, &names)));
+                || mentions_through_bounds(&declaration.supertype_refs(), &[], &names));
         let has_changed_declared_type = !type_headers.is_empty()
             && mentions_through_bounds(
                 &declaration.declared_types(),
@@ -404,53 +398,6 @@ fn file_names(names: &FxHashSet<SmolStr>, imports: &[ImportItem]) -> FxHashSet<S
         }
     }
     local
-}
-
-/// Look through parameter type wrappers, including Java varargs and bounds.
-fn mentions_type(ty: &TypeRef, names: &FxHashSet<SmolStr>) -> bool {
-    let mut pending = vec![ty];
-    while let Some(ty) = pending.pop() {
-        match ty.unannotated() {
-            TypeRef::Named {
-                name,
-                type_args,
-                qualifier_args,
-                ..
-            } => {
-                if names.contains(name.as_str()) {
-                    return true;
-                }
-                pending.extend(type_args);
-                pending.extend(qualifier_args.iter().flat_map(|args| args.iter()));
-            }
-            TypeRef::TypeVariable { name, .. } => {
-                if names.contains(name.as_str()) {
-                    return true;
-                }
-            }
-            TypeRef::Function {
-                context,
-                receiver,
-                params,
-                ret,
-                ..
-            } => {
-                pending.extend(context);
-                pending.extend(receiver.iter().map(Box::as_ref));
-                pending.extend(params);
-                pending.push(ret);
-            }
-            TypeRef::Array { element, .. } | TypeRef::DefinitelyNonNull(element) => {
-                pending.push(element);
-            }
-            TypeRef::Intersection(types) => pending.extend(types),
-            TypeRef::Wildcard {
-                bound: Some((_, ty)),
-            } => pending.push(ty),
-            _ => {}
-        }
-    }
-    false
 }
 
 /// An initializer, delegate, or expression body can contribute to an inferred type.

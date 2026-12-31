@@ -179,6 +179,7 @@ fn attribute_postponed_members<'db>(ctx: &mut InferenceContext<'db>, class: Inne
             continue;
         }
         let mut child = InferenceContext::new(ctx.db, func, body, Arc::clone(&ctx.file_import_map));
+        child.changed_signatures = ctx.changed_signatures.clone();
         child.live_pcla_ancestors = ctx.live_pcla_ancestors.clone();
         child
             .live_pcla_ancestors

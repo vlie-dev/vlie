@@ -12,7 +12,7 @@
 
 pub(crate) use vlie_analysis::navigation::declaration_range;
 
-use rowan::{TextRange, TextSize, WalkEvent};
+use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::{Annotation, ClassItem, ClassKind, Item, MemberItem, declaration_nodes};
@@ -76,7 +76,8 @@ pub struct Symbol {
     pub kind: SymbolKind,
     /// The whole declaration.
     pub range: TextRange,
-    /// The name inside the declaration.
+    /// The name inside the declaration, or an empty range at its start when
+    /// it writes none.
     pub selection_range: TextRange,
     /// Whether it is annotated `@Deprecated`.
     pub deprecated: bool,
@@ -84,15 +85,18 @@ pub struct Symbol {
     pub children: Vec<Symbol>,
 }
 
-/// The outline of `file`: its declarations as a tree, in source order.
+/// The outline of `document`: its declarations as a tree, in source order. A
+/// declaration whose name isn't written, as in `class { int x; }`, has
+/// nothing to show, so the declarations inside it stand in its place.
 pub fn document_symbols(db: &dyn Db, document: &SyntaxDocument) -> Vec<Symbol> {
     let (tree, root) = document.declarations(db);
     let nodes = declaration_nodes(&root, document.language(db));
     let context = Outline { nodes: &nodes };
-    tree.items
-        .iter()
-        .filter_map(|item| context.item(item))
-        .collect()
+    let mut out = Vec::with_capacity(tree.items.len());
+    for item in tree.items.iter() {
+        context.item(item, &mut out);
+    }
+    out
 }
 
 struct Outline<'a> {
@@ -108,57 +112,60 @@ impl Outline<'_> {
         annotations: &[Annotation],
         children: Vec<Symbol>,
     ) -> Option<Symbol> {
+        if name.is_empty() {
+            return None;
+        }
         let node = self.nodes.get(id.0 as usize)?;
         let range = declaration_range(node);
-        let selection_range = name_token(node, name)
-            .map(|token| token.text_range())
-            .unwrap_or(range);
+        let selection_range =
+            selection_range(node, name, kind).unwrap_or_else(|| TextRange::empty(range.start()));
         Some(Symbol {
             name: name.into(),
             kind,
-            range,
+            range: range.cover(selection_range),
             selection_range,
-            deprecated: annotations.iter().any(|a| a.simple_name_is("Deprecated")),
+            deprecated: deprecated(annotations),
             children,
         })
     }
 
-    fn item(&self, item: &Item) -> Option<Symbol> {
-        match item {
-            Item::Class(class) => self.class(class),
-            Item::Function(function) => self.symbol(
+    fn item(&self, item: &Item, out: &mut Vec<Symbol>) {
+        let (id, name, kind, annotations) = match item {
+            Item::Class(class) => return self.class(class, out),
+            Item::Function(function) => (
                 function.ast_id,
                 function.name.as_str(),
                 SymbolKind::Function,
-                &function.annotations,
-                Vec::new(),
+                &function.annotations[..],
             ),
-            Item::Property(property) => self.symbol(
+            Item::Property(property) => (
                 property.ast_id,
                 property.name.as_str(),
                 SymbolKind::Property,
-                &property.annotations,
-                Vec::new(),
+                &property.annotations[..],
             ),
-            Item::TypeAlias(alias) => self.symbol(
+            Item::TypeAlias(alias) => (
                 alias.ast_id,
                 alias.name.as_str(),
                 SymbolKind::TypeAlias,
-                &alias.annotations,
-                Vec::new(),
+                &alias.annotations[..],
             ),
-            Item::Module(module) => self.symbol(
+            Item::Module(module) => (
                 module.ast_id,
                 module.name.as_str(),
                 SymbolKind::Module,
-                &[],
-                Vec::new(),
+                &[][..],
             ),
-        }
+        };
+        out.extend(self.symbol(id, name, kind, annotations, Vec::new()));
     }
 
-    fn class(&self, class: &ClassItem) -> Option<Symbol> {
-        let name = class.name.as_ref().map_or("Companion", |n| n.as_str());
+    fn class(&self, class: &ClassItem, out: &mut Vec<Symbol>) {
+        let name = match &class.name {
+            Some(name) => name.as_str(),
+            None if class.kind == ClassKind::CompanionObject => "Companion",
+            None => "",
+        };
         let kind = match class.kind {
             ClassKind::Class => SymbolKind::Class,
             ClassKind::Interface => SymbolKind::Interface,
@@ -167,34 +174,19 @@ impl Outline<'_> {
             ClassKind::AnnotationDecl => SymbolKind::Annotation,
             ClassKind::Object | ClassKind::CompanionObject => SymbolKind::Object,
         };
-        let children = class
-            .members
-            .iter()
-            .filter_map(|member| {
-                if member_ast_id(member) == class.ast_id {
-                    self.implied(member, class.ast_id)
-                } else {
-                    self.member(member, name)
-                }
-            })
-            .collect();
-        let mut symbol = self.symbol(class.ast_id, name, kind, &class.annotations, children)?;
-        // An unnamed companion is named by its `object` keyword.
-        if symbol.selection_range == symbol.range
-            && let Some(object) = self.nodes.get(class.ast_id.0 as usize).and_then(|node| {
-                node.descendants_with_tokens()
-                    .filter_map(rowan::NodeOrToken::into_token)
-                    .take_while(|t| {
-                        !t.parent_ancestors()
-                            .take_while(|ancestor| ancestor != node)
-                            .any(|n| n.kind() == SyntaxKind::KT_CLASS_BODY)
-                    })
-                    .find(|t| t.text() == "object")
-            })
-        {
-            symbol.selection_range = object.text_range();
+        let mut children = Vec::new();
+        for member in class.members.iter() {
+            if member_ast_id(member) == class.ast_id {
+                children.extend(self.implied(member, class.ast_id));
+            } else {
+                self.member(member, name, &mut children);
+            }
         }
-        Some(symbol)
+        if name.is_empty() {
+            out.append(&mut children);
+        } else {
+            out.extend(self.symbol(class.ast_id, name, kind, &class.annotations, children));
+        }
     }
 
     /// The symbol of a member its class implies, which shares the class's
@@ -221,74 +213,76 @@ impl Outline<'_> {
             kind,
             range: declaration_range(&parameter),
             selection_range: crate::navigation::header_name(&parameter)?.text_range(),
-            deprecated: annotations.iter().any(|a| a.simple_name_is("Deprecated")),
+            deprecated: deprecated(annotations),
             children: Vec::new(),
         })
     }
 
-    fn member(&self, member: &MemberItem, class_name: &str) -> Option<Symbol> {
-        match member {
+    fn member(&self, member: &MemberItem, class_name: &str, out: &mut Vec<Symbol>) {
+        let mut children = Vec::new();
+        let (id, name, kind, annotations) = match member {
             // An initializer block declares no name to list.
-            MemberItem::Initializer(_) => None,
+            MemberItem::Initializer(_) => return,
             // Data-class component methods borrow the property parameter's ID.
             MemberItem::Method(method)
-                if self.nodes.get(method.ast_id.0 as usize)?.kind()
-                    == SyntaxKind::KT_CLASS_PARAM =>
+                if self
+                    .nodes
+                    .get(method.ast_id.0 as usize)
+                    .is_none_or(|node| node.kind() == SyntaxKind::KT_CLASS_PARAM) =>
             {
-                None
+                return;
             }
-            MemberItem::Method(method) => self.symbol(
+            MemberItem::Method(method) => (
                 method.ast_id,
                 method.name.as_str(),
                 SymbolKind::Method,
                 &method.annotations,
-                Vec::new(),
             ),
-            MemberItem::Field(field) => self.symbol(
+            MemberItem::Field(field) => (
                 field.ast_id,
                 field.name.as_str(),
                 SymbolKind::Field,
                 &field.annotations,
-                Vec::new(),
             ),
-            MemberItem::Property(property) => self.symbol(
+            MemberItem::Property(property) => (
                 property.ast_id,
                 property.name.as_str(),
                 SymbolKind::Property,
                 &property.annotations,
-                Vec::new(),
             ),
-            MemberItem::Constructor(constructor) => self.symbol(
+            MemberItem::Constructor(constructor) => (
                 constructor.ast_id,
                 class_name,
                 SymbolKind::Constructor,
                 &constructor.annotations,
-                Vec::new(),
             ),
             MemberItem::EnumConstant(constant) => {
-                let children = constant
-                    .body_members
-                    .iter()
-                    .filter_map(|m| self.member(m, constant.name.as_str()))
-                    .collect();
-                self.symbol(
+                for inner in constant.body_members.iter() {
+                    self.member(inner, constant.name.as_str(), &mut children);
+                }
+                (
                     constant.ast_id,
                     constant.name.as_str(),
                     SymbolKind::EnumConstant,
                     &constant.annotations,
-                    children,
                 )
             }
-            MemberItem::Nested(class) => self.class(class),
-            MemberItem::TypeAlias(alias) => self.symbol(
+            MemberItem::Nested(class) => return self.class(class, out),
+            MemberItem::TypeAlias(alias) => (
                 alias.ast_id,
                 alias.name.as_str(),
                 SymbolKind::TypeAlias,
                 &alias.annotations,
-                Vec::new(),
             ),
-        }
+        };
+        out.extend(self.symbol(id, name, kind, annotations, children));
     }
+}
+
+/// Whether the outline marks a declaration with these annotations as
+/// deprecated.
+fn deprecated(annotations: &[Annotation]) -> bool {
+    annotations.iter().any(|a| a.simple_name_is("Deprecated"))
 }
 
 /// The location the item tree gave `member`.
@@ -305,50 +299,52 @@ fn member_ast_id(member: &MemberItem) -> vlie_def::FileAstId {
     }
 }
 
-/// The identifier that names declaration `node` as `name`, found in its own
-/// header and never inside a body.
-pub(crate) fn name_token(node: &SyntaxNode, name: &str) -> Option<SyntaxToken> {
-    let mut walk = node.preorder_with_tokens();
-    while let Some(event) = walk.next() {
-        let WalkEvent::Enter(element) = event else {
-            continue;
-        };
-        match element {
-            rowan::NodeOrToken::Node(child) if child != *node => {
-                if matches!(
-                    child.kind(),
-                    SyntaxKind::BLOCK
-                        | SyntaxKind::BLOCK_STUB
-                        | SyntaxKind::KT_BLOCK
-                        | SyntaxKind::CLASS_BODY
-                        | SyntaxKind::ENUM_BODY
-                        | SyntaxKind::KT_CLASS_BODY
-                ) {
-                    walk.skip_subtree();
-                }
-            }
-            rowan::NodeOrToken::Token(token)
-                if token.kind() == SyntaxKind::IDENT && crate::navigation::names(&token, name) =>
-            {
-                return Some(token);
-            }
-            _ => {}
+/// The range that names the declaration `node` of `kind`, called `name`: its
+/// own name; every segment of a module's; the `object` of an unnamed
+/// companion; and the `constructor` of a Kotlin constructor, or its class's
+/// name where it writes none, as go to definition selects it.
+fn selection_range(node: &SyntaxNode, name: &str, kind: SymbolKind) -> Option<TextRange> {
+    let keyword = |text: &str| {
+        node.children_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .find(|token| token.text() == text)
+    };
+    let token = match kind {
+        SymbolKind::Module => {
+            return node
+                .children()
+                .filter(|child| child.kind() == SyntaxKind::NAME_REF)
+                .filter_map(|segment| crate::navigation::name_of(&segment))
+                .map(|segment| segment.text_range())
+                .reduce(TextRange::cover);
         }
-    }
-    None
+        SymbolKind::Constructor => match node.kind() {
+            SyntaxKind::KT_SECONDARY_CONSTRUCTOR => keyword("constructor"),
+            SyntaxKind::KT_PRIMARY_CONSTRUCTOR => {
+                keyword("constructor").or_else(|| crate::navigation::header_name(&node.parent()?))
+            }
+            _ => crate::navigation::header_name(node),
+        },
+        SymbolKind::Object => name_token(node, name).or_else(|| keyword("object")),
+        _ => name_token(node, name),
+    };
+    token.map(|token| token.text_range())
 }
 
-/// A selection node's range without its leading and trailing trivia.
-fn trimmed(node: &SyntaxNode) -> TextRange {
-    let mut tokens = node
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| !t.kind().is_trivia());
-    let Some(first) = tokens.next() else {
-        return node.text_range();
+/// The identifier that names declaration `node` as `name`, never a type, an
+/// annotation or a parameter that is spelled the same. The declarators of a
+/// Java field share its node, and each has a name of its own.
+pub(crate) fn name_token(node: &SyntaxNode, name: &str) -> Option<SyntaxToken> {
+    let named = |node: &SyntaxNode| {
+        crate::navigation::header_name(node).filter(|token| crate::navigation::names(token, name))
     };
-    let last = tokens.last().unwrap_or_else(|| first.clone());
-    first.text_range().cover(last.text_range())
+    if node.kind() == SyntaxKind::FIELD_DECL {
+        return node
+            .children()
+            .filter(|child| child.kind() == SyntaxKind::DECLARATOR)
+            .find_map(|declarator| named(&declarator));
+    }
+    named(node)
 }
 
 /// The names in `document` that denote what the name at `offset` denotes,
@@ -517,6 +513,122 @@ mod tests {
         assert_eq!(&kotlin[companion.selection_range], "object");
     }
 
+    /// The name each declaration of `text` is selected by, and what follows
+    /// it, in outline order.
+    fn selected(path: &str, language: Language, text: &str) -> Vec<(String, String)> {
+        let mut db = TestDb::new();
+        let file = SyntaxDocument::File(db.add_file_at(path, text, language).0);
+        let mut out = Vec::new();
+        let mut rest = document_symbols(db.db(), &file);
+        rest.reverse();
+        while let Some(symbol) = rest.pop() {
+            let after = &text[usize::from(symbol.selection_range.end())..];
+            let shown = text[symbol.selection_range].to_owned();
+            assert!(symbol.range.contains_range(symbol.selection_range));
+            out.push((shown, after.chars().take(2).collect()));
+            rest.extend(symbol.children.into_iter().rev());
+        }
+        out
+    }
+
+    fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+        let owned = |&(a, b): &(&str, &str)| (a.to_owned(), b.to_owned());
+        expected.iter().map(owned).collect()
+    }
+
+    /// A declaration is selected by its own name, never by a type, an
+    /// annotation or a type parameter of the same name before it.
+    #[test]
+    fn a_declaration_is_selected_by_its_own_name() {
+        assert_eq!(
+            selected(
+                "A.java",
+                Language::Java,
+                "class A { @A A A; <T> T T() { return null; } A a, b = a; @B B() {} }"
+            ),
+            pairs(&[
+                ("A", " {"),
+                ("A", "; "),
+                ("T", "()"),
+                ("a", ", "),
+                ("b", " ="),
+                ("B", "()")
+            ])
+        );
+        assert_eq!(
+            selected(
+                "a.kt",
+                Language::Kotlin,
+                "class K { @F fun F(): F = 1\n fun S.S() {}\n val I.I get() = 1 }"
+            ),
+            pairs(&[("K", " {"), ("F", "()"), ("S", "()"), ("I", " g")])
+        );
+    }
+
+    /// A module is selected by its whole name, and a Kotlin constructor by
+    /// its keyword, or by the class's name when it writes none.
+    #[test]
+    fn a_module_and_a_kotlin_constructor_have_a_name() {
+        assert_eq!(
+            selected(
+                "module-info.java",
+                Language::Java,
+                "@Deprecated open module a.b { requires c; }"
+            ),
+            pairs(&[("a.b", " {")])
+        );
+        assert_eq!(
+            selected(
+                "a.kt",
+                Language::Kotlin,
+                "class A(val n: Int) { constructor(a: A) : this(1) }\n\
+                 class B private constructor(b: B)"
+            ),
+            pairs(&[
+                ("A", "(v"),
+                ("A", "(v"),
+                ("n", ": "),
+                ("constructor", "(a"),
+                ("B", " p"),
+                ("constructor", "(b"),
+            ])
+        );
+    }
+
+    /// A declaration whose name isn't written yet has nothing to show, so
+    /// the ones inside it stand in its place and every name is non-empty.
+    #[test]
+    fn a_declaration_without_a_name_is_not_listed() {
+        let names = |path: &str, language, text: &str| {
+            let mut db = TestDb::new();
+            let file = SyntaxDocument::File(db.add_file_at(path, text, language).0);
+            document_symbols(db.db(), &file)
+                .into_iter()
+                .map(|s| (s.name.to_string(), s.children.len()))
+                .collect::<Vec<_>>()
+        };
+        let own = |list: &[(&str, usize)]| {
+            let owned = |&(name, n): &(&str, usize)| (name.to_owned(), n);
+            list.iter().map(owned).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(
+                "A.java",
+                Language::Java,
+                "class { int x; class { int y; } }\nclass B { void () {} int z; }"
+            ),
+            own(&[("x", 0), ("y", 0), ("B", 1)])
+        );
+        assert_eq!(
+            names(
+                "a.kt",
+                Language::Kotlin,
+                "class { val x = 1 }\nval = 1\nclass C { companion object }"
+            ),
+            own(&[("x", 0), ("C", 1)])
+        );
+    }
+
     #[test]
     fn highlights_find_the_same_identifier() {
         let text = "class A { int n; int g() { return n + n; } }";
@@ -562,5 +674,12 @@ mod tests {
         let found: Vec<&str> = urls(text).into_iter().map(|(_, u)| u).collect();
         assert_eq!(found, ["https://example.com/a?b=1", "http://x.org/p"]);
         assert!(urls("https://").is_empty());
+        // An escape sequence of a string literal ends the address.
+        let escaped: Vec<&str> = urls(r"at http://x.org/a\nor https://y.org\t")
+            .into_iter()
+            .map(|(_, u)| u)
+            .collect();
+        assert_eq!(escaped, ["http://x.org/a", "https://y.org"]);
+        assert_eq!(urls("http http:/ httpshttp://a.b"), [(17, "http://a.b")]);
     }
 }

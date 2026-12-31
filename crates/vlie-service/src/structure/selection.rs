@@ -4,11 +4,11 @@
 //! Selection ranges: the chain of syntax ranges that grows a selection
 //! (REQ-9846).
 
-use rowan::{TextRange, TextSize};
+use rowan::{NodeOrToken, TextRange, TextSize};
 use vlie_common::SyntaxKind;
+use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::Db;
 
-use super::trimmed;
 use crate::document::SyntaxDocument;
 
 /// Whether `kind` is a comment of either language.
@@ -17,6 +17,43 @@ fn is_comment(kind: SyntaxKind) -> bool {
         kind,
         SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT | SyntaxKind::DOC_COMMENT
     )
+}
+
+/// A selection node's range without its leading and trailing trivia. It is
+/// read from both ends, because a chain asks for every node around an
+/// offset, and the outer ones hold the whole file.
+fn trimmed(node: &SyntaxNode) -> TextRange {
+    let first = node
+        .descendants_with_tokens()
+        .filter_map(NodeOrToken::into_token)
+        .find(|token| !token.kind().is_trivia());
+    match (first, last_significant(node)) {
+        (Some(first), Some(last)) => first.text_range().cover(last.text_range()),
+        _ => node.text_range(),
+    }
+}
+
+/// The last token under `node` that isn't trivia. Rowan's own step to the
+/// previous token stops at a node without text, which recovery leaves.
+fn last_significant(node: &SyntaxNode) -> Option<SyntaxToken> {
+    let mut next = node.last_child_or_token();
+    while let Some(element) = next {
+        let inner = match &element {
+            NodeOrToken::Token(token) if !token.kind().is_trivia() => return Some(token.clone()),
+            NodeOrToken::Token(_) => None,
+            NodeOrToken::Node(child) => child.last_child_or_token(),
+        };
+        next = inner.or_else(|| {
+            let mut at = element;
+            loop {
+                if let Some(previous) = at.prev_sibling_or_token() {
+                    return Some(previous);
+                }
+                at = NodeOrToken::Node(at.parent().filter(|parent| parent != node)?);
+            }
+        });
+    }
+    None
 }
 
 /// For each offset, the ranges that expand the selection from it, innermost
@@ -126,6 +163,26 @@ mod tests {
         let (db, file) = java(text);
         let chain = &selection_ranges(db.db(), &file, &[offset(text, "A {")])[0];
         assert_eq!(&text[*chain.last().unwrap()], text);
+    }
+
+    /// A range ends at its node's last token that isn't trivia, past the
+    /// comments, blank lines and empty recovery nodes at its end.
+    #[test]
+    fn a_selection_leaves_out_what_trails_it() {
+        let text = "class A {\n  void f() { g( }\n\n  // tail\n  /* more */\n}\n// after\n";
+        let (db, file) = java(text);
+        let root = file.root(db.db());
+        for node in root.descendants() {
+            let mut tokens = node
+                .descendants_with_tokens()
+                .filter_map(NodeOrToken::into_token)
+                .filter(|token| !token.kind().is_trivia());
+            let expected = tokens.next().map_or(node.text_range(), |first| {
+                let last = tokens.last().unwrap_or_else(|| first.clone());
+                first.text_range().cover(last.text_range())
+            });
+            assert_eq!(trimmed(&node), expected, "{node:?}");
+        }
     }
 
     /// REQ-9846: Kotlin ranges grow strictly from the token to the file.

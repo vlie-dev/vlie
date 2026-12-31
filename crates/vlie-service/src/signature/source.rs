@@ -15,12 +15,16 @@
 
 use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind};
-use vlie_def::{ClassItem, ClassKind, ImportItem, Item, ItemTree, MemberItem, ParamItem};
+use vlie_def::{
+    ClassItem, ClassKind, ImportItem, Item, ItemTree, KotlinValueParam, MemberItem, Modifiers,
+    ParamItem, TypeRef,
+};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
-use super::{Arguments, Signature, SignatureHelp, argument_name, best_fit, render_signature};
-use crate::render::TypeArguments;
+use super::arguments::{Arguments, Lambda, Parameters};
+use super::{Overload, SignatureHelp, help, render_signature};
+use crate::render::{TypeArguments, array_element};
 
 /// Whom a call names, as far as its syntax tells.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,11 +53,20 @@ pub(super) fn source_help(
 ) -> Option<SignatureHelp> {
     let (name, callee) = callee(&arguments.node)?;
     let kotlin = file.language(db) != Language::Java;
-    let named = argument_name(&arguments.node, arguments.active);
     let own = vlie_def::queries::item_tree(db, file);
     let mut overloads = Vec::new();
-    overloads_in(own, &name, &callee, kotlin, &mut overloads);
-    if overloads.is_empty() && level >= AvailabilityLevel::FullyParsed {
+    let mut add = |tree, callee: &Callee, java: bool| {
+        let mut found = Vec::new();
+        overloads_in(tree, &name, callee, kotlin, &mut found);
+        overloads.extend(
+            found
+                .into_iter()
+                .map(|params| overload(&name, params, java, kotlin)),
+        );
+        !overloads.is_empty()
+    };
+    let found = add(own, &callee, !kotlin);
+    if !found && level >= AvailabilityLevel::FullyParsed {
         // The workspace files that declare the name the callee is found by.
         let (declared, callee) = match callee {
             Callee::Member(class) => (class.clone(), Callee::Member(class)),
@@ -73,35 +86,59 @@ pub(super) fn source_help(
             };
             let tree = vlie_def::queries::item_tree(db, source);
             if sees(own, tree, &declared) {
-                overloads_in(tree, &name, &callee, kotlin, &mut overloads);
+                add(tree, &callee, source.language(db) == Language::Java);
             }
         }
     }
-    let candidates: Vec<(Signature, Option<usize>)> = overloads
+    help(overloads, arguments, None)
+}
+
+/// The overload a declaration with `params` is, called from Kotlin or from
+/// Java.
+fn overload(name: &str, params: &[ParamItem], java: bool, kotlin: bool) -> Overload {
+    let vararg = params
         .iter()
-        .map(|params| {
-            let position = named
-                .as_ref()
-                .and_then(|n| params.iter().position(|p| p.name.as_str() == n));
-            let params: Vec<_> = params
-                .iter()
-                .map(|p| (Some(p.name.to_string()), p.type_ref.clone()))
-                .collect();
-            (
-                render_signature(&name, &params, kotlin, &TypeArguments::default()),
-                position,
-            )
+        .position(|p| p.modifiers.contains(Modifiers::VARARG))
+        .filter(|&index| kotlin || index + 1 == params.len());
+    let written: Vec<_> = params
+        .iter()
+        .enumerate()
+        .map(|(index, p)| {
+            // Java declares the array, Kotlin its element.
+            let ty = if java && vararg == Some(index) {
+                array_element(&p.type_ref)
+            } else {
+                &p.type_ref
+            };
+            (Some(p.name.to_string()), ty.clone())
         })
         .collect();
-    let fits = |i: usize| named.is_none() || candidates[i].1.is_some();
-    let signatures: Vec<Signature> = candidates.iter().map(|(s, _)| s.clone()).collect();
-    let active_signature = best_fit(&signatures, arguments, fits)?;
-    let active_parameter = candidates[active_signature].1.unwrap_or(arguments.active);
-    Some(SignatureHelp {
-        signatures,
-        active_signature,
-        active_parameter,
-    })
+    let signature = render_signature(name, &written, vararg, kotlin, &TypeArguments::default());
+    // Kotlin names only the parameters that Kotlin declares.
+    let named = kotlin && !java;
+    let declared = params
+        .iter()
+        .enumerate()
+        .map(|(index, p)| KotlinValueParam {
+            name: if named {
+                p.name.as_str().into()
+            } else {
+                SmolStr::default()
+            },
+            has_default: named && p.has_default(),
+            is_vararg: vararg == Some(index),
+        })
+        .collect();
+    // Any other type can be an alias of a function type.
+    let lambda = match params.last().map(|p| p.type_ref.unannotated()) {
+        Some(TypeRef::Function { .. }) => Lambda::Taken,
+        Some(_) => Lambda::Unknown,
+        None => Lambda::Refused,
+    };
+    Overload {
+        signature,
+        parameters: Parameters::new(declared, lambda),
+    }
 }
 
 /// The callee's name and whom it names, for the call `arguments` closes.

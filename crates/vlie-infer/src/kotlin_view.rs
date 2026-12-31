@@ -147,7 +147,7 @@ pub(crate) fn top_class<'db>(db: &'db dyn Db, view: ClassViewKey<'db>) -> Type<'
 /// The primitive whose values `ty` holds: Java's `int` or Kotlin's
 /// `kotlin.Int`, and not `kotlin.Int?` or `java.lang.Integer`, which the JVM
 /// boxes.
-pub(crate) fn primitive_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<PrimitiveType> {
+pub fn primitive_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<PrimitiveType> {
     match ty.kind(db) {
         TypeKind::Primitive(primitive) => Some(*primitive),
         TypeKind::Applied { base, args, .. }

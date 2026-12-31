@@ -145,30 +145,40 @@ impl ImportModuleDecl {
 impl CallExpr {
     /// The `this` or `super` keyword when this call is an explicit constructor
     /// invocation (JLS 8.8.7.1): `this(...)`, `super(...)`, `Primary.super(...)`,
-    /// or one of them after explicit type arguments, `<T>this(...)`.
+    /// or one of them with explicit type arguments, `<T>this(...)` or
+    /// `Primary.<T>super(...)`.
     ///
     /// A method call through `this` or `super` with explicit type arguments,
     /// `this.<T>m()`, also starts with the keyword, but continues with `.`, the
     /// type arguments and the method's name, so a call that names a method is
     /// never a constructor invocation.
     pub fn constructor_invocation_keyword(&self) -> Option<SyntaxToken> {
-        let is_keyword = |kind| matches!(kind, SyntaxKind::THIS_KW | SyntaxKind::SUPER_KW);
-        let mut keyword = None;
-        for element in self.syntax().children_with_tokens() {
-            match element.kind() {
-                SyntaxKind::DOT | SyntaxKind::NAME_REF | SyntaxKind::NAME_EXPR => return None,
-                SyntaxKind::THIS_EXPR | SyntaxKind::SUPER_EXPR if keyword.is_none() => {
-                    keyword = element.into_node().and_then(|expr| {
-                        expr.children_with_tokens()
-                            .filter_map(|e| e.into_token())
-                            .find(|t| is_keyword(t.kind()))
-                    });
-                }
-                kind if is_keyword(kind) && keyword.is_none() => keyword = element.into_token(),
-                _ => {}
-            }
+        let keyword_in = |node: &SyntaxNode| {
+            node.children_with_tokens()
+                .filter_map(|element| element.into_token())
+                .find(|token| matches!(token.kind(), SyntaxKind::THIS_KW | SyntaxKind::SUPER_KW))
+        };
+        // After type arguments the keyword stands in the call itself, where a
+        // method call has its name.
+        if let Some(keyword) = keyword_in(self.syntax()) {
+            return Some(keyword);
         }
-        keyword
+        let names_method = self.syntax().children_with_tokens().any(|element| {
+            matches!(
+                element.kind(),
+                SyntaxKind::DOT | SyntaxKind::NAME_REF | SyntaxKind::NAME_EXPR
+            )
+        });
+        self.syntax()
+            .children()
+            .find(|callee| {
+                matches!(
+                    callee.kind(),
+                    SyntaxKind::THIS_EXPR | SyntaxKind::SUPER_EXPR
+                )
+            })
+            .filter(|_| !names_method)
+            .and_then(|callee| keyword_in(&callee))
     }
 }
 
@@ -397,6 +407,42 @@ mod tests {
                 None
             ]
         );
+    }
+
+    #[test]
+    fn a_constructor_invocation_takes_a_qualifier_and_type_arguments() {
+        for (call, keyword) in [
+            ("this(1);", Some("this")),
+            ("<T>this(1);", Some("this")),
+            ("super(1);", Some("super")),
+            ("<T>super(1);", Some("super")),
+            ("outer.super(1);", Some("super")),
+            ("outer.<T>super(1);", Some("super")),
+            ("a.b.<T>super(1);", Some("super")),
+            ("make().<T>super(1);", Some("super")),
+            ("this.<T>super(1);", Some("super")),
+            ("this.<T>m(1);", None),
+            ("super.<T>m(1);", None),
+            ("super.m(1);", None),
+            ("outer.<T>m(1);", None),
+            ("m(this);", None),
+        ] {
+            let parse = crate::parser::parse_java(
+                &format!("class D {{ D() {{ {call} }} }}"),
+                crate::parser::ParseMode::Full,
+            );
+            let body = parse
+                .tree()
+                .syntax()
+                .descendants()
+                .find_map(Block::cast)
+                .unwrap();
+            let found = body
+                .explicit_constructor_invocation()
+                .and_then(|statement| statement.constructor_invocation())
+                .and_then(|call| call.constructor_invocation_keyword());
+            assert_eq!(found.as_ref().map(|token| token.text()), keyword, "{call}");
+        }
     }
 
     #[test]

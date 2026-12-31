@@ -48,7 +48,7 @@ pub(crate) fn named_kotlin_function_arity(package: &str, simple: &str) -> Option
 }
 
 /// Expand `ty` when it names a Kotlin typealias visible from `owner`.
-pub(crate) fn expand_alias_in(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> Option<TypeRef> {
+fn expand_alias_in(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef) -> Option<TypeRef> {
     let file = owner_file(db, owner)?;
     let enclosing = enclosing_source_types(db, owner, file);
     let loc = vlie_def::type_alias_in_scope(db, file, &enclosing, ty)?;
@@ -112,21 +112,6 @@ pub(crate) fn array_element_in(
     (current, dimensions, boxed)
 }
 
-/// The erased descriptor of each parameter of member `index` of `owner`,
-/// `None` for a parameter whose type is a type variable or an array of one,
-/// which an override may give any type.
-pub(crate) fn param_erasures<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    index: u32,
-) -> Vec<Option<String>> {
-    super::param_type_refs(db, view, owner, index)
-        .iter()
-        .map(|ty| open_parameter_erasure(db, owner, ty))
-        .collect()
-}
-
 /// Erase a parameter type, leaving type variables open for override checks.
 pub(crate) fn open_parameter_erasure(
     db: &dyn Db,
@@ -155,7 +140,36 @@ pub(crate) fn erased_parameters<'db>(
     owner: TypeId<'db>,
     index: u32,
 ) -> Vec<(Option<String>, TypeRef)> {
-    super::param_type_refs(db, view, owner, index)
+    erased(
+        db,
+        (owner, index),
+        super::param_type_refs(db, view, owner, index),
+    )
+}
+
+/// The parameters of the JVM method of member `index` of `owner`, each with
+/// its erasure, as [`erased_parameters`] gives those of a call.
+pub(crate) fn erased_jvm_parameters<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u32,
+) -> Vec<(Option<String>, TypeRef)> {
+    erased(
+        db,
+        (owner, index),
+        super::jvm_param_type_refs(db, view, owner, index),
+    )
+}
+
+/// `types`, each with its erasure in the scope of the member `index` of
+/// `owner`.
+fn erased(
+    db: &dyn Db,
+    (owner, index): (TypeId<'_>, u32),
+    types: Vec<TypeRef>,
+) -> Vec<(Option<String>, TypeRef)> {
+    types
         .into_iter()
         .map(|ty| (parameter_erasure(db, owner, index, &ty), ty))
         .collect()
@@ -171,16 +185,52 @@ pub(crate) fn parameter_erasure(
 ) -> Option<String> {
     open_parameter_erasure(db, owner, ty).or_else(|| {
         let (element, dimensions, _) = array_element_in(db, owner, ty);
-        let name = match &element {
-            TypeRef::Named {
-                qualifier, name, ..
-            } if qualifier.is_empty() => name.as_str(),
-            TypeRef::TypeVariable { name, .. } => name.as_str(),
-            _ => return None,
-        };
+        let name = type_variable_name(&element)?;
         let bound = type_variable_erasure(db, owner, index, name)?;
         Some("[".repeat(dimensions) + &bound)
     })
+}
+
+/// The erasure of a parameter type that is a type variable of `member`
+/// itself, or an array of one. `None` for any other type, and for a variable
+/// bounded by one of the class's, which each subtype replaces.
+pub(crate) fn own_variable_erasure<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    member: vlie_hir::MemberId<'db>,
+    ty: &TypeRef,
+) -> Option<String> {
+    let owner = member.owner;
+    let (element, dimensions, _) = array_element_in(db, owner, ty);
+    let name = type_variable_name(&element)?;
+    let bound = if matches!(owner.origin(db), DeclOrigin::Bytecode) {
+        let decl = crate::navigation::type_decl(db, view, owner);
+        let declared = decl.member_generic_signature(db, member.index)?;
+        let own = declared.into_vec().into_iter().map(|param| TypeParam {
+            name: param.name,
+            bounds: param.bounds,
+            variance: param.variance,
+            is_reified: param.is_reified,
+            annotations: Box::default(),
+        });
+        erased_bound(db, owner, &[own.collect()], name)
+    } else {
+        let scopes = member_type_param_scopes(db, owner, member.index)?;
+        erased_bound(db, owner, scopes.get(..1)?, name)
+    };
+    Some("[".repeat(dimensions) + &bound.ok()?)
+}
+
+/// The name of a type written as a type variable is: unqualified. A class
+/// can be written so too.
+fn type_variable_name(ty: &TypeRef) -> Option<&str> {
+    match ty {
+        TypeRef::Named {
+            qualifier, name, ..
+        } if qualifier.is_empty() => Some(name.as_str()),
+        TypeRef::TypeVariable { name, .. } => Some(name.as_str()),
+        _ => None,
+    }
 }
 
 /// Whether two parameter lists erase alike. A parameter whose erasure
@@ -228,66 +278,76 @@ fn written_erasure(ty: &TypeRef) -> Option<String> {
 /// leftmost bound's, or `Object` without one (JLS 4.6). Follows bound
 /// chains across accessible enclosing scopes with cycle protection. `None`
 /// when no accessible scope declares a type variable of that name.
-pub(crate) fn type_variable_erasure(
-    db: &dyn Db,
-    owner: TypeId<'_>,
-    index: u32,
-    name: &str,
-) -> Option<String> {
+fn type_variable_erasure(db: &dyn Db, owner: TypeId<'_>, index: u32, name: &str) -> Option<String> {
     let scopes = member_type_param_scopes(db, owner, index)?;
-    let mut visited: FxHashSet<(usize, usize)> = FxHashSet::default();
-    resolve_type_variable_bound(db, owner, &scopes, 0, name, &mut visited)
+    match erased_bound(db, owner, &scopes, name) {
+        Ok(erased) => Some(erased),
+        Err(bound) => {
+            let mut out = String::new();
+            descriptor_inner(db, owner, &bound?, true, 0, &mut out);
+            Some(out)
+        }
+    }
 }
 
-fn resolve_type_variable_bound(
+/// The erased descriptor of the bound that the type variable `name` of
+/// `scopes` leads to, `Object` for one without a bound or in a cycle. The
+/// error holds the bound that names a variable `scopes` doesn't declare, or
+/// nothing when `name` is that variable.
+fn erased_bound(
     db: &dyn Db,
     owner: TypeId<'_>,
     scopes: &[Vec<TypeParam>],
-    start_scope: usize,
     name: &str,
-    visited: &mut FxHashSet<(usize, usize)>,
-) -> Option<String> {
-    let (scope_index, param_index) =
-        scopes[start_scope..]
+) -> Result<String, Option<TypeRef>> {
+    let mut visited: FxHashSet<(usize, usize)> = FxHashSet::default();
+    let mut from = 0;
+    let mut name = smol_str::SmolStr::new(name);
+    let mut last = None;
+    loop {
+        let declared = scopes
             .iter()
             .enumerate()
-            .find_map(|(rel, s)| {
-                s.iter()
-                    .position(|p| p.name.as_str() == name)
-                    .map(|p| (start_scope + rel, p))
-            })?;
-    if !visited.insert((scope_index, param_index)) {
-        return Some("Ljava/lang/Object;".to_owned());
+            .skip(from)
+            .find_map(|(scope, params)| {
+                let at = params.iter().position(|p| p.name.as_str() == name)?;
+                Some((scope, at))
+            });
+        let Some((scope, at)) = declared else {
+            return Err(last);
+        };
+        let Some(bound) = scopes[scope][at]
+            .bounds
+            .first()
+            .filter(|_| visited.insert((scope, at)))
+        else {
+            return Ok("Ljava/lang/Object;".to_owned());
+        };
+        let bound = expand_alias_in(db, owner, bound).unwrap_or_else(|| bound.clone());
+        let next = match unwrap_wrappers(&bound) {
+            TypeRef::TypeVariable { name, .. } => Some(name),
+            unwrapped @ TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                ..
+            } if qualifier.is_empty()
+                && type_args.is_empty()
+                && resolve_in(db, owner, unwrapped).is_none() =>
+            {
+                Some(name)
+            }
+            _ => None,
+        };
+        let Some(next) = next else {
+            let mut out = String::new();
+            descriptor_inner(db, owner, &bound, true, 0, &mut out);
+            return Ok(out);
+        };
+        name = next.as_str().into();
+        from = scope;
+        last = Some(bound);
     }
-    let Some(bound) = scopes[scope_index][param_index].bounds.first() else {
-        return Some("Ljava/lang/Object;".to_owned());
-    };
-    let expanded = expand_alias_in(db, owner, bound).unwrap_or_else(|| bound.clone());
-    let unwrapped = unwrap_wrappers(&expanded);
-    let next_name = match unwrapped {
-        TypeRef::TypeVariable { name, .. } => Some(name.as_str()),
-        TypeRef::Named {
-            qualifier,
-            name,
-            type_args,
-            ..
-        } if qualifier.is_empty()
-            && type_args.is_empty()
-            && resolve_in(db, owner, unwrapped).is_none() =>
-        {
-            Some(name.as_str())
-        }
-        _ => None,
-    };
-    if let Some(next_name) = next_name
-        && let Some(chained) =
-            resolve_type_variable_bound(db, owner, scopes, scope_index, next_name, visited)
-    {
-        return Some(chained);
-    }
-    let mut out = String::new();
-    descriptor_inner(db, owner, &expanded, true, 0, &mut out);
-    Some(out)
 }
 
 fn unwrap_wrappers(mut ty: &TypeRef) -> &TypeRef {
@@ -300,7 +360,8 @@ fn unwrap_wrappers(mut ty: &TypeRef) -> &TypeRef {
 }
 
 /// The type-parameter scopes visible to member `index` of `owner`, ordered
-/// innermost to outermost and respecting static/non-inner boundaries.
+/// innermost to outermost and respecting static/non-inner boundaries. The
+/// first holds the member's own type parameters, if any.
 fn member_type_param_scopes(
     db: &dyn Db,
     owner: TypeId<'_>,
@@ -329,9 +390,7 @@ fn member_type_param_scopes(
                     }
                     _ => return None,
                 };
-                if !own.is_empty() {
-                    scopes.push(own);
-                }
+                scopes.push(own);
                 if sees_enclosing {
                     push_enclosing_class_type_params(tree, &fqn.class_path, language, &mut scopes);
                 }
@@ -341,9 +400,7 @@ fn member_type_param_scopes(
                     vlie_def::Item::Property(p) => p.type_params.to_vec(),
                     _ => return None,
                 };
-                if !own.is_empty() {
-                    scopes.push(own);
-                }
+                scopes.push(own);
             }
             Some(scopes)
         }
@@ -362,9 +419,7 @@ fn member_type_param_scopes(
                 MemberItem::Field(_) => Vec::new(),
                 _ => return None,
             };
-            if !own.is_empty() {
-                scopes.push(own);
-            }
+            scopes.push(own);
             if let Some(enclosing) = enclosing_class_path_for(db, owner, source) {
                 push_enclosing_class_type_params(tree, &enclosing, language, &mut scopes);
             }
@@ -399,24 +454,10 @@ fn push_enclosing_class_type_params(
         }
         if index > 0 {
             let parent = chain[index - 1];
-            if !class_sees_enclosing(current, parent, language) {
+            if !crate::declarations::each::sees_type_params_of(current, parent, language) {
                 break;
             }
         }
-    }
-}
-
-fn class_sees_enclosing(
-    nested: &vlie_def::ClassItem,
-    enclosing: &vlie_def::ClassItem,
-    language: Language,
-) -> bool {
-    if language.is_kotlin() {
-        nested.modifiers.contains(Modifiers::INNER)
-    } else {
-        !nested.modifiers.contains(Modifiers::STATIC)
-            && !nested.kind.is_implicitly_static_as_member()
-            && !enclosing.kind.member_types_are_implicitly_static()
     }
 }
 
@@ -741,6 +782,29 @@ fn primitive_box(p: PrimitiveType) -> &'static str {
         PrimitiveType::Char => "Character",
         PrimitiveType::Void => "Void",
     }
+}
+
+/// Whether the descriptor `class` names the box of the descriptor
+/// `primitive`.
+pub(crate) fn is_box_of(class: &str, primitive: &str) -> bool {
+    [
+        PrimitiveType::Boolean,
+        PrimitiveType::Byte,
+        PrimitiveType::Short,
+        PrimitiveType::Int,
+        PrimitiveType::Long,
+        PrimitiveType::Float,
+        PrimitiveType::Double,
+        PrimitiveType::Char,
+    ]
+    .into_iter()
+    .any(|p| {
+        primitive.chars().eq([primitive_letter(p)])
+            && class
+                .strip_prefix("Ljava/lang/")
+                .and_then(|rest| rest.strip_suffix(';'))
+                == Some(primitive_box(p))
+    })
 }
 
 /// A Kotlin primitive's JVM descriptor letter and its box in `java.lang`.

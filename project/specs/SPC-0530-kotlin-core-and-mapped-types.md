@@ -473,7 +473,10 @@ flexible type for inference while attaching a `WarningEnhancement`
 (`SPC-0500`) checked for `K12013`–`K12017` (`SPC-1630`). In a strict
 `@NullMarked` scope an unannotated type variable is as null as its type
 argument, so `identity<String>(null)` is rejected where a platform
-variable would accept it.
+variable would accept it. `vlie_infer::java_null_marked` says whether a
+Java class of source or a class file is in a `@NullMarked` scope,
+whatever the mode, for the code that writes an override of its members
+(`SPC-0300`).
 
 Direct `@Nonnull(when = When.UNKNOWN)` and JSpecify
 `@NullnessUnspecified` keep Java parameters, fields and method results

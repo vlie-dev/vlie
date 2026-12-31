@@ -166,10 +166,17 @@ fn generic_local_function_candidate<'db>(
         .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
         .collect();
     let enclosing = enclosing_owner.map(|o| (cls_tp_names.as_slice(), o));
+    let parameters = vlie_def::TypeParameterScope::for_file(db, ctx.fim().file);
     let local_lookup = |ident: &str| {
-        if let Some(found) =
-            crate::supertypes::body_scope_name(db, ctx.view, ctx.func, &ctx.bwsm.body, ident, at)
-        {
+        if let Some(found) = crate::supertypes::body_scope_name(
+            db,
+            ctx.view,
+            ctx.func,
+            &ctx.bwsm.body,
+            parameters,
+            ident,
+            at,
+        ) {
             return Some(found);
         }
         let probe = TypeRef::named([], vlie_def::Name::new(ident));

@@ -549,6 +549,39 @@ fn resolve_supertype_ref_shadows_own_type_parameter() {
     );
 }
 
+/// A Kotlin type parameter hides its name in the header of its class only
+/// where it is the whole name. A Java one hides it before a dot too, where it
+/// selects a member of its bounds (JLS 6.5.5.2).
+#[test]
+fn a_kotlin_type_parameter_hides_no_qualifier_in_its_class_header() {
+    let mut db = TestDb::new();
+    db.add_kotlin("package p\nopen class Base { open class Inner }");
+    let (kotlin, _) = db.add_kotlin("package q\nimport p.Base\nclass C<p, Base>");
+    let (java, _) = db.add_java("package q; import p.Base; class D<Base> {}");
+    db.seal_workspace();
+    let resolved = |file, class: &str, qualifier: &[&str], name: &str| {
+        let map = file_import_map(db.db(), file);
+        let owner = class_on_path(db.db(), &map, &[SmolStr::new(class)]);
+        let qualifier: Vec<_> = qualifier.iter().copied().map(Name::new).collect();
+        let written = TypeRef::named(qualifier, Name::new(name));
+        resolve_supertype_ref(db.db(), owner, &written)
+            .map(|found| found.fqn(db.db()).class_path.join("."))
+    };
+    let found = |path: &str| Some(path.to_owned());
+    assert_eq!(resolved(kotlin, "C", &["p"], "Base"), found("Base"));
+    assert_eq!(
+        resolved(kotlin, "C", &["p", "Base"], "Inner"),
+        found("Base.Inner")
+    );
+    assert_eq!(
+        resolved(kotlin, "C", &["Base"], "Inner"),
+        found("Base.Inner")
+    );
+    assert_eq!(resolved(kotlin, "C", &[], "Base"), None);
+    assert_eq!(resolved(java, "D", &["Base"], "Inner"), None);
+    assert_eq!(resolved(java, "D", &["p"], "Base"), found("Base"));
+}
+
 #[test]
 fn kotlin_non_inner_nested_extension_does_not_capture_outer_type_param() {
     let (mut db, sf) = TestDb::single_kotlin(

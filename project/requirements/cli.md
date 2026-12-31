@@ -1453,7 +1453,8 @@ context MUST NOT change the output or performance of the other formats.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/batch_tests.rs,
+- tests: [crates/vlie-service/src/fixes/batch_import_tests.rs,
+  crates/vlie-service/src/fixes/batch_tests.rs,
   crates/vlied/src/check_fix/tests.rs, crates/vlied/src/main.rs,
   tests/it/smoke.rs]
 
@@ -1467,7 +1468,8 @@ diagnostics whose codes have no fix.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/batch_tests.rs,
+- tests: [crates/vlie-service/src/fixes/batch_import_tests.rs,
+  crates/vlie-service/src/fixes/batch_tests.rs,
   crates/vlied/src/check_fix/tests.rs, crates/vlied/src/main.rs,
   tests/it/smoke.rs]
 

@@ -450,6 +450,49 @@ fn fix_missing_identifier_or_non_diagnostic_position_exits_3() {
     assert_eq!(fs::read_to_string(&java_path).unwrap(), original);
 }
 
+/// `--apply` refuses a fix that would edit a generated file, names the file
+/// and leaves it as it is, in Java and Kotlin (`REQ-0651`).
+#[test]
+fn fix_apply_refuses_a_generated_file() {
+    let tmp = setup_polyglot_project();
+    let root = tmp.path();
+    for (rel, source, id) in [
+        (
+            "src/main/java/build/generated/app/UseHelper.java",
+            "package app;\n\npublic class UseHelper {\n    Helper h;\n}\n",
+            "add-import:dep.Helper",
+        ),
+        (
+            "src/main/kotlin/build/generated/app/UseKtHelper.kt",
+            "package app\n\nclass UseKtHelper {\n    val h: KtHelper? = null\n}\n",
+            "add-import:dep.KtHelper",
+        ),
+    ] {
+        let path = root.join(rel);
+        write_file(&path, source);
+        let column = if rel.ends_with(".kt") { 12 } else { 5 };
+        let applied = crate::vlie_command()
+            .current_dir(root)
+            .args([
+                "fix",
+                &format!("{rel}:4:{column}"),
+                "--fix",
+                id,
+                "--apply",
+                "--allow-dirty",
+            ])
+            .output()
+            .expect("run fix on a generated file");
+        let stderr = String::from_utf8_lossy(&applied.stderr);
+        assert_eq!(applied.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains("generated") && stderr.contains(rel.rsplit('/').next().unwrap()),
+            "{stderr}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    }
+}
+
 /// Emitted `fix:` commands work verbatim when pasted from outside the project
 /// root and when the relative target path starts with `-` (`REQ-0733`).
 #[test]

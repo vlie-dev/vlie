@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! What refactorings share to turn analysis results into source (REQ-8359).
+//! What refactorings share to turn analysis results into source.
 
 pub mod types;
 

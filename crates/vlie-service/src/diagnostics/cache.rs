@@ -74,16 +74,6 @@ impl CachedReport {
             capped: self.capped,
         }
     }
-
-    /// The cross-file surface captured when this report was retained.
-    pub fn surface(&self) -> &CrossFileSurface {
-        &self.surface
-    }
-
-    /// Whether this unit had any pre-deduplication `J06010` finding.
-    pub fn has_source_path_miss(&self) -> bool {
-        self.has_source_path_miss
-    }
 }
 
 /// Which cached files an edit or batch invalidated.
@@ -137,11 +127,6 @@ impl DiagnosticCache {
     /// Whether the cache holds no retained file reports.
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
-    }
-
-    /// Number of retained file reports.
-    pub fn len(&self) -> usize {
-        self.files.len()
     }
 
     /// Look up `file`'s retained report if it was computed at `level`.
@@ -485,7 +470,7 @@ mod tests {
         )
         .unwrap();
         // First reports J06010; Second had J06010 deduplicated out of its final
-        // diagnostics, yet still records `has_source_path_miss == true`.
+        // diagnostics, yet still records the miss.
         assert!(
             reports[0]
                 .diagnostics
@@ -505,13 +490,13 @@ mod tests {
             cache
                 .get(second_id, AvailabilityLevel::FullSemantic)
                 .unwrap()
-                .has_source_path_miss()
+                .has_source_path_miss
         );
         assert!(
             !cache
                 .get(other_id, AvailabilityLevel::FullSemantic)
                 .unwrap()
-                .has_source_path_miss()
+                .has_source_path_miss
         );
 
         // Direction 1: body edit removes First's reference to p.A.

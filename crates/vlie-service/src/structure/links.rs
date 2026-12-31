@@ -30,6 +30,7 @@ pub fn document_links(db: &dyn Db, document: &SyntaxDocument) -> Vec<(TextRange,
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
     {
+        db.unwind_if_revision_cancelled();
         let carries_text = matches!(
             token.kind(),
             SyntaxKind::LINE_COMMENT
@@ -61,19 +62,27 @@ pub fn document_links(db: &dyn Db, document: &SyntaxDocument) -> Vec<(TextRange,
 }
 
 /// Every `http://` or `https://` address in `text`, with its byte offset,
-/// ending at whitespace, a quote, or a closing bracket or trailing
-/// punctuation that ends a sentence.
+/// ending at whitespace, a quote, the backslash of an escape sequence, or a
+/// closing bracket or trailing punctuation that ends a sentence.
 pub(super) fn urls(text: &str) -> Vec<(usize, &str)> {
     let mut found = Vec::new();
     let mut from = 0;
-    while let Some((at, scheme_len)) = ["https://", "http://"]
-        .iter()
-        .filter_map(|scheme| text[from..].find(scheme).map(|i| (from + i, scheme.len())))
-        .min()
-    {
+    // One search for what both schemes start with, because a search for a
+    // scheme the text doesn't hold reads the rest of it at each address.
+    while let Some(at) = text[from..].find("http").map(|i| from + i) {
         let rest = &text[at..];
+        let Some(scheme_len) = ["https://", "http://"]
+            .into_iter()
+            .find(|scheme| rest.starts_with(scheme))
+            .map(str::len)
+        else {
+            from = at + "http".len();
+            continue;
+        };
         let mut end = rest
-            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | '}'))
+            .find(|c: char| {
+                c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | '}' | '\\')
+            })
             .unwrap_or(rest.len());
         while end > 0 && rest[..end].ends_with(['.', ',', ';', ':', ')', ']', '*']) {
             end -= 1;
@@ -81,7 +90,7 @@ pub(super) fn urls(text: &str) -> Vec<(usize, &str)> {
         if end > scheme_len {
             found.push((at, &rest[..end]));
         }
-        from = at + end.max(1);
+        from = at + end;
     }
     found
 }

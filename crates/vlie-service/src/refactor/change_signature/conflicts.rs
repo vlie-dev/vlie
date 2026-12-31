@@ -7,35 +7,20 @@
 use rustc_hash::FxHashSet;
 use vlie_def::{ClassViewKey, MemberDeclKind, Modifiers};
 use vlie_hir::MemberId;
-use vlie_salsa::{Db, TypeId};
+use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use super::call::Call;
 use super::declaration::Declaration;
 use super::effects::Evaluation;
 use super::{Change, Refusal};
-use crate::moniker::{erased_parameters, param_erasures, same_erasure};
+use crate::implementation::ChangedMethod;
+use crate::moniker::{erased_parameters, param_type_refs, same_erasure};
 use crate::navigation::type_decl;
 use crate::references::{ReferenceKind, aliased_references, find_references_in};
 use crate::signature::Call as Resolution;
 
-/// What `parameters` has for each parameter of `declaration`, its receiver
-/// first, once `change` is made.
-fn changed<T>(
-    declaration: &Declaration<'_>,
-    change: Change<'_>,
-    mut parameters: Vec<T>,
-    added: T,
-) -> Vec<T> {
-    let receivers = usize::from(declaration.item.receiver_type.is_some());
-    match change {
-        Change::Remove(index) => {
-            parameters.remove(index + receivers);
-        }
-        Change::Swap(left) => parameters.swap(left + receivers, left + receivers + 1),
-        Change::Add(parameter) => parameters.insert(parameter.index + receivers, added),
-    }
-    parameters
-}
+/// The erased parameters of one method.
+type Erased = Vec<(Option<String>, vlie_def::TypeRef)>;
 
 /// The full signature and the overloads obtained by dropping defaults
 /// from right to left, with extension receivers left in place.
@@ -56,12 +41,14 @@ fn projected<T: Clone>(
     signatures
 }
 
-fn member_signatures<'db>(
+/// `parameters`, one item for each JVM parameter of `member`, and those of
+/// the overloads that `@JvmOverloads` generates for it.
+pub(in crate::refactor) fn member_signatures<'db, T: Clone>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     member: MemberId<'db>,
-) -> Vec<Vec<(Option<String>, vlie_def::TypeRef)>> {
-    let parameters = erased_parameters(db, view, member.owner, member.index);
+    parameters: Vec<T>,
+) -> Vec<Vec<T>> {
     let Some(found) = type_decl(db, view, member.owner).member(db, member.index) else {
         return vec![parameters];
     };
@@ -92,31 +79,33 @@ fn member_signatures<'db>(
 pub(super) fn signature(declaration: &Declaration<'_>, change: Change<'_>) -> Result<(), Refusal> {
     let (db, view, owner) = (declaration.db, declaration.view, declaration.member.owner);
     let index = declaration.member.index;
-    let added_type = if let Change::Add(added) = change {
-        added.expected.clone()
-    } else {
-        vlie_def::TypeRef::Error
-    };
-    let added_open = crate::moniker::open_parameter_erasure(db, owner, &added_type);
-    let added_erasure = crate::moniker::parameter_erasure(db, owner, index, &added_type);
-    let new = changed(
-        declaration,
-        change,
+    let receivers = usize::from(declaration.item.receiver_type.is_some());
+    let new = change.apply(
+        receivers,
         erased_parameters(db, view, owner, index),
-        (added_erasure, added_type),
+        |added| {
+            let erasure = crate::moniker::parameter_erasure(db, owner, index, &added.expected);
+            (erasure, added.expected.clone())
+        },
     );
-    let defaults = changed(
-        declaration,
-        change,
-        std::iter::repeat_n(false, usize::from(declaration.item.receiver_type.is_some()))
+    if constructors(declaration)
+        .iter()
+        .any(|constructor| same_erasure(&new, constructor))
+    {
+        return Err(Refusal::SignatureTaken);
+    }
+    let defaults = change.apply(
+        receivers,
+        std::iter::repeat_n(false, receivers)
             .chain((0..declaration.parameters.len()).map(|index| declaration.has_default(index)))
             .collect(),
-        true,
+        |_| true,
     );
     let signatures = projected(new, defaults.clone(), declaration.jvm_overloads());
     let name = declaration.item.name.as_str();
     let clashes = |member: MemberId<'_>| {
-        let theirs = member_signatures(db, view, member);
+        let theirs = erased_parameters(db, view, member.owner, member.index);
+        let theirs = member_signatures(db, view, member, theirs);
         signatures
             .iter()
             .any(|mine| theirs.iter().any(|theirs| same_erasure(mine, theirs)))
@@ -143,14 +132,11 @@ pub(super) fn signature(declaration: &Declaration<'_>, change: Change<'_>) -> Re
         if accessor_taken || members.iter().copied().any(clashes) {
             return Err(Refusal::SignatureTaken);
         }
-        if let Change::Add(added) = change {
-            check_overload_calls(
-                declaration,
-                added,
-                members.into_iter().map(|member| (view, member)),
-            )?;
-        }
-        return Ok(());
+        return check_overload_calls(
+            declaration,
+            change,
+            members.into_iter().map(|member| (view, member)),
+        );
     }
     let members: Vec<_> = methods(db, view, owner, name)
         .into_iter()
@@ -160,49 +146,71 @@ pub(super) fn signature(declaration: &Declaration<'_>, change: Change<'_>) -> Re
         return Err(Refusal::SignatureTaken);
     }
     let mut other_members: Vec<_> = members.into_iter().map(|member| (view, member)).collect();
-    // A type variable of either class can stand for any type.
-    let new_open = changed(
-        declaration,
-        change,
-        param_erasures(db, view, owner, index),
-        added_open,
+    let types = change.apply(
+        receivers,
+        param_type_refs(db, view, owner, index),
+        |added| added.expected.clone(),
     );
-    let open_signatures = projected(new_open, defaults, declaration.jvm_overloads());
+    let types = projected(types, defaults, declaration.jvm_overloads());
+    let changed = ChangedMethod::new(db, view, declaration.member, &types);
     for (view, class) in crate::implementation::related_classes(db, view, owner) {
+        db.unwind_if_revision_cancelled();
         let relatives = methods(db, view, class, name);
-        let overridden = relatives.iter().copied().any(|member| {
-            let theirs = member_signatures(db, view, member);
-            let open = param_erasures(db, view, member.owner, member.index);
-            signatures
-                .iter()
-                .zip(&open_signatures)
-                .any(|(new, new_open)| {
-                    theirs.iter().any(|theirs| {
-                        same_erasure(new, theirs)
-                            || theirs.len() == open.len()
-                                && theirs.len() == new.len()
-                                && new.iter().zip(theirs).zip(new_open.iter().zip(&open)).all(
-                                    |((mine, theirs), (new_open, open))| {
-                                        new_open.is_none() || open.is_none() || mine.0 == theirs.0
-                                    },
-                                )
-                    })
-                })
+        let overridden = relatives.iter().any(|&member| {
+            let theirs = param_type_refs(db, view, member.owner, member.index);
+            changed.collides(view, member, &member_signatures(db, view, member, theirs))
         });
         if overridden {
             return Err(Refusal::WouldOverride);
         }
-        if matches!(change, Change::Add(_)) {
-            other_members.extend(relatives.into_iter().map(|member| (view, member)));
-        }
+        other_members.extend(relatives.into_iter().map(|member| (view, member)));
     }
-    if let Change::Add(added) = change {
-        check_overload_calls(declaration, added, other_members)?;
-    }
-    Ok(())
+    check_overload_calls(declaration, change, other_members)
 }
 
-fn methods<'db>(
+/// The parameters of each constructor that shares a scope with a Kotlin
+/// function of its class's name. Kotlin calls the two alike, so no two of
+/// them take the same parameters.
+fn constructors(declaration: &Declaration<'_>) -> Vec<Erased> {
+    let (db, view, owner) = (declaration.db, declaration.view, declaration.member.owner);
+    if !declaration.is_kotlin() || declaration.item.receiver_type.is_some() {
+        return Vec::new();
+    }
+    let name = declaration.item.name.as_str();
+    let class = if type_decl(db, view, owner).is_kotlin_file_facade(db) {
+        let package = crate::navigation::file_package(db, declaration.file);
+        vlie_def::ScopedTypeIndex::new(db, declaration.file.file_id(db))
+            .lookup(&package, name)
+            .first()
+            .copied()
+    } else {
+        vlie_def::declared_nested_type_id_in(db, view, owner, name)
+    };
+    // A class of another module declares nothing in this one's scope.
+    let Some(class) = class.filter(|class| matches!(class.origin(db), DeclOrigin::Source(_)))
+    else {
+        return Vec::new();
+    };
+    let decl = type_decl(db, view, class);
+    if !decl.kind(db).is_class_like() {
+        return Vec::new();
+    }
+    let members = decl.members(db);
+    let mut declared = members
+        .iter()
+        .filter(|member| matches!(member.kind, MemberDeclKind::Constructor { .. }))
+        .peekable();
+    if declared.peek().is_none() {
+        return vec![Vec::new()];
+    }
+    declared
+        .filter(|constructor| constructor.visibility != vlie_def::Visibility::Private)
+        .map(|constructor| erased_parameters(db, view, class, constructor.member_index))
+        .collect()
+}
+
+/// The methods that `owner` itself declares by `name`.
+pub(in crate::refactor) fn methods<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     owner: TypeId<'db>,
@@ -302,16 +310,16 @@ fn same_member<'db>(
             == crate::symbol::SymbolId::of(db, &declaration.symbol())
 }
 
-/// Refuse an insertion when a call of a sibling overload can also bind to
-/// the changed function. Match argument shapes conservatively as with the
+/// Refuse `change` when a call of a sibling overload can also bind to the
+/// changed function. Match argument shapes conservatively as with the
 /// conflict check for the changed function's own calls.
 fn check_overload_calls<'db>(
     declaration: &Declaration<'db>,
-    added: &super::defaults::AddedParameter,
+    change: Change<'_>,
     members: impl IntoIterator<Item = (ClassViewKey<'db>, MemberId<'db>)>,
 ) -> Result<(), Refusal> {
     let db = declaration.db;
-    let parameters = super::call::parameters_after_add(declaration, added);
+    let parameters = super::call::parameters_after(declaration, change);
     let java = projected(
         parameters
             .iter()
@@ -325,9 +333,27 @@ fn check_overload_calls<'db>(
     );
     let receivers = usize::from(declaration.item.receiver_type.is_some());
     let continuations = usize::from(declaration.item.modifiers.contains(Modifiers::SUSPEND));
+    // How many arguments the changed function takes. Finding the calls of an
+    // overload that never takes as many would search the workspace in vain.
+    let variadic = parameters.iter().any(|parameter| parameter.is_vararg);
+    let fewest = parameters
+        .iter()
+        .filter(|parameter| !parameter.has_default && !parameter.is_vararg)
+        .count();
+    let hidden = receivers + continuations;
+    let shares_count = |view, member| {
+        variadic
+            || (fewest..=parameters.len()).any(|count| {
+                takes(db, view, member, count, true)
+                    || takes(db, view, member, count + hidden, false)
+            })
+    };
     let mut seen = FxHashSet::default();
     for (view, member) in members {
-        if same_member(declaration, view, member) || !seen.insert((view, member)) {
+        if same_member(declaration, view, member)
+            || !seen.insert((view, member))
+            || !shares_count(view, member)
+        {
             continue;
         }
         let symbol = vlie_hir::DefKind::Function(member);
@@ -383,22 +409,20 @@ fn check_overload_calls<'db>(
     Ok(())
 }
 
-/// Whether `call` keeps its target within `family` when called with
-/// `arguments` arguments and `new_name` (reusing `#810`'s overload check).
+/// The methods outside `family` that `call` could mean by the number of its
+/// arguments, once it has `arguments` of them and calls `new_name`.
 ///
 /// # Errors
-/// Returns [`Refusal::UnresolvedCall`] when the call's overloads are unknown,
-/// or [`Refusal::OtherOverload`] when another overload in scope can accept
-/// `arguments` arguments.
-pub(in crate::refactor) fn overload_for_family<'db>(
+/// Returns [`Refusal::UnresolvedCall`] when the call's overloads are unknown.
+pub(in crate::refactor) fn rivals_of_family<'db>(
+    db: &'db dyn Db,
     evaluation: &Evaluation<'_>,
     family: &[vlie_hir::DefKind<'db>],
     call: &Call,
     new_name: &str,
     name_changed: bool,
     arguments: usize,
-) -> Result<(), Refusal> {
-    let db = evaluation.db;
+) -> Result<Vec<MemberId<'db>>, Refusal> {
     let start =
         vlie_parser::positioning::significant_range(evaluation.root, call.node.text_range())
             .start();
@@ -408,7 +432,7 @@ pub(in crate::refactor) fn overload_for_family<'db>(
         .iter()
         .map(|sym| crate::symbol::SymbolId::of(db, sym))
         .collect();
-    let is_in_family = |member: MemberId<'_>| {
+    let is_in_family = |member: MemberId<'db>| {
         family.iter().any(|sym| {
             matches!(
                 *sym,
@@ -430,6 +454,10 @@ pub(in crate::refactor) fn overload_for_family<'db>(
         }
     };
 
+    let is_rival = |&member: &MemberId<'db>| {
+        !is_in_family(member) && takes(db, access.view, member, arguments, kotlin)
+    };
+
     let is_constructor = family
         .iter()
         .any(|sym| matches!(sym, vlie_hir::DefKind::Constructor(_)));
@@ -443,19 +471,18 @@ pub(in crate::refactor) fn overload_for_family<'db>(
                 owners.push(m.owner);
             }
         }
+        let mut rivals = Vec::new();
         for owner in owners {
-            for member in type_decl(db, access.view, owner)
-                .members(db)
-                .iter()
-                .filter(|m| matches!(m.kind, MemberDeclKind::Constructor { .. }))
-                .map(|m| MemberId::new(owner, m.member_index))
-            {
-                if !is_in_family(member) && takes(db, access.view, member, arguments, kotlin) {
-                    return Err(Refusal::OtherOverload(new_name.into()));
-                }
-            }
+            rivals.extend(
+                type_decl(db, access.view, owner)
+                    .members(db)
+                    .iter()
+                    .filter(|m| matches!(m.kind, MemberDeclKind::Constructor { .. }))
+                    .map(|m| MemberId::new(owner, m.member_index))
+                    .filter(is_rival),
+            );
         }
-        return Ok(());
+        return Ok(rivals);
     }
 
     if !name_changed {
@@ -463,46 +490,37 @@ pub(in crate::refactor) fn overload_for_family<'db>(
         let Some(Resolution::Members(found)) = resolution else {
             return Err(Refusal::UnresolvedCall);
         };
-        if found
-            .overloads
-            .into_iter()
-            .filter(|&member| !is_in_family(member))
-            .any(|member| takes(db, access.view, member, arguments, kotlin))
-        {
-            return Err(Refusal::OtherOverload(new_name.into()));
-        }
-        return Ok(());
+        return Ok(found.overloads.into_iter().filter(is_rival).collect());
     }
 
-    // When the method is renamed, check whether any method named `new_name` on
-    // the call's receiver hierarchy (or the family owners' hierarchies) could
-    // accept `arguments` arguments.
-    let mut owners: Vec<TypeId<'_>> = Vec::new();
-    for sym in family {
-        if let Some(owner) = crate::symbol::owner_of(sym)
-            && !owners.contains(&owner)
-        {
-            owners.push(owner);
-        }
-    }
+    // A subclass the call is made on can declare more methods named `new_name`
+    // than the family's classes.
+    let mut owners = match super::effects::receiver_class(db, evaluation, &call.callee) {
+        Some(class) => vec![class],
+        None => access.classes.clone(),
+    };
+    owners.extend(family.iter().filter_map(crate::symbol::owner_of));
+    let mut seen = FxHashSet::default();
+    owners.retain(|&owner| seen.insert(owner));
+    let mut rivals = Vec::new();
     for owner in owners {
         for class in std::iter::once(owner).chain(crate::implementation::all_supertypes(
             db,
             access.view,
             owner,
         )) {
-            for member in methods(db, access.view, class, new_name) {
-                if !is_in_family(member) && takes(db, access.view, member, arguments, kotlin) {
-                    return Err(Refusal::OtherOverload(new_name.into()));
-                }
-            }
+            rivals.extend(
+                methods(db, access.view, class, new_name)
+                    .into_iter()
+                    .filter(is_rival),
+            );
         }
     }
-    Ok(())
+    Ok(rivals)
 }
 
 /// Whether `member` can be called with `arguments` arguments, by their number.
-pub(in crate::refactor) fn takes<'db>(
+pub(crate) fn takes<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     member: MemberId<'db>,

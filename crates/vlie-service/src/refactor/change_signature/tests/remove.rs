@@ -3,7 +3,6 @@
 
 use super::*;
 
-/// The issue's first acceptance criterion.
 #[test]
 fn a_java_parameter_leaves_every_java_and_kotlin_call() {
     check(

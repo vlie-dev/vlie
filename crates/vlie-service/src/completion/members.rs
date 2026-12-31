@@ -6,38 +6,36 @@
 
 mod signature;
 
-use std::cell::OnceCell;
+use std::cell::{LazyCell, OnceCell};
 use std::sync::Arc;
 
-use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_common::SyntaxKind;
+use vlie_common::Language;
 use vlie_def::{MemberDeclKind, MemberItem, Modifiers, Name, TypeRef, Visibility};
 use vlie_hir::{DefKind, MemberId};
-use vlie_parser::SyntaxNode;
 use vlie_resolve::FileImportMap;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, WellKnownType};
+use vlie_salsa::{Db, SourceFile, TypeId, WellKnownType};
 
+use crate::access::{Access, is_body_class};
 use crate::implementation::member_supertypes;
-use crate::navigation::{def_target, is_type_declaration, type_decl};
-use crate::render::{param_text, parameters, type_ref_text};
+use crate::navigation::{def_target, type_decl};
+use crate::render::{parameters, type_ref_text};
 use crate::symbol::SymbolId;
 
 use self::signature::{Signature, WrittenParam};
+use super::expected::{score_declared, score_member};
+use super::items::parameter_texts;
 use super::{CompletionItem, CompletionKind, member_item, method_snippet};
 
 /// Where member completion reads the members of one receiver: the
-/// completing file, the receiver's class every member is read as a member
-/// of, and the cursor, whose position decides which private members it
-/// reaches.
+/// completing file and the receiver's class, every member being read as a
+/// member of it.
 struct Site<'db> {
     db: &'db dyn Db,
     file: SourceFile,
     receiver: TypeId<'db>,
-    at: TextSize,
     kotlin: bool,
-    root: SyntaxNode,
     imports: OnceCell<Arc<FileImportMap<'db>>>,
 }
 
@@ -51,27 +49,27 @@ impl<'db> Site<'db> {
         let resolved =
             vlie_infer::member_parameters(self.db, imports, self.receiver, declarer, index)
                 .map(|read| read.types);
-        let (params, mut variables): (Vec<TypeRef>, Vec<Name>) =
-            if is_local_or_anonymous(self.db, declarer) {
-                match vlie_hir::local_or_anon_members(self.db, declarer)
-                    .as_deref()
-                    .and_then(|items| items.get(index as usize))
-                {
-                    Some(MemberItem::Method(f)) => (
-                        f.params.iter().map(|p| p.type_ref.clone()).collect(),
-                        f.type_params.iter().map(|p| p.name.clone()).collect(),
-                    ),
-                    _ => (Vec::new(), Vec::new()),
-                }
-            } else {
-                let view = crate::navigation::view_of(self.db, self.file);
-                let params = parameters(self.db, view, MemberId::new(declarer, index))
-                    .into_iter()
-                    .map(|(_, ty)| ty)
-                    .collect();
-                (params, Vec::new())
-            };
-        if !is_local_or_anonymous(self.db, declarer) {
+        let (params, mut variables): (Vec<TypeRef>, Vec<Name>) = if is_body_class(self.db, declarer)
+        {
+            match vlie_hir::local_or_anon_members(self.db, declarer)
+                .as_deref()
+                .and_then(|items| items.get(index as usize))
+            {
+                Some(MemberItem::Method(f)) => (
+                    f.params.iter().map(|p| p.type_ref.clone()).collect(),
+                    f.type_params.iter().map(|p| p.name.clone()).collect(),
+                ),
+                _ => (Vec::new(), Vec::new()),
+            }
+        } else {
+            let view = crate::navigation::view_of(self.db, self.file);
+            let params = parameters(self.db, view, MemberId::new(declarer, index))
+                .into_iter()
+                .map(|(_, ty)| ty)
+                .collect();
+            (params, Vec::new())
+        };
+        if !is_body_class(self.db, declarer) {
             let view = crate::navigation::view_of(self.db, self.file);
             variables.extend(
                 type_decl(self.db, view, declarer)
@@ -88,99 +86,6 @@ impl<'db> Site<'db> {
                 .collect(),
         }
     }
-
-    /// Whether the cursor reaches a member of `declarer` with `visibility`.
-    /// A private member is reachable in Java anywhere inside the top-level
-    /// class that encloses its declaration (JLS 6.6.1), and in Kotlin inside
-    /// the class that declares it, or the class a companion object belongs
-    /// to; a local or anonymous class is such a class too (REQ-2527).
-    fn reaches(&self, declarer: TypeId<'db>, visibility: Visibility) -> bool {
-        if visibility != Visibility::Private {
-            return true;
-        }
-        let Some(declaration) = self.declaration(declarer) else {
-            return false;
-        };
-        let scope = if self.kotlin {
-            if is_companion(&declaration) {
-                declaration
-                    .ancestors()
-                    .skip(1)
-                    .find(|n| is_type_declaration(n.kind()))
-                    .unwrap_or(declaration)
-            } else {
-                declaration
-            }
-        } else {
-            declaration
-                .ancestors()
-                .filter(|n| is_type_declaration(n.kind()))
-                .last()
-                .unwrap_or(declaration)
-        };
-        scope.text_range().contains_inclusive(self.at)
-    }
-
-    /// The declaration of `declarer` in the completing file: a type
-    /// declaration, or the creation or object expression that declares an
-    /// anonymous class. `None` for a type another file or a library
-    /// declares, whose private members the cursor never reaches.
-    fn declaration(&self, declarer: TypeId<'db>) -> Option<SyntaxNode> {
-        let here = self.file.file_id(self.db);
-        let range: TextRange = match declarer.origin(self.db) {
-            DeclOrigin::Source(file) if vlie_salsa::same_declaring_file(self.db, file, here) => {
-                let location = crate::navigation::def_location(self.db, &DefKind::Type(declarer))?;
-                return vlie_salsa::same_declaring_file(self.db, location.file, here)
-                    .then(|| {
-                        crate::navigation::declaration_node(self.db, location.file, location.ast_id)
-                    })
-                    .flatten();
-            }
-            DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. }
-                if vlie_salsa::same_declaring_file(self.db, file, here) =>
-            {
-                let (func, index) = vlie_hir::declaring_body(self.db, declarer)?;
-                let body = vlie_hir::function_body(self.db, func);
-                let site = match declarer.origin(self.db) {
-                    DeclOrigin::Local { .. } => body
-                        .body
-                        .local_classes
-                        .get(index as usize)
-                        .map(|class| class.declaration_site.clone()),
-                    _ => body
-                        .body
-                        .anonymous_classes
-                        .get(index as usize)
-                        .and_then(|class| class.declaration_site.clone()),
-                }?;
-                site.file_range(vlie_hir::body_base_offset(self.db, func))
-            }
-            _ => return None,
-        };
-        self.root
-            .covering_element(range)
-            .into_node()
-            .filter(|node| node.text_range() == range)
-    }
-}
-
-/// Whether `declaration` is a Kotlin companion object.
-fn is_companion(declaration: &SyntaxNode) -> bool {
-    declaration.kind() == SyntaxKind::KT_OBJECT_DECL
-        && declaration
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-            .flat_map(|list| list.descendants_with_tokens())
-            .any(|t| t.as_token().is_some_and(|t| t.text() == "companion"))
-}
-
-/// Whether `tid` is a local or anonymous class, whose members
-/// `vlie_hir::local_or_anon_members` reads, since `type_decl` cannot.
-fn is_local_or_anonymous(db: &dyn Db, tid: TypeId<'_>) -> bool {
-    matches!(
-        tid.origin(db),
-        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
-    )
 }
 
 /// One method `members` has taken: where it is declared, and its
@@ -245,25 +150,19 @@ impl<'db> Taken<'db> {
 /// The members of `owner` and its supertypes a receiver can reach from the
 /// cursor at `at`: the static ones after a type, the instance ones after a
 /// value, both for a method reference (`statics` is `None`).
-pub(super) fn members(
-    db: &dyn Db,
-    file: SourceFile,
-    owner: TypeId<'_>,
+pub(super) fn members<'db>(
+    request: &super::Site<'db>,
+    owner: TypeId<'db>,
     statics: Option<bool>,
-    kotlin: bool,
-    at: TextSize,
 ) -> Vec<CompletionItem> {
-    let view = crate::navigation::view_of(db, file);
-    let root = vlie_parser::queries::full_cst(db, file).cst();
-    let access = crate::access::Access::at(db, file, &root, at);
-    let expected = super::expected::expected_type(&access, &root, at);
+    let access = &request.access;
+    let (db, file, view) = (access.db, access.file, access.view);
+    let kotlin = file.language(db) != Language::Java;
     let site = Site {
         db,
         file,
         receiver: owner,
-        at,
         kotlin,
-        root,
         imports: OnceCell::new(),
     };
     let mut out = Vec::new();
@@ -278,17 +177,20 @@ pub(super) fn members(
         .enumerate()
     {
         let base = if depth == 0 { 40 } else { 35 };
-        if is_local_or_anonymous(db, tid) {
+        // One lookup of the declaration answers for all its private members.
+        let private = LazyCell::new(|| access.reaches_private(tid));
+        let reaches = |visibility| visibility != Visibility::Private || *private;
+        if is_body_class(db, tid) {
             let Some(items) = vlie_hir::local_or_anon_members(db, tid) else {
                 continue;
             };
             for (index, item) in (0u32..).zip(items.iter()) {
                 let Some((mut completed, visibility)) =
-                    local_or_anon_member_item(db, tid, index, item, statics, kotlin)
+                    local_or_anon_member_item(access, tid, index, item, statics, kotlin)
                 else {
                     continue;
                 };
-                let new = site.reaches(tid, visibility)
+                let new = reaches(visibility)
                     && if completed.kind == CompletionKind::Method {
                         taken.insert_method(&site, &completed.label, tid, index)
                     } else {
@@ -296,6 +198,7 @@ pub(super) fn members(
                     };
                 if new {
                     completed.score += base;
+                    score_declared(request, &mut completed, MemberId::new(tid, index), item);
                     out.push(completed);
                 }
             }
@@ -306,7 +209,7 @@ pub(super) fn members(
         let decl = type_decl(db, view, tid);
         for member in decl.members(db).iter() {
             if matches!(member.kind, MemberDeclKind::Constructor { .. })
-                || !site.reaches(tid, member.visibility)
+                || !reaches(member.visibility)
                 || (member.visibility != Visibility::Private && !access.member(owner, tid, member))
             {
                 continue;
@@ -331,9 +234,7 @@ pub(super) fn members(
                 continue;
             }
             item.score += base;
-            if let Some(expected) = expected {
-                item.score += super::expected::member_match(&access, id, expected);
-            }
+            score_member(request, &mut item, id);
             if object {
                 item.score -= 30;
             }
@@ -348,13 +249,14 @@ pub(super) fn members(
 /// `type_decl` cannot index directly because `vlie-def` sits below
 /// `vlie-hir`.
 fn local_or_anon_member_item<'db>(
-    db: &'db dyn Db,
+    access: &Access<'db>,
     owner: TypeId<'db>,
     index: u32,
     member: &MemberItem,
     statics: Option<bool>,
     kotlin: bool,
 ) -> Option<(CompletionItem, Visibility)> {
+    let db = access.db;
     let id = MemberId::new(owner, index);
     let (label, kind, detail, snippet, deprecated, is_static, symbol, visibility) = match member {
         MemberItem::Method(f) => {
@@ -363,10 +265,7 @@ fn local_or_anon_member_item<'db>(
                 .iter()
                 .map(|p| (Some(p.name.as_str().to_owned()), p.type_ref.clone()))
                 .collect();
-            let shown: Vec<String> = params
-                .iter()
-                .map(|(name, ty)| param_text(name.as_deref(), ty, kotlin))
-                .collect();
+            let shown = parameter_texts(db, access.view, id, &params, kotlin);
             let snippet = method_snippet(f.name.as_str(), &params, kotlin);
             let returns = f.return_type.as_ref().map(|t| type_ref_text(t, kotlin));
             let detail = match returns {
@@ -422,10 +321,7 @@ fn local_or_anon_member_item<'db>(
             return None;
         }
     };
-    if let Some(want_static) = statics
-        && !kotlin
-        && want_static != is_static
-    {
+    if statics.is_some_and(|want_static| want_static != is_static) {
         return None;
     }
     Some((
@@ -449,6 +345,8 @@ fn local_or_anon_member_item<'db>(
 
 #[cfg(test)]
 mod tests {
+    use rowan::TextSize;
+    use vlie_common::Language;
     use vlie_salsa::TestDb;
 
     use super::super::completion;
@@ -599,6 +497,50 @@ fun use(c: Child) {
                 pos("ext") < pos(any_member),
                 "{any_member} should rank after extensions: {names:?}"
             );
+        }
+    }
+
+    /// REQ-8773: the name of a class a Kotlin body declares is no value, so
+    /// it offers no instance member, as the name of any other class.
+    #[test]
+    fn a_kotlin_local_class_name_offers_no_instance_member() {
+        let text = "fun f() {\n    class L { fun own() {} }\n    L.\n}\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "L."));
+        let names = labels(&found);
+        assert!(!names.contains(&"own"), "{names:?}");
+    }
+
+    /// REQ-8773: a parameter that takes any number of arguments is shown as
+    /// the language declares it, for a method of a class in a body too.
+    #[test]
+    fn a_variadic_parameter_is_shown_as_it_is_declared() {
+        for (language, text, detail) in [
+            (
+                Language::Java,
+                "class A { void f() { class L { void v(int a, int... b) {} } new L().",
+                "(int a, int... b)",
+            ),
+            (
+                Language::Kotlin,
+                "fun f() {\n    class L { fun v(a: Int, vararg b: Int) {} }\n    L().",
+                "(a: Int, vararg b: Int)",
+            ),
+            (
+                Language::Kotlin,
+                "fun Int.v(a: Int, vararg b: Int) {}\nfun f() {\n    1.",
+                "(a: Int, vararg b: Int)",
+            ),
+        ] {
+            let mut db = TestDb::new();
+            let file = db.add_file_lang(&format!("{text}\n}} }}\n"), language).0;
+            db.seal_workspace();
+            let found = completion(db.db(), file, TextSize::of(text));
+            let item = found.items.iter().find(|item| item.label == "v");
+            let shown = item.and_then(|item| item.detail.as_deref());
+            assert_eq!(shown, Some(detail), "{text}");
         }
     }
 }

@@ -3,42 +3,46 @@
 
 //! Connected override family resolution for Java change signature.
 
+use std::sync::Arc;
+
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::{ClassViewKey, FunctionItem, MemberItem, Modifiers, Visibility};
 use vlie_hir::{DefKind, MemberId};
 use vlie_parser::SyntaxNode;
+use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 use crate::navigation::{
     declaration_node, declaration_node_at, def_location, header_name, symbol_view, type_decl,
 };
 use crate::refactor::change_signature::Refusal;
+use crate::references::OverrideFamily;
 
 /// One workspace declaration in the override family of a Java method or
 /// constructor.
 #[derive(Clone, PartialEq, Eq)]
-pub struct FamilyMember<'db> {
+pub(super) struct FamilyMember<'db> {
     /// The method or constructor symbol.
-    pub symbol: DefKind<'db>,
+    pub(super) symbol: DefKind<'db>,
     /// The declaring type.
-    pub owner: TypeId<'db>,
+    pub(super) owner: TypeId<'db>,
     /// The member ID inside `owner`.
-    pub member: MemberId<'db>,
+    pub(super) member: MemberId<'db>,
     /// The workspace source file declaring this member.
-    pub file: SourceFile,
+    pub(super) file: SourceFile,
     /// The class view of `file`.
-    pub view: ClassViewKey<'db>,
+    pub(super) view: ClassViewKey<'db>,
     /// Whether this member is a constructor.
-    pub is_constructor: bool,
+    pub(super) is_constructor: bool,
     /// Whether the declaring type is an interface or annotation interface.
-    pub is_interface_member: bool,
+    pub(super) is_interface_member: bool,
     /// Whether this member has no body (`abstract` or interface method without
     /// `default`/`static`/`private` body).
-    pub is_abstract: bool,
+    pub(super) is_abstract: bool,
     /// Whether no other member of the family belongs to a supertype of `owner`.
-    pub is_root: bool,
+    pub(super) is_root: bool,
 }
 
 impl std::fmt::Debug for FamilyMember<'_> {
@@ -54,14 +58,14 @@ impl std::fmt::Debug for FamilyMember<'_> {
 
 impl<'db> FamilyMember<'db> {
     /// Whether this declaration lives in a Kotlin file.
-    pub fn is_kotlin(&self, db: &dyn Db) -> bool {
+    pub(super) fn is_kotlin(&self, db: &dyn Db) -> bool {
         self.file.language(db).is_kotlin()
     }
 
     /// Resolves this member's full-CST declaration node (`METHOD_DECL`,
     /// `CONSTRUCTOR_DECL`, or `KT_FUN_DECL`), including members of anonymous
     /// and local classes.
-    pub(crate) fn cst_node(&self, db: &dyn Db) -> Option<SyntaxNode> {
+    pub(super) fn cst_node(&self, db: &dyn Db) -> Option<SyntaxNode> {
         let root = vlie_parser::queries::full_cst(db, self.file).cst();
         if let Some(location) = def_location(db, &self.symbol)
             && let Some(stub_node) = declaration_node(db, location.file, location.ast_id)
@@ -82,7 +86,7 @@ impl<'db> FamilyMember<'db> {
 
 /// Resolves the connected override family of `symbol` (a workspace Java method
 /// or constructor) and verifies that every member lives in editable workspace
-/// sources (`REQ-1440`).
+/// sources.
 ///
 /// For a constructor or a `private`/`static` method, the family holds only
 /// `symbol`. For an overridable method, the family includes every overridden
@@ -93,18 +97,17 @@ impl<'db> FamilyMember<'db> {
 /// # Errors
 /// Returns [`Refusal::LibraryMember`] when any overridden or overriding member
 /// is outside workspace sources, [`Refusal::UnknownSupertype`] when a
-/// supertype of an overridable member does not resolve, or another [`Refusal`]
+/// supertype of an overridable member does not resolve,
+/// [`Refusal::InvalidOption`] when an unresolved parameter type leaves open
+/// whether a method belongs to the family, or another [`Refusal`]
 /// when a member is generated, native, an entry point, or has a syntax error.
-pub fn override_family<'db>(
+pub(super) fn override_family<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     symbol: DefKind<'db>,
 ) -> Result<Vec<FamilyMember<'db>>, Refusal> {
     match symbol {
-        DefKind::Constructor(member) => {
-            let entry = validate_constructor(db, view, member)?;
-            Ok(vec![entry])
-        }
+        DefKind::Constructor(member) => Ok(vec![validate_constructor(db, member)?]),
         DefKind::Function(member) => method_family(db, view, member),
         _ => Err(Refusal::NotACall),
     }
@@ -112,7 +115,6 @@ pub fn override_family<'db>(
 
 fn validate_constructor<'db>(
     db: &'db dyn Db,
-    _view: ClassViewKey<'db>,
     member: MemberId<'db>,
 ) -> Result<FamilyMember<'db>, Refusal> {
     let source = source_file_of(db, member.owner)?;
@@ -164,21 +166,32 @@ fn method_family<'db>(
         || item.visibility == Visibility::Private
         || class.is_kotlin_file_facade(db);
 
-    let raw_symbols: Vec<DefKind<'db>> = if non_virtual {
-        vec![DefKind::Function(member)]
+    let seed = DefKind::Function(member);
+    let connected = if non_virtual {
+        OverrideFamily {
+            members: vec![seed],
+            certain: true,
+        }
     } else {
-        collect_connected_methods(db, initial_view, DefKind::Function(member))?
+        crate::implementation::connected_family(db, initial_view, seed)
     };
+    let raw_symbols = connected.members;
 
     // Check first whether any member of the override family lives outside
     // workspace sources (library/JDK bytecode) before checking local
     // supertype resolution, so a library override always reports
-    // `Refusal::LibraryMember` (REQ-1440).
+    // `Refusal::LibraryMember`.
     for sym in &raw_symbols {
         let DefKind::Function(m) = sym else {
             return Err(Refusal::NotACall);
         };
         let _ = source_file_of(db, m.owner)?;
+    }
+    if !connected.certain {
+        return Err(Refusal::InvalidOption(SmolStr::new_static(
+            "the method may override another one, or be overridden, \
+             as a type of its parameters doesn't resolve",
+        )));
     }
 
     let mut members = Vec::with_capacity(raw_symbols.len());
@@ -214,36 +227,6 @@ fn method_family<'db>(
     });
 
     Ok(members)
-}
-
-/// Walks the connected override family (including interface methods implemented
-/// through workspace subtypes) using an explicit worklist.
-fn collect_connected_methods<'db>(
-    db: &'db dyn Db,
-    initial_view: ClassViewKey<'db>,
-    seed: DefKind<'db>,
-) -> Result<Vec<DefKind<'db>>, Refusal> {
-    let mut worklist = vec![seed];
-    let mut seen: FxHashSet<DefKind<'db>> = FxHashSet::default();
-    seen.insert(seed);
-    let mut collected = Vec::new();
-    while let Some(current) = worklist.pop() {
-        collected.push(current);
-        for related in crate::references::override_family(db, &current) {
-            if seen.insert(related) {
-                worklist.push(related);
-            }
-        }
-        if let DefKind::Function(m) = current {
-            let view = crate::references::declaring_view(db, m.owner).unwrap_or(initial_view);
-            for iface_method in crate::implementation::implemented_through_subtypes(db, view, m) {
-                if seen.insert(iface_method) {
-                    worklist.push(iface_method);
-                }
-            }
-        }
-    }
-    Ok(collected)
 }
 
 fn validate_method_member<'db>(
@@ -367,7 +350,7 @@ fn is_entry_point(item: &FunctionItem) -> bool {
 }
 
 /// Reads the [`FunctionItem`] of a source, local, or anonymous class method.
-pub(crate) fn member_function_item(db: &dyn Db, member: MemberId<'_>) -> Option<FunctionItem> {
+pub(super) fn member_function_item(db: &dyn Db, member: MemberId<'_>) -> Option<FunctionItem> {
     if let Some(MemberItem::Method(f)) = crate::navigation::body_member_item(db, member) {
         return Some(f);
     }
@@ -389,7 +372,7 @@ pub(crate) fn member_function_item(db: &dyn Db, member: MemberId<'_>) -> Option<
 }
 
 /// Reads the [`vlie_def::ConstructorItem`] of a source class constructor.
-pub(crate) fn member_constructor_item(
+pub(super) fn member_constructor_item(
     db: &dyn Db,
     member: MemberId<'_>,
 ) -> Option<vlie_def::ConstructorItem> {
@@ -406,7 +389,7 @@ pub(crate) fn member_constructor_item(
 
 /// Extracts parameter nodes (excluding Java receiver parameters) from a
 /// declaration CST node.
-pub(crate) fn value_parameter_nodes(node: &SyntaxNode) -> Option<(SyntaxNode, Vec<SyntaxNode>)> {
+pub(super) fn value_parameter_nodes(node: &SyntaxNode) -> Option<(SyntaxNode, Vec<SyntaxNode>)> {
     let list = node
         .children()
         .find(|c| matches!(c.kind(), SyntaxKind::PARAM_LIST | SyntaxKind::KT_PARAM_LIST))?;
@@ -421,7 +404,23 @@ pub(crate) fn value_parameter_nodes(node: &SyntaxNode) -> Option<(SyntaxNode, Ve
 }
 
 /// Reads the written name of a parameter node.
-pub(crate) fn param_node_name(param: &SyntaxNode) -> Option<SmolStr> {
+pub(super) fn param_node_name(param: &SyntaxNode) -> Option<SmolStr> {
     let tok = header_name(param)?;
     Some(vlie_parser::identifier_name(tok.text()).into())
+}
+
+/// The imports that the types in the declaration of `member` are read with,
+/// those of `file` for a member of a class file.
+pub(super) fn member_imports<'db>(
+    db: &'db dyn Db,
+    member: MemberId<'db>,
+    file: SourceFile,
+) -> Arc<FileImportMap<'db>> {
+    let declaring = match member.owner.origin(db) {
+        DeclOrigin::Source(file)
+        | DeclOrigin::Anonymous { file, .. }
+        | DeclOrigin::Local { file, .. } => db.lookup_file(file),
+        _ => None,
+    };
+    vlie_resolve::file_import_map(db, declaring.unwrap_or(file))
 }

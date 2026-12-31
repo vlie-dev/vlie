@@ -15,6 +15,7 @@ use super::declaration::{
     ModifierKeyword, extract_java_modifiers, extract_java_type_params, keyword_to_make_modifier,
     write_adapted_java_type,
 };
+use super::exceptions::{added_defaults, declared_exceptions, extends};
 use super::family::{FamilyMember, param_node_name};
 use super::options::check_java_identifier;
 use crate::navigation::header_name;
@@ -76,41 +77,24 @@ pub(super) fn build_java_delegating_overload<'db>(
             }
         }
     }
+    for default in added_defaults(sig) {
+        default.check_free(db, |name| old_names.iter().any(|old| old == name))?;
+    }
     let arg_text = forwarded.join(", ");
 
-    // Keep old `throws` plus any newly added exceptions so calling the new
-    // method from the delegating overload compiles cleanly (REQ-9802).
-    let mut delegating_throws: Vec<java::Type> = node
-        .children()
-        .find(|c| c.kind() == THROWS_LIST)
-        .into_iter()
-        .flat_map(|list| list.children().filter_map(java::Type::cast))
-        .collect();
-    if let Some(new_throws) = &sig.throws {
-        let existing_texts: Vec<String> = delegating_throws
-            .iter()
-            .map(|t| t.syntax().text().to_string().trim().to_owned())
-            .collect();
-        for (sem, _, _) in new_throws {
-            let written = write_adapted_java_type(db, entry, sig, *sem, writer)?;
-            let text = written.syntax().text().to_string();
-            if !existing_texts.iter().any(|e| e == text.trim()) {
-                delegating_throws.push(written);
-            }
-        }
-    }
-    let empty_block = make::block(&[]);
-
+    let throws = delegating_throws(db, entry, node, sig, writer)?;
+    let ident = {
+        let name = header_name(node).ok_or(Refusal::SyntaxError)?;
+        check_java_identifier(name.text(), release, make::NameContext::Ordinary)?
+    };
     let header = if entry.is_constructor {
-        let ctor_name = header_name(node).ok_or(Refusal::SyntaxError)?;
-        let ident = check_java_identifier(ctor_name.text(), release, make::NameContext::Ordinary)?;
         let built = make::constructor(&make::Constructor {
             modifiers: &modifiers,
             type_parameters: &type_params,
             name: &ident,
             parameters: &orig_params,
-            throws: &delegating_throws,
-            body: &empty_block,
+            throws: &throws,
+            body: &make::block(&[]),
         });
         let text = built.syntax().text().to_string();
         text.strip_suffix(" {}")
@@ -118,24 +102,11 @@ pub(super) fn build_java_delegating_overload<'db>(
             .trim_end()
             .to_owned()
     } else {
-        let old_name = header_name(node).ok_or(Refusal::SyntaxError)?;
-        let ident = check_java_identifier(old_name.text(), release, make::NameContext::Ordinary)?;
-        let old_ret = if node
-            .children_with_tokens()
-            .filter_map(rowan::NodeOrToken::into_token)
-            .any(|t| t.kind() == VOID_KW)
-        {
-            None
-        } else {
-            Some(
-                node.children()
-                    .find_map(java::Type::cast)
-                    .ok_or(Refusal::SyntaxError)?,
-            )
-        };
-        let result = match &old_ret {
+        let written = node.children().find_map(java::Type::cast);
+        let result = match &written {
             Some(ty) => make::MethodResult::Type(ty),
-            None => make::MethodResult::Void,
+            None if sig.old_is_void => make::MethodResult::Void,
+            None => return Err(Refusal::SyntaxError),
         };
         let built = make::method(&make::Method {
             modifiers: &modifiers,
@@ -143,7 +114,7 @@ pub(super) fn build_java_delegating_overload<'db>(
             result,
             name: &ident,
             parameters: &orig_params,
-            throws: &delegating_throws,
+            throws: &throws,
             body: None,
         });
         let text = built.syntax().text().to_string();
@@ -161,6 +132,49 @@ pub(super) fn build_java_delegating_overload<'db>(
         format!("{{ return {}({arg_text}); }}", sig.new_name)
     };
     Ok(format!("{header} {body}"))
+}
+
+/// What the delegating overload throws: the types that `node` declares,
+/// those that the method it calls newly declares, and those that evaluating
+/// the new arguments throws.
+fn delegating_throws<'db>(
+    db: &'db dyn Db,
+    entry: &FamilyMember<'db>,
+    node: &SyntaxNode,
+    sig: &ResolvedSignature<'db>,
+    writer: &mut TypeWriter<'db>,
+) -> Result<Vec<java::Type>, Refusal> {
+    let mut throws: Vec<java::Type> = node
+        .children()
+        .find(|c| c.kind() == THROWS_LIST)
+        .into_iter()
+        .flat_map(|list| list.children().filter_map(java::Type::cast))
+        .collect();
+    if let Some(new_throws) = &sig.throws {
+        let existing_texts: Vec<String> = throws
+            .iter()
+            .map(|t| t.syntax().text().to_string().trim().to_owned())
+            .collect();
+        for sem in new_throws {
+            let written = write_adapted_java_type(db, entry, sig, *sem, writer)?;
+            let text = written.syntax().text().to_string();
+            if !existing_texts.iter().any(|e| e == text.trim()) {
+                throws.push(written);
+            }
+        }
+    }
+    let mut declared = declared_exceptions(db, entry.member, entry.file);
+    declared.extend(sig.throws.iter().flatten());
+    for thrown in added_defaults(sig).flat_map(|default| default.thrown.iter().copied()) {
+        if !declared
+            .iter()
+            .any(|&by| extends(db, entry.view, thrown, by))
+        {
+            throws.push(write_adapted_java_type(db, entry, sig, thrown, writer)?);
+            declared.push(thrown);
+        }
+    }
+    Ok(throws)
 }
 
 fn is_override_annotation(ann: &java::Annotation) -> bool {

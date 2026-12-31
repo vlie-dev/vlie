@@ -426,6 +426,7 @@ pub fn text_search(
 
     let mut selected: FxHashSet<FileId> = FxHashSet::default();
     for &unit in symbol_units(db).iter() {
+        db.unwind_if_revision_cancelled();
         let files = unit_files(db, unit);
         if in_scope
             .as_ref()
@@ -443,8 +444,8 @@ pub fn text_search(
     }
 
     let mut search = TextSearch::default();
-    // Two views of one file share its path, so a match is reported once.
-    let mut seen: FxHashSet<(smol_str::SmolStr, TextRange)> = FxHashSet::default();
+    // Two views of one file share its path and text, so one is read.
+    let mut seen: FxHashSet<&str> = FxHashSet::default();
     let files = db
         .workspace()
         .map(|w| w.files(db).to_vec())
@@ -454,15 +455,15 @@ pub fn text_search(
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
+        if !seen.insert(source.path(db)) {
+            continue;
+        }
         search.files_read += 1;
         let text = source.content(db);
         for found in regex.find_iter(text) {
             let Some(range) = text_range(found.start(), found.end()) else {
                 continue;
             };
-            if !seen.insert((source.path(db).clone(), range)) {
-                continue;
-            }
             search.matches.push(TextMatch { file, range });
             if search.len() >= limit {
                 return Ok(search);
@@ -500,104 +501,36 @@ fn text_range(start: usize, end: usize) -> Option<TextRange> {
 }
 
 /// Add `regex`'s matches in the source archives the classpath's archives
-/// carry to `search`, until it holds `limit` matches. Each `.java` or `.kt`
-/// entry is the document of the top-level class it is named for, so a match
-/// names that document. A JDK's platform archive is read through its
-/// `src.zip` as a library document is.
+/// carry to `search`, until it holds `limit` matches. Each names the document
+/// that shows the matched file, whose offsets are the match's.
 fn search_library_sources(
     db: &dyn Db,
     regex: &regex::Regex,
     limit: usize,
     search: &mut TextSearch,
 ) {
-    let Some(classpath) = db.classpath() else {
-        return;
-    };
-    // Multiple classpath views (such as release views of a multi-release
-    // archive, `ct.sym`, or Kotlin source sets) can share one source archive.
-    // Group views by `(sources, layout)` so each archive entry is read once
-    // while entries exclusive to later views keep their owning view's prefix.
-    struct SourceArchiveGroup {
-        sources: std::path::PathBuf,
-        layout: crate::library::SourceLayout,
-        views: Vec<(smol_str::SmolStr, Arc<vlie_stubs::JarClassIndex>)>,
-    }
-    let mut groups: Vec<SourceArchiveGroup> = Vec::new();
-    let mut by_archive: FxHashMap<(std::path::PathBuf, crate::library::SourceLayout), usize> =
-        FxHashMap::default();
-    for (jar_index, entry) in classpath.jars(db).iter().enumerate() {
+    for archive in crate::library::source_archives(db) {
         db.unwind_if_revision_cancelled();
-        let Some((sources, layout)) = crate::library::attached_sources(entry) else {
+        let Some(mut sources) = archive.open() else {
             continue;
         };
-        let Ok(jar_index) = u32::try_from(jar_index) else {
-            continue;
-        };
-        let Some(archive) = crate::library::archive_hex(db, jar_index) else {
-            continue;
-        };
-        let classes = vlie_stubs::jar_class_index(db, entry.jar_id(db));
-        let group = match by_archive.get(&(sources.clone(), layout)).copied() {
-            Some(index) => &mut groups[index],
-            None => {
-                let index = groups.len();
-                by_archive.insert((sources.clone(), layout), index);
-                groups.push(SourceArchiveGroup {
-                    sources,
-                    layout,
-                    views: Vec::new(),
-                });
-                &mut groups[index]
-            }
-        };
-        group.views.push((archive, classes));
-    }
-    for group in groups {
-        db.unwind_if_revision_cancelled();
-        let Ok(file) = std::fs::File::open(&group.sources) else {
-            continue;
-        };
-        let Ok(mut zip) = zip::ZipArchive::new(file) else {
-            continue;
-        };
-        for index in 0..zip.len() {
+        for index in 0..sources.len() {
             db.unwind_if_revision_cancelled();
-            let Ok(mut source) = zip.by_index(index) else {
+            let Some(source) = sources.read(index) else {
                 continue;
             };
-            let Ok(name) = source.name().map(|name| name.into_owned()) else {
-                continue;
-            };
-            let binary = match group.layout {
-                crate::library::SourceLayout::Packages => Some(name.as_str()),
-                crate::library::SourceLayout::Modules => name.split_once('/').map(|(_, rest)| rest),
-            };
-            let Some(binary) = binary else {
-                continue;
-            };
-            let Some((binary, extension)) = binary
-                .strip_suffix(".java")
-                .map(|b| (b, "java"))
-                .or_else(|| binary.strip_suffix(".kt").map(|b| (b, "kt")))
-            else {
-                continue;
-            };
-            let Some(document) = group.views.iter().find_map(|(archive, classes)| {
-                let candidate = format!("{archive}/{binary}.{extension}");
-                let (_, dotted) = crate::library::parse_document_path(&candidate)?;
-                classes.class_path_for(&dotted).map(|_| candidate)
-            }) else {
-                continue;
-            };
-            let mut text = String::new();
-            if std::io::Read::read_to_string(&mut source, &mut text).is_err() {
+            search.files_read += 1;
+            let mut found = regex
+                .find_iter(source.text())
+                .filter_map(|found| text_range(found.start(), found.end()))
+                .peekable();
+            if found.peek().is_none() {
                 continue;
             }
-            search.files_read += 1;
-            for found in regex.find_iter(&text) {
-                let Some(range) = text_range(found.start(), found.end()) else {
-                    continue;
-                };
+            let Some(document) = archive.document_of(db, &mut sources, &source) else {
+                continue;
+            };
+            for range in found {
                 search.library_matches.push(LibraryTextMatch {
                     document: document.clone(),
                     range,
@@ -611,324 +544,4 @@ fn search_library_sources(
 }
 
 #[cfg(test)]
-mod tests {
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    fn query(pattern: &str) -> Query {
-        plan(&regex_syntax::Parser::new().parse(pattern).unwrap())
-    }
-
-    fn t(s: &str) -> Query {
-        Query::Trigram(pack(s.as_bytes()))
-    }
-
-    #[test]
-    fn a_literal_requires_each_of_its_trigrams() {
-        assert_eq!(
-            query("Clock"),
-            Query::And(vec![t("clo"), t("loc"), t("ock")])
-        );
-    }
-
-    #[test]
-    fn an_alternation_requires_one_branch() {
-        assert_eq!(
-            query("abcd|wxyz"),
-            Query::Or(vec![
-                Query::And(vec![t("abc"), t("bcd")]),
-                Query::And(vec![t("wxy"), t("xyz")]),
-            ])
-        );
-    }
-
-    #[test]
-    fn an_optional_part_or_a_short_literal_requires_nothing() {
-        assert_eq!(query("ab"), Query::All);
-        assert_eq!(query("(abc)?"), Query::All);
-        assert_eq!(query(".*"), Query::All);
-        assert_eq!(query("abc|x"), Query::All);
-    }
-
-    /// ASCII case folds to the index's lower case, so `(?i)` still narrows
-    /// the files; Unicode's extra case forms, such as the Kelvin sign for
-    /// `k`, add alternatives rather than dropping the constraint.
-    #[test]
-    fn a_case_insensitive_literal_still_requires_trigrams() {
-        assert_eq!(query("(?i)clue"), query("clue"));
-        let folded = query("(?i)clock");
-        assert_ne!(folded, Query::All);
-        let Query::Or(alternatives) = folded else {
-            panic!("expected one alternative per case form of k");
-        };
-        assert!(alternatives.contains(&query("clock")));
-    }
-
-    #[test]
-    fn a_wildcard_between_literals_requires_both() {
-        assert_eq!(query("abc.*xyz"), Query::And(vec![t("abc"), t("xyz")]));
-    }
-
-    /// SPC-0270: a search returns exactly what a scan of every file finds,
-    /// and reads only the files its trigrams select.
-    #[test]
-    fn a_search_equals_a_scan_and_reads_only_selected_files() {
-        let texts = [
-            "class Clock { int tick() { return 1; } }",
-            "class Timer { Clock clock; }",
-            "class Other { int unrelated; }",
-            "class Third { String label = \"tock\"; }",
-        ];
-        let mut db = TestDb::new();
-        let ids: Vec<FileId> = texts.iter().map(|t| db.add_java(t).1).collect();
-        db.seal_workspace();
-
-        for pattern in [
-            "Clock",
-            "(?i)clock",
-            "t[io]ck",
-            "class \\w+ \\{",
-            "nothing here",
-        ] {
-            let regex = regex::Regex::new(pattern).unwrap();
-            let scanned: Vec<TextMatch> = ids
-                .iter()
-                .zip(texts)
-                .flat_map(|(&file, text)| {
-                    regex.find_iter(text).map(move |m| TextMatch {
-                        file,
-                        range: TextRange::new((m.start() as u32).into(), (m.end() as u32).into()),
-                    })
-                })
-                .collect();
-            let search =
-                text_search(db.db(), pattern, usize::MAX, &SearchScope::Workspace).unwrap();
-            assert_eq!(search.matches, scanned, "pattern {pattern}");
-            let holding: FxHashSet<FileId> = scanned.iter().map(|m| m.file).collect();
-            assert!(search.files_read >= holding.len());
-            if pattern == "Clock" {
-                assert_eq!(search.files_read, 2, "only the two files that spell it");
-            }
-            if pattern == "nothing here" {
-                assert_eq!(search.files_read, 0);
-            }
-        }
-    }
-
-    /// A source root scope reads only the files under it, and the
-    /// dependency scope adds nothing where the classpath carries no
-    /// sources.
-    #[test]
-    fn a_scope_selects_the_files_searched() {
-        let mut db = TestDb::new();
-        let (_, core) = db.add_file_at(
-            "/w/core/src/A.java",
-            "class A { Clock c; }",
-            vlie_salsa::Language::Java,
-        );
-        db.add_file_at(
-            "/w/app/src/B.java",
-            "class B { Clock c; }",
-            vlie_salsa::Language::Java,
-        );
-        db.seal_workspace();
-        let all = text_search(db.db(), "Clock", 10, &SearchScope::Workspace).unwrap();
-        assert_eq!(all.matches.len(), 2);
-        let root = SearchScope::SourceRoot(std::path::PathBuf::from("/w/core/src"));
-        let scoped = text_search(db.db(), "Clock", 10, &root).unwrap();
-        assert_eq!(
-            scoped.matches.iter().map(|m| m.file).collect::<Vec<_>>(),
-            [core]
-        );
-        assert_eq!(scoped.files_read, 1);
-        let deps = text_search(db.db(), "Clock", 10, &SearchScope::WorkspaceAndDeps).unwrap();
-        assert_eq!(deps, all);
-        let one = text_search(db.db(), "Clock", 1, &SearchScope::WorkspaceAndDeps).unwrap();
-        assert_eq!(one.len(), 1);
-    }
-
-    /// The sources a classpath archive carries are searched after the
-    /// workspace, each match naming its class's library document.
-    #[test]
-    fn the_dependency_scope_searches_attached_sources() {
-        use std::io::Write;
-
-        let dir = tempfile::tempdir().unwrap();
-        let jar = dir.path().join("lib.jar");
-        let sources = dir.path().join("lib-sources.jar");
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&sources).unwrap());
-        let options = zip::write::SimpleFileOptions::default();
-        for path in ["module-info.java", "api/Unknown.kt", "../Invalid.java"] {
-            zip.start_file(path, options).unwrap();
-            zip.write_all(b"Clock").unwrap();
-        }
-        zip.start_file("api/Api.java", zip::write::SimpleFileOptions::default())
-            .unwrap();
-        zip.write_all(b"package api;\npublic class Api { /* Clock */ }\n")
-            .unwrap();
-        zip.finish().unwrap();
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
-        zip.start_file("api/Api.class", options).unwrap();
-        zip.write_all(include_bytes!(
-            "../../vlie-stubs/tests/fixtures/modules/classes-only/api/Api.class"
-        ))
-        .unwrap();
-        zip.finish().unwrap();
-        let mut db = TestDb::new();
-        db.add_java("class A { Clock c; }");
-        db.seal_workspace();
-        let entry = vlie_salsa::JarEntry::new(jar, [0xab; 16]);
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
-        db.db_mut().set_classpath(classpath);
-        let found = text_search(db.db(), "Clock", 2, &SearchScope::WorkspaceAndDeps).unwrap();
-        assert_eq!(found.matches.len(), 1);
-        let archive = "ab".repeat(16);
-        assert_eq!(
-            found.library_matches,
-            [LibraryTextMatch {
-                document: format!("{archive}/api/Api.java"),
-                range: TextRange::new(35.into(), 40.into()),
-            }]
-        );
-        let hit = &found.library_matches[0];
-        let doc = crate::library::library_document_at(db.db(), &hit.document).unwrap();
-        assert_eq!(&doc.text[hit.range], "Clock");
-        let workspace = text_search(db.db(), "Clock", 10, &SearchScope::Workspace).unwrap();
-        assert!(workspace.library_matches.is_empty());
-    }
-
-    #[test]
-    fn a_zero_limit_validates_the_pattern_without_reading_files() {
-        let mut db = TestDb::new();
-        db.add_java("class Clock {}");
-        db.seal_workspace();
-        let scope = SearchScope::WorkspaceAndDeps;
-        let found = text_search(db.db(), "Clock", 0, &scope).unwrap();
-        assert!(found.is_empty());
-        assert_eq!(found.files_read, 0);
-        assert!(matches!(
-            text_search(db.db(), "(", 0, &scope),
-            Err(TextSearchError::Pattern(_))
-        ));
-    }
-
-    #[test]
-    fn an_invalid_pattern_reads_no_file() {
-        let (db, _) = TestDb::single_java("class A {}");
-        assert!(matches!(
-            text_search(db.db(), "(unclosed", 10, &SearchScope::Workspace),
-            Err(TextSearchError::Pattern(_))
-        ));
-    }
-
-    #[test]
-    fn release_scoped_library_source_match_keeps_release_in_document_path() {
-        use std::io::Write;
-
-        let dir = tempfile::tempdir().unwrap();
-        let jar = dir.path().join("lib.jar");
-        let sources = dir.path().join("lib-sources.jar");
-        let options = zip::write::SimpleFileOptions::default();
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&sources).unwrap());
-        zip.start_file("api/Api.java", options).unwrap();
-        zip.write_all(b"package api;\npublic class Api { /* Clock */ }\n")
-            .unwrap();
-        zip.finish().unwrap();
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
-        zip.start_file("api/Api.class", options).unwrap();
-        zip.write_all(include_bytes!(
-            "../../vlie-stubs/tests/fixtures/modules/classes-only/api/Api.class"
-        ))
-        .unwrap();
-        zip.finish().unwrap();
-
-        let mut db = TestDb::new();
-        db.add_java("class A {}");
-        db.seal_workspace();
-        let entry = vlie_salsa::JarEntry::at_release(jar, [0xcd; 16], 17);
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
-        db.db_mut().set_classpath(classpath);
-        let found = text_search(db.db(), "Clock", 2, &SearchScope::WorkspaceAndDeps).unwrap();
-        assert_eq!(found.library_matches.len(), 1);
-        let hit = &found.library_matches[0];
-        let expected_prefix = format!("{}-17/", "cd".repeat(16));
-        assert!(
-            hit.document.starts_with(&expected_prefix),
-            "expected release suffix in document path: {}",
-            hit.document
-        );
-        let doc = crate::library::library_document_at(db.db(), &hit.document).unwrap();
-        assert_eq!(&doc.text[hit.range], "Clock");
-    }
-
-    #[test]
-    fn shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes() {
-        use std::io::Write;
-
-        let dir = tempfile::tempdir().unwrap();
-        let sources = dir.path().join("shared-sources.jar");
-        let jar11 = dir.path().join("lib-11.jar");
-        let jar17 = dir.path().join("lib-17.jar");
-        let options = zip::write::SimpleFileOptions::default();
-
-        let mut src_zip = zip::ZipWriter::new(std::fs::File::create(&sources).unwrap());
-        src_zip.start_file("p/Early.java", options).unwrap();
-        src_zip
-            .write_all(b"package p;\npublic abstract class Early { /* Needle */ }\n")
-            .unwrap();
-        src_zip.start_file("p/Late.java", options).unwrap();
-        src_zip
-            .write_all(b"package p;\npublic abstract class Late { /* Needle */ }\n")
-            .unwrap();
-        src_zip.finish().unwrap();
-
-        let mut zip11 = zip::ZipWriter::new(std::fs::File::create(&jar11).unwrap());
-        zip11.start_file("p/Early.class", options).unwrap();
-        zip11
-            .write_all(&crate::library_jar::abstract_class(
-                "p/Early",
-                "Early.java",
-                &[],
-            ))
-            .unwrap();
-        zip11.finish().unwrap();
-
-        let mut zip17 = zip::ZipWriter::new(std::fs::File::create(&jar17).unwrap());
-        zip17.start_file("p/Late.class", options).unwrap();
-        zip17
-            .write_all(&crate::library_jar::abstract_class(
-                "p/Late",
-                "Late.java",
-                &[],
-            ))
-            .unwrap();
-        zip17.finish().unwrap();
-
-        let mut db = TestDb::new();
-        db.add_java("class A {}");
-        db.seal_workspace();
-        let mut entry11 = vlie_salsa::JarEntry::at_release(jar11, [0x11; 16], 11);
-        entry11.sources = Some(sources.clone());
-        let mut entry17 = vlie_salsa::JarEntry::at_release(jar17, [0x17; 16], 17);
-        entry17.sources = Some(sources);
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry11, entry17].into());
-        db.db_mut().set_classpath(classpath);
-
-        let found = text_search(db.db(), "Needle", 10, &SearchScope::WorkspaceAndDeps).unwrap();
-        assert_eq!(found.files_read, 2);
-        let docs: Vec<&str> = found
-            .library_matches
-            .iter()
-            .map(|hit| hit.document.as_str())
-            .collect();
-        let early = format!("{}-11/p/Early.java", "11".repeat(16));
-        let late = format!("{}-17/p/Late.java", "17".repeat(16));
-        assert!(docs.contains(&early.as_str()), "{docs:?}");
-        assert!(docs.contains(&late.as_str()), "{docs:?}");
-        for hit in &found.library_matches {
-            let doc = crate::library::library_document_at(db.db(), &hit.document).unwrap();
-            assert_eq!(&doc.text[hit.range], "Needle");
-        }
-    }
-}
+mod tests;

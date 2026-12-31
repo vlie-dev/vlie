@@ -185,6 +185,22 @@ mod tests {
         expand_kotlin_type(db.db(), file, &[], &ret)
     }
 
+    /// A type parameter of a class around the type hides its name where it is
+    /// the whole name, and not the package of its name before a dot.
+    #[test]
+    fn a_type_parameter_hides_no_package_before_a_dot() {
+        let mut db = TestDb::new();
+        let (_, file) = db.add_kotlin("class C<kotlin, Unit>");
+        db.seal_workspace();
+        let expansion = |qualifier: &[&str]| {
+            let qualifier: Vec<_> = qualifier.iter().copied().map(Name::new).collect();
+            let written = TypeRef::named(qualifier, Name::new("Unit"));
+            expand_kotlin_type(db.db(), file, &[Name::new("C")], &written)
+        };
+        assert_eq!(expansion(&["kotlin"]), ExpandedType::Unit);
+        assert_eq!(expansion(&[]), ExpandedType::Other);
+    }
+
     #[test]
     fn an_invalid_nothing_return_alias_expands_for_recovery() {
         let aliases = "package p\ntypealias Gone = Nothing\n";

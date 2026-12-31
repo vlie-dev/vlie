@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rowan::{TextRange, TextSize};
 use vlie_common::{Diagnostic, DiagnosticKind, Language, Severity};
 use vlie_salsa::{DiagnosticsConfig, SourceFile, TestDb};
 use vlie_service::fixes::{ActionKind, code_actions, compute_fix};
@@ -44,6 +45,10 @@ const STUBS: &[(&str, &str)] = &[
     (
         "java/lang/Deprecated.java",
         "package java.lang;\n\npublic @interface Deprecated {}\n",
+    ),
+    (
+        "other/Unused.java",
+        "package other;\n\npublic class Unused {}\n",
     ),
     (
         "com/google/common/base/Objects.java",
@@ -241,6 +246,63 @@ fn a_manual_hash_combination_does_not_import_objects_twice() {
         expected,
         "Call 'Objects.hash' (allocates an array and boxes primitive fields)",
     );
+}
+
+/// REQ-9802, REQ-9932: Fix all removes the unused imports and makes the
+/// rewrite. The import that only the rewrite uses stays, and no second one is
+/// added, by it or by the rewrite alone.
+#[test]
+fn fix_all_keeps_the_unused_import_that_the_rewrite_needs() {
+    let kind = DiagnosticKind::ManualHashCombination;
+    for import in ["import java.util.*;", "import java.util.Objects;"] {
+        let head = |imports: &str| format!("package test;\n\n{imports}\n\nclass Advice {{\n");
+        let source = format!(
+            "{}{FOLD}}}\n",
+            head(&format!("import other.Unused;\n{import}"))
+        );
+        let (text, _) = fixed(&source, kind);
+        assert_eq!(text.matches("import java.util").count(), 1, "{text}");
+
+        let (db, file, mut found) = analyze(&source, kind);
+        let start = source.find(import).unwrap();
+        let start = TextSize::try_from(start).unwrap();
+        let line = TextRange::at(start, TextSize::of(import));
+        // No report names an on-demand import, so the test removes it by hand.
+        if import.ends_with("*;") {
+            found.push(Diagnostic::new(DiagnosticKind::UnusedImport, line));
+        }
+        let unused: Vec<TextRange> = found
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::UnusedImport)
+            .map(|d| d.range)
+            .collect();
+        assert_eq!(unused.len(), 2, "{found:?}");
+        assert!(unused.contains(&line), "{found:?}");
+        let actions = code_actions(
+            db.db(),
+            file,
+            None,
+            &[],
+            &found,
+            &|k| k == ActionKind::FixAll,
+            &ImportLayout::default,
+        );
+        let [action] = actions.as_slice() else {
+            panic!("one Fix all: {actions:?}");
+        };
+        let tx = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
+        let text = apply(&source, &tx.file_edits[0].edits);
+        let call =
+            "\n    @Override\n    public int hashCode() {\n        return Objects.hash(a, b);";
+        assert!(text.starts_with(&head(import)), "{text}");
+        assert!(text.contains(call), "{text}");
+        let (_, _, again) = analyze(&text, kind);
+        let left: Vec<&Diagnostic> = again
+            .iter()
+            .filter(|d| d.kind == kind || d.kind.default_severity() == Severity::Error)
+            .collect();
+        assert!(left.is_empty(), "{left:?}\n{text}");
+    }
 }
 
 #[test]

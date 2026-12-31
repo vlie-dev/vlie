@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_common::SyntaxKind;
+use vlie_parser::ast::java::make::NameContext;
 
 use super::*;
 
@@ -25,7 +26,7 @@ pub(super) fn rename_uses<'db>(
         spellings,
     } = target;
     let view = symbol_view(db, file);
-    let mut ranges: Vec<_> = renamed_references(db, view, *symbol)
+    let mut ranges: Vec<_> = renamed_references(db, view, family)
         .map(|(r, resolved)| (r.file, r.range, resolved))
         .collect();
     // Find references includes only the selected declaration. Add the
@@ -87,7 +88,10 @@ pub(super) fn rename_uses<'db>(
             }
         }
     }
-    if let Some(existing) = shadowing(db, shadowed, names.after(shadowed), &positions) {
+    let taken = names.after(shadowed);
+    if let Some(existing) = shadowing(db, shadowed, taken, &positions)
+        .or_else(|| hiding(db, view, shadowed, taken, &positions))
+    {
         return Err(RenameError::Conflict {
             conflicting_with: existing,
         });
@@ -168,7 +172,8 @@ pub(super) fn rename_uses<'db>(
             let Some(text) = renamed.map_err(|reason| RenameError::NotRenamable { reason })? else {
                 continue;
             };
-            let text = spelled_in(source.language(db), text)?;
+            let slot = name_slot(&root, range, symbol);
+            let text = spelled_in(db, source, slot, text)?;
             let (range, text) = match kept_import(db, source, &root, range, targets) {
                 Some(import) => import.beside(source.content(db), range, &text),
                 None => (range, text),
@@ -192,19 +197,60 @@ pub(super) fn rename_uses<'db>(
     Ok(())
 }
 
-/// `name` as a file of `language` writes it: in backticks where Kotlin needs
-/// them. Java has no such form, so a name it can't spell refuses the rename.
-fn spelled_in(language: Language, name: SmolStr) -> Result<SmolStr, RenameError> {
-    if language != Language::Java {
+/// What the grammar of a Java file takes at the name at `range`, a use of
+/// `symbol`.
+pub(crate) fn name_slot(
+    root: &vlie_parser::SyntaxNode,
+    range: TextRange,
+    symbol: &DefKind<'_>,
+) -> NameContext {
+    if matches!(symbol, DefKind::Type(_)) {
+        return NameContext::Type;
+    }
+    // `f(..)` is a call of a name. `a.f(..)` calls a member access, and
+    // `a.<T>f(..)` holds the qualifier itself.
+    let call = crate::navigation::identifier_at(root, range.start())
+        .and_then(|token| {
+            token
+                .parent_ancestors()
+                .find(|n| !matches!(n.kind(), SyntaxKind::NAME_REF | SyntaxKind::NAME_EXPR))
+        })
+        .filter(|node| node.kind() == SyntaxKind::CALL_EXPR);
+    let called = call.is_some_and(|call| {
+        !call
+            .children_with_tokens()
+            .any(|child| child.kind() == SyntaxKind::DOT)
+    });
+    if called {
+        NameContext::UnqualifiedMethod
+    } else {
+        NameContext::Ordinary
+    }
+}
+
+/// The name `name` as `source` writes it in `slot`: in backticks where Kotlin
+/// needs them. Java has no such form, so a name that the release of the file
+/// can't spell there refuses the rename.
+fn spelled_in(
+    db: &dyn Db,
+    source: SourceFile,
+    slot: NameContext,
+    name: SmolStr,
+) -> Result<SmolStr, RenameError> {
+    if source.language(db) != Language::Java {
         return Ok(kotlin_quoted(&name).map_or(name, SmolStr::from));
     }
-    if is_identifier(&name, language) {
-        Ok(name)
-    } else {
-        Err(RenameError::NotRenamable {
-            reason: "to a name a Java use can't spell",
-        })
+    if is_plain_identifier(&name, Language::Java) && fits_java_slot(db, source, slot, &name) {
+        return Ok(name);
     }
+    Err(RenameError::NotRenamable {
+        reason: match slot {
+            NameContext::UnqualifiedMethod if name == "yield" => {
+                "to `yield`, which no unqualified Java call can name"
+            }
+            _ => "to a name a Java use can't spell",
+        },
+    })
 }
 
 /// The ranges of `ranges` written through an import alias, `Bar` of
@@ -302,8 +348,9 @@ impl KeptImport {
                 .get(usize::from(from)..usize::from(to))
                 .unwrap_or_default()
         };
+        let line_break = vlie_formatter::line_ending(content);
         let copy = format!(
-            "\n{}{name}{}",
+            "{line_break}{}{name}{}",
             slice(import.start(), range.start()),
             slice(range.end(), import.end())
         );

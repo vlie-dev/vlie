@@ -4,13 +4,17 @@
 //! Which findings of an edited file are findings the original had, told
 //! apart by their places and not only by their counts.
 
-use rowan::TextRange;
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use rowan::{TextRange, TextSize};
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 
 use crate::transaction::TextEdit;
 
 /// One diagnostic of one file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Finding {
     pub(super) file: usize,
     pub(super) code: &'static str,
@@ -26,48 +30,108 @@ pub(super) struct Change<'a> {
     pub(super) edits: &'a [TextEdit],
 }
 
-/// Where `range` of the original text lies once `edits` are applied. Text
-/// inserted at either end stays outside a range that has a length.
-pub(super) fn moved(edits: &[TextEdit], range: TextRange) -> TextRange {
-    let map = |offset: u32, is_end: bool| {
-        let mut delta = 0i64;
-        for edit in edits {
-            let start = u32::from(edit.range.start());
-            let end = u32::from(edit.range.end());
-            let inserted_after = is_end && start == end && end == offset;
-            if end <= offset && !inserted_after {
-                delta += edit.new_text.len() as i64 - i64::from(end - start);
-            } else if start < offset {
-                // Inside replaced text: the replacement holds the position.
-                let at = if is_end {
-                    start as usize + edit.new_text.len()
-                } else {
-                    start as usize
-                };
-                return (at as i64 + delta) as u32;
-            } else {
-                break;
-            }
-        }
-        (i64::from(offset) + delta) as u32
-    };
-    let start = map(range.start().into(), false);
-    let end = map(range.end().into(), true);
-    TextRange::new(start.into(), end.max(start).into())
+/// The edits of one file by their places in both texts, each found without
+/// reading the others.
+pub(super) struct Edits<'a> {
+    edits: &'a [TextEdit],
+    /// The indices of the edits that replace text.
+    replacing: Vec<usize>,
+    /// The range of the new text each edit wrote.
+    written: Vec<TextRange>,
 }
 
-/// The ranges of the new text the edits wrote.
-pub(super) fn written(edits: &[TextEdit]) -> Vec<TextRange> {
-    let mut delta = 0i64;
-    edits
-        .iter()
-        .map(|edit| {
-            let start = (i64::from(u32::from(edit.range.start())) + delta) as u32;
-            let len = edit.new_text.len() as u32;
-            delta += i64::from(len) - i64::from(u32::from(edit.range.len()));
-            TextRange::at(start.into(), len.into())
-        })
-        .collect()
+impl<'a> Edits<'a> {
+    /// `edits` are sorted and don't overlap.
+    pub(super) fn new(edits: &'a [TextEdit]) -> Self {
+        let mut delta = 0i64;
+        let written = edits
+            .iter()
+            .map(|edit| {
+                let start = (i64::from(u32::from(edit.range.start())) + delta) as u32;
+                let len = edit.new_text.len() as u32;
+                delta += i64::from(len) - i64::from(u32::from(edit.range.len()));
+                TextRange::at(start.into(), len.into())
+            })
+            .collect();
+        let replacing = (0..edits.len())
+            .filter(|&i| !edits[i].range.is_empty())
+            .collect();
+        Edits {
+            edits,
+            replacing,
+            written,
+        }
+    }
+
+    /// The ranges of the new text the edits wrote.
+    #[cfg(test)]
+    pub(super) fn written(&self) -> &[TextRange] {
+        &self.written
+    }
+
+    /// Where `range` of the original text lies once the edits are applied.
+    /// Text inserted at either end stays outside a range that has a length.
+    pub(super) fn moved(&self, range: TextRange) -> TextRange {
+        let start = self.moved_offset(range.start(), false);
+        let end = self.moved_offset(range.end(), true);
+        TextRange::new(start, end.max(start))
+    }
+
+    /// Where the start or the end of a range at `offset` lies.
+    fn moved_offset(&self, offset: TextSize, is_end: bool) -> TextSize {
+        // The edits before the offset. Those that insert at the end of a range
+        // come after it.
+        let before = self.edits.partition_point(|edit| {
+            #[cfg(test)]
+            tests::step();
+            let inserted_after = is_end && edit.range.is_empty() && edit.range.end() == offset;
+            edit.range.end() <= offset && !inserted_after
+        });
+        if let Some(edit) = self.edits.get(before)
+            && edit.range.start() < offset
+        {
+            // Inside replaced text: the replacement holds the position.
+            let written = self.written[before];
+            return if is_end {
+                written.end()
+            } else {
+                written.start()
+            };
+        }
+        match before.checked_sub(1) {
+            Some(last) => self.written[last].end() + (offset - self.edits[last].range.end()),
+            None => offset,
+        }
+    }
+
+    /// The first edit that replaces the text `range` of the original stands in.
+    fn replacing(&self, range: TextRange) -> Option<usize> {
+        let first = self.replacing.partition_point(|&i| {
+            #[cfg(test)]
+            tests::step();
+            self.edits[i].range.end() < range.end()
+        });
+        self.replacing
+            .get(first)
+            .copied()
+            .filter(|&i| self.edits[i].range.contains_range(range))
+    }
+
+    /// The edits whose new text has `range`. Only an empty range at a
+    /// boundary has several.
+    fn writing(&self, range: TextRange) -> Range<usize> {
+        let first = self.written.partition_point(|written| {
+            #[cfg(test)]
+            tests::step();
+            written.end() < range.end()
+        });
+        let end = self.written.partition_point(|written| {
+            #[cfg(test)]
+            tests::step();
+            written.start() <= range.start()
+        });
+        first..end.max(first)
+    }
 }
 
 /// Whether `diagnostic` stands at the edited position `at`. A diagnostic that
@@ -84,6 +148,99 @@ pub(super) fn stands_at(diagnostic: TextRange, at: TextRange) -> bool {
     }
 }
 
+/// What two findings share when they can be the same one: file, code and
+/// arguments.
+type Key<'a> = (usize, &'static str, &'a [SmolStr]);
+
+/// The whole lines a finding covers, and the column it starts at.
+type Lines<'a> = Option<(&'a str, usize)>;
+
+/// The findings of the original text that no later one has taken, by where
+/// they stand once a change is applied.
+#[derive(Default)]
+struct Originals<'a> {
+    /// Those outside replaced text, by their range.
+    at: FxHashMap<(Key<'a>, TextRange), Vec<usize>>,
+    /// Those in what an edit wrote, by their lines and the index of the edit.
+    within: FxHashMap<(Key<'a>, Lines<'a>), BTreeMap<usize, Vec<usize>>>,
+}
+
+impl<'a> Originals<'a> {
+    /// Takes the first finding that the later one at `range`, whose lines are
+    /// `lines` and which stands in what `edits` wrote, can be.
+    fn take(
+        &mut self,
+        key: Key<'a>,
+        range: TextRange,
+        lines: Lines<'a>,
+        edits: Range<usize>,
+    ) -> Option<usize> {
+        if let Some(index) = self.at.get_mut(&(key, range)).and_then(Vec::pop) {
+            return Some(index);
+        }
+        let within = self.within.get_mut(&(key, lines))?;
+        let (&edit, indices) = within.range_mut(edits).next()?;
+        let index = indices.pop();
+        if indices.is_empty() {
+            within.remove(&edit);
+        }
+        index
+    }
+}
+
+/// The lines to compare for a finding in replaced text: a function of the text
+/// and the finding's range in it.
+type LineOf = for<'a> fn(&'a str, TextRange) -> Lines<'a>;
+
+/// Which findings of `before` have a later one, and which of `after` an
+/// original one, each accounting for at most one other.
+fn matched(
+    changes: &[Change<'_>],
+    before: &[Finding],
+    after: &[Finding],
+    line_of: LineOf,
+) -> (Vec<bool>, Vec<bool>) {
+    let edits: Vec<Edits<'_>> = changes.iter().map(|c| Edits::new(c.edits)).collect();
+    let mut originals = Originals::default();
+    // The first finding is the last of its list, where it is taken first.
+    for (index, old) in before.iter().enumerate().rev() {
+        let key = (old.file, old.code, old.args.as_slice());
+        let edits = &edits[old.file];
+        let indices = match edits.replacing(old.range) {
+            Some(edit) => originals
+                .within
+                .entry((key, line_of(changes[old.file].before, old.range)))
+                .or_default()
+                .entry(edit)
+                .or_default(),
+            None => originals
+                .at
+                .entry((key, edits.moved(old.range)))
+                .or_default(),
+        };
+        indices.push(index);
+    }
+    let mut survived = vec![false; before.len()];
+    let known = after
+        .iter()
+        .map(|new| {
+            let key = (new.file, new.code, new.args.as_slice());
+            let inside = edits[new.file].writing(new.range);
+            let lines = if inside.is_empty() {
+                None
+            } else {
+                line_of(changes[new.file].after, new.range)
+            };
+            let original = originals.take(key, new.range, lines, inside);
+            if let Some(index) = original {
+                survived[index] = true;
+            }
+            original.is_some()
+        })
+        .collect();
+    (survived, known)
+}
+
 /// The findings of `after` that are none of `before`. Each original finding
 /// accounts for at most one later one of its file, code and arguments:
 ///
@@ -95,27 +252,12 @@ pub(super) fn introduced(
     before: &[Finding],
     after: &[Finding],
 ) -> Vec<Finding> {
-    let mut used = vec![false; before.len()];
+    let (_, known) = matched(changes, before, after, lines);
     after
         .iter()
-        .filter(|new| {
-            let change = &changes[new.file];
-            let same = before.iter().enumerate().find(|&(index, old)| {
-                !used[index]
-                    && old.file == new.file
-                    && old.code == new.code
-                    && old.args == new.args
-                    && survives(change, old.range, new.range)
-            });
-            match same {
-                Some((index, _)) => {
-                    used[index] = true;
-                    false
-                }
-                None => true,
-            }
-        })
-        .cloned()
+        .zip(known)
+        .filter(|(_, known)| !known)
+        .map(|(new, _)| new.clone())
         .collect()
 }
 
@@ -132,53 +274,8 @@ pub(super) fn resolved_count(
     before: &[Finding],
     after: &[Finding],
 ) -> usize {
-    let mut used_after = vec![false; after.len()];
-    before
-        .iter()
-        .filter(|old| {
-            let change = &changes[old.file];
-            let matched = after.iter().enumerate().find(|&(index, new)| {
-                !used_after[index]
-                    && old.file == new.file
-                    && old.code == new.code
-                    && old.args == new.args
-                    && survives_for_resolution(change, old.range, new.range)
-            });
-            match matched {
-                Some((index, _)) => {
-                    used_after[index] = true;
-                    false
-                }
-                None => true,
-            }
-        })
-        .count()
-}
-
-fn survives_for_resolution(change: &Change<'_>, old: TextRange, new: TextRange) -> bool {
-    let replaced = change
-        .edits
-        .iter()
-        .position(|edit| !edit.range.is_empty() && edit.range.contains_range(old));
-    match replaced {
-        Some(index) => written(change.edits)[index].contains_range(new),
-        None => moved(change.edits, old) == new,
-    }
-}
-
-/// Whether the text at `old` of the original is the text at `new`.
-fn survives(change: &Change<'_>, old: TextRange, new: TextRange) -> bool {
-    let replaced = change
-        .edits
-        .iter()
-        .position(|edit| !edit.range.is_empty() && edit.range.contains_range(old));
-    match replaced {
-        Some(index) => {
-            written(change.edits)[index].contains_range(new)
-                && lines(change.before, old) == lines(change.after, new)
-        }
-        None => moved(change.edits, old) == new,
-    }
+    let (survived, _) = matched(changes, before, after, |_, _| None);
+    survived.into_iter().filter(|survived| !survived).count()
 }
 
 /// The whole lines `range` covers, and the column it starts at.
@@ -194,8 +291,19 @@ fn lines(text: &str, range: TextRange) -> Option<(&str, usize)> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
     use crate::transaction::apply;
+
+    thread_local! {
+        static STEPS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Counts one edit read.
+    pub(super) fn step() {
+        STEPS.set(STEPS.get() + 1);
+    }
 
     fn range(start: u32, end: u32) -> TextRange {
         TextRange::new(start.into(), end.into())
@@ -248,7 +356,7 @@ mod tests {
             ((7, 9), (8, 9)),
         ] {
             assert_eq!(
-                moved(&edits, range(from.0, from.1)),
+                Edits::new(&edits).moved(range(from.0, from.1)),
                 range(to.0, to.1),
                 "{from:?}"
             );
@@ -256,7 +364,7 @@ mod tests {
         let insertion = [edit(4, 4, "++")];
         for (from, to) in [((2, 4), (2, 4)), ((4, 6), (6, 8)), ((4, 4), (6, 6))] {
             assert_eq!(
-                moved(&insertion, range(from.0, from.1)),
+                Edits::new(&insertion).moved(range(from.0, from.1)),
                 range(to.0, to.1),
                 "{from:?}"
             );
@@ -266,7 +374,10 @@ mod tests {
     #[test]
     fn written_ranges_count_the_earlier_edits() {
         let edits = [edit(1, 2, "abc"), edit(4, 4, "d"), edit(6, 8, "")];
-        assert_eq!(written(&edits), [range(1, 4), range(6, 7), range(9, 9)]);
+        assert_eq!(
+            Edits::new(&edits).written(),
+            [range(1, 4), range(6, 7), range(9, 9)]
+        );
     }
 
     #[test]
@@ -339,6 +450,24 @@ mod tests {
     }
 
     #[test]
+    fn a_finding_that_stays_in_rewritten_text_is_not_resolved() {
+        // Two findings in the replaced "x + x", of which one is left on
+        // another line and column.
+        let (text, edits) = ("x + x;", [edit(0, 5, "f(\n  x)")]);
+        let changed = apply(text, &edits);
+        let change = Change {
+            before: text,
+            after: &changed,
+            edits: &edits,
+        };
+        let before = [finding(0, 1), finding(4, 5)];
+        for (after, resolved) in [(vec![finding(5, 6)], 1), (Vec::new(), 2)] {
+            let count = resolved_count(std::slice::from_ref(&change), &before, &after);
+            assert_eq!(count, resolved, "{after:?}");
+        }
+    }
+
+    #[test]
     fn another_file_code_or_argument_is_new() {
         let text = "x";
         let unchanged = [
@@ -369,5 +498,126 @@ mod tests {
             },
         ];
         assert_eq!(introduced(&unchanged, &[old], &others), others);
+    }
+
+    /// `n` sites `x;`, each with a finding and an edit that `rewrite` makes.
+    fn many(n: u32, rewrite: impl Fn(u32) -> TextEdit) -> (String, Vec<TextEdit>, Vec<Finding>) {
+        let edits = (0..n).map(|site| rewrite(2 * site)).collect();
+        let findings = (0..n).map(|site| finding(2 * site, 2 * site + 1));
+        ("x;".repeat(n as usize), edits, findings.collect())
+    }
+
+    /// Matching findings reads a number of edits near the number of findings
+    /// and not its product with the number of edits.
+    #[test]
+    fn matching_findings_reads_each_edit_a_bounded_number_of_times() {
+        let n = 1_000;
+        for rewrite in [
+            // Replaced sites, insertions before them, and deletions that
+            // leave every site at one place.
+            |at| edit(at, at + 1, "yy"),
+            |at| edit(at, at, "+"),
+            |at| edit(at, at + 2, ""),
+        ] {
+            let (text, edits, before) = many(n, rewrite);
+            let changed = apply(&text, &edits);
+            let change = Change {
+                before: &text,
+                after: &changed,
+                edits: &edits,
+            };
+            let deleted = changed.is_empty();
+            let after: Vec<Finding> = (0..n)
+                .map(|site| {
+                    let at = if deleted { 0 } else { 3 * site };
+                    finding(at, at + u32::from(!deleted))
+                })
+                .collect();
+            STEPS.set(0);
+            introduced(std::slice::from_ref(&change), &before, &after);
+            resolved_count(&[change], &before, &after);
+            let steps = STEPS.get();
+            assert!(steps < 200 * n as usize, "{steps} edits read for {edits:?}");
+        }
+    }
+
+    /// [`matched`] for one changed file, by reading every edit for every
+    /// finding and comparing no lines.
+    fn scanned(edits: &[TextEdit], before: &[Finding], after: &[Finding]) -> Vec<bool> {
+        let grown =
+            |edit: &TextEdit| edit.new_text.len() as i64 - i64::from(u32::from(edit.range.len()));
+        let shift = |edits: &[TextEdit]| edits.iter().map(grown).sum::<i64>();
+        let at = |offset: TextSize, shift: i64| (i64::from(u32::from(offset)) + shift) as u32;
+        let wrote = |index: usize| {
+            let start = at(edits[index].range.start(), shift(&edits[..index]));
+            range(start, start + edits[index].new_text.len() as u32)
+        };
+        let moved = |old: TextRange| {
+            let passed = |edit: &TextEdit, offset: TextSize, is_end: bool| {
+                edit.range.end() <= offset && !(is_end && edit.range == TextRange::empty(offset))
+            };
+            let offset = |offset: TextSize, is_end: bool| {
+                let before = edits
+                    .iter()
+                    .take_while(|edit| passed(edit, offset, is_end))
+                    .count();
+                match edits.get(before) {
+                    Some(edit) if edit.range.start() < offset && is_end => wrote(before).end(),
+                    Some(edit) if edit.range.start() < offset => wrote(before).start(),
+                    _ => at(offset, shift(&edits[..before])).into(),
+                }
+            };
+            let start = offset(old.start(), false);
+            TextRange::new(start, offset(old.end(), true).max(start))
+        };
+        let place = |old: TextRange| {
+            let replaced = edits
+                .iter()
+                .position(|edit| !edit.range.is_empty() && edit.range.contains_range(old));
+            replaced.ok_or_else(|| moved(old))
+        };
+        let mut left: Vec<_> = before.iter().map(|old| Some(place(old.range))).collect();
+        for new in after {
+            let mut places = std::iter::once(Err(new.range)).chain(
+                (0..edits.len())
+                    .filter(|&i| wrote(i).contains_range(new.range))
+                    .map(Ok),
+            );
+            let taken = places.find_map(|place| left.iter().position(|old| *old == Some(place)));
+            if let Some(index) = taken {
+                left[index] = None;
+            }
+        }
+        left.into_iter().map(|old| old.is_none()).collect()
+    }
+
+    /// Edits that touch each other or a finding, and empty findings between
+    /// them, match as reading every edit for every finding does.
+    #[test]
+    fn touching_edits_and_empty_findings_match_as_in_a_full_scan() {
+        let text = "abcdefgh";
+        let all = |len: usize| -> Vec<Finding> {
+            let len = len as u32;
+            (0..=len)
+                .flat_map(|start| (start..=len).map(move |end| finding(start, end)))
+                .collect()
+        };
+        for edits in [
+            vec![],
+            vec![edit(0, 2, ""), edit(2, 4, ""), edit(4, 5, "X")],
+            vec![edit(2, 2, "+"), edit(2, 4, "yyy"), edit(4, 4, "-")],
+            vec![edit(1, 3, "x"), edit(3, 3, "+"), edit(5, 8, "")],
+            vec![edit(0, 0, "++"), edit(0, 1, ""), edit(7, 8, "zz")],
+        ] {
+            let changed = apply(text, &edits);
+            let change = Change {
+                before: text,
+                after: &changed,
+                edits: &edits,
+            };
+            let (before, after) = (all(text.len()), all(changed.len()));
+            let (survived, _) = matched(&[change], &before, &after, |_, _| None);
+            assert_eq!(survived, scanned(&edits, &before, &after), "{edits:?}");
+        }
     }
 }

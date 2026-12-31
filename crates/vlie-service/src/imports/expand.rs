@@ -19,18 +19,17 @@ use super::resolution::{
     unqualified_identifiers, used_names,
 };
 use super::{ImportBlock, ImportGroup, declares_top_level};
+use crate::cursor_scope::NamePlace;
 use crate::fixes::{ActionKind, FixData, FixProvider};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
-/// The index of the import `range` touches, with the block and its
-/// declarations.
-fn import_at(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<(ImportBlock, usize)> {
-    let block = ImportBlock::of(db, file);
-    let index = block.imports().iter().position(|import| {
-        import.statement.start() <= range.start() && range.end() <= import.statement.end()
-    })?;
-    Some((block, index))
+/// The index of the import of `block` that holds `range`.
+fn import_at(block: &ImportBlock, range: TextRange) -> Option<usize> {
+    block
+        .imports()
+        .iter()
+        .position(|import| import.statement.contains_range(range))
 }
 
 /// Replaces one on-demand import with what the file uses from it.
@@ -48,7 +47,8 @@ struct Expansion {
 /// on-demand one, what it supplies is unknown, or some name of the file would
 /// mean something else afterwards.
 fn expansion(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<Expansion> {
-    let (block, index) = import_at(db, file, range)?;
+    let block = ImportBlock::of(db, file);
+    let index = import_at(&block, range)?;
     let decls = declarations(&block);
     let wildcard = decls.get(index)?;
     if !wildcard.is_on_demand() || wildcard.group == ImportGroup::Module {
@@ -259,12 +259,11 @@ impl<'db> Source<'db> {
     }
 }
 
-/// The unqualified uses in `file`, each with its name and what it resolves to.
-fn uses<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    root: &SyntaxNode,
-) -> Vec<(SyntaxToken, SmolStr, Option<DefKind<'db>>)> {
+/// An unqualified use, with its name and what it resolves to.
+type Use<'db> = (SyntaxToken, SmolStr, Option<DefKind<'db>>);
+
+/// The unqualified uses in `file`.
+fn uses<'db>(db: &'db dyn Db, file: SourceFile, root: &SyntaxNode) -> Vec<Use<'db>> {
     let index = crate::references::file_references(db, file);
     let mut resolved = rustc_hash::FxHashMap::default();
     for (symbol, ranges) in index.iter() {
@@ -338,153 +337,138 @@ fn selector_type<'db>(
     crate::implementation::class_of(db, ty)
 }
 
+/// How the uses of one static import can name the type it reads from.
+struct Owner<'db> {
+    id: TypeId<'db>,
+    /// The qualified name.
+    path: SmolStr,
+    simple: SimpleName<'db>,
+}
+
+/// Whether a type goes by its simple name in the file.
+enum SimpleName<'db> {
+    /// Another declaration or use of the name in the file may mean a local, a
+    /// field or another type.
+    Hidden,
+    /// The name has a meaning in the file's scope already, or can't be
+    /// imported.
+    InScope,
+    /// The name is free, and the file's import map once it is imported.
+    Importable(Box<FileImportMap<'db>>),
+}
+
 /// What naming a type at a use reads.
 struct Naming<'a, 'db> {
     db: &'db dyn Db,
     file: SourceFile,
     root: &'a SyntaxNode,
-    block: &'a ImportBlock,
-    decls: &'a [Decl],
-    uses: &'a [(SyntaxToken, SmolStr, Option<DefKind<'db>>)],
+    /// The file's import map.
+    map: FileImportMap<'db>,
 }
 
 impl<'db> Naming<'_, 'db> {
-    /// How the use `token` names the type `owner`, whose qualified name is
-    /// `fqn`: by its simple name where that reads as this type, importing it
-    /// into `add` when the name is free, and in full where that reads so.
-    /// `None` when something at the use takes both spellings.
+    /// How the type that `source` reads from goes by its name among `uses` and
+    /// the imports of `block`, which are `decls`.
+    fn owner(
+        &self,
+        source: &Source<'db>,
+        block: &ImportBlock,
+        decls: &[Decl],
+        uses: &[Use<'db>],
+    ) -> Owner<'db> {
+        let (db, file) = (self.db, self.file);
+        let id = source.owner;
+        let path = SmolStr::new(source.decl.qualifier());
+        let name = simple_name(&path);
+        let hidden = uses
+            .iter()
+            .any(|(_, used, symbol)| used == name && *symbol != Some(DefKind::Type(id)));
+        let simple = if hidden {
+            SimpleName::Hidden
+        } else if vlie_resolve::java_file_scope(db, &self.map, name, Namespace::Type).is_empty()
+            && block.conflicting(name, &path).is_none()
+            && !declares_top_level(db, file, name)
+        {
+            let mut decls = decls.to_vec();
+            decls.push(Decl::new(ImportGroup::Type, path.clone()));
+            SimpleName::Importable(Box::new(map_of(db, file, &decls)))
+        } else {
+            SimpleName::InScope
+        };
+        Owner { id, path, simple }
+    }
+
+    /// How the use `token` names the type `owner`: by its simple name where
+    /// that reads as this type, importing it into `add` when the name is free,
+    /// and in full where that reads so. `None` when something at the use takes
+    /// both spellings.
     fn qualifier(
         &self,
         token: &SyntaxToken,
-        owner: TypeId<'db>,
-        fqn: &str,
+        owner: &Owner<'db>,
         add: &mut Vec<SmolStr>,
     ) -> Option<SmolStr> {
-        let (db, file) = (self.db, self.file);
-        let simple = fqn.rsplit('.').next().unwrap_or(fqn);
-        // Another declaration or use of the name in the file may mean a
-        // local, a field or another type.
-        let hidden = self
-            .uses
-            .iter()
-            .any(|(_, name, symbol)| name == simple && *symbol != Some(DefKind::Type(owner)));
-        if !hidden {
-            let mut decls = self.decls.to_vec();
-            let path = SmolStr::new(fqn);
-            let meant = vlie_resolve::java_file_scope(
-                db,
-                &map_of(db, file, &decls),
-                simple,
-                Namespace::Type,
-            );
-            let import = meant.is_empty()
-                && self.block.conflicting(simple, fqn).is_none()
-                && !declares_top_level(db, file, simple);
-            if import {
-                decls.push(Decl::new(ImportGroup::Type, path.clone()));
-            }
-            let map = map_of(db, file, &decls);
-            // A variable obscures a type of its name (JLS 6.4.2).
-            if self
-                .meaning(&map, token, simple, Namespace::Value)
-                .is_empty()
-                && self
-                    .meaning(&map, token, simple, Namespace::Type)
-                    .as_slice()
-                    == [ResolvedName::Type(owner)]
-            {
-                if import && !add.contains(&path) {
-                    add.push(path);
-                }
-                return Some(SmolStr::new(simple));
-            }
-        }
-        // The full name reads as a package path only while nothing at the use
-        // is a variable or a type named as its first segment.
-        let first = fqn.split('.').next().unwrap_or(fqn);
-        let map = map_of(db, file, self.decls);
-        let free = [Namespace::Value, Namespace::Type]
-            .into_iter()
-            .all(|ns| self.meaning(&map, token, first, ns).is_empty())
-            && !is_type_parameter(token, first);
-        free.then(|| SmolStr::new(fqn))
-    }
-
-    /// What `name` means where `token` stands, under the imports of `map`.
-    fn meaning(
-        &self,
-        map: &FileImportMap<'db>,
-        token: &SyntaxToken,
-        name: &str,
-        ns: Namespace,
-    ) -> Vec<ResolvedName<'db>> {
-        let db = self.db;
-        let gap = TextRange::empty(token.text_range().end());
-        if let Some(cursor) = crate::cursor_scope::cursor_scope(db, self.file, self.root, gap) {
-            return vlie_resolve::resolve_name_in_body(
-                db,
-                map,
-                cursor.func,
-                &cursor.body,
-                cursor.scope,
-                name,
-                ns,
-                &vlie_infer::InferredFacts,
-            )
-            .into_vec();
-        }
-        // Outside every body, the enclosing classes' members and the imports
-        // answer.
-        vlie_resolve::resolve_name_in_class(
-            db,
+        let place = |map| NamePlace {
+            db: self.db,
+            file: self.file,
             map,
-            self.file.file_id(db),
-            &enclosing_types(db, self.file, token),
-            name,
-            ns,
-        )
-        .into_vec()
+            root: self.root,
+            token,
+        };
+        let map = match &owner.simple {
+            SimpleName::Hidden => None,
+            SimpleName::InScope => Some(&self.map),
+            SimpleName::Importable(map) => Some(map.as_ref()),
+        };
+        let simple = simple_name(&owner.path);
+        let reads_as_owner = map.is_some_and(|map| place(map).names_type(simple, owner.id));
+        if reads_as_owner {
+            if matches!(owner.simple, SimpleName::Importable(_)) && !add.contains(&owner.path) {
+                add.push(owner.path.clone());
+            }
+            return Some(SmolStr::new(simple));
+        }
+        let first = owner.path.split('.').next().unwrap_or(&owner.path);
+        place(&self.map)
+            .names_package(first, false)
+            .then(|| owner.path.clone())
     }
 }
 
-/// The named classes around `token`, innermost first.
-fn enclosing_types<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    token: &SyntaxToken,
-) -> Vec<TypeId<'db>> {
-    let path = crate::navigation::enclosing_class_path(token);
-    let package = crate::navigation::file_package(db, file);
-    let index = vlie_def::ScopedTypeIndex::new(db, file.file_id(db));
-    let mut types: Vec<TypeId<'db>> = Vec::new();
-    for name in &path {
-        let next = match types.last() {
-            Some(&outer) => vlie_def::declared_nested_type_id(db, outer, name),
-            None => index.lookup(&package, name).first().copied(),
-        };
-        let Some(next) = next else {
-            break;
-        };
-        types.push(next);
-    }
-    types.reverse();
-    types
+/// The last name of the dotted `path`.
+fn simple_name(path: &str) -> &str {
+    path.rsplit('.').next().unwrap_or(path)
 }
 
-/// Whether a type parameter in force at `token` is named `name`.
-fn is_type_parameter(token: &SyntaxToken, name: &str) -> bool {
-    token.parent_ancestors().any(|node| {
-        node.children()
-            .filter(|child| child.kind() == SyntaxKind::TYPE_PARAM_LIST)
-            .flat_map(|list| list.children())
-            .any(|parameter| {
-                parameter
-                    .descendants_with_tokens()
-                    .filter_map(rowan::NodeOrToken::into_token)
-                    .find(|t| t.kind() == SyntaxKind::IDENT)
-                    .is_some_and(|t| t.text() == name)
-            })
-    })
+/// What a cursor or selection asks to qualify.
+enum Request {
+    /// Every use of the static import at this index.
+    Import(usize),
+    /// Every use of the statically imported name that is used here.
+    Name(TextRange, SmolStr),
+}
+
+/// What `range` asks of the file's imports `decls`. A cursor on no import and
+/// no name one can bring in costs no resolution.
+fn request(
+    block: &ImportBlock,
+    decls: &[Decl],
+    root: &SyntaxNode,
+    range: TextRange,
+) -> Option<Request> {
+    let is_static = |decl: &Decl| decl.group == ImportGroup::Static;
+    if let Some(index) = import_at(block, range) {
+        return is_static(decls.get(index)?).then_some(Request::Import(index));
+    }
+    if !decls.iter().any(is_static) {
+        return None;
+    }
+    let token = unqualified_identifiers(root).find(|t| t.text_range().contains_range(range))?;
+    let name = SmolStr::new(vlie_parser::identifier_name(token.text()));
+    decls
+        .iter()
+        .any(|d| is_static(d) && (d.is_on_demand() || d.simple() == name))
+        .then(|| Request::Name(token.text_range(), name))
 }
 
 /// The rewrite the cursor or selection `range` asks for: every name of a
@@ -492,35 +476,13 @@ fn is_type_parameter(token: &SyntaxToken, name: &str) -> bool {
 fn qualification(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<Qualification> {
     let block = ImportBlock::of(db, file);
     let decls = declarations(&block);
-    let at_import = import_at(db, file, range).map(|(_, index)| index);
     let root = root_of(db, file);
-    // A cursor anywhere else costs no resolution unless it is on a name.
-    let at_name = match at_import {
-        Some(index) if decls.get(index)?.group == ImportGroup::Static => None,
-        Some(_) => return None,
-        None => {
-            if !decls.iter().any(|d| d.group == ImportGroup::Static) {
-                return None;
-            }
-            let token = unqualified_identifiers(&root).find(|token| {
-                token.text_range().start() <= range.start()
-                    && range.end() <= token.text_range().end()
-            })?;
-            let name = SmolStr::new(vlie_parser::identifier_name(token.text()));
-            if !decls
-                .iter()
-                .any(|d| d.group == ImportGroup::Static && (d.is_on_demand() || d.simple() == name))
-            {
-                return None;
-            }
-            Some((token.text_range(), name))
-        }
-    };
+    let request = request(&block, &decls, &root, range)?;
     let sources = static_sources(db, file, &decls);
     let uses = uses(db, file, &root);
     // The imports the request names, and the name it is limited to.
-    let (targets, only): (Vec<&Source<'_>>, Option<&SmolStr>) = match &at_name {
-        Some((token, name)) => {
+    let (targets, only): (Vec<&Source<'_>>, Option<&SmolStr>) = match &request {
+        Request::Name(token, name) => {
             let symbol = uses
                 .iter()
                 .find(|(t, _, _)| t.text_range() == *token)
@@ -531,25 +493,29 @@ fn qualification(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<Qual
                 .collect();
             (targets, Some(name))
         }
-        None => (
-            sources
-                .iter()
-                .filter(|s| Some(s.index) == at_import)
-                .collect(),
-            None,
-        ),
+        Request::Import(index) => (sources.iter().filter(|s| s.index == *index).collect(), None),
     };
     let first = targets.first()?;
     let title = match only {
         Some(name) => format!("Qualify the uses of '{name}'"),
         None => format!("Qualify the uses of '{}'", first.decl.path),
     };
+    let naming = Naming {
+        db,
+        file,
+        root: &root,
+        map: map_of(db, file, &decls),
+    };
+    let targets: Vec<(&Source<'_>, Owner<'_>)> = targets
+        .into_iter()
+        .map(|source| (source, naming.owner(source, &block, &decls, &uses)))
+        .collect();
     let mut qualified = Vec::new();
     let mut add = Vec::new();
     // The names of each target that some use still needs.
     let mut kept: FxHashSet<usize> = FxHashSet::default();
     for (token, name, symbol) in &uses {
-        for source in &targets {
+        for (source, owner) in &targets {
             let wanted = only.is_none_or(|only| only == name);
             let named = source.decl.is_on_demand() || source.decl.simple() == name;
             if !named {
@@ -564,17 +530,8 @@ fn qualification(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<Qual
                         kept.insert(source.index);
                         continue;
                     }
-                    let naming = Naming {
-                        db,
-                        file,
-                        root: &root,
-                        block: &block,
-                        decls: &decls,
-                        uses: &uses,
-                    };
                     // A use neither spelling reaches refuses the whole rewrite.
-                    let prefix =
-                        naming.qualifier(token, source.owner, source.decl.qualifier(), &mut add)?;
+                    let prefix = naming.qualifier(token, owner, &mut add)?;
                     qualified.push((token.text_range(), format_smolstr!("{prefix}.")));
                     break;
                 }
@@ -596,7 +553,7 @@ fn qualification(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<Qual
     }
     let remove = targets
         .iter()
-        .map(|s| s.index)
+        .map(|(source, _)| source.index)
         .filter(|index| !kept.contains(index))
         .collect();
     Some(Qualification {

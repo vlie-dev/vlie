@@ -1,0 +1,33 @@
+## Source
+//! tests: K06001 type-parameter-as-qualifier
+//! verdict: kotlinc 2.5.0 reject h=e3c12acb4a6e2975 UNRESOLVED_REFERENCE@15:19 UNRESOLVED_REFERENCE@17:22 UNRESOLVED_REFERENCE@19:20 UNRESOLVED_REFERENCE@24:27
+// ===== file: lib.kt =====
+package p
+
+class Helper
+// ===== file: main.kt =====
+package q
+
+open class Base {
+    class Nested
+}
+
+class User<p, z, X : Base> {
+    val absent: p.Missing? = null
+               // ^^^^^^^ K06001
+    val noPackage: z.Helper? = null
+                  // ^^^^^^ K06001
+    val ofBound: X.Nested? = null
+                // ^^^^^^ K06001
+    val base: Base.Nested? = null
+}
+
+fun <z> function(value: z.Helper) {}
+                       // ^^^^^^ K06001
+
+## Diagnostics
+  (count: 4)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  15:19..15:26  "Missing"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Helper' in type position. Import the type, add the dependency, or correct the name.  17:22..17:28  "Helper"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Nested' in type position. Import the type, add the dependency, or correct the name.  19:20..19:26  "Nested"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Helper' in type position. Import the type, add the dependency, or correct the name.  24:27..24:33  "Helper"

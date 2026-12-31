@@ -99,7 +99,7 @@ flowchart LR
  Val -->|"Ok(validated)"| Admit["vlie_service::transaction::admit(db, tx)"]
  Val -->|"Err(TransactionError)"| Err["Refuse whole edit (no partial edits)"]
  Lsp --> Client["LSP client applies WorkspaceEdit & sends didChange"]
- Admit -->|"Ok(())"| Cli["vlied::transaction::write_batch (rename and refactor --apply)"]
+ Admit -->|"Ok(())"| Cli["vlied::transaction::write_batch (rename, refactor and fix --apply)"]
  Admit -->|"Err(AdmitError)"| Err
 ```
 
@@ -314,10 +314,12 @@ Builder and utility methods:
   `replace_node(db, file, node, new_text)`, and
   `delete_node(db, file, node)` append edits to `file`, stamping
   `content_hash` from `db.lookup_file(file)` the first time `file` is
-  touched (or returning `TransactionError::MissingFile`). Because node
-  ranges come from Vlie's lossless Rowan CST—which retains trivia and
-  `ERROR` regions verbatim—unchanged source, comments, and formatting
-  outside edited ranges reproduce byte-for-byte (`REQ-1442`).
+  touched (or returning `TransactionError::MissingFile`). The entry of a
+  file is looked up by its `FileId`, so an edit costs the same however
+  many files the transaction edits. Because node ranges come from Vlie's
+  lossless Rowan CST—which retains trivia and `ERROR` regions
+  verbatim—unchanged source, comments, and formatting outside edited
+  ranges reproduce byte-for-byte (`REQ-1442`).
 - `move_file(file, new_name)` records a same-directory file rename (used
   when renaming a top-level Java/Kotlin type).
 - `placeholder(option, file, edit, span)` marks the part of an edit's
@@ -402,7 +404,8 @@ preservation of comments and formatting outside edited ranges
 validation and performs these checks in order:
 
 1. **Existence and freshness**: looks up every `FileEdit.file` in `db`
-   (`MissingFile`) and verifies
+   (`MissingFile`), refuses a second entry for one file
+   (`InvalidTarget`) and verifies
    `ContentHash::of(current_text) == file_edit.content_hash`
    (`StaleContent`, `REQ-1437`). Staleness is checked by 128-bit content
    hash rather than a version counter so out-of-order or disk-originated
@@ -417,9 +420,11 @@ validation and performs these checks in order:
 3. Each range starts and ends on UTF-8 character boundaries in the
    input, including empty insertions. Out-of-bounds or split-character
    ranges produce `StaleContent`.
-4. The error count in `vlie_parser::queries::full_cst(db, source)` is
-   the baseline. The service parses the patched text in full mode and
-   returns `BreaksSyntax` if the error count increases (`REQ-1438`).
+4. `vlie_parser::queries::file_error_count(db, source)`, the errors of
+   the lexer and of the full parse, is the baseline. The service lexes
+   and parses the patched text (`text_error_count`) and returns
+   `BreaksSyntax` if the count increases (`REQ-1438`). It takes both,
+   since the parser reports nothing where the lexer reported a fault.
 5. Delete and move sources must exist. Duplicate deletions and edits
    combined with deletion of that file are refused. `InvalidTarget`
    covers invalid paths, duplicate move sources, moving a deleted file,
@@ -427,10 +432,11 @@ validation and performs these checks in order:
    Target reservation unifies Windows verbatim (`\\?\C:\...`,
    `\\?\C:/...`, `\\?\UNC\...`), ordinary (`C:\...`, `c:/...`,
    `\\server\share\...`), and slash/case spellings into one collision
-   identity while keeping relative and Unix paths distinct. A move keeps
-   the directory and extension. A create requires a Java, Kotlin or
-   Kotlin script path without traversal and initial text with no parse
-   errors.
+   identity while keeping relative and Unix paths distinct. The path of
+   a moved file is free to that file, so a move can change the case of
+   its name alone. A move keeps the directory and extension. A create
+   requires a Java, Kotlin or Kotlin script path without traversal and
+   initial text with no parse errors.
 
 The evaluation mode `verify = none` omits the parse error comparison for
 changed and created source, while retaining structural and freshness
@@ -774,7 +780,7 @@ admits the physical transaction before staging any trial text.
 | Target file absent from database                                      | `TransactionError::MissingFile(file)` / `ConvertError::MissingFile(file)`                                                  |
 | Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                                                           |
 | File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)` / `ConvertError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`) |
-| Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                                                        |
+| Patched file has more lexer and parser errors than original           | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                                                        |
 | A change of a signature can't keep what the program does              | `TransactionError::Refused(reason)`, whose text names the reason (`SPC-0370`, `REQ-1440`)                                  |
 | A transform adds an error-level diagnostic to its workspace           | The script gate returns `ScriptError::Raised` listing the new errors (`REQ-0643`, `REQ-0652`)                              |
 | A `verify = "no_new_errors"` transaction introduces an error          | Returns `rolled_back` with `diagnostics_delta: {fixed, introduced}` in CLI JSON shape; nothing written (`REQ-6221`)        |

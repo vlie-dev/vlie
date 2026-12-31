@@ -204,6 +204,15 @@ impl<'db> CallSelection<'db> {
         self.best.map(|i| &self.pool()[i])
     }
 
+    /// Whether the call invokes the first of the candidates it was made
+    /// among, and is not ambiguous.
+    pub(in crate::walk) fn settles_on_first(&self) -> bool {
+        // Selection among the accessible ones alone leaves out the others.
+        let considered =
+            self.accessible.is_none() || self.lists.first().is_some_and(|first| first.accessible);
+        considered && self.best == Some(0) && self.has_unique_best
+    }
+
     /// The candidate a call with `arg_count` arguments is typed through: the
     /// selected one, else the first applicable one when none is most
     /// specific, which the diagnosis reports as ambiguous, else the one

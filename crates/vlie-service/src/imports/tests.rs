@@ -207,6 +207,7 @@ fn organize_orders_and_groups_a_java_block() {
     );
 }
 
+/// REQ-1351: an added Kotlin import goes to its place in the sorted block.
 #[test]
 fn adding_an_unaliased_import_preserves_kotlin_layout() {
     let text = "import p.Type as Alias\n\nclass K\n";
@@ -217,6 +218,14 @@ fn adding_an_unaliased_import_preserves_kotlin_layout() {
         block.edit(text, &[], &["p.Type".into()], ImportLayout::default()),
     );
     assert_eq!(out, "import p.Type\nimport p.Type as Alias\n\nclass K\n");
+    assert_eq!(
+        added(
+            "package k\nimport a.First\nimport c.Third\nclass K",
+            Language::Kotlin,
+            "b.Second"
+        ),
+        "package k\nimport a.First\nimport b.Second\nimport c.Third\nclass K"
+    );
 }
 
 #[test]
@@ -413,5 +422,239 @@ fn the_import_transaction_follows_the_layout_of_the_options() {
     assert_eq!(
         crate::transaction::apply(text, &tx.file_edits[0].edits),
         "import d.D\n\nimport c.C as Cc\n\nclass K"
+    );
+}
+
+/// An import whose path has a name the language can't write is refused, in
+/// Kotlin one that backticks don't allow either.
+#[test]
+fn an_import_of_a_name_no_source_can_write_is_refused() {
+    let mut db = TestDb::new();
+    let (java, _) = db.add_java("class A {}\n");
+    let (kotlin, _) = db.add_kotlin("class A\n");
+    db.seal_workspace();
+    let options = FormatOptions::default();
+    let added = |file, path| {
+        import_transaction(db.db(), file, path, &options).map(|tx| {
+            let [edit] = &tx.file_edits[..] else {
+                panic!("one edited file for {path}")
+            };
+            edit.edits[0].new_text.trim_end().to_owned()
+        })
+    };
+    for path in [
+        "p.:", "p.a:b", "p.[", "p.a\\b", "p.<", "p.a`b", "p..B", "p.",
+    ] {
+        for file in [java, kotlin] {
+            assert!(
+                matches!(added(file, path), Err(TransactionError::BreaksSyntax(_))),
+                "{path}: {:?}",
+                added(file, path)
+            );
+        }
+    }
+    for path in ["p.(", "p.a b"] {
+        assert!(added(java, path).is_err(), "{path}");
+        let name = &path[2..];
+        assert_eq!(added(kotlin, path).unwrap(), format!("import p.`{name}`"));
+    }
+}
+
+/// Adds `path` to the block of `text` under the default layout.
+fn added(text: &str, language: Language, path: &str) -> String {
+    let block = ImportBlock::from_text("A", text, language);
+    applied(
+        text,
+        block.edit(text, &[], &[path.into()], ImportLayout::default()),
+    )
+}
+
+/// REQ-9931: a comment that ends the last import's line belongs to that
+/// import, so ordering the block would hand it to another one.
+#[test]
+fn a_comment_after_the_last_import_stops_organize() {
+    for (text, language) in [
+        (
+            "import b.B;\nimport a.A; // keep A\nclass X {}",
+            Language::Java,
+        ),
+        (
+            "import b.B\nimport a.A /* keep */ // A\nclass X",
+            Language::Kotlin,
+        ),
+        (
+            "import b.B;\nimport a.A; /* keep A\n on two lines */\nclass X {}",
+            Language::Java,
+        ),
+    ] {
+        let block = ImportBlock::from_text("A", text, language);
+        for remove in [&[][..], &[1]] {
+            assert_eq!(
+                block.organize(text, remove, ImportLayout::default()),
+                None,
+                "{text}"
+            );
+        }
+    }
+}
+
+/// REQ-9931: Kotlin still reads an import below a declaration, so organizing
+/// must not take the lines between two imports for the block's own.
+#[test]
+fn code_between_imports_stops_organize() {
+    let text = "import b.B\nclass X\nimport a.A\n";
+    let block = ImportBlock::from_text("A.kt", text, Language::Kotlin);
+    assert_eq!(block.imports().len(), 2);
+    assert_eq!(block.organize(text, &[], ImportLayout::default()), None);
+    let after = applied(
+        text,
+        block.edit_repathing(
+            text,
+            &[],
+            &[],
+            &[(0, "c.B".into())],
+            ImportLayout::default(),
+        ),
+    );
+    assert_eq!(after, "class X\nimport a.A\nimport c.B\n");
+}
+
+/// REQ-9934: a comment that ends a line stays on it when an import is added
+/// below, whether a package declaration or an import comes before it.
+#[test]
+fn an_added_import_goes_below_a_line_that_ends_in_comments() {
+    assert_eq!(
+        added("package p; // keep\nclass A {}", Language::Java, "b.B"),
+        "package p; // keep\n\nimport b.B;\nclass A {}"
+    );
+    assert_eq!(
+        added("package p /* keep */\nclass A", Language::Kotlin, "b.B"),
+        "package p /* keep */\n\nimport b.B\nclass A"
+    );
+    assert_eq!(
+        added(
+            "import a.A; /* one */ // two\nclass X {}",
+            Language::Java,
+            "b.B"
+        ),
+        "import a.A; /* one */ // two\nimport b.B;\nclass X {}"
+    );
+    assert_eq!(
+        added(
+            "import a.A; /* one\n two */\nclass X {}",
+            Language::Java,
+            "b.B"
+        ),
+        "import a.A; /* one\n two */\nimport b.B;\nclass X {}"
+    );
+}
+
+/// REQ-1442: an import that moves to a new path takes the comment that ends
+/// its line along, instead of leaving it to the import below.
+#[test]
+fn a_repathed_import_takes_its_comment_along() {
+    let repathed = |text: &str, language, index: usize, path: &str| {
+        let block = ImportBlock::from_text("A", text, language);
+        applied(
+            text,
+            block.edit_repathing(
+                text,
+                &[],
+                &[],
+                &[(index, path.into())],
+                ImportLayout::default(),
+            ),
+        )
+    };
+    assert_eq!(
+        repathed(
+            "import a.A; // why\nimport b.B;\nclass X {}",
+            Language::Java,
+            0,
+            "c.A"
+        ),
+        "import b.B;\nimport c.A; // why\nclass X {}"
+    );
+    assert_eq!(
+        repathed("import a.A // why\nclass X", Language::Kotlin, 0, "c.A"),
+        "import c.A // why\nclass X"
+    );
+    // The comment must not swallow code that shares the line of the import
+    // it now follows.
+    assert_eq!(
+        repathed(
+            "import a.A; // why\nimport b.B; class X {}",
+            Language::Java,
+            0,
+            "c.A"
+        ),
+        "import b.B;\nimport c.A; // why\n class X {}"
+    );
+    // The file imports the new path already, so the comment stays behind.
+    assert_eq!(
+        repathed(
+            "import a.A; // why\nimport c.A;\nclass X {}",
+            Language::Java,
+            0,
+            "c.A"
+        ),
+        " // why\nimport c.A;\nclass X {}"
+    );
+}
+
+/// REQ-9930: Kotlin reads a keyword in a Java package name only in
+/// backticks, so an import spells it with them and compares without them.
+#[test]
+fn a_kotlin_import_quotes_the_names_that_need_backticks() {
+    assert_eq!(
+        added("class X", Language::Kotlin, "a.in.B"),
+        "import a.`in`.B\n\nclass X"
+    );
+    assert_eq!(
+        added("class X", Language::Kotlin, "a.in.*"),
+        "import a.`in`.*\n\nclass X"
+    );
+    assert_eq!(
+        added("class X {}", Language::Java, "a.in.B"),
+        "import a.in.B;\n\nclass X {}"
+    );
+    let text = "import a.`in`.`B`\nimport c.`is`.*\nclass X";
+    let block = ImportBlock::from_text("A.kt", text, Language::Kotlin);
+    assert!(block.imports_type("a.in.B"));
+    assert!(block.imports_type("c.is.D"));
+    assert!(block.conflicting("B", "a.in.B").is_none());
+    assert!(block.conflicting("B", "b.B").is_some());
+}
+
+/// REQ-9931: a block in order is organized whatever ends its lines, and an
+/// edit ends the lines it writes as the file does.
+#[test]
+fn an_import_edit_keeps_the_files_line_endings() {
+    let text = "import a.A;\r\nimport c.C;\r\n\r\nimport static s.S.s;\r\nclass X {}\r\n";
+    let block = ImportBlock::from_text("X.java", text, Language::Java);
+    assert_eq!(block.organize(text, &[], ImportLayout::default()), None);
+    assert_eq!(
+        added(text, Language::Java, "b.B"),
+        text.replace("import c.C;", "import b.B;\r\nimport c.C;")
+    );
+    let text = "import b.B\r\nimport a.A\r\nclass X\r\n";
+    let block = ImportBlock::from_text("X.kt", text, Language::Kotlin);
+    assert_eq!(
+        applied(text, block.organize(text, &[], ImportLayout::default())),
+        "import a.A\r\nimport b.B\r\nclass X\r\n"
+    );
+    let (range, inserted) = block
+        .edit(text, &[], &["c.C".into()], ImportLayout::default())
+        .unwrap();
+    let (range, normalized) = crate::formatting::normalize_generated_edit(
+        text,
+        range,
+        inserted,
+        Language::Kotlin,
+        &crate::formatting::FormatOptions::default(),
+    );
+    assert_eq!(
+        applied(text, Some((range, normalized))),
+        "import b.B\r\nimport a.A\r\nimport c.C\r\nclass X\r\n"
     );
 }

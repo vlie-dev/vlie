@@ -45,10 +45,20 @@ pub(super) fn conflict<'db>(
         }
         DefKind::Function(m) | DefKind::Field(m) | DefKind::Property(m) => {
             // Two methods of one class clash when their parameters erase
-            // alike (JLS 8.4.2).
-            let parameters = |index| crate::moniker::erased_parameters(db, view, m.owner, index);
+            // alike (JLS 8.4.2). A Kotlin call doesn't tell two functions
+            // apart that differ only in `suspend` or in context parameters.
+            let parameters = |index| {
+                [
+                    crate::moniker::erased_parameters(db, view, m.owner, index),
+                    crate::moniker::erased_jvm_parameters(db, view, m.owner, index),
+                ]
+            };
             let mine = parameters(m.index);
-            let same_erasure = |index| crate::moniker::same_erasure(&mine, &parameters(index));
+            let same_erasure = |index| {
+                let theirs = parameters(index);
+                let mut pairs = mine.iter().zip(&theirs);
+                pairs.any(|(mine, theirs)| crate::moniker::same_erasure(mine, theirs))
+            };
             if let Some(items) = vlie_hir::local_or_anon_members(db, m.owner) {
                 let this = items.get(m.index as usize)?;
                 return items

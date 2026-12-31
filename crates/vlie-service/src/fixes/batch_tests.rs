@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use rowan::TextSize;
+use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_common::{DiagnosticKind, Language};
 use vlie_salsa::{AvailabilityLevel, TestDb};
@@ -213,10 +213,7 @@ fn fixpoint_admits_import_bearing_replacement_as_atomic_unit() {
         REGISTRY,
         db.db_mut(),
         &targets,
-        &FixpointOptions {
-            max_rounds: 1,
-            scope: None,
-        },
+        &FixpointOptions { max_rounds: 1 },
         analyze_full,
     );
     assert_eq!(one_round.rounds, 1);
@@ -553,10 +550,7 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
         REGISTRY,
         db.db_mut(),
         &targets,
-        &FixpointOptions {
-            max_rounds: 0,
-            scope: None,
-        },
+        &FixpointOptions { max_rounds: 0 },
         analyze_full,
     );
     assert_eq!(zero.rounds, 0);
@@ -567,10 +561,7 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
         REGISTRY,
         db.db_mut(),
         &targets,
-        &FixpointOptions {
-            max_rounds: 1,
-            scope: None,
-        },
+        &FixpointOptions { max_rounds: 1 },
         analyze_full,
     );
     assert_eq!(one.rounds, 1);
@@ -578,40 +569,6 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
     assert_eq!(
         one.changed_files[0].final_text.as_ref(),
         "class A {\n    void f() {\n        int x = 1\n            + b;\n    }\n}\n"
-    );
-}
-
-#[test]
-fn fixpoint_remaps_selection_scope_across_passes() {
-    let mut db = TestDb::new();
-    let src = "class A {\n    void f() {\n        int x = a\n            + b;\n        int y = c;\n    }\n}\n";
-    let (_, file_id) = db.add_file_at("/ws/src/A.java", src, Language::Java);
-    db.seal_workspace();
-
-    // Scope covers only `int x = a\n            + b;`, excluding `int y = c;`.
-    let scope_start = src.find("int x = ").unwrap() as u32;
-    let scope_end = (src.find("+ b;").unwrap() + "+ b;".len()) as u32;
-
-    static REGISTRY: &[&dyn FixProvider] = &[&OverlappingProvider];
-    let targets = [FixpointTarget {
-        views: vec![file_id],
-        format: FormatOptions::default(),
-    }];
-    let options = FixpointOptions {
-        max_rounds: DEFAULT_MAX_ROUNDS,
-        scope: Some(TextRange::new(
-            TextSize::from(scope_start),
-            TextSize::from(scope_end),
-        )),
-    };
-    let result = run_fixpoint_with(REGISTRY, db.db_mut(), &targets, &options, analyze_full);
-    assert_eq!(result.rounds, 2);
-    assert_eq!(result.fixed_count, 2);
-    let final_text = result.changed_files[0].final_text.as_ref();
-    assert!(final_text.contains("int x = 1\n            + 1;"));
-    assert!(
-        final_text.contains("int y = c;"),
-        "diagnostic outside selection scope must remain untouched:\n{final_text}"
     );
 }
 
@@ -755,4 +712,92 @@ fn fixpoint_revalidates_after_cross_file_rollback_and_refreshes_other_files() {
         db.db().lookup_file(b_id).unwrap().content(db.db()).as_ref(),
         orig_b
     );
+}
+
+/// The transaction of a Fix all over `fixes` in the Java file `text`, applied.
+fn fixed_all(text: &str, fixes: Vec<FixData>) -> String {
+    let (db, file) = TestDb::single_java(text);
+    let data = FixData::FixAll { fixes };
+    let tx = crate::fixes::compute_fix(db.db(), file, &data, &FormatOptions::default()).unwrap();
+    apply(text, &tx.file_edits[0].edits)
+}
+
+fn replace(text: &str, old: &str, new: &str, import: Option<&str>) -> FixData {
+    let start = text.find(old).unwrap() as u32;
+    FixData::ReplaceText {
+        start,
+        end: start + old.len() as u32,
+        text: new.into(),
+        import: import.map(SmolStr::new),
+    }
+}
+
+/// REQ-9932: a member that can't be applied leaves the others to Fix all.
+#[test]
+fn fix_all_applies_the_members_beside_one_that_breaks_the_syntax() {
+    let text = "class A { int a() { return 0; } int b() { return 1; } }";
+    let fixes = vec![
+        replace(text, "return 0;", "return (;", None),
+        replace(text, "return 1;", "return 2;", None),
+    ];
+    assert_eq!(
+        fixed_all(text, fixes),
+        "class A { int a() { return 0; } int b() { return 2; } }"
+    );
+}
+
+/// A batch adds the import a rewrite needs exactly when the rewrite alone
+/// does.
+#[test]
+fn fix_all_adds_no_import_that_an_on_demand_import_makes_needless() {
+    let text = "import java.util.*;\nclass A { int f() { return 0; } }";
+    let call = "return Objects.hash();";
+    let fix = replace(text, "return 0;", call, Some("java.util.Objects"));
+    assert_eq!(
+        fixed_all(text, vec![fix]),
+        "import java.util.*;\nclass A { int f() { return Objects.hash(); } }"
+    );
+}
+
+/// A file's analysis is repeated only for a workspace that changed since: not
+/// for the file checked after the rollback, and not after the last pass.
+#[test]
+fn fixpoint_analyzes_no_state_twice() {
+    for (rollback, expected) in [(true, [2, 2]), (false, [2, 1])] {
+        let mut db = TestDb::new();
+        db.add_file_at(
+            "/ws/src/p/Unused.java",
+            "package p; public class Unused {}\n",
+            Language::Java,
+        );
+        let fixable = "import p.Unused;\nclass A {}\n";
+        let other = if rollback { fixable } else { "class A {}\n" };
+        let (_, a_id) = db.add_file_at("/ws/src/a/A.java", fixable, Language::Java);
+        let (_, b_id) = db.add_file_at("/ws/src/b/B.java", other, Language::Java);
+        db.seal_workspace();
+        let targets = [a_id, b_id].map(|view| FixpointTarget {
+            views: vec![view],
+            format: FormatOptions::default(),
+        });
+        let calls = Cell::new([0usize; 2]);
+        let result = run_fixpoint(
+            db.db_mut(),
+            &targets,
+            &FixpointOptions { max_rounds: 1 },
+            |db, id| {
+                let mut count = calls.get();
+                count[usize::from(id == b_id)] += 1;
+                calls.set(count);
+                let mut analyzed = analyze_full(db, id);
+                if rollback && id == a_id && count[0] > 1 {
+                    let start = TextRange::up_to(TextSize::from(1));
+                    let error = Diagnostic::new(DiagnosticKind::UnresolvedName, start);
+                    analyzed.diagnostics.push((error, Severity::Error));
+                }
+                analyzed
+            },
+        );
+        assert_eq!(result.changed_files.len(), 1, "rollback: {rollback}");
+        assert_eq!(calls.get(), expected, "rollback: {rollback}");
+    }
 }

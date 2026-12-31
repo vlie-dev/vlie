@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! A semantic type written as a Java or Kotlin type node, qualified or
-//! imported as the place it is written requires (REQ-8359, REQ-1440).
+//! imported as the place it is written requires.
 //!
 //! [`type_node`] writes one type. A [`TypeWriter`] writes the several types
 //! of one edit, so that two classes of one simple name don't both ask to be

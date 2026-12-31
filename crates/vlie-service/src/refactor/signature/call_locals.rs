@@ -1,310 +1,310 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Side-effecting local variable hoisting and Kotlin named-argument rewriting
-//! for Java change signature call sites.
+//! Arguments evaluated before the call, where the new signature has them in
+//! another order or not at all.
 
 use std::fmt::Write as _;
 
-use rowan::{TextRange, TextSize};
+use rowan::TextSize;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind::*};
+use vlie_hir::DefKind;
 use vlie_parser::ast::java::{Expr, make as java_make};
 use vlie_parser::ast::kotlin::{KtExpr, make as kotlin_make};
 use vlie_parser::positioning::significant_range;
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{Db, SourceFile};
+use vlie_types::{PrimitiveType, TypeKind};
 
-use super::calls::OldParamsMeta;
+use super::calls::FileCalls;
 use super::clash::{ParamSource, ResolvedSignature};
+use super::exceptions::added_defaults;
 use super::options::{SideEffectPolicy, check_java_identifier};
+use crate::navigation::symbol_at;
 use crate::refactor::change_signature::Refusal;
 use crate::refactor::change_signature::call::{Argument, Call};
 use crate::refactor::change_signature::edits::Edits;
-use crate::refactor::change_signature::effects::{Effects, Evaluation, strip_parens};
-use crate::refactor::change_signature::hoist::{self, enclosing_statement, spread, trailing_range};
-use crate::refactor::change_signature::list::List;
+use crate::refactor::change_signature::effects::{Effects, Evaluation, results, tokens};
+use crate::refactor::change_signature::hoist::{
+    enclosing_statement, infers_from_parameter, spread, statement_of,
+};
 use crate::refactor::types::{Slot, TypeSyntax, TypeWriter};
+use crate::rename::kotlin_name;
 
-/// Bundled hoisting context for one call site.
-pub(super) struct HoistCtx<'a, 'db> {
-    pub(super) evaluation: &'a Evaluation<'db>,
-    pub(super) call: &'a Call,
-    pub(super) is_kotlin: bool,
-    pub(super) cutoff: usize,
-    pub(super) arg_effects: &'a [Effects],
-    pub(super) hoisted_removed: &'a FxHashSet<usize>,
-    pub(super) inverted_args: &'a FxHashSet<usize>,
-    pub(super) keep_removed_effects: bool,
-    pub(super) old_to_new: &'a FxHashMap<usize, usize>,
-    pub(super) old_meta: &'a OldParamsMeta<'db>,
-}
-
-/// Computes the evaluation effects of passing `argument` to its old parameter.
+/// What evaluating `argument` and passing it to its old parameter does.
 pub(super) fn passed_effects(
     evaluation: &Evaluation<'_>,
     argument: &Argument,
-    old_meta: &OldParamsMeta<'_>,
+    sig: &ResolvedSignature<'_>,
 ) -> Effects {
     let value = spread(&argument.value).unwrap_or_else(|| argument.value.clone());
     let mut effects = evaluation.of(&value);
-    if let Some(idx) = argument.parameter
-        && old_meta.is_primitive.get(idx).copied().unwrap_or(false)
-        && !evaluation.is_primitive(&value)
-    {
+    if unboxes(evaluation, argument, sig) {
         effects |= Effects::THROW;
     }
     effects
 }
 
-/// Introduces locals for reordered side-effecting arguments and hoists removed
-/// side-effecting expressions in original left-to-right order before the
-/// enclosing statement, returning a map from original argument index to its
-/// local variable name.
-pub(super) fn hoist_reordered_and_removed<'db>(
-    ctx: &HoistCtx<'_, 'db>,
-    edits: &mut Edits,
-    imports: &mut Vec<SmolStr>,
-    used_local_names: &mut FxHashSet<SmolStr>,
-) -> Result<FxHashMap<usize, String>, Refusal> {
-    let evaluation = ctx.evaluation;
-    let source = evaluation.file.content(evaluation.db);
-    let new_pos_of_arg = |arg_idx: usize| -> Option<usize> {
-        ctx.call.arguments[arg_idx]
-            .parameter
-            .and_then(|p| ctx.old_to_new.get(&p).copied())
-    };
-
-    let mut to_hoist: Vec<usize> = Vec::new();
-    let mut combined_hoisted_effects = Effects::NONE;
-    for idx in (0..=ctx.cutoff).rev() {
-        let is_removed_effect = ctx.keep_removed_effects && ctx.hoisted_removed.contains(&idx);
-        let is_kept = new_pos_of_arg(idx).is_some();
-        if is_removed_effect
-            || (is_kept
-                && (ctx.inverted_args.contains(&idx)
-                    || ctx.arg_effects[idx].order_matters(combined_hoisted_effects)))
-        {
-            to_hoist.push(idx);
-            combined_hoisted_effects |= ctx.arg_effects[idx];
-        }
-    }
-    to_hoist.reverse();
-
-    let mut arg_replacements: FxHashMap<usize, String> = FxHashMap::default();
-    if to_hoist.is_empty() {
-        return Ok(arg_replacements);
-    }
-
-    let mut before = evaluation.of_callee(&ctx.call.callee);
-    let statement = enclosing_statement(evaluation, &ctx.call.node, &mut before)?;
-    if combined_hoisted_effects.order_matters(before) {
-        return Err(Refusal::EvaluationOrder);
-    }
-    let stmt_start = significant_range(evaluation.root, statement.text_range()).start();
-    let prefix = statement_indent_and_newline(source, stmt_start, ctx.is_kotlin);
-    let scope_names = collect_enclosing_identifiers(&statement);
-    let mut writer = TypeWriter::new(evaluation.db, evaluation.file, stmt_start);
-
-    let mut statements_text = String::new();
-    for idx in to_hoist {
-        let arg = &ctx.call.arguments[idx];
-        if ctx.hoisted_removed.contains(&idx) && new_pos_of_arg(idx).is_none() {
-            let val = spread(&arg.value).unwrap_or_else(|| arg.value.clone());
-            let val = strip_parens(val);
-            if !is_valid_statement_expr(&val, ctx.is_kotlin) {
-                return Err(Refusal::NoStatement);
-            }
-            let val_range = significant_range(evaluation.root, val.text_range());
-            let text = edits.text(source, val_range);
-            let semi = if ctx.is_kotlin { "" } else { ";" };
-            let _ = write!(statements_text, "{text}{semi}{prefix}");
-        } else {
-            let param_idx = arg.parameter.ok_or(Refusal::ArgumentMismatch)?;
-            let base_name = ctx
-                .old_meta
-                .names
-                .get(param_idx)
-                .map_or("arg", SmolStr::as_str);
-            let local_name = pick_fresh_name(
-                evaluation.db,
-                evaluation.file,
-                base_name,
-                &scope_names,
-                used_local_names,
-            );
-            let decl_stmt =
-                build_hoisted_local(ctx, arg, param_idx, &local_name, edits, &mut writer)?;
-            let _ = write!(statements_text, "{decl_stmt}{prefix}");
-            arg_replacements.insert(idx, local_name);
-        }
-    }
-    edits.insert(stmt_start, &statements_text);
-    imports.extend(writer.imports().iter().cloned());
-    Ok(arg_replacements)
+/// Whether passing `argument` to its old parameter unboxes it, which throws
+/// for null.
+pub(super) fn unboxes(
+    evaluation: &Evaluation<'_>,
+    argument: &Argument,
+    sig: &ResolvedSignature<'_>,
+) -> bool {
+    argument.parameter.is_some_and(|old| {
+        let primitive = sig.old_param_types[old]
+            .is_some_and(|ty| matches!(ty.kind(evaluation.db), TypeKind::Primitive(_)));
+        primitive && !sig.old_param_varargs[old] && !evaluation.is_primitive(&argument.value)
+    })
 }
 
-/// Bundled context for rewriting a Kotlin call that uses named arguments.
-pub(super) struct NamedCallCtx<'a, 'db> {
-    pub(super) evaluation: &'a Evaluation<'db>,
-    pub(super) call: &'a Call,
-    pub(super) list: Option<&'a List>,
-    pub(super) calls_kotlin_override: bool,
-    pub(super) sig: &'a ResolvedSignature<'db>,
-    pub(super) old_meta: &'a OldParamsMeta<'db>,
-}
-
-/// Rewrites a Kotlin call that uses named arguments: keeps existing named
-/// argument evaluation order, renames labels for renamed parameters, removes
-/// arguments for removed parameters, and inserts defaults for added parameters.
-pub(super) fn rewrite_kotlin_named_call<'db>(
-    ctx: &NamedCallCtx<'_, 'db>,
-    edits: &mut Edits,
-    imports: &mut Vec<SmolStr>,
+/// Checks that no other code compiles only after the evaluation of
+/// `argument`, which `effects` describe and the call no longer has: code that
+/// reads a name by a type proven there, or a local assigned there.
+///
+/// # Errors
+/// Returns [`Refusal::EvaluationOrder`] where some may.
+pub(super) fn check_dropped(
+    evaluation: &Evaluation<'_>,
+    call: &Call,
+    argument: &Argument,
+    effects: Effects,
 ) -> Result<(), Refusal> {
-    let evaluation = ctx.evaluation;
-    let call = ctx.call;
-    let sig = ctx.sig;
-    let old_meta = ctx.old_meta;
-    let source = evaluation.file.content(evaluation.db);
-    let mut old_to_new: FxHashMap<usize, usize> = FxHashMap::default();
-    for (new_pos, p) in sig.params.iter().enumerate() {
-        if let ParamSource::Existing(old_idx) = p.source {
-            old_to_new.insert(old_idx, new_pos);
-        }
-    }
-
-    for param in &sig.params {
-        if let ParamSource::Existing(old_idx) = param.source
-            && param.vararg_changed
-            && !param.is_vararg
-        {
-            let matching: Vec<&Argument> = call
-                .arguments
-                .iter()
-                .filter(|a| a.parameter == Some(old_idx))
-                .collect();
-            if matching.len() != 1 || spread(&matching[0].value).is_some() {
-                return Err(Refusal::Vararg);
-            }
-        }
-    }
-
-    let removed_args: Vec<&Argument> = call
-        .arguments
-        .iter()
-        .filter(|a| a.parameter.is_some_and(|p| !old_to_new.contains_key(&p)))
-        .collect();
-    for arg in &removed_args {
-        let effects = passed_effects(evaluation, arg, old_meta);
-        if effects.matter() {
-            match sig.side_effect_policy {
-                SideEffectPolicy::KeepAsStatement => {
-                    hoist::hoist(evaluation, edits, call, arg, effects, &removed_args)?;
-                }
-                SideEffectPolicy::Drop => {}
-                SideEffectPolicy::Refuse => return Err(Refusal::EvaluationOrder),
-            }
-        }
-    }
-
-    let mut out_args: Vec<String> = Vec::new();
-    let has_trailing_lambda = call.arguments.last().is_some_and(|a| a.position.is_none());
-    let mut keep_trailing_lambda = false;
-    let last_new_index = sig.params.len().saturating_sub(1);
-
-    let mut any_named_seen = false;
-    for arg in &call.arguments {
-        let Some(old_idx) = arg.parameter else {
-            continue;
-        };
-        let Some(&new_idx) = old_to_new.get(&old_idx) else {
-            continue;
-        };
-        let new_param = &sig.params[new_idx];
-        let val_range = significant_range(evaluation.root, arg.value.text_range());
-        let val_text = edits.text(source, val_range);
-        if arg.position.is_none() {
-            if new_idx == last_new_index {
-                keep_trailing_lambda = true;
-            } else {
-                out_args.push(format!("{} = {val_text}", new_param.name));
-            }
-            continue;
-        }
-        if arg.name.is_some() || any_named_seen || (ctx.calls_kotlin_override && new_idx != old_idx)
-        {
-            any_named_seen = true;
-            out_args.push(format!("{} = {val_text}", new_param.name));
-        } else {
-            out_args.push(val_text);
-        }
-    }
-
-    let call_offset = significant_range(evaluation.root, call.node.text_range()).start();
-    let mut writer = TypeWriter::new(evaluation.db, evaluation.file, call_offset);
-    for param in &sig.params {
-        if let ParamSource::Added { default: Some(def) } = &param.source {
-            let rendered = def.render(evaluation.db, evaluation.file, call_offset, &mut writer)?;
-            out_args.push(format!("{} = {rendered}", param.name));
-        }
-    }
-    imports.extend(writer.imports().iter().cloned());
-
-    let joined = out_args.join(", ");
-    if let Some(list) = ctx.list {
-        edits.replace(TextRange::new(list.open, list.close), joined);
-        if has_trailing_lambda && !keep_trailing_lambda {
-            let trail = trailing_range(call).ok_or(Refusal::SyntaxError)?;
-            edits.replace(trail, "");
-        }
-    } else if has_trailing_lambda {
-        let trail = trailing_range(call).ok_or(Refusal::SyntaxError)?;
-        if keep_trailing_lambda {
-            edits.insert(trail.start(), &format!("({joined})"));
-        } else {
-            edits.replace(trail, format!("({joined})"));
-        }
+    let assigns = argument.value.descendants().any(|node| {
+        node.kind() == ASSIGN_EXPR
+            && node.first_child().is_some_and(|target| {
+                let name = significant_range(evaluation.root, target.text_range()).start();
+                target.kind() == NAME_EXPR
+                    && matches!(
+                        symbol_at(evaluation.db, evaluation.file, name),
+                        Some(DefKind::Local { .. })
+                    )
+            })
+    });
+    let function = call
+        .node
+        .ancestors()
+        .filter(|n| n.kind() == KT_FUN_DECL)
+        .last();
+    let around = function.as_ref().unwrap_or(evaluation.root);
+    if assigns || evaluation.relies_on(around, effects, tokens(&argument.value)) {
+        return Err(Refusal::EvaluationOrder);
     }
     Ok(())
 }
 
-fn is_valid_statement_expr(value: &SyntaxNode, is_kotlin: bool) -> bool {
-    if value
-        .descendants()
-        .any(|n| matches!(n.kind(), TYPE_PATTERN | RECORD_PATTERN))
-    {
-        return false;
-    }
-    if is_kotlin {
-        !matches!(value.kind(), KT_LABELED_EXPR | KT_ANNOTATED_EXPR)
-    } else {
-        match value.kind() {
-            CALL_EXPR | NEW_EXPR | ASSIGN_EXPR | POSTFIX_EXPR => true,
-            UNARY_EXPR => value
-                .children_with_tokens()
-                .any(|c| matches!(c.kind(), PLUS_PLUS | MINUS_MINUS)),
-            _ => false,
-        }
-    }
+/// The arguments that have to be evaluated before the call, by their index.
+#[derive(Default)]
+struct Hoisted {
+    arguments: Vec<usize>,
+    /// Those of them whose parameter is removed.
+    removed: FxHashSet<usize>,
+    effects: Effects,
 }
 
-fn build_hoisted_local<'db>(
-    ctx: &HoistCtx<'_, 'db>,
-    arg: &Argument,
-    param_idx: usize,
+/// Which arguments of `call` to evaluate before it, so that all of them keep
+/// their order.
+///
+/// # Errors
+/// Returns [`Refusal::EvaluationOrder`] where the options refuse to keep what
+/// a removed argument does.
+fn arguments_to_hoist(
+    evaluation: &Evaluation<'_>,
+    call: &Call,
+    sig: &ResolvedSignature<'_>,
+) -> Result<Hoisted, Refusal> {
+    let effects: Vec<Effects> = call
+        .arguments
+        .iter()
+        .map(|argument| passed_effects(evaluation, argument, sig))
+        .collect();
+    let places: Vec<Option<usize>> = call
+        .arguments
+        .iter()
+        .map(|argument| {
+            sig.params.iter().position(|param| {
+                matches!(param.source, ParamSource::Existing(old)
+                    if argument.parameter == Some(old))
+            })
+        })
+        .collect();
+    let mut hoisted = Hoisted::default();
+    let matters = |index: usize| places[index].is_none() && effects[index].matter();
+    if (0..places.len()).any(matters) {
+        match sig.side_effect_policy {
+            SideEffectPolicy::Refuse => return Err(Refusal::EvaluationOrder),
+            SideEffectPolicy::Drop => {
+                for index in (0..places.len()).filter(|&index| matters(index)) {
+                    check_dropped(evaluation, call, &call.arguments[index], effects[index])?;
+                }
+            }
+            SideEffectPolicy::KeepAsStatement => {
+                hoisted.removed = (0..places.len()).filter(|&index| matters(index)).collect();
+            }
+        }
+    }
+
+    // Whether `second` can only be evaluated after `first`.
+    let follows = |second: usize, first: usize| {
+        let (before, after) = (&call.arguments[first].value, &call.arguments[second].value);
+        effects[first].order_matters(effects[second])
+            || evaluation.relies_on(after, effects[first], tokens(before))
+    };
+    // An argument that trades places with a later one, or stands before one
+    // that leaves the call, is evaluated before the call as well.
+    let mut moved: FxHashSet<usize> = hoisted.removed.clone();
+    let mut last: Option<usize> = hoisted.removed.iter().copied().max();
+    for (first, place) in places.iter().enumerate() {
+        let Some(place) = place else {
+            continue;
+        };
+        for (second, other) in places.iter().enumerate().skip(first + 1) {
+            let overtakes = match other {
+                Some(other) => place > other,
+                None => hoisted.removed.contains(&second),
+            };
+            if overtakes && follows(second, first) {
+                moved.extend([first, second]);
+                last = last.max(Some(second));
+            }
+        }
+    }
+    for index in (0..last.map_or(0, |last| last + 1)).rev() {
+        if moved.contains(&index)
+            || places[index].is_some()
+                && hoisted.arguments.iter().any(|&later| follows(later, index))
+        {
+            hoisted.arguments.push(index);
+            hoisted.effects |= effects[index];
+        }
+    }
+    hoisted.arguments.reverse();
+    Ok(hoisted)
+}
+
+/// Evaluates before the statement of `call` what its arguments no longer
+/// evaluate in order, and returns the local that holds each one kept.
+///
+/// # Errors
+/// Returns [`Refusal::EvaluationOrder`] and the refusals of
+/// [`enclosing_statement`] where no place before the call evaluates the same.
+pub(super) fn hoist_reordered_and_removed<'db>(
+    calls: &FileCalls<'_, 'db>,
+    call: &Call,
+    edits: &mut Edits,
+    imports: &mut Vec<SmolStr>,
+    used: &mut FxHashSet<SmolStr>,
+) -> Result<FxHashMap<usize, String>, Refusal> {
+    let (evaluation, sig) = (calls.evaluation, calls.sig);
+    let kotlin = evaluation.file.language(evaluation.db).is_kotlin();
+    let source = evaluation.file.content(evaluation.db);
+    let hoisted = arguments_to_hoist(evaluation, call, sig)?;
+    let mut locals: FxHashMap<usize, String> = FxHashMap::default();
+    if hoisted.arguments.is_empty() {
+        return Ok(locals);
+    }
+
+    let mut before = evaluation.of_callee(&call.callee);
+    let statement = enclosing_statement(evaluation, &call.node, &mut before)?;
+    let start = call.arguments[0].value.text_range().start();
+    let relies = |index: &usize| {
+        let earlier = tokens(&statement).take_while(|token| token.text_range().end() <= start);
+        evaluation.relies_on(&call.arguments[*index].value, before, earlier)
+    };
+    if hoisted.effects.order_matters(before) || hoisted.arguments.iter().any(relies) {
+        return Err(Refusal::EvaluationOrder);
+    }
+    let at = significant_range(evaluation.root, statement.text_range()).start();
+    let separator = statement_separator(source, at, kotlin);
+    let mut names = enclosing_identifiers(&statement);
+    // A new argument stands behind the locals and can't declare their names.
+    names.extend(
+        added_defaults(sig)
+            .flat_map(|default| default.declared())
+            .cloned(),
+    );
+    let mut writer = TypeWriter::new(calls.db, evaluation.file, at);
+    let mut statements = String::new();
+    for index in hoisted.arguments {
+        let argument = &call.arguments[index];
+        let value = spread(&argument.value).unwrap_or_else(|| argument.value.clone());
+        if hoisted.removed.contains(&index) {
+            let value = statement_of(evaluation, argument, unboxes(evaluation, argument, sig))?;
+            let range = significant_range(evaluation.root, value.text_range());
+            let end = if kotlin { "" } else { ";" };
+            let _ = write!(statements, "{}{end}{separator}", edits.text(source, range));
+            continue;
+        }
+        let old = argument.parameter.ok_or(Refusal::ArgumentMismatch)?;
+        let base = &sig.old_param_names[old];
+        let name = fresh_name(evaluation.db, evaluation.file, base, &names, used);
+        let local = local_declaration(calls, (&value, old), &name, edits, &mut writer)?;
+        let _ = write!(statements, "{local}{separator}");
+        let passed = if kotlin {
+            // A spread stays one, or an array would be passed as an element.
+            let star = if spread(&argument.value).is_some() {
+                "*"
+            } else {
+                ""
+            };
+            format!("{star}{}", kotlin_name(&name))
+        } else {
+            name
+        };
+        locals.insert(index, passed);
+    }
+    edits.insert(at, &statements);
+    imports.extend(writer.imports().iter().cloned());
+    Ok(locals)
+}
+
+/// Whether the Kotlin `value`, an argument for the old parameter `old`, has
+/// the parameter's type only because it is passed there: a local of it would
+/// get another type or none.
+fn needs_expected_type(
+    evaluation: &Evaluation<'_>,
+    sig: &ResolvedSignature<'_>,
+    value: &SyntaxNode,
+    old: usize,
+) -> bool {
+    let int = sig.old_param_types[old].is_some_and(|ty| {
+        matches!(
+            ty.kind(evaluation.db),
+            TypeKind::Primitive(PrimitiveType::Int)
+        )
+    });
+    let number = |node: &SyntaxNode| {
+        let text = node.text().to_string();
+        matches!(node.kind(), KT_LITERAL_EXPR | KT_UNARY_EXPR)
+            && text
+                .trim()
+                .trim_start_matches(['-', '+'])
+                .starts_with(|c: char| c.is_ascii_digit())
+    };
+    infers_from_parameter(evaluation, value) || !int && results(value).iter().any(number)
+}
+
+/// The declaration of the local `local_name` with the value `value`, an
+/// argument for the old parameter `old`.
+fn local_declaration<'db>(
+    calls: &FileCalls<'_, 'db>,
+    (value, old): (&SyntaxNode, usize),
     local_name: &str,
     edits: &Edits,
     writer: &mut TypeWriter<'db>,
 ) -> Result<String, Refusal> {
-    let evaluation = ctx.evaluation;
+    let (evaluation, sig) = (calls.evaluation, calls.sig);
     let source = evaluation.file.content(evaluation.db);
-    let value = spread(&arg.value).unwrap_or_else(|| arg.value.clone());
     let val_range = significant_range(evaluation.root, value.text_range());
     let val_text = edits.text(source, val_range);
 
-    if ctx.is_kotlin {
+    if evaluation.file.language(evaluation.db).is_kotlin() {
+        if needs_expected_type(evaluation, sig, value, old) {
+            return Err(Refusal::NoStatement);
+        }
         let ident: kotlin_make::Identifier = local_name
             .parse()
             .map_err(|_| Refusal::UnrepresentableType)?;
@@ -324,11 +324,11 @@ fn build_hoisted_local<'db>(
                 kotlin_make::property(kotlin_make::Binding::Val, &ident, None, Some(&kt_expr));
             return Ok(decl.syntax().text().to_string());
         }
-        return Ok(format!("val {local_name} = {val_text}"));
+        return Ok(format!("val {} = {val_text}", kotlin_name(local_name)));
     }
 
-    let ty = crate::expression_types::expression_type(evaluation.db, evaluation.file, val_range)
-        .or_else(|| ctx.old_meta.types.get(param_idx).copied().flatten())
+    let ty = crate::expression_types::expression_type(calls.db, evaluation.file, val_range)
+        .or_else(|| sig.old_param_types[old])
         .ok_or(Refusal::UnrepresentableType)?;
     let TypeSyntax::Java(ast_ty) = writer
         .write(ty, Slot::Other)
@@ -356,7 +356,8 @@ fn build_hoisted_local<'db>(
     Ok(decl.syntax().text().to_string())
 }
 
-fn statement_indent_and_newline(source: &str, at: TextSize, is_kotlin: bool) -> String {
+/// What separates a statement inserted at `at` from the one there.
+fn statement_separator(source: &str, at: TextSize, is_kotlin: bool) -> String {
     let line = source[..usize::from(at)]
         .rsplit('\n')
         .next()
@@ -368,14 +369,13 @@ fn statement_indent_and_newline(source: &str, at: TextSize, is_kotlin: bool) -> 
         } else {
             " ".to_owned()
         }
-    } else if source.contains("\r\n") {
-        format!("\r\n{line}")
     } else {
-        format!("\n{line}")
+        format!("{}{line}", vlie_formatter::line_ending(source))
     }
 }
 
-fn collect_enclosing_identifiers(statement: &SyntaxNode) -> FxHashSet<SmolStr> {
+/// The names in the function or class around `statement`.
+fn enclosing_identifiers(statement: &SyntaxNode) -> FxHashSet<SmolStr> {
     let scope = statement
         .ancestors()
         .find(|n| {
@@ -393,7 +393,8 @@ fn collect_enclosing_identifiers(statement: &SyntaxNode) -> FxHashSet<SmolStr> {
         .collect()
 }
 
-fn pick_fresh_name(
+/// A name for a local, `base` where that is free, that nothing uses yet.
+fn fresh_name(
     db: &dyn Db,
     file: SourceFile,
     base: &str,

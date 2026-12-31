@@ -15,7 +15,7 @@ use vlie_parser::SyntaxToken;
 use super::call::{Argument, Call};
 use super::declaration::Declaration;
 use super::edits::Edits;
-use super::effects::{Effects, Evaluation};
+use super::effects::{Effects, Evaluation, tokens};
 use super::list::List;
 use super::{Change, Refusal, conflicts, doc, hoist};
 use crate::references::{ReferenceKind, aliased_references, find_references};
@@ -208,10 +208,16 @@ impl Site<'_, '_> {
     fn passed(&self, argument: &Argument, index: usize) -> Effects {
         let value = hoist::spread(&argument.value).unwrap_or_else(|| argument.value.clone());
         let mut effects = self.evaluation.of(&value);
-        if self.declaration.takes_primitive(index) && !self.evaluation.is_primitive(&value) {
+        if self.unboxes(argument, index) {
             effects |= Effects::THROW;
         }
         effects
+    }
+
+    /// Whether passing `argument` to the parameter at `index` unboxes it,
+    /// which throws for null.
+    fn unboxes(&self, argument: &Argument, index: usize) -> bool {
+        self.declaration.takes_primitive(index) && !self.evaluation.is_primitive(&argument.value)
     }
 
     fn remove(&mut self, index: usize) -> Result<(), Refusal> {
@@ -235,6 +241,7 @@ impl Site<'_, '_> {
                     call,
                     argument,
                     effects,
+                    self.unboxes(argument, index),
                     &removed,
                 )?;
             }
@@ -257,7 +264,7 @@ impl Site<'_, '_> {
 
     fn add(&mut self, added: &super::defaults::AddedParameter) -> Result<(), Refusal> {
         if self.is_kotlin() {
-            let parameters = super::call::parameters_after_add(self.declaration, added);
+            let parameters = super::call::parameters_after(self.declaration, Change::Add(added));
             let mapped = self
                 .call
                 .kotlin_mapping(&parameters)
@@ -409,7 +416,11 @@ impl Site<'_, '_> {
         }
         let a = self.passed(first, left);
         let b = self.passed(second, left + 1);
-        if a.order_matters(b) {
+        if a.order_matters(b)
+            || self
+                .evaluation
+                .relies_on(&second.value, a, tokens(&first.value))
+        {
             // Named arguments keep their order, so they are evaluated in it.
             self.name_from(left)?;
             return self.unwrap_lambda(second, left + 1);

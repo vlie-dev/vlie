@@ -183,7 +183,8 @@ pub(super) fn resolve_kotlin_named_import<'db>(
             diagnostics,
         );
     }
-    let alias = (type_id.is_none() && path.len() >= 2)
+    let alias = type_id
+        .is_none()
         .then(|| vlie_def::package_type_alias(db, from, &owner_package, last))
         .flatten();
     if let Some(alias) = alias {
@@ -202,11 +203,7 @@ pub(super) fn resolve_kotlin_named_import<'db>(
     // Kotlin source, members of their file's facade (ADR-0453). A file
     // imports only what its compilation sees: a common source set can't
     // import what only a source set refining it declares.
-    let source = if path.len() >= 2 {
-        vlie_def::source_package_members(db, from, &owner_package, last)
-    } else {
-        Vec::new()
-    };
+    let source = vlie_def::source_package_members(db, from, &owner_package, last);
     let from_package = package_of_file(db, from);
     // K04002: every declaration the import names is private to another file
     // (REQ-2527), internal to a module this one is no friend of, or a
@@ -270,7 +267,7 @@ pub(super) fn resolve_kotlin_named_import<'db>(
         })
         .collect();
     let mut has_classpath_callable = false;
-    if path.len() >= 2 && (callables.is_empty() || (hidden.is_some() && all_source_hidden)) {
+    if callables.is_empty() || (hidden.is_some() && all_source_hidden) {
         let view = vlie_def::ClassViewKey::of_file(db, from);
         let before = callables.len();
         callables.extend(

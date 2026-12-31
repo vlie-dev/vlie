@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 pub use vlie_common::Token;
 
+pub(crate) use java::java_keyword;
 pub(crate) use kotlin_helpers::kotlin_keyword;
 pub use kotlin_helpers::{is_kotlin_identifier_part, is_kotlin_identifier_start};
 

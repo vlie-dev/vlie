@@ -3,7 +3,6 @@
 
 use super::*;
 
-/// The issue's second acceptance criterion.
 #[test]
 fn a_moved_parameter_takes_its_arguments_along() {
     let source = |parameters: &str, first: &str, second: &str| {
@@ -183,5 +182,99 @@ fn a_quoted_name_is_written_quoted() {
         "`in`",
         RIGHT,
         "fun f(b: Int, `in`: Int) {}\nfun g(x: Int) { f(`in` = 1, b = x) }",
+    );
+}
+
+/// `x.size` compiles only after the argument that proves `x` isn't null.
+#[test]
+fn an_argument_stays_behind_the_one_that_proves_its_type() {
+    let source = |parameters: &str, arguments: &str| {
+        format!(
+            "class A(val size: Int, val next: A?)
+fun f({parameters}) {{}}
+fun g(x: A?, y: A) {{
+    f({arguments})
+}}"
+        )
+    };
+    for (before, after) in [
+        ("x!!, x.size", "b = x!!, c = x.size"),
+        (
+            "requireNotNull(x), x.size",
+            "b = requireNotNull(x), c = x.size",
+        ),
+        ("y.next!!, y.next.size", "b = y.next!!, c = y.next.size"),
+        ("x!!, y.size", "y.size, x!!"),
+    ] {
+        check(
+            "a.kt",
+            &source("b: Any, c: Int", before),
+            "b: Any",
+            RIGHT,
+            &source("c: Int, b: Any", after),
+        );
+    }
+    refused(
+        "a.kt",
+        &source("b: Any, c: Any", "x!!, x.next!!"),
+        "c: Any",
+        REMOVE,
+        &Refusal::EvaluationOrder,
+    );
+}
+
+#[test]
+fn a_comment_before_a_named_argument_is_no_part_of_its_name() {
+    let source = |parameters: &str, arguments: &str| {
+        format!("fun f({parameters}) {{}}\nfun g() {{ f({arguments}) }}")
+    };
+    check(
+        "a.kt",
+        &source("a: Int, b: Int", "/* one */ a = 1, /* two */ b = 2"),
+        "a: Int",
+        REMOVE,
+        &source("b: Int", "/* two */ b = 2"),
+    );
+    check(
+        "a.kt",
+        &source("a: Int, b: Int", "\n    // one\n    a = 1,\n    b = 2"),
+        "a: Int",
+        RIGHT,
+        &source("b: Int, a: Int", "\n    // one\n    a = 1,\n    b = 2"),
+    );
+}
+
+/// The space before a call is part of its node and touches the class before
+/// it, whose private overload the call doesn't reach.
+#[test]
+fn a_call_after_a_local_class_is_not_inside_it() {
+    let source = |function: &str, java: &str, kotlin: &str| {
+        format!(
+            "open class A {{ @JvmOverloads fun {function} {{}} }}
+class K : A() {{
+    fun g() {{
+        class L {{ private fun f(c: String) {{}} }}
+        {kotlin}
+    }}
+}}
+// file: U.java
+class U extends A {{
+    void g() {{
+        class L {{ private void f(String c) {{}} }}
+        {java}
+    }}
+}}"
+        )
+    };
+    check(
+        "a.kt",
+        &source(
+            "f(a: Int = 1, vararg c: String)",
+            "f(2, \"x\");",
+            "f(2, \"x\")",
+        ),
+        "a: Int",
+        REMOVE,
+        &source("f(vararg c: String)", "f(\"x\");", "f(\"x\")"),
     );
 }

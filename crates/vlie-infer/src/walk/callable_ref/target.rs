@@ -69,7 +69,10 @@ pub(super) struct ExpectedCallable<'db> {
 }
 
 /// Unwrap type aliases up to a fixed depth guard.
-pub(super) fn peel_alias<'db>(db: &'db dyn vlie_salsa::Db, mut ty: Type<'db>) -> Type<'db> {
+pub(in crate::walk) fn peel_alias<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    mut ty: Type<'db>,
+) -> Type<'db> {
     let mut depth = 0u8;
     while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
         if depth >= 16 {
@@ -123,6 +126,14 @@ pub(super) fn expected_callable_of<'db>(
         }
         _ => None,
     }
+}
+
+/// The parameters of the function type `ty`, its receiver first.
+pub(in crate::walk) fn function_parameters<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+) -> Option<Vec<Type<'db>>> {
+    expected_callable_of(ctx, ty)?.params
 }
 
 pub(super) fn current_expected_callable<'db>(

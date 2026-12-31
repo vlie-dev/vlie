@@ -4,7 +4,6 @@
 //! Source declarations of classes defined inside bodies.
 
 use rowan::{TextRange, TextSize};
-use vlie_hir::Expr;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
@@ -34,7 +33,7 @@ pub fn body_class_at<'db>(
 }
 
 /// The local or anonymous class whose declaration most closely holds `offset`.
-pub(crate) fn enclosing_body_class_at<'db>(
+pub fn enclosing_body_class_at<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     offset: TextSize,
@@ -53,56 +52,52 @@ pub(crate) fn enclosing_body_class_at<'db>(
                 best = Some((range, tid));
             }
         }
-        for (ptr, &expr) in body.source_map.expr_sources() {
-            let Expr::NewAnonymous {
-                anonymous_type_id, ..
-            } = &body.body.exprs[expr]
-            else {
-                continue;
-            };
-            let range = ptr.file_range(body_base);
+        for (range, tid) in anonymous_classes(db, func) {
             let holds = range.contains(offset) || range.end() == offset;
             if holds && best.as_ref().is_none_or(|(r, _)| range.len() < r.len()) {
-                best = Some((range, *anonymous_type_id));
+                best = Some((range, tid));
             }
         }
     }
     best.map(|(_, tid)| tid)
 }
 
-/// The anonymous class whose `new` expression most closely holds `offset`.
+/// The anonymous class whose `new` expression, or whose enum constant, most
+/// closely holds `offset`.
 pub fn anonymous_at<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     offset: TextSize,
 ) -> Option<TypeId<'db>> {
-    let mut best: Option<(TextRange, TypeId<'db>)> = None;
-    for func in crate::navigation::file_bodies(db, file) {
-        let body = vlie_hir::function_body(db, func);
-        let body_base = vlie_hir::body_base_offset(db, func);
-        for (ptr, &expr) in body.source_map.expr_sources() {
-            let Expr::NewAnonymous {
-                anonymous_type_id, ..
-            } = &body.body.exprs[expr]
-            else {
-                continue;
-            };
-            let holds = ptr.file_range(body_base).contains(offset)
-                || ptr.file_range(body_base).end() == offset;
-            if holds
-                && best
-                    .as_ref()
-                    .is_none_or(|(r, _)| ptr.file_range(body_base).len() < r.len())
-            {
-                best = Some((ptr.file_range(body_base), *anonymous_type_id));
-            }
-        }
-    }
-    best.map(|(_, tid)| tid)
+    crate::navigation::file_bodies(db, file)
+        .into_iter()
+        .flat_map(|func| anonymous_classes(db, func))
+        .filter(|(range, _)| range.contains(offset) || range.end() == offset)
+        .min_by_key(|(range, _)| range.len())
+        .map(|(_, tid)| tid)
+}
+
+/// The anonymous classes the body of `func` creates, each with the range of
+/// the declaration that holds its class body. The creation an enum constant
+/// stands for is recorded at its arguments or name, which don't hold it.
+fn anonymous_classes<'db>(
+    db: &'db dyn Db,
+    func: vlie_hir::FunctionLoc<'db>,
+) -> Vec<(TextRange, TypeId<'db>)> {
+    let body = vlie_hir::function_body(db, func);
+    let body_base = vlie_hir::body_base_offset(db, func);
+    (0u32..)
+        .zip(&body.body.anonymous_classes)
+        .filter_map(|(index, class)| {
+            let range = class.declaration_site.as_ref()?.file_range(body_base);
+            Some((range, vlie_hir::anonymous_class_type_id(db, func, index)))
+        })
+        .collect()
 }
 
 /// The file and node that declare `tid`, a class declared inside a body: a
-/// local class's declaration, or an anonymous class's `new` expression.
+/// local class's declaration, or an anonymous class's `new` expression or
+/// enum constant.
 fn body_class_node(db: &dyn Db, tid: TypeId<'_>) -> Option<(vlie_common::FileId, SyntaxNode)> {
     let (func, index) = vlie_hir::declaring_body(db, tid)?;
     let body = vlie_hir::function_body(db, func);
@@ -135,12 +130,7 @@ pub fn body_class_members(
 ) -> Option<(vlie_common::FileId, Vec<(u32, SyntaxNode)>)> {
     let (file, declaration) = body_class_node(db, tid)?;
     let source = db.lookup_file(file)?;
-    let body_nodes = declaration.children().find(|n| {
-        matches!(
-            n.kind(),
-            vlie_common::SyntaxKind::CLASS_BODY | vlie_common::SyntaxKind::KT_CLASS_BODY
-        )
-    });
+    let body_nodes = declaration.children().find(|n| is_class_body(n.kind()));
     // A Kotlin `val` or `var` of the primary constructor is a property
     // declared in the header, and its class may have no body.
     let header = declaration
@@ -216,10 +206,37 @@ pub fn body_class_members(
     Some((file, members))
 }
 
+/// Whether a node of `kind` is the braces of a class and its members.
+pub fn is_class_body(kind: vlie_common::SyntaxKind) -> bool {
+    matches!(
+        kind,
+        vlie_common::SyntaxKind::CLASS_BODY
+            | vlie_common::SyntaxKind::ENUM_BODY
+            | vlie_common::SyntaxKind::KT_CLASS_BODY
+    )
+}
+
 /// The declaration of the local or anonymous class `tid`, focused on a local
-/// class's name and on the type an anonymous class extends.
+/// class's name and on the type an anonymous class extends. The class of an
+/// enum constant is its body, focused on the opening brace, since the name
+/// before it is the constant's.
 pub fn body_class_target(db: &dyn Db, tid: TypeId<'_>) -> Option<NavTarget> {
     let (file, node) = body_class_node(db, tid)?;
+    if matches!(
+        node.kind(),
+        vlie_common::SyntaxKind::ENUM_CONSTANT | vlie_common::SyntaxKind::KT_ENUM_ENTRY
+    ) {
+        let body = node.children().find(|n| is_class_body(n.kind()))?;
+        let brace = body
+            .children_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .find(|token| !token.kind().is_trivia())?;
+        return Some(NavTarget {
+            file,
+            full_range: crate::navigation::declaration_range(&body),
+            focus_range: brace.text_range(),
+        });
+    }
     let focus = if matches!(tid.origin(db), DeclOrigin::Local { .. }) {
         header_name(&node)?.text_range()
     } else {

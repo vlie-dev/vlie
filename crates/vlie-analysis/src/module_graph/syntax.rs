@@ -87,7 +87,7 @@ pub(super) fn directive_operands(node: &SyntaxNode) -> (Option<SmolStr>, Vec<Smo
 
 /// The directive keyword and its operands as [`directive_operands`] splits
 /// them, each operand as its segments with their ranges.
-pub(super) fn directive_operand_segments(
+pub(crate) fn directive_operand_segments(
     node: &SyntaxNode,
 ) -> (Option<SmolStr>, Vec<Vec<(SmolStr, rowan::TextRange)>>) {
     let mut keyword: Option<SmolStr> = None;

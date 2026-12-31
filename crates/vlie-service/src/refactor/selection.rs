@@ -14,6 +14,8 @@ use vlie_parser::{
 };
 use vlie_salsa::{Db, SourceFile};
 
+use super::change_signature::effects::Evaluation;
+
 /// A complete expression and the statement before which it can be moved.
 #[derive(Clone)]
 pub(super) struct Selection {
@@ -141,7 +143,9 @@ pub(super) fn anchored(
     })
 }
 
-fn statement(node: &SyntaxNode, language: Language, moving: bool) -> Option<SyntaxNode> {
+/// Whether the expression `node` can be the initializer of a local variable:
+/// it has a value, and it neither writes a variable nor declares one.
+fn can_initialize(node: &SyntaxNode) -> bool {
     if matches!(
         node.kind(),
         ASSIGN_EXPR
@@ -158,19 +162,20 @@ fn statement(node: &SyntaxNode, language: Language, moving: bool) -> Option<Synt
             | KT_SPREAD_EXPR
             | KT_COLLECTION_LITERAL_EXPR
     ) {
-        return None;
+        return false;
     }
-    if node
-        .descendants()
-        .any(|part| matches!(part.kind(), TYPE_PATTERN | RECORD_PATTERN | UNNAMED_PATTERN))
-    {
-        return None;
-    }
-    if node
-        .descendants_with_tokens()
-        .filter_map(|it| it.into_token())
-        .any(|token| matches!(token.kind(), PLUS_PLUS | MINUS_MINUS))
-    {
+    node.descendants_with_tokens().all(|part| {
+        !matches!(
+            part.kind(),
+            TYPE_PATTERN | RECORD_PATTERN | UNNAMED_PATTERN | PLUS_PLUS | MINUS_MINUS
+        )
+    })
+}
+
+/// The statement of a block before which `node` can be evaluated. Without
+/// `moving` it stays where it is, and only has to be read there.
+fn statement(node: &SyntaxNode, language: Language, moving: bool) -> Option<SyntaxNode> {
+    if !can_initialize(node) {
         return None;
     }
     let mut child = node.clone();
@@ -275,12 +280,20 @@ fn statement(node: &SyntaxNode, language: Language, moving: bool) -> Option<Synt
     None
 }
 
+/// Whether evaluating `node`, an operand or an argument, does nothing.
 fn literal_expression(node: &SyntaxNode) -> bool {
-    node.descendants().all(|child| {
-        matches!(
-            child.kind(),
-            LITERAL_EXPR | KT_LITERAL_EXPR | PAREN_EXPR | KT_PAREN_EXPR
-        )
+    let value = match node.kind() {
+        // A Kotlin argument can write the name of its parameter first.
+        KT_VALUE_ARG => node.last_child(),
+        _ => Some(node.clone()),
+    };
+    value.is_some_and(|value| {
+        value.descendants().all(|child| {
+            matches!(
+                child.kind(),
+                LITERAL_EXPR | KT_LITERAL_EXPR | PAREN_EXPR | KT_PAREN_EXPR
+            )
+        })
     })
 }
 
@@ -315,49 +328,26 @@ pub(super) fn primitive(db: &dyn Db, ty: vlie_types::Type<'_>) -> bool {
 }
 
 // Only primitive operations on literals or resolved local bindings can be
-// shared. Calls, property getters, and overloaded operators are excluded.
+// shared. Calls, property getters, overloaded operators, delegated variables
+// and variables another function writes are excluded.
 fn reads<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     root: &SyntaxNode,
     node: &SyntaxNode,
 ) -> Option<FxHashSet<DefKind<'db>>> {
+    let evaluation = Evaluation { db, file, root };
     let mut reads = FxHashSet::default();
     for child in node.descendants() {
         match child.kind() {
             NAME_EXPR | KT_NAME_EXPR => {
                 let at = significant_range(root, child.text_range()).start();
-                let resolved @ DefKind::Local {
-                    body_owner,
-                    binding,
-                } = crate::navigation::symbol_at(db, file, at)?
+                let resolved @ DefKind::Local { .. } = crate::navigation::symbol_at(db, file, at)?
                 else {
                     return None;
                 };
-                if file.language(db).is_kotlin() {
-                    let body = vlie_hir::function_body(db, body_owner);
-                    if body
-                        .source_map
-                        .binding_source(binding)
-                        .and_then(Option::as_ref)
-                        .and_then(|ptr| {
-                            ptr.node_in_file(root, vlie_hir::body_base_offset(db, body_owner))
-                        })
-                        .is_some_and(|node| {
-                            node.ancestors()
-                                .take_while(|ancestor| {
-                                    !matches!(ancestor.kind(), KT_BLOCK | KT_FUN_DECL)
-                                })
-                                .any(|ancestor| {
-                                    ancestor.kind() == KT_PROPERTY_DECL
-                                        && ancestor
-                                            .children()
-                                            .any(|child| child.kind() == KT_PROPERTY_DELEGATE)
-                                })
-                        })
-                    {
-                        return None;
-                    }
+                if !evaluation.of(&child).is_steady() {
+                    return None;
                 }
                 reads.insert(resolved);
                 let ty = crate::expression_types::expression_type(
@@ -494,6 +484,9 @@ pub(super) fn occurrences(
     candidates.push(selection.clone());
     candidates.sort_by_key(|candidate| candidate.range.start());
     candidates.dedup_by_key(|candidate| candidate.range);
+    if candidates.len() == 1 {
+        return candidates;
+    }
     let barriers: Vec<_> = if bindings.is_empty() {
         Vec::new()
     } else {
@@ -524,6 +517,13 @@ pub(super) fn occurrences(
             if selected_child.text_range().start() < insertion.text_range().start() {
                 continue;
             }
+            // The first write that ends after this evaluation hides it from
+            // what follows.
+            let barrier = barriers
+                .iter()
+                .filter(|barrier| barrier.end() >= first.range.end())
+                .map(|barrier| barrier.start())
+                .min();
             let mut choices: Vec<_> = candidates
                 .iter()
                 .filter(|candidate| {
@@ -532,10 +532,7 @@ pub(super) fn occurrences(
                             |child| child.text_range().start() >= insertion.text_range().start(),
                         )
                         && (candidate.range == first.range
-                            || !barriers.iter().any(|barrier| {
-                                barrier.start() < candidate.range.start()
-                                    && barrier.end() >= first.range.end()
-                            }))
+                            || barrier.is_none_or(|start| start >= candidate.range.start()))
                 })
                 .cloned()
                 .collect();

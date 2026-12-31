@@ -5,20 +5,20 @@
 //! as inference typed them.
 
 use vlie_salsa::{Db, SourceFile, TypeId};
-use vlie_types::{Nullability, Type, TypeKind};
+use vlie_types::{Nullability, Type};
 
+use super::receiver::member_classes;
 use crate::cursor_scope::CursorScope;
-use crate::implementation::class_of;
 use crate::navigation::view_of;
 
 /// The receiver of one function literal around the cursor.
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Receiver<'db> {
     /// Its type.
     pub(super) ty: Type<'db>,
-    /// The class whose members a bare name reaches through it, `None` for a
+    /// The classes whose members a bare name reaches through it, none for a
     /// nullable receiver, whose members need `?.`.
-    pub(super) class: Option<TypeId<'db>>,
+    pub(super) classes: Vec<TypeId<'db>>,
 }
 
 /// The implicit receivers of the function literals around the cursor.
@@ -56,20 +56,22 @@ impl<'db> LambdaReceivers<'db> {
             inner = site.owner;
         }
 
+        let view = view_of(db, file);
         let mut found = Self::default();
         for ty in types {
-            let class = receiver_class(db, file, ty);
-            let markers = class.map(|class| vlie_resolve::dsl_markers_of(db, file, class));
-            let markers = markers.as_deref().unwrap_or_default();
-            if found.hides(markers) {
+            let mut classes = member_classes(db, view, ty);
+            let markers: Vec<TypeId<'db>> = classes
+                .iter()
+                .flat_map(|&class| vlie_resolve::dsl_markers_of(db, file, class).to_vec())
+                .collect();
+            if found.hides(&markers) {
                 continue;
             }
-            found.markers.extend_from_slice(markers);
-            let nullable = ty.nullability(db) == Nullability::Nullable;
-            found.in_force.push(Receiver {
-                ty,
-                class: class.filter(|_| !nullable),
-            });
+            found.markers.extend(markers);
+            if ty.nullability(db) == Nullability::Nullable {
+                classes.clear();
+            }
+            found.in_force.push(Receiver { ty, classes });
         }
         found
     }
@@ -77,15 +79,5 @@ impl<'db> LambdaReceivers<'db> {
     /// Whether a receiver with `markers` is hidden by a nearer one.
     pub(super) fn hides(&self, markers: &[TypeId<'db>]) -> bool {
         markers.iter().any(|marker| self.markers.contains(marker))
-    }
-}
-
-/// The class of a value of type `ty`.
-fn receiver_class<'db>(db: &'db dyn Db, file: SourceFile, ty: Type<'db>) -> Option<TypeId<'db>> {
-    match ty.kind(db) {
-        TypeKind::Primitive(primitive) => {
-            vlie_def::kotlin_builtin_type_id_in_view(db, view_of(db, file), primitive.kotlin_name())
-        }
-        _ => class_of(db, ty),
     }
 }

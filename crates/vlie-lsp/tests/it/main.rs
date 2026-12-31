@@ -14,6 +14,7 @@ mod lifecycle;
 mod search;
 mod semantic_tokens;
 mod session;
+mod signature_help;
 mod window;
 
 thread_local! {

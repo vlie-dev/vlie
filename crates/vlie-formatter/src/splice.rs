@@ -14,7 +14,11 @@ use vlie_parser::SyntaxNode;
 use crate::comments::{Comments, is_verbatim};
 use crate::cst::first_sig_token;
 use crate::printer::joins;
-use crate::{FormatError, FormatOptions, Printed, SourceMapEntry, TextEdit, spans_covering};
+use crate::range::indent_at;
+use crate::{
+    FormatError, FormatOptions, Printed, SourceMapEntry, TextEdit, line_ending, spans_covering,
+    with_line_ending,
+};
 
 const BLANK: [char; 5] = [' ', '\t', '\r', '\n', '\x0c'];
 
@@ -121,11 +125,7 @@ impl<'a> Layout<'a> {
             printed: &printed.code,
             spans,
             by_output,
-            eol: if source.contains("\r\n") {
-                "\r\n"
-            } else {
-                "\n"
-            },
+            eol: line_ending(source),
         }
     }
 
@@ -181,14 +181,6 @@ impl<'a> Layout<'a> {
         (previous == 0 || self.output_end(previous).is_some())
             && (next == self.source.len() || self.output_start(next).is_some())
             && !across
-    }
-
-    fn with_line_endings(&self, text: String) -> String {
-        if self.eol == "\n" {
-            text
-        } else {
-            text.replace("\r\n", "\n").replace('\n', self.eol)
-        }
     }
 
     fn replacement(&self, region: SplicedRegion) -> Option<TextEdit> {
@@ -255,7 +247,7 @@ impl<'a> Layout<'a> {
         rebase.apply(trail.unwrap_or_default(), &mut text);
         Some(TextEdit {
             range: region.range,
-            new_text: self.with_line_endings(text),
+            new_text: with_line_ending(text, self.eol),
         })
     }
 
@@ -289,7 +281,7 @@ impl<'a> Layout<'a> {
         } else {
             let gap = self.gap(previous, next)?;
             let glued = gap.is_empty() && glues(&self.source[..previous], &self.source[next..]);
-            self.with_line_endings(if glued { " " } else { gap }.to_owned())
+            with_line_ending(if glued { " " } else { gap }.to_owned(), self.eol)
         };
         Some(TextEdit {
             range: TextRange::new(
@@ -324,13 +316,6 @@ fn inside_verbatim(root: &SyntaxNode, offset: TextSize) -> bool {
         }
     }
     false
-}
-
-/// The leading spaces and tabs of the line holding `offset`.
-fn indent_at(text: &str, offset: usize) -> &str {
-    let line = text[..offset].rfind('\n').map_or(0, |at| at + 1);
-    let rest = &text[line..];
-    &rest[..rest.len() - rest.trim_start_matches([' ', '\t']).len()]
 }
 
 /// Whether writing `right` straight after `left` would join two tokens. A

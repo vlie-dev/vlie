@@ -18,9 +18,10 @@ use super::clash::{ParamSource, ResolvedParam, ResolvedReturn, ResolvedSignature
 use super::delegate::build_java_delegating_overload;
 use super::family::{FamilyMember, param_node_name, value_parameter_nodes};
 use super::kotlin_decl::edit_kotlin_declaration;
+use super::list_text::{Item, replace_items};
 use super::options::{AccessModifier, check_java_identifier};
 use crate::navigation::header_name;
-use crate::refactor::change_signature::{Refusal, doc, edits::Edits};
+use crate::refactor::change_signature::{Refusal, doc, edits::Edits, list::List};
 use crate::refactor::types::{Slot, TypeSyntax, TypeWriter};
 
 struct JavaDeclCtx<'a, 'db> {
@@ -115,15 +116,11 @@ fn edit_java_declaration_header<'db>(
         edit_java_throws(&ctx, new_throws, &mut writer, edits)?;
     }
 
-    update_javadoc(&node, &old_params, sig, edits);
+    update_comment(&node, &old_params, sig, edits);
 
     if let Some(delegating_text) = delegating {
         let indent = line_indent(source, sig_start);
-        let newline = if source.contains("\r\n") {
-            "\r\n"
-        } else {
-            "\n"
-        };
+        let newline = vlie_formatter::line_ending(source);
         let insert_at = significant_range(&root, node.text_range()).end();
         edits.insert(insert_at, &format!("{newline}{indent}{delegating_text}"));
     }
@@ -158,6 +155,26 @@ fn edit_java_access(ctx: &JavaDeclCtx<'_, '_>, edits: &mut Edits) {
     let effective = effective_member_access(ctx.entry, current, requested);
     if effective == current {
         return;
+    }
+    let keyword = |kind| {
+        mod_list.as_ref().and_then(|list| {
+            list.children_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .find(|t| t.kind() == kind)
+        })
+    };
+    if ctx.entry.is_interface_member {
+        // An instance method with a body is `private` or `default` (JLS 9.4).
+        if let Some(default) = keyword(DEFAULT_KW) {
+            edits.replace(default.text_range(), "private");
+            return;
+        }
+        if let Some(private) = keyword(PRIVATE_KW)
+            && keyword(STATIC_KW).is_none()
+        {
+            edits.replace(private.text_range(), "default");
+            return;
+        }
     }
 
     let new_kw = match effective {
@@ -197,7 +214,7 @@ pub(super) fn effective_member_access(
         if requested == AccessModifier::Private {
             AccessModifier::Private
         } else {
-            current
+            AccessModifier::Public
         }
     } else if !entry.is_root && current > requested {
         current
@@ -235,7 +252,7 @@ fn edit_java_return_type<'db>(
 ) -> Result<(), Refusal> {
     let new_text = match ret {
         ResolvedReturn::Void => "void".to_owned(),
-        ResolvedReturn::Type { semantic, .. } => {
+        ResolvedReturn::Type(semantic) => {
             let written = write_adapted_java_type(ctx.db, ctx.entry, ctx.sig, *semantic, writer)?;
             written.syntax().text().to_string()
         }
@@ -269,111 +286,121 @@ fn edit_java_params<'db>(
     writer: &mut TypeWriter<'db>,
     edits: &mut Edits,
 ) -> Result<(), Refusal> {
-    let mut rendered: Vec<String> = Vec::new();
-    for recv in ctx
+    // The receiver parameter `C this` comes before those that take a value.
+    let receivers: Vec<TextRange> = ctx
         .param_list
         .children()
         .filter(|p| p.kind() == PARAM && vlie_def::decl_syntax::is_receiver_parameter(p))
-    {
-        let r = significant_range(ctx.root, recv.text_range());
-        rendered.push(ctx.source[std::ops::Range::<usize>::from(r)].to_owned());
+        .map(|receiver| significant_range(ctx.root, receiver.text_range()))
+        .collect();
+    let list = List::of(ctx.param_list).ok_or(Refusal::SyntaxError)?;
+    if list.len() != receivers.len() + ctx.old_params.len() {
+        return Err(Refusal::SyntaxError);
     }
+    let mut items: Vec<Item> = (0..receivers.len())
+        .map(|index| Item {
+            old: Some(index),
+            text: ctx.source[list.item(index)].to_owned(),
+        })
+        .collect();
     for param in &ctx.sig.params {
-        rendered.push(render_java_param(ctx, param, writer)?);
+        items.push(match param.source {
+            ParamSource::Existing(old) => {
+                let index = receivers.len() + old;
+                let mut changed = Edits::default();
+                edit_java_param(ctx, old, param, writer, &mut changed)?;
+                Item {
+                    old: Some(index),
+                    text: changed.text(ctx.source, list.item(index)),
+                }
+            }
+            ParamSource::Added { .. } => Item {
+                old: None,
+                text: added_java_param(ctx, param, writer)?,
+            },
+        });
     }
-    let open = ctx
-        .param_list
+    replace_items(ctx.param_list, ctx.source, &items, edits)
+}
+
+/// Gives the old parameter at `old` the name and type of `param`, and keeps
+/// its annotations, modifiers and comments.
+fn edit_java_param<'db>(
+    ctx: &JavaDeclCtx<'_, 'db>,
+    old: usize,
+    param: &ResolvedParam<'db>,
+    writer: &mut TypeWriter<'db>,
+    edits: &mut Edits,
+) -> Result<(), Refusal> {
+    let node = ctx.old_params.get(old).ok_or(Refusal::SyntaxError)?;
+    if param.name_changed {
+        let name = header_name(node).ok_or(Refusal::SyntaxError)?;
+        edits.replace(name.text_range(), param.name.as_str());
+    }
+    if !param.type_changed && !param.vararg_changed {
+        return Ok(());
+    }
+    let ty = node
+        .children()
+        .find(|c| matches!(c.kind(), CLASS_TYPE | PRIMITIVE_TYPE | ARRAY_TYPE))
+        .map(|ty| significant_range(ctx.root, ty.text_range()))
+        .ok_or(Refusal::SyntaxError)?;
+    let ellipsis = node
         .children_with_tokens()
         .filter_map(rowan::NodeOrToken::into_token)
-        .find(|t| t.kind() == L_PAREN)
-        .ok_or(Refusal::SyntaxError)?;
-    let close = ctx
-        .param_list
-        .children_with_tokens()
-        .filter_map(rowan::NodeOrToken::into_token)
-        .filter(|t| t.kind() == R_PAREN)
-        .last()
-        .ok_or(Refusal::SyntaxError)?;
-    edits.replace(
-        TextRange::new(open.text_range().end(), close.text_range().start()),
-        rendered.join(", "),
-    );
+        .find(|t| t.kind() == ELLIPSIS);
+    let dimensions = node.children().find(|c| c.kind() == DIMENSIONS);
+    let mut written = if param.type_changed {
+        let semantic = param.semantic_type.ok_or(Refusal::UnrepresentableType)?;
+        write_adapted_java_type(ctx.db, ctx.entry, ctx.sig, semantic, writer)?
+            .syntax()
+            .text()
+            .to_string()
+    } else {
+        ctx.source[ty].to_owned()
+    };
+    // `int a[]` can't be of variable arity, so its brackets join the type.
+    if let Some(dimensions) = dimensions
+        && (param.type_changed || param.is_vararg)
+    {
+        if !param.type_changed {
+            written.push_str(dimensions.text().to_string().trim());
+        }
+        edits.replace(dimensions.text_range(), "");
+    }
+    match ellipsis {
+        Some(ellipsis) if !param.is_vararg => edits.replace(ellipsis.text_range(), ""),
+        None if param.is_vararg => written.push_str("..."),
+        _ => {}
+    }
+    edits.replace(ty, written);
     Ok(())
 }
 
-fn render_java_param<'db>(
+fn added_java_param<'db>(
     ctx: &JavaDeclCtx<'_, 'db>,
     param: &ResolvedParam<'db>,
     writer: &mut TypeWriter<'db>,
 ) -> Result<String, Refusal> {
-    match &param.source {
-        ParamSource::Existing(old_idx) => {
-            let old_node = ctx.old_params.get(*old_idx).ok_or(Refusal::SyntaxError)?;
-            if !param.type_changed && !param.name_changed && !param.vararg_changed {
-                let r = significant_range(ctx.root, old_node.text_range());
-                return Ok(ctx.source[std::ops::Range::<usize>::from(r)].to_owned());
-            }
-            let (annotations, keywords) = extract_java_modifiers(old_node);
-            let modifiers: Vec<make::Modifier<'_>> = annotations
-                .iter()
-                .map(make::Modifier::Annotation)
-                .chain(keywords.iter().copied().map(keyword_to_make_modifier))
-                .collect();
-            let ty = if param.type_changed {
-                let sem = param.semantic_type.ok_or(Refusal::UnrepresentableType)?;
-                write_adapted_java_type(ctx.db, ctx.entry, ctx.sig, sem, writer)?
-            } else {
-                old_node
-                    .children()
-                    .find_map(java::Type::cast)
-                    .ok_or(Refusal::SyntaxError)?
-            };
-            let ident_text = if param.name_changed {
-                param.name.as_str().to_owned()
-            } else {
-                param_node_name(old_node)
-                    .ok_or(Refusal::SyntaxError)?
-                    .to_string()
-            };
-            let ident =
-                check_java_identifier(&ident_text, ctx.release, make::NameContext::Ordinary)?;
-            let built = if param.is_vararg {
-                make::vararg_parameter(&modifiers, &ty, &ident)
-            } else {
-                make::parameter(&modifiers, &ty, &ident)
-            };
-            let mut text = built.syntax().text().to_string();
-            if !param.type_changed
-                && !param.vararg_changed
-                && let Some(dims) = old_node.children().find(|c| c.kind() == DIMENSIONS)
-            {
-                text.push_str(dims.text().to_string().trim());
-            }
-            Ok(text)
-        }
-        ParamSource::Added { .. } => {
-            let sem = param.semantic_type.ok_or(Refusal::UnrepresentableType)?;
-            let ty = write_adapted_java_type(ctx.db, ctx.entry, ctx.sig, sem, writer)?;
-            let ident =
-                check_java_identifier(&param.name, ctx.release, make::NameContext::Ordinary)?;
-            let built = if param.is_vararg {
-                make::vararg_parameter(&[], &ty, &ident)
-            } else {
-                make::parameter(&[], &ty, &ident)
-            };
-            Ok(built.syntax().text().to_string())
-        }
-    }
+    let semantic = param.semantic_type.ok_or(Refusal::UnrepresentableType)?;
+    let ty = write_adapted_java_type(ctx.db, ctx.entry, ctx.sig, semantic, writer)?;
+    let name = check_java_identifier(&param.name, ctx.release, make::NameContext::Ordinary)?;
+    let built = if param.is_vararg {
+        make::vararg_parameter(&[], &ty, &name)
+    } else {
+        make::parameter(&[], &ty, &name)
+    };
+    Ok(built.syntax().text().to_string())
 }
 
 fn edit_java_throws<'db>(
     ctx: &JavaDeclCtx<'_, 'db>,
-    new_throws: &[(Type<'db>, vlie_def::TypeRef, SmolStr)],
+    new_throws: &[Type<'db>],
     writer: &mut TypeWriter<'db>,
     edits: &mut Edits,
 ) -> Result<(), Refusal> {
     let mut rendered = Vec::with_capacity(new_throws.len());
-    for (sem, _, _) in new_throws {
+    for sem in new_throws {
         let written = write_adapted_java_type(ctx.db, ctx.entry, ctx.sig, *sem, writer)?;
         rendered.push(written.syntax().text().to_string());
     }
@@ -415,10 +442,12 @@ fn edit_java_throws<'db>(
     Ok(())
 }
 
-/// Adapts `semantic` from the primary member's scope to `entry`'s scope
-/// (substituting class type arguments and positional method type parameters)
-/// and prints it strictly through `#1017` ([`TypeWriter`]), returning
-/// [`Refusal::UnrepresentableType`] whenever `TypeWriter` refuses it.
+/// Writes `semantic`, a type of the primary declaration, as the declaration
+/// of `entry` has it.
+///
+/// # Errors
+/// Returns [`Refusal::UnrepresentableType`] for a type that can't be written
+/// there.
 pub(super) fn write_adapted_java_type<'db>(
     db: &'db dyn Db,
     entry: &FamilyMember<'db>,
@@ -426,23 +455,11 @@ pub(super) fn write_adapted_java_type<'db>(
     semantic: Type<'db>,
     writer: &mut TypeWriter<'db>,
 ) -> Result<java::Type, Refusal> {
-    let adapted = vlie_infer::adapt_member_type(
-        db,
-        vlie_infer::MemberRef {
-            file: sig.primary_file,
-            owner: sig.primary_owner,
-            index: sig.primary_index,
-        },
-        vlie_infer::MemberRef {
-            file: entry.file.file_id(db),
-            owner: entry.owner,
-            index: entry.member.index,
-        },
-        semantic,
-    )
-    .ok_or(Refusal::UnrepresentableType)?;
+    let adapted = sig
+        .adapt(db, entry, semantic)
+        .ok_or(Refusal::UnrepresentableType)?;
     match writer.write(adapted, Slot::Other) {
-        Ok(TypeSyntax::Java(ast_ty)) => Ok(ast_ty),
+        Ok(TypeSyntax::Java(ty)) => Ok(ty),
         _ => Err(Refusal::UnrepresentableType),
     }
 }
@@ -529,7 +546,9 @@ pub(super) fn extract_java_type_params(node: &SyntaxNode) -> Vec<java::TypeParam
         .collect()
 }
 
-fn update_javadoc(
+/// Removes the `@param` tag of each removed parameter from the documentation
+/// comment of `node`, and renames that of each renamed one.
+pub(super) fn update_comment(
     node: &SyntaxNode,
     old_params: &[SyntaxNode],
     sig: &ResolvedSignature<'_>,

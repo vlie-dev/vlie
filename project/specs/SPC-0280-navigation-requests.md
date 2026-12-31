@@ -148,23 +148,27 @@ one symbol and read `symbol_at`, its first:
   imported members (`imported_member`): the member a Java static import
   or a Kotlin import names in a class, or else the top-level function or
   property a Kotlin import names in a package, in the workspace or a
-  library (`kotlin_callables`, `SPC-0270`). The first overload stands
-  for all of them there. Go to definition on an import's last name
-  returns every declaration the import brings in
-  (`imported_declarations`, `REQ-8606`): the class, each overload of a
-  class's member, and in Kotlin the typealias and each visible top-level
-  function and property. A Kotlin typealias declaration, import, type
-  reference, classifier expression, constructor call, class literal or
-  annotation resolves to the alias through
-  `DefKind::TypeAlias(TypeAliasLoc)`. Expression lookup uses the class
-  selected by inference to distinguish an alias from a shadowing value.
-  The alias has its own source location or metadata location. A refining
-  view of a multiplatform file names its declaring file’s alias. Type
-  definition, type hierarchy, implementation and JVM monikers expand an
-  alias to its class in the requesting compilation. A Kotlin `init`
-  block has no body of its own: the `ClassInit` body lowers it with the
-  primary constructor's parameters, typed, and the class's properties in
-  scope.
+  (`kotlin_callables`, `SPC-0270`). The members of a class are those
+  that `SPC-0600` binds the import to
+  (`vlie_resolve::members_imported_from`), own and inherited ones alike:
+  a static that the file's package can use (JLS 7.5.3), for a Kotlin
+  import of a Java class too, and each member of a Kotlin object. An
+  instance member of the name isn't one. The first overload stands for
+  all of them there. Go to definition on an import's last name returns
+  every declaration the import brings in (`imported_declarations`,
+  `REQ-8606`): the class, each overload of a class's member, and in
+  Kotlin the typealias and each visible top-level function and property.
+  A Kotlin typealias declaration, import, type reference, classifier
+  expression, constructor call, class literal or annotation resolves to
+  the alias through `DefKind::TypeAlias(TypeAliasLoc)`. Expression
+  lookup uses the class selected by inference to distinguish an alias
+  from a shadowing value. The alias has its own source location or
+  metadata location. A refining view of a multiplatform file names its
+  declaring file’s alias. Type definition, type hierarchy,
+  implementation and JVM monikers expand an alias to its class in the
+  requesting compilation. A Kotlin `init` block has no body of its own:
+  the `ClassInit` body lowers it with the primary constructor's
+  parameters, typed, and the class's properties in scope.
 - **Operators**: `navigation::use_at` takes the identifier or the Kotlin
   operator that starts at the cursor, and otherwise the one that holds
   or ends at it. So the start of every range find references reports
@@ -194,6 +198,9 @@ one symbol and read `symbol_at`, its first:
 - `ANNOTATION_ELEM` resolves its leading `NAME_REF` only when `=` is
   present, matching the annotation type's `Method` member
   (`DefKind::Function`).
+- The names in a `uses` or `provides` directive of a Java module
+  declaration resolve as a header's type names do
+  (`navigation::directive_type_names`, JLS 7.7.3, 7.7.4).
 - Expression-level type names (qualified nested or package-qualified
   type segments and class literals, including those inside annotation
   arguments via `file_annotation_bodies`) resolve through
@@ -240,19 +247,21 @@ one symbol and read `symbol_at`, its first:
   including the class name of a creation, the name after `?.` in a safe
   call, and the constructor-delegation keywords `this` and `super`. A
   uniquely selected method or constructor returns its own declaration
-  destination. Other symbol consumers use what `symbols_at` gives, which
-  for a call that selects no overload is its recovery candidate. Returns
-  `LocationLink` (with `originSelectionRange` from `name_at`) when the
-  client declares `linkSupport`, and plain `Location` at `focus_range`
-  otherwise.
+  destination. A field of a Java declaration with several, as `second`
+  in `int first, second;`, leads to its own declarator. Other symbol
+  consumers use what `symbols_at` gives, which for a call that selects
+  no overload is its recovery candidate. Returns `LocationLink` (with
+  `originSelectionRange` from `name_at`) when the client declares
+  `linkSupport`, and plain `Location` at `focus_range` otherwise.
 - **Go to declaration (`REQ-9834`)**: Checks
   `vlie_def::expect_actual::workspace_expect_actual_index(db)` by the
   declaration's `SourceLocation`; for a Kotlin `actual`, returns
-  matching `expect` declaration locations. For all other symbols,
-  returns the definition location. The same location converter as
-  definition returns `LocationLink` with the origin selection when the
-  client declares `textDocument.declaration.linkSupport`, and plain
-  `Location` otherwise.
+  matching `expect` declaration locations. For all other symbols, those
+  a Java file declares without a look at the index included, returns the
+  definition location. The same location converter as definition returns
+  `LocationLink` with the origin selection when the client declares
+  `textDocument.declaration.linkSupport`, and plain `Location`
+  otherwise.
 - **Go to type definition (`REQ-8607`)**: When the cursor is on a
   declaration's own name (`declaration_symbol`), resolves that
   declaration's own type directly—the type itself (`DefKind::Type`), the
@@ -271,33 +280,30 @@ one symbol and read `symbol_at`, its first:
   The member index belongs to that copy (`REQ-6217`).
 - **Go to implementation (`REQ-8608`)**:
 - For types: returns all workspace subtypes at any depth (BFS over
-  `subtypes`), including local and anonymous classes and Kotlin object
-  expressions.
+  `subtypes`), including local and anonymous classes, Kotlin object
+  expressions and the class bodies of enum constants.
 - For methods: returns all overriding members in workspace subtypes
   (`overriders`), including Kotlin properties overriding Java getters or
   setters. Library documents select their own archive view; equivalent
   members are matched by usage identity in each subtype's declaring
   compilation before testing the override. A non-static, non-private
   subtype method overrides a non-static, non-private supertype method of
-  the same name when parameter counts and erasures match; for a
-  supertype class type variable or an array of one,
-  `substituted_erasure` substitutes the subtype's
-  `parameterized_supertypes` argument, matching any type when left open.
-  Anonymous methods resolve parameter erasures through imports and the
-  enclosing class path and substitute supertype arguments. Static and
-  private members return an empty override relation before any subtype
-  or supertype traversal.
+  the same name when their parameters match in the subtype, as the next
+  section states. The methods of named, local and anonymous classes
+  follow one rule. Static and private members return an empty override
+  relation before any subtype or supertype traversal.
 - For Kotlin properties: returns overriding properties with the same
-  name and extension receiver type, if any, including properties of
-  Kotlin object expressions. Non-extension properties share an override
-  relation with non-private, non-static Java accessors whose names equal
-  the projected getter or setter name; a setter takes the property type
-  by JVM erasure and requires a mutable property with a visible setter.
-  Named Kotlin source setter types use the JVM projection, body-local
-  property signatures use the written type, and omitted property types
-  come from the value or getter’s inferred type. Java anonymous
-  declarations participate using the member indexes from the body
-  collector.
+  name, context parameter types and extension receiver type, if any,
+  including properties of Kotlin object expressions. Properties share an
+  override relation with non-private, non-static Java accessors whose
+  names equal the projected getter or setter name. An accessor takes the
+  context parameters and the receiver of the property, compared as those
+  of a method are. A setter then takes the property type, and requires a
+  mutable property with a visible setter. Named Kotlin source setter
+  types use the JVM projection, body-local property signatures use the
+  written type, and omitted property types come from the value or
+  getter’s inferred type. Java anonymous declarations participate using
+  the member indexes from the body collector.
 - For a Kotlin `expect` class, function or property, a member of an
   `expect` class included: returns every `actual` declaration that
   fulfills it in `workspace_expect_actual_index`, before any subtype or
@@ -311,6 +317,65 @@ one symbol and read `symbol_at`, its first:
   `actual val` or `var` of a primary constructor implements an `expect`
   property. Definition on an `expect` stays on the `expect`.
 - Find references shares the same override relation (`SPC-0290`).
+
+### Parameters of an override (`implementation::signatures`)
+
+`ClassReader` compares two methods of one name as members of the class
+that has both: the class of the lower one, or a subclass that inherits
+the two from classes unrelated to each other.
+
+- **The parameters of a Kotlin function.** On the JVM they are the
+  context parameters, the receiver of an extension, the value parameters
+  and, for a `suspend` function, a `kotlin.coroutines.Continuation`. The
+  last one comes from the JVM projection of the class, or from the class
+  file of a library. A Java class compares its methods with that list,
+  so `put(String, Continuation)` implements
+  `suspend fun put(x: String)`, and `put(String)` is an overload.
+- **Reading a parameter.** A parameter type is its JVM erasure, and the
+  type variable that it is or is an array of. A type variable of the
+  class that declares the method, or of a class around that one, stands
+  for the argument in the subclass's `parameterized_supertypes`, so
+  `put(T)` of `A<T>` is `put(String)` in a class that extends
+  `A<String>`. A type variable erases to its leftmost bound, `Object`
+  without one (JLS 4.6). A class that extends the raw type `A` reads
+  each parameter as the erasure of its declared type, and the method has
+  no type variables of its own (JLS 4.8).
+- **Java** overrides when both methods have as many type variables and
+  the same parameter types, a type variable being the same only as
+  itself or, for one of the methods' own, at the same position. It also
+  overrides by a method without type variables whose parameter types are
+  the erasures of those above (JLS 8.4.2). Below `A<U>` with
+  `U extends Number`, `put(U)` and `put(Number)` override `put(T)`, and
+  `put(String)` is an overload.
+- **Kotlin** overrides by the same types alone, context parameters by as
+  many context parameters and a receiver by a receiver. It reads a Java
+  method that takes a `Continuation` last as a `suspend` function. A
+  Java method has the context parameters and the receiver of the Kotlin
+  function that it overrides itself, and none otherwise. A primitive
+  overrides a Java parameter of its box, as `Int` does `Integer`, and
+  `Int` and `Int?` both override a Java type variable that stands for
+  `Int`.
+- Type arguments of a parameter's type and nullability other than that
+  of a primitive don't count.
+- **Names.** Parameter types resolve through the file's imports, the
+  enclosing class path and, in a body, the classes and type variables
+  declared around it. A Kotlin builtin type needs no archive that
+  declares it. Another name that nothing resolves is compared as it is
+  written, so `put(Missing)` doesn't override `put(String)`.
+- **Unknown types.** Where the argument or the bound that a type
+  variable stands for doesn't resolve, whether the method overrides
+  isn't known. `overridden`, `overriders`, go to implementation, the
+  implementations lens and find references include such a method. Each
+  edge of the relation says whether it is certain (`Related::certain`,
+  `OverrideFamily::certain`), and rename refuses a family with one that
+  isn't (`SPC-0360`).
+- **Clashes.** Two methods that don't override each other, but whose JVM
+  methods have declared parameter types of one erasure, can't both be
+  members of one class (JLS 8.4.8.3). Neither can two functions that
+  differ for Kotlin only in `suspend`. The override relation leaves them
+  out, and `replaced_under` counts them as a conflict. The class of a
+  Kotlin function in a body has no JVM projection, so its continuation
+  doesn't take part in this check.
 
 ### The subtype index (`vlie_infer::known_subtypes`)
 
@@ -389,9 +454,11 @@ diagnostics.
 - **Classes declared in bodies**: A local or anonymous class has no
   symbol, so its item carries `ResolveItem::Anonymous { offset }`, the
   start of its selection: a local class's name, or the type an anonymous
-  class extends. `body_class_at` finds the class there again. Both kinds
-  are implementations of their supertypes, and their methods and
-  properties override as a named class's do.
+  class extends. The class body of an enum constant is an anonymous
+  class of its enum, and its selection is the opening brace, since the
+  name before it is the constant's. `body_class_at` finds the class
+  there again. All of them are implementations of their supertypes, and
+  their methods and properties override as a named class's do.
 - **`textDocument/prepareCallHierarchy`**: Uses `callables_at`
   (`symbols_at` filtered to
   `DefKind::Function | DefKind::Constructor | DefKind::Property`) on
@@ -402,8 +469,8 @@ diagnostics.
   `find_references_in` with the view named by the item's `SymbolId` and
   includes references through every archive holding the same JVM member
   signature. It keeps the uses that call the item, groups them by
-  closest `enclosing_declaration` (methods, constructors, fields,
-  properties, or classes with initializers), and streams via
+  innermost named declaration around each (methods, constructors,
+  fields, properties, or classes with initializers), and streams via
   `partialResultToken` when provided. Backing `incomingCalls` with
   `find_references_in` avoids duplicating the word index plus
   confirmation pass and prevents a second index from drifting. A use
@@ -412,8 +479,8 @@ diagnostics.
   operator that stands for it (`ReferenceKind::Operator`), and a method
   or a property when it writes it: `j.size = 1` calls `setSize`,
   `j.size++` calls `getSize` and `setSize`, and a write to a Kotlin
-  property calls the property. A call inside a Kotlin property accessor
-  body is not found, because accessor bodies are not lowered as bodies.
+  property calls the property. A call in the body of a Kotlin accessor
+  is a call from its property.
 - **`callHierarchy/outgoingCalls` (`REQ-9848`)**: The service reads
   `file_references(db, source)` within the callable's `full_range`. It
   includes the uses that call a function, a constructor or a property by
@@ -431,11 +498,18 @@ diagnostics.
   `<internal-binary-name>` for types or
   `<internal-binary-name>#<member-name>` (with `<init>` for constructors
   and erased parameter descriptor `(...)` for methods/constructors,
-  omitting return types; Kotlin extensions include their receiver as the
-  first parameter). JVM binary names and erased descriptors are used
-  rather than Kotlin source names because Java consumers see JVM names,
-  so source-name monikers would fail to match across the Java/Kotlin
-  boundary.
+  omitting return types). JVM binary names and erased descriptors are
+  used rather than Kotlin source names because Java consumers see JVM
+  names, so source-name monikers would fail to match across the
+  Java/Kotlin boundary.
+- The parameters are those of the JVM method, as its class file lists
+  them: the context parameters, the receiver of an extension, the value
+  parameters and the continuation of a `suspend` function. For source,
+  `moniker::jvm_param_type_refs` takes the continuation from the JVM
+  projection of the file, so `suspend fun load(x: Int)` is
+  `load(ILkotlin/coroutines/Continuation;)` in both. A function in a
+  local class or an object expression has no projection, and its moniker
+  has no continuation.
 - Type variables erase to `Ljava/lang/Object;` on both source and
   bytecode sides so producer and consumer identifiers match. Kotlin
   typealiases are expanded transitively (propagating RHS nullability,
@@ -493,25 +567,36 @@ diagnostics.
   the debugger adapter.
 - **Source vs. rendered stub**: Prefers source from the build model's
   `JarEntry.sources`, `<name>-sources.jar` beside the binary JAR, or the
-  JDK's `lib/src.zip` (module-prefixed for runtime image / `ct.sym`
-  classes). The source file named after the class is taken first. A
-  Kotlin file facade, a part of a multi-file facade and a second class
-  of a file have another file name, so the file the class's `SourceFile`
-  attribute names comes next, in the class's package directory and then
-  anywhere in the archive, provided it declares the class's package and
-  the class or one of the facade's declarations. When no source is
-  found, Vlie renders bodyless signature stubs from `ClassStub`s
-  (top-level class plus direct non-anonymous nested classes) rather than
-  decompiling bytecode, because decompiled bodies can mislead when
-  wrong. Stubs render in Java or Kotlin (when `kotlin_info` is present,
-  rendering Kotlin properties without JVM accessors and file facades as
-  top-level declarations, typealiases among them, and rendering nested
-  aliases within their class), omit private and synthetic members, use
-  the shared renderer (`SPC-0310`) with Kotlin metadata when available,
-  name each JVM parameter as its class file does (`MethodParameters` or
-  debug information) and otherwise `arg0`, `arg1`, ... so the
-  declaration parses, omit bodies, and emit `@Deprecated` only (other
-  annotations and Javadoc/KDoc are not carried in `ClassStub`).
+  JDK's `src.zip`: `lib/src.zip`, whose entries have a module prefix, or
+  a JDK 8's in its root directory, whose entries have none. The source
+  file named after the class is taken first. A Kotlin file facade, a
+  part of a multi-file facade and a second class of a file have another
+  file name, so the file the class's `SourceFile` attribute names comes
+  next, in the class's package directory and then anywhere in the
+  archive. Each is taken only if it declares the class's package and the
+  class or one of the facade's declarations. This selection
+  (`Sources::shown` in `library/sources.rs`) is the only one for
+  documents, and the text search in library sources (`SPC-0270`) uses it
+  too. It probes for cancellation at each entry it looks at, as the
+  collection of the member classes does. A file longer than 16 MiB, the
+  limit of a workspace file, isn't read; the bytes read are counted, not
+  the size the archive states. In a file that isn't UTF-8, each invalid
+  sequence is a replacement character. When no source is found, Vlie
+  renders bodyless signature stubs from `ClassStub`s (top-level class
+  plus its member classes, at most 64 deep, without anonymous and local
+  ones and enum entries' own classes) rather than decompiling bytecode,
+  because decompiled bodies can mislead when wrong. Stubs render in Java
+  or Kotlin (when `kotlin_info` is present, rendering Kotlin properties
+  without JVM accessors and file facades as top-level declarations,
+  typealiases among them, and rendering nested aliases within their
+  class), omit private and synthetic members, use the shared renderer
+  (`SPC-0310`) with Kotlin metadata when available, name each JVM
+  parameter as its class file does (`MethodParameters` or debug
+  information) and otherwise `arg0`, `arg1`, ... so the declaration
+  parses, quote a Kotlin name that needs backticks, leave out a class or
+  member whose name the stub's language can't write, omit bodies, and
+  emit `@Deprecated` only (other annotations and Javadoc/KDoc are not
+  carried in `ClassStub`).
 - **Locating inside library documents**: Both source and rendered stubs
   are parsed to extract their `ItemTree` and locate declarations by name
   and parameter count, disambiguating class member overloads by
@@ -526,8 +611,9 @@ diagnostics.
   arguments and nullability, result type and type-parameter bounds agree
   in most places are paired first. In a rendered stub they are paired by
   rendered name and parameter count, in the order the stub lists them.
-  Inside a `vlie-lib` document, declarations' own names, headers, and
-  imports resolve; library bodies are not analyzed.
+  Each field of one Java declaration is located at its own name. Inside
+  a `vlie-lib` document, declarations' own names, headers, and imports
+  resolve; library bodies are not analyzed.
 - **Refresh (`REQ-9875`)**: `vlie_lsp::library::Served` records the
   xxHash3 text hash of each open served `vlie-lib` document, and
   `didClose` removes closed `vlie-lib:` paths so refreshes target only

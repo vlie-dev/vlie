@@ -198,11 +198,13 @@ exit code 1.
   into typed fields on `vlie_lsp::capabilities::Negotiated` (LSP does
   not allow client capabilities to change afterward). The typed fields
   and the capability JSON used for filtering are published together, and
-  no handler looks up raw client capability JSON paths directly. Dynamic
-  registration checks only the exact capability paths of the feature
-  registry. `CapabilityFilter::apply` in `Router` (and through
-  `bridge::Client` for server-to-client messages) is the single
-  wire-downgrade boundary. Hover, signature help, completion
+  no handler looks up raw client capability JSON paths directly. A
+  handler whose answer has another form without a capability builds that
+  form itself, as signature help does for `activeParameterSupport`
+  (`SPC-0310`). Dynamic registration checks only the exact capability
+  paths of the feature registry. `CapabilityFilter::apply` in `Router`
+  (and through `bridge::Client` for server-to-client messages) is the
+  single wire-downgrade boundary. Hover, signature help, completion
   documentation and inlay-hint tooltips honor the first supported markup
   format in the client's preference list. Markdown converts to plain
   text when that is the preferred or default format. Values of

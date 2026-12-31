@@ -112,6 +112,9 @@ fn identifier(token: &SyntaxToken) -> Option<(TokenType, u32)> {
             Some((TokenType::Variable, DEFINED | readonly))
         }
         SyntaxKind::DECLARATOR => Some((TokenType::Variable, DEFINED)),
+        // The class's outline entry stands for its constructors in a
+        // workspace file, so nothing after this pass classifies the name.
+        SyntaxKind::CONSTRUCTOR_DECL => Some((TokenType::Method, DEFINED | deprecated_bit(&owner))),
         _ if in_annotation(token) => Some((TokenType::Decorator, 0)),
         _ if token.parent_ancestors().any(|n| {
             matches!(
@@ -127,8 +130,20 @@ fn identifier(token: &SyntaxToken) -> Option<(TokenType, u32)> {
     }
 }
 
-/// Whether a Kotlin property declaration is a local: one inside a block,
-/// not a class body or the file.
+/// The `deprecated` bit for a Java declaration annotated `@Deprecated`.
+fn deprecated_bit(declaration: &SyntaxNode) -> u32 {
+    let deprecated = declaration
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::MODIFIER_LIST)
+        .flat_map(|modifiers| modifiers.children())
+        .filter(|child| child.kind() == SyntaxKind::ANNOTATION)
+        .filter_map(|annotation| crate::navigation::annotation_name(&annotation).pop())
+        .any(|name| crate::navigation::names(&name, "Deprecated"));
+    if deprecated { modifier::DEPRECATED } else { 0 }
+}
+
+/// Whether a Kotlin property declaration is a local: one inside a block or
+/// the subject of a `when`, not a class body or the file.
 fn is_local(declaration: &SyntaxNode) -> bool {
     declaration
         .ancestors()
@@ -136,7 +151,10 @@ fn is_local(declaration: &SyntaxNode) -> bool {
         .find(|n| {
             matches!(
                 n.kind(),
-                SyntaxKind::KT_BLOCK | SyntaxKind::KT_CLASS_BODY | SyntaxKind::KT_LAMBDA_EXPR
+                SyntaxKind::KT_BLOCK
+                    | SyntaxKind::KT_CLASS_BODY
+                    | SyntaxKind::KT_LAMBDA_EXPR
+                    | SyntaxKind::KT_WHEN_EXPR
             )
         })
         .is_some_and(|n| n.kind() != SyntaxKind::KT_CLASS_BODY)
@@ -163,7 +181,9 @@ fn names_type_parameter(token: &SyntaxToken) -> bool {
     };
     let single = crate::navigation::name_segments(&reference).len() == 1;
     single
-        && reference.ancestors().any(|declaration| {
+        // A body declares no type parameter, and reading its children for
+        // each reference inside costs the square of a long class.
+        && reference.ancestors().filter(|n| !is_body(n)).any(|declaration| {
             declaration
                 .children()
                 .filter(|n| {
@@ -176,4 +196,18 @@ fn names_type_parameter(token: &SyntaxToken) -> bool {
                 .filter_map(|param| crate::navigation::header_name(&param))
                 .any(|name| crate::navigation::same_name(&name, token))
         })
+}
+
+/// Whether `node` lists members or statements, as many as the source has.
+fn is_body(node: &SyntaxNode) -> bool {
+    matches!(
+        node.kind(),
+        SyntaxKind::SOURCE_FILE
+            | SyntaxKind::KT_SOURCE_FILE
+            | SyntaxKind::CLASS_BODY
+            | SyntaxKind::ENUM_BODY
+            | SyntaxKind::KT_CLASS_BODY
+            | SyntaxKind::BLOCK
+            | SyntaxKind::KT_BLOCK
+    )
 }

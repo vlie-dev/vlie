@@ -2,7 +2,7 @@
 id: SPC-0286
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-31
 states: [REQ-9844, REQ-9845]
 ---
 
@@ -45,7 +45,7 @@ pub enum ColorForm {
 
 pub struct DocumentColor {
  pub call: TextRange,
- pub arguments: TextRange,
+ pub arguments: Vec<(TextRange, usize)>,
  pub rgba: [f64; 4],
  pub form: ColorForm,
 }
@@ -119,9 +119,10 @@ sorted by `call.start` (`REQ-9844`):
   (`alpha_first = true`), which expects `[a, r, g, b]`. Omitted alpha
   defaults to `1.0`. Named arguments are placed in channel order before
   evaluation.
-- **Ranges**: Both `call` and `arguments` (`first_arg.cover(last_arg)`)
-  strip leading trivia via `inline_values::identifier_start`. The
-  argument range includes the first label in a named call.
+- **Ranges**: `call` and each argument strip leading trivia via
+  `inline_values::identifier_start`. `arguments` lists the range of each
+  value as written, without its name, with the place of that value in
+  channel order.
 
 ### Color presentation (`textDocument/colorPresentation`)
 
@@ -137,10 +138,10 @@ formats replacement arguments in the call's original `ColorForm`
   `0..=255` decimals and float channels as clamped `0.0..=1.0` values
   rounded to three decimal places with a trailing `f` suffix, preserving
   the call's alpha presence and `alpha_first` order.
-- **Edit and label**: The returned `textEdit` replaces `color.arguments`
-  with positional arguments in parameter order, and `label` is the full
-  call text with the new arguments spliced between the original prefix
-  and suffix.
+- **Edit and label**: The returned `textEdit` covers the text from the
+  first value to the last and changes the values alone, so the argument
+  names, their order, the comments and the layout stay as written.
+  `label` is the full call text with that edit applied.
 
 ## Failure paths
 

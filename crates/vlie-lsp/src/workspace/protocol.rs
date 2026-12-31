@@ -20,7 +20,7 @@ use crate::server::ServerState;
 use crate::uri;
 
 use super::file_ops::{
-    SeedFinished, file_moves, moved_files_edit, seed_created_files, will_create,
+    SeedFinished, file_moves, moved_files_edit, seed_created_files, tell_refused_move, will_create,
 };
 use super::settings::{ConfigurationRegistered, SettingsArrived, apply_settings};
 use super::{EditorSettings, file_operations_changed, files_changed, request_configuration};
@@ -176,22 +176,32 @@ pub fn register(router: &mut Router<ServerState>) {
         })
         // A renamed or moved file renames its type or changes its package
         // (REQ-9865, REQ-9866); an edit that can't be made whole is none,
-        // and the move goes ahead. The client applies the edit once, as the
-        // file moves, so a change during the run runs it again, and a
-        // failure answers an error instead of an empty edit. Each run reads
-        // the moved files and the edit context from the workspace as it
-        // stands then, so a run after a reload names the files by their new
-        // ids, once the workspace is indexed again.
+        // and the move goes ahead, so the user is told why. The client
+        // applies the edit once, as the file moves, so a change during the
+        // run runs it again, and a failure answers an error instead of an
+        // empty edit. Each run reads the moved files and the edit context
+        // from the workspace as it stands then, so a run after a reload names
+        // the files by their new ids, once the workspace is indexed again.
         .request::<WillRenameFilesRequest, _>(|state, params| {
-            crate::executor::on_snapshot_to_completion::<WillRenameFilesRequest, _, _, _>(
-                state,
-                move |state: &ServerState| {
-                    let moves = file_moves(state, &params).unwrap_or_default();
-                    let cx = crate::edits::EditContext::of(state);
-                    let configs = state.format_configs.clone();
-                    move |db: &vlie_salsa::VlieDatabase| moved_files_edit(db, &moves, &cx, &configs)
-                },
-            )
+            let client = state.client.clone();
+            let answer = crate::executor::on_snapshot_to_completion::<
+                WillRenameFilesRequest,
+                _,
+                _,
+                _,
+            >(state, move |state: &ServerState| {
+                let moves = file_moves(state, &params).unwrap_or_default();
+                let cx = crate::edits::EditContext::of(state);
+                let configs = state.format_configs.clone();
+                move |db: &vlie_salsa::VlieDatabase| moved_files_edit(db, &moves, &cx, &configs)
+            });
+            async move {
+                // Only the last run's refusal is told, once.
+                Ok(answer.await?.unwrap_or_else(|reason| {
+                    tell_refused_move(&client, &reason);
+                    None
+                }))
+            }
         })
         // Deleting a file needs no edit of other files (REQ-9869).
         .request::<WillDeleteFilesRequest, _>(|_, _| std::future::ready(Ok(None)));

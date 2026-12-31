@@ -6,10 +6,17 @@
 
 use smol_str::SmolStr;
 use vlie_common::Language;
-use vlie_def::{MemberDeclKind, MemberItem, Modifiers, PrimitiveType, TypeRef, Visibility};
+use vlie_def::{
+    MemberDeclKind, MemberItem, Modifiers, ParamItem, PrimitiveType, TypeDecl, TypeRef, Visibility,
+};
 use vlie_hir::MemberId;
-use vlie_salsa::{Db, DeclOrigin};
-use vlie_types::Nullability;
+use vlie_salsa::{Db, DeclOrigin, WellKnownType};
+use vlie_stubs::kotlin_model::{
+    KotlinMemberInfo, KotlinModifiers, KotlinType, KotlinValueParameter,
+};
+use vlie_types::{Nullability, Type, TypeKind};
+
+use super::semantic::Semantic;
 
 use crate::access::Access;
 use crate::navigation::type_decl;
@@ -28,6 +35,8 @@ pub(crate) struct Declared {
     pub(crate) visibility: Visibility,
     pub(crate) modifiers: Modifiers,
     pub(crate) type_params: Vec<(SmolStr, Box<[TypeRef]>)>,
+    /// The context parameters of a Kotlin member.
+    pub(crate) context: Vec<(SmolStr, TypeRef)>,
     /// A Kotlin member extension's receiver.
     pub(crate) receiver: Option<TypeRef>,
     pub(crate) params: Vec<Param>,
@@ -54,7 +63,7 @@ impl Declared {
                 let language = source.language(db);
                 let mut declared = Self::of_item(item, language)?;
                 if language != Language::Java && needs_inference(item) {
-                    declared.returns = Some(inferred(access, member)?);
+                    declared.returns = inferred(access, member)?;
                 }
                 if class.kind.members_are_implicitly_public()
                     && declared.visibility == Visibility::PackagePrivate
@@ -73,35 +82,15 @@ impl Declared {
     }
 
     fn of_item(item: &MemberItem, language: Language) -> Option<Declared> {
-        let kotlin = language != Language::Java;
         match item {
             MemberItem::Method(f) => Some(Declared {
                 name: f.name.as_str().into(),
                 visibility: f.visibility,
                 modifiers: f.modifiers,
-                type_params: f
-                    .type_params
-                    .iter()
-                    .map(|p| (p.name.as_str().into(), p.bounds.clone()))
-                    .collect(),
+                type_params: type_params(&f.type_params),
+                context: context_params(&f.context_params),
                 receiver: f.receiver_type.clone(),
-                params: f
-                    .params
-                    .iter()
-                    .map(|p| {
-                        let vararg = p.modifiers.contains(Modifiers::VARARG);
-                        Param {
-                            name: p.name.as_str().into(),
-                            ty: match p.type_ref.unannotated() {
-                                TypeRef::Array { element, .. } if vararg && !kotlin => {
-                                    (**element).clone()
-                                }
-                                _ => p.type_ref.clone(),
-                            },
-                            vararg,
-                        }
-                    })
-                    .collect(),
+                params: item_params(&f.params),
                 returns: f
                     .return_type
                     .clone()
@@ -114,8 +103,9 @@ impl Declared {
                 name: p.name.as_str().into(),
                 visibility: p.visibility,
                 modifiers: p.modifiers,
-                type_params: Vec::new(),
-                receiver: None,
+                type_params: type_params(&p.type_params),
+                context: context_params(&p.context_params),
+                receiver: p.receiver_type.clone(),
                 params: Vec::new(),
                 returns: p.type_ref.clone(),
                 throws: Vec::new(),
@@ -135,7 +125,19 @@ impl Declared {
             MemberDeclKind::Property { is_var, .. } => Some(is_var),
             _ => return None,
         };
-        let types = crate::signature::call_parameters(db, access.view, member, true).1;
+        if access.file.language(db) != Language::Java
+            && let Some(declared) = Self::of_metadata(&decl, member.index, found.visibility)
+        {
+            return Some(declared);
+        }
+        let types = crate::signature::call_parameters(db, access.view, member, false).1;
+        // A method kotlinc compiled takes the context parameters and the
+        // receiver first. Only the metadata always names the parameters.
+        let leading = decl.kotlin_context_parameter_types(member.index).len()
+            + usize::from(decl.kotlin_receiver_type(member.index).is_some());
+        let names = decl
+            .kotlin_value_parameter_names(member.index)
+            .unwrap_or_default();
         let count = types.len();
         let varargs = found.modifiers.contains(Modifiers::VARARG);
         let mut params: Vec<Param> = Vec::with_capacity(count);
@@ -145,10 +147,9 @@ impl Declared {
                 TypeRef::Array { element, .. } if vararg => (**element).clone(),
                 _ => ty,
             };
-            let name = match name {
-                Some(name) => name.into(),
-                None => parameter_name(&ty, &params),
-            };
+            let name = name
+                .or_else(|| names.get(i.checked_sub(leading)?).cloned())
+                .map_or_else(|| parameter_name(&ty, &params), SmolStr::from);
             params.push(Param { name, ty, vararg });
         }
         Some(Declared {
@@ -164,7 +165,8 @@ impl Declared {
                         .collect()
                 })
                 .unwrap_or_default(),
-            receiver: decl.kotlin_receiver_type(member.index),
+            context: Vec::new(),
+            receiver: None,
             params: if property.is_some() {
                 Vec::new()
             } else {
@@ -181,6 +183,120 @@ impl Declared {
             language: Language::Java,
         })
     }
+
+    /// The function or property Kotlin metadata declares the class-file
+    /// member at `index` to be. `None` without metadata, or for a JVM method
+    /// that is no declaration of its own.
+    fn of_metadata(decl: &TypeDecl, index: u32, visibility: Visibility) -> Option<Declared> {
+        let declared = |ty: &KotlinType| vlie_def::kotlin_metadata_type_ref(ty);
+        let named = |p: &KotlinValueParameter| (p.name.clone(), declared(&p.ty));
+        let type_params = decl
+            .kotlin_type_parameters(index)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| (p.name.as_str().into(), p.bounds))
+            .collect();
+        Some(match decl.kotlin_member(index)? {
+            KotlinMemberInfo::Function(f) => Declared {
+                name: f.name.clone(),
+                visibility,
+                modifiers: if f.modifiers.contains(KotlinModifiers::SUSPEND) {
+                    Modifiers::SUSPEND
+                } else {
+                    Modifiers::EMPTY
+                },
+                type_params,
+                context: f.context_parameters.iter().map(named).collect(),
+                receiver: f.receiver.as_ref().map(declared),
+                params: f
+                    .value_parameters
+                    .iter()
+                    .map(|p| Param {
+                        name: p.name.clone(),
+                        ty: declared(p.vararg_element_type.as_ref().unwrap_or(&p.ty)),
+                        vararg: p.vararg_element_type.is_some(),
+                    })
+                    .collect(),
+                returns: Some(declared(&f.return_type)),
+                throws: Vec::new(),
+                property: None,
+                language: Language::Kotlin,
+            },
+            KotlinMemberInfo::Property(p) => Declared {
+                name: p.name.clone(),
+                visibility,
+                modifiers: Modifiers::EMPTY,
+                type_params,
+                context: p.context_parameters.iter().map(named).collect(),
+                receiver: p.receiver.as_ref().map(declared),
+                params: Vec::new(),
+                returns: Some(declared(&p.return_type)),
+                throws: Vec::new(),
+                property: Some(p.is_var()),
+                language: Language::Kotlin,
+            },
+            _ => return None,
+        })
+    }
+
+    /// Every type the signature writes.
+    pub(crate) fn types(&self) -> impl Iterator<Item = &TypeRef> {
+        (self.type_params.iter().flat_map(|(_, bounds)| bounds))
+            .chain(self.context.iter().map(|(_, ty)| ty))
+            .chain(&self.receiver)
+            .chain(self.params.iter().map(|p| &p.ty))
+            .chain(&self.returns)
+            .chain(&self.throws)
+    }
+
+    /// Whether this is a Java class's `equals(Object)`, whose parameter
+    /// Kotlin reads as `Any.equals` declares it: `Any?`.
+    pub(crate) fn is_java_equals(&self) -> bool {
+        self.language == Language::Java
+            && self.name == "equals"
+            && matches!(self.params.as_slice(), [only] if !only.vararg)
+    }
+}
+
+fn type_params(params: &[vlie_def::TypeParam]) -> Vec<(SmolStr, Box<[TypeRef]>)> {
+    params
+        .iter()
+        .map(|p| (p.name.as_str().into(), p.bounds.clone()))
+        .collect()
+}
+
+fn context_params(params: &[ParamItem]) -> Vec<(SmolStr, TypeRef)> {
+    params
+        .iter()
+        .map(|p| (p.name.as_str().into(), p.type_ref.clone()))
+        .collect()
+}
+
+/// The parameters of a source item. A Kotlin item writes a `vararg`
+/// parameter's element type; a Java one, and the Java reading of a Kotlin
+/// one, its array. Java can repeat only the last parameter, so any other
+/// `vararg` is an array to it.
+fn item_params(params: &[ParamItem]) -> Vec<Param> {
+    let last = params.len().saturating_sub(1);
+    params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let repeated = p.modifiers.contains(Modifiers::VARARG);
+            let (ty, vararg) = match p.type_ref.unannotated() {
+                TypeRef::Array { element, .. } if repeated && i == last => {
+                    ((**element).clone(), true)
+                }
+                TypeRef::Array { .. } => (p.type_ref.clone(), false),
+                _ => (p.type_ref.clone(), repeated),
+            };
+            Param {
+                name: p.name.as_str().into(),
+                ty,
+                vararg,
+            }
+        })
+        .collect()
 }
 
 /// A name for a library parameter that records none, from its type.
@@ -219,8 +335,9 @@ fn needs_inference(item: &MemberItem) -> bool {
     }
 }
 
-/// The type inference gives a source member that writes none.
-fn inferred<'db>(access: &Access<'db>, member: MemberId<'db>) -> Option<TypeRef> {
+/// The type inference gives a source member that writes none, which is itself
+/// none for the `void` that a Java file reads `Unit` as.
+fn inferred<'db>(access: &Access<'db>, member: MemberId<'db>) -> Option<Option<TypeRef>> {
     let db: &dyn Db = access.db;
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
         return None;
@@ -233,17 +350,18 @@ fn inferred<'db>(access: &Access<'db>, member: MemberId<'db>) -> Option<TypeRef>
         return None;
     }
     let kotlin = access.file.language(db) != Language::Java;
-    let text = vlie_infer::TypePrinter::new(db)
-        .with_kotlin_style(kotlin)
-        .with_max_depth(16)
-        .display_type(ty)
-        .replace('!', "");
-    // The printed type is written as it reads, so it stands as one name.
-    Some(TypeRef::Named {
-        qualifier: Box::default(),
-        name: vlie_def::Name::new(&text),
-        type_args: Box::default(),
-        qualifier_args: Box::default(),
-        nullable: Nullability::NotNull,
-    })
+    if !kotlin && is_unit(db, ty) {
+        return Some(None);
+    }
+    let view = access.view;
+    Semantic { db, view, kotlin }.type_ref(ty).map(Some)
+}
+
+fn is_unit(db: &dyn Db, ty: Type<'_>) -> bool {
+    ty.nullability(db) != Nullability::Nullable
+        && match ty.kind(db) {
+            TypeKind::Unit => true,
+            TypeKind::Applied { base, .. } => base.is(db, WellKnownType::KotlinUnit),
+            _ => false,
+        }
 }

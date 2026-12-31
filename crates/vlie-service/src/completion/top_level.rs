@@ -18,10 +18,13 @@ use crate::callables::{
     CallableLookup, CallableTarget, KotlinCallable, kotlin_callables, kotlin_top_levels,
 };
 use crate::cursor_scope::CursorScope;
+use crate::importable::{cancellable, qualified};
 use crate::navigation::{file_package, view_of};
 
-use super::callables::{qualified, quoted};
-use super::{CompletionItem, CompletionKind, Imports, Locality, Site, member_item, simple_item};
+use super::imports::Imports;
+use super::items::{member_item, simple_item};
+use super::ranking::Locality;
+use super::{CompletionItem, CompletionKind, Site};
 
 /// What tells the item of one candidate from every other: its label, its kind
 /// and the qualified name it starts with as detail.
@@ -56,6 +59,18 @@ struct Reference {
     insert: Option<String>,
 }
 
+impl Reference {
+    /// By its simple name alone.
+    fn near(score: i32) -> Self {
+        Reference {
+            group: Locality::Near,
+            score,
+            import: None,
+            insert: None,
+        }
+    }
+}
+
 impl Scope {
     fn of(site: &Site<'_>) -> Self {
         let db = site.access.db;
@@ -69,26 +84,15 @@ impl Scope {
 
     /// How the file refers to `name` of `package`, or `None` when it can't.
     fn reference(&self, package: &str, name: &str, fqn: &str, member: bool) -> Option<Reference> {
-        let near = |score| Reference {
-            group: Locality::Near,
-            score,
-            import: None,
-            insert: None,
-        };
         if !self.imports.clashes(name, fqn) {
             if package == self.package {
-                return Some(near(20));
+                return Some(Reference::near(20));
             }
             if self.imports.names(fqn) || self.implicit.contains(&package) {
-                return Some(near(30));
+                return Some(Reference::near(30));
             }
         }
-        // Another package can't import from the root one.
-        if package.is_empty() {
-            return None;
-        }
-        let (score, import, insert) = self.imports.offer(name, fqn);
-        let insert = insert.map(|path| quoted(&path).to_string());
+        let (score, import, insert) = self.imports.offer(package, name, fqn)?;
         // An extension can't be written by its qualified name.
         if member && insert.is_some() {
             return None;
@@ -107,6 +111,10 @@ impl Scope {
 pub(super) enum Wanted<'a, 'db> {
     /// The typealiases, where only a type can go.
     TypeAliases,
+    /// What the package `name` declares, written after it, so with nothing to
+    /// import: its typealiases, and unless only `types` fit, its functions
+    /// and properties.
+    Package { name: &'a str, types: bool },
     /// Functions, properties and typealiases, and the extensions that the
     /// implicit receivers of `lambdas` take.
     Names {
@@ -169,18 +177,36 @@ pub(super) fn candidates<'db>(
             score: reference.score,
             ..simple_item(label.to_string(), kind)
         };
-        out.push(reference.group.place(item));
+        // Only where every kind of name goes do the groups keep apart.
+        out.push(match wanted {
+            Wanted::Names { .. } => reference.group.place(item),
+            Wanted::TypeAliases | Wanted::Package { .. } => item,
+        });
     };
 
     let wanted_kind = |target: &CallableTarget<'db>| match wanted {
-        Wanted::TypeAliases => matches!(target, CallableTarget::TypeAlias(_)),
-        Wanted::Names { .. } => true,
+        Wanted::TypeAliases | Wanted::Package { types: true, .. } => {
+            matches!(target, CallableTarget::TypeAlias(_))
+        }
+        Wanted::Names { .. } | Wanted::Package { types: false, .. } => true,
     };
+    // The walk asks it of each declaration of the workspace and the classpath.
+    let keep = &|name: &str| {
+        db.unwind_if_revision_cancelled();
+        keep(name)
+    };
+    let top_levels = cancellable(db, kotlin_top_levels(db, file, keep).into_iter())
+        .filter(|found| wanted_kind(&found.target));
+    if let Wanted::Package { name, .. } = wanted {
+        for found in top_levels.filter(|found| found.package == name) {
+            add(&found.name.clone(), found, None, Reference::near(0));
+        }
+        return (out, pending);
+    }
     let aliased = |fqn: &str| scope.imports.alias(fqn).is_some();
-    for found in kotlin_top_levels(db, file, keep) {
+    for found in top_levels {
         let fqn = qualified(&found.package, &found.name);
-        if wanted_kind(&found.target)
-            && !aliased(&fqn)
+        if !aliased(&fqn)
             && let Some(reference) = scope.reference(&found.package, &found.name, &fqn, false)
         {
             add(&found.name.clone(), found, None, reference);
@@ -195,19 +221,14 @@ pub(super) fn candidates<'db>(
         for found in kotlin_callables(db, file, CallableLookup::Name(name)) {
             // An extension needs a receiver, which the walk below gives it.
             if found.package == package && !found.is_extension && wanted_kind(&found.target) {
-                let reference = Reference {
-                    group: Locality::Near,
-                    score: 30,
-                    import: None,
-                    insert: None,
-                };
-                add(alias, found, None, reference);
+                add(alias, found, None, Reference::near(30));
             }
         }
     }
     if let Wanted::Names { lambdas, .. } = wanted {
         for &receiver in lambdas {
-            for found in kotlin_callables(db, file, CallableLookup::Receiver(receiver)) {
+            let extensions = kotlin_callables(db, file, CallableLookup::Receiver(receiver));
+            for found in cancellable(db, extensions.into_iter()) {
                 let fqn = qualified(&found.package, &found.name);
                 // It is called like a member of the receiver.
                 let member = || Reference {

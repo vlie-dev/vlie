@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The types inference gives source that writes none: an expression, and a
-//! property whose value or getter decides its type.
+//! The types inference gives source that writes none: an expression, a
+//! property whose value or getter decides its type, and a function whose
+//! expression body does.
 
 use rowan::TextRange;
 use vlie_def::MemberItem;
-use vlie_hir::MemberId;
+use vlie_hir::{ExprId, FunctionLoc, MemberId};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 use vlie_types::Type;
 
@@ -16,33 +17,60 @@ pub(crate) fn expression_type<'db>(
     file: SourceFile,
     range: TextRange,
 ) -> Option<Type<'db>> {
+    smallest_expression(db, file, range, |func, expr| {
+        vlie_infer::inference(db, func).expr_types.get(expr)
+    })
+}
+
+/// The type that `typed` gives the smallest expression around `range` that it
+/// gives one.
+pub(crate) fn smallest_expression<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    range: TextRange,
+    mut typed: impl FnMut(FunctionLoc<'db>, ExprId<'db>) -> Option<Type<'db>>,
+) -> Option<Type<'db>> {
     let mut best: Option<(TextRange, Type<'db>)> = None;
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
         let body_base = vlie_hir::body_base_offset(db, func);
-        let candidates: Vec<_> = body
-            .source_map
-            .expr_sources()
-            .filter(|(ptr, _)| ptr.file_range(body_base).contains_range(range))
-            .filter(|(ptr, _)| {
-                best.as_ref()
-                    .is_none_or(|(r, _)| ptr.file_range(body_base).len() < r.len())
-            })
-            .map(|(ptr, &expr)| (ptr.file_range(body_base), expr))
-            .collect();
-        if candidates.is_empty() {
-            continue;
-        }
-        let inference = vlie_infer::inference(db, func);
-        for (r, expr) in candidates {
-            if let Some(ty) = inference.expr_types.get(expr)
-                && best.as_ref().is_none_or(|(b, _)| r.len() < b.len())
+        for (ptr, &expr) in body.source_map.expr_sources() {
+            let found = ptr.file_range(body_base);
+            if found.contains_range(range)
+                && best.as_ref().is_none_or(|(r, _)| found.len() < r.len())
+                && let Some(ty) = typed(func, expr)
             {
-                best = Some((r, ty));
+                best = Some((found, ty));
             }
         }
     }
     Some(best?.1)
+}
+
+/// The type inference gives the Kotlin member `member`, as `view` lists its
+/// class's members, whose declaration writes none: a property, or a function
+/// with an expression body.
+pub(crate) fn inferred_member_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    member: MemberId<'db>,
+) -> Option<Type<'db>> {
+    let DeclOrigin::Source(file) = member.owner.origin(db) else {
+        return match vlie_hir::inner_member_function(db, member.owner, member.index) {
+            Some(function) => vlie_infer::fn_inferred_return_type(db, function),
+            None => inferred_property_type(db, member),
+        };
+    };
+    let file = db
+        .lookup_file(file)
+        .filter(|file| file.language(db).is_kotlin())?;
+    let tree = vlie_def::declarations_in(db, view, file);
+    // A top-level declaration is an item of its own.
+    let (loc, index) = match vlie_def::locate_class_path(tree, &member.owner.fqn(db).class_path) {
+        Some(loc) => (loc, member.index),
+        None => (vlie_def::ItemLoc::top_level(member.index), 0),
+    };
+    vlie_infer::inferred_member_return_type(db, view, file, &loc, index)
 }
 
 /// The value or getter body that supplies an omitted property type.
@@ -50,7 +78,7 @@ pub(crate) fn inferred_property_type<'db>(
     db: &'db dyn Db,
     member: MemberId<'db>,
 ) -> Option<Type<'db>> {
-    use vlie_hir::{FunctionLoc, InnerClass, InnerMember, InnerStep};
+    use vlie_hir::{InnerClass, InnerMember, InnerStep};
     let body = match member.owner.origin(db) {
         DeclOrigin::Source(file) => {
             let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);

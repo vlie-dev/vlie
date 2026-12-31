@@ -2161,11 +2161,11 @@ undefined behavior.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-parser/src/parser/reparse.rs,
+  crates/vlie-service/src/hover/tests.rs,
   crates/vlie-service/src/structure.rs,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_annotated_member.java,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_public_member.java,
   crates/vlie-def/src/collector/mod.rs,
-  crates/vlie-service/src/hover.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
   tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_03.java,
   tests/layers/cst/java/unit_open_body_ends_at_access_modifier_with_one_missing_brace_02.java,

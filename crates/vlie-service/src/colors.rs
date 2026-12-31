@@ -9,14 +9,15 @@
 //! so a `Color` of the user's own gets no swatch. JVM numeric primitives
 //! fold constant arithmetic in both languages.
 
-use rowan::TextRange;
+use rowan::{TextRange, TextSize};
 use vlie_common::Language;
 use vlie_hir::{DefKind, Expr, ExprId, FunctionLoc};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 use vlie_types::constant::Constant;
 
-/// How a call writes its color, which a picked color keeps.
+/// How a call writes its color, which a picked color keeps. The channels are
+/// red, green and blue, with alpha before or after them.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ColorForm {
     /// One `0xAARRGGBB` value.
@@ -37,8 +38,9 @@ pub enum ColorForm {
 pub struct DocumentColor {
     /// The whole call.
     pub call: TextRange,
-    /// Its arguments, from the first to the last.
-    pub arguments: TextRange,
+    /// Its arguments as written, each with the place of its value among the
+    /// ones [`ColorForm`] orders.
+    pub arguments: Vec<(TextRange, usize)>,
     /// Red, green, blue and alpha, each from 0 to 1.
     pub rgba: [f64; 4],
     /// How the call writes it.
@@ -75,6 +77,10 @@ fn colors(db: &dyn Db, file: SourceFile, focus: Option<TextRange>) -> Vec<Docume
             else {
                 continue;
             };
+            // Only these names build a color, so no other call is resolved.
+            if !matches!(method_name.as_str(), "Color" | "rgb" | "argb") {
+                continue;
+            }
             let Some(call) = span(expr) else { continue };
             if focus.is_some_and(|requested| requested != call) {
                 continue;
@@ -93,15 +99,24 @@ fn colors(db: &dyn Db, file: SourceFile, focus: Option<TextRange>) -> Vec<Docume
             if !compose && !android {
                 continue;
             }
-            let values: Option<Vec<Value>> = args
-                .iter()
-                .map(|arg| value_of(db, func, *arg, file.language(db)))
-                .collect();
-            let Some(mut values) =
-                values.and_then(|v| channels(v, arg_names, method_name == "argb"))
-            else {
+            let Some(slots) = slots(arg_names, args.len(), method_name == "argb") else {
                 continue;
             };
+            let read: Option<Vec<(usize, Value, TextRange)>> = args
+                .iter()
+                .zip(slots)
+                .map(|(&arg, slot)| {
+                    Some((
+                        slot,
+                        value_of(db, func, arg, file.language(db))?,
+                        span(arg)?,
+                    ))
+                })
+                .collect();
+            let Some(mut read) = read else { continue };
+            let arguments = read.iter().map(|&(slot, _, range)| (range, slot)).collect();
+            read.sort_by_key(|&(slot, ..)| slot);
+            let mut values: Vec<Value> = read.into_iter().map(|(_, value, _)| value).collect();
             if file.language(db) == Language::Java
                 && android
                 && matches!(
@@ -122,30 +137,9 @@ fn colors(db: &dyn Db, file: SourceFile, focus: Option<TextRange>) -> Vec<Docume
             let Some((rgba, form)) = color_of(&values, method_name == "argb") else {
                 continue;
             };
-            let (Some(mut first), Some(last)) = (
-                args.first().and_then(|a| span(*a)),
-                args.last().and_then(|a| span(*a)),
-            ) else {
-                continue;
-            };
-            // Rewrite named calls in positional order. Include the first
-            // label in the edit so it cannot bind a new channel by mistake.
-            if arg_names.first().is_some_and(Option::is_some) {
-                let Some(argument) =
-                    vlie_parser::positioning::token_at_offset(&root, first.start())
-                        .right_biased()
-                        .and_then(|t| {
-                            t.parent_ancestors()
-                                .find(|n| n.kind() == vlie_common::SyntaxKind::KT_VALUE_ARG)
-                        })
-                else {
-                    continue;
-                };
-                first = crate::structure::declaration_range(&argument);
-            }
             found.push(DocumentColor {
                 call,
-                arguments: first.cover(last),
+                arguments,
                 rgba,
                 form,
             });
@@ -165,15 +159,22 @@ pub fn color_presentation(
 ) -> Option<(TextRange, String, String)> {
     let color = colors(db, file, Some(call)).into_iter().next()?;
     let java = file.language(db) == Language::Java;
-    let arguments = write(rgba, color.form, java);
+    let values = write(rgba, color.form, java);
     let text = file.content(db);
-    let before = text.get(usize::from(call.start())..usize::from(color.arguments.start()))?;
-    let after = text.get(usize::from(color.arguments.end())..usize::from(call.end()))?;
-    Some((
-        color.arguments,
-        arguments.clone(),
-        format!("{before}{arguments}{after}"),
-    ))
+    let between = |from: TextSize, to: TextSize| text.get(usize::from(from)..usize::from(to));
+    let edit = color.arguments.first()?.0.cover(color.arguments.last()?.0);
+    // The names, comments and layout between the values stay as written.
+    let mut arguments = String::new();
+    let mut at = edit.start();
+    for (argument, slot) in &color.arguments {
+        arguments.push_str(between(at, argument.start())?);
+        arguments.push_str(values.get(*slot)?);
+        at = argument.end();
+    }
+    let before = between(call.start(), edit.start())?;
+    let after = between(edit.end(), call.end())?;
+    let label = format!("{before}{arguments}{after}");
+    Some((edit, arguments, label))
 }
 
 /// A constant argument's value.
@@ -207,33 +208,35 @@ fn value_of<'db>(
     }
 }
 
-/// Put named channels in parameter order before interpreting their values.
-fn channels(
-    values: Vec<Value>,
+/// The channel each of `count` arguments sets, in the order the call takes
+/// them, or `None` when one names no channel or a channel twice.
+fn slots(
     names: &[Option<smol_str::SmolStr>],
+    count: usize,
     alpha_first: bool,
-) -> Option<Vec<Value>> {
-    if names.iter().all(Option::is_none) || values.len() == 1 {
-        return Some(values);
+) -> Option<Vec<usize>> {
+    if names.iter().all(Option::is_none) || count == 1 {
+        return Some((0..count).collect());
     }
     let order = if alpha_first {
         ["alpha", "red", "green", "blue"]
     } else {
         ["red", "green", "blue", "alpha"]
     };
-    let mut slots = vec![None; values.len()];
-    for (position, value) in values.into_iter().enumerate() {
-        let index = match names.get(position)?.as_deref() {
+    let mut slots = Vec::with_capacity(count);
+    for position in 0..count {
+        let slot = match names.get(position)?.as_deref() {
             Some(name) => order
                 .iter()
                 .position(|&n| n == name || n.get(..1) == Some(name))?,
             None => position,
         };
-        if slots.get_mut(index)?.replace(value).is_some() {
+        if slot >= count || slots.contains(&slot) {
             return None;
         }
+        slots.push(slot);
     }
-    slots.into_iter().collect()
+    Some(slots)
 }
 
 /// The color `values` build, and its form: one packed value, or three or
@@ -272,8 +275,8 @@ fn color_of(values: &[Value], alpha_first: bool) -> Option<([f64; 4], ColorForm)
     ))
 }
 
-/// The arguments that write `rgba` in `form`.
-fn write(rgba: [f64; 4], form: ColorForm, java: bool) -> String {
+/// The values that write `rgba` in `form`, in the order the call takes them.
+fn write(rgba: [f64; 4], form: ColorForm, java: bool) -> Vec<String> {
     let byte = |c: f64| (c.clamp(0.0, 1.0) * 255.0).round() as u32;
     match form {
         ColorForm::Packed => {
@@ -282,7 +285,7 @@ fn write(rgba: [f64; 4], form: ColorForm, java: bool) -> String {
             // A Java long literal needs its suffix; Kotlin reads a hex
             // literal past `Int.MAX_VALUE` as a `Long` on its own.
             let suffix = if java { "L" } else { "" };
-            format!("0x{packed:08X}{suffix}")
+            vec![format!("0x{packed:08X}{suffix}")]
         }
         ColorForm::Channels {
             alpha_first,
@@ -305,7 +308,7 @@ fn write(rgba: [f64; 4], form: ColorForm, java: bool) -> String {
             if alpha && !alpha_first {
                 parts.push(channel(rgba[3]));
             }
-            parts.join(", ")
+            parts
         }
     }
 }
@@ -489,7 +492,29 @@ mod tests {
         assert_eq!(colors[1].rgba, [254.0 / 255.0, 1.0, 0.0, 1.0]);
         let (_, _, label) =
             color_presentation(db.db(), file, colors[1].call, [1.0, 0.0, 0.0, 1.0]).unwrap();
-        assert_eq!(label, "Color(255, 0, 0)");
+        assert_eq!(label, "Color(blue = 0, red = 255, green = 0)");
+    }
+
+    /// REQ-9845: a picked color changes the values alone, so the names, the
+    /// comments and the layout of the arguments stay.
+    #[test]
+    fn a_presentation_keeps_what_stands_between_the_arguments() {
+        let written = "Color(\n    /* red */ 1,\n    alpha = 9, // see-through\n    \
+                       green = 2, blue = (3),\n)";
+        let text = format!("{COMPOSE}val a = {written}\n");
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(&text).0;
+        db.seal_workspace();
+        let colors = document_colors(db.db(), file);
+        assert_eq!(colors.len(), 1, "{colors:?}");
+        let (range, new_text, label) =
+            color_presentation(db.db(), file, colors[0].call, [1.0, 0.0, 0.2, 0.4]).unwrap();
+        let expected = "Color(\n    /* red */ 255,\n    alpha = 102, // see-through\n    \
+                        green = 0, blue = (51),\n)";
+        assert_eq!(label, expected);
+        let mut edited = text;
+        edited.replace_range(std::ops::Range::<usize>::from(range), &new_text);
+        assert_eq!(edited, format!("{COMPOSE}val a = {expected}\n"));
     }
 
     #[test]

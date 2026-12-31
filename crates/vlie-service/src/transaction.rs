@@ -21,8 +21,8 @@ use std::path::Path;
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_common::{ContentHash, FileId, Language};
-use vlie_parser::{ParseMode, SyntaxNode};
+use vlie_common::{ContentHash, FileId};
+use vlie_parser::SyntaxNode;
 use vlie_salsa::Db;
 
 use crate::library::{
@@ -30,6 +30,7 @@ use crate::library::{
 };
 
 mod placeholder;
+mod positions;
 mod splice;
 mod targets;
 mod validation;
@@ -83,6 +84,7 @@ pub struct RefactoringTransaction {
     pub moves: Vec<(FileId, String)>,
     /// The parts of the new text that hold an option's value.
     pub placeholders: Vec<Placeholder>,
+    positions: positions::Positions,
 }
 
 /// Why a transaction can't be sent.
@@ -337,23 +339,28 @@ impl RefactoringTransaction {
         db: &dyn Db,
         file: FileId,
     ) -> Result<&mut Vec<TextEdit>, TransactionError> {
-        if let Some(index) = self.file_edits.iter().position(|f| f.file == file) {
-            return Ok(&mut self.file_edits[index].edits);
-        }
-        let source = db
-            .lookup_file(file)
-            .ok_or(TransactionError::MissingFile(file))?;
-        self.file_edits.push(FileEdit {
-            file,
-            content_hash: ContentHash::of(source.content(db)),
-            edits: Vec::new(),
-        });
-        Ok(&mut self.file_edits.last_mut().expect("just pushed").edits)
+        let index = match self.positions.of(&self.file_edits, file) {
+            Some(index) => index,
+            None => {
+                let source = db
+                    .lookup_file(file)
+                    .ok_or(TransactionError::MissingFile(file))?;
+                self.file_edits.push(FileEdit {
+                    file,
+                    content_hash: ContentHash::of(source.content(db)),
+                    edits: Vec::new(),
+                });
+                let index = self.file_edits.len() - 1;
+                self.positions.added(file, index);
+                index
+            }
+        };
+        Ok(&mut self.file_edits[index].edits)
     }
 
     /// Check the transaction against the current text and put each file's
-    /// edits in order (REQ-9919): it is refused for a missing file, two
-    /// overlapping edits, a file whose text changed since the edits were
+    /// edits in order (REQ-9919): it is refused for a missing file, a file
+    /// with two entries, two overlapping edits, a file whose text changed since the edits were
     /// computed, or edits that leave a file with more syntax errors than it
     /// had.
     pub fn validate(self, db: &dyn Db) -> Result<Self, TransactionError> {
@@ -371,7 +378,13 @@ impl RefactoringTransaction {
         db: &dyn Db,
         syntax: bool,
     ) -> Result<Self, TransactionError> {
+        let mut edited = FxHashSet::default();
         for file_edit in &mut self.file_edits {
+            if !edited.insert(file_edit.file) {
+                return Err(TransactionError::InvalidTarget(
+                    "two edits of one file".into(),
+                ));
+            }
             let source = FileValidator::new(db, file_edit.file)?;
             if source.content_hash() != file_edit.content_hash {
                 return Err(TransactionError::StaleContent(file_edit.file));
@@ -381,7 +394,7 @@ impl RefactoringTransaction {
         self.validate_placeholders()?;
         let mut deleted = FxHashSet::default();
         for &file in &self.deletes {
-            if !deleted.insert(file) || self.file_edits.iter().any(|edit| edit.file == file) {
+            if !deleted.insert(file) || edited.contains(&file) {
                 return Err(TransactionError::InvalidTarget(
                     "conflicting file deletion".into(),
                 ));
@@ -391,7 +404,7 @@ impl RefactoringTransaction {
             }
         }
         if !self.moves.is_empty() || !self.creates.is_empty() {
-            targets::validate(&self, db, syntax)?;
+            targets::validate(&self, db, &deleted, syntax)?;
         }
         Ok(self)
     }
@@ -419,16 +432,9 @@ fn checked_apply(text: &str, edits: &[TextEdit]) -> Option<String> {
     Some(out)
 }
 
-/// The parse errors of `text` as the file at `path` holds it, read as the
-/// parse queries read it: a `module-info.java` by the module grammar.
-fn syntax_errors(path: &str, text: &str, language: Language) -> usize {
-    vlie_parser::parse_text(path, text, language, ParseMode::Full)
-        .errors
-        .len()
-}
-
 #[cfg(test)]
 mod tests {
+    use vlie_common::Language;
     use vlie_salsa::TestDb;
 
     use super::*;
@@ -486,6 +492,22 @@ mod tests {
         tx.creates.push(("src/C.java".into(), "class C {}".into()));
         assert!(tx.clone().validate(db.db()).is_ok());
         tx.move_file(id, "C.java");
+        assert!(matches!(
+            tx.validate(db.db()),
+            Err(TransactionError::InvalidTarget(_))
+        ));
+    }
+
+    /// An entry for a file that has one would be applied to the text the
+    /// first entry already changed.
+    #[test]
+    fn two_entries_of_one_file_are_refused() {
+        let text = "class A { int a; }";
+        let mut db = TestDb::new();
+        let (_, id) = db.add_java(text);
+        let mut tx = RefactoringTransaction::new("twice");
+        tx.edit(db.db(), id, range(text, "a;"), "b;").unwrap();
+        tx.file_edits.push(tx.file_edits[0].clone());
         assert!(matches!(
             tx.validate(db.db()),
             Err(TransactionError::InvalidTarget(_))
@@ -716,6 +738,44 @@ mod tests {
             tx.validate(db.db()),
             Err(TransactionError::BreaksSyntax(kotlin_id))
         );
+    }
+
+    /// REQ-1438: a character the language doesn't have breaks the syntax,
+    /// though the parser reports nothing where the lexer did. One that the
+    /// file had before the edit refuses no other edit.
+    #[test]
+    fn an_edit_that_adds_a_lexical_error_is_refused() {
+        let java = "class A { int a; int b\\c; }";
+        let kotlin = "class A { val a = 1; val b = 2 \\ }";
+        let mut db = TestDb::new();
+        let (_, java_id) = db.add_java(java);
+        let (_, kotlin_id) = db.add_kotlin(kotlin);
+        for (id, text, name) in [(java_id, java, "a;"), (kotlin_id, kotlin, "a =")] {
+            for (new, refused) in [("d", false), ("d\\e", true)] {
+                let at = range(text, name).start();
+                let mut tx = RefactoringTransaction::new("name");
+                tx.edit(db.db(), id, TextRange::at(at, 1.into()), new)
+                    .unwrap();
+                let checked = tx.validate(db.db()).map(|_| ());
+                let expected = if refused {
+                    Err(TransactionError::BreaksSyntax(id))
+                } else {
+                    Ok(())
+                };
+                assert_eq!(checked, expected, "{new} in {text}");
+            }
+        }
+        for (path, text) in [
+            ("B.java", "class B { int a\\b; }"),
+            ("B.kt", "val a = 1 \\"),
+        ] {
+            let mut tx = RefactoringTransaction::new("create");
+            tx.creates.push((path.to_owned(), text.to_owned()));
+            assert_eq!(
+                tx.validate(db.db()).map(|_| ()),
+                Err(TransactionError::InvalidTarget(path.to_owned()))
+            );
+        }
     }
 
     /// REQ-9919: a transaction naming a file the workspace lacks is refused.

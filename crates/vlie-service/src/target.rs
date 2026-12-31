@@ -467,7 +467,11 @@ fn source_matches<'db>(
             {
                 if member.source_location.is_some() {
                     let member = crate::symbol::member_symbol(owner, member);
-                    if matches_name(db, member, query, simple) {
+                    // Each form of a source member holds its name, and
+                    // spelling them all takes its parameters' types.
+                    if target_name(db, member).is_some_and(|name| query.contains(name.as_str()))
+                        && matches_name(db, member, query, simple)
+                    {
                         out.insert(member);
                     }
                 }

@@ -13,12 +13,11 @@ use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_def::{ClassKind, ClassViewKey, DeclKind, MemberDeclKind};
 use vlie_hir::DefKind;
-use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
 
 use crate::navigation::{
-    Destination, declaration_named, def_location, def_name, destination, location_target,
-    symbol_at, symbols_at, type_decl, use_at,
+    Destination, def_location, def_name, destination, location_target, symbol_at, symbols_at,
+    type_decl,
 };
 use crate::references::ReferenceKind;
 use crate::structure::SymbolKind;
@@ -35,16 +34,14 @@ pub fn declaration(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Desti
         return Vec::new();
     }
     let symbols = symbols_at(db, file, offset);
-    // A Kotlin top-level `actual` has no symbol yet, but its own name has a
-    // location.
+    // Only a Kotlin declaration can be an `actual`, so a Java one needs no
+    // workspace index.
     let location = symbols
         .first()
-        .and_then(|s| def_location(db, s))
-        .or_else(|| {
-            let parse = vlie_parser::queries::full_cst(db, file);
-            let root = SyntaxNode::new_root(parse.green().clone());
-            let token = use_at(&root, offset)?;
-            declaration_named(db, file, &token).map(|(location, _)| location)
+        .and_then(|symbol| def_location(db, symbol))
+        .filter(|location| {
+            db.lookup_file(location.file)
+                .is_some_and(|declaring| declaring.language(db).is_kotlin())
         });
     if let Some(location) = location {
         let index = vlie_def::expect_actual::workspace_expect_actual_index(db);
@@ -125,7 +122,8 @@ pub fn type_item(db: &dyn Db, tid: TypeId<'_>) -> Option<HierarchyItem> {
     }
     if let DeclOrigin::Anonymous { .. } = tid.origin(db) {
         let target = body_class_target(db, tid)?;
-        // The type the `new` expression names, as the source spells it.
+        // The type the `new` expression names, as the source spells it. The
+        // body of an enum constant names none and extends its enum.
         let base = db
             .lookup_file(target.file)
             .and_then(|f| {
@@ -135,6 +133,15 @@ pub fn type_item(db: &dyn Db, tid: TypeId<'_>) -> Option<HierarchyItem> {
                             ..usize::from(target.focus_range.end()),
                     )
                     .map(SmolStr::new)
+            })
+            .filter(|spelled| spelled != "{")
+            .or_else(|| {
+                supertypes(db, tid)
+                    .first()?
+                    .fqn(db)
+                    .class_path
+                    .last()
+                    .cloned()
             })
             .unwrap_or_default();
         return Some(HierarchyItem {
@@ -248,12 +255,7 @@ pub fn callable_item_in<'db>(
             _ => SymbolKind::Function,
         }
     } else {
-        let members = decl.members(db);
-        match members
-            .iter()
-            .find(|m| m.member_index == member.index)?
-            .kind
-        {
+        match decl.member(db, member.index)?.kind {
             MemberDeclKind::Method { .. } => SymbolKind::Method,
             MemberDeclKind::Constructor { .. } => SymbolKind::Constructor,
             MemberDeclKind::Field { .. } => SymbolKind::Field,
@@ -380,6 +382,32 @@ mod tests {
                 "<anonymous Handler>"
             ]
         );
+    }
+
+    /// The body of an enum constant is an anonymous class of its enum. Its
+    /// brace selects it, as the name before that is the constant's.
+    #[test]
+    fn an_enum_constant_body_is_a_subtype_of_its_enum() {
+        let java = "enum E { A { void f() {} }; void f() {} }";
+        let kotlin = "enum class E { A { override fun f() {} }; open fun f() {} }";
+        for (text, language) in [
+            (java, vlie_salsa::Language::Java),
+            (kotlin, vlie_salsa::Language::Kotlin),
+        ] {
+            let mut db = TestDb::new();
+            let file = db.add_file_lang(text, language).0;
+            db.seal_workspace();
+            let subs = subtypes(db.db(), type_at(db.db(), file, at(text, "E", 0)).unwrap());
+            assert_eq!(subs.len(), 1, "{text}");
+            let item = type_item(db.db(), subs[0]).unwrap();
+            assert_eq!(item.name, "<anonymous E>", "{text}");
+            let Destination::Workspace(target) = item.target else {
+                panic!("{text}");
+            };
+            assert_eq!(target.focus_range.start(), at(text, "{", 1), "{text}");
+            let found = body_class_at(db.db(), file, target.focus_range.start());
+            assert!(found == Some(subs[0]), "{text}");
+        }
     }
 
     /// A warm start finds a type's subtypes from the stored edges, and reads
@@ -659,6 +687,27 @@ mod tests {
         assert!(callables_at(db, file, at(kt, "size = 1", 0)) == [setter]);
     }
 
+    /// A Kotlin accessor's body calls for its property, which stands for both
+    /// accessors in the hierarchy.
+    #[test]
+    fn a_call_in_an_accessor_is_a_call_of_its_property() {
+        let text = "fun help(): Int = 1\n\
+                    class C { var member: Int\n get() = help()\n set(v) { help() } }\n\
+                    val top: Int get() = help()\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let help = only_callable(db.db(), file, at(text, "help", 0));
+        let calls = incoming_calls(db.db(), &help);
+        assert_eq!(
+            calls
+                .iter()
+                .map(|call| (call.item.name.as_str(), call.from_ranges.len()))
+                .collect::<Vec<_>>(),
+            [("member", 2), ("top", 1)]
+        );
+    }
+
     /// REQ-9834: an overriding method, in a class or a record, is declared
     /// where it's written, in Java as in Kotlin.
     #[test]
@@ -692,6 +741,22 @@ mod tests {
         let target = in_workspace(&found[0]);
         assert_eq!(target.file, common_id);
         assert_eq!(target.focus_range.start(), at(common, "run", 1));
+    }
+
+    /// An `actual typealias` leads to its `expect class` from its own name.
+    #[test]
+    fn declaration_of_an_actual_typealias_is_its_expect() {
+        let common = "package p\nexpect class Text";
+        let platform = "package p\nclass Impl\nactual typealias Text = Impl";
+        let mut db = TestDb::new();
+        let (_, common_id) = db.add_kotlin(common);
+        let file = db.add_kotlin(platform).0;
+        db.seal_workspace();
+        let found = declaration(db.db(), file, at(platform, "Text", 0));
+        assert_eq!(found.len(), 1);
+        let target = in_workspace(&found[0]);
+        assert_eq!(target.file, common_id);
+        assert_eq!(target.focus_range.start(), at(common, "Text", 0));
     }
 
     #[test]

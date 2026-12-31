@@ -4,6 +4,8 @@
 //! Body invariant checks (removed-parameter usage, local/pattern/parameter
 //! name collisions, field/property capture) and body parameter renames.
 
+use std::borrow::Cow;
+
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
@@ -17,6 +19,7 @@ use super::family::{FamilyMember, param_node_name, value_parameter_nodes};
 use crate::navigation::{header_name, names, symbol_at};
 use crate::refactor::change_signature::{Refusal, edits::Edits};
 use crate::references::ReferenceKind;
+use crate::rename::kotlin_name;
 
 struct BodyCtx<'a, 'db> {
     db: &'db dyn Db,
@@ -27,11 +30,12 @@ struct BodyCtx<'a, 'db> {
     sig: &'a ResolvedSignature<'db>,
 }
 
-/// Applies body-parameter renames and validates body invariants (unused
-/// removed parameters, no local/pattern/other-parameter collision, no field
-/// capture) for `entry` into `edits` BEFORE call-site rewriting runs, so
-/// recursive and `super.` calls inside the body absorb the renamed parameter
-/// without overlapping edits.
+/// Renames the parameters in the body of `entry`. This comes before the calls
+/// are rewritten, so that a call in the body takes the renamed ones with it.
+///
+/// # Errors
+/// Returns [`Refusal::Used`] for a removed parameter that the body uses, and
+/// [`Refusal::InvalidOption`] for a new name that means something else there.
 pub(super) fn prepare_body_edits<'db>(
     db: &'db dyn Db,
     entry: &FamilyMember<'db>,
@@ -78,7 +82,8 @@ fn check_family_member_param_names(
         };
         if !final_names.insert(effective_name.clone()) {
             return Err(Refusal::InvalidOption(format_smolstr!(
-                "parameter name `{effective_name}` collides with an existing parameter in an overrider"
+                "parameter name `{effective_name}` collides with an existing parameter in an \
+                 overrider"
             )));
         }
     }
@@ -86,7 +91,7 @@ fn check_family_member_param_names(
 }
 
 /// Refuses with [`Refusal::Used`] if any removed parameter is still referenced
-/// in `node`'s body (matching `#810`'s `is_unused` rules).
+/// in the body.
 fn check_removed_params_unused(
     ctx: &BodyCtx<'_, '_>,
     body_range: TextRange,
@@ -171,17 +176,15 @@ fn body_range_of(node: &SyntaxNode, param_list: &SyntaxNode) -> Option<TextRange
     None
 }
 
-fn check_and_rename_body_parameters(
-    ctx: &BodyCtx<'_, '_>,
-    body_range: TextRange,
-    edits: &mut Edits,
-) -> Result<(), Refusal> {
+/// The names that the body declares itself.
+fn declared_names(ctx: &BodyCtx<'_, '_>, body_range: TextRange) -> FxHashSet<SmolStr> {
     let mut declared_in_body: FxHashSet<SmolStr> = FxHashSet::default();
     for decl in ctx.node.descendants().filter(|n| {
         body_range.contains_range(n.text_range())
             && matches!(
                 n.kind(),
                 DECLARATOR
+                    | FOR_EACH_STMT
                     | CATCH_CLAUSE
                     | PARAM
                     | TYPE_PATTERN
@@ -195,22 +198,46 @@ fn check_and_rename_body_parameters(
             declared_in_body.insert(vlie_parser::identifier_name(tok.text()).into());
         }
     }
-    let mut unqualified_member_reads: FxHashSet<SmolStr> = FxHashSet::default();
+    declared_in_body
+}
+
+/// Every simple name of the body that isn't a parameter of the function: a
+/// field, a local around the class, or a class or package that a parameter of
+/// the name would obscure (JLS 6.4.2).
+fn other_simple_names(ctx: &BodyCtx<'_, '_>, body_range: TextRange) -> FxHashSet<SmolStr> {
+    let own: FxHashSet<DefKind<'_>> = ctx
+        .old_params
+        .iter()
+        .filter_map(header_name)
+        .filter_map(|name| symbol_at(ctx.db, ctx.file, name.text_range().start()))
+        .collect();
+    let mut other_names: FxHashSet<SmolStr> = FxHashSet::default();
     for tok in ctx
         .node
         .descendants_with_tokens()
         .filter_map(rowan::NodeOrToken::into_token)
         .filter(|t| t.kind() == IDENT && body_range.contains_range(t.text_range()))
     {
-        if is_unqualified_name_use(&tok)
-            && matches!(
-                symbol_at(ctx.db, ctx.file, tok.text_range().start()),
-                Some(DefKind::Field(_) | DefKind::Property(_))
-            )
+        if !is_unqualified_name_use(&tok) {
+            continue;
+        }
+        let symbol = symbol_at(ctx.db, ctx.file, tok.text_range().start());
+        if !symbol
+            .is_some_and(|symbol| matches!(symbol, DefKind::Function(_)) || own.contains(&symbol))
         {
-            unqualified_member_reads.insert(vlie_parser::identifier_name(tok.text()).into());
+            other_names.insert(vlie_parser::identifier_name(tok.text()).into());
         }
     }
+    other_names
+}
+
+fn check_and_rename_body_parameters(
+    ctx: &BodyCtx<'_, '_>,
+    body_range: TextRange,
+    edits: &mut Edits,
+) -> Result<(), Refusal> {
+    let declared_in_body = declared_names(ctx, body_range);
+    let other_names = other_simple_names(ctx, body_range);
 
     for param in &ctx.sig.params {
         let introduced = matches!(param.source, ParamSource::Added { .. }) || param.name_changed;
@@ -223,9 +250,9 @@ fn check_and_rename_body_parameters(
                 param.name
             )));
         }
-        if unqualified_member_reads.contains(&param.name) {
+        if other_names.contains(&param.name) {
             return Err(Refusal::InvalidOption(format_smolstr!(
-                "parameter name `{}` would capture a field or property reference in the body",
+                "parameter name `{}` would hide what the body uses that name for; choose another",
                 param.name
             )));
         }
@@ -250,6 +277,11 @@ fn check_and_rename_body_parameters(
         else {
             continue;
         };
+        let name = if ctx.file.language(ctx.db).is_kotlin() {
+            kotlin_name(&param.name)
+        } else {
+            Cow::Borrowed(param.name.as_str())
+        };
         for &(range, kind) in refs.of(&local) {
             if kind == ReferenceKind::Declaration || !body_range.contains_range(range) {
                 continue;
@@ -262,7 +294,7 @@ fn check_and_rename_body_parameters(
             {
                 continue;
             }
-            edits.replace(range, param.name.as_str());
+            edits.replace(range, &*name);
         }
     }
     Ok(())

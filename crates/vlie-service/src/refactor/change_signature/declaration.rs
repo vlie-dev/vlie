@@ -12,6 +12,7 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
 use super::Refusal;
+use super::effects::tokens;
 use crate::navigation::{
     declaration_node, declaration_node_at, def_location, header_name, names, symbol_at, type_decl,
 };
@@ -201,49 +202,23 @@ impl<'db> Declaration<'db> {
             .map_or(self.list.text_range().end(), |parameter| {
                 parameter.text_range().start()
             });
-        self.node
-            .descendants_with_tokens()
-            .filter_map(rowan::NodeOrToken::into_token)
+        tokens(&self.node)
             .filter(|token| token.text_range().start() >= start)
-            .any(|token| {
-                if token.kind() == SyntaxKind::STRING_REF {
-                    return vlie_parser::kotlin_string_ref_name(token.text()) == name;
-                }
-                if token.kind() != SyntaxKind::IDENT
-                    || !names(&token, name)
-                    || is_argument_label(&token)
-                {
-                    return false;
-                }
-                let Some(reference) = token.parent().filter(|node| {
-                    matches!(
-                        node.kind(),
-                        SyntaxKind::KT_NAME_REF | SyntaxKind::KT_NAME_EXPR
-                    )
-                }) else {
-                    return false;
-                };
-                let expression = reference
-                    .parent()
-                    .filter(|node| node.kind() == SyntaxKind::KT_NAME_EXPR)
-                    .unwrap_or(reference);
-                // A qualified selector still names the member of its receiver.
-                !expression.parent().is_some_and(|parent| {
-                    matches!(
-                        parent.kind(),
-                        SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR
-                    ) && parent.last_child().as_ref() == Some(&expression)
-                })
-            })
+            .any(|token| may_read(&token, name))
     }
 
-    /// Whether passing null to the parameter at `index` throws at the call, as
-    /// for a Java primitive.
+    /// Whether passing null to the parameter at `index` throws at the call:
+    /// its type is a JVM primitive, as Java's `int` and Kotlin's `Int` are.
     pub(super) fn takes_primitive(&self, index: usize) -> bool {
-        matches!(
-            self.item.params[index].type_ref.unannotated(),
-            vlie_def::TypeRef::Primitive(_)
-        ) && !self.is_vararg(index)
+        !self.is_vararg(index)
+            && crate::moniker::parameter_erasure(
+                self.db,
+                self.member.owner,
+                self.member.index,
+                &self.item.params[index].type_ref,
+            )
+            // Any other descriptor is a class or an array.
+            .is_some_and(|descriptor| descriptor.len() == 1)
     }
 
     /// Where the parameter at `index` stands among the items of the
@@ -452,6 +427,35 @@ fn is_argument_label(token: &SyntaxToken) -> bool {
             && name
                 .parent()
                 .is_some_and(|argument| argument.kind() == SyntaxKind::KT_VALUE_ARG)
+    })
+}
+
+/// Whether the Kotlin `token` can name a parameter `name` in its scope.
+pub(super) fn may_read(token: &SyntaxToken, name: &str) -> bool {
+    if token.kind() == SyntaxKind::STRING_REF {
+        return vlie_parser::kotlin_string_ref_name(token.text()) == name;
+    }
+    if token.kind() != SyntaxKind::IDENT || !names(token, name) || is_argument_label(token) {
+        return false;
+    }
+    let Some(reference) = token.parent().filter(|node| {
+        matches!(
+            node.kind(),
+            SyntaxKind::KT_NAME_REF | SyntaxKind::KT_NAME_EXPR
+        )
+    }) else {
+        return false;
+    };
+    let expression = reference
+        .parent()
+        .filter(|node| node.kind() == SyntaxKind::KT_NAME_EXPR)
+        .unwrap_or(reference);
+    // A qualified selector still names the member of its receiver.
+    !expression.parent().is_some_and(|parent| {
+        matches!(
+            parent.kind(),
+            SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR
+        ) && parent.last_child().as_ref() == Some(&expression)
     })
 }
 

@@ -300,6 +300,7 @@ pub(super) fn quick_actions<'a>(
 ) -> Vec<CodeAction> {
     let mut actions = Vec::new();
     for (index, diagnostic) in diagnostics.enumerate() {
+        context.file().0.unwind_if_revision_cancelled();
         let start = actions.len();
         let providers = registry.iter().filter(serves).filter(|provider| {
             provider.kind() == ActionKind::QuickFix && provider.codes().contains(&diagnostic.kind)

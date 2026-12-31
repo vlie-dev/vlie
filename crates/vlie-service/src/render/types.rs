@@ -4,8 +4,8 @@
 //! Shared type spelling and substitution for declarations and inserts.
 
 use rustc_hash::FxHashMap;
+use vlie_common::Language;
 use vlie_def::{PrimitiveType, TypeRef, WildcardBound};
-use vlie_parser::lexer::{is_kotlin_identifier_part, is_kotlin_identifier_start};
 use vlie_types::Nullability;
 
 use super::receiver_text;
@@ -97,6 +97,14 @@ pub(super) fn formatted_type(
             }
         })
     };
+    // A generated Kotlin document is read as source, so its names are quoted.
+    let spelled = |name: &str| {
+        if kotlin && document_package.is_some() {
+            kotlin_identifier(name)
+        } else {
+            name.to_owned()
+        }
+    };
     match ty {
         TypeRef::Named {
             name,
@@ -121,7 +129,7 @@ pub(super) fn formatted_type(
                 }
                 .to_owned()
             } else {
-                name.to_string()
+                spelled(name.as_str())
             };
             if let Some(package) = document_package
                 && !qualifier.is_empty()
@@ -140,7 +148,7 @@ pub(super) fn formatted_type(
                 if !imported {
                     let mut prefix = String::new();
                     for (i, segment) in qualifier.iter().enumerate() {
-                        prefix.push_str(segment.as_str());
+                        prefix.push_str(&spelled(segment.as_str()));
                         if let Some(args) = qualifier_args.get(i).filter(|args| !args.is_empty()) {
                             prefix.push('<');
                             prefix.push_str(&args.iter().map(&text).collect::<Vec<_>>().join(", "));
@@ -166,7 +174,7 @@ pub(super) fn formatted_type(
             if let Some(argument) = argument(name.as_str(), *nullable) {
                 return argument;
             }
-            let mut out = name.to_string();
+            let mut out = spelled(name.as_str());
             if kotlin {
                 out.push_str(suffix(*nullable));
             }
@@ -256,42 +264,14 @@ fn primitive_text(p: PrimitiveType, kotlin: bool) -> &'static str {
 /// `name` as Kotlin writes it: in backticks where it is a hard keyword or
 /// holds a character an identifier cannot.
 pub(crate) fn kotlin_identifier(name: &str) -> String {
-    const HARD: &[&str] = &[
-        "as",
-        "break",
-        "class",
-        "continue",
-        "do",
-        "else",
-        "false",
-        "for",
-        "fun",
-        "if",
-        "in",
-        "interface",
-        "is",
-        "null",
-        "object",
-        "package",
-        "return",
-        "super",
-        "this",
-        "throw",
-        "true",
-        "try",
-        "typealias",
-        "typeof",
-        "val",
-        "var",
-        "when",
-        "while",
-    ];
-    let plain =
-        name.starts_with(is_kotlin_identifier_start) && name.chars().all(is_kotlin_identifier_part);
-    if HARD.contains(&name) || !plain {
-        format!("`{name}`")
-    } else {
+    // A name of underscores alone is shown as it stands, for a parameter that
+    // has no name of its own.
+    let unnamed = !name.is_empty() && name.chars().all(|c| c == '_');
+    let plain = unnamed || crate::rename::is_plain_identifier(name, Language::Kotlin);
+    if plain {
         name.to_owned()
+    } else {
+        format!("`{name}`")
     }
 }
 

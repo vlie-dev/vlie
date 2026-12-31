@@ -124,6 +124,20 @@ pub fn parse_text(path: &str, content: &str, language: Language, mode: ParseMode
     parse_lexed(path, content, &lex_text(content, language), language, mode)
 }
 
+/// How many errors the lexer and the parser report in `content`, the text of
+/// the file at `path`. The parser reports none where the lexer already
+/// reported a fault, so only both together tell whether an edit adds one.
+pub fn text_error_count(path: &str, content: &str, language: Language) -> usize {
+    let lexed = lex_text(content, language);
+    let parse = parse_lexed(path, content, &lexed, language, ParseMode::Full);
+    lexed.diagnostics.len() + parse.errors.len()
+}
+
+/// [`text_error_count`] of `file`'s current text.
+pub fn file_error_count(db: &dyn Db, file: SourceFile) -> usize {
+    lexed(db, file).diagnostics().len() + full_cst(db, file).errors.len()
+}
+
 /// [`parse_text`] over `lexed`, the lex of `content` in `language`.
 fn parse_lexed(
     path: &str,

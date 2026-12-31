@@ -4,9 +4,10 @@
 use std::cell::OnceCell;
 
 use vlie_common::{ContentHash, FileId};
+use vlie_parser::queries::{file_error_count, text_error_count};
 use vlie_salsa::{Db, SourceFile};
 
-use super::{TextEdit, TransactionError, checked_apply, syntax_errors};
+use super::{TextEdit, TransactionError, checked_apply};
 
 /// One source snapshot for validating edits or alternative edits to a file.
 pub(crate) struct FileValidator<'a> {
@@ -38,11 +39,9 @@ impl<'a> FileValidator<'a> {
     }
 
     pub(crate) fn original_errors(&self) -> usize {
-        *self.errors.get_or_init(|| {
-            vlie_parser::queries::full_cst(self.db, self.source)
-                .errors
-                .len()
-        })
+        *self
+            .errors
+            .get_or_init(|| file_error_count(self.db, self.source))
     }
 
     pub(crate) fn validate(&self, edits: &mut Vec<TextEdit>) -> Result<(), TransactionError> {
@@ -68,7 +67,7 @@ impl<'a> FileValidator<'a> {
         let patched = checked_apply(self.source.content(self.db), edits)
             .ok_or(TransactionError::StaleContent(self.file))?;
         if syntax
-            && syntax_errors(
+            && text_error_count(
                 self.source.path(self.db),
                 &patched,
                 self.source.language(self.db),

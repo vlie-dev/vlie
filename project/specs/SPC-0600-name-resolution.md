@@ -207,7 +207,9 @@ A named class reads its written clauses from its declaration, and a
 body-local or anonymous class reads the HIR body of its declaring
 function. A clause resolves in this order:
 
-1. A type parameter of the class itself hides the name.
+1. A type parameter of the class itself hides the name. A Kotlin type
+   parameter, of the class or of a declaration around it, hides no name
+   before a dot (`TypeParameterScope::for_qualifier`).
 2. The classes around it, innermost first: a Kotlin typealias in scope,
    a declared member type, a type parameter, an inherited member type.
    The class's own member types aren't in scope in its header (JLS 6.3,
@@ -592,25 +594,26 @@ several imports share a name or one import binds several overloads.
   `internal` declarations of a non-friend module or archive, and
   cross-package Java `PackagePrivate` classes. `K04002` is emitted only
   when every matching declaration is hidden and no classpath package
-  callable answers (binding the declarations for recovery). A decoded
-  facade contributes its metadata-declared functions and properties.
-  Generated JVM overloads, property accessors and bridges are not
-  separate Kotlin declarations. Structural candidates remain available
-  for recovery when metadata cannot be decoded. Named-import existence
-  is independent of Kotlin API availability; a name that has only hidden
-  or future callable declarations imports without an unresolved-import
-  diagnostic, and its use sites leave the unavailable declarations out.
-  A common source set therefore can't import a declaration only a source
-  set refining it declares; (3) nested types, members of an
-  `object`/`companion object`, enum entries, or static members of a Java
-  class (all eligible overloads). An object and a Java class, from
-  source or a class file, also give the members they inherit, through
-  the member closure a Java static import reads: a superclass's static
-  methods and fields and an interface's constants, but no interface's
-  static method. A Kotlin class gives only the static members it
-  declares, so a Java static doesn't import through a Kotlin subclass.
-  It emits `K03003` when only instance members of a non-object match,
-  and `K04002` when every Java member it binds is private, or
+  callable answers (binding the declarations for recovery). A path of
+  one segment names a declaration of the root package by the same steps.
+  A decoded facade contributes its metadata-declared functions and
+  properties. Generated JVM overloads, property accessors and bridges
+  are not separate Kotlin declarations. Structural candidates remain
+  available for recovery when metadata cannot be decoded. Named-import
+  existence is independent of Kotlin API availability; a name that has
+  only hidden or future callable declarations imports without an
+  unresolved-import diagnostic, and its use sites leave the unavailable
+  declarations out. A common source set therefore can't import a
+  declaration only a source set refining it declares; (3) nested types,
+  members of an `object`/`companion object`, enum entries, or static
+  members of a Java class (all eligible overloads). An object and a Java
+  class, from source or a class file, also give the members they
+  inherit, through the member closure a Java static import reads: a
+  superclass's static methods and fields and an interface's constants,
+  but no interface's static method. A Kotlin class gives only the static
+  members it declares, so a Java static doesn't import through a Kotlin
+  subclass. It emits `K03003` when only instance members of a non-object
+  match, and `K04002` when every Java member it binds is private, or
   package-private in another package, keeping the binding for recovery;
   (4) existing bare package (emitting `KPackageCannotBeImported`); (5)
   otherwise `K03001` (`KUnresolvedImport`). An empty recovered import
@@ -946,11 +949,12 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   at the expression's position through local declarations, enclosing and
   inherited member types, then the file's imports. Body-local lookup
   shares the hierarchy type-name lookup with class headers; the
-  source-class scope also resolves member types through type parameter
-  bounds. A local is a constant variable when `Body::local_declarations`
-  names a `let` with an initializer for it and its binding is immutable;
-  the evaluator reads that initializer directly, with no table of the
-  body's locals built per evaluation (`REQ-8530`).
+  source-class scope also resolves the member types of a Java type
+  parameter through its bounds. A local is a constant variable when
+  `Body::local_declarations` names a `let` with an initializer for it
+  and its binding is immutable; the evaluator reads that initializer
+  directly, with no table of the body's locals built per evaluation
+  (`REQ-8530`).
 
   The Java evaluator (`constant/java.rs`) walks expression IDs in
   post-order on a heap worklist. Both body-wide and on-demand evaluation
@@ -1480,6 +1484,14 @@ arms.
   type; in a class header the class's type parameter, the member types
   of the class around it, then the type parameters of the methods and
   classes around it, each before the members of its class.
+- **Type parameters before a dot**: Java's `T.Member` selects from the
+  bounds of `T` (JLS 6.5.5.2). A Kotlin type parameter is a candidate
+  only for a whole type name. In `p.Name`, and for a name in an
+  expression, the lookup passes the type parameter `p` and finds the
+  classifier or the package of its name.
+  `TypeParameterScope::for_qualifier` in `vlie-def` states the rule for
+  signatures, class headers and bodies, for the typealiases reached
+  through a class, and for navigation.
 - **`resolve_type_ref_to_id(db, file_import_map, type_ref)`**: Handles
   `TypeRef::Named` (simple or qualified) and lives in `type_imports.rs`.
   A qualified name resolves its first segment as a type and walks
@@ -1528,17 +1540,18 @@ arms.
   `where` constraints and the types of the supertype list with their
   type arguments, while constructor arguments and `by` expressions there
   keep the class's scope. A type parameter of the class hides every
-  class of its name in the header, and `resolve_supertype_ref` returns
-  `None` whenever the head segment matches a type parameter of `owner`
-  (JLS 6.3). Go to definition and the reference index read the same
-  rule. Semantic scope paths and declaration identities share the source
-  declaration name, including the implicit `Companion` segment of an
-  unnamed Kotlin companion object. Kotlin class scopes also see
-  classifiers declared by their companion before inherited classifiers
-  and default imports. A companion header retains the identity of the
-  declaration whose header is read, and excludes that companion from its
-  containing class's classifier scope. Semantic diagnostics, hierarchy
-  lookup, alias lookup, and navigation share the companion scope rule.
+  class of its name in the header (JLS 6.3), in Kotlin only where it is
+  the whole name. `resolve_supertype_ref` asks `TypeScope::shadows_head`
+  and returns `None` for a hidden name. Go to definition and the
+  reference index read the same rule. Semantic scope paths and
+  declaration identities share the source declaration name, including
+  the implicit `Companion` segment of an unnamed Kotlin companion
+  object. Kotlin class scopes also see classifiers declared by their
+  companion before inherited classifiers and default imports. A
+  companion header retains the identity of the declaration whose header
+  is read, and excludes that companion from its containing class's
+  classifier scope. Semantic diagnostics, hierarchy lookup, alias
+  lookup, and navigation share the companion scope rule.
 - **Sealed hierarchies (`sealed.rs`)**: `permitted_subtypes` and
   `permitted_subtypes_with_completeness` resolve Java `permits` clauses
   through `resolve_supertype_ref_in` (excluding the sealed class's own
@@ -1615,8 +1628,9 @@ arms.
      `kotlin.Throws` beside `kotlin.jvm.Throws`.
 
      For a qualified name (`Q.Name`), each scope answers for the whole
-     name. A class of the leading segment is followed through the
-     visible member classes of the remaining segments
+     name, and no type parameter answers for its leading segment. A
+     class of the leading segment is followed through the visible member
+     classes of the remaining segments
      (`DeclarationResolver::nested_type`) to a visible member class or a
      visible member alias declared on the last owner (a typealias
      qualifies no nested classifier, and inherited aliases are not

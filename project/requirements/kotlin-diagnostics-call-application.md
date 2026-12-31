@@ -235,10 +235,10 @@ type inference MUST report K11005 ArgumentPassedTwice.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2026-12-31
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/11-call-application/AnvilReceiverBinaryCollection.kt,
+- tests: [crates/vlie-infer/src/walk/tests.rs,
+  tests/diagnostics/kotlin/11-call-application/AnvilReceiverBinaryCollection.kt,
   tests/diagnostics/kotlin/11-call-application/AnvilReceiverMappedCollection.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_mixed-java-mapped-kotlin-type-mismatch.kt,
   tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_constructor-too-many-args.kt,
@@ -248,15 +248,16 @@ type inference MUST report K11005 ArgumentPassedTwice.
   tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowed_on-java-method-via-interface.kt,
   tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowed_on-java-method.kt,
   tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowed_recovery.kt,
+  tests/diagnostics/kotlin/11-call-application/UnknownNamedArgument_java-override-of-kotlin-function.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownNamedArgument_unknown-callee.kt]
 
 When a Kotlin call passes a named argument to a candidate declared in
 Java (source file or bytecode without Kotlin metadata) without
 accessible Kotlin parameter names, and no applicable Kotlin candidate
 accepts the call, the type inference MUST report K11006
-NamedArgumentsNotAllowed. A Java override of a mapped Kotlin builtin
-member MUST map named arguments using the matching Kotlin signature's
-parameter names.
+NamedArgumentsNotAllowed. A Java override of a Kotlin function, a mapped
+builtin's member included, MUST map named arguments using that
+function's parameter names.
 
 ## REQ-6107
 

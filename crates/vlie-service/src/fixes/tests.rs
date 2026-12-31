@@ -1098,6 +1098,11 @@ fn replace_text_imports_a_type_unless_an_import_binds_it() {
 /// The file after the one fix that rewrites `old` to `new`, naming `name`
 /// at `at` in `new`.
 fn rewritten(text: &str, old: &str, new: &str, name: Option<(u32, &str, bool)>) -> String {
+    rewrite(text, old, new, name).expect("the fix is offered")
+}
+
+/// The same file, or `None` when no fix is offered.
+fn rewrite(text: &str, old: &str, new: &str, name: Option<(u32, &str, bool)>) -> Option<String> {
     let mut db = TestDb::new();
     let file = db.add_java(text).0;
     db.seal_workspace();
@@ -1121,8 +1126,9 @@ fn rewritten(text: &str, old: &str, new: &str, name: Option<(u32, &str, bool)>) 
                 .collect(),
         });
     let actions = code_actions(db.db(), file, &[diagnostic]);
-    let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
-    crate::transaction::apply(text, &tx.file_edits[0].edits)
+    let action = actions.first()?;
+    let tx = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
+    Some(crate::transaction::apply(text, &tx.file_edits[0].edits))
 }
 
 #[test]
@@ -1154,6 +1160,38 @@ fn replace_text_spells_a_type_in_full_where_another_declaration_binds_its_name()
         ),
         "class A { class Integer {} int f(String s) { return java.lang.Integer.parseInt(s); } }"
     );
+}
+
+/// A variable obscures the type of its name, and a type parameter shadows it
+/// (JLS 6.4.1, 6.4.2).
+#[test]
+fn replace_text_spells_a_type_so_that_it_is_the_one_meant() {
+    let objects = Some((7, "java.util.Objects", true));
+    let call = "return Objects.hash(1);";
+    let full = "return java.util.Objects.hash(1);";
+    for source in [
+        "class A { int f(String Objects) { return 0; } }",
+        "class A { String Objects; int f() { return 0; } }",
+        "class A<Objects> { int f() { return 0; } }",
+        "class A { int f() { class Objects {} return 0; } }",
+        "class A { void g() { class L { class Objects {} int f() { return 0; } } } }",
+    ] {
+        assert_eq!(
+            rewritten(source, "return 0;", call, objects),
+            source.replace("return 0;", full)
+        );
+    }
+    let free = "class A { int f() { return 0; } int g(String Objects, int java) { return 1; } }";
+    assert_eq!(
+        rewritten(free, "return 0;", call, objects),
+        format!(
+            "import java.util.Objects;\n\n{}",
+            free.replace("return 0;", call)
+        )
+    );
+    // Neither spelling names the type here.
+    let obscured = "class A { int f(String Objects, int java) { return 0; } }";
+    assert_eq!(rewrite(obscured, "return 0;", call, objects), None);
 }
 
 #[test]
