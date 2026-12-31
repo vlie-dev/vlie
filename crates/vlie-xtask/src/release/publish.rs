@@ -208,7 +208,7 @@ fn differences(local: &Assets, release: &Value) -> Vec<String> {
             None => problems.push(format!("{name} is not an asset of this run")),
             Some((_, expected)) if digest == format!("sha256:{expected}") => {}
             Some((_, expected)) => {
-                problems.push(format!("{name} has {digest}, not sha256:{expected}"))
+                problems.push(format!("{name} has {digest}, not sha256:{expected}"));
             }
         }
     }

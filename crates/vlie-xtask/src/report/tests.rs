@@ -295,7 +295,8 @@ fn the_report_has_the_documented_shape() {
 #[test]
 fn the_summary_shows_every_section() {
     let summary = markdown::render(&everything_report().0);
-    assert_eq!(summary, include_str!("tests/summary.md"), "{summary}");
+    // Not `.md`, because the formatter would wrap the text that is expected.
+    assert_eq!(summary, include_str!("tests/summary.txt"), "{summary}");
 }
 
 #[test]

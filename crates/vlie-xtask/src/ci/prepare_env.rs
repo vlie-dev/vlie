@@ -97,6 +97,15 @@ struct Jar {
     sha256: String,
 }
 
+/// What a step of a job needs to run the tests of its layers.
+#[derive(Default)]
+struct Environment {
+    /// The variables that point the tests at a layer.
+    variables: Vec<(String, PathBuf)>,
+    /// The folders for the `PATH`.
+    paths: Vec<PathBuf>,
+}
+
 impl Reference {
     fn load(root: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(root.join(REFERENCE))
@@ -141,32 +150,30 @@ impl Reference {
         ])
     }
 
-    /// The variables that point tests at `layers` below `directory`, and the
-    /// folders for their `PATH`.
-    fn environment(
-        &self,
-        directory: &Path,
-        layers: &[Layer],
-    ) -> Result<(Vec<(String, PathBuf)>, Vec<PathBuf>)> {
-        let mut variables = Vec::new();
-        let mut paths = Vec::new();
+    /// The environment of tests that read `layers` below `directory`.
+    fn environment(&self, directory: &Path, layers: &[Layer]) -> Result<Environment> {
+        let mut environment = Environment::default();
         for layer in layers {
             let layer_directory = directory.join(layer.name());
             match layer {
-                Layer::Runner => paths.push(layer_directory),
+                Layer::Runner => environment.paths.push(layer_directory),
                 Layer::Jdk => {
                     let home = layer_directory.join("jdk");
-                    paths.push(home.join("bin"));
+                    environment.paths.push(home.join("bin"));
                     let feature = feature(&self.javac.version)?;
-                    variables.push((format!("VLIE_TEST_JDK_{feature}"), home.clone()));
-                    variables.push(("JAVA_HOME".to_owned(), home));
+                    environment
+                        .variables
+                        .push((format!("VLIE_TEST_JDK_{feature}"), home.clone()));
+                    environment.variables.push(("JAVA_HOME".to_owned(), home));
                     for jar in self.jars()? {
-                        variables.push((jar.variable.to_owned(), layer_directory.join(jar.file)));
+                        environment
+                            .variables
+                            .push((jar.variable.to_owned(), layer_directory.join(jar.file)));
                     }
                 }
                 Layer::Gold => {
                     for feature in self.javac.releases.keys() {
-                        variables.push((
+                        environment.variables.push((
                             format!("VLIE_TEST_JDK_{feature}"),
                             layer_directory.join(feature),
                         ));
@@ -174,7 +181,7 @@ impl Reference {
                 }
             }
         }
-        Ok((variables, paths))
+        Ok(environment)
     }
 }
 
@@ -238,12 +245,12 @@ pub(crate) fn run(args: &PrepareEnvArgs) -> Result<()> {
                 args.directory.display()
             );
         }
-        let (variables, paths) = reference.environment(&args.directory, &args.layers)?;
-        for (name, value) in variables {
+        let environment = reference.environment(&args.directory, &args.layers)?;
+        for (name, value) in environment.variables {
             ensure!(value.exists(), "{} doesn't exist", value.display());
             actions::environment(&name, &value.to_string_lossy())?;
         }
-        for path in paths {
+        for path in environment.paths {
             actions::path(&path.to_string_lossy())?;
         }
         return Ok(());
@@ -375,10 +382,14 @@ mod tests {
         let root = workspace_root().expect("the workspace");
         let reference = Reference::load(&root).expect("the reference compilers");
         let names = |layers: &[Layer]| -> Vec<String> {
-            let (variables, _) = reference
+            let environment = reference
                 .environment(Path::new("/env"), layers)
                 .expect("an environment");
-            variables.into_iter().map(|(name, _)| name).collect()
+            environment
+                .variables
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect()
         };
         assert!(names(&[Layer::Runner]).is_empty());
         let jdk = names(&[Layer::Runner, Layer::Jdk]);
@@ -388,11 +399,11 @@ mod tests {
             names(&[Layer::Gold]),
             ["VLIE_TEST_JDK_25", "VLIE_TEST_JDK_26"]
         );
-        let (_, paths) = reference
+        let environment = reference
             .environment(Path::new("/env"), &[Layer::Runner, Layer::Jdk])
             .expect("an environment");
         assert_eq!(
-            paths,
+            environment.paths,
             [
                 PathBuf::from("/env/runner"),
                 PathBuf::from("/env/jdk/jdk/bin")

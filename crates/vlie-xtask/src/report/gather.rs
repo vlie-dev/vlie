@@ -196,7 +196,7 @@ impl Gathered {
             let text = text.map(|text| {
                 verifications.insert(platform.to_owned(), text.trim().to_owned());
             });
-            self.record(name, Section::Signing, text);
+            self.record(name, Section::Signing, &text);
         }
     }
 
@@ -217,7 +217,7 @@ impl Gathered {
         });
         let files = match files {
             Ok(files) => files,
-            Err(error) => return self.record(artifact, section, Err(error)),
+            Err(error) => return self.record(artifact, section, &Err(error)),
         };
         let mut result = Ok(());
         for file in files {
@@ -229,12 +229,12 @@ impl Gathered {
                 }
             }
         }
-        self.record(artifact, section, result);
+        self.record(artifact, section, &result);
     }
 
     /// Notes that an artifact was read, or why it couldn't be.
-    fn record(&mut self, name: &str, section: Section, result: Result<()>) {
-        let status = match &result {
+    fn record(&mut self, name: &str, section: Section, result: &Result<()>) {
+        let status = match result {
             Ok(()) => ArtifactStatus::Read,
             Err(error) => {
                 self.report_malformed(name, section, error);
@@ -360,7 +360,7 @@ impl Gathered {
                 result = Err(anyhow::anyhow!("it lacks `{name}`"));
             }
         }
-        self.record(artifact, Section::Binaries, result);
+        self.record(artifact, Section::Binaries, &result);
     }
 
     fn add_corpus(&mut self, language: &str, run: CorpusRun) {
