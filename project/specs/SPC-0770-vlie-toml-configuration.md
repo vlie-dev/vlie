@@ -482,6 +482,10 @@ ignored (`REQ-3303`) and recorded in `StarlarkSection::unknown_keys` so
 at least `1`. The maximum applies because an untrusted repository's
 `.vlie.toml` is read too.
 
+Every load of a configuration file, discovered or named explicitly, reads
+it only if it is a regular file (`SPC-0160`). A FIFO, pipe or device
+fails to load with `ConfigError::Io` without blocking.
+
 #### `[refactor.rename]`
 
 The first workspace folder supplies the rename settings for the whole

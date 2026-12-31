@@ -340,7 +340,7 @@ pub fn ensure_model_current(
         locked => locked?,
     };
     let published = load_project_config(root)?;
-    let current = hashes::collect_build_file_hashes(root, published.as_ref());
+    let current = hashes::collect_build_file_states(root, published.as_ref());
     // What a failure reports is what differs from the model it leaves in
     // use, which another sync may have published during the wait.
     let stale = match published.as_ref() {
@@ -389,7 +389,7 @@ pub fn ensure_model_current(
         state: RunState::Failed { error },
         ..
     }) = run::load_run(root)
-        && build_files == current
+        && build_files == hashes::digests(&current)
         && request.same_build(&SyncRequest::of(build_system, &configured))
     {
         return Ok(ModelSyncOutcome::FailedSyncCached { error, stale });
@@ -445,7 +445,7 @@ pub fn try_reuse_template(root: &Path, options: &SyncOptions) -> Result<bool, Sy
     };
     let published = load_project_config(root)?;
     if let Some(latest) = published.as_ref() {
-        let current = hashes::collect_build_file_hashes(root, Some(latest));
+        let current = hashes::collect_build_file_states(root, Some(latest));
         if matches!(
             freshness::compare(root, latest, &current),
             Freshness::Current

@@ -4,12 +4,13 @@
 //! Whether a published model still describes its build files (REQ-1132). The
 //! verdict runs no build tool and takes no lock, so every surface can ask.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::build_inputs::{BuildInputs, resolved};
 use super::config::{MODEL_FEATURES, ProjectConfig};
-use super::hashes::build_files_and_inputs;
+use super::hashes::{BuildStates, build_files_and_inputs};
+use super::input_hash::{BuildInput, InputChange};
 use super::model_file::PROJECT_CONFIG_PATH;
 
 /// The build files a sync reads at the root of a build, in the order one of
@@ -53,7 +54,8 @@ impl Freshness {
 }
 
 /// Compare the build files of `root` with what `model` records. A model
-/// without hashes or with an older feature level is stale.
+/// without hashes or with an older feature level is stale, and so is one
+/// beside a build file that can't be read.
 #[must_use]
 pub fn model_freshness(root: &Path, model: &ProjectConfig) -> Freshness {
     check_model(root, Some(model)).0
@@ -72,21 +74,30 @@ pub fn check_model(root: &Path, model: Option<&ProjectConfig>) -> (Freshness, Bu
     (compare(root, model, &current), inputs)
 }
 
-/// [`model_freshness`] over the hashes `current`, already read.
+/// [`model_freshness`] over the inputs `current`, already read.
 pub(super) fn compare(
     root: &Path,
     model: &ProjectConfig,
-    current: &BTreeMap<String, String>,
+    current: &BuildStates,
 ) -> Freshness {
     let changed: Vec<PathBuf> = if let Some(recorded) = &model.build_files {
-        let edited_or_added = current
-            .iter()
-            .filter(|(key, digest)| recorded.get(*key) != Some(digest))
-            .map(|(key, _)| key);
-        let removed = recorded.keys().filter(|key| !current.contains_key(*key));
-        let mut keys: Vec<&String> = edited_or_added.chain(removed).collect();
-        keys.sort_unstable();
-        keys.into_iter().map(|key| root.join(key)).collect()
+        let keys: BTreeSet<&String> = recorded.keys().chain(current.keys()).collect();
+        keys.into_iter()
+            .filter(|key| {
+                let input = current.get(*key).unwrap_or(&BuildInput::Missing);
+                let recorded = recorded.get(*key).map(String::as_str);
+                match input.change_since(recorded) {
+                    InputChange::Unchanged => false,
+                    // A special file no sync recorded is not a build file.
+                    InputChange::NotRegular => recorded.is_some(),
+                    InputChange::Created
+                    | InputChange::Changed
+                    | InputChange::Deleted
+                    | InputChange::Unreadable => true,
+                }
+            })
+            .map(|key| root.join(key))
+            .collect()
     } else {
         Vec::new()
     };

@@ -16,6 +16,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | A build input is read only as a regular file, its deleted, changed and unreadable states differ, and an unreadable one makes the model stale | an error path that no source file can reach | REQ-1132 | `sync::input_hash::tests::freshness_finds_an_unreadable_build_input_stale` |
 //! | Local sync waiters keep arrival order and a cancelled waiter leaves the queue. | concurrency or cancellation | REQ-0678 | `sync::run::tests::local_waiters_keep_arrival_order_and_leave_when_cancelled` |
 //! | Task-backed Kotlin libraries are available without executing sibling archives or compiler prerequisites | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::kmp_export_tests::kmp_task_backed_libraries_are_available_in_model_run` |
 //! | Incompatible Kotlin model getters leave sibling task-backed libraries available and report affected elements | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::kotlin_model_tests::kotlin_extension_reports_source_sets_and_generated_roots_without_java` |

@@ -5,7 +5,6 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::de::Error as _;
@@ -134,18 +133,7 @@ fn parse_sync(content: &str, path: &Path) -> Result<SyncSection, ConfigError> {
 
 /// Load the build settings without requiring analysis-specific values to be valid.
 pub(crate) fn load_sync(path: &Path) -> Result<SyncSection, ConfigError> {
-    // The settings are a build input, which is read only as a regular file.
-    let content = vlie_common::filesystem::check_workspace(path)
-        .and_then(|()| crate::regular_file::read(path))
-        .and_then(|bytes| {
-            String::from_utf8(bytes)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-        })
-        .map_err(|source| ConfigError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    parse_sync(&content, path)
+    parse_sync(&super::read_config(path)?, path)
 }
 
 /// Find the nearest workspace configuration and load its build settings.

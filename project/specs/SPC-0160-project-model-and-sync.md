@@ -2,7 +2,7 @@
 id: SPC-0160
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-7930,
@@ -415,26 +415,26 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   policy for LSP (SPC-0330); `vlie-starlark` exposes no trust-grant or
   trust-mutation host function.
 
-### Build-file hashes, sync locking, and pre-answer staleness check (`sync/hashes.rs`, `sync/freshness.rs`, `sync/inputs.rs`, `sync/run.rs`, `sync/flight.rs`, `sync/mod.rs`)
+### Build-file hashes, sync locking, and pre-answer staleness check (`sync/hashes.rs`, `sync/input_hash.rs`, `regular_file.rs`, `sync/freshness.rs`, `sync/inputs.rs`, `sync/run.rs`, `sync/flight.rs`, `sync/mod.rs`)
 
 `hash_build_input` (`sync/input_hash.rs`) streams the raw bytes of one
 build input through an 8 KiB buffer, following links, and returns a
 `BuildInput`: `Regular` with its digest, `Missing` (also where a file
 takes the place of a parent directory), `NotRegular` for a directory,
-FIFO, socket or device, which is never read, or `Unreadable` when the
-path can't be opened or read to its end. The file is opened without
-blocking and its type is checked on the open handle (`regular_file.rs`),
-so a special file that replaces a build input after an earlier look is
-refused. `BuildInput::change_since` compares the result with a recorded
+FIFO, socket, pipe or device, which is never read, or `Unreadable` when
+the path can't be opened or read to its end. The file is opened without
+blocking and its type is checked on the open handle (`regular_file.rs`;
+on Windows the handle must also name a disk file), so a special file
+that replaces a build input after an earlier look is refused. `BuildInput::change_since` compares the result with a recorded
 digest and returns `Unchanged`, `Created`, `Changed`, `Deleted`,
 `Unreadable` or `NotRegular`. The text reads that follow references and
-the read of the `[sync]` settings open their files the same way.
+every read of a `.vlie.toml` open their files the same way.
 
 `collect_build_file_hashes` computes deterministic 64-bit xxHash3 hex
 digests (`{:016x}`). Keys use the canonical file path with `/`
 separators, relative to the workspace for files inside it. Only a
-`Regular` input has a digest, so a recorded file that is deleted,
-unreadable or no longer a regular file is a change. The walk
+`Regular` input has a digest. An input that is unreadable or not a
+regular file names no other input. The walk
 follows links to individual build files without descending into linked
 directories. Explicit references resolve through the filesystem, so a
 parent component after a directory link names the parent of the link
@@ -634,7 +634,10 @@ path (`run_sync`):
   alone, return `Freshness::Current`, `Stale { changed }` or `Unknown`,
   runs no build tool and takes no lock. With recorded `build_files`,
   `changed` holds every build file that was edited, added or removed
-  since the sync. A model without `build_files` or with `model_features`
+  since the sync, judged by `BuildInput::change_since`: a recorded file
+  that is now unreadable or not a regular file, and an unreadable file
+  that no sync recorded, are changes too. A special file that no sync
+  recorded is not. A model without `build_files` or with `model_features`
   below the running sync level is stale regardless of its timestamp.
   When no build file difference is known, `changed` contains the model
   path itself. `Unknown` means no usable model exists. `check_model`

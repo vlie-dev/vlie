@@ -334,7 +334,7 @@ pub(super) fn ended_while_waiting(
     if !ended_since_arrival || last.request != *request {
         return None;
     }
-    let current = super::hashes::collect_build_file_hashes(root, published);
+    let current = super::hashes::collect_build_file_states(root, published);
     match last.state {
         RunState::Running => None,
         RunState::Published => published
@@ -344,7 +344,7 @@ pub(super) fn ended_while_waiting(
             .cloned()
             .map(Ok),
         RunState::Failed { error } => {
-            (last.build_files == current).then_some(Err(SyncError::Repeated(error)))
+            (last.build_files == super::hashes::digests(&current)).then_some(Err(SyncError::Repeated(error)))
         }
     }
 }

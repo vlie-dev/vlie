@@ -19,6 +19,7 @@ mod names;
 mod references;
 
 use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
@@ -47,17 +48,40 @@ pub fn collect_build_file_hashes(
     root: &Path,
     config: Option<&ProjectConfig>,
 ) -> BTreeMap<String, String> {
-    collect_build_files(root, config).hashes
+    digests(&collect_build_files(root, config).states)
 }
 
-/// The digests [`collect_build_file_hashes`] computes, with the places a
-/// change to them can come from.
+/// What [`collect_build_file_hashes`] reads, with the inputs it finds and
+/// can't hash, under the same keys.
+pub(super) fn collect_build_file_states(
+    root: &Path,
+    config: Option<&ProjectConfig>,
+) -> BuildStates {
+    collect_build_files(root, config).states
+}
+
+/// Each build input found, by its key.
+pub(super) type BuildStates = BTreeMap<String, BuildInput>;
+
+/// The digests of the inputs that were read.
+pub(super) fn digests(states: &BuildStates) -> BTreeMap<String, String> {
+    states
+        .iter()
+        .filter_map(|(key, input)| match input {
+            BuildInput::Regular(digest) => Some((key.clone(), digest.clone())),
+            BuildInput::Missing | BuildInput::NotRegular | BuildInput::Unreadable => None,
+        })
+        .collect()
+}
+
+/// The inputs [`collect_build_file_states`] finds, with the places a change
+/// to them can come from.
 pub(super) fn build_files_and_inputs(
     root: &Path,
     config: Option<&ProjectConfig>,
-) -> (BTreeMap<String, String>, BuildInputs) {
+) -> (BuildStates, BuildInputs) {
     let collector = collect_build_files(root, config);
-    (collector.hashes, collector.inputs)
+    (collector.states, collector.inputs)
 }
 
 /// The digests [`collect_build_file_hashes`] computes, with the canonical
@@ -67,7 +91,7 @@ pub(super) fn hashed_build_files(
     config: Option<&ProjectConfig>,
 ) -> (BTreeMap<String, String>, FxHashSet<PathBuf>) {
     let collector = collect_build_files(root, config);
-    (collector.hashes, collector.visited_files)
+    (digests(&collector.states), collector.visited_files)
 }
 
 fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFileCollector {
@@ -82,7 +106,12 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
     collector.expect_file(&collector.canonical_root.join(PROJECT_CONFIG_PATH));
     let root = collector.canonical_root.clone();
     collector.collect_tree(&root);
-    collector.expect_file(&root.join(crate::config::CONFIG_FILE_NAME));
+    let own_config = root.join(crate::config::CONFIG_FILE_NAME);
+    collector.expect_file(&own_config);
+    // Discovery passes over what isn't a file, such as a link to itself.
+    if !own_config.is_file() {
+        collector.record_file(&own_config, &root);
+    }
     if let Some(path) = crate::config::find_config_file(&root) {
         collector.expect_file(&path);
         if let Ok(settings) = crate::config::load_sync(&path) {
@@ -163,7 +192,7 @@ impl Linking {
 struct BuildFileCollector {
     canonical_root: PathBuf,
     is_bazel: bool,
-    hashes: BTreeMap<String, String>,
+    states: BuildStates,
     visited_files: FxHashSet<PathBuf>,
     inputs: BuildInputs,
     visited_dirs: FxHashSet<PathBuf>,
@@ -185,7 +214,7 @@ impl BuildFileCollector {
         Self {
             canonical_root,
             is_bazel,
-            hashes: BTreeMap::new(),
+            states: BTreeMap::new(),
             visited_files: FxHashSet::default(),
             inputs: BuildInputs::default(),
             visited_dirs: FxHashSet::default(),
@@ -309,8 +338,8 @@ impl BuildFileCollector {
         self.inputs.add_file(canonical.clone());
         if let Ok(bytes) = serde_json::to_vec(settings) {
             let digest = xxhash_rust::xxh3::xxh3_64(&bytes);
-            self.hashes
-                .insert(self.format_key(&canonical), format!("{digest:016x}"));
+            let input = BuildInput::Regular(format!("{digest:016x}"));
+            self.states.insert(self.format_key(&canonical), input);
             self.visited_files.insert(canonical);
         }
     }
@@ -331,19 +360,31 @@ impl BuildFileCollector {
     }
 
     fn record(&mut self, path: &Path, tree_root: &Path, origin: InputOrigin) {
-        let Ok(canonical) = path.canonicalize().map(|p| strip_verbatim_prefix(&p)) else {
-            return;
+        let canonical = match path.canonicalize() {
+            Ok(canonical) => strip_verbatim_prefix(&canonical),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::NotFound | ErrorKind::NotADirectory
+                ) =>
+            {
+                return;
+            }
+            // Something is there, such as a link to itself.
+            Err(_) => resolved(path),
         };
         if !self.visited_files.contains(&canonical) {
-            match hash_build_input(&canonical) {
-                BuildInput::Regular(digest) => {
-                    let key = self.format_key(&canonical);
-                    self.hashes.insert(key, digest);
-                }
-                // A sync can't record what it can't read, so a recorded
-                // file that became unreadable is a change.
-                BuildInput::Unreadable => {}
-                BuildInput::Missing | BuildInput::NotRegular => return,
+            let input = hash_build_input(&canonical);
+            if input == BuildInput::Missing {
+                return;
+            }
+            let read = matches!(input, BuildInput::Regular(_));
+            self.states.insert(self.format_key(&canonical), input);
+            if !read {
+                // It names no other file, and a change to it still counts.
+                self.inputs.add_file(path.to_path_buf());
+                self.inputs.add_file(canonical);
+                return;
             }
             self.visited_files.insert(canonical.clone());
         }

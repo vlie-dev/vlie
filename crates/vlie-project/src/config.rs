@@ -10,7 +10,7 @@
 //! `project/specs/SPC-0770-vlie-toml-configuration.md`
 //! for the full loading architecture and schema this module implements.
 
-use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -448,7 +448,11 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
 
 fn read_config(path: &Path) -> Result<String, ConfigError> {
     vlie_common::filesystem::check_workspace(path)
-        .and_then(|()| fs::read_to_string(path))
+        .and_then(|()| crate::regular_file::read(path))
+        .and_then(|bytes| {
+            String::from_utf8(bytes)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        })
         .map_err(|source| ConfigError::Io {
             path: path.to_path_buf(),
             source,
@@ -524,6 +528,8 @@ mod tests {
         assert!(options.rename_in_strings_and_comments);
         assert!(super::parse("[refactor.rename]\nrename_accessors = 1", path).is_err());
     }
+
+    use std::fs;
 
     use super::*;
 

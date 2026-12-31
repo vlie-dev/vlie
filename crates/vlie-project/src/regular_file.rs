@@ -3,7 +3,7 @@
 
 //! Opening a file whose content is read only if it is a regular file. The
 //! type is checked on the open handle, so a path that changes after an
-//! earlier look can't put a FIFO or a device in the reader's way.
+//! earlier look can't put a FIFO, a pipe or a device in the reader's way.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
@@ -31,6 +31,10 @@ pub(crate) fn open(path: &Path) -> io::Result<Opened> {
         options.custom_flags(flags.bits().cast_signed());
     }
     match options.open(path) {
+        // A device or a pipe answers no metadata query, or passes for a
+        // file in one.
+        #[cfg(windows)]
+        Ok(file) if !is_disk(&file) => Ok(Opened::Special),
         Ok(file) if file.metadata()?.is_file() => Ok(Opened::Regular(file)),
         Ok(_) => Ok(Opened::Special),
         // A socket can't be opened at all, nor can a directory everywhere.
@@ -39,6 +43,17 @@ pub(crate) fn open(path: &Path) -> io::Result<Opened> {
             _ => Err(error),
         },
     }
+}
+
+#[cfg(windows)]
+fn is_disk(file: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+
+    use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_DISK, GetFileType};
+
+    // SAFETY: the handle is open for as long as `file` is borrowed.
+    let kind = unsafe { GetFileType(file.as_raw_handle()) };
+    kind == FILE_TYPE_DISK
 }
 
 /// The bytes of the regular file at `path`.
