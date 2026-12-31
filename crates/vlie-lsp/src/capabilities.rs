@@ -54,6 +54,8 @@ pub struct Negotiated {
     pub folding_range_limit: Option<usize>,
     /// Folding ranges hold whole lines only.
     pub folding_line_only: bool,
+    /// The client explicitly lists no server-supported semantic token format.
+    pub semantic_format_unsupported: bool,
     /// Semantic tokens may span lines.
     pub semantic_multiline_tokens: bool,
     /// The server may ask the client to refresh semantic tokens.
@@ -155,6 +157,9 @@ impl Negotiated {
             .and_then(Value::as_array)
             .is_some_and(|properties| properties.iter().any(|p| p == property))
         };
+        let semantic_format_unsupported = at(capabilities, &["textDocument", "semanticTokens", "formats"])
+            .and_then(Value::as_array)
+            .is_some_and(|formats| !formats.iter().any(|format| format == "relative"));
         Negotiated {
             hover_markdown: prefers_markdown(&["textDocument", "hover", "contentFormat"]),
             signature_markdown: prefers_markdown(&["textDocument", "signatureHelp", "signatureInformation", "documentationFormat"]),
@@ -211,12 +216,14 @@ impl Negotiated {
                 .and_then(Value::as_u64)
                 .and_then(|limit| usize::try_from(limit).ok()),
             folding_line_only: declares(&["textDocument", "foldingRange", "lineFoldingOnly"]),
+            semantic_format_unsupported,
             semantic_multiline_tokens: declares(&[
                 "textDocument",
                 "semanticTokens",
                 "multilineTokenSupport",
             ]),
-            semantic_refresh: declares(&["workspace", "semanticTokens", "refreshSupport"]),
+            semantic_refresh: !semantic_format_unsupported
+                && declares(&["workspace", "semanticTokens", "refreshSupport"]),
             semantic_server_cancel: declares(&[
                 "textDocument",
                 "semanticTokens",

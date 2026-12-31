@@ -111,35 +111,46 @@ struct FileProgress {
     progress: Progress,
     total: usize,
     read: usize,
+    folder_index: usize,
+    folder_count: usize,
     reported: Option<u32>,
 }
 
 impl FileProgress {
-    fn new(progress: Progress, total: usize) -> Self {
+    fn new(progress: Progress, total: usize, folder_index: usize, folder_count: usize) -> Self {
         FileProgress {
             progress,
             total,
             read: 0,
+            folder_index,
+            folder_count,
             reported: None,
         }
     }
 
     fn percentage(&self) -> u32 {
-        if self.total == 0 {
-            return 100;
-        }
         // The quotient is at most 100; widening avoids overflow before division.
-        (self.read.min(self.total) as u128 * 100 / self.total as u128) as u32
+        let within_folder = if self.total == 0 {
+            100
+        } else {
+            self.read.min(self.total) as u128 * 100 / self.total as u128
+        };
+        // Sibling attachment discovers each folder's size independently.
+        // Count completed folders and the fraction of the current folder.
+        ((self.folder_index as u128 * 100 + within_folder) / self.folder_count as u128) as u32
     }
 
     /// Report the count as it stands.
     fn report(&mut self) {
         let percentage = self.percentage();
         self.reported = Some(percentage);
-        self.progress.report(
-            format!("Indexing: {}/{} files", self.read, self.total),
-            Some(percentage),
-        );
+        let message = if self.folder_count == 1 {
+            format!("Indexing: {}/{} files", self.read, self.total)
+        } else {
+            format!("Indexing: {}/{} files (folder {}/{})", self.read, self.total,
+                self.folder_index + 1, self.folder_count)
+        };
+        self.progress.report(message, Some(percentage));
     }
 
     /// Count one file read, and report when the percentage moved.
@@ -193,7 +204,7 @@ impl ServerState {
                 let (scans, total_files) = if let Some(sharing) = &sharing {
                     let mut scans = Vec::with_capacity(roots.len());
                     let mut total = 0usize;
-                    for folder in &roots {
+                    for (folder_index, folder) in roots.iter().enumerate() {
                         if progress.is_cancelled() {
                             return Scanned::Cancelled(progress);
                         }
@@ -210,7 +221,7 @@ impl ServerState {
                             &sharing.interner,
                             partition,
                             |folder_total| {
-                                let mut tracker = FileProgress::new(progress.clone(), folder_total);
+                                let mut tracker = FileProgress::new(progress.clone(), folder_total, folder_index, roots.len());
                                 tracker.report();
                                 *files.borrow_mut() = Some(tracker);
                             },
@@ -235,6 +246,8 @@ impl ServerState {
                             .iter()
                             .map(vlie_workspace::DiscoveredWorkspace::file_count)
                             .sum(),
+                        0,
+                        1,
                     );
                     files.report();
                     let mut scans = Vec::with_capacity(roots.len());
@@ -685,7 +698,7 @@ mod tests {
     #[test]
     fn indexing_percentage_handles_large_counts_and_clamps() {
         let state = ServerState::for_test();
-        let mut files = FileProgress::new(Progress::unreported(state.client.clone()), usize::MAX);
+        let mut files = FileProgress::new(Progress::unreported(state.client.clone()), usize::MAX, 0, 1);
         files.read = usize::MAX / 2;
         assert_eq!(files.percentage(), 49);
         files.read = usize::MAX;
@@ -694,5 +707,45 @@ mod tests {
         assert_eq!(files.percentage(), 100);
         files.total = 0;
         assert_eq!(files.percentage(), 100);
+    }
+}
+
+#[cfg(test)]
+mod wire_progress_tests {
+    use super::*;
+    use crate::guard::tests::Wire;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn review_shared_multi_root_progress_is_monotone() {
+        let workspace = tempfile::tempdir().unwrap();
+        let first = workspace.path().join("first");
+        let second = workspace.path().join("second");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&second).unwrap();
+        std::fs::write(first.join("A.java"), "class A {}\n").unwrap();
+        std::fs::write(second.join("B.kt"), "class B\n").unwrap();
+        let mut wire = Wire::serve(|router| {
+            router.state_mut().workspace.sharing = Some(crate::session::WorkspaceSharing {
+                interner: Arc::new(vlie_workspace::ContentInterner::new()),
+                tenant: vlie_workspace::TenantId::LOCAL,
+                find_sibling: Arc::new(|_, _| None),
+                publish_sibling: Arc::new(|_, _| {}),
+            });
+        });
+        wire.initialize_ready(json!({"processId": null, "rootUri": null, "trace": "messages",
+            "workspaceFolders": [
+                {"uri": crate::uri::from_path(&first), "name": "first"},
+                {"uri": crate::uri::from_path(&second), "name": "second"}
+            ], "capabilities": {"window": {"workDoneProgress": true}}
+        })).await;
+        let progress: Vec<_> = wire.seen().iter()
+            .filter(|message| message["method"] == "$/progress")
+            .map(|message| &message["params"]["value"]).collect();
+        assert_eq!(progress.first().unwrap()["kind"], "begin");
+        assert_eq!(progress.last().unwrap()["kind"], "end");
+        let percentages: Vec<_> = progress.iter().filter_map(|value| value["percentage"].as_u64()).collect();
+        assert_eq!(percentages.last(), Some(&100));
+        assert!(percentages.windows(2).all(|pair| pair[0] <= pair[1]), "{percentages:?}");
     }
 }

@@ -12,6 +12,8 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use async_lsp::{ErrorCode, ResponseError};
+use futures::future::Either;
 use gen_lsp_types::{
     SemanticToken, SemanticTokens, SemanticTokensDelta, SemanticTokensDeltaRequest,
     SemanticTokensDeltaResponse, SemanticTokensEdit, SemanticTokensRangeRequest,
@@ -222,14 +224,23 @@ fn multiline(state: &ServerState) -> bool {
     state.client.filter().negotiated().semantic_multiline_tokens
 }
 
+fn unsupported_format(state: &ServerState) -> Option<ResponseError> {
+    state.client.filter().negotiated().semantic_format_unsupported.then(|| {
+        ResponseError::new(ErrorCode::REQUEST_FAILED, "the client declares no supported semantic token format")
+    })
+}
+
 /// Register the semantic token handlers.
 pub fn register(router: &mut Router<ServerState>) {
     router.request::<SemanticTokensRequest, _>(|state, params| {
+        if let Some(error) = unsupported_format(state) {
+            return Either::Left(std::future::ready(Err(error)));
+        }
         let uri = params.text_document.uri;
         let cache = state.semantic.clone();
         let multiline = multiline(state);
         let key = uri.clone();
-        on_document::<SemanticTokensRequest, _, _>(state, &uri, None, move |db, document, text| {
+        Either::Right(on_document::<SemanticTokensRequest, _, _>(state, &uri, None, move |db, document, text| {
             let started = Instant::now();
             let data: Arc<[u32]> = encode(db, document, text, None, multiline).into();
             let micros = started.elapsed().as_micros();
@@ -241,16 +252,19 @@ pub fn register(router: &mut Router<ServerState>) {
                 result_id: Some(result_id),
                 data: groups(&data),
             })
-        })
+        }))
     });
 
     router.request::<SemanticTokensDeltaRequest, _>(|state, params| {
+        if let Some(error) = unsupported_format(state) {
+            return Either::Left(std::future::ready(Err(error)));
+        }
         let uri = params.text_document.uri;
         let previous_id = params.previous_result_id;
         let cache = state.semantic.clone();
         let multiline = multiline(state);
         let key = uri.clone();
-        on_document::<SemanticTokensDeltaRequest, _, _>(
+        Either::Right(on_document::<SemanticTokensDeltaRequest, _, _>(
             state,
             &uri,
             None,
@@ -272,14 +286,17 @@ pub fn register(router: &mut Router<ServerState>) {
                     }),
                 })
             },
-        )
+        ))
     });
 
     router.request::<SemanticTokensRangeRequest, _>(|state, params| {
+        if let Some(error) = unsupported_format(state) {
+            return Either::Left(std::future::ready(Err(error)));
+        }
         let uri = params.text_document.uri;
         let range = params.range;
         let multiline = multiline(state);
-        on_document::<SemanticTokensRangeRequest, _, _>(
+        Either::Right(on_document::<SemanticTokensRangeRequest, _, _>(
             state,
             &uri,
             None,
@@ -292,7 +309,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     data: groups(&data),
                 })
             },
-        )
+        ))
     });
 }
 

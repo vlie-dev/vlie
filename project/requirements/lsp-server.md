@@ -351,7 +351,7 @@ immediately, bypassing the edit debounce.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/document/tests.rs,
-  crates/vlie-lsp/src/workspace/protocol_tests.rs,
+  crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
 
 The server MUST apply the changes of one `didChange` notification in
@@ -408,7 +408,7 @@ cursor at end of file, and a request with no results.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-service/src/structure/folding.rs,
-  crates/vlie-service/src/structure.rs]
+  crates/vlie-service/src/structure.rs, crates/vlie-lsp/tests/it/session.rs]
 
 The server MUST provide folding ranges for blocks, import groups, and
 comments from the CST, and document highlights for occurrences of the
@@ -565,7 +565,7 @@ like a broken editor.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/position.rs]
+- tests: [crates/vlie-lsp/src/position.rs, crates/vlie-lsp/src/registration.rs]
 
 When a client declares no position encodings, or declares only encodings
 the server doesn't support, the LSP server MUST use UTF-16 positions.
@@ -914,7 +914,7 @@ can't know where the editor forwards the event.
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries/tests.rs,
   crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/src/workspace/protocol_tests.rs,
+  crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs]
 
 When a document is saved, the LSP server MUST recompute the diagnostics
@@ -930,7 +930,7 @@ an edit, such as a changed method signature.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/workspace/protocol_tests.rs,
+- tests: [crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 When the client sends `textDocument/willSaveWaitUntil` and configuration
@@ -944,8 +944,7 @@ the whole document.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/src/workspace/protocol_tests.rs]
+  crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/workspace.rs]
 
 When the client sends `textDocument/willSave` for a document, the LSP
 server MUST start computing the diagnostics of the document about to be
@@ -995,6 +994,7 @@ Kotlin multiplatform `expect` and `actual`.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs]
 
 When a configuration change alters the folding ranges of open documents,
 the LSP server MUST send `workspace/foldingRange/refresh`.
@@ -1277,9 +1277,7 @@ open document, the LSP server MUST send `workspace/inlineValue/refresh`.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/delivery/protocol_tests.rs,
-  crates/vlie-lsp/src/diagnostics.rs]
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/diagnostics.rs]
 
 `textDocument/diagnostic` MUST return the document's diagnostics with a
 `resultId`, and an `unchanged` report when they are the same as the
@@ -1292,7 +1290,6 @@ result the client's `previousResultId` names.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/delivery/protocol_tests.rs,
   crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
 
@@ -1386,8 +1383,7 @@ the specification and the record otherwise leave open.
   crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/src/watch/registration.rs,
-  crates/vlie-lsp/src/workspace/protocol_tests.rs,
-  crates/vlie-lsp/src/watch.rs]
+  crates/vlie-lsp/src/workspace.rs, crates/vlie-lsp/src/watch.rs]
 
 When the client adds or removes a workspace folder, the LSP server MUST
 add or remove that folder's projects without a restart. Watch coverage
@@ -1400,7 +1396,7 @@ of the watching connection from a shared workspace.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/workspace/protocol_tests.rs,
+- tests: [crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/src/workspace/settings.rs]
 
 When the client supports `workspace/configuration`, the LSP server MUST
@@ -1416,7 +1412,7 @@ library beside a Java 25 service.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/workspace/protocol_tests.rs,
+- tests: [crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/src/workspace/settings.rs]
 
 When the client sends `workspace/didChangeConfiguration`, the LSP server
@@ -1480,7 +1476,7 @@ and the merged physical edit.
   crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
   crates/vlie-service/src/file_moves/package_name.rs,
   crates/vlie-lsp/src/workspace/file_ops.rs,
-  crates/vlie-lsp/src/workspace/protocol_tests.rs,
+  crates/vlie-lsp/src/workspace.rs,
   editors/vscode/test/e2e/file-ops.test.ts]
 
 When the client creates an empty `.java` or `.kt` file under a source
@@ -1517,7 +1513,7 @@ result it computes afterwards, without waiting for the file watcher.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/workspace/protocol_tests.rs]
+- tests: [crates/vlie-lsp/src/workspace.rs]
 
 `workspace/willDeleteFiles` MUST answer with no edit.
 
@@ -1637,7 +1633,7 @@ provide documentation for every code action kind it offers.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery/protocol_tests.rs,
+- tests: [crates/vlie-lsp/src/delivery.rs,
   crates/vlie-lsp/src/diagnostics.rs]
 
 When a pull client supports Markdown diagnostic messages, a diagnostic
@@ -2785,7 +2781,7 @@ the descriptor holds the options that cause it.
 - verification: behavioural
 - tests: [crates/vlie-service/tests/it/semantic_token_modifiers.rs,
   crates/vlie-service/tests/it/editor_legend.rs,
-  crates/vlie-lsp/tests/it/semantic_tokens.rs]
+  crates/vlie-lsp/tests/it/semantic_tokens.rs, crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/semanticTokens` MUST mark Kotlin extension functions and
 properties `extension`, and each Kotlin use of a nullable or platform

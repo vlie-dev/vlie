@@ -16,8 +16,6 @@
 
 mod file_ops;
 mod settings;
-#[cfg(test)]
-mod protocol_tests;
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -1020,5 +1018,303 @@ mod tests {
             folder_holding(&roots, &verbatim_outer.join("pom.xml")),
             Some(ordinary_outer)
         );
+    }
+}
+
+#[cfg(test)]
+mod protocol_tests {
+    //! Workspace and synchronization contracts on the actual LSP wire.
+
+    use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, Uri};
+    use serde_json::{Value, json};
+
+    use crate::guard::tests::Wire;
+    use crate::uri;
+
+    // A read-only writer fence, exposing state reached through actual messages.
+    enum Inspect {}
+    impl Request for Inspect {
+        type Params = Value;
+        type Result = Value;
+        const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/syncInspect");
+        const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+    }
+
+    fn serve() -> Wire {
+        Wire::serve(|router| {
+            router.request::<Inspect, _>(|state, params| {
+                let document = params.as_str().map(Uri::from).and_then(|uri| uri::to_path(&uri));
+                let open = document.as_ref().and_then(|path| state.open.get(path));
+                let file = document.as_ref().and_then(|path| state.workspace.vfs.lookup(path));
+                let source = file.and_then(|id| state.workspace.db.lookup_file(id));
+                std::future::ready(Ok(json!({
+                    "open": open.is_some(), "version": open.map(|doc| doc.version),
+                    "interned": file.is_some(),
+                    "text": source.map(|file| file.content(&state.workspace.db).to_string()),
+                    "language": source.map(|file| format!("{:?}", file.language(&state.workspace.db))),
+                    "roots": state.roots.iter().map(|root| uri::from_path(root)).collect::<Vec<_>>(),
+                    "telemetry": state.settings.telemetry,
+                    "formatOnSave": state.settings.format_on_save,
+                })))
+            });
+        })
+    }
+
+    async fn request(wire: &mut Wire, id: i64, method: &str, params: Value) -> Value {
+        wire.send_request(id, method, params).await;
+        wire.response(id).await
+    }
+
+    async fn initialize(wire: &mut Wire, params: Value) -> Value {
+        let reply = request(wire, 0, "initialize", params).await;
+        assert!(reply.get("error").is_none(), "{reply}");
+        wire.notify("initialized", json!({})).await;
+        reply["result"]["capabilities"].clone()
+    }
+
+    async fn indexed(wire: &mut Wire) {
+        wire.until(|message| message["method"] == "$/logTrace" && message["params"]["message"]
+            .as_str().is_some_and(|text| text.starts_with("indexed "))).await;
+    }
+
+    async fn inspect(wire: &mut Wire, uri: Option<&Uri>) -> Value {
+        request(wire, -7, "test/syncInspect", json!(uri)).await["result"].clone()
+    }
+
+    #[tokio::test]
+    async fn review_protocol_document_sync_versions_range_length_save_and_notebook_refusal() {
+        let root = tempfile::tempdir().unwrap();
+        let java = root.path().join("A.java");
+        let kotlin = root.path().join("B.kt");
+        std::fs::write(&java, "class DiskJava {}").unwrap();
+        std::fs::write(&kotlin, "class DiskKotlin").unwrap();
+        let mut wire = serve();
+        let capabilities = initialize(&mut wire, json!({
+            "processId":null,"rootUri":uri::from_path(root.path()),"trace":"messages",
+            "capabilities":{"textDocument":{"synchronization":{"dynamicRegistration":true,
+                "willSave":true,"willSaveWaitUntil":true,"didSave":true},"diagnostic":{}},
+                "notebookDocument":{"synchronization":{"dynamicRegistration":true,"executionSummarySupport":true}}}
+        })).await;
+        assert_eq!(capabilities["textDocumentSync"], json!({
+            "openClose":true,"change":2,"willSave":true,"willSaveWaitUntil":true,"save":true
+        }));
+        assert!(capabilities.get("notebookDocumentSync").is_none());
+        indexed(&mut wire).await;
+        wire.wait_for_usage_collection().await;
+        for (id, path, language, expected_language, disk) in [
+            (1, &java, "java", "Java", "class DiskJava {}"),
+            (2, &kotlin, "kotlin", "Kotlin", "class DiskKotlin"),
+        ] {
+            let uri = uri::from_path(path);
+            assert_eq!(inspect(&mut wire, Some(&uri)).await["text"], disk);
+            wire.notify("textDocument/didOpen", json!({"textDocument":{
+                "uri":uri,"languageId":language,"version":5,"text":"class A {}"
+            }})).await;
+            let opened = inspect(&mut wire, Some(&uri)).await;
+            assert_eq!(opened["text"], "class A {}");
+            assert_eq!(opened["version"], 5);
+            assert_eq!(opened["language"], expected_language);
+            // Deprecated rangeLength is not authoritative. The negotiated
+            // range says to replace A only, even when it conflicts with length.
+            wire.notify("textDocument/didChange", json!({"textDocument":{"uri":uri,"version":6},
+                "contentChanges":[{"range":{"start":{"line":0,"character":6},"end":{"line":0,"character":7}},
+                "rangeLength":999,"text":"B"}]})).await;
+            let changed = inspect(&mut wire, Some(&uri)).await;
+            assert_eq!(changed["version"], 6);
+            assert_eq!(changed["text"], "class B {}");
+            wire.notify("textDocument/didChange", json!({"textDocument":{"uri":uri,"version":7},
+                "contentChanges":[{"text":"class C {}"}]})).await;
+            // All save reasons are valid and independent of the stored text.
+            for reason in [1,2,3] {
+                wire.notify("textDocument/willSave", json!({"textDocument":{"uri":uri},"reason":reason})).await;
+            }
+            let before_save = request(&mut wire, id, "textDocument/willSaveWaitUntil", json!({
+                "textDocument":{"uri":uri},"reason":3
+            })).await;
+            assert!(before_save.get("result").is_some());
+            assert!(before_save["result"].is_null());
+            wire.notify("textDocument/didSave", json!({"textDocument":{"uri":uri},"text":"class Ignored {}"})).await;
+            let saved = inspect(&mut wire, Some(&uri)).await;
+            assert_eq!(saved["version"], 7);
+            assert_eq!(saved["text"], "class C {}");
+            wire.notify("textDocument/didClose", json!({"textDocument":{"uri":uri}})).await;
+            let closed = inspect(&mut wire, Some(&uri)).await;
+            assert_eq!(closed["open"], false);
+            assert_eq!(closed["text"], disk);
+        }
+
+        // Notebook support is optional and intentionally unoffered (#746).
+        // Even a well-formed unsolicited cell lifecycle adds no source overlay.
+        let notebook = uri::from_path(&root.path().join("N.ipynb"));
+        let cell = uri::from_path(&root.path().join("Cell.kt"));
+        wire.notify("notebookDocument/didOpen", json!({"notebookDocument":{
+            "uri":notebook,"notebookType":"jupyter-notebook","version":1,"metadata":{"title":"N"},
+            "cells":[{"kind":2,"document":cell,"metadata":{"a":1},"executionSummary":{"executionOrder":1,"success":true}}]
+        },"cellTextDocuments":[{"uri":cell,"languageId":"kotlin","version":1,"text":"class Cell"}]})).await;
+        assert_eq!(inspect(&mut wire, Some(&cell)).await["interned"], false);
+        wire.notify("notebookDocument/didChange", json!({"notebookDocument":{"uri":notebook,"version":2},
+            "change":{"metadata":{"title":"Modified"},"cells":{"textContent":[{"document":{"uri":cell,"version":2},
+                "changes":[{"text":"class Modified"}]}],"data":[{"kind":2,"document":cell,"metadata":{"updated":true}}]}}})).await;
+        wire.notify("notebookDocument/didSave", json!({"notebookDocument":{"uri":notebook}})).await;
+        wire.notify("notebookDocument/didClose", json!({"notebookDocument":{"uri":notebook},"cellTextDocuments":[{"uri":cell}]})).await;
+        assert_eq!(inspect(&mut wire, Some(&cell)).await["interned"], false);
+        assert!(wire.seen().iter().all(|message| message["method"] != "client/registerCapability"));
+    }
+
+    #[tokio::test]
+    async fn review_protocol_workspace_configuration_scope_folder_order_and_null() {
+        let root_a = tempfile::tempdir().unwrap();
+        let root_b = tempfile::tempdir().unwrap();
+        let root_c = tempfile::tempdir().unwrap();
+        let a = uri::from_path(root_a.path());
+        let b = uri::from_path(root_b.path());
+        let c = uri::from_path(root_c.path());
+        let mut wire = serve();
+        let capabilities = initialize(&mut wire, json!({
+            "processId":null,"trace":"messages","workspaceFolders":[{"uri":a,"name":"alpha"},{"uri":b,"name":"beta"}],
+            "capabilities":{"workspace":{"configuration":true,"workspaceFolders":true}}
+        })).await;
+        assert_eq!(capabilities["workspace"]["workspaceFolders"], json!({"supported":true,"changeNotifications":true}));
+        let first = wire.until(|m| m["method"] == "workspace/configuration").await;
+        assert_eq!(first["params"]["items"], json!([{"scopeUri":a,"section":"vlie"},{"scopeUri":b,"section":"vlie"}]));
+        wire.send(json!({"jsonrpc":"2.0","id":first["id"],"result":[null,{"telemetry":true,"formatOnSave":true}]})).await;
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let state = inspect(&mut wire, None).await;
+                if state["telemetry"] == true && state["formatOnSave"] == true {
+                    assert_eq!(state["roots"], json!([a,b]));
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("scope B applies where A returned null");
+        wire.notify("workspace/didChangeWorkspaceFolders", json!({"event":{
+            "removed":[{"uri":a,"name":"unrelated display name"}],"added":[{"uri":c,"name":"gamma"}]
+        }})).await;
+        let second = wire.until(|m| m["method"] == "workspace/configuration").await;
+        assert_eq!(second["params"]["items"], json!([{"scopeUri":b,"section":"vlie"},{"scopeUri":c,"section":"vlie"}]));
+        wire.send(json!({"jsonrpc":"2.0","id":second["id"],"result":[{"telemetry":false},{"telemetry":true,"formatOnSave":false}]})).await;
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let state = inspect(&mut wire, None).await;
+                if state["telemetry"] == false && state["formatOnSave"] == false {
+                    assert_eq!(state["roots"], json!([b,c]));
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("first setting wins in current folder order");
+        assert!(wire.seen().iter().all(|m| m["method"] != "workspace/workspaceFolders"));
+
+        let mut legacy = serve();
+        initialize(&mut legacy,json!({"processId":null,"capabilities":{}})).await;
+        legacy.notify("workspace/didChangeConfiguration", json!({"settings":{"vlie":{"telemetry":true,"formatOnSave":true}}})).await;
+        let state = inspect(&mut legacy,None).await;
+        assert_eq!(state["telemetry"],true);
+        assert_eq!(state["formatOnSave"],true);
+        assert!(legacy.seen().iter().all(|m| m["method"] != "workspace/configuration"));
+    }
+
+    #[tokio::test]
+    async fn review_protocol_watch_registration_relative_and_global_patterns() {
+        let root = tempfile::tempdir().unwrap();
+        let root_uri = uri::from_path(root.path());
+        for relative in [false,true] {
+            let mut wire = serve();
+            initialize(&mut wire,json!({
+                "processId":null,"rootUri":root_uri,"trace":"messages",
+                "capabilities":{"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":relative}}}
+            })).await;
+            let request = wire.until(|m| m["method"] == "client/registerCapability" && m["params"]["registrations"].as_array()
+                .is_some_and(|items| items.iter().any(|r|r["method"] == "workspace/didChangeWatchedFiles"))).await;
+            let registration = request["params"]["registrations"].as_array().unwrap().iter()
+                .find(|r| r["method"] == "workspace/didChangeWatchedFiles").unwrap();
+            assert_eq!(registration["id"],"vlie:watched-files");
+            let watchers = registration["registerOptions"]["watchers"].as_array().unwrap();
+            for pattern in ["**/*.{java,kt,kts}","**/.vlie.toml","**/.vlie/project.json"] {
+                let expected = if relative {json!({"baseUri":root_uri,"pattern":pattern})} else {json!(pattern)};
+                let watcher = watchers.iter().find(|w| w["globPattern"] == expected).unwrap_or_else(|| panic!("missing {expected}: {watchers:?}"));
+                assert!(watcher.get("kind").is_none(),"default all change kinds");
+            }
+            wire.send(json!({"jsonrpc":"2.0","id":request["id"],"result":null})).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn review_protocol_file_operation_filters_and_unsupported_will_create() {
+        for (apply_edit, document_changes, resource_create, fallback) in [
+            (true,true,true,false), (false,false,true,false),(false,true,false,false),(false,true,true,true)
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            // A modeled source root gives willCreate its package and source level.
+            let src = root.path().join("src");
+            std::fs::create_dir(&src).unwrap();
+            std::fs::create_dir(root.path().join(".vlie")).unwrap();
+            std::fs::write(root.path().join(".vlie/project.json"), json!({"version":2,
+                "model_features":vlie_project::MODEL_FEATURES,"build_files":{},"modules":[{
+                    "id":":app","path":".","source_roots":[{"path":"src","kind":"source","language":"java"}],"dependencies":[]
+                }]}).to_string()).unwrap();
+            let path = src.join("New.java");
+            let uri = uri::from_path(&path);
+            let mut wire = serve();
+            let capabilities = initialize(&mut wire,json!({"processId":null,"rootUri":uri::from_path(root.path()),"trace":"messages",
+                "capabilities":{"workspace":{"fileOperations":{"didCreate":true,"didRename":true,"didDelete":true,
+                    "willCreate":true,"willRename":true,"willDelete":true},"applyEdit":apply_edit,
+                    "workspaceEdit":{"documentChanges":document_changes,"resourceOperations":if resource_create {vec!["create"]} else {vec![]}}}}
+            })).await;
+            let operations = &capabilities["workspace"]["fileOperations"];
+            let filters = json!([{"pattern":{"glob":"**/*.{java,kt,kts}","matches":"file"}},{"pattern":{"glob":"**/*","matches":"folder"}}]);
+            for operation in ["didCreate","didRename","didDelete","willRename","willDelete"] {
+                assert_eq!(operations[operation],json!({"filters":filters}));
+            }
+            assert_eq!(operations.get("willCreate").is_some(),fallback);
+            if fallback {
+                assert_eq!(operations["willCreate"],json!({"filters":[{"pattern":{"glob":"**/*.{java,kt,kts}","matches":"file"}}]}));
+            }
+            indexed(&mut wire).await;
+            let deletion = request(&mut wire,1,"workspace/willDeleteFiles",json!({"files":[{"uri":uri}]})).await;
+            assert_eq!(deletion.get("result"),Some(&Value::Null));
+            let creation = request(&mut wire,2,"workspace/willCreateFiles",json!({"files":[{"uri":uri}]})).await;
+            if fallback {
+                let expected_range = json!({"start":{"line":0,"character":0},"end":{"line":0,"character":0}});
+                let edit = &creation["result"];
+                assert!(edit.get("changes").is_none());
+                assert!(edit.get("changeAnnotations").is_none());
+                let changes = edit["documentChanges"].as_array().expect("fallback workspace edit");
+                assert_eq!(changes.len(),2);
+                assert_eq!(changes[0],json!({"kind":"create","uri":uri,"options":{"ignoreIfExists":true}}));
+                assert_eq!(changes[1]["textDocument"],json!({"uri":uri,"version":null}));
+                assert_eq!(changes[1]["edits"][0]["range"],expected_range);
+                assert!(changes[1]["edits"][0]["newText"].as_str().unwrap().contains("class New"));
+                assert_eq!(request(&mut wire,3,"workspace/willCreateFiles",json!({"files":[{"uri":uri}]})).await["result"],Value::Null);
+            } else {
+                assert_eq!(creation.get("result"),Some(&Value::Null));
+            }
+            if apply_edit {
+                std::fs::write(&path, "").unwrap();
+                wire.notify("workspace/didCreateFiles",json!({"files":[{"uri":uri}]})).await;
+                let apply = wire.until(|m| m["method"] == "workspace/applyEdit").await;
+                assert_eq!(apply["params"]["label"],"Initialize new file");
+                assert!(apply["params"].get("metadata").is_none());
+                let edit = &apply["params"]["edit"];
+                assert!(edit.get("changes").is_none());
+                assert!(edit.get("changeAnnotations").is_none());
+                let changes = edit["documentChanges"].as_array().unwrap();
+                assert_eq!(changes.len(),1);
+                assert_eq!(changes[0]["textDocument"],json!({"uri":uri,"version":null}));
+                assert_eq!(changes[0]["edits"][0]["range"],json!({"start":{"line":0,"character":0},"end":{"line":0,"character":0}}));
+                assert!(changes[0]["edits"][0]["newText"].as_str().unwrap().contains("class New"));
+                wire.send(json!({"jsonrpc":"2.0","id":apply["id"],"result":{
+                    "applied":false,"failureReason":"refused","failedChange":0
+                }})).await;
+                let next_path = src.join("Next.java");
+                std::fs::write(&next_path, "").unwrap();
+                let next_uri = uri::from_path(&next_path);
+                wire.notify("workspace/didCreateFiles",json!({"files":[{"uri":next_uri}]})).await;
+                let next = wire.until(|m| m["method"] == "workspace/applyEdit").await;
+                assert_eq!(next["params"]["edit"]["documentChanges"][0]["textDocument"]["uri"],json!(next_uri));
+                wire.send(json!({"jsonrpc":"2.0","id":next["id"],"result":{"applied":true}})).await;
+            }
+        }
     }
 }

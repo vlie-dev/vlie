@@ -448,8 +448,12 @@ impl Registrations {
         let Ok(Value::Object(mut advertised)) = serde_json::to_value(&*capabilities) else {
             return;
         };
+        let negotiated = filter.negotiated();
         for feature in features() {
-            let options = feature.options_for(fixes, filter.negotiated());
+            if feature.method == "textDocument/semanticTokens" && negotiated.semantic_format_unsupported {
+                continue;
+            }
+            let options = feature.options_for(fixes, negotiated);
             if feature.level > AvailabilityLevel::Lexical && dynamic(filter, feature) {
                 self.pending.push(PendingRegistration {
                     level: feature.level,
@@ -648,6 +652,24 @@ mod review_tests {
     use super::*;
 
     #[test]
+    fn semantic_registration_requires_relative_format() {
+        for dynamic in [false, true] {
+            let filter = CapabilityFilter::new();
+            filter.set_client(json!({"textDocument": {"semanticTokens": {
+                "dynamicRegistration": dynamic, "formats": ["future"]
+            }}, "workspace": {"semanticTokens": {"refreshSupport": true}}}));
+            let mut registrations = Registrations::default();
+            let mut capabilities = ServerCapabilities::default();
+            registrations.initialize(FixRegistry::default(), &filter, &mut capabilities);
+            assert!(capabilities.semantic_tokens_provider.is_none());
+            assert!(registrations.due(AvailabilityLevel::FullSemantic).iter()
+                .all(|registration| registration.method != "textDocument/semanticTokens"));
+            assert!(filter.negotiated().semantic_format_unsupported);
+            assert!(!filter.negotiated().semantic_refresh);
+        }
+    }
+
+    #[test]
     fn legacy_clients_get_boolean_rename_and_code_action_providers() {
         let filter = CapabilityFilter::new();
         filter.set_client(json!({}));
@@ -841,4 +863,33 @@ mod wire_tests {
         assert_eq!(answer["result"]["availability"], "FullSemantic", "{answer}");
         assert!(!wire.seen().iter().any(|m| m["method"] == "client/registerCapability"));
     }
+
+    #[tokio::test]
+    async fn review_initialize_position_encodings_and_optional_progress_token() {
+        let encodings = [
+            (None, "utf-16"),
+            (Some(json!([])), "utf-16"),
+            (Some(json!(["custom-encoding"])), "utf-16"),
+            (Some(json!(["utf-16"])), "utf-16"),
+            (Some(json!(["utf-16", "utf-32"])), "utf-32"),
+            (Some(json!(["utf-32", "utf-8", "utf-16"])), "utf-8"),
+        ];
+        for (offered, expected) in encodings {
+            let mut capabilities = json!({});
+            if let Some(offered) = offered {
+                capabilities["general"] = json!({"positionEncodings": offered});
+            }
+            let mut wire = Wire::serve(|_| {});
+            wire.send_request(1, "initialize", json!({"processId": null, "rootUri": null,
+                "capabilities": capabilities, "trace": "messages", "workDoneToken": "init-progress"
+            })).await;
+            let response = wire.response(1).await;
+            assert_eq!(response["result"]["capabilities"]["positionEncoding"], expected, "{response}");
+            assert!(!wire.seen().iter().any(|message| message["method"] == "$/progress"));
+            wire.notify("initialized", json!({})).await;
+            wire.until(|message| message["method"] == "$/logTrace" && message["params"]["message"].as_str().is_some_and(|text| text.starts_with("indexed "))).await;
+            assert!(!wire.seen().iter().any(|message| matches!(message["method"].as_str(), Some("$/progress" | "window/workDoneProgress/create"))));
+        }
+    }
+
 }

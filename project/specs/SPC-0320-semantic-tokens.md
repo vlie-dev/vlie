@@ -231,7 +231,11 @@ semantic facts refine identifiers after indexing.
 
 - **Registration (`crates/vlie-lsp/src/registration.rs`)**:
   `textDocument/semanticTokens` registers dynamically at
-  `OpenFilesParsed` with full, delta, and range support.
+  `OpenFilesParsed` with full, delta, and range support. An explicit
+  `textDocument.semanticTokens.formats` list without `relative` leaves
+  the provider unregistered, suppresses semantic refresh requests, and
+  makes all three semantic token requests fail with `RequestFailed`.
+  A client that omits the capability keeps the legacy relative provider.
 - **Computation time (`REQ-8385`)**: after each
   `textDocument/semanticTokens/full` answer is computed, the server logs
   `semantic tokens <result_id> computed in <n> us` at `debug` under the
