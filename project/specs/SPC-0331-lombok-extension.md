@@ -2,7 +2,7 @@
 id: SPC-0331
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-31
 states: [REQ-1443, REQ-1446, REQ-1449, REQ-5869, REQ-6218]
 ---
 
@@ -21,8 +21,8 @@ This specification defines the bundled Lombok 1.18 processor plugin:
 what synthetic members, modifier and type changes, inference facts,
 diagnostics, and `lombok.config` semantics it produces for a Java class
 to match `javac` with Lombok on the processor path (`REQ-1443`,
-`REQ-1443`, `REQ-5869`). The Starlark runtime, manifest parser, sandbox,
-and Salsa query pipeline that execute it live in `SPC-0330`.
+`REQ-5869`). The Starlark runtime, manifest parser, sandbox, and Salsa
+query pipeline that execute it live in `SPC-0330`.
 
 ## Boundary
 

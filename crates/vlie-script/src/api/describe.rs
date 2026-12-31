@@ -105,7 +105,16 @@ pub(crate) fn named(name: &str, scripts: &PackagedScripts) -> Result<Doc, String
     let name = name.trim();
     let (name, from) = name
         .rsplit_once(':')
-        .and_then(|(head, from)| Some((head, from.parse::<usize>().ok()?)))
+        .and_then(|(head, from)| {
+            let paginated = head == SCRIPTS
+                || head
+                    .strip_prefix(SCRIPTS)
+                    .is_some_and(|rest| rest.starts_with('.'));
+            if !paginated {
+                return None;
+            }
+            Some((head, from.parse::<usize>().ok()?))
+        })
         .unwrap_or((name, 0));
     if name == SCRIPTS {
         return Ok(script_list(scripts, from));
@@ -195,19 +204,46 @@ pub(crate) fn of_value(expression: &str, scripts: &PackagedScripts) -> Result<Do
     }
 }
 
+/// The first top-level union alternative that isn't `None`, ignoring `|` inside
+/// `[...]` so expressions such as `list[int | None]` stay whole.
+fn first_non_none(expression: &str) -> Option<&str> {
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    let mut first = None;
+    for (idx, byte) in expression.bytes().enumerate() {
+        match byte {
+            b'[' => depth += 1,
+            b']' => depth = depth.saturating_sub(1),
+            b'|' if depth == 0 => {
+                let part = expression[start..idx].trim();
+                if part != "None" && !part.is_empty() {
+                    return Some(part);
+                }
+                first.get_or_insert(part);
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = expression[start..].trim();
+    if last != "None" && !last.is_empty() {
+        Some(last)
+    } else {
+        first
+            .filter(|s| !s.is_empty())
+            .or((!last.is_empty()).then_some(last))
+    }
+}
+
 /// What a type expression such as `list[TypeRef] | None` names: its one
 /// type that isn't `None`, or the element of its list.
 fn of_expression(expression: &str) -> Option<Doc> {
-    let mut alternatives = expression.split('|').map(str::trim);
-    let mut name = alternatives.next()?;
-    if name == "None" {
-        name = alternatives.next().unwrap_or(name);
-    }
+    let mut name = first_non_none(expression)?;
     while let Some(element) = name
         .strip_prefix("list[")
         .and_then(|rest| rest.strip_suffix(']'))
     {
-        name = element;
+        name = first_non_none(element)?;
     }
     if let Some(element) = name
         .strip_prefix("Page[")
@@ -281,7 +317,7 @@ fn member_names(ty: &Type) -> Vec<&'static str> {
 
 /// The fields and calls of `ty`. A type with no field is an area of calls,
 /// whose lines say what each call gives.
-pub(crate) fn type_entry(ty: &Type) -> Doc {
+fn type_entry(ty: &Type) -> Doc {
     let mut entry = vec![("name", Doc::text(ty.name)), ("doc", Doc::text(ty.doc))];
     if let Some(base) = ty.base {
         entry.push(("base", Doc::text(base.name)));
@@ -366,7 +402,7 @@ fn method_entry(ty: &Type, method: &Method) -> Doc {
 }
 
 /// The expression that reads `field`.
-pub(crate) fn field_example(ty: &Type, field: &Field) -> String {
+fn field_example(ty: &Type, field: &Field) -> String {
     if field.example.is_empty() {
         format!("{}.{}", ty.example, field.name)
     } else {
@@ -433,6 +469,7 @@ fn script_line(script: &PackagedScriptInfo) -> (String, Doc) {
 
 fn script_list(scripts: &[PackagedScriptInfo], from: usize) -> Doc {
     let (members, omitted) = bounded(scripts.iter().skip(from).map(script_line).collect());
+    let kept = scripts.len().saturating_sub(from).saturating_sub(omitted);
     let mut entry = vec![
         ("name", Doc::text(SCRIPTS)),
         (
@@ -444,8 +481,8 @@ fn script_list(scripts: &[PackagedScriptInfo], from: usize) -> Doc {
         ),
         ("members", members),
     ];
-    if omitted > 0 {
-        let next = scripts.len() - omitted;
+    if omitted > 0 && kept > 0 {
+        let next = from + kept;
         entry.push(("next", Doc::text(format!("{SCRIPTS}:{next}"))));
     }
     Doc::map(entry)
@@ -590,10 +627,55 @@ pub(crate) fn search(word: &str, scripts: &PackagedScripts) -> Doc {
 }
 
 /// That `name` names nothing, with the closest of `known`.
-pub(crate) fn unknown<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> String {
+fn unknown<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> String {
     let name = cut(name, LINE_CHARS);
     match closest_name(&name, known) {
         Some(closest) => format!("`{name}` names nothing; the closest is api(\"{closest}\")"),
         None => format!("`{name}` names nothing"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_starlark::args::ArgSchema;
+
+    fn script_info(name: &str, description: &str) -> PackagedScriptInfo {
+        PackagedScriptInfo {
+            name: name.into(),
+            description: description.to_owned(),
+            args: ArgSchema::default(),
+        }
+    }
+
+    #[test]
+    fn script_list_paging_handles_past_end_and_oversized_single_entry() {
+        let scripts = vec![script_info("a", "First."), script_info("b", "Second.")];
+        let past_end = script_list(&scripts, 5).json();
+        let past_end: serde_json::Value = serde_json::from_str(&past_end).unwrap();
+        assert_eq!(past_end["members"], serde_json::json!({}));
+        assert!(past_end.get("next").is_none());
+
+        // An entry whose name alone exceeds `LIST_CHARS` yields 0 kept items
+        // and must NOT emit a self-referencing `next: "scripts:0"`.
+        let huge_name = "x".repeat(LIST_CHARS + 10);
+        let huge = vec![script_info(&huge_name, "Huge.")];
+        let page = script_list(&huge, 0).json();
+        let page: serde_json::Value = serde_json::from_str(&page).unwrap();
+        assert_eq!(page["members"], serde_json::json!({}));
+        assert!(
+            page.get("next").is_none(),
+            "must not emit stalled next: {page}"
+        );
+
+        // `named` accepts `:N` pagination on `scripts` and rejects it on unrelated names.
+        let packaged = crate::packaged_scripts(move || scripts);
+        let second = named("scripts:1", &packaged).unwrap().json();
+        let second: serde_json::Value = serde_json::from_str(&second).unwrap();
+        assert_eq!(
+            second["members"],
+            serde_json::json!({ "scripts.b": "Second." })
+        );
+        assert!(named("workspace:1", &packaged).is_err());
     }
 }

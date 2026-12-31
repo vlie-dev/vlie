@@ -23,6 +23,8 @@ const EXPANDED_BYTES: usize = 8 * SOURCE_BYTES;
 pub(super) enum AdmissionError {
     #[error("invalid WebAssembly binary: {0}")]
     Binary(#[from] wasmparser::BinaryReaderError),
+    #[error("expected a WebAssembly component, not a core module")]
+    NotComponent,
     #[error("component nesting exceeds {CONTAINER_DEPTH} levels")]
     Container,
     #[error("expression nesting exceeds {EXPRESSION_DEPTH} levels")]
@@ -121,6 +123,9 @@ fn read_bodies(bytes: &[u8]) -> Result<Vec<Body<'_>>, AdmissionError> {
         let payload = payload?;
         match payload {
             Payload::Version { encoding, .. } => {
+                if containers.is_empty() && encoding != Encoding::Component {
+                    return Err(AdmissionError::NotComponent);
+                }
                 containers.push(match encoding {
                     Encoding::Component => Some(next_body),
                     Encoding::Module => None,

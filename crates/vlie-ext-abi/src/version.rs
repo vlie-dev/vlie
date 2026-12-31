@@ -40,17 +40,18 @@ impl std::fmt::Display for ApiVersion {
 }
 
 /// Whether a pack built for version `pack` of the extension interface is
-/// accepted (REQ-1432): exactly when its major version is [`API_VERSION`]'s
-/// and its minor version is not newer. A newer minor version may use a part
-/// this interface lacks. The patch version doesn't change the shape, so it
-/// doesn't count.
+/// accepted (REQ-1432): exactly when its major version is [`API_VERSION`]'s,
+/// its minor version is not newer, and it carries no pre-release identifier.
+/// A newer minor version may use a part this interface lacks, and pre-release
+/// versions precede a stable interface. The patch version and build metadata
+/// do not change the shape, so they do not count.
 pub fn compatible(pack: &semver::Version) -> bool {
     accepts(API_VERSION, pack)
 }
 
 /// [`compatible`] for any interface version.
 fn accepts(interface: ApiVersion, pack: &semver::Version) -> bool {
-    pack.major == interface.major && pack.minor <= interface.minor
+    pack.pre.is_empty() && pack.major == interface.major && pack.minor <= interface.minor
 }
 
 #[cfg(test)]
@@ -68,9 +69,13 @@ mod tests {
         };
         for (pack, accepted) in [
             ("2.3.1", true),
+            ("2.3.0", true),
             ("2.0.0", true),
             ("2.2.9", true),
             ("2.3.9", true),
+            ("2.3.1+build.1", true),
+            ("2.3.1-rc.1", false),
+            ("2.0.0-alpha.1", false),
             ("2.4.0", false),
             ("1.3.1", false),
             ("3.0.0", false),
@@ -82,14 +87,34 @@ mod tests {
                 "interface {interface}, pack built for {pack}"
             );
         }
+        let zero = ApiVersion {
+            major: 0,
+            minor: 1,
+            patch: 0,
+        };
+        assert!(accepts(zero, &Version::new(0, 0, 0)));
+        assert!(accepts(zero, &Version::new(0, 1, 9)));
+        assert!(!accepts(zero, &Version::new(0, 2, 0)));
     }
 
     #[test]
     fn compatible_compares_with_the_declared_interface_version() {
         let declared = Version::new(API_VERSION.major, API_VERSION.minor, API_VERSION.patch);
         assert!(compatible(&declared));
+        assert!(compatible(&Version::new(
+            API_VERSION.major,
+            API_VERSION.minor,
+            API_VERSION.patch + 9
+        )));
+        let with_build = Version::parse(&format!("{API_VERSION}+meta")).expect("a version");
+        assert!(compatible(&with_build));
+        let prerelease = Version::parse(&format!("{API_VERSION}-alpha.1")).expect("a version");
+        assert!(!compatible(&prerelease));
         let newer = Version::new(API_VERSION.major, API_VERSION.minor + 1, 0);
         assert!(!compatible(&newer));
         assert!(!compatible(&Version::new(API_VERSION.major + 1, 0, 0)));
+        if API_VERSION.major > 0 {
+            assert!(!compatible(&Version::new(API_VERSION.major - 1, 0, 0)));
+        }
     }
 }

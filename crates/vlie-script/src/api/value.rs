@@ -44,8 +44,11 @@ fn alloc<'v>(heap: Heap<'v>, doc: &Doc) -> Value<'v> {
 /// field it always has given, and among several the narrowest.
 fn struct_type(fields: &[(&str, Value<'_>)]) -> Option<&'static Type> {
     let fits = |ty: &&&Type| {
-        // An object has calls or a class of its own, and is no struct.
-        let is_record = ty.methods.is_empty() && ty.base.is_none();
+        // An object has calls, a base class, or a custom Starlark type, and is no struct.
+        let is_record = ty.methods.is_empty()
+            && ty.base.is_none()
+            && ty.name != crate::syntax::NODE.name
+            && ty.name != crate::diagnostic::DIAGNOSTIC.name;
         let declared = fields
             .iter()
             .all(|(name, _)| ty.fields.iter().any(|field| field.name == *name));
@@ -158,7 +161,7 @@ pub(crate) fn globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] search: Option<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        run_of(eval)?.enter("skills", eval)?;
+        run_of(eval, "skills")?.enter("skills", eval)?;
         if name.is_some() && search.is_some() {
             return Err(refuse("give `skills` a name or `search`, not both"));
         }
@@ -173,7 +176,7 @@ pub(crate) fn globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] search: Option<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        let run = run_of(eval)?;
+        let run = run_of(eval, "api")?;
         run.enter("api", eval)?;
         let scripts = run.scripts();
         let doc = match (name, search) {
@@ -194,11 +197,11 @@ pub(crate) fn globals(builder: &mut GlobalsBuilder) {
     }
 }
 
-fn run_of<'a>(eval: &Evaluator<'a, '_, '_>) -> starlark::Result<std::sync::Arc<Run>> {
+fn run_of<'a>(eval: &Evaluator<'a, '_, '_>, call: &str) -> starlark::Result<std::sync::Arc<Run>> {
     eval.extra
         .and_then(|extra| extra.downcast_ref::<crate::run::Host>())
         .map(|host| std::sync::Arc::clone(&host.0))
-        .ok_or_else(|| refuse("`api` isn't available here"))
+        .ok_or_else(|| refuse(format!("`{call}` isn't available here")))
 }
 
 fn skill_doc(json: serde_json::Value) -> Doc {

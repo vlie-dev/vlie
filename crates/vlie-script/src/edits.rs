@@ -47,9 +47,12 @@ pub(crate) struct EditSet {
     next_pass: bool,
     format: rustc_hash::FxHashSet<FileId>,
     organize: rustc_hash::FxHashSet<FileId>,
-    /// Incremented after every staging call in `dry_run` / `commit` mode so
-    /// subsequent reads rebuild a per-call staged overlay snapshot.
+    /// Incremented after every `tx` staging call in `dry_run` / `commit` mode so
+    /// stale handles are rejected and subsequent reads project staged edits.
     pub(crate) staged_version: u64,
+    /// Incremented whenever any edit (`tx` or `ctx.edits`) or postprocessing
+    /// selection changes, so cached staged snapshots are never served stale.
+    pub(crate) content_revision: u64,
 }
 
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
@@ -73,7 +76,9 @@ impl<'v> StarlarkValue<'v> for EditsValue {
     }
 }
 
-/// Build the same rename for a preview and for a transform.
+/// Build the same rename for a preview and for a transform, normalizing
+/// compilation-view `FileId`s onto their declaring physical file and grouping
+/// and deduplicating edits across views.
 pub(crate) fn rename_declaration(
     db: &VlieDatabase,
     declaration: &DeclarationValue,
@@ -83,7 +88,24 @@ pub(crate) fn rename_declaration(
         .key
         .symbol(db)
         .ok_or("the declaration is gone")?;
-    vlie_service::rename::rename_declaration(db, symbol, new_name).map_err(|e| e.to_string())
+    let mut tx = vlie_service::rename::rename_declaration(db, symbol, new_name)
+        .map_err(|e| e.to_string())?;
+    for edit in &mut tx.file_edits {
+        edit.file = vlie_salsa::declaring_file(db, edit.file);
+    }
+    let mut grouped = merge::group_file_edits(tx.file_edits);
+    for edit in &mut grouped {
+        edit.edits
+            .sort_by_key(|item| (item.range.start(), item.range.end()));
+        edit.edits.dedup();
+    }
+    tx.file_edits = grouped;
+    for (file, _) in &mut tx.moves {
+        *file = vlie_salsa::declaring_file(db, *file);
+    }
+    tx.moves.sort_unstable();
+    tx.moves.dedup();
+    Ok(tx)
 }
 
 impl EditsValue {
@@ -110,11 +132,9 @@ impl EditsValue {
             + transaction.deletes.len() as u64
             + transaction.moves.len() as u64;
         self.run.charge_items(cost);
-        self.run
-            .edits
-            .lock()
-            .primitives
-            .push(Primitive { name, transaction });
+        let mut edits = self.run.edits.lock();
+        edits.primitives.push(Primitive { name, transaction });
+        edits.content_revision = edits.content_revision.saturating_add(1);
         Ok(NoneType)
     }
 
@@ -149,8 +169,9 @@ impl EditsValue {
             };
             let mut tx = RefactoringTransaction::new(operation);
             let layout = self.run.analysis().format_options(db, file.file).imports;
-            if let Some((range, text)) = block.edit(source.content(db), &remove, &additions, layout)
-            {
+            let content = source.content(db);
+            if let Some((range, text)) = block.edit(content, &remove, &additions, layout) {
+                let text = merge::match_line_endings(&text, content.contains("\r\n"));
                 tx.edit(db, file.file, range, text)
                     .map_err(|e| e.to_string())?;
             }
@@ -202,7 +223,8 @@ impl EditsValue {
                 .ok_or("location is outside the file")?;
             let text = match operation {
                 TextOperation::Before | TextOperation::After => indent(source, range.start(), text),
-                _ => text.to_owned(),
+                TextOperation::Replace => merge::match_line_endings(text, source.contains("\r\n")),
+                TextOperation::Delete => String::new(),
             };
             let mut tx = RefactoringTransaction::new(name);
             if original != text {
@@ -238,18 +260,26 @@ impl TextOperation {
 }
 
 /// Indent inserted lines to the anchor's line, accounting for whitespace
-/// already present on either side of the anchor.
+/// already present on either side of the anchor and preserving CRLF files.
 fn indent(source: &str, offset: TextSize, inserted: &str) -> String {
     if inserted.is_empty() {
         return String::new();
     }
+    let newline = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let at = usize::from(offset);
     let line_start = source[..at].rfind('\n').map_or(0, |newline| newline + 1);
     let line = &source[line_start..];
     let indentation = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
     let consumed = (at - line_start).min(indentation.len());
     let mut result = String::new();
-    let mut lines = inserted.split('\n').peekable();
+    let mut lines = inserted
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .peekable();
     if let Some(first) = lines.next() {
         if !first.is_empty() {
             result.push_str(&indentation[consumed..]);
@@ -257,7 +287,7 @@ fn indent(source: &str, offset: TextSize, inserted: &str) -> String {
         result.push_str(first);
     }
     while let Some(line) = lines.next() {
-        result.push('\n');
+        result.push_str(newline);
         if !line.is_empty() {
             result.push_str(indentation);
             result.push_str(line);
@@ -456,10 +486,21 @@ pub(crate) fn preview_changes(
         merge::MergeMode::Preview,
     )
     .map_err(refuse)?;
+    let edits_by_file: rustc_hash::FxHashMap<FileId, &[vlie_service::transaction::TextEdit]> = tx
+        .file_edits
+        .iter()
+        .map(|edit| (edit.file, edit.edits.as_slice()))
+        .collect();
+    let moves_by_file: rustc_hash::FxHashMap<FileId, &str> = tx
+        .moves
+        .iter()
+        .map(|(file, name)| (*file, name.as_str()))
+        .collect();
+    let deletes_set: rustc_hash::FxHashSet<FileId> = tx.deletes.iter().copied().collect();
     let mut touched: rustc_hash::FxHashSet<FileId> = rustc_hash::FxHashSet::default();
-    touched.extend(tx.file_edits.iter().map(|edit| edit.file));
-    touched.extend(tx.moves.iter().map(|(file, _)| *file));
-    touched.extend(tx.deletes.iter().copied());
+    touched.extend(edits_by_file.keys().copied());
+    touched.extend(moves_by_file.keys().copied());
+    touched.extend(deletes_set.iter().copied());
     let mut touched: Vec<FileId> = touched.into_iter().collect();
     touched.sort_unstable();
     let mut changes = Vec::with_capacity(touched.len() + tx.creates.len());
@@ -468,23 +509,17 @@ pub(crate) fn preview_changes(
             .lookup_file(file)
             .ok_or_else(|| refuse("the file is gone"))?;
         let path = vlie_common::path_from_logical(source.path(db).as_str());
-        if tx.deletes.contains(&file) {
+        if deletes_set.contains(&file) {
             changes.push(crate::snapshot::StagedChange::Delete(path));
             continue;
         }
-        let text: Arc<str> = tx
-            .file_edits
-            .iter()
-            .find(|edit| edit.file == file)
-            .map_or_else(
-                || source.content(db).clone(),
-                |edit| vlie_service::transaction::apply(source.content(db), &edit.edits).into(),
-            );
-        let new_path = tx
-            .moves
-            .iter()
-            .find(|(id, _)| *id == file)
-            .map_or_else(|| path.clone(), |(_, name)| path.with_file_name(name));
+        let text: Arc<str> = edits_by_file.get(&file).map_or_else(
+            || source.content(db).clone(),
+            |edits| vlie_service::transaction::apply(source.content(db), edits).into(),
+        );
+        let new_path = moves_by_file
+            .get(&file)
+            .map_or_else(|| path.clone(), |name| path.with_file_name(name));
         changes.push(crate::snapshot::StagedChange::Edit {
             path,
             new_path,

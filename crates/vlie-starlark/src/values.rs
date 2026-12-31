@@ -16,8 +16,8 @@ use starlark::values::{Heap, Value};
 
 use crate::api::{
     AnnotationDecl, AnnotationValue, ClassDecl, ConfigFile, ConstructorDecl, EnumConstantDecl,
-    FieldDecl, FunctionDecl, FunctionKind, ImportDecl, MethodDecl, NestedDecl, ParamDecl,
-    PropertyDecl, Type, TypeAliasDecl, TypeParamDecl, WildcardBound,
+    FieldDecl, FunctionDecl, ImportDecl, MethodDecl, NestedDecl, ParamDecl, PropertyDecl, Type,
+    TypeAliasDecl, TypeParamDecl,
 };
 
 fn str_value<'v>(heap: Heap<'v>, s: &str) -> Value<'v> {
@@ -64,10 +64,7 @@ pub fn type_value<'v>(heap: Heap<'v>, ty: &Type) -> Value<'v> {
         ])),
         Type::Wildcard { bound } => {
             let (bound_name, bound_type) = match bound {
-                Some((WildcardBound::Extends, t)) => {
-                    (str_value(heap, "extends"), type_value(heap, t))
-                }
-                Some((WildcardBound::Super, t)) => (str_value(heap, "super"), type_value(heap, t)),
+                Some((direction, t)) => (str_value(heap, direction.as_str()), type_value(heap, t)),
                 None => (Value::new_none(), Value::new_none()),
             };
             heap.alloc(AllocStruct([
@@ -104,16 +101,7 @@ pub fn type_value<'v>(heap: Heap<'v>, ty: &Type) -> Value<'v> {
             ),
             ("ret", type_value(heap, ret)),
             ("suspend", Value::new_bool(*suspend)),
-            (
-                "function_kind",
-                str_value(
-                    heap,
-                    match kind {
-                        FunctionKind::Function => "function",
-                        FunctionKind::Reflective => "reflective",
-                    },
-                ),
-            ),
+            ("function_kind", str_value(heap, kind.as_str())),
             ("nullable", str_value(heap, nullable.as_str())),
         ])),
         Type::Other => heap.alloc(AllocStruct([("kind", str_value(heap, "other"))])),
@@ -155,7 +143,7 @@ pub fn annotation_field<'v>(heap: Heap<'v>, a: &AnnotationDecl, name: &str) -> O
 }
 
 /// An annotation: its written and qualified names and its `values`.
-pub fn annotation_value<'v>(heap: Heap<'v>, a: &AnnotationDecl) -> Value<'v> {
+fn annotation_value<'v>(heap: Heap<'v>, a: &AnnotationDecl) -> Value<'v> {
     record(heap, ANNOTATION_FIELDS, |name| {
         annotation_field(heap, a, name)
     })

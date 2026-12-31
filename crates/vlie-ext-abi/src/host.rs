@@ -72,7 +72,7 @@ pub enum PluginFailure {
     #[error("its heap grew past {0} bytes")]
     HeapBudget(usize),
     /// The runtime rejected the plugin's output.
-    #[error("it returned an invalid member: {0}")]
+    #[error("it returned invalid output: {0}")]
     Invalid(String),
 }
 
@@ -97,6 +97,7 @@ pub trait ExtensionHost: Send + Sync {
 
     /// Evaluate one loaded extension on a raw class declaration.
     /// The cancellation probe returns normally and signals when to stop.
+    /// Cancellation takes precedence over [`PluginFailure::NotLoaded`].
     ///
     /// # Errors
     ///
@@ -112,7 +113,7 @@ pub trait ExtensionHost: Send + Sync {
 }
 
 /// Host for databases that do not load extensions.
-#[derive(Default)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct NoExtensions;
 
 impl ExtensionHost for NoExtensions {
@@ -130,5 +131,61 @@ impl ExtensionHost for NoExtensions {
             return Err(CallError::Cancelled);
         }
         Err(PluginFailure::NotLoaded(id.into()).into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Access, ClassKind, Modality};
+
+    fn empty_class() -> ClassDecl {
+        ClassDecl {
+            name: "C".into(),
+            kind: ClassKind::Class,
+            access: Access::Public,
+            modality: Modality::Open,
+            modifiers: Vec::new(),
+            annotations: Vec::new(),
+            type_params: Vec::new(),
+            fields: Vec::new(),
+            properties: Vec::new(),
+            record_components: Vec::new(),
+            constructors: Vec::new(),
+            methods: Vec::new(),
+            nested: Vec::new(),
+            enclosing: Vec::new(),
+            package: SmolStr::default(),
+            imports: Vec::new(),
+            superclass: None,
+            interfaces: Vec::new(),
+            config: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn no_extensions_checks_cancellation_before_not_loaded() {
+        let host = NoExtensions;
+        assert!(host.extensions().is_empty());
+        let cls = empty_class();
+        assert_eq!(
+            host.evaluate("lombok", &cls, &|| true),
+            Err(CallError::Cancelled)
+        );
+        assert_eq!(
+            host.evaluate("lombok", &cls, &|| false),
+            Err(CallError::Failed(PluginFailure::NotLoaded("lombok".into())))
+        );
+    }
+
+    #[test]
+    fn qualified_name_candidates_extracts_dotted_tokens() {
+        let found: Vec<&str> = qualified_name_candidates("").collect();
+        assert!(found.is_empty());
+        let found: Vec<&str> = qualified_name_candidates("... .foo. bar").collect();
+        assert!(found.is_empty());
+        let found: Vec<&str> =
+            qualified_name_candidates("lombok.Getter, com.acme.Outer$Inner.f();").collect();
+        assert_eq!(found, ["lombok.Getter", "com.acme.Outer$Inner.f"]);
     }
 }

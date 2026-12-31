@@ -123,8 +123,9 @@ impl TransactionValue {
             if start > end || content.get(start as usize..end as usize).is_none() {
                 return Err("invalid UTF-8 byte range".to_owned());
             }
+            let text = super::merge::match_line_endings(text, content.contains("\r\n"));
             let mut tx = RefactoringTransaction::new(name);
-            if content.get(start as usize..end as usize) != Some(text) {
+            if content.get(start as usize..end as usize) != Some(text.as_str()) {
                 tx.edit(
                     db,
                     file.file_id(db),
@@ -189,6 +190,9 @@ impl TransactionValue {
     }
 
     fn postprocess(&self, paths: &[&str], format: bool) -> starlark::Result<NoneType> {
+        if paths.is_empty() {
+            return Ok(NoneType);
+        }
         let ids = self
             .run
             .read_base(|db| {
@@ -205,6 +209,7 @@ impl TransactionValue {
         } else {
             edits.organize.extend(ids);
         }
+        edits.content_revision = edits.content_revision.saturating_add(1);
         if self.run.is_staging() {
             edits.staged_version = edits.staged_version.saturating_add(1);
         }
@@ -306,11 +311,18 @@ pub(crate) fn tx_methods(builder: &mut MethodsBuilder) {
             let file = this.file(db, path)?;
             let old = vlie_common::path_from_logical(file.path(db).as_str());
             let entered = Path::new(new_name);
-            let target = if entered.file_name().and_then(|name| name.to_str()) == Some(new_name) {
-                old.with_file_name(new_name)
+            let is_bare_filename = !new_name.contains(['/', '\\', '\0'])
+                && entered.file_name().and_then(|name| name.to_str()) == Some(new_name);
+            let candidate = if is_bare_filename {
+                let shown_old = this.run.shown_path(file.path(db));
+                match shown_old.rsplit_once('/') {
+                    Some((dir, _)) if !dir.is_empty() => format!("{dir}/{new_name}"),
+                    _ => new_name.to_owned(),
+                }
             } else {
-                vlie_common::path_from_logical(&this.path(new_name)?)
+                new_name.to_owned()
             };
+            let target = vlie_common::path_from_logical(&this.path(&candidate)?);
             if target.parent() != old.parent() || target.extension() != old.extension() {
                 return Err("rename_file needs a new filename in the same directory with the same extension".to_owned());
             }
@@ -463,13 +475,16 @@ pub(crate) fn tx_methods(builder: &mut MethodsBuilder) {
         #[starlark(require = named, default = 1000)] limit: i32,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
+        let run = &this.run;
+        if !run.is_staging() {
+            return Err(refuse(crate::run::READ_ONLY_REFUSAL));
+        }
         let limit = Limit::new(limit)?;
         let globs = if paths.items.is_empty() {
             None
         } else {
             Some(crate::workspace::globs(paths.items.iter().copied())?)
         };
-        let run = &this.run;
         run.enter("tx.check", eval)?;
         let found = run.check_staged(globs.as_ref())?;
         let total = found.len();

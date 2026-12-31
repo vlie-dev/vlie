@@ -951,3 +951,54 @@ fn workspace_diagnostics_overlays_preserve_fixes_and_reject_invalid_entries() {
         );
     }
 }
+
+#[test]
+fn top_level_main_respects_source_order_and_positions_reject_past_eol() {
+    let db = workspace(&[("A.java", "// 😀\r\nclass A {\r\n    int x = 1;\r\n}\r\n")]);
+    // Later `def main(args)` overrides earlier `def main(ctx, args)` in source order.
+    let source = r#"
+def main(ctx, args):
+    return 'wrong'
+def main(args):
+    return 'right'
+"#;
+    assert_eq!(json(&db, source), json!("right"));
+
+    // Past-EOL character column and past-EOL UTF-16 column on a CRLF line with
+    // a surrogate pair (`// 😀` has 5 UTF-16 units) must both be refused.
+    assert!(
+        eval(&db, "workspace.file('A.java').node_at((2, 50))").is_err(),
+        "character column past EOL must fail"
+    );
+    assert!(
+        eval(
+            &db,
+            "workspace.file('A.java').node_at(struct(line = 0, character = 6))"
+        )
+        .is_err(),
+        "UTF-16 column past EOL must fail"
+    );
+    // Valid 1-based character column on CRLF line succeeds (`class A {`).
+    assert!(
+        eval(&db, "workspace.file('A.java').node_at((2, 7)).text").is_ok(),
+        "character column within CRLF line must succeed"
+    );
+    // Valid UTF-16 column inside surrogate pair (4) succeeds.
+    assert!(
+        eval(
+            &db,
+            "workspace.file('A.java').node_at(struct(line = 0, character = 4)).text"
+        )
+        .is_ok(),
+        "UTF-16 column inside line must succeed"
+    );
+    // Non-string `path` in a position struct must be refused.
+    assert!(
+        eval(
+            &db,
+            "workspace.file('A.java').node_at(struct(path = 123, line = 2, column = 1))"
+        )
+        .is_err(),
+        "non-string path in Position::unpack must fail"
+    );
+}

@@ -9,7 +9,7 @@ use vlie_ext_abi::{
     qualified_name_candidates,
 };
 
-use crate::{BUNDLED, Budget, Extension, LoadError};
+use crate::{BUNDLED, Budget, Extension, LoadError, Manifest};
 
 /// Where a discovered extension came from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -61,10 +61,11 @@ impl StarlarkHost {
     /// already loaded, or loading exceeds a limit or fails during evaluation.
     /// A failed load leaves the installed extensions unchanged.
     pub fn load_source(&mut self, source: &ExtensionSource) -> Result<(), LoadError> {
-        let extension = Extension::from_files(&source.manifest, &source.entry)?;
-        if self.info.iter().any(|info| info.id == extension.name()) {
-            return Err(LoadError::DuplicateId(extension.name().into()));
+        let manifest = Manifest::parse(&source.manifest)?;
+        if self.info.iter().any(|info| info.id == manifest.id) {
+            return Err(LoadError::DuplicateId(manifest.id));
         }
+        let extension = Extension::load(manifest, &source.entry)?;
         let mut hash = blake3::Hasher::new();
         hash.update(&(source.manifest.len() as u64).to_le_bytes());
         hash.update(source.manifest.as_bytes());

@@ -118,6 +118,26 @@ fn maps_a_wit_edit_to_the_extension_data_model_and_runtime() {
 }
 
 #[test]
+fn maps_java_ident_edit_to_diagnostics_layers_meta_and_dependents() {
+    let graph = sample_graph();
+    let scope = ChangeScope::classify(
+        &graph,
+        vec!["crates/vlie-java-ident/src/lib.rs".to_owned()],
+        true,
+    );
+    assert_eq!(
+        scope.changed_crates,
+        BTreeSet::from(["vlie-java-ident".to_owned()])
+    );
+    assert!(scope.affected_crates.contains("vlie-common"));
+    assert!(scope.affected_crates.contains("vlie-ext-abi"));
+    assert!(scope.affected_crates.contains("vlie-wasm"));
+    assert!(scope.run_all_diagnostics);
+    assert!(scope.run_meta_testsuite);
+    assert!(scope.run_layers);
+}
+
+#[test]
 fn maps_grouped_requirements_edit_to_meta_testsuite() {
     let graph = sample_graph();
     let scope = ChangeScope::classify(

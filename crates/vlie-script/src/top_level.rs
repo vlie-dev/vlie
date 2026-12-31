@@ -36,19 +36,21 @@ enum Binding {
 pub(crate) struct TopLevel {
     args: Vec<Binding>,
     has_main: bool,
-    context_main: bool,
+    direct_context_main: Option<bool>,
+    nested_context_main: bool,
 }
 
 impl TopLevel {
     pub(crate) fn of(module: &AstModule) -> TopLevel {
         let mut found = TopLevel::default();
-        // Each statement with whether it stands in the module itself.
+        // Each statement with whether it stands in the module itself, pushed
+        // in reverse so statements are visited in source order.
         let mut open = vec![(module.statement(), true)];
         while let Some((statement, direct)) = open.pop() {
             let mut nested = |body| open.push((body, false));
             match &statement.node {
                 Statement::Statements(list) => {
-                    open.extend(list.iter().map(|each| (each, direct)));
+                    open.extend(list.iter().rev().map(|each| (each, direct)));
                 }
                 Statement::Assign(assign) => match &assign.lhs.node {
                     Target::Identifier(name) if direct => {
@@ -64,8 +66,8 @@ impl TopLevel {
                 Statement::AssignModify(target, _, _) => found.bind_target(&target.node),
                 Statement::If(_, body) => nested(body),
                 Statement::IfElse(_, bodies) => {
-                    nested(&bodies.0);
                     nested(&bodies.1);
+                    nested(&bodies.0);
                 }
                 Statement::For(each) => {
                     found.bind_target(&each.var.node);
@@ -74,12 +76,17 @@ impl TopLevel {
                 Statement::Def(function) => {
                     found.bind(&function.name.node.ident, Binding::Other);
                     if function.name.node.ident == MAIN {
-                        found.context_main = function.params.len() == 2
+                        let takes_ctx = function.params.len() == 2
                             && function
                                 .params
                                 .first()
                                 .and_then(|param| param.node.ident())
                                 .is_some_and(|name| name.node.ident == "ctx");
+                        if direct {
+                            found.direct_context_main = Some(takes_ctx);
+                        } else {
+                            found.nested_context_main = takes_ctx;
+                        }
                     }
                 }
                 Statement::Load(load) => {
@@ -125,7 +132,7 @@ impl TopLevel {
 
     /// Whether `main` receives the transform context and arguments.
     pub(crate) fn context_main(&self) -> bool {
-        self.context_main
+        self.direct_context_main.unwrap_or(self.nested_context_main)
     }
 
     /// Whether the top level binds `ARGS` in any form.

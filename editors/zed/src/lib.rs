@@ -32,9 +32,23 @@ struct ZedHost<'a> {
     id: &'a LanguageServerId,
 }
 
+/// Whether `path` is an existing non-empty regular file.
+fn is_non_empty_file(path: &str) -> bool {
+    fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+}
+
+/// Removes a directory or stray file at `path`, if anything exists there.
+fn remove_path(path: &str) {
+    // A missing path is the usual case, and a leftover directory or stray file
+    // is replaced by the next download.
+    if fs::remove_dir_all(path).is_err() {
+        let _ = fs::remove_file(path);
+    }
+}
+
 impl resolve::Host for ZedHost<'_> {
     fn is_file(&self, path: &str) -> bool {
-        fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
+        is_non_empty_file(path)
     }
 
     fn download(&mut self, url: &str, dir: &str, zip: bool) -> Result<(), String> {
@@ -55,9 +69,7 @@ impl resolve::Host for ZedHost<'_> {
     }
 
     fn remove_dir_all(&mut self, path: &str) {
-        // A missing directory is the usual case, and a leftover one is
-        // replaced by the next download.
-        let _ = fs::remove_dir_all(path);
+        remove_path(path);
     }
 
     fn set_downloading(&mut self, downloading: bool) {
@@ -82,13 +94,14 @@ impl zed::Extension for VlieExtension {
         id: &LanguageServerId,
         worktree: &Worktree,
     ) -> Result<Command> {
-        let (os, arch) = zed::current_platform();
-        let platform = release::platform_name(os.into(), arch.into());
         let user = LspSettings::for_worktree(SERVER_NAME, worktree).ok();
         let mode = settings::source_mode(user.as_ref());
+        let (os, arch) = zed::current_platform();
+        let os: Os = os.into();
+        let platform = release::platform_name(os, arch.into());
         let program = resolve::resolve(&mut ZedHost { id }, VERSION, platform, mode)?;
         let binary = user.and_then(|settings| settings.binary);
-        Ok(settings::command(program, binary, worktree.shell_env()))
+        Ok(settings::command(program, binary, worktree.shell_env(), os))
     }
 
     fn language_server_initialization_options(
@@ -131,3 +144,33 @@ impl From<zed::Architecture> for Arch {
 }
 
 zed::register_extension!(VlieExtension);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_files_and_directories_are_not_valid_binaries() {
+        let base = std::env::temp_dir().join(format!("vlie-zed-lib-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let empty = base.join("empty");
+        fs::write(&empty, b"").unwrap();
+        assert!(!is_non_empty_file(empty.to_str().unwrap()));
+
+        let non_empty = base.join("vlie");
+        fs::write(&non_empty, b"bin").unwrap();
+        assert!(is_non_empty_file(non_empty.to_str().unwrap()));
+
+        assert!(!is_non_empty_file(base.to_str().unwrap()));
+        assert!(!is_non_empty_file(base.join("missing").to_str().unwrap()));
+
+        // Stray regular files at a staging/install path are also cleaned up.
+        remove_path(non_empty.to_str().unwrap());
+        assert!(!non_empty.exists());
+
+        remove_path(base.to_str().unwrap());
+        assert!(!base.exists());
+    }
+}

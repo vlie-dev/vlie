@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`) and 33 member crates: `crates/vlied` and the `crates/vlie-*` crates                                                                                                                                                                                                                    |
+| Owning crates        | Workspace root `vlie` (`src/`) and 34 member crates: `crates/vlied` and the `crates/vlie-*` crates                                                                                                                                                                                                                    |
 
 ## Scope
 
@@ -179,6 +179,7 @@ graph TD
  WASM["WebAssembly engine: vlie-wasm"]
  EXT["Extension data model and host contract: vlie-ext-abi"]
  CMN["Common: vlie-common"]
+ JID["Java identifier classes: vlie-java-ident"]
 
  BIN --> CLI
  BIN --> IPC
@@ -186,6 +187,8 @@ graph TD
  CLI --> IPC
  CLI --> USR
  CMN --> USR
+ CMN --> JID
+ EXT --> JID
  PRJ --> USR
  BIN --> LSP
  BIN --> MCP
@@ -259,12 +262,16 @@ Key structural properties of the workspace graph:
 - `vlie-vfs` depends on `vlie-common`; `vlie-project` depends on
   `vlie-common` and `vlie-config`. Neither depends on `vlie-salsa`;
   `vlie-workspace` bridges them into `vlie-salsa` (`SPC-0150`).
-- `vlie-ipc` and `vlie-config` have no workspace crate dependencies.
+- `vlie-ipc`, `vlie-config`, and `vlie-java-ident` have no workspace
+  crate dependencies. `vlie-java-ident` sits at layer -1 and provides
+  the JLS 3.8 Java identifier character classes shared by `vlie-common`
+  and `vlie-ext-abi`.
 - `vlie-store` depends on `vlie-common` for the `FileId` archive
   adapter.
-- `vlie-ext-abi` has no workspace crate dependencies, and its dependency
-  tree holds no `starlark`, `salsa`, or `rowan`. `vlie-starlark` depends
-  on `vlie-ext-abi` alone among workspace crates, as does `vlie-wasm`.
+- `vlie-ext-abi` depends only on `vlie-java-ident` among workspace
+  crates, and its dependency tree holds no `starlark`, `salsa`, or
+  `rowan`. `vlie-starlark` depends on `vlie-ext-abi` alone among
+  workspace crates, as does `vlie-wasm`.
 - `vlie-formatter` depends only on `vlie-parser` and `vlie-common`
   (never `vlie-salsa`) and runs per-file formatting outside Salsa
   (`SPC-0110`, `SPC-0340`).
@@ -309,7 +316,7 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises the root `vlie` crate plus 33 member crates
+The workspace comprises the root `vlie` crate plus 34 member crates
 declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 `vlied` together (`default-members`):
 
@@ -319,6 +326,7 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlied`             | The engine binary (`crates/vlied/src/main.rs`), the background daemon (`crates/vlied/src/daemon.rs`), `vlie check` orchestration (`crates/vlied/src/check.rs`), formatters (`text`, `compact`, `json`, `sarif`, `agent`, `github`, `gitlab`), script loading and live edits (`crates/vlied/src/script.rs`), and `vlie bench workspace`                                                                                                                        |
 | `vlie-ipc`          | Per-user local endpoints, listen addresses, peer and token checks, and the daemon wire protocol ([SPC-0755](SPC-0755-daemon.md))                                                                                                                                                                                                                                                                                                                              |
 | `vlie-config`       | Per-user configuration directory, daemon schema, defaults, environment precedence (`SPC-0770`), and the CLI and LSP release-notice worker (`SPC-0884`).                                                                                                                                                                                                                                                                                                       |
+| `vlie-java-ident`   | Layer `-1` leaf crate providing JLS 3.8 Java identifier character classes (`is_java_identifier_start`, `is_java_identifier_part`, `is_java_identifier_ignorable`, `is_java_identifier_chars`) shared by `vlie-common` and `vlie-ext-abi`; depends on no workspace crate                                                                                                                                                                                       |
 | `vlie-common`       | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                                                                                                                                                                                                                                                                                                  |
 | `vlie-store`        | Workspace and shared library LMDB environments (`heed`), each with ten versioned tables of checksummed values (`rkyv` archives, and raw little-endian integers in `body_cost`) and a metadata table (`SPC-0175`)                                                                                                                                                                                                                                              |
 | `vlie-ext-abi`      | Versioned extension data model and host contract: declaration view, member outputs, facts, plugin output and failure, `FilePrecondition`, `ExtensionHost`, `ActiveExtensions`, `API_VERSION` with its compatibility rule, and `SCRIPT_API_VERSION` (`SPC-0330`), checked against `wit/vlie-ext.wit` (`SPC-0333`); depends on no runtime                                                                                                                       |
@@ -588,7 +596,7 @@ projects. The local benchmarks measure performance on other workspaces
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package and all 33 member crates
+Every workspace crate (the root `vlie` package and all 34 member crates
 under `crates/`) inherits `[lints] workspace = true` from root
 `Cargo.toml`, with `[workspace.lints.clippy]` and root `clippy.toml`
 enforcing Vlie's Rust hygiene rules at compile time (`REQ-6213`,

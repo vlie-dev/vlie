@@ -36,6 +36,11 @@
 //! | Concurrent loads never observe partial cache files. | concurrency or cancellation | REQ-1428 | `tests::concurrent_cache_loads_never_observe_partial_files` |
 //! | Refused packs are never cached and symlinks at cache paths are ignored. | an error path that no source file can reach | REQ-8810, REQ-8816 | `tests::refused_pack_is_never_cached_and_symlink_cache_entry_is_ignored` |
 //! | A damaged component is admitted or refused without a panic. | an error path that no source file can reach | REQ-8810 | `tests::a_damaged_component_is_admitted_or_refused` |
+//! | Core modules, duplicate ids, incompatible versions, and pre-call cancellations are rejected cleanly. | an error path that no source file can reach | REQ-1432, REQ-8814 | `tests::core_module_duplicate_version_and_cancel_precedence_hold` |
+//! | Store handle-limit errors surface their cause cleanly. | an error path that no source file can reach | REQ-8813, REQ-8814 | `unit_tests::handle_limit_error_surfaces_reason` |
+//! | Oversized compiled cache payloads are refused before writing to disk. | an error path that no source file can reach | REQ-8816 | `cache::tests::write_atomic_refuses_payload_over_limit` |
+//! | Unix FIFO cache entries open non-blocking and are refused as non-regular files. | an error path that no source file can reach | REQ-8810, REQ-8816 | `cache::tests::fifo_cache_entry_does_not_block_and_is_ignored` |
+//! | Opened Windows reparse-point cache attributes are refused after opening. | an error path that no source file can reach | REQ-8810, REQ-8816 | `cache::tests::windows_reparse_point_attribute_check_refuses_reparse_flag` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -53,7 +58,7 @@ use sha2::{Digest, Sha256};
 use vlie_ext_abi::{
     CallError, ClassDecl, ExtensionHost, ExtensionInfo, PluginFailure, PluginOutput,
 };
-use wasmtime::component::{Component, Instance, InstancePre};
+use wasmtime::component::{Component, Instance, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, Trap, WasmFeatures};
 
 use crate::imports::{CallState, linker, with_cancellation};
@@ -85,6 +90,7 @@ pub enum LoadError {
 }
 
 /// A binary component and its verified identity, supplied by the workspace.
+#[derive(Debug)]
 pub struct PackSource<'a> {
     /// Descriptor whose content hash is the pinned SHA-256 of the component.
     pub info: ExtensionInfo,
@@ -94,11 +100,31 @@ pub struct PackSource<'a> {
     pub bytes: &'a [u8],
 }
 
+/// Lazily constructed engine, reviewed WIT linker, and cached config digest.
+struct CompiledEngine {
+    engine: Engine,
+    linker: Linker<CallState>,
+    config_hash: [u8; 32],
+}
+
+impl CompiledEngine {
+    fn from_engine(engine: Engine) -> wasmtime::Result<Self> {
+        let linker = linker(&engine)?;
+        let config_hash = cache::engine_config_hash(&engine);
+        Ok(Self {
+            engine,
+            linker,
+            config_hash,
+        })
+    }
+}
+
 /// An immutable collection of admitted components. An empty host needs no engine.
 #[derive(Default)]
 pub struct WasmHost {
-    engine: Option<Engine>,
+    compiled: Option<CompiledEngine>,
     cache: Option<cache::DiskCache>,
+    #[cfg(test)]
     compilations: u64,
     components: Vec<InstancePre<CallState>>,
     info: Vec<ExtensionInfo>,
@@ -128,8 +154,9 @@ impl WasmHost {
 
     #[cfg(test)]
     fn with_engine_and_cache(engine: Engine, cache: cache::DiskCache) -> Self {
+        let compiled = CompiledEngine::from_engine(engine).expect("valid test engine");
         Self {
-            engine: Some(engine),
+            compiled: Some(compiled),
             cache: Some(cache),
             ..Self::default()
         }
@@ -138,6 +165,11 @@ impl WasmHost {
     #[cfg(test)]
     fn compilations(&self) -> u64 {
         self.compilations
+    }
+
+    #[cfg(test)]
+    fn engine(&self) -> Option<&Engine> {
+        self.compiled.as_ref().map(|compiled| &compiled.engine)
     }
 
     /// Validate and compile one pack before publishing its descriptor.
@@ -169,34 +201,40 @@ impl WasmHost {
             return Err(LoadError::Version(info.id.to_string(), version));
         }
         admission::check(bytes).map_err(|error| failure(error.to_string()))?;
-        let engine = match &self.engine {
-            Some(engine) => engine,
-            None => self
-                .engine
-                .insert(engine().map_err(|error| failure(format!("{error:#}")))?),
+        let compiled = match &self.compiled {
+            Some(compiled) => compiled,
+            None => {
+                let created = engine()
+                    .and_then(CompiledEngine::from_engine)
+                    .map_err(|error| failure(format!("{error:#}")))?;
+                self.compiled.insert(created)
+            }
         };
-        let (component, cache_hit) = if let Some(component) = self
-            .cache
-            .as_ref()
-            .and_then(|cache| cache.load(engine, &info.content_hash))
-        {
+        let (component, cache_hit) = if let Some(component) =
+            self.cache.as_ref().and_then(|cache| {
+                cache.load(&compiled.engine, &compiled.config_hash, &info.content_hash)
+            }) {
             (component, true)
         } else {
-            let component = Component::from_binary(engine, bytes)
+            let component = Component::from_binary(&compiled.engine, bytes)
                 .map_err(|error| failure(format!("{error:#}")))?;
-            self.compilations = self.compilations.saturating_add(1);
+            #[cfg(test)]
+            {
+                self.compilations = self.compilations.saturating_add(1);
+            }
             (component, false)
         };
-        for (name, _) in component.component_type().imports(engine) {
+        for (name, _) in component.component_type().imports(&compiled.engine) {
             if !imports::allowed_interface(name) {
                 return Err(failure(format!("refused import `{name}`")));
             }
         }
-        let pre = linker(engine)
-            .and_then(|linker| linker.instantiate_pre(&component))
+        let pre = compiled
+            .linker
+            .instantiate_pre(&component)
             .map_err(|error| failure(format!("refused import: {error:#}")))?;
         if !cache_hit && let Some(cache) = &self.cache {
-            cache.store(engine, &info.content_hash, &component);
+            cache.store(&compiled.config_hash, &info.content_hash, &component);
         }
         self.components.push(pre);
         self.info.push(info);
@@ -210,6 +248,12 @@ impl WasmHost {
         cancelled: &dyn Fn() -> bool,
         execute: impl FnOnce(&mut Store<CallState>, Instance) -> wasmtime::Result<T>,
     ) -> Run<T> {
+        if cancelled() {
+            return Run {
+                result: Err(CallError::Cancelled),
+                fuel: 0,
+            };
+        }
         let Some(component) = self
             .info
             .iter()
@@ -221,12 +265,6 @@ impl WasmHost {
                 fuel: 0,
             };
         };
-        if cancelled() {
-            return Run {
-                result: Err(CallError::Cancelled),
-                fuel: 0,
-            };
-        }
         let engine = component.engine();
         let mut store = Store::new(engine, CallState::default());
         store.limiter(|state| &mut state.limits);
@@ -247,29 +285,40 @@ impl WasmHost {
             Err(CallError::Cancelled)
         } else {
             result.map_err(|error| {
-                let reason = if let Some(limit) = state.limits.exceeded {
-                    limit.to_string()
-                } else if let Some(trap) = error.downcast_ref::<Trap>() {
-                    match trap {
-                        Trap::OutOfFuel => format!("fuel exhausted after {FUEL} units"),
-                        Trap::HostcallFuelExhausted => {
-                            format!("hostcall fuel exhausted at {HOSTCALL_BYTES} bytes")
-                        }
-                        other => other.to_string(),
-                    }
-                } else {
-                    let cause = error.root_cause().to_string();
-                    if cause.starts_with("resource limit exceeded: ") {
-                        cause
-                    } else {
-                        tracing::warn!(pack = id, rule, error = %format_args!("{error:#}"), "component execution failed");
-                        "component execution failed".to_owned()
-                    }
-                };
+                let reason = execution_error_reason(state.limits.exceeded, &error, id, rule);
                 PluginFailure::Error(format!("pack {id}, rule {rule}: {reason}")).into()
             })
         };
         Run { result, fuel }
+    }
+}
+
+fn execution_error_reason(
+    exceeded: Option<limits::Exceeded>,
+    error: &wasmtime::Error,
+    id: &str,
+    rule: &str,
+) -> String {
+    if let Some(limit) = exceeded {
+        limit.to_string()
+    } else if let Some(trap) = error.downcast_ref::<Trap>() {
+        match trap {
+            Trap::OutOfFuel => format!("fuel exhausted after {FUEL} units"),
+            Trap::HostcallFuelExhausted => {
+                format!("hostcall fuel exhausted at {HOSTCALL_BYTES} bytes")
+            }
+            other => other.to_string(),
+        }
+    } else {
+        let cause = error.root_cause().to_string();
+        if cause.starts_with("resource limit exceeded: ")
+            || cause.contains("store handle limit exceeded")
+        {
+            cause
+        } else {
+            tracing::warn!(pack = id, rule, error = %format_args!("{error:#}"), "component execution failed");
+            "component execution failed".to_owned()
+        }
     }
 }
 
@@ -322,6 +371,26 @@ fn engine() -> wasmtime::Result<Engine> {
         .max_wasm_stack(STACK_BYTES)
         .wasm_backtrace_max_frames(None);
     Engine::new(&config)
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::execution_error_reason;
+
+    #[test]
+    fn handle_limit_error_surfaces_reason() {
+        let err =
+            wasmtime::Error::msg("cannot allocate another handle: store handle limit exceeded");
+        assert_eq!(
+            execution_error_reason(None, &err, "p", "members"),
+            "cannot allocate another handle: store handle limit exceeded"
+        );
+        let other = wasmtime::Error::msg("internal detail");
+        assert_eq!(
+            execution_error_reason(None, &other, "p", "members"),
+            "component execution failed"
+        );
+    }
 }
 
 #[cfg(test)]

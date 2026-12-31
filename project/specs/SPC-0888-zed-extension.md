@@ -13,7 +13,7 @@ states: [REQ-8829, REQ-0797]
 | Field                | Value                                                                                                                                                                                                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Partially implemented** — the extension starts `vlie lsp` for Java and Kotlin, resolves the binary, forwards settings, and builds to WebAssembly in CI. It contributes the sync task and documents format on save. It ships no Tree-sitter queries and no registry publication. |
-| Owning paths         | `editors/zed/` (`extension.toml`, `Cargo.toml`, `src/`, `languages/`, `tests/`, `mise.toml`), `crates/vlie-xtask/src/check_zed.rs`, and `.github/workflows/editor-zed.yml`.                                                                                                       |
+| Owning paths         | `editors/zed/` (`extension.toml`, `Cargo.toml`, `src/`, `languages/`, `mise.toml`), `crates/vlie-xtask/src/check_zed.rs`, and `.github/workflows/editor-zed.yml`.                                                                                                                 |
 
 ## Scope
 
@@ -78,16 +78,19 @@ When the path is unset, `language_server_command` resolves the rest:
   renamed into place only then, so a download that stops part way leaves
   no binary to reuse. A failed attempt removes its staging directory,
   and the next start downloads again. The extension verifies that both
-  `vlie` and `vlied` exist in the cache or staged release directory and
-  makes both executable. The API does not expose a workspace trust
-  decision or initialize response. Automatic resolution therefore uses
-  the release pair in the extension's own working directory. Users
-  choose a system installation explicitly by setting the absolute
-  `lsp.vlie.binary.path` after inspecting its protocol. The API supports
-  Zed hosts predating native worktree trust.
+  `vlie` and `vlied` exist as non-empty regular files in the cache or
+  staged release directory and makes both executable. The API does not
+  expose a workspace trust decision or initialize response. Automatic
+  resolution therefore uses the release pair in the extension's own
+  working directory. Users choose a system installation explicitly by
+  setting the absolute `lsp.vlie.binary.path` after inspecting its
+  protocol. The API supports Zed hosts predating native worktree trust.
   `lsp.vlie.settings.vlie.server.source` accepts `auto` and `bundled`
   for the matching release path, or `system` to require an explicit
-  binary path and refuse downloads.
+  binary path and refuse downloads with an error naming
+  `lsp.vlie.binary.path`, `lsp.vlie.binary.arguments` (`["lsp"]`),
+  `lsp.vlie.settings.vlie.server.source`, and the `v<version>` release
+  URL.
 
 The platform comes from `zed::current_platform()`, which in remote
 development reports the remote host, so a remote host gets its own
@@ -98,8 +101,9 @@ host's libc. A 32-bit x86 host has no archive.
 
 The command's arguments are `lsp.vlie.binary.arguments`, else `lsp`, and
 its environment is the worktree's shell environment with
-`lsp.vlie.binary.env` over it. The extension sets
-`VLIE_BUNDLED_SERVER=1` on its matching-release command to suppress
+`lsp.vlie.binary.env` over it (matching keys case-insensitively on
+Windows). The extension sets `VLIE_BUNDLED_SERVER=1` on its
+matching-release command (replacing any existing entry) to suppress
 server release notices (`REQ-0797`). The downloaded archive is not
 checked against its published `.sha256` file, because Zed unpacks it
 without handing it to the extension, so the download relies on HTTPS and
@@ -165,14 +169,15 @@ on the changes that `SPC-0880` lists, to which `grammars/tree-sitter/`,
 `cargo xtask check-zed`, the root `Cargo.toml` and
 `rust-toolchain.toml`, this specification, and the release workflows
 add. It runs `mise run //zed:format`, `lint`, `test`, `parity`, and
-`build`, the stages of `mise run //zed:ci`: formatting, Clippy with
-`-D warnings` for `wasm32-wasip2`, the crate's unit tests,
-`cargo xtask check-zed`, and a release build to `wasm32-wasip2` with
-`RUSTFLAGS=-D warnings`. `cargo xtask check-zed` fails when a grammar's
-`repository` or `commit` in `extension.toml` differs from `pins.toml`,
-when the two name different grammars, or when the version in
-`extension.toml`, `Cargo.toml` or `Cargo.lock` differs from the
-workspace's server version.
+`build`, the stages of `mise run //zed:ci`: formatting, `--locked`
+Clippy with `-D warnings` for `wasm32-wasip2`, the crate's `--locked`
+unit tests, the `--locked` tests of `cargo xtask check-zed`,
+`cargo xtask check-zed`, and a `--locked` release build to
+`wasm32-wasip2` with `RUSTFLAGS=-D warnings`. `cargo xtask check-zed`
+fails when a grammar's `repository` or `commit` in `extension.toml`
+differs from `pins.toml`, when the two name different grammars, or when
+the version in `extension.toml`, `Cargo.toml` or `Cargo.lock` differs
+from the workspace's server version.
 
 ## Failure paths
 

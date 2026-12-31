@@ -22,7 +22,9 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{SourceFile, VlieDatabase};
 
 use crate::place::Place;
-use crate::run::Run;
+use crate::run::{Run, Stop, stopped};
+
+const STALE_NODE: &str = "stale node handle: re-query after staging edits";
 
 type Element = NodeOrToken<SyntaxNode, SyntaxToken>;
 
@@ -33,6 +35,8 @@ pub(crate) struct NodeValue {
     pub(crate) run: Arc<Run>,
     #[allocative(skip)]
     file: FileId,
+    /// Staging version of the snapshot that issued this handle (`0` for base).
+    snapshot_version: u64,
     /// The index of each child to descend to from the root.
     #[allocative(skip)]
     way: Box<[u32]>,
@@ -65,15 +69,30 @@ fn root(db: &VlieDatabase, file: SourceFile) -> SyntaxNode {
 }
 
 impl NodeValue {
-    fn new(run: &Arc<Run>, file: FileId, way: Box<[u32]>, element: &Element) -> NodeValue {
+    fn new(
+        run: &Arc<Run>,
+        file: FileId,
+        snapshot_version: u64,
+        way: Box<[u32]>,
+        element: &Element,
+    ) -> NodeValue {
         NodeValue {
             run: Arc::clone(run),
             file,
+            snapshot_version,
             way,
             kind: element.kind(),
             range: element.text_range(),
             is_token: element.as_token().is_some(),
         }
+    }
+
+    fn ensure_fresh_attr(&self) -> starlark::Result<()> {
+        if self.snapshot_version != self.run.handle_version() {
+            self.run.stop(Stop::Raised(STALE_NODE.to_owned()));
+            return Err(stopped());
+        }
+        Ok(())
     }
 
     /// The innermost node of `file` that holds `offset`: the parent of the
@@ -94,7 +113,13 @@ impl NodeValue {
             .collect();
         way.reverse();
         let element = NodeOrToken::Node(node);
-        Some(NodeValue::new(run, file.file_id(db), way.into(), &element))
+        Some(NodeValue::new(
+            run,
+            file.file_id(db),
+            run.handle_version(),
+            way.into(),
+            &element,
+        ))
     }
 
     fn element(&self, db: &VlieDatabase) -> Option<Element> {
@@ -110,9 +135,16 @@ impl NodeValue {
     }
 
     fn attribute<'v>(&self, name: &str, heap: Heap<'v>) -> starlark::Result<Option<Value<'v>>> {
+        self.ensure_fresh_attr()?;
         let run = &self.run;
         let node = |way: Box<[u32]>, element: &Element| {
-            heap.alloc(NodeValue::new(run, self.file, way, element))
+            heap.alloc(NodeValue::new(
+                run,
+                self.file,
+                self.snapshot_version,
+                way,
+                element,
+            ))
         };
         Ok(Some(match name {
             "kind" => heap.alloc(format!("{:?}", self.kind)),
@@ -178,8 +210,15 @@ impl NodeValue {
 #[starlark_value(type = "node")]
 impl<'v> StarlarkValue<'v> for NodeValue {
     fn get_attr(&self, name: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        // As for a declaration, a failed read is the run's own error.
-        self.attribute(name, heap).ok().flatten()
+        match self.attribute(name, heap) {
+            Ok(value) => value,
+            Err(error) => {
+                if !self.run.is_stopped() {
+                    self.run.stop(Stop::Raised(error.to_string()));
+                }
+                None
+            }
+        }
     }
 
     fn dir_attr(&self) -> Vec<String> {
@@ -187,9 +226,11 @@ impl<'v> StarlarkValue<'v> for NodeValue {
     }
 
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
-        Ok(other
-            .downcast_ref::<NodeValue>()
-            .is_some_and(|other| other.file == self.file && other.way == self.way))
+        Ok(other.downcast_ref::<NodeValue>().is_some_and(|other| {
+            other.file == self.file
+                && other.snapshot_version == self.snapshot_version
+                && other.way == self.way
+        }))
     }
 }
 

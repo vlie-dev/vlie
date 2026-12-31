@@ -87,6 +87,32 @@ impl LineIndex {
         }
         byte_offset
     }
+
+    /// Convert a UTF-16 column to a byte column within `line`, returning `None`
+    /// when `line` is out of range or `utf16_col` lies past the line's end
+    /// (excluding `\r` and `\n`). A column inside a surrogate pair clamps to
+    /// the start of that character.
+    pub fn from_utf16_col_checked(&self, source: &str, line: u32, utf16_col: u32) -> Option<u32> {
+        let line_start = usize::try_from(*self.line_starts.get(line as usize)?).ok()?;
+        let line_text = source.get(line_start..)?;
+        let mut byte_offset = 0u32;
+        let mut utf16_offset = 0u32;
+        for ch in line_text.chars() {
+            if ch == '\n' || ch == '\r' {
+                break;
+            }
+            if utf16_offset == utf16_col {
+                return Some(byte_offset);
+            }
+            let next_utf16 = utf16_offset.saturating_add(ch.len_utf16() as u32);
+            if next_utf16 > utf16_col {
+                return Some(byte_offset);
+            }
+            utf16_offset = next_utf16;
+            byte_offset = byte_offset.checked_add(ch.len_utf8() as u32)?;
+        }
+        (utf16_offset == utf16_col).then_some(byte_offset)
+    }
 }
 
 #[cfg(test)]
@@ -151,5 +177,19 @@ mod tests {
         // A column inside the character or past the text has no conversion.
         assert_eq!(idx.to_utf16_col(source, 0, 2), 2);
         assert_eq!(idx.to_utf16_col(source, 0, 9), 9);
+
+        // Checked UTF-16 conversion handles surrogate boundaries, EOL, and CRLF.
+        assert_eq!(idx.from_utf16_col_checked(source, 0, 0), Some(0));
+        assert_eq!(idx.from_utf16_col_checked(source, 0, 1), Some(1));
+        assert_eq!(idx.from_utf16_col_checked(source, 0, 2), Some(1)); // inside 😀
+        assert_eq!(idx.from_utf16_col_checked(source, 0, 3), Some(5)); // 'b'
+        assert_eq!(idx.from_utf16_col_checked(source, 0, 4), Some(6)); // EOL
+        assert_eq!(idx.from_utf16_col_checked(source, 0, 5), None); // past EOL
+        assert_eq!(idx.from_utf16_col_checked(source, 1, 0), None); // past EOF
+
+        let crlf = "a😀\r\nb";
+        let crlf_idx = LineIndex::new(crlf);
+        assert_eq!(crlf_idx.from_utf16_col_checked(crlf, 0, 3), Some(5));
+        assert_eq!(crlf_idx.from_utf16_col_checked(crlf, 0, 4), None);
     }
 }

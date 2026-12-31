@@ -150,9 +150,7 @@ pub enum ManifestError {
     Api { needs: String },
     #[error("it needs script API {needs}, and this Vlie offers {SCRIPT_API_VERSION}")]
     ScriptApi { needs: String },
-    #[error(
-        "kinds {0:?} hold one this Vlie doesn't run; it runs `plugin`, `script` and `transform`"
-    )]
+    #[error("kinds {0:?} must be unique and drawn from `plugin`, `script` and `transform`")]
     Kinds(Vec<String>),
     #[error("kinds hold `{kind}`, so the manifest needs a [{table}] table")]
     MissingTable {
@@ -184,6 +182,8 @@ pub enum ManifestError {
     Enable,
     #[error("`library` `{0}` isn't a `group:artifact` coordinate")]
     Library(String),
+    #[error("`library_versions` requires `library`")]
+    LibraryVersionsWithoutLibrary,
     #[error("config file `{0}` isn't a bare file name")]
     Config(String),
     #[error("config_import `{0}` isn't one word of letters")]
@@ -263,7 +263,7 @@ struct RawEnable {
 }
 
 /// Whether `id` is a lowercase extension name.
-pub fn is_extension_id(id: &str) -> bool {
+pub(crate) fn is_extension_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id
@@ -274,8 +274,7 @@ pub fn is_extension_id(id: &str) -> bool {
 fn is_relative_star_path(path: &str) -> bool {
     path.ends_with(".star")
         && !path.starts_with('/')
-        && !path.contains('\\')
-        && !path.contains(':')
+        && !path.contains(['\\', ':', '\0'])
         && path
             .split('/')
             .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
@@ -334,7 +333,7 @@ impl Library {
         let coordinate = match (coordinate, versions) {
             (Some(coordinate), _) => coordinate,
             (None, None) => return Ok(None),
-            (None, Some(_)) => return Err(ManifestError::Library(String::new())),
+            (None, Some(_)) => return Err(ManifestError::LibraryVersionsWithoutLibrary),
         };
         let mut parts = coordinate.split(':');
         let valid = matches!(
@@ -429,7 +428,13 @@ impl ScriptManifest {
 }
 
 fn precondition(value: String) -> Result<FilePrecondition, ManifestError> {
-    if value.contains(['/', '*', '?', '[', ']', '{', '}', '\\']) {
+    if value.contains(['/', '*', '?', '[', ']', '{', '}', '\\', '\0']) {
+        if value.starts_with('/')
+            || value.contains(['\\', '\0'])
+            || value.split('/').any(|segment| segment == "..")
+        {
+            return Err(ManifestError::Precondition(value));
+        }
         globset::GlobBuilder::new(&value)
             .literal_separator(true)
             .build()
@@ -442,12 +447,18 @@ fn precondition(value: String) -> Result<FilePrecondition, ManifestError> {
     }
 }
 
+/// Whether `range` holds `host` or an earlier minor version in the same major
+/// line whose stable calls `host` still offers.
+fn admits_script_api_for(range: &VersionReq, host: &Version) -> bool {
+    let first_minor = u64::from(host.major == 0);
+    range.matches(host)
+        || (first_minor..host.minor).any(|minor| range.matches(&Version::new(host.major, minor, 0)))
+}
+
 /// Whether `range` holds this script API version or an earlier minor one,
 /// whose stable calls this version still offers.
 fn admits_an_offered_script_api(range: &VersionReq) -> bool {
-    range.matches(&HOST_SCRIPT_API)
-        || (1..HOST_SCRIPT_API.minor)
-            .any(|minor| range.matches(&Version::new(HOST_SCRIPT_API.major, minor, 0)))
+    admits_script_api_for(range, &HOST_SCRIPT_API)
 }
 
 impl Manifest {
@@ -473,7 +484,10 @@ impl Manifest {
             reason: e.to_string(),
         })?;
         let api = version_req("api", &ext.api)?;
+        let mut seen_kinds = std::collections::BTreeSet::new();
+        let has_duplicate_kind = ext.kinds.iter().any(|k| !seen_kinds.insert(k.as_str()));
         if ext.kinds.is_empty()
+            || has_duplicate_kind
             || ext
                 .kinds
                 .iter()
@@ -494,7 +508,7 @@ impl Manifest {
         let transform = of_kind(is_transform, "transform", "transform", raw.transform)?;
         if !is_script && !is_transform && ext.script_api.is_some() {
             return Err(ManifestError::StrayKey {
-                kind: "script",
+                kind: "script` or `transform",
                 key: "script_api",
             });
         }
@@ -544,5 +558,23 @@ impl Manifest {
             Some(range) if range.matches(&HOST_SCRIPT_API) => Stability::Experimental,
             _ => Stability::Stable,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offered_script_api_includes_minor_zero_for_major_one_and_excludes_zero_zero() {
+        let host_v1 = Version::new(1, 2, 0);
+        let req_1_0 = VersionReq::parse("=1.0.0").unwrap();
+        assert!(admits_script_api_for(&req_1_0, &host_v1));
+
+        let host_v0 = Version::new(0, 2, 0);
+        let req_0_0 = VersionReq::parse("=0.0.0").unwrap();
+        assert!(!admits_script_api_for(&req_0_0, &host_v0));
+        let req_0_1 = VersionReq::parse("=0.1.0").unwrap();
+        assert!(admits_script_api_for(&req_0_1, &host_v0));
     }
 }

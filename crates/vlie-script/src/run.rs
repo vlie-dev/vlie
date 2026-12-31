@@ -67,9 +67,9 @@ pub(crate) enum Stop {
 #[derive(ProvidesStaticType)]
 pub(crate) struct Host(pub(crate) Arc<Run>);
 
-/// Cached per-call staged overlay snapshot for a specific staging version.
+/// Cached per-call staged overlay snapshot for a specific edit content revision.
 struct CachedStaged {
-    version: u64,
+    revision: u64,
     snapshot: StagedSnapshot,
 }
 
@@ -278,22 +278,23 @@ impl Run {
         if self.is_stopped() {
             return Err(stopped());
         }
+        *self.current_call.lock() = name;
+        self.charge_items(CALL_TICKS);
         if self.is_over_budget() {
             self.stop(Stop::Ticks(name));
             return Err(stopped());
         }
-        self.charge_items(CALL_TICKS);
         Ok(())
     }
 
     /// Charges a read of staged state against the tick budget before it, and
-    /// the re-snapshot of a staging version the run reads first.
+    /// the re-snapshot of a staging revision the run reads first.
     fn charge_staged(&self, name: &'static str) -> starlark::Result<()> {
         if self.is_stopped() {
             return Err(stopped());
         }
-        let version = self.staged_version();
-        if self.paid_version.swap(version, Ordering::AcqRel) != version {
+        let revision = self.content_revision();
+        if self.paid_version.swap(revision, Ordering::AcqRel) != revision {
             self.charge_items(RESNAPSHOT_TICKS);
         }
         self.charge_items(STAGED_READ_TICKS);
@@ -314,6 +315,23 @@ impl Run {
         self.edits.lock().staged_version
     }
 
+    pub(crate) fn content_revision(&self) -> u64 {
+        self.edits.lock().content_revision
+    }
+
+    /// Snapshot version stamped onto host handles (`0` while reading the base
+    /// snapshot, and `content_revision` once `tx` staging has activated the
+    /// staged view so any later `tx` or `ctx.edits` change invalidates prior
+    /// staged handles).
+    pub(crate) fn handle_version(&self) -> u64 {
+        let edits = self.edits.lock();
+        if edits.staged_version == 0 {
+            0
+        } else {
+            edits.content_revision
+        }
+    }
+
     /// Runs `work` inside this run's cancellation scope, catching both Salsa
     /// cancellations and `vlie_common::cancellation::checkpoint()` unwinds so
     /// no cancellation ever escapes into the Starlark evaluator as a panic.
@@ -323,14 +341,19 @@ impl Run {
         // owned results, so an unwind leaves no half-updated state behind.
         std::panic::catch_unwind(AssertUnwindSafe(|| cancellation.scoped(work))).map_err(
             |payload| {
+                let outdated = self.is_outdated()
+                    || self
+                        .analysis
+                        .staged_turns()
+                        .is_some_and(StagedTurns::cancelled_by_turn);
                 if let Some(cancelled) = payload.downcast_ref::<Cancelled>() {
                     match cancelled {
-                        Cancelled::Local if !self.is_outdated() => Stop::Cancelled,
-                        Cancelled::PropagatedPanic if !self.is_outdated() => Stop::Panicked,
+                        Cancelled::Local if !outdated => Stop::Cancelled,
+                        Cancelled::PropagatedPanic if !outdated => Stop::Panicked,
                         _ => Stop::Changed,
                     }
                 } else if vlie_common::cancellation::is_checkpoint(payload.as_ref()) {
-                    if self.is_outdated() {
+                    if outdated {
                         Stop::Changed
                     } else {
                         Stop::Cancelled
@@ -343,17 +366,17 @@ impl Run {
     }
 
     /// Ensures `self.staged` holds an up-to-date isolated snapshot for the
-    /// current `staged_version`.
+    /// current `content_revision`.
     fn ensure_staged(&self) -> starlark::Result<()> {
-        let version = self.staged_version();
-        if version == 0 {
+        let revision = self.content_revision();
+        if revision == 0 {
             return Ok(());
         }
         if self
             .staged
             .lock()
             .as_ref()
-            .is_some_and(|cached| cached.version == version)
+            .is_some_and(|cached| cached.revision == revision)
         {
             return Ok(());
         }
@@ -390,7 +413,7 @@ impl Run {
         }
         match built {
             Ok(snapshot) => {
-                *self.staged.lock() = Some(CachedStaged { version, snapshot });
+                *self.staged.lock() = Some(CachedStaged { revision, snapshot });
                 Ok(())
             }
             Err(error) => Err(self.refuse_overlay(error)),
@@ -401,11 +424,18 @@ impl Run {
     fn refuse_overlay(&self, error: OverlayError) -> starlark::Error {
         match error {
             OverlayError::Changed => self.stop(Stop::Changed),
-            OverlayError::Cancelled => self.stop(if self.is_outdated() {
-                Stop::Changed
-            } else {
-                Stop::Cancelled
-            }),
+            OverlayError::Cancelled => {
+                let outdated = self.is_outdated()
+                    || self
+                        .analysis
+                        .staged_turns()
+                        .is_some_and(StagedTurns::cancelled_by_turn);
+                self.stop(if outdated {
+                    Stop::Changed
+                } else {
+                    Stop::Cancelled
+                });
+            }
             OverlayError::Invalid(message) | OverlayError::Failed(message) => {
                 return refuse(message);
             }
@@ -459,21 +489,26 @@ impl Run {
         let Some(answer) = answer else {
             return Err(refuse("the write turn read nothing"));
         };
-        self.settle_staged(answer, stale)
-    }
-
-    /// The answer of a query on staged state, or why the run ends.
-    fn settle_staged<R>(&self, answer: Result<R, Cancelled>, stale: bool) -> starlark::Result<R> {
         let outdated = stale || self.is_outdated();
         let answer = answer.map_err(|cancelled| match cancelled {
             Cancelled::Local if !outdated => Stop::Cancelled,
             Cancelled::PropagatedPanic if !outdated => Stop::Panicked,
             _ => Stop::Changed,
         });
+        self.settle_staged(answer, stale)
+    }
+
+    /// The answer of a query on staged state, or why the run ends.
+    fn settle_staged<R>(&self, answer: Result<R, Stop>, stale: bool) -> starlark::Result<R> {
         match answer {
             Ok(_) if self.is_stopped() => Err(stopped()),
             Ok(answer) => Ok(answer),
             Err(reason) => {
+                let reason = if stale && matches!(reason, Stop::Cancelled | Stop::Panicked) {
+                    Stop::Changed
+                } else {
+                    reason
+                };
                 self.stop(reason);
                 Err(stopped())
             }
@@ -490,6 +525,10 @@ impl Run {
     pub(crate) fn is_over_budget(&self) -> bool {
         let ticked = self.ticked.load(Ordering::Relaxed);
         ticked.saturating_add(self.charged.load(Ordering::Relaxed)) > self.limits.ticks
+    }
+
+    pub(crate) fn charged_ticks(&self) -> u64 {
+        self.charged.load(Ordering::Relaxed)
     }
 
     /// Charges for the items a host call returned, or for ticks spent before
@@ -600,7 +639,7 @@ impl Run {
         };
         // The staged snapshot is isolated to this run and dropped on unwind or
         // completion, so no half-computed state escapes.
-        let answer = Cancelled::catch(AssertUnwindSafe(|| query(&cached.snapshot)));
+        let answer = self.catch_interruption(|| query(&cached.snapshot));
         let stale = vlie_salsa::Db::has_stale_load(&cached.snapshot.db);
         drop(lent);
         *self.progress.lock() = Instant::now();
@@ -767,9 +806,14 @@ impl Run {
 
     /// `path` as the workspace shows it, relative to its root.
     pub(crate) fn shown_path<'a>(&self, path: &'a str) -> &'a str {
+        if self.root.is_empty() {
+            return path;
+        }
+        if self.root.as_str() == "/" {
+            return path.strip_prefix('/').unwrap_or(path);
+        }
         path.strip_prefix(self.root.as_str())
             .and_then(|below| below.strip_prefix('/'))
-            .filter(|_| !self.root.is_empty())
             .unwrap_or(path)
     }
 
@@ -788,5 +832,70 @@ impl Run {
         let lines = Arc::new(LineIndex::new(file.content(db)));
         self.lines.lock().insert(key, Arc::clone(&lines));
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use vlie_common::FileId;
+    use vlie_salsa::{CallCancellation, VlieDatabase};
+
+    use super::*;
+    use crate::limits::Limits;
+    use crate::snapshot::{Analysis, Fixes, OverlayError, Snapshot, StagedChange, StagedSnapshot};
+
+    struct TurnCancelledAnalysis;
+    impl Analysis for TurnCancelledAnalysis {
+        fn diagnostics(
+            &self,
+            _: &VlieDatabase,
+            _: &[FileId],
+            _: Fixes,
+        ) -> Option<Vec<serde_json::Value>> {
+            Some(Vec::new())
+        }
+        fn staged_turns(&self) -> Option<&dyn StagedTurns> {
+            Some(self)
+        }
+    }
+    impl StagedTurns for TurnCancelledAnalysis {
+        fn read(
+            &self,
+            base: VlieDatabase,
+            _: &[StagedChange],
+            _: Arc<CallCancellation>,
+            _: &mut dyn FnMut(&StagedSnapshot),
+        ) -> Result<VlieDatabase, OverlayError> {
+            Ok(base)
+        }
+        fn cancelled_by_turn(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn shown_path_strips_root_slash_and_turn_cancellation_marks_changed() {
+        let run = Run::new(
+            Snapshot {
+                db: VlieDatabase::default(),
+                root: "/".into(),
+                analysis: Arc::new(TurnCancelledAnalysis),
+                scripts: crate::packaged_scripts(Vec::new),
+            },
+            vlie_starlark::Stability::Experimental,
+            Limits::default(),
+            false,
+            None,
+            None,
+        );
+        assert_eq!(run.shown_path("/src/A.java"), "src/A.java");
+        assert_eq!(run.shown_path("relative.java"), "relative.java");
+        // When `StagedTurns::cancelled_by_turn()` is true, `refuse_overlay`
+        // and `catch_interruption` classify the interruption as `Stop::Changed`
+        // rather than `Stop::Cancelled`.
+        let _ = run.refuse_overlay(OverlayError::Cancelled);
+        assert!(matches!(run.stop_reason(), Some(Stop::Changed)));
     }
 }

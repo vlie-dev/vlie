@@ -59,7 +59,7 @@ impl std::fmt::Display for FileValue {
 impl FileValue {
     pub(crate) fn new(run: &Arc<Run>, db: &VlieDatabase, file: SourceFile) -> FileValue {
         FileValue {
-            snapshot_version: run.staged_version(),
+            snapshot_version: run.handle_version(),
             run: Arc::clone(run),
             file: file.file_id(db),
             path: run.shown_path(file.path(db)).into(),
@@ -109,7 +109,7 @@ impl FileValue {
         eval: &Evaluator<'v, '_, '_>,
         query: impl FnOnce(&VlieDatabase, SourceFile, rowan::TextSize) -> R,
     ) -> starlark::Result<R> {
-        let position = Position::unpack(location, &self.path, self.run.staged_version())?;
+        let position = Position::unpack(location, &self.path, self.run.handle_version())?;
         self.run.enter(call, eval)?;
         self.read(|db, file| {
             let offset = position.offset(&self.run, db, file)?;
@@ -233,14 +233,14 @@ impl<'v> StarlarkValue<'v> for FileValue {
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
         Ok(other
             .downcast_ref::<FileValue>()
-            .is_some_and(|other| other.file == self.file))
+            .is_some_and(|other| other.path == self.path))
     }
 
     fn write_hash(
         &self,
         hasher: &mut starlark::collections::StarlarkHasher,
     ) -> starlark::Result<()> {
-        std::hash::Hash::hash(&self.file, hasher);
+        std::hash::Hash::hash(&self.path, hasher);
         Ok(())
     }
 }
@@ -331,10 +331,14 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let keys: Vec<Key> = this.at("file.resolve", location, eval, |db, file, offset| {
-            vlie_service::definition(db, file, offset)
+            let mut ordered: Vec<_> = vlie_service::definition(db, file, offset)
                 .iter()
                 .filter_map(|destination| Key::to(db, destination))
-                .collect()
+                .map(|key| (key.order(&this.run, db), key))
+                .collect();
+            ordered.sort_by(|a, b| a.0.cmp(&b.0));
+            ordered.dedup_by(|a, b| a.0 == b.0);
+            ordered.into_iter().map(|(_, key)| key).collect()
         })?;
         this.run.charge_items(keys.len() as u64);
         let heap = eval.heap();

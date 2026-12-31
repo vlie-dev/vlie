@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: editor
-revised: 2026-12-25
+revised: 2026-12-31
 ---
 
 # Editor requirements
@@ -10,7 +10,7 @@ revised: 2026-12-25
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/conformance.rs,
   crates/vlie-lsp/tests/it/session.rs,
@@ -85,7 +85,7 @@ without replacing the IDE's own analysis.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-xtask/src/editor_test/neovim.rs,
   editors/neovim/test/spec/unit.lua,
@@ -131,10 +131,11 @@ for Java files, with diagnostics, completion, definition, hover, and
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [editors/zed/src/release.rs, editors/zed/src/resolve.rs,
-  editors/zed/src/settings.rs, crates/vlie-xtask/src/check_zed.rs]
+  editors/zed/src/settings.rs, editors/zed/src/lib.rs,
+  crates/vlie-xtask/src/check_zed.rs]
 
 The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files,
 provide Tree-sitter highlighting, format on save, and a sync task, and
@@ -180,9 +181,10 @@ Vlie completions below the IDE's own.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts,
+- tests: [crates/vlie-xtask/src/check_zed.rs,
+  editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
   crates/vlie-xtask/src/editor_test/neovim.rs]
 
@@ -221,7 +223,7 @@ checksum breaks installation on that platform.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [editors/vscode/test/version.test.ts,
   editors/vscode/test/server.test.ts,
@@ -253,9 +255,10 @@ daemon.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts,
+  editors/zed/src/release.rs, editors/zed/src/resolve.rs,
   editors/vscode/test/assets.test.ts]
 
 An editor plugin that does not bundle the `vlie` binary MUST download

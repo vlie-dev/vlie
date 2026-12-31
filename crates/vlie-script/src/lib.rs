@@ -55,9 +55,20 @@
 //! | Reads after staging and `tx.check` see staged edits, creates, renames, and deletes without mutating the base snapshot. | incremental recomputation | REQ-0668 | `tests/it/edits.rs::reads_after_staging_see_staged_edits_creates_renames_and_deletes` |
 //! | Transform `ctx.edits` loops keep base-snapshot coordinates in staging modes and refuse post-staging handles. | a pure data structure or algorithm | REQ-6221 | `tests/it/edits.rs::ctx_edits_loop_keeps_snapshot_coordinates_in_staging_modes` |
 //! | Stale declaration and location handles captured before `tx` staging fail cleanly instead of reading shifted offsets. | an error path that no source file can reach | REQ-0668 | `tests/it/edits.rs::stale_declaration_and_location_handles_fail_after_tx_staging` |
+//! | Handles captured after `tx` staging become stale after later `ctx.edits` staging. | an error path that no source file can reach | REQ-0668 | `tests/it/edits.rs::handles_read_after_tx_staging_go_stale_after_ctx_edits` |
+//! | Mixed `tx` and `ctx.edits` staging invalidates the cached staged snapshot. | incremental recomputation | REQ-0668 | `tests/it/edits.rs::mixed_tx_and_ctx_edits_invalidates_staged_cache` |
+//! | `tx.rename_file` validates bare filenames relative to the workspace in mapped and unmapped sessions. | an error path that no source file can reach | REQ-6221 | `tests/it/edits.rs::tx_rename_file_validates_bare_filename_through_transaction_path` |
 //! | Repeated staging and reading charges each re-snapshot to the tick budget and stops cleanly. | an error path that no source file can reach | REQ-0784 | `tests/it/limits.rs::staging_and_reading_in_a_loop_stops_at_the_tick_budget` |
+//! | A runaway loop in a script declaring `ARGS` reports the configured tick limit. | an error path that no source file can reach | REQ-0784 | `tests/it/limits.rs::runaway_loop_with_inline_args_reports_configured_tick_limit` |
+//! | Shared DAG values and large lists report their exact rendered character size without exponential expansion. | an error path that no source file can reach | REQ-0785 | `tests/it/limits.rs::dag_rendering_is_capped_before_exponential_expansion` |
+//! | Shared large scalar strings are scanned once while reporting their exact rendered size. | an error path that no source file can reach | REQ-0785 | `render::tests::shared_string_payload_is_scanned_once_with_exact_size` |
+//! | Multi-view rename previews group and deduplicate edits per physical file. | a pure data structure or algorithm | REQ-0782 | `tests/it/edits.rs::multi_view_rename_preview_deduplicates_edits_per_physical_file` |
 //! | Cancellation during staged snapshot construction returns `ScriptError::Cancelled` cleanly. | concurrency or cancellation | REQ-0788 | `tests/it/limits.rs::cancellation_during_staged_snapshot_returns_clean_error` |
 //! | The semantic gate delta counts fixed errors and renders introduced errors without mutating the workspace. | incremental recomputation | REQ-6221 | `tests/it/semantic.rs::semantic_gate_delta_counts_fixed_and_renders_introduced` |
+//! | The semantic gate rejects created files that escape the workspace root through a symlink. | an error path that no source file can reach | REQ-0652 | `tests/it/semantic.rs::semantic_gate_rejects_created_file_escaping_root_through_symlink` |
+//! | CRLF line endings survive edits, imports, and formatting without trailing indent spaces on blank lines. | a pure data structure or algorithm | REQ-0642 | `tests/it/edits.rs::crlf_line_endings_survive_edits_imports_and_formatting` |
+//! | `api` handles nested unions, case-insensitive aliases, plain structs, and whole-word offline detection. | a pure data structure or algorithm | REQ-6231 | `tests/it/api.rs::api_handles_nested_unions_case_insensitive_aliases_and_whole_word_offline_check` |
+//! | Top-level `main` follows source order and UTF-16 or character positions refuse past-EOL and non-string paths. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::top_level_main_respects_source_order_and_positions_reject_past_eol` |
 
 #[cfg(test)]
 use vlie_test_support as _;

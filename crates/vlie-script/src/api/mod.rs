@@ -223,7 +223,7 @@ pub(crate) const BUILTINS: &[(&str, &str)] = &[
 pub(crate) fn type_named(name: &str) -> Option<&'static Type> {
     let name = ALIASES
         .iter()
-        .find(|(alias, _)| *alias == name)
+        .find(|(alias, _)| alias.eq_ignore_ascii_case(name))
         .map_or(name, |(_, full)| full);
     let found = TYPES.iter().find(|ty| ty.name == name);
     found

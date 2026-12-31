@@ -251,34 +251,76 @@ impl SemanticGate<'_> {
         tx: &RefactoringTransaction,
     ) -> Result<RefactoringTransaction, ScriptError> {
         let mut tx = tx.clone().validate(db).map_err(raised)?;
+        let mut changed = false;
         let mut edits = Vec::<vlie_service::transaction::FileEdit>::new();
+        let mut edit_index: FxHashMap<FileId, usize> = FxHashMap::default();
         for mut edit in tx.file_edits.drain(..) {
-            edit.file = self.vfs.file_of(edit.file);
-            if let Some(existing) = edits.iter_mut().find(|existing| existing.file == edit.file) {
-                existing.edits.extend(edit.edits);
+            let physical = self.vfs.file_of(edit.file);
+            if physical != edit.file {
+                edit.file = physical;
+                changed = true;
+            }
+            if let Some(&index) = edit_index.get(&edit.file) {
+                edits[index].edits.extend(edit.edits);
+                changed = true;
             } else {
+                edit_index.insert(edit.file, edits.len());
                 edits.push(edit);
             }
         }
         tx.file_edits = edits;
         for (file, _) in &mut tx.moves {
-            *file = self.vfs.file_of(*file);
+            let physical = self.vfs.file_of(*file);
+            if physical != *file {
+                *file = physical;
+                changed = true;
+            }
         }
+        let prev_moves = tx.moves.len();
         tx.moves.sort_unstable();
         tx.moves.dedup();
+        changed |= tx.moves.len() != prev_moves;
         for file in &mut tx.deletes {
-            *file = self.vfs.file_of(*file);
+            let physical = self.vfs.file_of(*file);
+            if physical != *file {
+                *file = physical;
+                changed = true;
+            }
         }
+        let prev_deletes = tx.deletes.len();
         tx.deletes.sort_unstable();
         tx.deletes.dedup();
+        changed |= tx.deletes.len() != prev_deletes;
         for placeholder in &mut tx.placeholders {
-            placeholder.file = self.vfs.file_of(placeholder.file);
+            let physical = self.vfs.file_of(placeholder.file);
+            if physical != placeholder.file {
+                placeholder.file = physical;
+                changed = true;
+            }
         }
-        for (path, _) in &mut tx.creates {
-            let target = vlie_common::join_path(self.root, &vlie_common::path_from_logical(path));
-            *path = vlie_common::logical_path(&Vfs::canonical_path(&target)).to_string();
+        if !tx.creates.is_empty() {
+            let canonical_root = Vfs::canonical_path(self.root);
+            for (path, _) in &mut tx.creates {
+                let target =
+                    vlie_common::join_path(self.root, &vlie_common::path_from_logical(path));
+                let canonical = Vfs::canonical_path(&target);
+                if !canonical.starts_with(&canonical_root) {
+                    return Err(raised(format!(
+                        "create target `{path}` resolves outside the workspace root"
+                    )));
+                }
+                let normalized = vlie_common::logical_path(&canonical).to_string();
+                if *path != normalized {
+                    *path = normalized;
+                    changed = true;
+                }
+            }
         }
-        let tx = tx.validate(db).map_err(raised)?;
+        let tx = if changed {
+            tx.validate(db).map_err(raised)?
+        } else {
+            tx
+        };
         vlie_service::transaction::admit(db, &tx).map_err(raised)?;
         Ok(tx)
     }
@@ -288,10 +330,23 @@ impl SemanticGate<'_> {
         db: &VlieDatabase,
         tx: &RefactoringTransaction,
     ) -> Result<Changes, ScriptError> {
+        let mut edits_by_file: FxHashMap<FileId, &[TextEdit]> = FxHashMap::default();
+        for edit in &tx.file_edits {
+            edits_by_file.insert(self.vfs.file_of(edit.file), edit.edits.as_slice());
+        }
+        let mut moves_by_file: FxHashMap<FileId, &str> = FxHashMap::default();
+        for (file, name) in &tx.moves {
+            moves_by_file.insert(self.vfs.file_of(*file), name.as_str());
+        }
+        let deletes_set: FxHashSet<FileId> = tx
+            .deletes
+            .iter()
+            .map(|&file| self.vfs.file_of(file))
+            .collect();
         let mut touched: FxHashSet<FileId> = FxHashSet::default();
-        touched.extend(tx.file_edits.iter().map(|edit| self.vfs.file_of(edit.file)));
-        touched.extend(tx.moves.iter().map(|(file, _)| self.vfs.file_of(*file)));
-        touched.extend(tx.deletes.iter().map(|&file| self.vfs.file_of(file)));
+        touched.extend(edits_by_file.keys().copied());
+        touched.extend(moves_by_file.keys().copied());
+        touched.extend(deletes_set.iter().copied());
         let mut changed = Vec::new();
         let mut staged = Vec::new();
         let mut files = FxHashSet::default();
@@ -304,12 +359,7 @@ impl SemanticGate<'_> {
             files.extend(self.vfs.ids_of(file));
             let path = source.path(db).clone();
             let before = source.content(db).clone();
-            let edits = tx
-                .file_edits
-                .iter()
-                .find(|edit| self.vfs.file_of(edit.file) == file);
-            let deleted = tx.deletes.iter().any(|&id| self.vfs.file_of(id) == file);
-            if deleted {
+            if deletes_set.contains(&file) {
                 changed.push(ChangedFile {
                     path,
                     before: Some(before),
@@ -318,17 +368,14 @@ impl SemanticGate<'_> {
                 staged.push(TemporarySource::Delete(file));
                 continue;
             }
-            let text: Arc<str> =
-                edits.map_or_else(|| before.clone(), |edit| apply(&before, &edit.edits).into());
-            let target = tx
-                .moves
-                .iter()
-                .find(|(id, _)| self.vfs.file_of(*id) == file)
-                .map(|(_, name)| {
-                    vlie_common::logical_path(
-                        &vlie_common::path_from_logical(path.as_str()).with_file_name(name),
-                    )
-                });
+            let text: Arc<str> = edits_by_file
+                .get(&file)
+                .map_or_else(|| before.clone(), |edits| apply(&before, edits).into());
+            let target = moves_by_file.get(&file).map(|name| {
+                vlie_common::logical_path(
+                    &vlie_common::path_from_logical(path.as_str()).with_file_name(name),
+                )
+            });
             let after_path = if let Some(target) = target {
                 changed.push(ChangedFile {
                     path,
@@ -391,6 +438,15 @@ impl SemanticGate<'_> {
         let reports =
             vlie_analysis::diagnostics_for(db, &units, &Schedule::LongestFirst, self.jobs)
                 .map_err(|_| ScriptError::Cancelled)?;
+        let edits_by_file: FxHashMap<FileId, &[TextEdit]> = before
+            .map(|tx| {
+                tx.file_edits
+                    .iter()
+                    .map(|edit| (edit.file, edit.edits.as_slice()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let need_fallback = before.is_none();
         let mut errors = Vec::new();
         for report in reports {
             if report.partial || report.capped {
@@ -409,19 +465,17 @@ impl SemanticGate<'_> {
             }
             let root =
                 SyntaxNode::new_root(vlie_parser::queries::full_cst(db, file).green().clone());
-            let edits = before
-                .and_then(|tx| {
-                    tx.file_edits
-                        .iter()
-                        .find(|edit| edit.file == self.vfs.file_of(file.file_id(db)))
-                })
-                .map_or(&[][..], |edit| edit.edits.as_slice());
+            let edits = edits_by_file
+                .get(&self.vfs.file_of(file.file_id(db)))
+                .copied()
+                .unwrap_or(&[]);
             let lines = LineIndex::new(file.content(db));
             let mut ordinals = FxHashMap::default();
             for diagnostic in findings {
                 let code = diagnostic.code();
                 let message = diagnostic.message().into_owned();
-                let (declaration, fallback) = enclosing(&root, diagnostic.range.start(), edits);
+                let (declaration, fallback) =
+                    enclosing(&root, diagnostic.range.start(), edits, need_fallback);
                 let ordinal = ordinals
                     .entry((code, message.clone(), declaration.clone()))
                     .or_insert(0);
@@ -470,17 +524,23 @@ fn read<R>(
     snapshot.set_call(Some(call.clone()));
     // The query returns owned data and its read handle is dropped after
     // an unwind, so no partially computed result is read again.
-    Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         call.scoped(|| query(&snapshot))
     }))
-    .map_err(|cancelled| {
-        if matches!(cancelled, Cancelled::PropagatedPanic)
-            && !call.is_cancelled()
-            && !snapshot.has_stale_load()
-        {
-            std::panic::resume_unwind(Box::new(cancelled));
+    .map_err(|payload| {
+        if let Some(cancelled) = payload.downcast_ref::<Cancelled>() {
+            if matches!(cancelled, Cancelled::PropagatedPanic)
+                && !call.is_cancelled()
+                && !snapshot.has_stale_load()
+            {
+                std::panic::resume_unwind(payload);
+            }
+            ScriptError::Cancelled
+        } else if vlie_common::cancellation::is_checkpoint(payload.as_ref()) {
+            ScriptError::Cancelled
+        } else {
+            std::panic::resume_unwind(payload);
         }
-        ScriptError::Cancelled
     })?
 }
 
@@ -649,6 +709,7 @@ fn enclosing(
     root: &SyntaxNode,
     offset: TextSize,
     edits: &[TextEdit],
+    need_fallback: bool,
 ) -> (DeclarationId, DeclarationId) {
     let Some(node) = vlie_parser::positioning::token_at_offset(root, offset)
         .right_biased()
@@ -673,14 +734,18 @@ fn enclosing(
                 .find(|token| !token.kind().is_trivia())
                 .map(|token| token.text_range().start())
         });
-    let fallback = named(&node);
-    let declaration = anchor
-        .and_then(|anchor| mapped_anchor(anchor, edits))
-        .map_or_else(
-            || fallback.clone(),
-            |anchor| DeclarationId::Anchor(node.kind(), anchor),
-        );
-    (declaration, fallback)
+    if let Some(mapped) = anchor.and_then(|anchor| mapped_anchor(anchor, edits)) {
+        let declaration = DeclarationId::Anchor(node.kind(), mapped);
+        let fallback = if need_fallback {
+            named(&node)
+        } else {
+            DeclarationId::File
+        };
+        (declaration, fallback)
+    } else {
+        let fallback = named(&node);
+        (fallback.clone(), fallback)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -705,4 +770,27 @@ struct Error {
     display: String,
     file: FileId,
     diagnostic: Diagnostic,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use vlie_salsa::{CallCancellation, VlieDatabase};
+
+    use super::read;
+    use crate::error::ScriptError;
+
+    #[test]
+    fn semantic_gate_read_catches_checkpoint_cancellation() {
+        let db = VlieDatabase::default();
+        let call = Arc::new(CallCancellation::default());
+        let cancel_clone = Arc::clone(&call);
+        let result: Result<(), ScriptError> = read(&db, &call, |_| {
+            cancel_clone.cancel();
+            vlie_common::cancellation::checkpoint();
+            Ok(())
+        });
+        assert_eq!(result, Err(ScriptError::Cancelled));
+    }
 }

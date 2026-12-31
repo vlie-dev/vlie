@@ -207,6 +207,9 @@ const COMMON: &[&str] = &[
 
 impl std::fmt::Display for DeclarationValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.snapshot_version != self.run.handle_version() {
+            return f.write_str("<declaration>");
+        }
         match self.described() {
             Ok(described) => write!(f, "<{} {}>", described.kind, described.name),
             Err(_) => f.write_str("<declaration>"),
@@ -217,7 +220,7 @@ impl std::fmt::Display for DeclarationValue {
 impl DeclarationValue {
     pub(crate) fn new(run: &Arc<Run>, key: Key) -> Self {
         DeclarationValue {
-            snapshot_version: run.staged_version(),
+            snapshot_version: run.handle_version(),
             run: Arc::clone(run),
             key,
             described: OnceLock::new(),
@@ -238,7 +241,7 @@ impl DeclarationValue {
     /// The part `key` names, whose description its declaration gave.
     fn part(run: &Arc<Run>, key: Key, described: Option<Described>) -> Self {
         DeclarationValue {
-            snapshot_version: run.staged_version(),
+            snapshot_version: run.handle_version(),
             run: Arc::clone(run),
             key,
             described: described
@@ -247,10 +250,10 @@ impl DeclarationValue {
         }
     }
 
-    /// Rejects handles captured before a subsequent `tx` staging call so a
+    /// Rejects handles captured before a subsequent staging edit so a
     /// shifted member index or renamed file never resolves to another symbol.
     pub(crate) fn ensure_fresh(&self) -> starlark::Result<()> {
-        if self.snapshot_version != self.run.staged_version() {
+        if self.snapshot_version != self.run.handle_version() {
             return Err(refuse(STALE_DECLARATION));
         }
         Ok(())
@@ -259,7 +262,7 @@ impl DeclarationValue {
     /// Like [`Self::ensure_fresh`], also marking the run stopped so Starlark's
     /// `get_attr` surfaces the stale-handle error instead of `no attribute`.
     fn ensure_fresh_attr(&self) -> starlark::Result<()> {
-        if self.snapshot_version != self.run.staged_version() {
+        if self.snapshot_version != self.run.handle_version() {
             self.run.stop(Stop::Raised(STALE_DECLARATION.to_owned()));
             return Err(stopped());
         }
@@ -267,7 +270,7 @@ impl DeclarationValue {
     }
 
     /// What the declaration is, read from the snapshot the first time.
-    pub(crate) fn described(&self) -> starlark::Result<Arc<Described>> {
+    pub(super) fn described(&self) -> starlark::Result<Arc<Described>> {
         self.ensure_fresh_attr()?;
         let found = match self.described.get() {
             Some(found) => found,
@@ -341,7 +344,10 @@ impl DeclarationValue {
         Ok(Some(match name {
             "kind" => heap.alloc(self.described()?.kind),
             "name" => heap.alloc(self.described()?.name.as_str()),
-            "language" => heap.alloc(language_name(run.read(|db| self.key.language(db))?)),
+            "language" => {
+                run.charge("declaration.language")?;
+                heap.alloc(language_name(run.read(|db| self.key.language(db))?))
+            }
             "target" => {
                 run.charge("declaration.target")?;
                 optional(run.read(|db| self.key.target(run, db))?, |t| {
@@ -718,13 +724,23 @@ impl<'v> StarlarkValue<'v> for DeclarationValue {
     }
 
     fn get_attr(&self, name: &str, heap: Heap<'v>) -> Option<Value<'v>> {
-        // The trait gives an attribute no error. A read fails only when the
-        // run is stopping, and then its own error is what the caller gets.
-        self.attribute(name, heap).ok().flatten()
+        match self.attribute(name, heap) {
+            Ok(value) => value,
+            Err(error) => {
+                if !self.run.is_stopped() {
+                    self.run.stop(Stop::Raised(error.to_string()));
+                }
+                None
+            }
+        }
     }
 
     fn dir_attr(&self) -> Vec<String> {
-        let described = self.described().ok();
+        let described = if self.snapshot_version == self.run.handle_version() {
+            self.described().ok()
+        } else {
+            None
+        };
         let model = described.as_ref().and_then(|d| d.model.as_ref());
         let own = model.into_iter().flat_map(Model::fields);
         COMMON
@@ -738,14 +754,16 @@ impl<'v> StarlarkValue<'v> for DeclarationValue {
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
         Ok(other
             .downcast_ref::<DeclarationValue>()
-            .is_some_and(|other| other.key == self.key))
+            .is_some_and(|other| {
+                other.key == self.key && other.snapshot_version == self.snapshot_version
+            }))
     }
 
     fn write_hash(
         &self,
         hasher: &mut starlark::collections::StarlarkHasher,
     ) -> starlark::Result<()> {
-        std::hash::Hash::hash(&self.key, hasher);
+        std::hash::Hash::hash(&(self.snapshot_version, &self.key), hasher);
         Ok(())
     }
 }

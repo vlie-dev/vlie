@@ -4652,8 +4652,8 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
- "unicode-general-category",
  "vlie-config",
+ "vlie-java-ident",
  "vlie-test-support",
  "windows-sys 0.61.2",
  "xxhash-rust",
@@ -4740,6 +4740,7 @@ dependencies = [
  "smol_str",
  "syn 2.0.119",
  "thiserror",
+ "vlie-java-ident",
  "vlie-test-support",
  "wit-parser",
 ]
@@ -4846,6 +4847,14 @@ dependencies = [
  "widestring",
  "windows-sys 0.61.2",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vlie-java-ident"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "unicode-general-category",
+ "vlie-test-support",
 ]
 
 [[package]]

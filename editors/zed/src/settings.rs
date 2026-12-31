@@ -11,9 +11,11 @@ use zed_extension_api::{
     settings::{CommandSettings, LspSettings},
 };
 
+use crate::release::Os;
+
 /// The installation selection requested in `lsp.vlie.settings.vlie.server.source`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SourceMode {
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SourceMode {
     #[default]
     Auto,
     System,
@@ -21,7 +23,7 @@ pub enum SourceMode {
 }
 
 /// Reads the editor-side source setting from the merged Zed configuration.
-pub fn source_mode(settings: Option<&LspSettings>) -> SourceMode {
+pub(crate) fn source_mode(settings: Option<&LspSettings>) -> SourceMode {
     match settings
         .and_then(|settings| settings.settings.as_ref())
         .and_then(|settings| settings.pointer("/vlie/server/source"))
@@ -34,16 +36,26 @@ pub fn source_mode(settings: Option<&LspSettings>) -> SourceMode {
 }
 
 /// The server's arguments when the user sets none.
-pub const DEFAULT_ARGUMENTS: [&str; 1] = ["lsp"];
+const DEFAULT_ARGUMENTS: [&str; 1] = ["lsp"];
+
+const BUNDLED_SERVER_ENV: &str = "VLIE_BUNDLED_SERVER";
+
+fn env_key_matches(left: &str, right: &str, os: Os) -> bool {
+    match os {
+        Os::Windows => left.eq_ignore_ascii_case(right),
+        Os::Mac | Os::Linux => left == right,
+    }
+}
 
 /// The command that starts the extension-managed server at `program`. The arguments are the
 /// user's `lsp.vlie.binary.arguments` or `lsp`, and the environment is the
 /// worktree's shell environment with the user's `lsp.vlie.binary.env` over it.
 /// Managed releases suppress the server's own release notices.
-pub fn command(
+pub(crate) fn command(
     program: String,
     binary: Option<CommandSettings>,
     mut env: Vec<(String, String)>,
+    os: Os,
 ) -> Command {
     let binary = binary.unwrap_or(CommandSettings {
         path: None,
@@ -53,11 +65,24 @@ pub fn command(
     let args = binary
         .arguments
         .unwrap_or_else(|| DEFAULT_ARGUMENTS.map(str::to_string).to_vec());
-    let overrides: BTreeMap<String, String> = binary.env.unwrap_or_default().into_iter().collect();
-    env.retain(|(key, _)| !overrides.contains_key(key));
-    env.extend(overrides);
-    env.retain(|(key, _)| key != "VLIE_BUNDLED_SERVER");
-    env.push(("VLIE_BUNDLED_SERVER".into(), "1".into()));
+    if let Some(raw_overrides) = binary.env {
+        let mut overrides = BTreeMap::new();
+        for (key, value) in raw_overrides {
+            if !env_key_matches(&key, BUNDLED_SERVER_ENV, os) {
+                overrides.insert(key, value);
+            }
+        }
+        env.retain(|(key, _)| {
+            !env_key_matches(key, BUNDLED_SERVER_ENV, os)
+                && !overrides
+                    .keys()
+                    .any(|override_key| env_key_matches(key, override_key, os))
+        });
+        env.extend(overrides);
+    } else {
+        env.retain(|(key, _)| !env_key_matches(key, BUNDLED_SERVER_ENV, os));
+    }
+    env.push((BUNDLED_SERVER_ENV.into(), "1".into()));
     Command {
         command: program,
         args,
@@ -67,13 +92,13 @@ pub fn command(
 
 /// The `initializationOptions` the server receives: `lsp.vlie.initialization_options`
 /// as is, so the user sets `telemetry` and `trusted` there.
-pub fn initialization_options(settings: Option<LspSettings>) -> Option<Value> {
+pub(crate) fn initialization_options(settings: Option<LspSettings>) -> Option<Value> {
     settings.and_then(|settings| settings.initialization_options)
 }
 
 /// The workspace configuration Zed answers `workspace/configuration` from:
 /// `lsp.vlie.settings` as is, holding the server's `vlie` section.
-pub fn workspace_configuration(settings: Option<LspSettings>) -> Option<Value> {
+pub(crate) fn workspace_configuration(settings: Option<LspSettings>) -> Option<Value> {
     settings.and_then(|settings| settings.settings)
 }
 
@@ -84,7 +109,7 @@ mod tests {
 
     fn user_settings() -> LspSettings {
         serde_json_from(json!({
-            "settings": { "vlie": { "sync": "automatic", "inlayHints": { "types": false } } },
+            "settings": { "vlie": { "sync": "automatic", "inlayHints": { "types": false }, "custom": 1 } },
             "initialization_options": { "trusted": true, "telemetry": false }
         }))
     }
@@ -96,21 +121,26 @@ mod tests {
     #[test]
     fn source_mode_reads_only_the_requested_setting() {
         for (value, expected) in [
-            ("auto", SourceMode::Auto),
-            ("system", SourceMode::System),
-            ("bundled", SourceMode::Bundled),
-            ("invalid", SourceMode::Auto),
+            (json!("auto"), SourceMode::Auto),
+            (json!("system"), SourceMode::System),
+            (json!("bundled"), SourceMode::Bundled),
+            (json!("invalid"), SourceMode::Auto),
+            (json!("System"), SourceMode::Auto),
+            (json!(123), SourceMode::Auto),
+            (json!(true), SourceMode::Auto),
+            (json!(null), SourceMode::Auto),
         ] {
             let settings =
                 serde_json_from(json!({"settings": {"vlie": {"server": {"source": value}}}}));
-            assert_eq!(source_mode(Some(&settings)), expected);
+            assert_eq!(source_mode(Some(&settings)), expected, "value={value}");
         }
         assert_eq!(source_mode(None), SourceMode::Auto);
+        assert_eq!(source_mode(Some(&LspSettings::default())), SourceMode::Auto);
     }
 
     #[test]
     fn the_server_starts_with_lsp_by_default() {
-        let command = command("/bin/vlie".into(), None, vec![]);
+        let command = command("/bin/vlie".into(), None, vec![], Os::Linux);
         assert_eq!(command.command, "/bin/vlie");
         assert_eq!(command.args, ["lsp"]);
         assert_eq!(
@@ -127,8 +157,19 @@ mod tests {
             env: None,
         };
         assert_eq!(
-            command("vlie".into(), Some(binary), vec![]).args,
+            command("vlie".into(), Some(binary), vec![], Os::Linux).args,
             ["lsp", "-v"]
+        );
+
+        let empty = CommandSettings {
+            path: None,
+            arguments: Some(vec![]),
+            env: None,
+        };
+        assert!(
+            command("vlie".into(), Some(empty), vec![], Os::Linux)
+                .args
+                .is_empty()
         );
     }
 
@@ -141,6 +182,7 @@ mod tests {
                 [
                     ("VLIE_LOG".into(), "debug".into()),
                     ("JAVA_HOME".into(), "/jdk".into()),
+                    ("VLIE_BUNDLED_SERVER".into(), "0".into()),
                 ]
                 .into_iter()
                 .collect(),
@@ -149,9 +191,10 @@ mod tests {
         let shell = vec![
             ("PATH".to_string(), "/bin".to_string()),
             ("VLIE_LOG".to_string(), "warn".to_string()),
+            ("VLIE_BUNDLED_SERVER".to_string(), "0".to_string()),
         ];
         assert_eq!(
-            command("vlie".into(), Some(binary), shell).env,
+            command("vlie".into(), Some(binary), shell, Os::Linux).env,
             [
                 ("PATH".to_string(), "/bin".to_string()),
                 ("JAVA_HOME".to_string(), "/jdk".to_string()),
@@ -162,10 +205,39 @@ mod tests {
     }
 
     #[test]
-    fn settings_reach_the_server_as_the_vlie_section() {
+    fn windows_env_overrides_deduplicate_case_insensitively() {
+        let binary = CommandSettings {
+            path: None,
+            arguments: None,
+            env: Some(
+                [
+                    ("PATH".into(), "C:\\bin".into()),
+                    ("vlie_bundled_server".into(), "0".into()),
+                ]
+                .into_iter()
+                .collect(),
+            ),
+        };
+        let shell = vec![
+            ("Path".to_string(), "C:\\Windows".to_string()),
+            ("Vlie_Bundled_Server".to_string(), "0".to_string()),
+        ];
+        assert_eq!(
+            command("vlie.exe".into(), Some(binary), shell, Os::Windows).env,
+            [
+                ("PATH".to_string(), "C:\\bin".to_string()),
+                ("VLIE_BUNDLED_SERVER".to_string(), "1".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn settings_reach_the_server_unchanged() {
         let configuration = workspace_configuration(Some(user_settings())).unwrap();
-        assert_eq!(configuration["vlie"]["sync"], "automatic");
-        assert_eq!(configuration["vlie"]["inlayHints"]["types"], false);
+        assert_eq!(
+            configuration,
+            json!({ "vlie": { "sync": "automatic", "inlayHints": { "types": false }, "custom": 1 } })
+        );
     }
 
     #[test]

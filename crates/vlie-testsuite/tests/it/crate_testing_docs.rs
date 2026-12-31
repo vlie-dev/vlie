@@ -41,6 +41,7 @@ const REQUIRED: &[&str] = &[
     "vlie-gold",
     "vlie-infer",
     "vlie-ipc",
+    "vlie-java-ident",
     "vlie-lsp",
     "vlie-mcp",
     "vlie-parser",

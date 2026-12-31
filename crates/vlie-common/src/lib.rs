@@ -71,7 +71,6 @@ mod import_order;
 mod indent;
 pub mod isolation;
 mod java_charset;
-mod java_identifier;
 mod java_nullability;
 mod javac_args;
 pub mod jdk;
@@ -115,10 +114,6 @@ pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_ge
 pub use import_order::{AliasImports, StaticImports};
 pub use indent::IndentStyle;
 pub use java_charset::java_charset;
-pub use java_identifier::{
-    is_java_identifier, is_java_identifier_ignorable, is_java_identifier_part,
-    is_java_identifier_start,
-};
 pub use java_nullability::{
     JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, is_jspecify_fqn,
     is_known_jsr305_qualifier_fqn, is_mutability_annotation_fqn,
@@ -153,6 +148,10 @@ pub use spelling::closest_name;
 pub use syntax_kind::SyntaxKind;
 pub use token::Token;
 pub use undecodable::{Undecodable, UndecodableSequence};
+pub use vlie_java_ident::{
+    is_java_identifier_chars as is_java_identifier, is_java_identifier_ignorable,
+    is_java_identifier_part, is_java_identifier_start,
+};
 /// Semantic compiler type records and comparison.
 #[cfg(feature = "serde")]
 pub mod inferred_types;

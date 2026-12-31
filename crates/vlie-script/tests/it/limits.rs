@@ -724,9 +724,87 @@ fn each_read_of_staged_state_takes_one_turn() {
         // The query, then showing the declaration.
         ("ws.find('New').items[0]", 2),
         ("ws.find('A#f').items[0].type", 2),
+        // Finding the class, then reading its supertypes in one turn.
+        ("ws.find('A').items[0].supertypes()", 2),
     ] {
         let (output, taken) = in_turns(&format!("{staged}{read}"), 1_000_000);
         assert!(output.result.is_ok(), "{read}: {:?}", output.result);
         assert_eq!(taken, turns, "{read}");
     }
+}
+
+#[test]
+fn dag_rendering_is_capped_before_exponential_expansion() {
+    let db = workspace(&[("A.java", JAVA)]);
+    // 30-level binary DAG: x_0 = ["a"] (5 chars), x_{k} = [x_{k-1}, x_{k-1}]
+    // has exact length 8 * 2^30 - 3 = 8_589_934_589 characters.
+    let source = r#"
+def run():
+    x = ['a']
+    for _ in range(30):
+        x = [x, x]
+    return x
+run()
+"#;
+    let script = Script::text("dag", source);
+    let error = text(run_with(&db, &script, &[], Limits::default())).unwrap_err();
+    assert_eq!(
+        error,
+        ScriptError::ResultSize {
+            chars: 8_589_934_589,
+            bound: vlie_script::MAX_RESULT_CHARS,
+        }
+    );
+
+    // A flat list over 100,000 items also reports its exact full rendered size.
+    let list_script = Script::text("big_list", "list(range(200000))");
+    let list_err = text(run_with(&db, &list_script, &[], Limits::default())).unwrap_err();
+    assert_eq!(
+        list_err,
+        ScriptError::ResultSize {
+            chars: 1_288_891,
+            bound: vlie_script::MAX_RESULT_CHARS,
+        }
+    );
+
+    // A shared large string repeated many times reports its exact size without
+    // rescanning the string payload on every reference.
+    let shared_str = Script::text("shared_str", "s = 'x' * 1000000\n[s] * 1000000");
+    let shared_err = text(run_with(&db, &shared_str, &[], Limits::default())).unwrap_err();
+    assert_eq!(
+        shared_err,
+        ScriptError::ResultSize {
+            chars: 1_000_003_000_001,
+            bound: vlie_script::MAX_RESULT_CHARS,
+        }
+    );
+}
+
+#[test]
+fn runaway_loop_with_inline_args_reports_configured_tick_limit() {
+    let db = workspace(&[("A.java", JAVA)]);
+    let source = r#"
+ARGS = {
+    'n': arg.int(default = 1, doc = 'Count.'),
+}
+
+def main(args):
+    total = 0
+    for i in range(100000):
+        total += i
+    return total
+"#;
+    let limits = Limits {
+        ticks: 5_000,
+        ..Limits::default()
+    };
+    let script = Script::text("args_loop", source);
+    let error = text(run_with(&db, &script, &[], limits)).unwrap_err();
+    assert_eq!(
+        error,
+        ScriptError::Ticks {
+            ticks: 5_000,
+            call: None,
+        }
+    );
 }
