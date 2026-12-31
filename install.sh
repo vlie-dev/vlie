@@ -156,8 +156,10 @@ if ! $pinned; then
     else
         channel=release
         version=$(while IFS= read -r name; do
+            # The opening parenthesis is for the shell of macOS, bash 3.2: without
+            # it, that shell ends the command substitution at the pattern.
             case "$name" in
-                v*) if valid_version "${name#v}"; then printf '%s\n' "${name#v}"; fi ;;
+                (v*) if valid_version "${name#v}"; then printf '%s\n' "${name#v}"; fi ;;
             esac
         done < "$stage/tags" | newest_version)
         [ -n "$version" ] || fail "no release is published"
