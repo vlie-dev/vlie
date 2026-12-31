@@ -45,8 +45,8 @@ Body {
     Idx::<Pat<'_>>(2) = Pat::Wild @None
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 110..122, kind: YIELD_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 143..156, kind: YIELD_STMT })
     Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 62..167, kind: RETURN_STMT })
   ]
   exprs: [
@@ -90,8 +90,8 @@ Body {
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 210..220, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(4)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(9)) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 269..282, kind: YIELD_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 303..316, kind: YIELD_STMT })
     Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(14)) @Some(CstPtr { range: 329..353, kind: EXPR_STMT })
     Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(16)) @Some(CstPtr { range: 353..370, kind: EXPR_STMT })
     Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(20)) @None
@@ -157,8 +157,8 @@ Body {
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 506..539, kind: YIELD_STMT })
     Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 586..616, kind: YIELD_STMT })
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(14)) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 484..634, kind: TRY_STMT })
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(14)) @Some(CstPtr { range: 655..680, kind: YIELD_STMT })
     Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(17)) @Some(CstPtr { range: 436..691, kind: RETURN_STMT })
   ]
   exprs: [

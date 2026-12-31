@@ -31,25 +31,25 @@ Body {
   params: []
   bindings: [
     Idx::<Binding<'_>>(0) = "$destructured0" @Some(CstPtr { range: 94..101, kind: KT_DESTRUCTURING_DECL })
-    Idx::<Binding<'_>>(1) = "x" @Some(CstPtr { range: 96..97, kind: IDENT })
-    Idx::<Binding<'_>>(2) = "y" @Some(CstPtr { range: 99..100, kind: IDENT })
+    Idx::<Binding<'_>>(1) = "x" @Some(CstPtr { range: 96..97, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(2) = "y" @Some(CstPtr { range: 98..100, kind: KT_DESTRUCTURING_COMPONENT })
     Idx::<Binding<'_>>(3) = "$destructured1" @Some(CstPtr { range: 102..109, kind: KT_DESTRUCTURING_DECL })
-    Idx::<Binding<'_>>(4) = "z" @Some(CstPtr { range: 104..105, kind: IDENT })
-    Idx::<Binding<'_>>(5) = "w" @Some(CstPtr { range: 107..108, kind: IDENT })
+    Idx::<Binding<'_>>(4) = "z" @Some(CstPtr { range: 104..105, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(5) = "w" @Some(CstPtr { range: 106..108, kind: KT_DESTRUCTURING_COMPONENT })
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 94..101, kind: KT_DESTRUCTURING_DECL })
-    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 96..97, kind: IDENT })
-    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 99..100, kind: IDENT })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 96..97, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 98..100, kind: KT_DESTRUCTURING_COMPONENT })
     Idx::<Pat<'_>>(3) = Pat::Bind(Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 102..109, kind: KT_DESTRUCTURING_DECL })
-    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 104..105, kind: IDENT })
-    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 107..108, kind: IDENT })
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 104..105, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(5) = Pat::Bind(Idx::<Binding<'_>>(5)) @Some(CstPtr { range: 106..108, kind: KT_DESTRUCTURING_COMPONENT })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 96..97, kind: IDENT })
-    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 99..100, kind: IDENT })
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(5)), mut: false) @Some(CstPtr { range: 104..105, kind: IDENT })
-    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(5), init: Some(Idx::<Expr<'_>>(7)), mut: false) @Some(CstPtr { range: 107..108, kind: IDENT })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(1)), mut: false) @Some(CstPtr { range: 96..97, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 98..100, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(5)), mut: false) @Some(CstPtr { range: 104..105, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(3) = Stmt::Let(pat: Idx::<Pat<'_>>(5), init: Some(Idx::<Expr<'_>>(7)), mut: false) @Some(CstPtr { range: 106..108, kind: KT_DESTRUCTURING_COMPONENT })
   ]
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::LocalRef(Idx::<Binding<'_>>(0)) @None

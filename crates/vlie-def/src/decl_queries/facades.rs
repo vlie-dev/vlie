@@ -140,18 +140,20 @@ fn is_shadowed_by_own_source_facade<'db>(
         return false;
     }
     let fqn = tid.fqn(db);
-    let facade_name = decl
+    let own_name = fqn.class_path.first().map(SmolStr::as_str);
+    let multifile_name = decl
         .kotlin_class_info()
         .and_then(|info| info.multifile_facade.as_deref())
         .filter(|name| !name.is_empty())
         .map(|name| name.rsplit(['.', '/']).next().unwrap_or(name))
-        .or_else(|| fqn.class_path.first().map(SmolStr::as_str));
-    let Some(facade_name) = facade_name else {
-        return false;
-    };
+        .filter(|&name| Some(name) != own_name);
     let reader_comp = view.compilation(db);
-    crate::source_callables::source_files_for_facade(db, package, facade_name)
+    own_name
         .into_iter()
+        .chain(multifile_name)
+        .flat_map(|facade_name| {
+            crate::source_callables::source_files_for_facade(db, package, facade_name)
+        })
         .any(|file_id| {
             let Some(src_comp_id) = compilations.compilation_of(db, file_id) else {
                 return false;

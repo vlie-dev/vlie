@@ -47,8 +47,8 @@ Body {
     Idx::<Binding<'_>>(7) = "loopNumber" @Some(CstPtr { range: 218..245, kind: KT_DESTRUCTURING_COMPONENT })
     Idx::<Binding<'_>>(8) = "loopText" @Some(CstPtr { range: 246..268, kind: KT_DESTRUCTURING_COMPONENT })
     Idx::<Binding<'_>>(9) = "$destructured0" @Some(CstPtr { range: 301..341, kind: KT_DESTRUCTURING_DECL })
-    Idx::<Binding<'_>>(10) = "value" @Some(CstPtr { range: 303..308, kind: IDENT })
-    Idx::<Binding<'_>>(11) = "label" @Some(CstPtr { range: 318..323, kind: IDENT })
+    Idx::<Binding<'_>>(10) = "value" @Some(CstPtr { range: 303..316, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Binding<'_>>(11) = "label" @Some(CstPtr { range: 317..340, kind: KT_DESTRUCTURING_COMPONENT })
   ]
   pats: [
     Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 110..124, kind: KT_PARAM })
@@ -61,8 +61,8 @@ Body {
     Idx::<Pat<'_>>(7) = Pat::Bind(Idx::<Binding<'_>>(7)) @Some(CstPtr { range: 218..245, kind: KT_DESTRUCTURING_COMPONENT })
     Idx::<Pat<'_>>(8) = Pat::Bind(Idx::<Binding<'_>>(8)) @Some(CstPtr { range: 246..268, kind: KT_DESTRUCTURING_COMPONENT })
     Idx::<Pat<'_>>(9) = Pat::Bind(Idx::<Binding<'_>>(9)) @Some(CstPtr { range: 301..341, kind: KT_DESTRUCTURING_DECL })
-    Idx::<Pat<'_>>(10) = Pat::Bind(Idx::<Binding<'_>>(10)) @Some(CstPtr { range: 303..308, kind: IDENT })
-    Idx::<Pat<'_>>(11) = Pat::Bind(Idx::<Binding<'_>>(11)) @Some(CstPtr { range: 318..323, kind: IDENT })
+    Idx::<Pat<'_>>(10) = Pat::Bind(Idx::<Binding<'_>>(10)) @Some(CstPtr { range: 303..316, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Pat<'_>>(11) = Pat::Bind(Idx::<Binding<'_>>(11)) @Some(CstPtr { range: 317..340, kind: KT_DESTRUCTURING_COMPONENT })
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(0)), mut: false) @None
@@ -73,8 +73,8 @@ Body {
     Idx::<Stmt<'_>>(5) = Stmt::Let(pat: Idx::<Pat<'_>>(6), init: Some(Idx::<Expr<'_>>(13)), mut: false) @None
     Idx::<Stmt<'_>>(6) = Stmt::Let(pat: Idx::<Pat<'_>>(7), type_ref: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(15)), mut: false) @Some(CstPtr { range: 218..245, kind: KT_DESTRUCTURING_COMPONENT })
     Idx::<Stmt<'_>>(7) = Stmt::Let(pat: Idx::<Pat<'_>>(8), init: Some(Idx::<Expr<'_>>(17)), mut: false) @Some(CstPtr { range: 246..268, kind: KT_DESTRUCTURING_COMPONENT })
-    Idx::<Stmt<'_>>(8) = Stmt::Let(pat: Idx::<Pat<'_>>(10), init: Some(Idx::<Expr<'_>>(19)), mut: false) @Some(CstPtr { range: 303..308, kind: IDENT })
-    Idx::<Stmt<'_>>(9) = Stmt::Let(pat: Idx::<Pat<'_>>(11), type_ref: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(21)), mut: false) @Some(CstPtr { range: 318..323, kind: IDENT })
+    Idx::<Stmt<'_>>(8) = Stmt::Let(pat: Idx::<Pat<'_>>(10), init: Some(Idx::<Expr<'_>>(19)), mut: false) @Some(CstPtr { range: 303..316, kind: KT_DESTRUCTURING_COMPONENT })
+    Idx::<Stmt<'_>>(9) = Stmt::Let(pat: Idx::<Pat<'_>>(11), type_ref: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(21)), mut: false) @Some(CstPtr { range: 317..340, kind: KT_DESTRUCTURING_COMPONENT })
     Idx::<Stmt<'_>>(10) = Stmt::Expr(Idx::<Expr<'_>>(40)) @None
     Idx::<Stmt<'_>>(11) = Stmt::Expr(Idx::<Expr<'_>>(42)) @None
   ]
