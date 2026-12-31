@@ -89,8 +89,8 @@ fn a_script_is_listed_read_and_called_by_its_name() {
     }
 }
 
-/// REQ-0790: the log is a message of its own, before the result, for a
-/// client that asked for its level.
+/// REQ-0790: modern script output reaches the embedding's separate stream
+/// only if requested; legacy log notifications retain their ordering.
 #[test]
 fn printed_text_goes_to_the_log_the_client_asked_for() {
     let call = |id: u32, level: Option<&str>| {
@@ -115,13 +115,42 @@ fn printed_text_goes_to_the_log_the_client_asked_for() {
         call(3, Some("debug")),
         call(4, Some("loud")),
     ];
-    let output = exchange(&Fixture::default(), frames(&input), 5);
+    let host = Fixture::default();
+    let output = exchange(&host, frames(&input), 4);
     for id in 1..=3 {
         assert_eq!(reply(&output, id)["result"]["content"][0]["text"], "7");
     }
     assert_eq!(reply(&output, 4)["error"]["code"], -32602);
     let logs: Vec<_> = output.iter().filter(|f| f["method"].is_string()).collect();
-    assert_eq!(logs, [&printed]);
+    assert!(logs.is_empty());
+    assert_eq!(host.printed.lock().as_slice(), ["one\ntwo\n"]);
+
+    // Every declared severity has the same request-local output contract.
+    let host = Fixture::default();
+    let ((), result) = session(&host, |send, replies| {
+        for (index, level) in [
+            "debug",
+            "info",
+            "notice",
+            "warning",
+            "error",
+            "critical",
+            "alert",
+            "emergency",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = index as u32 + 1;
+            send.send(frames(&[call(id, Some(level))])).unwrap();
+            let result = receive(&replies);
+            let printed_count = (index + 1).min(2);
+            assert_eq!(host.printed.lock().len(), printed_count, "{level}");
+            assert_eq!(result["id"], id, "{level}: {result}");
+            assert_eq!(result["result"]["content"][0]["text"], "7");
+        }
+    });
+    result.unwrap();
 
     // The older revision has one level for the whole session.
     let mut input = startup(LEGACY);
@@ -159,9 +188,10 @@ fn a_result_that_does_not_fit_is_an_error_and_never_cut() {
         call(1, "large-result", 262_144),
         call(2, "large-result", 256),
         call(3, "printing", 256),
+        call(4, "summary-value", 256),
     ];
-    let output = exchange(&Fixture::default(), frames(&input), 3);
-    for id in [1, 2] {
+    let output = exchange(&Fixture::default(), frames(&input), 4);
+    for id in [1, 2, 4] {
         let result = &reply(&output, id)["result"];
         assert_eq!(result["isError"], true);
         assert!(
@@ -172,6 +202,134 @@ fn a_result_that_does_not_fit_is_an_error_and_never_cut() {
         );
     }
     assert_eq!(reply(&output, 3)["result"]["isError"], false);
+}
+
+#[test]
+fn subscriptions_validate_unoffered_filters_before_acknowledgement() {
+    let filters = [
+        json!({"toolsListChanged":7}),
+        json!({"promptsListChanged":"yes"}),
+        json!({"resourceSubscriptions":false}),
+        json!({"resourceSubscriptions":["vlie://api",42]}),
+    ];
+    let ((), result) = session(&Fixture::default(), |send, replies| {
+        let invalid: Vec<_> = filters
+            .into_iter()
+            .enumerate()
+            .map(|(index, notifications)| {
+                request(
+                    index as u32 + 1,
+                    "subscriptions/listen",
+                    json!({"notifications": notifications}),
+                    MODERN,
+                )
+            })
+            .collect();
+        send.send(frames(&invalid)).unwrap();
+        for id in 1..=4 {
+            let error = receive(&replies);
+            assert_eq!(error["id"], id, "{error}");
+            assert_eq!(error["error"]["code"], -32602, "{error}");
+        }
+        send.send(frames(&[request(5, "subscriptions/listen", json!({
+            "notifications":{"toolsListChanged":true,"promptsListChanged":true,"resourceSubscriptions":["vlie://api"]}
+        }), MODERN)])).unwrap();
+        let reply = receive(&replies);
+        assert_eq!(reply["method"], "notifications/subscriptions/acknowledged");
+        assert_eq!(reply["params"]["notifications"], json!({}));
+    });
+    result.unwrap();
+}
+
+#[test]
+fn malformed_cancellation_does_not_close_a_subscription() {
+    let listen = |id| {
+        request(
+            id,
+            "subscriptions/listen",
+            json!({"notifications":{}}),
+            MODERN,
+        )
+    };
+    let cancel =
+        |params| json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":params});
+    let (replies, result) = session(&Fixture::default(), |send, replies| {
+        send.send(frames(&[listen(1)])).unwrap();
+        assert_eq!(
+            receive(&replies)["method"],
+            "notifications/subscriptions/acknowledged"
+        );
+        for malformed in [
+            json!({"requestId":1,"reason":123}),
+            json!({"requestId":1,"_meta":{"io.modelcontextprotocol/subscriptionId":false}}),
+            json!({"requestId":1.5}),
+        ] {
+            send.send(frames(&[
+                cancel(malformed),
+                request(1, "tools/list", json!({}), MODERN),
+            ]))
+            .unwrap();
+            let error = receive(&replies);
+            assert_eq!(error["error"]["code"], -32600, "{error}");
+            assert!(error.get("id").is_none());
+        }
+        send.send(frames(&[
+            cancel(json!({"requestId":1,"reason":"done"})),
+            listen(1),
+        ]))
+        .unwrap();
+        assert_eq!(
+            receive(&replies)["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"],
+            1
+        );
+        // Client-initiated transport shutdown ends the remaining stream.
+        replies
+    });
+    result.unwrap();
+    assert!(replies.try_iter().next().is_none());
+}
+
+#[test]
+fn subscriptions_keep_request_ids_and_bound_active_streams() {
+    let listen = |id| {
+        request(
+            id,
+            "subscriptions/listen",
+            json!({"notifications":{}}),
+            MODERN,
+        )
+    };
+    let cancel =
+        |id| json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":id}});
+    let ((), result) = session(&Fixture::default(), |send, replies| {
+        send.send(frames(&[
+            listen(1),
+            request(1, "tools/list", json!({}), MODERN),
+        ]))
+        .unwrap();
+        assert_eq!(
+            receive(&replies)["method"],
+            "notifications/subscriptions/acknowledged"
+        );
+        assert_eq!(receive(&replies)["error"]["code"], -32600);
+        let more: Vec<_> = (2..=33).map(listen).collect();
+        send.send(frames(&more)).unwrap();
+        for _ in 2..=32 {
+            assert_eq!(
+                receive(&replies)["method"],
+                "notifications/subscriptions/acknowledged"
+            );
+        }
+        let refused = receive(&replies);
+        assert_eq!(refused["id"], 33);
+        assert_eq!(refused["error"]["code"], -32603);
+        send.send(frames(&[cancel(1), listen(33)])).unwrap();
+        assert_eq!(
+            receive(&replies)["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"],
+            33
+        );
+    });
+    result.unwrap();
 }
 
 /// REQ-0663: each revision's own way of telling a client.
@@ -197,10 +355,10 @@ fn a_changed_script_set_is_announced_to_the_clients_that_listen() {
         ]))
         .unwrap();
         let first = receive(&replies);
-        assert_eq!(first["method"], "notifications/subscriptions/acknowledged");
         assert_eq!(
-            first["params"],
-            json!({"_meta":{id:1},"notifications":{"resourcesListChanged":true}})
+            first,
+            json!({"jsonrpc":"2.0","method":"notifications/subscriptions/acknowledged",
+            "params":{"_meta":{id:1},"notifications":{"resourcesListChanged":true}}})
         );
         assert_eq!(receive(&replies)["params"]["notifications"], json!({}));
         assert_eq!(receive(&replies)["params"]["_meta"][id], 3);
@@ -208,8 +366,11 @@ fn a_changed_script_set_is_announced_to_the_clients_that_listen() {
         change(&host, "two");
         for listener in [1, 3] {
             let told = receive(&replies);
-            assert_eq!(told["method"], "notifications/resources/list_changed");
-            assert_eq!(told["params"]["_meta"][id], listener);
+            assert_eq!(
+                told,
+                json!({"jsonrpc":"2.0","method":"notifications/resources/list_changed",
+                "params":{"_meta":{id:listener}}})
+            );
         }
         // A cancelled subscription ends without a response.
         let cancel = json!({
@@ -223,6 +384,20 @@ fn a_changed_script_set_is_announced_to_the_clients_that_listen() {
         assert_eq!(receive(&replies)["id"], 5);
         change(&host, "three");
         assert_eq!(receive(&replies)["params"]["_meta"][id], 3);
+        // Stop the last resource listener; a later listener starts with the
+        // current script set and receives only subsequent changes.
+        send.send(frames(&[
+            json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}),
+            request(6, "tools/list", json!({}), MODERN),
+        ]))
+        .unwrap();
+        assert_eq!(receive(&replies)["id"], 6);
+        change(&host, "four");
+        send.send(frames(&[listen(7, json!({"resourcesListChanged":true}))]))
+            .unwrap();
+        assert_eq!(receive(&replies)["params"]["_meta"][id], 7);
+        change(&host, "five");
+        assert_eq!(receive(&replies)["params"]["_meta"][id], 7);
         replies
     });
     result.unwrap();

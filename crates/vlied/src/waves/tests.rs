@@ -444,6 +444,156 @@ fn capped_file_collection_never_forces_inference() {
     assert!(!queries.contains("inference("), "{queries}");
 }
 
+/// Sources shared by two independent Java compilations.
+fn shared_fix_project() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("src/p")).unwrap();
+    std::fs::create_dir_all(root.join("src/q")).unwrap();
+    std::fs::create_dir(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join("src/p/Single.java"),
+        "package p; public class Single {}",
+    )
+    .unwrap();
+    for name in ["Use", "Other"] {
+        std::fs::write(
+            root.join(format!("src/q/{name}.java")),
+            format!("package q; class {name} {{ Single field; }}"),
+        )
+        .unwrap();
+    }
+    let model = serde_json::json!({
+        "version": 3,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "module_edges_complete": true,
+        "modules": [{
+            "id": "app",
+            "path": ".",
+            "source_roots": [{"path":"src", "kind":"source", "language":"java"}],
+            "compilations": [
+                {"name":"main", "target_platform":"jvm", "source_roots":["src"],
+                 "scopes":["main"], "classpath":[]},
+                {"name":"alt", "target_platform":"jvm", "source_roots":["src"],
+                 "scopes":["alt"], "classpath":[]}
+            ]
+        }]
+    });
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    tmp
+}
+
+/// A capped compilation view forbids fixes for the physical source even
+/// when its complete sibling was reported in a separate, earlier wave.
+#[test]
+fn capped_compilation_views_suppress_fixes_across_waves() {
+    use vlie_salsa::{AvailabilityLevel, Db as _};
+
+    let tmp = shared_fix_project();
+    let root = tmp.path();
+    // Use a fresh database for each case so parse-budget observations
+    // and diagnostics cached by one case never influence the next.
+    for capped_index in [None, Some(1), Some(0)] {
+        let (mut loaded, _) = load(root, None, Some(1), None, &mut |_| {}).unwrap();
+        let use_file = loaded
+            .vfs
+            .lookup(&loaded.project_root.join("src/q/Use.java"))
+            .unwrap();
+        let other_file = loaded
+            .vfs
+            .lookup(&loaded.project_root.join("src/q/Other.java"))
+            .unwrap();
+        let views = loaded.vfs.ids_of(use_file);
+        let other_views = loaded.vfs.ids_of(other_file);
+        assert_eq!(views.len(), 2);
+        assert_eq!(other_views.len(), 2);
+        assert_ne!(
+            vlie_salsa::declaring_file(&loaded.db, views[0]),
+            vlie_salsa::declaring_file(&loaded.db, views[1])
+        );
+        let selected = [views[0], views[1], other_views[0], other_views[1]];
+
+        if let Some(index) = capped_index {
+            let id = selected[index];
+            let unit = loaded.db.lookup_file(id).unwrap();
+            loaded.db.full_parse_observations().record(
+                id,
+                unit.content_hash(&loaded.db),
+                std::time::Duration::from_secs(6),
+            );
+            let report = vlie_analysis::compute_file_diagnostics(
+                &loaded.db,
+                unit,
+                AvailabilityLevel::FullSemantic,
+            );
+            assert!(report.capped && !report.partial);
+        }
+
+        let waves = Waves {
+            formats: vlie_project::FormatConfigs::default(),
+            fixes: true,
+            size: NonZeroUsize::MIN,
+            store: None,
+            costs: None,
+            files: &loaded.files_indexed,
+            memo_budget: loaded.memo_budget,
+            diet_trees: loaded.diet_trees,
+            ceiling: RebuildCeiling::CHECK,
+            text: None,
+            working_set: &loaded.working_set,
+        };
+        let mut boundaries = Vec::new();
+        let (findings, _) = collect_with_waves::<vlie_analysis::DriverError>(
+            &mut loaded.db,
+            WaveInput {
+                vfs: &loaded.vfs,
+                project_root: &loaded.project_root,
+                file_ids: &selected,
+            },
+            loaded.jobs,
+            &waves,
+            |_, more| {
+                boundaries.push(more);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(boundaries, [true, true, true, false]);
+
+        let use_findings: Vec<_> = findings
+            .iter()
+            .filter(|finding| finding.path.ends_with("Use.java"))
+            .collect();
+        assert!(
+            use_findings
+                .iter()
+                .any(|finding| { finding.diagnostic.kind == DiagnosticKind::UnresolvedTypeRef }),
+            "the complete sibling still reports the unresolved type"
+        );
+        let has_import_fix = |finding: &FileDiagnostic| {
+            finding
+                .fixes
+                .iter()
+                .any(|fix| fix["id"] == "add-import:p.Single")
+        };
+        if capped_index.is_some() {
+            assert!(
+                use_findings.iter().all(|finding| finding.fixes.is_empty()),
+                "capped view {capped_index:?} must suppress fixes from both waves"
+            );
+        } else {
+            assert!(use_findings.iter().any(|finding| has_import_fix(finding)));
+        }
+        assert!(
+            findings
+                .iter()
+                .any(|finding| { finding.path.ends_with("Other.java") && has_import_fix(finding) }),
+            "an independent physical file must keep its import fix"
+        );
+    }
+}
+
 /// A canceled batch checked nothing, so the collector `vlie check` runs
 /// fails with the cancellation instead of returning an empty, clean
 /// result (REQ-3227).

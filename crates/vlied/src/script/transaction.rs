@@ -8,11 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
 use vlie_common::evaluation::{EvalMode, Verify};
-use vlie_common::filesystem::{canonical_target, require_under};
-use vlie_common::{Diagnostic, FileId, Severity};
+use vlie_common::{Diagnostic, FileId, Severity, canonical_target, require_under};
 use vlie_lsp::session::{OpenBuffer, WorkspaceActor};
 use vlie_salsa::VlieDatabase;
 use vlie_script::{DiagnosticsDelta, RunOutput, Script, ScriptError, TransactionReport};
@@ -50,6 +49,8 @@ pub(super) fn path(root: &Path, candidate: &Path) -> Result<PathBuf, PrepareErro
 }
 
 mod editor;
+#[cfg(test)]
+pub(crate) use editor::assert_buffer_revision_work;
 
 /// Owned connection records from the analysis revision.
 #[derive(Clone)]
@@ -302,23 +303,38 @@ pub(crate) fn finish_staged(
     )));
 }
 
+#[cfg(test)]
+thread_local! {
+    static INTRODUCED_GROUP_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Group findings by file in first-seen order to preserve view precedence.
+fn group_introduced(introduced: &[(FileId, Diagnostic)]) -> Vec<(FileId, Vec<&Diagnostic>)> {
+    let mut by_file: Vec<(FileId, Vec<&Diagnostic>)> = Vec::new();
+    let mut indices = FxHashMap::default();
+    for (file_id, diagnostic) in introduced {
+        #[cfg(test)]
+        INTRODUCED_GROUP_STEPS.with(|steps| steps.set(steps.get() + 1));
+        let index = *indices.entry(*file_id).or_insert_with(|| {
+            let index = by_file.len();
+            by_file.push((*file_id, Vec::new()));
+            index
+        });
+        by_file[index].1.push(diagnostic);
+    }
+    by_file
+}
+
 /// Renders error-level diagnostics introduced by a transaction in the CLI's
 /// JSON shape, merging multi-compilation views and attaching quick fixes.
 pub(crate) fn render_introduced_diagnostics(
     db: &VlieDatabase,
     vfs: &Vfs,
     project_root: &Path,
+    formats: &vlie_project::FormatConfigs,
     introduced: &[(FileId, Diagnostic)],
 ) -> Vec<Value> {
-    let formats = vlie_project::FormatConfigs::default();
-    let mut by_file: Vec<(FileId, Vec<&Diagnostic>)> = Vec::new();
-    for (file_id, diagnostic) in introduced {
-        if let Some((_, list)) = by_file.iter_mut().find(|(id, _)| id == file_id) {
-            list.push(diagnostic);
-        } else {
-            by_file.push((*file_id, vec![diagnostic]));
-        }
-    }
+    let by_file = group_introduced(introduced);
     let mut reported = Vec::with_capacity(introduced.len());
     for (file_id, diagnostics) in by_file {
         let Some(sf) = db.lookup_file(file_id) else {
@@ -328,7 +344,7 @@ pub(crate) fn render_introduced_diagnostics(
         let path = relativize(&file_path, project_root);
         let source = sf.content(db).clone();
         let language = sf.language(db);
-        let options = crate::fmt::options_or_default(&formats, &file_path, language);
+        let options = crate::fmt::options_or_default(formats, &file_path, language);
         let fixes = output::quick_fixes(db, sf, diagnostics.iter().copied(), &options);
         for (diagnostic, fixes) in diagnostics.into_iter().zip(fixes) {
             let related = diagnostic
@@ -373,6 +389,32 @@ mod tests {
     use super::*;
     use vlie_common::Language;
     use vlie_salsa::TestDb;
+
+    #[test]
+    fn introduced_diagnostics_group_each_finding_once_in_first_seen_order() {
+        let diagnostic = Diagnostic::new(
+            vlie_common::DiagnosticKind::UnresolvedName,
+            rowan::TextRange::new(0.into(), 1.into()),
+        );
+        let introduced: Vec<_> = (0..256)
+            .rev()
+            .chain(0..256)
+            .map(|file| (FileId::new(file), diagnostic.clone()))
+            .collect();
+        INTRODUCED_GROUP_STEPS.with(|steps| steps.set(0));
+        let grouped = group_introduced(&introduced);
+        assert_eq!(grouped.len(), 256);
+        for (index, (file, findings)) in grouped.iter().enumerate() {
+            assert_eq!(*file, FileId::new(255 - index as u32));
+            assert_eq!(findings.len(), 2);
+            assert!(std::ptr::eq(findings[0], &introduced[index].1));
+            assert!(std::ptr::eq(findings[1], &introduced[511 - index].1));
+        }
+        assert_eq!(
+            INTRODUCED_GROUP_STEPS.with(std::cell::Cell::get),
+            introduced.len()
+        );
+    }
 
     #[test]
     fn transaction_conflict_after_snapshot_leaves_all_files_untouched() {

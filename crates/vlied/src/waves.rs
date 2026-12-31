@@ -10,12 +10,15 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
 
+use rustc_hash::FxHashSet;
 use vlie_common::{FileId, Severity};
 use vlie_def::persist::CheckoutStore;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
-use crate::diagnostics::{Reporter, compilation_reports_with_class_files, render_merged_files};
+use crate::diagnostics::{
+    Reporter, compilation_reports_with_class_files, incomplete_physical_files, render_merged_files,
+};
 use crate::load::{
     installed_diagnostics_config, size_memos, sources, sweep_wave, warm_shared_queries,
 };
@@ -244,6 +247,7 @@ pub(crate) fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
         let order = wave_order(db, &initial_units, waves.costs);
         (batch, order)
     };
+    let mut incomplete = FxHashSet::default();
     let mut diagnostics_of: Vec<Vec<_>> = batch.iter().map(|_| Vec::new()).collect();
     let mut timings_of: Vec<Option<FileTiming>> = batch.iter().map(|_| None).collect();
     let wave_size = waves.size.get();
@@ -277,6 +281,9 @@ pub(crate) fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
                 config: installed_diagnostics_config(db),
                 formats: &waves.formats,
             };
+            if waves.fixes {
+                incomplete.extend(incomplete_physical_files(db, vfs, &reports));
+            }
             for (report, &(at, file_id, sf)) in reports.iter().zip(&wave) {
                 completed.record_report(db, report);
                 timings_of[at] = Some(FileTiming {
@@ -289,12 +296,23 @@ pub(crate) fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
                     },
                     wall: report.elapsed,
                 });
-                reporter.append(report, &mut diagnostics_of[at]);
+                Reporter {
+                    fixes: reporter.fixes && !incomplete.contains(&vfs.file_of(file_id)),
+                    ..reporter
+                }
+                .append(report, &mut diagnostics_of[at]);
             }
         }
         next_wave(db, number + 1 < wave_count)?;
     }
-    let diagnostics: Vec<_> = diagnostics_of.into_iter().flatten().collect();
+    let mut diagnostics: Vec<_> = diagnostics_of.into_iter().flatten().collect();
+    if !incomplete.is_empty() {
+        for (file, diagnostic) in &mut diagnostics {
+            if incomplete.contains(&vfs.file_of(*file)) {
+                diagnostic.fixes.clear();
+            }
+        }
+    }
     let timings: Vec<FileTiming> = timings_of.into_iter().flatten().collect();
 
     let class_file_diags = completed.into_diagnostics(db);

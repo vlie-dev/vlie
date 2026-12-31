@@ -40,9 +40,15 @@ async fn cross_file_edits_recheck_closed_files_after_open_files() {
             "Dependency.kt",
         ),
     ] {
-        let session =
-            ActionSession::open_as(language, &[(dependency, "class Other {}")], user, json!({}))
-                .await;
+        let capabilities =
+            json!({"textDocument": {"publishDiagnostics": {"versionSupport": true}}});
+        let session = ActionSession::open_as(
+            language,
+            &[(dependency, "class Other {}")],
+            user,
+            capabilities,
+        )
+        .await;
         let descriptor =
             vlie_lsp::uri::from_path(&session._workspace.path().join(".vlie/project.json")).0;
         let mut client = session.client;
@@ -949,7 +955,9 @@ async fn push_forgets_an_excluded_file_on_close() {
         };
         std::fs::write(modules.workspace.path().join(other.0), other.1).unwrap();
         let (core, web) = (modules.uri(modules.core.0), modules.uri(modules.web.0));
-        let (mut client, _server) = modules.start(json!({})).await;
+        let (mut client, _server) = modules
+            .start(json!({"textDocument": {"publishDiagnostics": {"versionSupport": true}}}))
+            .await;
         modules.open(&mut client, other).await;
         modules.open(&mut client, modules.core).await;
         let until = deadline();

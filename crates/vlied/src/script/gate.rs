@@ -100,7 +100,13 @@ impl CheckSettings {
             deadline: Some((started, limits.deadline)),
         }
         .check_delta(db, tx, cancelled, |db, vfs, introduced| {
-            transaction::render_introduced_diagnostics(db, vfs, &self.project_root, introduced)
+            transaction::render_introduced_diagnostics(
+                db,
+                vfs,
+                &self.project_root,
+                &self.formats,
+                introduced,
+            )
         })
     }
 }

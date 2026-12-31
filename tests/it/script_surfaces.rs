@@ -86,7 +86,9 @@ fn mcp_returns_the_diagnostics_of_a_result_as_the_command_line_prints_them() {
         "{}",
         stderr(&evaluated)
     );
-    assert_eq!(texts[1..], lines);
+    assert_eq!(texts[1..texts.len() - 1], lines);
+    let structured_copy: Value = serde_json::from_str(texts.last().unwrap()).unwrap();
+    assert_eq!(structured_copy, result["structuredContent"]);
 }
 
 /// REQ-0749, REQ-0788: a cancelled call gets no reply, and the server
@@ -300,7 +302,12 @@ fn mcp_diagnostics_with_overlays_matches_cli_and_rejects_invalid_paths() {
         .iter()
         .map(|block| block["text"].as_str().unwrap())
         .collect();
-    assert_eq!(texts[1..texts.len() - 1], cli_lines);
+    assert_eq!(texts.len(), cli_lines.len() + 3, "{reply}");
+    let script_value: Value = serde_json::from_str(texts[0]).unwrap();
+    assert_eq!(script_value, result["structuredContent"]["result"]);
+    assert_eq!(texts[1..texts.len() - 2], cli_lines);
+    let structured_copy: Value = serde_json::from_str(texts[texts.len() - 2]).unwrap();
+    assert_eq!(structured_copy, result["structuredContent"]);
     assert_eq!(
         *texts.last().unwrap(),
         "{\"file\":\"src/p/Shape.java\",\"text_source\":\"overlay\"}\n"
@@ -445,9 +452,19 @@ fn mcp_overlays_label_editor_buffers_as_disk_and_proposals_as_overlay() {
                 && d["text_source"] == "disk"),
             "disk={disk}: {diagnostics:?}"
         );
-        let last_block = result["content"].as_array().unwrap().last().unwrap()["text"]
-            .as_str()
-            .unwrap();
+        let content = result["content"].as_array().unwrap();
+        assert_eq!(
+            content.len(),
+            diagnostics.len() + 3,
+            "disk={disk}: {result}"
+        );
+        let script_value: Value =
+            serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(script_value, result["structuredContent"]["result"]);
+        let structured_copy: Value =
+            serde_json::from_str(content[content.len() - 2]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(structured_copy, result["structuredContent"], "disk={disk}");
+        let last_block = content.last().unwrap()["text"].as_str().unwrap();
         assert_eq!(
             last_block,
             "{\"file\":\"src/p/Shape.java\",\"text_source\":\"overlay\"}\n\

@@ -64,18 +64,22 @@ pub(super) fn normalize_pom_path(raw: &str) -> PathBuf {
     for comp in Path::new(&stripped.to_string_lossy().replace('\\', "/")).components() {
         match comp {
             std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                if !out.pop() {
+            std::path::Component::ParentDir => match out.components().next_back() {
+                Some(std::path::Component::Normal(_)) => {
+                    out.pop();
+                }
+                Some(std::path::Component::RootDir | std::path::Component::Prefix(_)) => {}
+                Some(std::path::Component::ParentDir | std::path::Component::CurDir) | None => {
                     out.push(comp);
                 }
-            }
+            },
             other => out.push(other),
         }
     }
     out
 }
 
-pub(super) fn source_root_config(path: &str, kind: &str) -> SourceRootConfig {
+fn source_root_config(path: &str, kind: &str) -> SourceRootConfig {
     source_root_config_impl(path, kind, false)
 }
 
@@ -101,7 +105,8 @@ pub(super) fn parse_project_model(
             .children()
             .find(|n| n.has_tag_name(name))
             .and_then(|n| n.text())
-            .map(str::to_string)
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
     };
     let build = project.children().find(|n| n.has_tag_name("build"))?;
 
@@ -181,7 +186,7 @@ pub(super) fn parse_project_model(
                 .into_iter()
                 .flat_map(|g| g.children())
                 .filter(|n| n.has_tag_name("goal"))
-                .any(|g| g.text() == Some("add-test-source"));
+                .any(|g| g.text().is_some_and(|t| t.trim() == "add-test-source"));
             let Some(configuration) = execution
                 .children()
                 .find(|n| n.has_tag_name("configuration"))
@@ -192,7 +197,9 @@ pub(super) fn parse_project_model(
                 continue;
             };
             for source in sources.children().filter(|n| n.has_tag_name("source")) {
-                let Some(path) = source.text() else { continue };
+                let Some(path) = source.text().map(str::trim).filter(|t| !t.is_empty()) else {
+                    continue;
+                };
                 let path = if Path::new(path).is_absolute() {
                     path.to_string()
                 } else {
@@ -508,7 +515,8 @@ pub(super) fn parse_test_java_level(project: roxmltree::Node, main: &JavaLevel) 
             .children()
             .find(|n| n.has_tag_name(name))
             .and_then(|n| n.text())
-            .map(str::to_string)
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
     };
     let has_preview = |node: roxmltree::Node, list_tag: &str, single_tag: &str| -> bool {
         child_text(node, "enablePreview").is_some_and(|v| v.trim() == "true")
@@ -688,10 +696,21 @@ fn bound_goals(build: roxmltree::Node) -> Vec<String> {
         .filter(|n| n.has_tag_name("plugin"))
         .flat_map(|p| p.children())
         .filter(|n| n.has_tag_name("executions"))
-        .flat_map(|e| e.descendants())
+        .flat_map(|e| e.children())
+        .filter(|n| n.has_tag_name("execution"))
+        .filter(|exec| {
+            exec.children()
+                .find(|n| n.has_tag_name("phase"))
+                .and_then(|n| n.text())
+                .is_none_or(|p| p.trim() != "none")
+        })
+        .flat_map(|exec| exec.children())
+        .filter(|n| n.has_tag_name("goals"))
+        .flat_map(|goals| goals.children())
         .filter(|n| n.has_tag_name("goal"))
         .filter_map(|g| g.text())
         .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
         .collect()
 }
 
@@ -1144,5 +1163,34 @@ mod tests {
                 .ends_with("/server/share/workspace/src/main/java"),
             "{unc:?}"
         );
+        // Leading `..` pairs must stay intact and root `..` must collapse cleanly.
+        assert_eq!(normalize_pom_path("../../a/b"), PathBuf::from("../../a/b"));
+        assert_eq!(normalize_pom_path("/../a/b"), PathBuf::from("/a/b"));
+    }
+
+    #[test]
+    fn bound_goals_ignores_phase_none_and_configuration_goal_tags() {
+        let xml = r#"<project><build><plugins><plugin>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <executions>
+            <execution>
+              <id>default-compile</id>
+              <phase>none</phase>
+              <goals><goal>compile</goal></goals>
+            </execution>
+            <execution>
+              <id>active</id>
+              <goals><goal>testCompile</goal></goals>
+              <configuration><goal>compile</goal></configuration>
+            </execution>
+          </executions>
+        </plugin></plugins></build></project>"#;
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let build = doc
+            .root_element()
+            .children()
+            .find(|n| n.has_tag_name("build"))
+            .unwrap();
+        assert_eq!(bound_goals(build), vec!["testCompile"]);
     }
 }

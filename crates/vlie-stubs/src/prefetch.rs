@@ -33,12 +33,15 @@
 //! finishes, so the memo never holds a half-built index.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use parking_lot::Mutex;
 use vlie_common::scheduler::{Lane, Scheduler};
 use vlie_salsa::JarEntry;
+
+use crate::LibraryCacheLease;
 
 /// Upper bound on prefetch threads, whatever the analysis pool is sized to.
 ///
@@ -56,6 +59,10 @@ struct State {
     /// Which `vlie-prefetch-{i}` workers are alive.
     seats: [bool; MAX_PREFETCH_THREADS],
     cancelled: bool,
+    /// Session lease on the shared library cache kept alive while workers are
+    /// actively warming archives, dropped once the last worker exits or the
+    /// pool is idle.
+    library_lease: Option<LibraryCacheLease>,
 }
 
 impl State {
@@ -75,6 +82,7 @@ impl State {
 
 struct Shared {
     state: Mutex<State>,
+    cache_dir: Option<PathBuf>,
     warm: Box<dyn Fn(&JarEntry) + Send + Sync>,
 }
 
@@ -87,17 +95,33 @@ struct Seat<'a> {
 
 impl Seat<'_> {
     /// Leave under the lock that decided the exit, so a replacement either
-    /// sees this worker gone or has its list claimed by it.
-    fn vacate(&mut self, state: &mut State) {
+    /// sees this worker gone or has its list claimed by it. Returns any
+    /// library cache lease that becomes idle when this last worker exits so
+    /// it can be dropped outside the mutex.
+    fn vacate(&mut self, state: &mut State) -> Option<LibraryCacheLease> {
         state.seats[self.index] = false;
         self.taken = false;
+        if state.alive() == 0 {
+            state.library_lease.take()
+        } else {
+            None
+        }
     }
 }
 
 impl Drop for Seat<'_> {
     fn drop(&mut self) {
         if self.taken {
-            self.shared.state.lock().seats[self.index] = false;
+            let released = {
+                let mut state = self.shared.state.lock();
+                state.seats[self.index] = false;
+                if state.alive() == 0 {
+                    state.library_lease.take()
+                } else {
+                    None
+                }
+            };
+            drop(released);
         }
     }
 }
@@ -108,12 +132,29 @@ fn work(shared: &Shared, index: usize) {
         index,
         taken: true,
     };
+    if let Some(dir) = &shared.cache_dir {
+        let needs_lease = {
+            let state = shared.state.lock();
+            !state.cancelled && state.library_lease.is_none()
+        };
+        if needs_lease && let Ok(lease) = crate::disk_cache::open_library_store(dir) {
+            let mut state = shared.state.lock();
+            if !state.cancelled && state.alive() > 0 && state.library_lease.is_none() {
+                state.library_lease = Some(lease);
+            } else {
+                drop(state);
+                drop(lease);
+            }
+        }
+    }
     loop {
         vlie_common::cancellation::checkpoint();
         let archive = {
             let mut state = shared.state.lock();
             let Some(archive) = state.claim() else {
-                seat.vacate(&mut state);
+                let released = seat.vacate(&mut state);
+                drop(state);
+                drop(released);
                 return;
             };
             archive
@@ -171,7 +212,7 @@ impl Default for Prefetch {
     fn default() -> Self {
         // The result is discarded: the point is the memo it leaves behind,
         // which the demand path will find.
-        Prefetch::with_warm(|archive| {
+        Prefetch::with_cache(Some(crate::default_cache_dir(None)), |archive| {
             let _ =
                 crate::queries::warm_archive_index(&archive.path, archive.hash, archive.release);
         })
@@ -182,9 +223,17 @@ impl Prefetch {
     /// An idle pool that runs `warm` on each archive, so a caller's tests can
     /// observe and stall its workers.
     pub fn with_warm(warm: impl Fn(&JarEntry) + Send + Sync + 'static) -> Self {
+        Self::with_cache(None, warm)
+    }
+
+    fn with_cache(
+        cache_dir: Option<PathBuf>,
+        warm: impl Fn(&JarEntry) + Send + Sync + 'static,
+    ) -> Self {
         Prefetch {
             shared: Arc::new(Shared {
                 state: Mutex::default(),
+                cache_dir,
                 warm: Box::new(warm),
             }),
             workers: Vec::new(),
@@ -198,8 +247,20 @@ impl Prefetch {
     /// already alive take the new list over after the archive in hand, and
     /// only the missing ones are spawned, so no more than the cap are ever
     /// alive. When the cap shrinks, the surplus exit before anyone claims from
-    /// the new list. Never blocks on an archive.
+    /// the new list. Never blocks on an archive or synchronous store open.
     pub fn replace(&mut self, archives: Vec<JarEntry>, analysis_jobs: usize) {
+        // Never perform synchronous LMDB opening on the caller's thread (e.g.,
+        // the LSP event loop): upgrade an already-open library store in memory
+        // when present, and let background workers open on demand otherwise.
+        let new_lease = if !archives.is_empty() {
+            self.shared
+                .cache_dir
+                .as_deref()
+                .and_then(crate::disk_cache::opened_library_session_lease)
+        } else {
+            None
+        };
+        let mut dropped_lease = None;
         let mut state = self.shared.state.lock();
         self.workers.retain_mut(|(index, worker)| {
             if worker.finished() {
@@ -212,6 +273,13 @@ impl Prefetch {
         state.limit = worker_count(analysis_jobs, archives.len());
         state.cancelled = false;
         state.queue = archives.into();
+        if let Some(lease) = new_lease {
+            if state.library_lease.is_none() {
+                state.library_lease = Some(lease);
+            } else {
+                dropped_lease = Some(lease);
+            }
+        }
         let wanted = state.limit.min(state.queue.len());
         for (index, occupied) in state.seats.iter_mut().enumerate() {
             if self.workers.len() >= wanted {
@@ -254,14 +322,30 @@ impl Prefetch {
                 self.workers.push((index, worker));
             }
         }
+        if state.alive() == 0 {
+            let existing = state.library_lease.take();
+            drop(state);
+            drop(existing);
+        } else {
+            drop(state);
+        }
+        drop(dropped_lease);
     }
 
     /// Drop the queued archives. Idempotent and non-blocking; archives already
     /// claimed still finish.
     pub fn cancel(&self) {
-        let mut state = self.shared.state.lock();
-        state.cancelled = true;
-        state.queue.clear();
+        let released = {
+            let mut state = self.shared.state.lock();
+            state.cancelled = true;
+            state.queue.clear();
+            if state.alive() == 0 {
+                state.library_lease.take()
+            } else {
+                None
+            }
+        };
+        drop(released);
     }
 
     /// Whether [`Prefetch::cancel`] was called since the last list was given.
@@ -760,5 +844,59 @@ mod tests {
         prefetch.replace(entries("a", 2), 1);
         prefetch.join();
         assert_eq!(log.warmed(), paths("a", 2));
+    }
+
+    #[test]
+    fn prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_unwind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache_dir = tmp.path().to_path_buf();
+
+        // 1. Worker opens and holds a session lease on the isolated cache while
+        // active, and releases it once cancelled and exited.
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let gate = Mutex::new(release_rx);
+        let mut prefetch = Prefetch::with_cache(Some(cache_dir.clone()), move |_| {
+            let _ = entered_tx.send(());
+            let _ = gate.lock().recv();
+        });
+        let shared = Arc::clone(&prefetch.shared);
+
+        prefetch.replace(Vec::new(), 1);
+        assert!(shared.state.lock().library_lease.is_none());
+        assert!(vlie_store::Store::live_reader(&cache_dir).is_none());
+
+        prefetch.replace(entries("warm", 4), 1);
+        entered_rx.recv().unwrap();
+        let live_reader = vlie_store::Store::live_reader(&cache_dir)
+            .expect("active prefetch worker must hold the library store open");
+        assert!(shared.state.lock().library_lease.is_some());
+        let weak = Arc::downgrade(live_reader.store());
+        drop(live_reader);
+
+        prefetch.cancel();
+        drop(release_tx);
+        prefetch.join();
+        assert!(shared.state.lock().library_lease.is_none());
+        assert!(
+            weak.upgrade().is_none(),
+            "library store must retire once cancelled prefetch worker exits"
+        );
+
+        // 2. A worker that unwinds still drops its library cache lease.
+        let (panic_entered_tx, panic_entered_rx) = mpsc::channel();
+        let mut panicking = Prefetch::with_cache(Some(cache_dir.clone()), move |_| {
+            let _ = panic_entered_tx.send(());
+            std::panic::resume_unwind(Box::new("simulated prefetch unwind"));
+        });
+        let panicking_shared = Arc::clone(&panicking.shared);
+        panicking.replace(entries("bad", 1), 1);
+        panic_entered_rx.recv().unwrap();
+        panicking.join();
+        assert!(panicking_shared.state.lock().library_lease.is_none());
+        assert!(
+            vlie_store::Store::live_reader(&cache_dir).is_none(),
+            "unwinding prefetch worker must not leak its library cache lease"
+        );
     }
 }

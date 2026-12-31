@@ -31,7 +31,7 @@ use std::time::Duration;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use vlie::cli::{BenchScenario, Cli, Commands};
-use vlie_ipc::{Endpoint, Incoming};
+use vlie_ipc::Endpoint;
 use vlie_lsp::logging::{DAEMON_TARGET, RECORD_TARGET};
 use vlie_project::config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig};
 
@@ -83,7 +83,7 @@ pub(crate) fn record_stop(reason: &str, workspaces: &str) {
     );
 }
 pub(crate) use self::listen::{Listen, RootPolicy};
-use self::listen::{Listeners, Origin};
+use self::listen::{Listeners, Origin, PendingHandshake};
 pub(crate) use self::paths::translate_cli;
 
 /// How long an idle daemon waits to see a connection that has already been
@@ -211,10 +211,18 @@ async fn bind(endpoint: &Endpoint, listen: Option<&Listen>) -> std::io::Result<L
         Some(listen) => listen.bind().await?,
         None => None,
     };
-    Ok(Listeners {
-        local: endpoint.bind()?,
-        address,
-    })
+    let local = match endpoint.bind() {
+        Ok(local) => local,
+        Err(error) => {
+            if let Some(address) = address
+                && let Err(close) = address.close()
+            {
+                tracing::warn!(target: DAEMON_TARGET, "the addressed listener couldn't be closed: {close}");
+            }
+            return Err(error);
+        }
+    };
+    Ok(Listeners::new(local, address))
 }
 
 /// Register termination signals so both foreground and background daemons
@@ -371,7 +379,7 @@ enum Retired {
     /// It listens no longer.
     Yes,
     /// A client connected in between.
-    Client(Listeners, Box<Incoming>, Origin),
+    Client(Listeners, Box<PendingHandshake>, Origin),
     /// Another process holds the startup lock, so a client may be about to
     /// connect.
     Later(Listeners),
@@ -423,7 +431,7 @@ async fn retire(endpoint: &Endpoint, listeners: Listeners, stopping: bool) -> Re
 }
 
 /// A connection that waits in the listener's queue.
-async fn pending(listeners: &Listeners) -> Option<(Incoming, Origin)> {
+async fn pending(listeners: &Listeners) -> Option<(PendingHandshake, Origin)> {
     let (incoming, origin) = tokio::time::timeout(PENDING_CONNECTION, listeners.accept())
         .await
         .ok()?;
@@ -438,7 +446,7 @@ enum Served {
     Nothing,
 }
 
-async fn answer(incoming: Incoming, origin: Origin, host: Arc<DaemonHost>) -> Served {
+async fn answer(incoming: PendingHandshake, origin: Origin, host: Arc<DaemonHost>) -> Served {
     let _connected = host.connected();
     let trace_guard = trace::RequestTraceGuard::start();
     let request_trace = trace_guard.handle();
@@ -467,6 +475,31 @@ async fn answer(incoming: Incoming, origin: Origin, host: Arc<DaemonHost>) -> Se
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn failed_local_bind_closes_the_addressed_listener() {
+        use std::ffi::OsStr;
+        use std::os::unix::fs::PermissionsExt as _;
+        let directory = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")
+            .unwrap();
+        let endpoint = Endpoint::in_directory("occupied", directory.path()).unwrap();
+        let occupied = endpoint.bind().unwrap();
+        let path = directory.path().join("addressed.sock");
+        let address = format!("unix://{}", path.display());
+        let listen = Listen::new(Some(OsStr::new(&address)), None, RootPolicy::default()).unwrap();
+        assert!(bind(&endpoint, Some(&listen)).await.is_err());
+        assert!(!path.exists());
+        assert_eq!(
+            endpoint.probe().await.unwrap(),
+            vlie_ipc::EndpointState::Live
+        );
+        let replacement = listen.bind().await.unwrap().unwrap();
+        replacement.close().unwrap();
+        occupied.close().unwrap();
+    }
+
     /// A warning from any platform's source ends a daemon with no client,
     /// long before its idle time.
     #[test]
@@ -491,10 +524,7 @@ mod tests {
             .build()
             .unwrap();
         let why = runtime.block_on(async {
-            let listeners = Listeners {
-                local: endpoint.bind().unwrap(),
-                address: None,
-            };
+            let listeners = Listeners::new(endpoint.bind().unwrap(), None);
             host.pressed.send_replace(true);
             let idle = Duration::from_secs(3600);
             let signal = None::<std::future::Ready<&'static str>>;
@@ -524,10 +554,7 @@ mod tests {
             .build()
             .unwrap();
         let why = runtime.block_on(async {
-            let listeners = Listeners {
-                local: endpoint.bind().unwrap(),
-                address: None,
-            };
+            let listeners = Listeners::new(endpoint.bind().unwrap(), None);
             let idle = Duration::from_secs(3600);
             let signal = Some(std::future::ready("received SIGTERM"));
             accept_calls(&endpoint, listeners, idle, &host, signal).await

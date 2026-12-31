@@ -6,11 +6,14 @@
 use std::collections::VecDeque;
 
 use serde_json::Value;
+use tokio::sync::mpsc;
 use tokio::time::Instant;
 use vlie::daemon::{CALL_ID, CHUNK, Method};
+use vlie_ipc::jsonrpc::FrameDecoder;
 use vlie_ipc::{Message, Sender, StreamKind};
 
-use super::super::mirror::{Frames, frame};
+use super::super::Chunk;
+use super::super::mirror::frame;
 use super::{REPLAY_TIMEOUT, RETRY_LIMIT, RETRY_WINDOW};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,7 +30,7 @@ pub(super) struct Connection {
     pub(super) phase: Phase,
     pub(super) deadline: Instant,
     pub(super) credit: usize,
-    pub(super) frames: Frames,
+    pub(super) frames: FrameDecoder,
     pub(super) outgoing: VecDeque<Vec<u8>>,
     offset: usize,
 }
@@ -42,7 +45,7 @@ impl Connection {
             },
             deadline: Instant::now() + REPLAY_TIMEOUT,
             credit: 0,
-            frames: Frames::default(),
+            frames: FrameDecoder::default(),
             outgoing: VecDeque::new(),
             offset: 0,
         }
@@ -72,6 +75,59 @@ impl Connection {
                 self.outgoing.pop_front();
                 self.offset = 0;
             }
+        }
+    }
+}
+
+/// Whole messages and log lines the editor hasn't taken yet.
+#[derive(Default)]
+pub(super) struct Unsent {
+    pub(super) chunks: VecDeque<Waiting>,
+    /// The bytes of what comes from the daemon or belongs to its connection.
+    pub(super) output: usize,
+    /// The bytes of the bridge's answers to the editor's messages.
+    pub(super) answers: usize,
+}
+
+/// A chunk for the editor.
+pub(super) struct Waiting {
+    pub(super) chunk: Chunk,
+    /// Whether it is one of the bridge's answers.
+    answer: bool,
+}
+
+impl Unsent {
+    pub(super) fn push(&mut self, kind: StreamKind, bytes: Vec<u8>) {
+        self.output += bytes.len();
+        self.chunks.push_back(Waiting {
+            chunk: (kind, bytes),
+            answer: false,
+        });
+    }
+
+    /// Queue what the bridge itself answers to a message of the editor.
+    pub(super) fn answer(&mut self, bytes: Vec<u8>) {
+        self.answers += bytes.len();
+        self.chunks.push_back(Waiting {
+            chunk: (StreamKind::Stdout, bytes),
+            answer: true,
+        });
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.chunks.is_empty()
+    }
+
+    /// Hand over the first one.
+    pub(super) fn send(&mut self, room: mpsc::Permit<'_, Chunk>) {
+        if let Some(Waiting { chunk, answer }) = self.chunks.pop_front() {
+            let counted = if answer {
+                &mut self.answers
+            } else {
+                &mut self.output
+            };
+            *counted -= chunk.1.len();
+            room.send(chunk);
         }
     }
 }

@@ -6,110 +6,436 @@ use std::io::{self, Write};
 
 use serde_json::{Value, json};
 
-use crate::protocol::complete;
+use crate::protocol::{complete, server_metadata};
 use crate::{EvalItem, EvalOutcome};
 
-pub(crate) fn bounded(mut outcome: EvalOutcome, limit: usize, modern: bool) -> Value {
-    let Some(mut evaluation) = outcome.evaluation.take() else {
-        return bounded_items(outcome, limit, modern);
+/// Attach advisory server identity when the configured result budget has
+/// room after preserving the evaluation value, diagnostics and provenance.
+pub(crate) fn bounded_response(
+    mut outcome: EvalOutcome,
+    limit: usize,
+    modern: bool,
+    version: &str,
+) -> Value {
+    let mut result = bounded(&mut outcome, limit, modern);
+    if modern {
+        let metadata = server_metadata(version);
+        let additional = ",\"_meta\":".len() + encoded_size(&metadata, limit);
+        if additional <= limit && encoded_size(&result, limit - additional) <= limit - additional {
+            result["_meta"] = metadata;
+        }
+        add_structured_text(&mut result, limit, outcome.text_sources.as_deref());
+    }
+    result
+}
+
+/// Offer the final structured result as serialized JSON to text-only clients
+/// when the complete copy fits. Keep the existing CLI value, diagnostic text
+/// and final provenance block in their positions relative to one another.
+fn add_structured_text(result: &mut Value, limit: usize, records: Option<&str>) {
+    let Some(structured) = result.get("structuredContent") else {
+        return;
     };
+    let Some(content) = result["content"].as_array() else {
+        return;
+    };
+    let remaining =
+        limit.saturating_sub(encoded_size(result, limit) + usize::from(!content.is_empty()));
+    let text_room = remaining.saturating_sub(EMPTY_TEXT_BLOCK_BYTES);
+    // JSON inside a text block takes at least the bytes of its JSON encoding.
+    // Do not construct an obviously oversized duplicate.
+    if encoded_size(structured, text_room) > text_room {
+        return;
+    }
+    let text = structured.to_string();
+    if text_block_size(&text) > remaining
+        || content
+            .iter()
+            .any(|block| block["text"].as_str() == Some(text.as_str()))
+    {
+        return;
+    }
+    let provenance_last = records.is_some_and(|records| {
+        content
+            .last()
+            .is_some_and(|block| block["text"].as_str() == Some(records))
+    });
+    let index = content.len() - usize::from(provenance_last);
+    result["content"]
+        .as_array_mut()
+        .expect("content is an array")
+        .insert(index, text_block(text));
+}
+
+fn bounded(outcome: &mut EvalOutcome, limit: usize, modern: bool) -> Value {
+    let Some(mut evaluation) = outcome.evaluation.take() else {
+        return bounded_items(
+            &outcome.items,
+            outcome.text_sources.as_deref(),
+            outcome.is_error,
+            limit,
+            modern,
+        );
+    };
+    if !valid_evaluation(&evaluation) {
+        return bounded_items(
+            &[EvalItem::Text(
+                "invalid evaluation metadata from the host".into(),
+            )],
+            outcome.text_sources.as_deref(),
+            true,
+            limit,
+            modern,
+        );
+    }
     let result_text = match outcome.items.first() {
-        Some(EvalItem::Result(text)) => Some(text.clone()),
+        Some(EvalItem::Result(text)) => Some(text.as_str()),
         _ => None,
     };
-    let mut result = bounded_items(outcome.clone(), limit, modern);
+    let mut result = bounded_items(
+        &outcome.items,
+        outcome.text_sources.as_deref(),
+        outcome.is_error,
+        limit,
+        modern,
+    );
     if result["isError"] == true && !outcome.is_error {
-        // A whole script value or mandatory provenance could not fit even
-        // without the transaction fields. Preserve that transport error.
-        evaluation["ok"] = json!(false);
-        evaluation["stats"]["result_bytes"] = json!(evaluation["result"].to_string().len());
-        evaluation["stats"]["max_output_bytes"] = json!(limit);
-        evaluation["result"] = Value::Null;
-        evaluation["tx"]["error"] = result["content"][0]["text"].clone();
-        evaluation["truncated"] = json!(true);
+        mark_evaluation_error(
+            &mut evaluation,
+            &result,
+            outcome.text_sources.as_deref(),
+            limit,
+        );
         outcome.is_error = true;
     }
-    let minimal = bound_evaluation(evaluation.clone(), 0).to_string().len();
-    let mut without_diff = evaluation.clone();
-    without_diff["tx"]["diff"] = json!("");
-    let reserve = without_diff
-        .to_string()
-        .len()
-        .min(limit.saturating_sub(shell(outcome.is_error, modern).to_string().len()));
+    // The full reserve excludes the diff; its bounded count need not walk
+    // diagnostically dense payloads beyond the available envelope.
+    let diff = std::mem::replace(&mut evaluation["tx"]["diff"], json!(""));
+    let envelope_room = limit.saturating_sub(encoded_size(&shell(outcome.is_error, modern), limit));
+    let reserve = encoded_size(&evaluation, envelope_room).min(envelope_room);
+    evaluation["tx"]["diff"] = diff;
     let mut omitted_content = false;
-    if reserve > limit.saturating_sub(result.to_string().len()) {
+    if reserve > limit.saturating_sub(encoded_size(&result, limit)) {
+        let minimal = minimum_evaluation_size(&evaluation, true);
         let item_limit = limit.saturating_sub(reserve.max(minimal));
         if item_limit >= crate::MIN_OUTPUT_BYTES {
             // The structured value is kept whole. Its duplicate text can
             // yield space to diagnostics, provenance and the diff.
-            if result_text.is_some() && !outcome.is_error {
-                outcome.items.remove(0);
-                omitted_content = true;
-            }
-            result = bounded_items(outcome, item_limit, modern);
+            omitted_content = result_text.is_some() && !outcome.is_error;
+            result = bounded_items(
+                &outcome.items[usize::from(omitted_content)..],
+                outcome.text_sources.as_deref(),
+                outcome.is_error,
+                item_limit,
+                modern,
+            );
         } else {
             omitted_content = !outcome.items.is_empty();
             result = shell(outcome.is_error, modern);
-            if let Some(records) = outcome.text_sources {
-                let block = text_block(records);
-                if reserved(&block) + result.to_string().len() + minimal <= limit {
-                    result["content"] = json!([block]);
+            if let Some(records) = &outcome.text_sources {
+                if text_block_size(records) + 1 + encoded_size(&result, limit) + minimal <= limit {
+                    result["content"] = json!([text_block(records.clone())]);
                 } else {
-                    evaluation["ok"] = json!(false);
-                    evaluation["tx"]["error"] = json!("text sources exceed max_output_bytes");
                     result["isError"] = json!(true);
                 }
             }
         }
     }
-    let room = limit.saturating_sub(result.to_string().len());
-    let mut evaluation = bound_evaluation(evaluation, room);
+    if result["isError"] == true && evaluation["ok"] == true {
+        mark_evaluation_error(
+            &mut evaluation,
+            &result,
+            outcome.text_sources.as_deref(),
+            limit,
+        );
+    }
+    let room = limit.saturating_sub(encoded_size(&result, limit));
+    let mut evaluation = trim_evaluation(evaluation, room);
     if omitted_content || result["truncated"] == true {
         evaluation["truncated"] = json!(true);
     }
     if evaluation["ok"] == false {
         result["isError"] = json!(true);
     }
-    if let Some(fields) = evaluation.as_object() {
-        for (key, value) in fields {
-            result["structuredContent"][key] = value.clone();
-        }
-    }
-    // Text-only clients can read the same JSON object as the CLI when
-    // both representations fit. Keep the structured transaction whole.
-    if evaluation["tx"]["status"] != "read_only"
-        && let Some(text) = result_text
-    {
-        let mut candidate = result.clone();
-        if let Some(content) = candidate["content"].as_array_mut() {
-            let block = text_block(format!("{evaluation}\n"));
-            if content
-                .first()
-                .is_some_and(|first| first["text"].as_str() == Some(text.as_str()))
-            {
-                content[0] = block;
-            } else {
-                content.insert(0, block);
-            }
-        }
-        if candidate.to_string().len() <= limit {
-            result = candidate;
-        }
-    }
-    result
+    install_evaluation(&mut result, evaluation, result_text, limit);
+    fit_transaction_metadata(result, limit, modern)
 }
 
-/// Bound the shared evaluation object by its encoded byte length. Keep the
-/// transaction status and counts even when a result or diff must be cut.
-pub fn bound_evaluation(mut value: Value, limit: usize) -> Value {
-    if value.to_string().len() <= limit {
+/// Merge the bounded evaluation metadata and include the CLI text when it fits.
+fn install_evaluation(
+    result: &mut Value,
+    evaluation: Value,
+    result_text: Option<&str>,
+    limit: usize,
+) {
+    // Compute the optional text representation before moving the evaluation
+    // fields into the result. Check its encoded size before creating a block.
+    let evaluation_text = (evaluation["tx"]["status"] != "read_only" && result_text.is_some())
+        .then(|| format!("{evaluation}\n"));
+    if let Value::Object(fields) = evaluation
+        && let Some(content) = result["structuredContent"].as_object_mut()
+    {
+        content.extend(fields);
+    }
+    if let (Some(text), Some(first_result)) = (evaluation_text, result_text) {
+        let size = encoded_size(result, limit);
+        if size <= limit
+            && let Some(content) = result["content"].as_array_mut()
+        {
+            let replaced = content
+                .first()
+                .filter(|first| first["text"].as_str() == Some(first_result))
+                .map(|block| encoded_size(block, limit));
+            let available = (limit - size) + replaced.unwrap_or(0);
+            let comma = usize::from(replaced.is_none() && !content.is_empty());
+            if text_block_size(&text) + comma <= available {
+                let block = text_block(text);
+                if replaced.is_some() {
+                    content[0] = block;
+                } else {
+                    content.insert(0, block);
+                }
+            }
+        }
+    }
+}
+
+/// Keep the outer tool error and the shared evaluation report in agreement,
+/// whether the original item pass or the smaller second pass refused output.
+fn mark_evaluation_error(
+    evaluation: &mut Value,
+    result: &Value,
+    sources: Option<&str>,
+    limit: usize,
+) {
+    evaluation["ok"] = json!(false);
+    evaluation["stats"]["result_bytes"] = json!(encoded_size(&evaluation["result"], usize::MAX));
+    evaluation["stats"]["max_output_bytes"] = json!(limit);
+    evaluation["result"] = Value::Null;
+    let message = result["content"][0]["text"]
+        .as_str()
+        .filter(|text| Some(*text) != sources)
+        .unwrap_or("required output exceeds max_output_bytes");
+    evaluation["tx"]["error"] = json!(message);
+    evaluation["truncated"] = json!(true);
+}
+
+fn valid_evaluation(value: &Value) -> bool {
+    let tx = &value["tx"];
+    let stats = &value["stats"];
+    value["ok"].is_boolean()
+        && value.get("result").is_some()
+        && value["truncated"].is_boolean()
+        && matches!(
+            tx["status"].as_str(),
+            Some(
+                "read_only"
+                    | "dry_run"
+                    | "committed"
+                    | "conflict"
+                    | "rolled_back"
+                    | "refused"
+                    | "restore_incomplete"
+            )
+        )
+        && tx["files_changed"].is_u64()
+        && tx["diff"].is_string()
+        && stats["diff_bytes"].is_u64()
+        && stats.get("result_bytes").is_none_or(Value::is_u64)
+        && tx
+            .get("diagnostics_delta")
+            .is_none_or(|delta| delta["fixed"].is_u64() && delta["introduced"].is_array())
+}
+
+fn minimum_evaluation_size(evaluation: &Value, omit_result: bool) -> usize {
+    let tx = &evaluation["tx"];
+    let stats = &evaluation["stats"];
+    let contains_value = !evaluation["result"].is_null();
+    let mut minimum = json!({
+        "ok": evaluation["ok"] == true && !(omit_result && contains_value),
+        "result": null,
+        "tx": {
+            "status": tx["status"],
+            "files_changed": tx["files_changed"],
+            "diff": ""
+        },
+        "truncated": true,
+        "stats": {"diff_bytes": stats["diff_bytes"]}
+    });
+    if let Some(delta) = tx.get("diagnostics_delta") {
+        minimum["tx"]["diagnostics_delta"] = json!({"fixed":delta["fixed"],"introduced":[]});
+    }
+    if omit_result && contains_value {
+        minimum["stats"]["result_bytes"] = json!(encoded_size(&evaluation["result"], usize::MAX));
+    } else if let Some(size) = stats.get("result_bytes") {
+        minimum["stats"]["result_bytes"] = size.clone();
+    }
+    let bytes = encoded_size(&minimum, usize::MAX);
+    #[cfg(test)]
+    MINIMUM_COPY_BYTES.with(|copied| copied.set(bytes));
+    if omit_result {
+        bytes
+    } else {
+        bytes - "null".len() + encoded_size(&evaluation["result"], usize::MAX)
+    }
+}
+
+/// At the smallest tool output bounds, even a transaction with an empty diff
+/// and no diagnostic entries may be too large beside the MCP envelope.
+fn fit_transaction_metadata(mut result: Value, limit: usize, modern: bool) -> Value {
+    if encoded_size(&result, limit) <= limit {
+        return result;
+    }
+    // Empty arrays and the optional result-size statistic carry no
+    // transaction outcome. Never drop one half of a diagnostic pair.
+    result["structuredContent"]["truncated"] = json!(true);
+    if result["structuredContent"]["diagnostics"]
+        .as_array()
+        .is_some_and(Vec::is_empty)
+        && let Some(fields) = result["structuredContent"].as_object_mut()
+    {
+        fields.remove("diagnostics");
+    }
+    if encoded_size(&result, limit) > limit
+        && let Some(stats) = result["structuredContent"]["stats"].as_object_mut()
+    {
+        stats.remove("result_bytes");
+    }
+    if encoded_size(&result, limit) > limit
+        && let Some(delta) = result
+            .pointer_mut("/structuredContent/tx/diagnostics_delta")
+            .and_then(Value::as_object_mut)
+        && delta
+            .get("introduced")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+    {
+        delta.remove("introduced");
+    }
+    if encoded_size(&result, limit) <= limit {
+        return result;
+    }
+
+    // An unusually large metadata record can itself exhaust the budget.
+    // Report the size error while retaining the outcome of any attempted
+    // write. A caller must be able to distinguish a committed edit from
+    // one that was refused, even if its detailed report cannot be sent.
+    let report = &result["structuredContent"];
+    let mut compact = complete(
+        json!({
+            "content": [],
+            "isError": true,
+            "structuredContent": {
+                "ok": false,
+                "truncated": true,
+                "tx": {
+                    "status": report["tx"]["status"],
+                    "files_changed": report["tx"]["files_changed"],
+                    "error": "max_output_bytes"
+                },
+                "stats": {"diff_bytes": report["stats"]["diff_bytes"]}
+            }
+        }),
+        modern,
+    );
+    let fixed = &report["tx"]["diagnostics_delta"]["fixed"];
+    if !fixed.is_null() {
+        compact["structuredContent"]["tx"]["diagnostics_delta"] = json!({"fixed": fixed});
+        if encoded_size(&compact, limit) > limit
+            && let Some(tx) = compact["structuredContent"]["tx"].as_object_mut()
+        {
+            tx.remove("diagnostics_delta");
+        }
+    }
+    if encoded_size(&compact, limit) <= limit {
+        return compact;
+    }
+    // An embedding host can also supply malformed evaluation metadata.
+    bounded_items(
+        &[EvalItem::Text(
+            "transaction metadata exceeds max_output_bytes".into(),
+        )],
+        None,
+        true,
+        limit,
+        modern,
+    )
+}
+
+/// Bound the shared CLI evaluation object by its encoded byte length. The
+/// CLI passes at least `MIN_OUTPUT_BYTES - 1` to leave space for its newline.
+pub fn bound_evaluation(value: Value, limit: usize) -> Value {
+    let value = if valid_evaluation(&value) {
+        value
+    } else {
+        json!({
+            "ok": false,
+            "result": null,
+            "tx": {
+                "status": "refused",
+                "files_changed": 0,
+                "diff": "",
+                "error": "invalid evaluation metadata from the host"
+            },
+            "truncated": false,
+            "stats": {"diff_bytes": 0}
+        })
+    };
+    let mut value = trim_evaluation(value, limit);
+    if encoded_size(&value, limit) > limit
+        && let Some(stats) = value["stats"].as_object_mut()
+    {
+        stats.remove("result_bytes");
+    }
+    if encoded_size(&value, limit) > limit
+        && let Some(delta) = value
+            .pointer_mut("/tx/diagnostics_delta")
+            .and_then(Value::as_object_mut)
+        && delta
+            .get("introduced")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+    {
+        delta.remove("introduced");
+    }
+    if encoded_size(&value, limit) > limit {
+        // Extra embedding-host metadata must not exhaust the CLI budget.
+        // The known status and counts fit at the supported minimum.
+        let mut compact = json!({
+            "ok":false,
+            "result":null,
+            "tx":{
+                "status":value["tx"]["status"],
+                "files_changed":value["tx"]["files_changed"],
+                "diff":""
+            },
+            "truncated":true,
+            "stats":{"diff_bytes":value["stats"]["diff_bytes"]}
+        });
+        if let Some(fixed) = value["tx"]["diagnostics_delta"].get("fixed") {
+            compact["tx"]["diagnostics_delta"] = json!({"fixed":fixed});
+        }
+        value = compact;
+    }
+    value
+}
+
+/// Trim the variable-sized fields. The MCP wrapper handles mandatory
+/// metadata that cannot fit even after trimming.
+fn trim_evaluation(mut value: Value, limit: usize) -> Value {
+    if evaluation_size(&value) <= limit {
         return value;
     }
     value["truncated"] = json!(true);
-    let diff = value["tx"]["diff"].as_str().unwrap_or_default().to_owned();
-    value["tx"]["diff"] = json!("");
-    if value.to_string().len() > limit && !value["result"].is_null() {
-        let size = value["result"].to_string().len();
+    let diff = match std::mem::replace(&mut value["tx"]["diff"], json!("")) {
+        Value::String(diff) => diff,
+        _ => String::new(),
+    };
+    if evaluation_size(&value) > limit
+        && !value["result"].is_null()
+        && minimum_evaluation_size(&value, false) > limit
+    {
+        let size = encoded_size(&value["result"], usize::MAX);
         value["result"] = Value::Null;
         value["ok"] = json!(false);
         value["stats"]["result_bytes"] = json!(size);
@@ -120,90 +446,125 @@ pub fn bound_evaluation(mut value: Value, limit: usize) -> Value {
             ));
         }
     }
-    if value.to_string().len() > limit {
-        while value.to_string().len() > limit
-            && value
-                .get_mut("tx")
-                .and_then(|tx| tx.get_mut("diagnostics_delta"))
-                .and_then(|delta| delta.get_mut("introduced"))
-                .and_then(Value::as_array_mut)
-                .and_then(Vec::pop)
-                .is_some()
-        {}
+    let mut size = evaluation_size(&value);
+    if size > limit
+        && let Some(introduced) = value
+            .get_mut("tx")
+            .and_then(|tx| tx.get_mut("diagnostics_delta"))
+            .and_then(|delta| delta.get_mut("introduced"))
+            .and_then(Value::as_array_mut)
+    {
+        // Every removed element eliminates exactly its encoded bytes and,
+        // unless it was the only one, its preceding comma.
+        while size > limit
+            && let Some(diagnostic) = introduced.pop()
+        {
+            size -= encoded_size(&diagnostic, usize::MAX) + usize::from(!introduced.is_empty());
+        }
     }
-    if value.to_string().len() > limit
+    if evaluation_size(&value) > limit
         && let Some(tx) = value["tx"].as_object_mut()
     {
         tx.remove("error");
     }
-    if value.to_string().len() > limit
+    if evaluation_size(&value) > limit
         && let Some(stats) = value["stats"].as_object_mut()
     {
         stats.remove("max_output_bytes");
     }
-    let budget = limit.saturating_sub(value.to_string().len());
+    let budget = limit.saturating_sub(evaluation_size(&value));
     let end = encoded_prefix(&diff, budget);
     value["tx"]["diff"] = json!(&diff[..end]);
     value
 }
 
-fn bounded_items(outcome: EvalOutcome, limit: usize, modern: bool) -> Value {
-    let mut outcome = whole_result(outcome, limit, modern);
-    let sources = outcome.text_sources.take().map(text_block);
-    let mut result = shell(outcome.is_error, modern);
-    let base = result.to_string().len();
-    // Held back from the items, so truncation never reaches it.
-    let mut size = base + sources.as_ref().map_or(0, reserved);
-    let mut items = outcome.items.into_iter();
+#[cfg(test)]
+thread_local! {
+    static EVALUATION_SIZE_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static MINIMUM_COPY_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn evaluation_size(value: &Value) -> usize {
+    #[cfg(test)]
+    EVALUATION_SIZE_CHECKS.with(|checks| checks.set(checks.get() + 1));
+    encoded_size(value, usize::MAX)
+}
+
+fn bounded_items(
+    items: &[EvalItem],
+    sources: Option<&str>,
+    is_error: bool,
+    limit: usize,
+    modern: bool,
+) -> Value {
+    let mut result = shell(is_error, modern);
+    let base = encoded_size(&result, usize::MAX);
+    // Hold back the whole provenance block. Account for an omission summary
+    // only when there really are omissions.
+    let mut size = base;
+    if let Some(records) = sources {
+        let bytes = text_block_size(records);
+        if size + bytes > limit {
+            return bounded_items(
+                &[EvalItem::Text(format!(
+                    "the text sources of the unsaved files take {bytes} bytes, more than max_output_bytes leaves"
+                ))],
+                None,
+                true,
+                limit,
+                modern,
+            );
+        }
+        size += bytes;
+    }
+
+    // Size the prefix without cloning payloads. Materialize only the final
+    // retained prefix, after accounting for the omission summary.
     let mut kept = Vec::new();
-    let mut content = Vec::new();
-    let mut diagnostics = Vec::new();
+    let mut diagnostics_count = 0;
     let mut omissions = Omissions::default();
     let mut first_omitted_text = None;
-
-    for item in items.by_ref() {
-        let (text, diagnostic) = match item {
-            EvalItem::Result(text) | EvalItem::Text(text) => (text, None),
-            EvalItem::Diagnostic { object, text } => (text, Some(object)),
-        };
-        let block = text_block(text);
-        let block_size = encoded_size(&block, limit) + usize::from(!content.is_empty());
-        let diagnostic_size = diagnostic.as_ref().map_or(0, |object| {
-            encoded_size(object, limit) + usize::from(!diagnostics.is_empty())
-        });
-        let item_size = block_size + diagnostic_size;
-        if size + item_size > limit {
-            omissions.record(diagnostic.as_ref());
-            if diagnostic.is_none() {
-                first_omitted_text = Some(block);
-            }
-            break;
-        }
-        size += item_size;
-        kept.push((item_size, diagnostic.is_some()));
-        content.push(block);
-        diagnostics.extend(diagnostic);
-    }
     for item in items {
-        omissions.record(match &item {
-            EvalItem::Result(_) | EvalItem::Text(_) => None,
-            EvalItem::Diagnostic { object, .. } => Some(object),
-        });
+        let (text, diagnostic) = item_parts(item);
+        if omissions.count == 0 {
+            let block_size =
+                text_block_size(text) + usize::from(!kept.is_empty() || sources.is_some());
+            let diagnostic_size = diagnostic.map_or(0, |object| {
+                encoded_size(object, limit) + usize::from(diagnostics_count != 0)
+            });
+            let item_size = block_size + diagnostic_size;
+            if size + item_size <= limit {
+                size += item_size;
+                kept.push(item_size);
+                diagnostics_count += usize::from(diagnostic.is_some());
+                continue;
+            }
+            if matches!(item, EvalItem::Text(_)) {
+                first_omitted_text = Some(text);
+            }
+        }
+        if matches!(item, EvalItem::Result(_)) {
+            return value_error(text, sources, limit, modern);
+        }
+        omissions.record(diagnostic);
     }
 
+    let mut partial = None;
     if omissions.count > 0 {
         loop {
             let mut summary =
                 json!({"omittedResults":omissions.count,"omittedFiles":omissions.files.len()});
             if size + summary_size(&summary) <= limit {
-                if let Some(block) = first_omitted_text {
+                if let Some(text) = first_omitted_text {
                     summary["partialResults"] = json!(1);
                     let budget = limit.saturating_sub(
-                        size + summary_size(&summary) + usize::from(!content.is_empty()),
+                        size + summary_size(&summary)
+                            + usize::from(!kept.is_empty() || sources.is_some()),
                     );
-                    if let Some(prefix) = clip_text(&block, budget) {
-                        content.push(prefix);
-                    } else if let Some(summary) = summary.as_object_mut() {
+                    partial = clip_text(text, budget);
+                    if partial.is_none()
+                        && let Some(summary) = summary.as_object_mut()
+                    {
                         summary.remove("partialResults");
                     }
                 }
@@ -211,26 +572,71 @@ fn bounded_items(outcome: EvalOutcome, limit: usize, modern: bool) -> Value {
                 result["summary"] = summary;
                 break;
             }
-            // The minimum accepted limit fits the result shell and summary,
-            // even with two maximum-width counts.
-            let Some((item_size, has_diagnostic)) = kept.pop() else {
+            let Some(item_size) = kept.pop() else {
+                // A provenance block may leave no room for even the omission
+                // summary. Mark the tool error and keep that block whole.
+                result["isError"] = json!(true);
+                if size + ",\"truncated\":true".len() <= limit {
+                    result["truncated"] = json!(true);
+                }
                 break;
             };
-            let block = content.pop();
-            let diagnostic = if has_diagnostic {
-                diagnostics.pop()
-            } else {
-                None
-            };
-            first_omitted_text = if has_diagnostic { None } else { block };
-            omissions.record(diagnostic.as_ref());
+            let item = &items[kept.len()];
+            let (text, diagnostic) = item_parts(item);
+            if matches!(item, EvalItem::Result(_)) {
+                return value_error(text, sources, limit, modern);
+            }
+            first_omitted_text = matches!(item, EvalItem::Text(_)).then_some(text);
+            omissions.record(diagnostic);
             size -= item_size;
         }
     }
-    content.extend(sources);
+
+    materialize_items(&mut result, &items[..kept.len()], sources, partial);
+    result
+}
+
+/// Materialize precisely the retained item prefix, followed by any clipped
+/// item and the whole provenance record.
+fn materialize_items(
+    result: &mut Value,
+    items: &[EvalItem],
+    sources: Option<&str>,
+    partial: Option<Value>,
+) {
+    let mut content = Vec::new();
+    let mut diagnostics = Vec::new();
+    for item in items {
+        let (text, diagnostic) = item_parts(item);
+        content.push(text_block(text.to_owned()));
+        diagnostics.extend(diagnostic.cloned());
+    }
+    content.extend(partial);
+    if let Some(records) = sources {
+        content.push(text_block(records.to_owned()));
+    }
     result["content"] = Value::Array(content);
     result["structuredContent"]["diagnostics"] = Value::Array(diagnostics);
-    result
+}
+
+fn item_parts(item: &EvalItem) -> (&str, Option<&Value>) {
+    match item {
+        EvalItem::Result(text) | EvalItem::Text(text) => (text, None),
+        EvalItem::Diagnostic { object, text } => (text, Some(object)),
+    }
+}
+
+fn value_error(text: &str, sources: Option<&str>, limit: usize, modern: bool) -> Value {
+    bounded_items(
+        &[EvalItem::Text(format!(
+            "max_output_bytes ({limit}) cannot hold the {}-byte result",
+            text_block_size(text)
+        ))],
+        sources,
+        true,
+        limit,
+        modern,
+    )
 }
 
 fn shell(is_error: bool, modern: bool) -> Value {
@@ -240,43 +646,20 @@ fn shell(is_error: bool, modern: bool) -> Value {
     )
 }
 
-/// `outcome`, or an error that names the size of a script's result, or of the
-/// text sources, that doesn't fit `limit` whole.
-fn whole_result(outcome: EvalOutcome, limit: usize, modern: bool) -> EvalOutcome {
-    let mut room = limit.saturating_sub(shell(outcome.is_error, modern).to_string().len());
-    if let Some(records) = &outcome.text_sources {
-        let size = reserved(&text_block(records.clone()));
-        // The summary of what was omitted has to fit beside them.
-        let summary = json!({"omittedResults":usize::MAX,"omittedFiles":usize::MAX});
-        if size + summary_size(&summary) > room {
-            return EvalOutcome::error(format!(
-                "the text sources of the unsaved files take {size} bytes, more than \
-                 max_output_bytes leaves"
-            ));
-        }
-        room -= size;
-    }
-    let oversized = outcome.items.iter().find_map(|item| match item {
-        EvalItem::Result(text) => {
-            let size = text_block(text.clone()).to_string().len();
-            (size > room).then_some(size)
-        }
-        EvalItem::Text(_) | EvalItem::Diagnostic { .. } => None,
-    });
-    match oversized {
-        Some(size) => EvalOutcome::error(format!(
-            "the result takes {size} bytes, over the {room} that max_output_bytes leaves"
-        )),
-        None => outcome,
-    }
+const EMPTY_TEXT_BLOCK_BYTES: usize = r#"{"type":"text","text":""}"#.len();
+
+fn text_block_size(text: &str) -> usize {
+    EMPTY_TEXT_BLOCK_BYTES + text.chars().map(encoded_char_width).sum::<usize>()
 }
 
-/// The bytes a last content block takes, with the comma before it.
-fn reserved(block: &Value) -> usize {
-    block.to_string().len() + 1
+#[cfg(test)]
+thread_local! {
+    static TEXT_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn text_block(text: String) -> Value {
+    #[cfg(test)]
+    TEXT_BLOCKS.with(|blocks| blocks.set(blocks.get() + 1));
     let mut block = json!({"type":"text"});
     block["text"] = Value::String(text);
     block
@@ -287,9 +670,8 @@ fn summary_size(summary: &Value) -> usize {
     ",\"truncated\":true,\"summary\":".len() + summary.to_string().len()
 }
 
-fn clip_text(block: &Value, budget: usize) -> Option<Value> {
-    let text = block["text"].as_str()?;
-    let remaining = budget.checked_sub(text_block(String::new()).to_string().len())?;
+fn clip_text(text: &str, budget: usize) -> Option<Value> {
+    let remaining = budget.checked_sub(EMPTY_TEXT_BLOCK_BYTES)?;
     let end = encoded_prefix(text, remaining);
     (end > 0 && end < text.len()).then(|| text_block(text[..end].to_owned()))
 }
@@ -298,13 +680,7 @@ fn clip_text(block: &Value, budget: usize) -> Option<Value> {
 fn encoded_prefix(text: &str, mut remaining: usize) -> usize {
     let mut end = 0;
     for ch in text.chars() {
-        // serde_json writes these short escapes and uses \u00XX for the other
-        // C0 controls. Other characters keep their UTF-8 bytes.
-        let width = match ch {
-            '"' | '\\' | '\u{8}' | '\t' | '\n' | '\u{c}' | '\r' => 2,
-            '\0'..='\u{1f}' => 6,
-            _ => ch.len_utf8(),
-        };
+        let width = encoded_char_width(ch);
         let Some(left) = remaining.checked_sub(width) else {
             break;
         };
@@ -312,6 +688,16 @@ fn encoded_prefix(text: &str, mut remaining: usize) -> usize {
         end += ch.len_utf8();
     }
     end
+}
+
+fn encoded_char_width(ch: char) -> usize {
+    // serde_json writes these short escapes and uses \u00XX for the other
+    // C0 controls. Other characters keep their UTF-8 bytes.
+    match ch {
+        '"' | '\\' | '\u{8}' | '\t' | '\n' | '\u{c}' | '\r' => 2,
+        '\0'..='\u{1f}' => 6,
+        _ => ch.len_utf8(),
+    }
 }
 
 #[derive(Default)]
@@ -352,152 +738,11 @@ fn encoded_size(value: &Value, limit: usize) -> usize {
 
     let mut counter = Counter(limit);
     if serde_json::to_writer(&mut counter, value).is_err() {
-        limit + 1
+        limit.saturating_add(1)
     } else {
         limit - counter.0
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn transaction_result_keeps_status_under_the_byte_limit() {
-        let diff = "-old\n+élan\n".repeat(1000);
-        let evaluation = json!({"ok":true,"result":42,"tx":{"status":"dry_run","files_changed":2,"diff":diff},"truncated":false,"stats":{"diff_bytes":diff.len()}});
-        for limit in [256, 400, 512] {
-            let outcome = EvalOutcome::success(vec![EvalItem::Result("42\n".into())])
-                .with_evaluation(evaluation.clone());
-            let bounded = bounded(outcome, limit, true);
-            let result = &bounded["structuredContent"];
-            assert_eq!(result["tx"]["status"], "dry_run");
-            assert_eq!(result["tx"]["files_changed"], 2);
-            assert_eq!(result["stats"]["diff_bytes"], diff.len());
-            assert_eq!(result["truncated"], true);
-            assert!(diff.starts_with(result["tx"]["diff"].as_str().unwrap()));
-            assert!(bounded.to_string().len() <= limit, "{bounded}");
-        }
-    }
-
-    #[test]
-    fn transaction_result_reports_an_oversized_value_as_an_error() {
-        let value = json!("x".repeat(1000));
-        let evaluation = json!({"ok":true,"result":value,"tx":{"status":"read_only","files_changed":0,"diff":""},"truncated":false,"stats":{"diff_bytes":0}});
-        for limit in [256, 400, 512] {
-            let outcome = EvalOutcome::success(vec![EvalItem::Result(format!("{value}\n"))])
-                .with_evaluation(evaluation.clone());
-            let answer = bounded(outcome, limit, true);
-            let result = &answer["structuredContent"];
-            assert_eq!(answer["isError"], true, "{answer}");
-            assert_eq!(result["ok"], false, "{answer}");
-            assert!(result["result"].is_null());
-            assert_eq!(result["tx"]["status"], "read_only");
-            assert_eq!(result["stats"]["result_bytes"], 1002);
-            assert!(answer.to_string().len() <= limit, "{answer}");
-        }
-    }
-
-    #[test]
-    fn transaction_result_bounds_introduced_diagnostics_delta_under_limit() {
-        let introduced: Vec<Value> = (0..20)
-            .map(|i| {
-                json!({
-                    "file": format!("src/p/File{i}.java"),
-                    "range": {"start": {"line": i, "character": 0}, "end": {"line": i, "character": 5}},
-                    "severity": "error",
-                    "code": "J08001",
-                    "message": "incompatible types: String cannot be converted to int",
-                    "tags": [],
-                    "relatedInformation": [],
-                    "rule": null,
-                    "fixes": []
-                })
-            })
-            .collect();
-        let evaluation = json!({
-            "ok": false,
-            "result": null,
-            "tx": {
-                "status": "rolled_back",
-                "files_changed": 1,
-                "diff": "",
-                "diagnostics_delta": {"fixed": 1, "introduced": introduced},
-                "error": "transaction introduces 20 error-level diagnostics"
-            },
-            "truncated": false,
-            "stats": {"diff_bytes": 0}
-        });
-        let limit = 512;
-        let outcome = EvalOutcome::success(vec![EvalItem::Result("null\n".into())])
-            .with_evaluation(evaluation);
-        let bounded = bounded(outcome, limit, true);
-        let result = &bounded["structuredContent"];
-        assert_eq!(bounded["isError"], true, "{bounded}");
-        assert_eq!(result["tx"]["status"], "rolled_back", "{bounded}");
-        assert_eq!(result["tx"]["diagnostics_delta"]["fixed"], 1, "{bounded}");
-        assert_eq!(result["truncated"], true, "{bounded}");
-        assert!(
-            result["tx"]["diagnostics_delta"]["introduced"]
-                .as_array()
-                .unwrap()
-                .len()
-                < 20
-        );
-        assert!(bounded.to_string().len() <= limit, "{bounded}");
-    }
-
-    #[test]
-    fn bound_evaluation_drops_oversized_result_before_trimming_introduced_errors() {
-        let introduced = vec![
-            json!({
-                "file": "src/p/Use.java",
-                "range": {"start": {"line": 3, "character": 12}, "end": {"line": 3, "character": 29}},
-                "severity": "error",
-                "code": "J08001",
-                "message": "incompatible types: boolean cannot be converted to int",
-                "tags": [],
-                "relatedInformation": [],
-                "rule": null,
-                "fixes": []
-            }),
-            json!({
-                "file": "src/p/Use.java",
-                "range": {"start": {"line": 4, "character": 16}, "end": {"line": 4, "character": 34}},
-                "severity": "error",
-                "code": "J08001",
-                "message": "incompatible types: int cannot be converted to boolean",
-                "tags": [],
-                "relatedInformation": [],
-                "rule": null,
-                "fixes": []
-            }),
-        ];
-        let evaluation = json!({
-            "ok": false,
-            "result": "x".repeat(5_000),
-            "tx": {
-                "status": "rolled_back",
-                "files_changed": 1,
-                "diff": "",
-                "diagnostics_delta": {"fixed": 0, "introduced": introduced},
-                "error": "transaction introduces 2 error-level diagnostics"
-            },
-            "truncated": false,
-            "stats": {"diff_bytes": 0}
-        });
-        let bounded = bound_evaluation(evaluation, 4096);
-        assert!(bounded.to_string().len() <= 4096, "{bounded}");
-        assert_eq!(bounded["truncated"], true, "{bounded}");
-        assert!(bounded["result"].is_null(), "{bounded}");
-        assert_eq!(bounded["tx"]["status"], "rolled_back", "{bounded}");
-        assert_eq!(
-            bounded["tx"]["diagnostics_delta"]["introduced"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2,
-            "{bounded}"
-        );
-    }
-}
+mod tests;

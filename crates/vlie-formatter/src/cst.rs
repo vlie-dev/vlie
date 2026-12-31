@@ -168,6 +168,10 @@ pub(crate) fn ends_open(root: &SyntaxNode, language: Language) -> bool {
     let last = std::iter::successors(last_token_of(root), prev_token_of)
         .find(|token| !token.text_range().is_empty());
     let Some(token) = last else { return false };
+    // Extending a whitespace token does not change any protected text.
+    if matches!(token.kind(), SyntaxKind::WHITESPACE | SyntaxKind::NEWLINE) {
+        return false;
+    }
     // The parts of a string read as such only behind its opening quote.
     if matches!(
         token.kind(),

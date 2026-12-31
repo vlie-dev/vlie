@@ -6,7 +6,14 @@
 use super::*;
 
 fn refresh_capabilities() -> Value {
-    json!({"workspace":{"diagnostics":{"refreshSupport":true},"semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true}}})
+    json!({
+        "textDocument": {"publishDiagnostics": {"versionSupport": true}},
+        "workspace": {
+            "diagnostics": {"refreshSupport": true},
+            "semanticTokens": {"refreshSupport": true},
+            "inlayHint": {"refreshSupport": true}
+        }
+    })
 }
 
 fn bridge_refresh(message: &Value) -> bool {

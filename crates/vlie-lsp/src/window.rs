@@ -12,6 +12,8 @@
 //! events can carry only counts, durations and the version (REQ-9828,
 //! REQ-9829), because [`TelemetryEvent`] has no field for anything else.
 
+pub(crate) mod build_sync;
+
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -27,6 +29,7 @@ use gen_lsp_types::{
     WorkDoneProgressCreateParams, WorkDoneProgressCreateRequest, WorkDoneProgressEnd,
     WorkDoneProgressReport,
 };
+use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use serde::Serialize;
 
@@ -50,11 +53,8 @@ pub struct Window {
     /// Conditions shown to the user and not cleared since.
     shown: FxHashMap<String, u64>,
     next_notice: u64,
-    /// Build files the user was asked about, with the content hash asked
-    /// for, so a file is asked about once per change (REQ-9824).
-    asked: FxHashMap<PathBuf, vlie_common::ContentHash>,
     /// Cancellation flags of the work-done progress the server started.
-    progress: FxHashMap<String, Arc<AtomicBool>>,
+    progress: Arc<Mutex<ProgressFlags>>,
     next_token: u64,
 }
 
@@ -127,9 +127,27 @@ pub struct TelemetryEvent {
 impl Window {
     /// Cancel the work of every progress, as the client could.
     pub(crate) fn cancel_progress(&self) {
-        for cancelled in self.progress.values() {
+        for cancelled in self.progress.lock().values() {
             cancelled.store(true, Ordering::SeqCst);
         }
+    }
+
+    fn reserve_progress(&mut self, client: Client) -> (String, Progress) {
+        self.next_token += 1;
+        let name = format!("vlie/{}", self.next_token);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.progress.lock().insert(name.clone(), cancelled.clone());
+        let progress = Progress {
+            client,
+            registration: Some(Arc::new(ProgressRegistration {
+                name: name.clone(),
+                flags: self.progress.clone(),
+                active: Mutex::new(true),
+            })),
+            token: None,
+            cancelled,
+        };
+        (name, progress)
     }
 
     /// The trace level, telemetry choice and progress support the client
@@ -321,36 +339,16 @@ pub fn show_document(client: &Client, uri: Uri) {
                 selection: None,
             })
             .await;
-        if let Err(e) = shown {
-            tracing::warn!("the client didn't show a document: {e}");
+        match shown {
+            Ok(result) if result.success => (),
+            Ok(_) => log_warning(&client, "the client didn't show a document"),
+            Err(e) => log_warning(&client, format!("the client didn't show a document: {e}")),
         }
     });
 }
 
 /// The user accepted a sync of the build at this root.
 pub struct SyncAccepted(pub PathBuf);
-
-/// Ask whether to sync after build file `path` changed to content `hash`,
-/// once per change of that file (REQ-9824).
-pub fn ask_to_sync(state: &mut ServerState, path: PathBuf, hash: vlie_common::ContentHash) {
-    if state.window.asked.get(&path) == Some(&hash) {
-        return;
-    }
-    // The folder that holds the build file is the one to sync.
-    let Some(root) = crate::workspace::folder_holding(&state.roots, &path) else {
-        return;
-    };
-    if !state.is_folder_trusted(&root) {
-        return;
-    }
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    state.window.asked.insert(path, hash);
-    let message = format!("{name} changed. Sync the project model?");
-    prompt_sync(state, message, SyncAccepted(root));
-}
 
 /// Ask whether to sync the never-synced folder `root` (REQ-9953).
 pub(crate) fn ask_to_first_sync(state: &ServerState, root: PathBuf) {
@@ -390,11 +388,35 @@ fn prompt_sync<E: Send + 'static>(state: &ServerState, message: String, accepted
     });
 }
 
+type ProgressFlags = FxHashMap<String, Arc<AtomicBool>>;
+
+/// Removes the cancellation entry when the last owner of a progress ends.
+struct ProgressRegistration {
+    name: String,
+    flags: Arc<Mutex<ProgressFlags>>,
+    // Serializes queueing a report with ending this progress. A stale
+    // worker holds a clone of the registration even after it ends.
+    active: Mutex<bool>,
+}
+
+impl ProgressRegistration {
+    fn finish(&self) {
+        self.flags.lock().remove(&self.name);
+    }
+}
+
+impl Drop for ProgressRegistration {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
 /// Work-done progress the server started, cancellable by the client
 /// (REQ-9826).
 #[derive(Clone)]
 pub struct Progress {
     client: Client,
+    registration: Option<Arc<ProgressRegistration>>,
     token: Option<ProgressToken>,
     cancelled: Arc<AtomicBool>,
 }
@@ -404,6 +426,7 @@ impl Progress {
     pub(crate) fn unreported(client: Client) -> Self {
         Progress {
             client,
+            registration: None,
             token: None,
             cancelled: Arc::new(AtomicBool::new(false)),
         }
@@ -441,12 +464,31 @@ impl Progress {
 
     /// End the progress with `message`.
     pub fn end(&self, message: impl Into<String>) {
-        self.send(serde_json::to_value(WorkDoneProgressEnd {
+        let Some(registration) = &self.registration else {
+            return;
+        };
+        let value = serde_json::to_value(WorkDoneProgressEnd {
             message: Some(message.into()),
-        }));
+        });
+        let mut active = registration.active.lock();
+        if *active {
+            *active = false;
+            registration.finish();
+            self.notify(value);
+        }
     }
 
     fn send(&self, value: serde_json::Result<serde_json::Value>) {
+        let Some(registration) = &self.registration else {
+            return;
+        };
+        let active = registration.active.lock();
+        if *active {
+            self.notify(value);
+        }
+    }
+
+    fn notify(&self, value: serde_json::Result<serde_json::Value>) {
         if let (Some(token), Ok(value)) = (&self.token, value) {
             let _ = self.client.notify::<ProgressNotification>(ProgressParams {
                 token: token.clone(),
@@ -469,18 +511,11 @@ pub struct ProgressReady<W> {
 /// reports nothing when the client doesn't support work-done progress.
 pub fn start_progress<W: Send + 'static>(state: &mut ServerState, title: &str, work: W) {
     let client = state.client.clone();
+    let (name, mut progress) = state.window.reserve_progress(client.clone());
     if !state.window.progress_support {
-        let progress = Progress::unreported(client.clone());
         let _ = client.emit(ProgressReady { progress, work });
         return;
     }
-    let cancelled = Arc::new(AtomicBool::new(false));
-    state.window.next_token += 1;
-    let name = format!("vlie/{}", state.window.next_token);
-    state
-        .window
-        .progress
-        .insert(name.clone(), cancelled.clone());
     let token = ProgressToken::String(name);
     let title = title.to_owned();
     vlie_common::context::spawn(async move {
@@ -490,12 +525,7 @@ pub fn start_progress<W: Send + 'static>(state: &mut ServerState, title: &str, w
             })
             .await;
         // A client that refuses the token gets the work without progress.
-        let token = created.ok().map(|_| token);
-        let progress = Progress {
-            client: client.clone(),
-            token,
-            cancelled,
-        };
+        progress.token = created.ok().map(|_| token);
         progress.send(serde_json::to_value(WorkDoneProgressBegin {
             title,
             cancellable: Some(true),
@@ -508,6 +538,7 @@ pub fn start_progress<W: Send + 'static>(state: &mut ServerState, title: &str, w
 
 /// Register the window handlers.
 pub fn register(router: &mut Router<ServerState>) {
+    build_sync::register(router);
     router
         .notification::<SetTraceNotification>(|state, params| {
             state.window.trace.set(Trace::from_value(&params.value));
@@ -518,7 +549,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 ProgressToken::String(name) => name.clone(),
                 ProgressToken::Int(n) => n.to_string(),
             };
-            if let Some(flag) = state.window.progress.remove(&name) {
+            if let Some(flag) = state.window.progress.lock().get(&name) {
                 flag.store(true, Ordering::SeqCst);
             }
             ControlFlow::Continue(())
@@ -550,9 +581,212 @@ mod tests {
     }
 
     #[test]
+    fn completed_and_abandoned_progress_release_their_flags() {
+        let state = ServerState::for_test();
+        let mut window = Window::default();
+        for _ in 0..100 {
+            let (_, progress) = window.reserve_progress(state.client.clone());
+            assert_eq!(window.progress.lock().len(), 1);
+            let worker = progress.clone();
+            progress.end("Done");
+            assert!(window.progress.lock().is_empty());
+            drop(worker);
+        }
+        let (_, silent) = window.reserve_progress(state.client.clone());
+        window.cancel_progress();
+        assert!(silent.is_cancelled());
+        drop(silent);
+        assert!(window.progress.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_finished_progress_cannot_report_from_a_stale_worker() {
+        use crate::guard::tests::Wire;
+
+        let (client, mut wire) = Wire::capture();
+        let mut window = Window::default();
+        let (name, mut progress) = window.reserve_progress(client.clone());
+        progress.token = Some(ProgressToken::String(name.clone()));
+        let worker = progress.clone();
+        progress.send(serde_json::to_value(WorkDoneProgressBegin {
+            title: "Indexing".to_owned(),
+            cancellable: Some(true),
+            message: None,
+            percentage: None,
+        }));
+        worker.report("Scanning", Some(10));
+        progress.end("Superseded");
+        worker.report("Stale", Some(20));
+        worker.end("Stale end");
+        log_info(&client, "barrier");
+        wire.until(|message| message["method"] == "window/logMessage")
+            .await;
+        let kinds: Vec<_> = wire
+            .seen()
+            .iter()
+            .filter(|message| {
+                message["method"] == "$/progress" && message["params"]["token"] == name
+            })
+            .map(|message| message["params"]["value"]["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["begin", "report", "end"]);
+    }
+
+    #[test]
     fn trace_values_map_to_levels() {
         assert_eq!(Trace::from_value(&TraceValue::Off), Trace::Off);
         assert_eq!(Trace::from_value(&TraceValue::Messages), Trace::Messages);
         assert_eq!(Trace::from_value(&TraceValue::Verbose), Trace::Verbose);
+    }
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::*;
+    use crate::guard::tests::Wire;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn review_window_refused_progress_is_silent_and_telemetry_is_opt_in() {
+        for telemetry in [false, true] {
+            let mut wire = Wire::serve(|_| {});
+            wire.initialize_with(
+                json!({"processId": null, "rootUri": null, "trace": "messages",
+                    "initializationOptions": {"telemetry": telemetry},
+                    "capabilities": {"window": {"workDoneProgress": true}, "textDocument": {
+                        "references": {"dynamicRegistration": true}
+                    }}
+                }),
+            )
+            .await;
+            let create = wire
+                .until(|message| message["method"] == "window/workDoneProgress/create")
+                .await;
+            let token = create["params"]["token"].clone();
+            assert!(
+                token
+                    .as_str()
+                    .is_some_and(|token| token.starts_with("vlie/"))
+            );
+            assert_eq!(create["params"], json!({"token": token}));
+            wire.send(json!({"jsonrpc": "2.0", "id": create["id"],
+                "error": {"code": -32603, "message": "declined"}}))
+                .await;
+            // Full-semantic references registration follows the indexing
+            // telemetry in the writer turn, establishing an output barrier.
+            let registered = wire
+                .until(|message| message["method"] == "client/registerCapability")
+                .await;
+            assert!(
+                registered["params"]["registrations"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|registration| registration["method"] == "textDocument/references")
+            );
+            wire.send(json!({"jsonrpc": "2.0", "id": registered["id"], "result": null}))
+                .await;
+            assert!(
+                !wire
+                    .seen()
+                    .iter()
+                    .any(|message| message["method"] == "$/progress"
+                        && message["params"]["token"] == token)
+            );
+            let events: Vec<_> = wire
+                .seen()
+                .iter()
+                .filter(|message| message["method"] == "telemetry/event")
+                .collect();
+            assert_eq!(events.len(), usize::from(telemetry), "{events:?}");
+            if let Some(event) = events.first() {
+                let params = &event["params"];
+                assert_eq!(params.as_object().unwrap().len(), 4);
+                assert_eq!(params["event"], "indexed");
+                assert_eq!(params["version"], env!("CARGO_PKG_VERSION"));
+                assert!(params["counts"]["files"].is_u64());
+                assert!(params["durations_ms"]["indexing"].is_u64());
+                assert!(event.get("id").is_none());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn review_show_document_uses_focus_and_reports_client_failure() {
+        let (client, mut wire) = Wire::capture();
+        let uri = Uri("file:///workspace/pom.xml".to_owned());
+        show_document(&client, uri.clone());
+        let request = wire
+            .until(|message| message["method"] == "window/showDocument")
+            .await;
+        assert_eq!(request["params"], json!({"uri": uri, "takeFocus": true}));
+        wire.send(json!({"jsonrpc": "2.0", "id": request["id"], "result": {"success": false}}))
+            .await;
+        let warning = wire
+            .until(|message| message["method"] == "window/logMessage")
+            .await;
+        assert_eq!(warning["params"]["type"], 2);
+        assert!(
+            warning["params"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("didn't show a document")
+        );
+    }
+
+    #[tokio::test]
+    async fn review_set_trace_updates_message_and_verbose_delivery() {
+        use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+        use serde_json::Value;
+
+        enum TraceProbe {}
+        impl Request for TraceProbe {
+            type Params = Value;
+            type Result = Value;
+            const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/traceProbe");
+            const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+        }
+        let mut wire = Wire::serve(|router| {
+            router.request::<TraceProbe, _>(|state, _| {
+                trace(state, "trace probe", || "verbose detail".to_owned());
+                log_debug(state, "debug probe");
+                log_info(&state.client, "trace barrier");
+                std::future::ready(Ok(Value::Null))
+            });
+        });
+        wire.initialize().await;
+        for (index, level) in ["off", "messages", "verbose", "off"]
+            .into_iter()
+            .enumerate()
+        {
+            wire.notify("$/setTrace", json!({"value": level})).await;
+            let id = (index as i64) + 1;
+            wire.send_request(id, "test/traceProbe", Value::Null).await;
+            wire.until(|message| {
+                message["method"] == "window/logMessage"
+                    && message["params"]["message"] == "trace barrier"
+            })
+            .await;
+            assert_eq!(wire.response(id).await["result"], Value::Null);
+            let trace = wire.seen().iter().find(|message| {
+                message["method"] == "$/logTrace" && message["params"]["message"] == "trace probe"
+            });
+            let debug = wire.seen().iter().find(|message| {
+                message["method"] == "window/logMessage"
+                    && message["params"]["message"] == "debug probe"
+            });
+            assert_eq!(trace.is_some(), level != "off");
+            assert_eq!(debug.is_some(), level != "off");
+            if let Some(trace) = trace {
+                assert_eq!(
+                    trace["params"].get("verbose"),
+                    (level == "verbose").then_some(&json!("verbose detail"))
+                );
+            }
+            if let Some(debug) = debug {
+                assert_eq!(debug["params"]["type"], 5);
+            }
+            wire.forget_seen();
+        }
     }
 }

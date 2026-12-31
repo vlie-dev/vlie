@@ -1,134 +1,113 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! File exclusion patterns based on .gitignore and project config.
+//! Built-in file and directory exclusion patterns.
 
-use std::path::{Path, PathBuf};
+use std::io::{self, Read as _};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
-use ignore::gitignore::Gitignore;
-use rustc_hash::FxHashMap;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use vlie_common::filesystem::{self, EntryKind};
 
-const BUILTIN_PATTERNS: &[&str] = &[
-    "build/",
-    "target/",
-    ".gradle/",
-    "node_modules/",
-    ".idea/",
-    ".git/",
-    "out/",
-    "bin/",
-    ".vlie/",
-    "*.class",
-    "*.jar",
-    "*.war",
-];
-
-/// Whether `path` lies under a generated-source directory, which wins over
-/// the build-output patterns: generated source is indexed and analyzed.
-fn is_generated_source(path: &Path) -> bool {
-    vlie_common::is_generated_source_path(&path.to_string_lossy())
+fn is_excluded_dir_name(name: &str) -> bool {
+    matches!(
+        name,
+        "build"
+            | "target"
+            | ".gradle"
+            | "node_modules"
+            | ".idea"
+            | ".git"
+            | "out"
+            | "bin"
+            | ".vlie"
+    )
 }
 
-#[derive(Clone)]
-pub struct ExclusionSet {
-    gitignore: Option<Gitignore>,
-    project_ignores: Vec<String>,
-    builtins: Vec<String>,
-    dir_cache: FxHashMap<PathBuf, bool>,
+fn has_excluded_dir_component(dir: &Path) -> bool {
+    dir.components().any(|component| {
+        matches!(
+            component,
+            Component::Normal(name) if name.to_str().is_some_and(is_excluded_dir_name)
+        )
+    })
 }
+
+fn has_excluded_extension(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.ends_with(".class") || n.ends_with(".jar") || n.ends_with(".war"))
+}
+
+fn is_generated_source_pair(first: &str, second: &str) -> bool {
+    matches!(
+        (first, second),
+        ("target", "generated-sources" | "generated-test-sources")
+            | ("build", "generated" | "generated-src")
+    )
+}
+
+/// Whether `dir`'s components contain any generated-source root
+/// (`vlie_common::GENERATED_SOURCE_DIRS`) as consecutive components.
+fn contains_generated_source_dir(dir: &Path) -> bool {
+    let mut prev: Option<&str> = None;
+    for component in dir.components() {
+        let current = match component {
+            Component::Normal(name) => name.to_str(),
+            _ => None,
+        };
+        if let (Some(a), Some(b)) = (prev, current)
+            && is_generated_source_pair(a, b)
+        {
+            return true;
+        }
+        prev = current;
+    }
+    false
+}
+
+/// Whether a generated-source directory can lie at or under `dir`, matching
+/// `vlie_common::may_hold_generated_source` without allocating a path or string.
+fn may_hold_generated_source_dir(dir: &Path) -> bool {
+    if contains_generated_source_dir(dir) {
+        return true;
+    }
+    matches!(
+        dir.components().next_back(),
+        Some(Component::Normal(name)) if matches!(name.to_str(), Some("target" | "build"))
+    )
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ExclusionSet;
 
 impl ExclusionSet {
     pub fn new() -> Self {
-        Self {
-            gitignore: None,
-            project_ignores: Vec::new(),
-            builtins: BUILTIN_PATTERNS.iter().map(|s| (*s).to_string()).collect(),
-            dir_cache: FxHashMap::default(),
-        }
-    }
-
-    pub fn add_gitignore(&mut self, dir: &Path) -> std::io::Result<()> {
-        let ignore_path = dir.join(".gitignore");
-        if ignore_path.exists() {
-            let (matcher, err) = Gitignore::new(&ignore_path);
-            if let Some(e) = err {
-                tracing::warn!(path = %ignore_path.display(), error = %e, "failed to parse ignore file");
-            }
-            self.gitignore = Some(matcher);
-        }
-        Ok(())
-    }
-
-    pub fn add_project_ignores(&mut self, patterns: impl IntoIterator<Item = String>) {
-        self.project_ignores.extend(patterns);
+        Self
     }
 
     pub fn is_excluded(&self, path: &Path) -> bool {
-        if self.is_build_config(path) {
-            return true;
-        }
-
-        // Generated *source* is source: it must be indexed and analyzed even
-        // though it sits under a build-output root.
-        if is_generated_source(path) {
-            return false;
-        }
-
-        let is_dir = self
-            .dir_cache
-            .get(path)
-            .copied()
-            .unwrap_or_else(|| path.is_dir());
-
-        for pattern in &self.builtins {
-            if glob_match(pattern, path, is_dir) {
-                return true;
-            }
-        }
-
-        if let Some(ref gitignore) = self.gitignore
-            && gitignore.matched(path, is_dir).is_ignore()
-        {
-            return true;
-        }
-
-        for pattern in &self.project_ignores {
-            if glob_match(pattern, path, is_dir) {
-                return true;
-            }
-        }
-
-        false
+        self.is_excluded_with_type(path, path.is_dir())
     }
 
     pub fn is_excluded_with_type(&self, path: &Path, is_dir: bool) -> bool {
-        if is_generated_source(path) {
-            return false;
-        }
-
         if self.is_build_config(path) {
             return true;
         }
 
-        for pattern in &self.builtins {
-            if glob_match(pattern, path, is_dir) {
-                return true;
-            }
+        // Generated-source roots and files beneath them win over the built-in
+        // `target/` and `build/` directory exclusions.
+        let dir = if is_dir { Some(path) } else { path.parent() };
+        if dir.is_some_and(contains_generated_source_dir) {
+            return false;
         }
 
-        if let Some(ref gitignore) = self.gitignore
-            && gitignore.matched(path, is_dir).is_ignore()
-        {
+        if dir.is_some_and(has_excluded_dir_component) {
             return true;
         }
 
-        for pattern in &self.project_ignores {
-            if glob_match(pattern, path, is_dir) {
-                return true;
-            }
-        }
-
-        false
+        !is_dir && has_excluded_extension(path)
     }
 
     pub fn is_build_config(&self, path: &Path) -> bool {
@@ -165,23 +144,56 @@ impl ExclusionSet {
     /// whole: an exclusion covers every file in it, and no generated-source
     /// directory, which [`Self::is_excluded`] keeps, can lie under it.
     pub fn prunes_dir(&self, dir: &Path) -> bool {
-        // `build/` and the other directory patterns match a path below the
-        // directory, so the directory is judged as such a path.
-        let inside = dir.join("");
-        if vlie_common::may_hold_generated_source(&inside.to_string_lossy()) {
+        if may_hold_generated_source_dir(dir) {
             return false;
         }
-        self.is_excluded_with_type(&inside, true)
-    }
-
-    pub fn cache_dir_status(&mut self, path: PathBuf, is_dir: bool) {
-        self.dir_cache.insert(path, is_dir);
+        self.is_excluded_with_type(dir, true)
     }
 }
 
-impl Default for ExclusionSet {
-    fn default() -> Self {
-        Self::new()
+/// The `.gitignore` rules in effect in a directory: its own, then those of
+/// its ancestors.
+struct IgnoreRules {
+    matcher: Gitignore,
+    outer: Option<Arc<IgnoreRules>>,
+}
+
+impl IgnoreRules {
+    /// Add the rules of `directory/.gitignore`, if it has one. A confined
+    /// worker fails on a file it may not open, because skipping its rules
+    /// would select files they exclude; a standalone process passes over it.
+    fn extend(outer: Option<Arc<Self>>, directory: &Path) -> io::Result<Option<Arc<Self>>> {
+        let path = directory.join(".gitignore");
+        let mut bytes = Vec::new();
+        let read = filesystem::open_read(&path).and_then(|mut file| file.read_to_end(&mut bytes));
+        if let Err(error) = read {
+            if error.kind() == io::ErrorKind::NotFound || !filesystem::is_confined() {
+                return Ok(outer);
+            }
+            return Err(error);
+        }
+        let mut builder = GitignoreBuilder::new(directory);
+        let text = String::from_utf8_lossy(&bytes);
+        for line in text.trim_start_matches('\u{feff}').lines() {
+            if let Err(error) = builder.add_line(Some(path.clone()), line) {
+                tracing::debug!(%error, "cannot read part of a .gitignore file");
+            }
+        }
+        let matcher = builder.build().map_err(io::Error::other)?;
+        Ok(Some(Arc::new(Self { matcher, outer })))
+    }
+
+    /// Whether the nearest rule that matches `path` ignores it.
+    fn ignores(rules: Option<&Self>, path: &Path, is_dir: bool) -> bool {
+        let mut next = rules;
+        while let Some(rules) = next {
+            let matched = rules.matcher.matched(path, is_dir);
+            if !matched.is_none() {
+                return matched.is_ignore();
+            }
+            next = rules.outer.as_deref();
+        }
+        false
     }
 }
 
@@ -189,10 +201,14 @@ impl Default for ExclusionSet {
 /// git repository) and built-in build-directory exclusions, returning every
 /// recognized Java or Kotlin source file in deterministic path order.
 ///
+/// Directories and ignore files are opened through
+/// [`vlie_common::filesystem`]. A confined worker therefore refuses a linked
+/// root and reads no ignore file above its workspace grant.
+///
 /// # Errors
 ///
 /// Returns the traversal error when a directory cannot be read.
-pub fn walk_unignored_sources(root: &Path) -> std::io::Result<Vec<(PathBuf, crate::FileLanguage)>> {
+pub fn walk_unignored_sources(root: &Path) -> io::Result<Vec<(PathBuf, crate::FileLanguage)>> {
     let span = tracing::debug_span!(
         "walk_unignored_sources",
         stage = "vfs_scan",
@@ -200,87 +216,85 @@ pub fn walk_unignored_sources(root: &Path) -> std::io::Result<Vec<(PathBuf, crat
         file_count = tracing::field::Empty,
     );
     let _entered = span.enter();
-    let mut builder = ignore::WalkBuilder::new(root);
-    // Formatting writes user sources. Unlike indexing, it skips generated
-    // output trees entirely and includes Kotlin build scripts. Compare only
-    // directory names below the requested root, never path suffixes.
-    builder
-        .require_git(false)
-        .git_ignore(true)
-        .git_global(false)
-        .git_exclude(false)
-        .ignore(false)
-        .parents(true)
-        .hidden(false)
-        .filter_entry(|entry| {
-            entry.depth() == 0
-                || !entry.file_type().is_some_and(|ty| ty.is_dir())
-                || !BUILTIN_PATTERNS
-                    .iter()
-                    .filter_map(|pattern| pattern.strip_suffix('/'))
-                    .any(|name| entry.file_name() == name)
-        });
-
-    let mut files: Vec<_> = Vec::new();
-    for entry in builder.build() {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) => {
-                span.record("file_count", files.len());
-                return Err(std::io::Error::other(error));
-            }
-        };
-        let path = entry.path();
-        if !entry.file_type().is_some_and(|ft| ft.is_file()) {
-            continue;
-        }
-        let lang = crate::FileLanguage::from_path(path);
-        if matches!(
-            lang,
-            crate::FileLanguage::Java
-                | crate::FileLanguage::Kotlin
-                | crate::FileLanguage::KotlinScript
-        ) {
-            files.push((path.to_path_buf(), lang));
-        }
-    }
-    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut files = Vec::new();
+    let walked = collect_sources(root, &mut files);
     span.record("file_count", files.len());
+    walked?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(files)
 }
 
-fn glob_match(pattern: &str, path: &Path, is_dir: bool) -> bool {
-    if let Some(prefix) = pattern.strip_suffix('/') {
-        // A directory pattern matches complete components, including the
-        // directory itself when checking a directory for pruning.
-        let directory = if is_dir { Some(path) } else { path.parent() };
-        return !prefix.is_empty()
-            && directory
-                .is_some_and(|dir| dir.ancestors().any(|ancestor| ancestor.ends_with(prefix)));
-    }
-    let path_str = path.to_string_lossy();
-    if let Some(rest) = pattern.strip_prefix('*') {
-        match rest.strip_suffix('*') {
-            // *middle* pattern - contains the middle part
-            Some(middle) => path_str.contains(middle),
-            // *suffix pattern (like *.txt); a lone `*` has an empty suffix
-            // and matches every path
-            None => path_str.ends_with(rest),
-        }
-    } else if let Some(prefix) = pattern.strip_suffix('*') {
-        // prefix* pattern (like temp_*)
-        path_str.starts_with(prefix) || path_str.starts_with(&format!("{}/", prefix))
+fn collect_sources(root: &Path, files: &mut Vec<(PathBuf, crate::FileLanguage)>) -> io::Result<()> {
+    // A confined worker resolves no links; its grants refuse them.
+    let resolved = if filesystem::is_confined() {
+        std::path::absolute(root)?
     } else {
-        // Literal match - check path components
-        path_str.ends_with(pattern)
-            || path_str.contains(&format!("/{}/", pattern))
-            || path_str.contains(&format!("{}/", pattern))
+        root.canonicalize()?
+    };
+    let above: Vec<&Path> = resolved
+        .ancestors()
+        .skip(1)
+        .take_while(|directory| filesystem::workspace_contains(directory))
+        .collect();
+    let mut inherited = None;
+    for directory in above.into_iter().rev() {
+        inherited = IgnoreRules::extend(inherited, directory)?;
     }
+    // Each pending directory has the path that results spell, the path that
+    // is opened, and the rules above it.
+    let mut pending = vec![(root.to_path_buf(), resolved.clone(), inherited)];
+    while let Some((shown, directory, inherited)) = pending.pop() {
+        let entries = match filesystem::read_directory(&directory) {
+            Ok(entries) => entries,
+            // A directory may be removed while the walk runs.
+            Err(error) if error.kind() == io::ErrorKind::NotFound && directory != resolved => {
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        let rules = IgnoreRules::extend(inherited, &directory)?;
+        for entry in entries {
+            let path = directory.join(&entry.name);
+            let is_dir = entry.kind == EntryKind::Directory;
+            if IgnoreRules::ignores(rules.as_deref(), &path, is_dir) {
+                continue;
+            }
+            // Formatting writes user sources. Unlike indexing, it skips
+            // generated output trees entirely and includes Kotlin build
+            // scripts. Only directory names below the requested root count.
+            if is_dir {
+                if !entry.name.to_str().is_some_and(is_excluded_dir_name) {
+                    pending.push((shown.join(&entry.name), path, rules.clone()));
+                }
+                continue;
+            }
+            let lang = crate::FileLanguage::from_path(&path);
+            if entry.kind == EntryKind::File
+                && matches!(
+                    lang,
+                    crate::FileLanguage::Java
+                        | crate::FileLanguage::Kotlin
+                        | crate::FileLanguage::KotlinScript
+                )
+            {
+                files.push((shown.join(&entry.name), lang));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_generated_source_build_config_is_excluded_with_or_without_type() {
+        let exclusions = ExclusionSet::new();
+        let path = Path::new("target/generated-sources/model/build.gradle.kts");
+        assert!(exclusions.is_excluded(path));
+        assert!(exclusions.is_excluded_with_type(path, false));
+    }
 
     #[test]
     fn builtins_exclude_directories() {
@@ -301,16 +315,6 @@ mod tests {
         let exclusions = ExclusionSet::new();
         let path = PathBuf::from("src/Main.java");
         assert!(!exclusions.is_excluded(&path));
-    }
-
-    #[test]
-    fn project_ignores() {
-        let mut exclusions = ExclusionSet::new();
-        exclusions.add_project_ignores(["generated/".to_string(), "temp_*".to_string()]);
-
-        assert!(exclusions.is_excluded(&PathBuf::from("generated/Foo.java")));
-        assert!(exclusions.is_excluded(&PathBuf::from("temp_file.txt")));
-        assert!(!exclusions.is_excluded(&PathBuf::from("src/Main.java")));
     }
 
     #[test]
@@ -392,52 +396,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_directory_pattern_excludes_no_path() {
-        let mut exclusions = ExclusionSet::new();
-        exclusions.add_project_ignores(["/".to_owned()]);
-        assert!(!exclusions.is_excluded(Path::new("src/A.java")));
-        assert!(!exclusions.prunes_dir(Path::new("src")));
-    }
-
-    #[test]
-    fn glob_match_suffix_pattern() {
-        let mut exclusions = ExclusionSet::new();
-        exclusions.add_project_ignores(["*.log".to_string()]);
-
-        assert!(exclusions.is_excluded(&PathBuf::from("error.log")));
-        assert!(exclusions.is_excluded(&PathBuf::from("debug.log")));
-        assert!(!exclusions.is_excluded(&PathBuf::from("data.txt")));
-    }
-
-    #[test]
-    fn glob_match_prefix_pattern() {
-        let mut exclusions = ExclusionSet::new();
-        exclusions.add_project_ignores(["temp*".to_string()]);
-
-        assert!(exclusions.is_excluded(&PathBuf::from("temp_file.txt")));
-        assert!(exclusions.is_excluded(&PathBuf::from("temp123.txt")));
-        assert!(exclusions.is_excluded(&PathBuf::from("template.txt")));
-    }
-
-    #[test]
-    fn glob_match_middle_pattern() {
-        let mut exclusions = ExclusionSet::new();
-        exclusions.add_project_ignores(["*test*".to_string()]);
-
-        assert!(exclusions.is_excluded(&PathBuf::from("my_test_file.txt")));
-        assert!(exclusions.is_excluded(&PathBuf::from("test.txt")));
-        assert!(!exclusions.is_excluded(&PathBuf::from("best.txt")));
-    }
-
-    #[test]
-    fn a_lone_star_pattern_excludes_every_path() {
-        let mut exclusions = ExclusionSet::new();
-        exclusions.add_project_ignores(["*".to_string()]);
-
-        assert!(exclusions.is_excluded(&PathBuf::from("src/Main.java")));
-    }
-
-    #[test]
     fn is_excluded_with_type_file() {
         let exclusions = ExclusionSet::new();
         let path = PathBuf::from("src/Main.java");
@@ -449,15 +407,6 @@ mod tests {
         let exclusions = ExclusionSet::new();
         let path = PathBuf::from("build/file.txt");
         assert!(exclusions.is_excluded_with_type(&path, true));
-    }
-
-    #[test]
-    fn cache_dir_status() {
-        let mut exclusions = ExclusionSet::new();
-        let path = PathBuf::from("/some/path");
-        exclusions.cache_dir_status(path.clone(), true);
-
-        assert_eq!(exclusions.dir_cache.get(&path), Some(&true));
     }
 
     #[test]
@@ -503,35 +452,64 @@ mod tests {
     }
 
     #[test]
-    fn multiple_project_ignores() {
-        let mut exclusions = ExclusionSet::new();
-        exclusions.add_project_ignores([
-            "generated/".to_string(),
-            "dist/".to_string(),
-            "*.tmp".to_string(),
-        ]);
-
-        assert!(exclusions.is_excluded(&PathBuf::from("generated/Output.java")));
-        assert!(exclusions.is_excluded(&PathBuf::from("dist/bundle.js")));
-        assert!(exclusions.is_excluded(&PathBuf::from("data.tmp")));
-        assert!(!exclusions.is_excluded(&PathBuf::from("src/Main.java")));
-    }
-
-    #[test]
     fn default_exclusion_set() {
-        let exclusions = ExclusionSet::default();
+        let exclusions = ExclusionSet::new();
         let path = PathBuf::from("node_modules/lodash/index.js");
         assert!(exclusions.is_excluded(&path));
     }
 
     #[test]
-    fn add_gitignore_reads_the_patterns_of_the_file() {
+    fn generated_source_root_directory_itself_is_not_excluded() {
+        let exclusions = ExclusionSet::new();
+        let tmp = tempfile::tempdir().unwrap();
+        for dir in vlie_common::GENERATED_SOURCE_DIRS {
+            let trimmed = dir.trim_end_matches('/');
+            assert!(!exclusions.is_excluded_with_type(Path::new(trimmed), true));
+            assert!(!exclusions.prunes_dir(Path::new(trimmed)));
+
+            let nested = tmp.path().join(trimmed);
+            std::fs::create_dir_all(&nested).unwrap();
+            assert!(!exclusions.is_excluded(&nested), "{nested:?}");
+            assert!(!exclusions.is_excluded_with_type(&nested, true));
+            assert!(!exclusions.prunes_dir(&nested));
+        }
+
+        // Build output roots are excluded as directories but not pruned, while
+        // compiled-output subdirectories are both excluded and pruned.
+        for root in ["target", "build"] {
+            assert!(exclusions.is_excluded_with_type(Path::new(root), true));
+            assert!(!exclusions.prunes_dir(Path::new(root)));
+            let classes = PathBuf::from(root).join("classes");
+            assert!(exclusions.is_excluded_with_type(&classes, true));
+            assert!(exclusions.prunes_dir(&classes));
+        }
+    }
+
+    #[test]
+    fn walk_unignored_sources_preserves_error_kind() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join(".gitignore"), "Generated.java\n").unwrap();
-        let mut exclusions = ExclusionSet::new();
-        exclusions.add_gitignore(dir.path()).unwrap();
-        assert!(exclusions.is_excluded(&dir.path().join("Generated.java")));
-        assert!(!exclusions.is_excluded(&dir.path().join("Main.java")));
+        let missing = dir.path().join("missing");
+        let err = walk_unignored_sources(&missing).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            let locked = dir.path().join("locked");
+            std::fs::create_dir(&locked).unwrap();
+            let orig = locked.metadata().unwrap().permissions();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let denied = std::fs::read_dir(&locked).is_err();
+            let result = walk_unignored_sources(&locked);
+            std::fs::set_permissions(&locked, orig).unwrap();
+            if denied {
+                assert_eq!(
+                    result.unwrap_err().kind(),
+                    std::io::ErrorKind::PermissionDenied
+                );
+            }
+        }
     }
 
     #[test]
@@ -596,5 +574,26 @@ mod tests {
                 PathBuf::from("src/layout/Panel.java"),
             ]
         );
+    }
+
+    #[test]
+    fn walk_unignored_sources_lets_the_nearest_ignore_rule_decide() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for rel in ["sub/Kept.java", "sub/Dropped.java", "sub/deep/Other.java"] {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        // The ancestor's rules apply below a root that doesn't hold them,
+        // and a nearer file takes one of them back.
+        std::fs::write(root.join(".gitignore"), "\u{feff}*.java\n").unwrap();
+        std::fs::write(root.join("sub/.gitignore"), "!Kept.java\n").unwrap();
+        let found: Vec<PathBuf> = walk_unignored_sources(&root.join("sub"))
+            .unwrap()
+            .into_iter()
+            .map(|(path, _)| path.strip_prefix(root).unwrap().to_path_buf())
+            .collect();
+        assert_eq!(found, vec![PathBuf::from("sub/Kept.java")]);
     }
 }

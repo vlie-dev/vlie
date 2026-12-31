@@ -104,14 +104,18 @@ impl CompilerInputs {
         let mut flags = BTreeMap::<String, Vec<String>>::new();
         let mut flag = String::new();
         for arg in arguments {
-            if arg.starts_with("--")
-                && !arg.contains('=')
-                && arg != "--"
-                && !(java && flag == "--javacopts")
-            {
-                flag = arg;
-            } else if arg == "--" {
+            if arg == "--" {
                 flag.clear();
+            } else if arg.starts_with("--") && !(java && flag == "--javacopts") {
+                if let Some((name, value)) = arg.split_once('=') {
+                    flags
+                        .entry(name.to_owned())
+                        .or_default()
+                        .push(value.to_owned());
+                    flag.clear();
+                } else {
+                    flag = arg;
+                }
             } else if !flag.is_empty() {
                 flags.entry(flag.clone()).or_default().push(arg);
             }
@@ -421,5 +425,29 @@ mod tests {
             assert_eq!(actions.java.unwrap().values("--source_jars"), [source_jar]);
             assert_eq!(actions.auxiliary_outputs, [resource_jar]);
         }
+    }
+
+    #[test]
+    fn worker_equals_flag_does_not_corrupt_preceding_multivalue_flag() {
+        let inputs = CompilerInputs::parse(
+            [
+                "--classpath",
+                "a.jar",
+                "--strict_java_deps=ERROR",
+                "--sources",
+                "Main.java",
+                "--kotlin_passthrough_flags=-Xcontext-receivers",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+            true,
+        );
+        assert_eq!(inputs.values("--classpath"), ["a.jar"]);
+        assert_eq!(inputs.values("--strict_java_deps"), ["ERROR"]);
+        assert_eq!(inputs.values("--sources"), ["Main.java"]);
+        assert_eq!(
+            inputs.values("--kotlin_passthrough_flags"),
+            ["-Xcontext-receivers"]
+        );
     }
 }

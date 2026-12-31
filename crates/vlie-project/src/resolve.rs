@@ -17,8 +17,6 @@ use thiserror::Error;
 pub enum ResolveError {
     #[error("IO error: {0}")]
     IoError(#[from] std::io::Error),
-    #[error("failed to compute hash: {0}")]
-    HashError(String),
 }
 
 /// A resolved JAR entry with path and content hash.
@@ -119,6 +117,8 @@ pub fn resolve_classpath(config: &crate::sync::ProjectConfig) -> ResolvedClasspa
     // permanently unresolved, with no way to tell it apart from a
     // genuine missing dependency.
     let mut seen: FxHashSet<String> = FxHashSet::default();
+    let mut seen_pool: FxHashSet<usize> = FxHashSet::default();
+    let mut seen_missing_pool: FxHashSet<(&str, usize)> = FxHashSet::default();
 
     // Every archive reference shape is read: pooled `dependency_refs`,
     // ordered `compilation.classpath` archive entries, and inline
@@ -127,11 +127,19 @@ pub fn resolve_classpath(config: &crate::sync::ProjectConfig) -> ResolvedClasspa
     for module in &config.modules {
         let mut pooled = Vec::with_capacity(module.dependency_refs.len());
         let mut record_pool_index = |index: usize| match config.jar_pool.get(index) {
-            Some(dep) => pooled.push(dep),
-            None => unresolved.push(UnresolvedArchive::MissingPoolEntry {
-                module: module.id.clone(),
-                index,
-            }),
+            Some(dep) => {
+                if seen_pool.insert(index) {
+                    pooled.push(dep);
+                }
+            }
+            None => {
+                if seen_missing_pool.insert((module.id.as_str(), index)) {
+                    unresolved.push(UnresolvedArchive::MissingPoolEntry {
+                        module: module.id.clone(),
+                        index,
+                    });
+                }
+            }
         };
         for r in &module.dependency_refs {
             record_pool_index(r.index);
@@ -151,23 +159,22 @@ pub fn resolve_classpath(config: &crate::sync::ProjectConfig) -> ResolvedClasspa
             seen.insert(dep.path.clone());
 
             let jar_path = PathBuf::from(&dep.path);
-            if jar_path.exists() {
-                match compute_jar_hash(&jar_path) {
-                    Ok(hash) => {
-                        let source_path = dep.source_path.as_ref().map(PathBuf::from);
-                        jars.push(ResolvedJar {
-                            path: jar_path,
-                            hash,
-                            source_path,
-                        });
-                    }
-                    Err(e) => unresolved.push(UnresolvedArchive::Unreadable {
+            match compute_jar_hash(&jar_path) {
+                Ok(hash) => {
+                    let source_path = dep.source_path.as_ref().map(PathBuf::from);
+                    jars.push(ResolvedJar {
                         path: jar_path,
-                        reason: e.to_string(),
-                    }),
+                        hash,
+                        source_path,
+                    });
                 }
-            } else {
-                unresolved.push(UnresolvedArchive::NotFound { path: jar_path });
+                Err(ResolveError::IoError(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                    unresolved.push(UnresolvedArchive::NotFound { path: jar_path });
+                }
+                Err(e) => unresolved.push(UnresolvedArchive::Unreadable {
+                    path: jar_path,
+                    reason: e.to_string(),
+                }),
             }
         }
     }
@@ -558,8 +565,11 @@ mod tests {
 
     #[test]
     fn resolve_error_display() {
-        let err = ResolveError::HashError("bad".to_string());
-        assert_eq!(err.to_string(), "failed to compute hash: bad");
+        let err = ResolveError::IoError(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "denied",
+        ));
+        assert!(err.to_string().contains("denied"));
     }
 
     #[test]

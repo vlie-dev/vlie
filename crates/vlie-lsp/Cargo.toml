@@ -22,18 +22,19 @@ rowan = "0.17"
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
 serde = { version = "1", features = ["derive"] }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 smol_str = { workspace = true }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["compat"] }
-tower = { version = "0.5", features = ["util"] }
+tower = "0.5"
 tracing = { workspace = true }
 vlie-analysis = { path = "../vlie-analysis" }
 vlie-common = { path = "../vlie-common" }
 vlie-config = { path = "../vlie-config" }
 vlie-def = { path = "../vlie-def" }
+vlie-ipc = { path = "../vlie-ipc" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-project = { path = "../vlie-project" }
 xxhash-rust = { workspace = true }

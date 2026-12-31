@@ -5,6 +5,135 @@ use super::*;
 use salsa::Database as _;
 
 #[test]
+fn a_failed_cold_load_retires_the_previous_watch() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("A.java"), "class A {}").unwrap();
+    let mut session = WorkspaceSession::retained();
+    assert!(
+        !session
+            .prepare(root, None, Some(1), None, Sources::Project, &mut |_| {})
+            .unwrap()
+            .warm
+    );
+    let cancelled = Arc::clone(&session.watcher.as_ref().unwrap().cancelled);
+    assert!(!cancelled.load(Ordering::Acquire));
+
+    let config = root.join(".vlie.toml");
+    std::fs::write(&config, "[malformed").unwrap();
+    assert!(
+        session
+            .prepare(root, None, Some(1), None, Sources::Project, &mut |_| {})
+            .is_err()
+    );
+    assert!(!session.is_loaded());
+    assert!(!session.is_hibernated());
+    assert!(session.watcher.is_none());
+    assert!(cancelled.load(Ordering::Acquire));
+    assert!(session.archive_stamps.is_empty());
+
+    std::fs::write(&config, "").unwrap();
+    assert!(
+        !session
+            .prepare(root, None, Some(1), None, Sources::Project, &mut |_| {})
+            .unwrap()
+            .warm
+    );
+    let replacement = &session.watcher.as_ref().unwrap().cancelled;
+    assert!(!Arc::ptr_eq(&cancelled, replacement));
+    assert!(!replacement.load(Ordering::Acquire));
+    session.hibernate();
+    assert!(session.is_hibernated());
+    assert!(session.watcher.is_none());
+}
+
+#[test]
+fn a_disk_fallback_does_not_outlive_an_editor_attached_call() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    let mut session = WorkspaceSession::retained();
+    let editor = vlie_lsp::session::SessionEndpoint::new(|_, _, _| Ok(()));
+    session.set_editor(Some(editor));
+    assert!(
+        !session
+            .prepare(root, None, Some(1), None, Sources::Project, &mut |_| {})
+            .unwrap()
+            .warm
+    );
+    let cancelled = Arc::clone(&session.watcher.as_ref().unwrap().cancelled);
+    assert!(session.is_loaded());
+    session.set_editor(None);
+    assert!(!session.is_loaded());
+    assert!(session.watcher.is_none());
+    assert!(cancelled.load(Ordering::Acquire));
+
+    // A following disk-only call can load and retain its own workspace again.
+    assert!(
+        !session
+            .prepare(root, None, Some(1), None, Sources::Project, &mut |_| {})
+            .unwrap()
+            .warm
+    );
+    session.set_editor(None);
+    assert!(session.is_loaded());
+    assert!(
+        session
+            .prepare(root, None, Some(1), None, Sources::Project, &mut |_| {})
+            .unwrap()
+            .warm
+    );
+}
+
+#[test]
+fn hook_prior_buffer_selection_canonicalizes_each_path_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let supplied: Vec<(PathBuf, Arc<str>)> = (0..64)
+        .map(|index| {
+            (
+                root.join(format!("F{index}.java")),
+                Arc::from("class Before {}"),
+            )
+        })
+        .collect();
+    let paths: Vec<_> = supplied
+        .iter()
+        .map(|(path, _)| path.clone())
+        .chain(std::iter::once(root.join("Missing.java")))
+        .collect();
+    HOOK_CANONICALIZATIONS.with(|count| count.set(0));
+    let session = WorkspaceSession::default();
+    assert_eq!(
+        session.hook_before_buffers(&root, &paths, &supplied),
+        supplied
+    );
+    assert!(HOOK_CANONICALIZATIONS.with(std::cell::Cell::get) <= supplied.len() + paths.len());
+}
+
+#[cfg(unix)]
+#[test]
+fn supplied_hook_buffer_alias_takes_precedence_over_retained_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let file = root.join("A.java");
+    std::fs::write(&file, "class Retained {}\n").unwrap();
+    let mut session = WorkspaceSession::default();
+    session
+        .prepare(&root, None, Some(1), None, Sources::Project, &mut |_| {})
+        .unwrap();
+    std::fs::write(&file, "class After {}\n").unwrap();
+    let links = tempfile::tempdir().unwrap();
+    let alias = links.path().join("alias");
+    std::os::unix::fs::symlink(&root, &alias).unwrap();
+    let supplied = [(alias.join("A.java"), Arc::from("class Supplied {}\n"))];
+    assert_eq!(
+        session.hook_before_buffers(&root, std::slice::from_ref(&file), &supplied),
+        [(file, Arc::from("class Supplied {}\n"))]
+    );
+}
+
+#[test]
 fn cancellation_is_local_and_late_interrupts_do_not_cancel_the_next_call() {
     let first = vlie_salsa::VlieDatabase::new();
     let second = vlie_salsa::VlieDatabase::new();

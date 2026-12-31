@@ -21,13 +21,16 @@ impl Listener {
     /// # Errors
     ///
     /// Returns an error if a TCP address has no token, the address is of another platform, is
-    /// already served or cannot be bound.
+    /// reserved for a build's local endpoint, already served or cannot be bound.
     pub async fn bind_at(address: &Address, token: Option<Token>) -> io::Result<Self> {
+        address.validate()?;
+        address.validate_listener_namespace()?;
         let (socket, token) = match address {
             Address::Tcp { host, port } => {
                 let token = token.ok_or_else(|| {
                     io::Error::new(ErrorKind::InvalidInput, "a tcp:// listener needs a token")
                 })?;
+                token.validate_length()?;
                 let socket = TcpListener::bind((host.as_str(), *port)).await?;
                 (Socket::Tcp(socket), Some(token))
             }
@@ -68,9 +71,13 @@ pub async fn connect_at(
     build_id: &str,
     token: Option<&Token>,
 ) -> Result<Channel, Error> {
+    address.validate()?;
     let token = match (address, token) {
         (Address::Tcp { .. }, None) => return Err(Error::NoToken),
-        (Address::Tcp { .. }, Some(token)) => token.text(),
+        (Address::Tcp { .. }, Some(token)) => {
+            token.validate_length()?;
+            token.text()
+        }
         (Address::Unix(_) | Address::Pipe(_), _) => "",
     };
     timeout(HANDSHAKE_TIMEOUT, async {

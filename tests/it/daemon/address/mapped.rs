@@ -657,6 +657,112 @@ fn mapped_lsp_refuses_unmapped_and_symlink_uris() {
     }
 }
 
+/// REQ-9810: a mapped session answers an invalid message as a direct one does,
+/// also one that only the path translator can tell is invalid, and goes on.
+#[test]
+fn mapped_lsp_answers_invalid_messages() {
+    use serde_json::{Value, json};
+    use vlie_testsuite::LspClient;
+
+    let host = Home::new();
+    let workspace = project();
+    let other = project();
+    let container = tempfile::tempdir().unwrap();
+    let root = resolved(workspace.path());
+    let client_root = resolved(container.path());
+    let address = scoped_listener(&host, &root, &resolved(other.path()), None);
+    let mapping = format!("{}:{}", client_root.display(), root.display());
+    let (container_home, _) = client(&address, TOKEN);
+    let mut server = LspClient::start({
+        let mut command = container_home.vlie();
+        command
+            .current_dir(&client_root)
+            .env("VLIE_DAEMON_ADDR", &address)
+            .env("VLIE_DAEMON_TOKEN", TOKEN)
+            .env("VLIE_PATH_MAP", &mapping);
+        command
+    });
+    server.initialize(&client_root, &Value::Null);
+    let deep = format!(
+        r#"{{"jsonrpc":"2.0","id":7,"method":"m","params":{{"a":{}{}}}}}"#,
+        "[".repeat(200),
+        "]".repeat(200)
+    );
+    let invalid = [
+        ("{", -32700, Value::Null),
+        (r#"{"id":7,"method":"m"}"#, -32600, json!(7)),
+        ("[]", -32600, Value::Null),
+        (&deep, -32600, json!(7)),
+    ];
+    for (body, code, id) in invalid {
+        server.send_bytes(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+        server.send(&json!({"jsonrpc": "2.0", "id": "next", "method": "vlie/next"}));
+        // The translator answers beside the server, so either answer can be first.
+        let mut answers =
+            [(); 2].map(|()| server.receive_until(|message| message["method"].is_null()));
+        if answers[0]["id"] == "next" {
+            answers.swap(0, 1);
+        }
+        let [answer, next] = answers;
+        assert_eq!(answer["error"]["code"], code, "{answer}");
+        assert_eq!(answer.get("id"), Some(&id), "{answer}");
+        assert_eq!(next["id"], "next", "{next}");
+    }
+    server.send(&json!({"jsonrpc": "2.0", "id": 9, "method": "shutdown"}));
+    server.receive_until(|message| message["method"].is_null() && message["id"] == 9);
+    server.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
+    assert_eq!(server.exit_code(), 0);
+}
+
+/// REQ-9810: an answer that only the path translator can tell is invalid still
+/// ends the server's request it names, so the server doesn't wait for another.
+#[test]
+fn mapped_lsp_invalid_answer_ends_the_request_of_the_server() {
+    use serde_json::{Value, json};
+    use vlie_testsuite::LspClient;
+
+    let host = Home::new();
+    let workspace = project();
+    let other = project();
+    let container = tempfile::tempdir().unwrap();
+    let root = resolved(workspace.path());
+    let client_root = resolved(container.path());
+    let address = scoped_listener(&host, &root, &resolved(other.path()), None);
+    let mapping = format!("{}:{}", client_root.display(), root.display());
+    let (container_home, _) = client(&address, TOKEN);
+    let mut server = LspClient::start({
+        let mut command = container_home.vlie();
+        command
+            .current_dir(&client_root)
+            .env("VLIE_DAEMON_ADDR", &address)
+            .env("VLIE_DAEMON_TOKEN", TOKEN)
+            .env("VLIE_PATH_MAP", &mapping);
+        command
+    });
+    let capabilities = json!({"workspace": {"configuration": true}});
+    server.initialize_with_capabilities(&client_root, &Value::Null, &capabilities);
+    let asked = server.receive_until(|message| message["method"] == "workspace/configuration");
+    let (id, open, close) = (&asked["id"], "[".repeat(200), "]".repeat(200));
+    let body = format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{open}{close}}}"#);
+    server.send_bytes(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+    // The workspace opens without the settings, which can be before the answer arrives.
+    let (mut answered, mut opened) = (false, false);
+    server.receive_until(|message| {
+        if message["method"].is_null() {
+            assert_eq!(message["error"]["code"], -32600, "{message}");
+            assert_eq!(message.get("id"), Some(&Value::Null), "{message}");
+            answered = true;
+        }
+        opened |= message["method"] == "$/logTrace"
+            && message["params"]["message"] == "usage collection finished";
+        answered && opened
+    });
+    server.send(&json!({"jsonrpc": "2.0", "id": 9, "method": "shutdown"}));
+    server.receive_until(|message| message["method"].is_null() && message["id"] == 9);
+    server.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
+    assert_eq!(server.exit_code(), 0);
+}
+
 #[test]
 fn mapped_lsp_invalid_model_exits_one() {
     use vlie_testsuite::LspClient;

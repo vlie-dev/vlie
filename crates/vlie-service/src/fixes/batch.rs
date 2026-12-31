@@ -62,7 +62,7 @@ pub struct FixpointTarget {
 pub struct AnalyzedDiagnostics {
     /// Enabled, non-suppressed diagnostics paired with their effective severity.
     pub diagnostics: Vec<(Diagnostic, Severity)>,
-    /// Whether analysis of this view was interrupted by a panic.
+    /// Whether analysis of this view was incomplete, including a panic or cap.
     pub partial: bool,
 }
 
@@ -370,7 +370,7 @@ fn compute_pass(
 /// nothing or `options.max_rounds` is reached (`REQ-8881`, `REQ-8882`, `REQ-9802`).
 ///
 /// - Skips files under generated-source roots (`vlie_salsa::is_generated`),
-///   files with error-level syntax diagnostics, and files with partial analysis.
+///   files with error-level syntax diagnostics, and files with incomplete analysis.
 /// - On each pass, collects each enabled, non-suppressed diagnostic's sole safe
 ///   quick fix in source order, drops overlapping edits in source order, applies
 ///   the edits as in-memory overlays in `db`, and re-analyzes.

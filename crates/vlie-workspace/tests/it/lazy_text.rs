@@ -988,3 +988,94 @@ fn concurrent_propagated_panic_during_stale_lazy_load_cancels_cleanly() {
         "Thread 2 must have waited on Thread 1's query and received PropagatedPanic"
     );
 }
+
+/// Temporary source revisions preserve persisted reader leases on return and
+/// unwind and leave no lease behind once the database drops.
+#[test]
+fn temporary_sources_preserve_and_release_persisted_reader_leases() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store_dir = tempfile::tempdir().unwrap();
+    let root = Vfs::canonical_path(tmp.path());
+    let path_a = write_bytes(&root, "src/A.java", b"class A { int a = 1; }");
+    let path_b = write_bytes(&root, "src/B.java", b"class B { int b = 2; }");
+
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let report = bootstrap_workspace(&mut db, &mut vfs, &root);
+    let files: Vec<_> = report
+        .files_indexed
+        .iter()
+        .filter_map(|&id| db.lookup_file(id))
+        .collect();
+    let indexes = [vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>()];
+    let store = vlie_def::persist::CheckoutStore::new(
+        vlie_store::Store::shared(store_dir.path()).unwrap(),
+        &root,
+    );
+    let weak = Arc::downgrade(store.shared());
+    assert_eq!(
+        vlie_def::persist::persist(&db, &store, &files, &indexes).unwrap(),
+        2
+    );
+    assert_eq!(
+        vlie_def::persist::load(&mut db, &store, &files, &indexes),
+        2
+    );
+    drop(store);
+    assert!(
+        weak.upgrade().is_some(),
+        "attached Persisted handles keep the store open"
+    );
+
+    let id_a = vfs.lookup(&path_a).unwrap();
+    let id_b = vfs.lookup(&path_b).unwrap();
+    let created_path = vlie_common::logical_path(&root.join("src/Temp.java"));
+
+    // Normal return: edit, delete, and create restore original persisted handles.
+    with_temporary_sources(
+        &mut db,
+        &vfs,
+        &report.layout,
+        &[
+            TemporarySource::Edit {
+                file: id_a,
+                path: vlie_common::logical_path(&path_a),
+                text: Arc::from("class A { int trial = 10; }"),
+            },
+            TemporarySource::Delete(id_b),
+            TemporarySource::Create {
+                path: created_path,
+                text: Arc::from("class Temp {}"),
+                file: None,
+            },
+        ],
+        |trial_db, _, created| {
+            assert_eq!(created.len(), 1);
+            assert!(trial_db.lookup_file(id_b).is_none());
+        },
+    )
+    .unwrap();
+    assert!(db.lookup_file(id_a).unwrap().persisted(&db).is_some());
+    assert!(db.lookup_file(id_b).unwrap().persisted(&db).is_some());
+
+    // Unwind inside analyze still restores persisted handles without leaking leases.
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = with_temporary_sources(
+            &mut db,
+            &vfs,
+            &report.layout,
+            &[TemporarySource::Delete(id_a)],
+            |_, _, _| panic!("abort temporary trial"),
+        );
+    }));
+    assert!(unwound.is_err());
+    assert!(db.lookup_file(id_a).unwrap().persisted(&db).is_some());
+    assert!(weak.upgrade().is_some());
+
+    // Dropping the database drops the last persisted reader leases and retires the store.
+    drop(db);
+    assert!(
+        weak.upgrade().is_none(),
+        "dropping the database must retire the workspace store"
+    );
+}

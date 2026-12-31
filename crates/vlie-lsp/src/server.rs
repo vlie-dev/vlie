@@ -3,9 +3,10 @@
 
 //! The server's state and its handlers.
 //!
-//! Notification handlers alone mutate the database; request handlers read
-//! from a snapshot (REQ-1305). The capabilities in the `initialize` result
-//! are exactly the ones the server answers (REQ-9813), and each feature
+//! Notifications and main-loop events mutate the database; requests read
+//! from snapshots or run disk-only work without a snapshot (REQ-1305).
+//! The capabilities in the `initialize` result are exactly the ones the
+//! server answers (REQ-9813), and each feature
 //! decision adds its own as it lands.
 
 use std::ops::ControlFlow;
@@ -66,7 +67,7 @@ pub struct OpenDocument {
 /// from the server's state, so a request on another thread can name files.
 #[derive(Clone, Debug, Default)]
 pub struct UriMapper {
-    open: Vec<(FileId, PathBuf)>,
+    open: FxHashMap<FileId, PathBuf>,
     /// Each workspace folder as its canonical path and as the client gave it.
     roots: Vec<(PathBuf, PathBuf)>,
     /// How library documents are named (ADR-0448).
@@ -123,17 +124,16 @@ impl UriMapper {
 
     /// The client's URI for `file`, whose canonical path is `canonical`.
     pub fn uri(&self, file: FileId, canonical: &std::path::Path) -> gen_lsp_types::Uri {
-        if let Some((_, path)) = self.open.iter().find(|(f, _)| *f == file) {
+        if let Some(path) = self.open.get(&file) {
             return uri::from_path(path);
         }
         self.path_uri(canonical)
     }
 
-    /// The client's URI for `file`, from the path the database records.
-    pub fn uri_in(&self, db: &VlieDatabase, file: FileId) -> Option<gen_lsp_types::Uri> {
-        let source = db.lookup_file(file)?;
+    /// The client's URI for an existing source, using its recorded path.
+    pub(crate) fn source_uri(&self, db: &VlieDatabase, source: SourceFile) -> gen_lsp_types::Uri {
         let path = vlie_common::path_from_logical(source.path(db).as_str());
-        Some(self.uri(file, &path))
+        self.uri(source.file_id(db), &path)
     }
 }
 
@@ -214,6 +214,7 @@ pub struct WorkspaceData {
     /// again once the scan lands (REQ-8799, REQ-8800).
     pub(crate) synced_while_indexing: FxHashSet<PathBuf>,
     pub(crate) staleness: crate::staleness::Staleness,
+    pub(crate) build_prompts: crate::window::build_sync::BuildPrompts,
     /// The `.vlie.toml` configuration of each workspace folder in root order.
     /// The first also supplies language versions, extensions and analysis settings.
     pub(crate) project_configs: Vec<(PathBuf, vlie_project::Config)>,
@@ -230,8 +231,11 @@ pub struct WorkspaceData {
     pub(crate) fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
     pub(crate) overlays: crate::session::overlays::Overlays,
     pub(crate) clients: FxHashMap<u64, WorkspaceClient>,
+    pub(crate) clients_generation: u64,
     leader: Option<u64>,
     roots: Vec<PathBuf>,
+    /// Changes to the union of attached folders across connections.
+    pub(crate) root_generation: u64,
 }
 
 impl Default for WorkspaceData {
@@ -264,6 +268,7 @@ impl Default for WorkspaceData {
             scan_hold: None,
             synced_while_indexing: FxHashSet::default(),
             staleness: crate::staleness::Staleness::default(),
+            build_prompts: Default::default(),
             project_configs: Vec::new(),
             baseline_paths: Vec::new(),
             idle: crate::idle::Idle::default(),
@@ -272,8 +277,10 @@ impl Default for WorkspaceData {
             fingerprints: Vec::new(),
             overlays: Default::default(),
             clients: FxHashMap::default(),
+            clients_generation: 0,
             leader: None,
             roots: Vec::new(),
+            root_generation: 0,
         }
     }
 }
@@ -291,6 +298,31 @@ struct PeerChanged {
 
 struct RehomeWorkspace;
 
+/// Owned inputs to a trust decision. Capturing or comparing these values
+/// touches no filesystem; probing a root may read the user trust list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FolderTrustProbe {
+    policy: vlie_project::TrustPolicy,
+    config_dir: Option<PathBuf>,
+    confined: bool,
+}
+
+impl FolderTrustProbe {
+    /// Whether this policy and the current trust list authorize the root.
+    pub(crate) fn is_trusted(&self, root: &Path) -> bool {
+        if self.confined {
+            return false;
+        }
+        match self.policy {
+            vlie_project::TrustPolicy::ClientTrusted => true,
+            vlie_project::TrustPolicy::ClientUntrusted => false,
+            vlie_project::TrustPolicy::UserList => {
+                vlie_project::is_workspace_trusted_in(root, self.config_dir.as_deref())
+            }
+        }
+    }
+}
+
 /// Everything the handlers share.
 pub struct ServerState {
     pub(crate) workspace: WorkspaceData,
@@ -298,6 +330,12 @@ pub struct ServerState {
     /// The editor at the other end, for messages that name this session.
     editor_name: Arc<str>,
     pub(crate) connection_roots: Option<Vec<PathBuf>>,
+    /// Last `WorkspaceData::clients_generation` synchronized for this connection.
+    pub(crate) synced_clients_generation: Option<u64>,
+    /// Last `Rebuilds::reloads` synchronized into `self.open`.
+    pub(crate) synced_reloads: Option<u64>,
+    /// Changes to this connection's folder attachments invalidate disk work.
+    pub(crate) folder_generation: u64,
     pub(crate) client: Client,
     release_notices: bool,
     /// The workspace folders, in the order the client gave them.
@@ -345,6 +383,8 @@ pub struct ServerState {
     /// How many times the editor settings were requested; only the answer to
     /// the latest request applies.
     pub(crate) configuration_requests: u64,
+    /// Whether the initial configuration change registration awaits a reply.
+    pub(crate) configuration_registration_pending: bool,
     /// The build syncs in flight, one per folder.
     pub(crate) syncs: crate::sync::Syncs,
     /// The documents whose text an unfinished change left unknown.
@@ -397,6 +437,9 @@ impl ServerState {
             connection_id: NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             editor_name: Arc::from("an editor"),
             connection_roots: None,
+            synced_clients_generation: None,
+            synced_reloads: None,
+            folder_generation: 0,
             fixes: Default::default(),
             _log: log,
             client,
@@ -419,6 +462,7 @@ impl ServerState {
             library_root: crate::library::extracted_root(),
             background: None,
             configuration_requests: 0,
+            configuration_registration_pending: false,
             syncs: crate::sync::Syncs::default(),
             poisoned: crate::poison::Poisoned::default(),
             #[cfg(test)]
@@ -433,7 +477,8 @@ impl ServerState {
 
     /// Override the directory holding `trust.toml` when consulting the per-user
     /// trust list (`None` uses [`vlie_common::user_config_dir`]).
-    pub fn with_trust_config_dir(mut self, trust_config_dir: Option<PathBuf>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_trust_config_dir(mut self, trust_config_dir: Option<PathBuf>) -> Self {
         self.trust_config_dir = trust_config_dir;
         self
     }
@@ -454,21 +499,27 @@ impl ServerState {
         self.trust_config_dir = trust_config_dir;
     }
 
-    /// Whether `root` is trusted for build and extension execution: an explicit
-    /// `initializationOptions.trusted` overrides the per-user trust list;
-    /// omitting it falls back to [`vlie_project::is_workspace_trusted`].
+    /// The directory that holds the per-user trust list: the configured one,
+    /// or the user's.
+    pub(crate) fn trust_config_dir(&self) -> Option<PathBuf> {
+        self.trust_config_dir
+            .clone()
+            .or_else(vlie_common::user_config_dir)
+    }
+
+    /// Capture the policy and configuration location for an owned trust probe.
+    pub(crate) fn folder_trust_probe(&self) -> FolderTrustProbe {
+        FolderTrustProbe {
+            policy: self.client_trust,
+            config_dir: self.trust_config_dir(),
+            confined: vlie_common::filesystem::is_confined(),
+        }
+    }
+
+    /// Whether `root` is trusted for build and extension execution.
+    /// An explicit client policy overrides the user list.
     pub(crate) fn is_folder_trusted(&self, root: &Path) -> bool {
-        if vlie_common::filesystem::is_confined() {
-            return false;
-        }
-        match self.client_trust {
-            vlie_project::TrustPolicy::ClientTrusted => true,
-            vlie_project::TrustPolicy::ClientUntrusted => false,
-            vlie_project::TrustPolicy::UserList => match self.trust_config_dir.as_deref() {
-                Some(dir) => vlie_project::is_workspace_trusted_in(root, Some(dir)),
-                None => vlie_project::is_workspace_trusted(root),
-            },
-        }
+        self.folder_trust_probe().is_trusted(root)
     }
 
     /// Mark the write about to happen as an internal change, not a
@@ -556,17 +607,6 @@ impl ServerState {
             .contains_file(&self.workspace.db, file, path, language)
     }
 
-    /// The URI of `file` in the client's own form.
-    ///
-    /// The VFS stores canonical paths, which can differ from the paths the
-    /// client names files by, such as `/private/var` for `/var` on macOS. A
-    /// client matches URIs as strings, so every URI the server sends maps
-    /// the canonical path back under the workspace folder the client gave.
-    pub fn client_uri(&self, file: FileId) -> gen_lsp_types::Uri {
-        self.uri_mapper()
-            .uri(file, self.workspace.vfs.file_path(file))
-    }
-
     /// A [`UriMapper`] that a request can carry onto another thread.
     pub fn uri_mapper(&self) -> UriMapper {
         UriMapper {
@@ -578,9 +618,12 @@ impl ServerState {
                         .vfs
                         .ids_of(doc.file)
                         .into_iter()
-                        .map(move |id| (id, path.clone()))
+                        .map(move |id| (id, path))
                 })
-                .collect(),
+                .fold(FxHashMap::default(), |mut open, (id, path)| {
+                    open.entry(id).or_insert_with(|| path.clone());
+                    open
+                }),
             // This connection's own spelling of a folder comes before the
             // one another connection of the workspace gave it.
             roots: self
@@ -611,21 +654,7 @@ impl ServerState {
                 .as_ref()
                 .and_then(|general| general.position_encodings.as_deref()),
         );
-        self.roots = match &params.workspace_folders_initialize_params.workspace_folders {
-            Some(WorkspaceFolders::WorkspaceFolderList(folders)) => folders
-                .iter()
-                .filter_map(|folder| uri::to_path(&folder.uri))
-                .collect(),
-            _ => Vec::new(),
-        };
-        if self.roots.is_empty() {
-            #[expect(
-                deprecated,
-                reason = "a client that sends no workspace folders names its root only in the deprecated `rootUri`"
-            )]
-            self.roots
-                .extend(params.root_uri.as_ref().and_then(uri::to_path));
-        }
+        self.roots = initialization_roots(params);
         self.connection_roots = Some(self.roots.clone());
         self.workspace.rebuilds.indexing();
         if let Err(refused) = self.publish_roots() {
@@ -741,6 +770,34 @@ impl ServerState {
     }
 }
 
+/// Modern workspace folders take precedence over the legacy root fields.
+#[expect(
+    deprecated,
+    reason = "initialize accepts the legacy rootUri and rootPath fields"
+)]
+fn initialization_roots(params: &InitializeParams) -> Vec<PathBuf> {
+    match &params.workspace_folders_initialize_params.workspace_folders {
+        Some(WorkspaceFolders::WorkspaceFolderList(folders)) => folders
+            .iter()
+            .filter_map(|folder| uri::to_path(&folder.uri))
+            .collect(),
+        Some(WorkspaceFolders::Null) => Vec::new(),
+        None => {
+            if let Some(root) = &params.root_uri {
+                return uri::to_path(root).into_iter().collect();
+            }
+            match &params.root_path {
+                Some(gen_lsp_types::RootPath::String(path))
+                    if Path::new(path).is_absolute() && !path.contains('\0') =>
+                {
+                    vec![PathBuf::from(path)]
+                }
+                _ => Vec::new(),
+            }
+        }
+    }
+}
+
 /// Register every handler on `router`.
 pub fn register(router: &mut Router<ServerState>) {
     router.refuse_requests(crate::poison::refusal);
@@ -780,8 +837,11 @@ pub fn register(router: &mut Router<ServerState>) {
         })
         .notification::<DidChangeTextDocumentNotification>(|state, params| {
             let uri = params.text_document.text_document_identifier.uri.clone();
-            state.change_document(&uri, DocumentChange::Edit, |state| state.did_change(params));
-            crate::idle::edited(state);
+            if state.change_document_checked(&uri, DocumentChange::Edit, |state| {
+                state.did_change(params)
+            }) {
+                crate::idle::edited(state);
+            }
             ControlFlow::Continue(())
         })
         .notification::<DidCloseTextDocumentNotification>(|state, params| {
@@ -847,7 +907,7 @@ impl ServerState {
     /// A server whose client is gone, for tests that drive the state alone.
     pub(crate) fn for_test() -> ServerState {
         let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-        ServerState::new(Client::new(async_lsp::ClientSocket::new_closed(), filter))
+        ServerState::new(Client::closed(filter))
     }
 }
 

@@ -11,6 +11,8 @@
 
 mod plain_text;
 
+pub use plain_text::markdown_to_plain_text;
+
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};

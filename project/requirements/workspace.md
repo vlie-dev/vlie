@@ -176,6 +176,7 @@ class into an error.
   crates/vlie-store/tests/it/processes.rs,
   crates/vlie-store/src/references/tests.rs,
   crates/vlie-store/src/reclaim/tests.rs,
+  crates/vlie-store/src/tests.rs,
   crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/src/portable.rs,
   crates/vlie-resolve/src/word_filter.rs,
@@ -186,6 +187,7 @@ class into an error.
   crates/vlie-vfs/src/watcher.rs, crates/vlie-workspace/src/attach.rs,
   crates/vlie-workspace/src/interner.rs,
   crates/vlie-workspace/src/ref_overlay/tests.rs,
+  crates/vlie-workspace/tests/it/lazy_text.rs,
   crates/vlied/src/daemon/host.rs,
   crates/vlied/src/daemon/root_watch.rs,
   crates/vlied/tests/it/worktrees.rs, tests/it/daemon/worktrees.rs]

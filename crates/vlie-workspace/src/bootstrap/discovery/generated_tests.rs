@@ -188,7 +188,7 @@ fn a_republished_generated_file_is_indexed_once_for_a_dependent_module() {
 /// classes into `target/generated-sources/annotations`) read as
 /// unresolved even though the generated file genuinely existed on disk
 /// and was correctly listed in `project.json` — the file was silently
-/// dropped by `Vfs::populate_from_walk`'s exclusion check before ever
+/// dropped by `DiskReader`'s exclusion check before ever
 /// reaching the Salsa workspace.
 #[test]
 fn bootstrap_indexes_a_synced_source_root_under_a_build_output_directory_name() {

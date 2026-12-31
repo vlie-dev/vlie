@@ -9,6 +9,10 @@ mod session;
 #[cfg(test)]
 mod tests;
 
+/// Serializes unit tests that install the process-wide interrupt handler.
+#[cfg(test)]
+pub(crate) static TEST_INTERRUPT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 use std::path::{Path, PathBuf};
 
 use vlie::cli::OutputFormat;
@@ -55,7 +59,7 @@ pub struct WatchOptions<'a> {
     pub limit: Option<std::num::NonZeroUsize>,
     /// The build files changed since the last sync, when no sync brought the
     /// model up to date: the initial batch says the model is stale (REQ-1132).
-    pub stale_build_files: &'a [PathBuf],
+    pub stale_build_files: &'a [vlie_project::StaleInput],
 }
 
 /// Writes one batch's rendered diagnostics to `output_path`, or to `stdout`
@@ -268,7 +272,7 @@ pub fn run_check_watch(
         if let Some(path) = batch.unread.into_iter().next() {
             return Err(WatchError::IncompleteSources(path));
         }
-        if batch.affected.is_empty() && batch.removed.is_empty() && !batch.reverted {
+        if batch.affected.is_empty() && batch.removed.is_empty() && !batch.scope_changed {
             continue;
         }
         // A batch that only removes or reverts files still renders, so a consumer

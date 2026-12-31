@@ -7,7 +7,7 @@
 mod stream;
 mod sync;
 
-use std::io::{BufReader, BufWriter};
+use std::io::{BufReader, BufWriter, Write as _};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,7 +30,7 @@ use self::stream::Interruptible;
 use super::call::{Body, Running, outcome_status};
 use super::host::{CanonicalRoot, DaemonHost};
 use super::pipes;
-use super::session::{Session, Stop, interrupted};
+use super::session::{McpStop, Session, Stop, interrupted};
 use super::trace::RequestTrace;
 use crate::mcp::{Answer, Failure, ScriptHost, text_source, warn};
 
@@ -63,6 +63,9 @@ pub(super) fn start(
 
     let (input, session_input) = tokio::io::duplex(CHUNK);
     let (session_output, output) = tokio::io::duplex(CHUNK);
+    // A script can print much more than an ordinary diagnostic. Give its
+    // caller-only stderr an interruptible stream just as protocol output has.
+    let (session_print, print) = tokio::io::duplex(CHUNK);
     let (log, session_log) = pipes::output()?;
     let scope = Scope::for_command_with_request_id(
         session_log,
@@ -70,7 +73,7 @@ pub(super) fn start(
         root.clone(),
         call.request_id.as_str(),
     );
-    let (stop, stopped) = watch::channel(false);
+    let (stop, stopped) = watch::channel(McpStop::Running);
     let (ended, outcome) = oneshot::channel();
     let notice = host.log_notice().map(str::to_owned);
     let trace = trace.clone();
@@ -89,9 +92,20 @@ pub(super) fn start(
                 crate::streams::report(format_args!("{notice}"));
             }
             crate::logging::stack_warning();
-            let outcome = serve(&agent, &root, session_input, session_output, &stopped);
+            let outcome = serve(
+                &agent,
+                &root,
+                session_input,
+                session_output,
+                session_print,
+                &stopped,
+            );
             drop(entered);
-            trace.end_phase(outcome_status(&outcome, *stopped.borrow(), false));
+            trace.end_phase(outcome_status(
+                &outcome,
+                *stopped.borrow() != McpStop::Running,
+                false,
+            ));
             // The connection may be gone, and the session with it.
             drop(ended.send(outcome));
         })?;
@@ -104,6 +118,7 @@ pub(super) fn start(
         outputs: vec![
             (StreamKind::Stdout, Box::new(output)),
             (StreamKind::Stderr, log),
+            (StreamKind::Stderr, Box::new(print)),
         ],
     }))
 }
@@ -115,28 +130,36 @@ fn serve(
     root: &Path,
     input: tokio::io::DuplexStream,
     output: tokio::io::DuplexStream,
-    stopped: &watch::Receiver<bool>,
+    print: tokio::io::DuplexStream,
+    stopped: &watch::Receiver<McpStop>,
 ) -> Outcome {
-    let script_host = ScriptHost::new(|script, options, cancelled| {
-        let call = ScriptCall {
-            script,
-            arguments: vlie_script::Arguments::Json(&options.args),
-            ticks: options.max_steps,
-            attached: vlie_script::Attached::Diagnostics,
-            cancelled,
-        };
-        agent.answer(call, options, cancelled)
-    });
     let stream = |stream| Interruptible::new(stream, agent.runtime.clone(), stopped.clone());
-    let served = vlie_mcp::serve(
+    let print = parking_lot::Mutex::new(stream(print));
+    let script_host = ScriptHost::new(
+        |script, options, cancelled| {
+            let call = ScriptCall {
+                script,
+                arguments: vlie_script::Arguments::Json(&options.args),
+                ticks: options.max_steps,
+                attached: vlie_script::Attached::Diagnostics,
+                cancelled,
+            };
+            agent.answer(call, options, cancelled)
+        },
+        |text| {
+            drop(print.lock().write_all(text.as_bytes()));
+        },
+    );
+    let served = vlie_mcp::serve_with_shutdown(
         BufReader::new(stream(input)),
         // A message is written in many small pieces and then flushed.
         BufWriter::new(stream(output)),
         &script_host,
         root,
         vlie::version(),
+        || matches!(*stopped.borrow(), McpStop::Shutdown { .. }),
     );
-    if *stopped.borrow() {
+    if *stopped.borrow() != McpStop::Running {
         return interrupted();
     }
     Outcome::Exited(crate::mcp::exit_code(served, root))

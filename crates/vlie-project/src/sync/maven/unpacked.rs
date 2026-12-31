@@ -114,7 +114,7 @@ fn materialize_filtered_jar(
         safe(&item.jar.version),
     );
     let dest = cache_dir.join(file_name);
-    vlie_common::fs::write_atomic(&dest, |file| -> zip::result::ZipResult<()> {
+    if let Err(err) = vlie_common::fs::write_atomic(&dest, |file| -> zip::result::ZipResult<()> {
         let mut writer = zip::ZipWriter::new(file);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored);
@@ -126,8 +126,15 @@ fn materialize_filtered_jar(
         }
         writer.finish()?;
         Ok(())
-    })
-    .ok()?;
+    }) {
+        tracing::warn!(
+            source = %source.display(),
+            dest = %dest.display(),
+            error = %err,
+            "failed to materialize filtered Maven archive"
+        );
+        return None;
+    }
     Some(dest.to_string_lossy().into_owned())
 }
 

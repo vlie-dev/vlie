@@ -39,7 +39,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("anonymous_deprecation.rs", "{class}()"),
     ("deprecation.rs", "{name}()"),
     ("deprecation.rs", "{}()"),
-    ("diagnostics.rs", "Map<K, V>"),
+    ("message.rs", "Map<K, V>"),
     ("diagnostics.rs", "int"),
     ("expr.rs", "String"),
     ("flow.rs", " and "),

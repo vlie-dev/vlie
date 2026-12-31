@@ -14,6 +14,28 @@ use vlie_vfs::Vfs;
 
 use super::{CallCancellation, QueryError, QueryResult, WorkspaceSession, query_count};
 
+#[cfg(test)]
+thread_local! {
+    static COMMAND_CONFIG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn take_command_config_reads() -> usize {
+    COMMAND_CONFIG_READS.with(|count| count.replace(0))
+}
+
+fn read_command_config(
+    root: &Path,
+    path: Option<&Path>,
+) -> Result<vlie_project::Config, vlie_project::ConfigError> {
+    #[cfg(test)]
+    COMMAND_CONFIG_READS.with(|count| count.set(count.get() + 1));
+    match path {
+        Some(path) => vlie_project::load(path),
+        None => vlie_project::load_from(root),
+    }
+}
+
 impl WorkspaceSession {
     /// Check the revision chosen by the editor's writer on the command thread.
     pub(crate) fn check_editor(
@@ -25,7 +47,7 @@ impl WorkspaceSession {
         let stop = self.cancellation.clone().unwrap_or_default();
         let project_dir = Vfs::canonical_path(request.project_dir);
         let config_dir = request.project_dir.to_path_buf();
-        let config_path = request.config_path.map(Path::to_path_buf);
+        let config_path = request.config_path;
         let source = self.text_source;
         let floor = request.min_severity;
         let format = request.reporting.format;
@@ -34,21 +56,21 @@ impl WorkspaceSession {
                 state.prepare_command_refresh()
             })?
             .read();
+        let config = match config_path {
+            Some(path) => {
+                let explicit = read_command_config(&config_dir, Some(path))?;
+                let default = read_command_config(&config_dir, None)?;
+                if !vlie_workspace::same_settings(&explicit, &default) {
+                    return Err(SessionError::Configuration.into());
+                }
+                explicit
+            }
+            None => read_command_config(&config_dir, None)?,
+        };
         let (snapshot, config, extension_report) = editor.call(
             project_dir.clone(),
             &stop,
             move |state| -> Result<_, crate::CheckError> {
-                let config = match config_path {
-                    Some(path) => {
-                        let explicit = vlie_project::load(&path)?;
-                        let default = vlie_project::load_from(&config_dir)?;
-                        if !vlie_workspace::same_settings(&explicit, &default) {
-                            return Err(SessionError::Configuration.into());
-                        }
-                        explicit
-                    }
-                    None => vlie_project::load_from(&config_dir)?,
-                };
                 state.apply_command_refresh(refresh)?;
                 let report = state.validate_command_config(&config_dir, &config)?;
                 let snapshot = state.command_snapshot(source, floor, Isolation::Shared)?;
@@ -234,9 +256,9 @@ impl WorkspaceSession {
         let refresh = editor
             .call(root.clone(), &stop, |state| state.prepare_command_refresh())?
             .read();
+        let config = read_command_config(&config_dir, None)?;
         let mut snapshot =
             editor.call(root.clone(), &stop, move |state| -> Result<_, QueryError> {
-                let config = vlie_project::load_from(&config_dir)?;
                 state.apply_command_refresh(refresh)?;
                 let report = state.validate_command_config(&config_dir, &config)?;
                 crate::record_extension_report(report, &mut Vec::new(), &mut |_| {});

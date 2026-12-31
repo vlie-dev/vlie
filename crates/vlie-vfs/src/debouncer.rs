@@ -102,12 +102,62 @@ impl Debouncer {
     /// An empty batch collected under these windows.
     pub fn batch(self) -> DiskBatch {
         DiskBatch {
-            debouncer: self,
+            window: BatchWindow::new(self),
             events: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct BatchWindow {
+    debouncer: Debouncer,
+    count: usize,
+    started: Option<Instant>,
+    soft_deadline: Option<Instant>,
+    bulk: bool,
+}
+
+impl BatchWindow {
+    fn new(debouncer: Debouncer) -> Self {
+        Self {
+            debouncer,
+            count: 0,
             started: None,
             soft_deadline: None,
             bulk: false,
         }
+    }
+
+    fn record(&mut self, now: Instant) {
+        if self.started.is_none() {
+            self.started = Some(now);
+            self.soft_deadline = now.checked_add(self.debouncer.window);
+        }
+        self.count += 1;
+        let threshold = self.debouncer.bulk_threshold;
+        if !self.bulk && threshold > 0 && self.count >= threshold {
+            self.bulk = true;
+            self.soft_deadline = now.checked_add(self.debouncer.bulk_window);
+        }
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        let hard = self.started?.checked_add(self.debouncer.max_deadline);
+        match (self.soft_deadline, hard) {
+            (Some(soft), Some(hard)) => Some(soft.min(hard)),
+            (soft, hard) => soft.or(hard),
+        }
+    }
+
+    fn is_due(&self, now: Instant) -> bool {
+        self.deadline().is_some_and(|deadline| now >= deadline)
+    }
+
+    fn reset(&mut self) {
+        self.count = 0;
+        self.started = None;
+        self.soft_deadline = None;
+        self.bulk = false;
     }
 }
 
@@ -120,11 +170,8 @@ impl Debouncer {
 /// [`Debouncer::max_deadline`] after its first event.
 #[derive(Debug)]
 pub struct DiskBatch {
-    debouncer: Debouncer,
+    window: BatchWindow,
     events: Vec<RawFileEvent>,
-    started: Option<Instant>,
-    soft_deadline: Option<Instant>,
-    bulk: bool,
 }
 
 impl DiskBatch {
@@ -133,31 +180,19 @@ impl DiskBatch {
     /// A window too long to add to `now`, such as [`Duration::MAX`], never
     /// closes.
     pub fn push(&mut self, event: RawFileEvent, now: Instant) {
-        if self.started.is_none() {
-            self.started = Some(now);
-            self.soft_deadline = now.checked_add(self.debouncer.window);
-        }
         self.events.push(event);
-        let threshold = self.debouncer.bulk_threshold;
-        if !self.bulk && threshold > 0 && self.events.len() >= threshold {
-            self.bulk = true;
-            self.soft_deadline = now.checked_add(self.debouncer.bulk_window);
-        }
+        self.window.record(now);
     }
 
     /// When the batch closes, or `None` while it holds no event or when
     /// none of its windows ever closes.
     pub fn deadline(&self) -> Option<Instant> {
-        let hard = self.started?.checked_add(self.debouncer.max_deadline);
-        match (self.soft_deadline, hard) {
-            (Some(soft), Some(hard)) => Some(soft.min(hard)),
-            (soft, hard) => soft.or(hard),
-        }
+        self.window.deadline()
     }
 
     /// Whether the batch holds events and has closed by `now`.
     pub fn is_due(&self, now: Instant) -> bool {
-        self.deadline().is_some_and(|deadline| now >= deadline)
+        self.window.is_due(now)
     }
 
     /// Whether the batch holds no event.
@@ -169,9 +204,7 @@ impl DiskBatch {
     /// kept, leaving the batch empty and its windows closed. The consumer
     /// counts the events before it collapses them with [`coalesce`].
     pub fn take(&mut self) -> Vec<RawFileEvent> {
-        self.started = None;
-        self.soft_deadline = None;
-        self.bulk = false;
+        self.window.reset();
         std::mem::take(&mut self.events)
     }
 }
@@ -265,21 +298,36 @@ pub fn spawn_disk_batcher(
     std::thread::Builder::new()
         .name("vlie-disk-batcher".to_owned())
         .spawn(vlie_common::context::carry(move || {
-            let mut batch = debouncer.batch();
+            let mut window = BatchWindow::new(debouncer);
+            let mut coalesced = CoalescedEvents::default();
             loop {
-                let item = match batch.deadline() {
+                let item = match window.deadline() {
                     None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
                     Some(deadline) => {
                         rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
                     }
                 };
-                match item {
-                    Ok(DiskItem::Event(event)) => batch.push(event, Instant::now()),
-                    Ok(DiskItem::Wake) | Err(RecvTimeoutError::Timeout) => {}
+                let now = match item {
+                    Ok(DiskItem::Event(event)) => {
+                        let now = Instant::now();
+                        window.record(now);
+                        coalesced.push(event);
+                        now
+                    }
+                    Ok(DiskItem::Wake) => {
+                        if window.deadline().is_none() {
+                            continue;
+                        }
+                        Instant::now()
+                    }
+                    Err(RecvTimeoutError::Timeout) => Instant::now(),
                     Err(RecvTimeoutError::Disconnected) => return,
-                }
-                if batch.is_due(Instant::now()) && !emit(coalesce(batch.take())) {
-                    return;
+                };
+                if window.is_due(now) {
+                    window.reset();
+                    if !emit(coalesced.take()) {
+                        return;
+                    }
                 }
             }
         }))

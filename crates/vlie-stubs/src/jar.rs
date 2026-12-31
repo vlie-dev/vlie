@@ -4,7 +4,7 @@
 //! JAR and multi-release JAR (MRJAR) reading.
 
 use std::fs::File;
-use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
+use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
 use crate::verified::{IO_CHUNK_BYTES, VerifiedFile};
@@ -73,14 +73,23 @@ impl Seek for JarBytes {
 /// from a copy in memory with both fields retagged as an id no reader
 /// interprets.
 pub fn open_archive(path: &Path) -> Result<ZipArchive<JarBytes>, JarReadError> {
-    open_archive_impl(path, false).map(|(archive, _)| archive)
+    open_archive_file(File::open(path)?)
+}
+
+/// Read an archive from an already opened file, including repair of legacy
+/// Unicode extra fields, using the same open object for every read.
+///
+/// # Errors
+/// Returns the archive or I/O error when the file cannot be read.
+pub fn open_archive_file(file: File) -> Result<ZipArchive<JarBytes>, JarReadError> {
+    open_archive_impl(file, false).map(|(archive, _)| archive)
 }
 
 /// Open a ZIP archive and identify the central directory actually parsed.
 pub(crate) fn open_archive_identified(
     path: &Path,
 ) -> Result<(ZipArchive<JarBytes>, Option<ContentHash>), JarReadError> {
-    open_archive_impl(path, true)
+    open_archive_impl(File::open(path)?, true)
 }
 
 #[cfg(test)]
@@ -88,17 +97,16 @@ thread_local! {
     pub(crate) static OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Open the archive and, when requested, identify the very bytes read by
+/// Read the archive and, when requested, identify the very bytes read by
 /// its central-directory parser. The CRC of each entry is checked against
 /// that directory by the zip reader when the entry is consumed.
 fn open_archive_impl(
-    path: &Path,
+    mut file: File,
     identify: bool,
 ) -> Result<(ZipArchive<JarBytes>, Option<ContentHash>), JarReadError> {
     #[cfg(test)]
     OPENS.set(OPENS.get() + 1);
-    let mut file = File::open(path)?;
-    let check = identify.then(|| file.try_clone()).transpose()?;
+    let mut opened = file.try_clone()?;
     let settled = if identify {
         let started = std::time::SystemTime::now();
         FileStamp::of(&file.metadata()?).filter(|stamp| stamp.settled_before(started))
@@ -116,15 +124,15 @@ fn open_archive_impl(
         (reader, Some(hash), directory)
     };
     #[cfg(test)]
-    tests::rewrite_during_parse(path);
+    tests::rewrite_during_parse();
     let parsed = ZipArchive::new(reader);
     #[cfg(test)]
-    tests::rewrite_during_parse(path);
+    tests::rewrite_during_parse();
     match parsed {
         Ok(archive) => {
-            let stamp_changed = match (settled, check.as_ref()) {
-                (Some(stamp), Some(file)) => FileStamp::of(&file.metadata()?) != Some(stamp),
-                _ => false,
+            let stamp_changed = match settled {
+                Some(stamp) => FileStamp::of(&opened.metadata()?) != Some(stamp),
+                None => false,
             };
             if stamp_changed
                 || directory.is_some_and(|start| start != archive.central_directory_start())
@@ -136,14 +144,10 @@ fn open_archive_impl(
             Ok((archive, identity))
         }
         Err(error @ zip::result::ZipError::InvalidArchive(_)) => {
-            let mut file = match check {
-                Some(file) => file,
-                None => File::open(path)?,
-            };
-            file.seek(SeekFrom::Start(0))?;
+            opened.rewind()?;
             // Repair is a compatibility path; never allocate a whole
             // arbitrarily large invalid archive on that path.
-            let mut bytes = read_bounded(file, 256 << 20, "archive repair")?;
+            let mut bytes = read_bounded(opened, 256 << 20, "archive repair")?;
             let mut identity = None;
             if !retag_unicode_extra_fields(&mut bytes, |original| {
                 identity = identify.then(|| ContentHash::of_archive_bytes(original));
@@ -178,13 +182,6 @@ pub(crate) fn read_manifest_unwrapped<R: Read>(reader: R) -> Result<String, JarR
         }
     }
     Ok(String::from_utf8_lossy(&unwrapped).into_owned())
-}
-
-/// The value of the main section's attribute `name` in the archive's
-/// `META-INF/MANIFEST.MF`, with continuation lines joined, or `None` when
-/// the archive or the attribute is missing.
-pub(crate) fn manifest_attribute(path: &Path, name: &str) -> Option<String> {
-    manifest_attribute_from(&mut open_archive(path).ok()?, name)
 }
 
 /// Read a case-insensitive main-section attribute from the opened archive.
@@ -248,7 +245,19 @@ pub(crate) fn release_entry(
 /// read against the archive's directory, as javac's `FSInfo.getJarClassPath`
 /// adds them to the class path.
 pub fn manifest_class_path(path: &Path) -> Vec<std::path::PathBuf> {
-    let Some(value) = manifest_attribute(path, "Class-Path") else {
+    let Ok(file) = vlie_common::filesystem::open_read(path) else {
+        return Vec::new();
+    };
+    manifest_class_path_from_file(path, file)
+}
+
+/// The manifest class path of an already authorized archive file. Relative
+/// entries resolve against the archive's original path.
+pub fn manifest_class_path_from_file(path: &Path, file: File) -> Vec<std::path::PathBuf> {
+    let Some(value) = open_archive_file(file)
+        .ok()
+        .and_then(|mut archive| manifest_attribute_from(&mut archive, "Class-Path"))
+    else {
         return Vec::new();
     };
     let Some(base) = std::path::absolute(path)
@@ -564,6 +573,17 @@ pub(crate) fn read_bounded(
 /// Whether the archive opts in to versioned entries under JEP 238.
 pub fn is_multi_release_jar(path: &Path) -> bool {
     JarReader::from_path(path).is_ok_and(|mut jar| jar.is_multi_release())
+}
+
+/// Whether the already opened archive opts in to versioned entries.
+pub fn is_multi_release_jar_file(file: File) -> bool {
+    open_archive_file(file).is_ok_and(|archive| {
+        let mut jar = JarReader {
+            archive,
+            metadata: MetadataBudget::default(),
+        };
+        jar.is_multi_release()
+    })
 }
 
 impl JarReader<JarBytes> {
@@ -1069,15 +1089,17 @@ impl JarClassIndex {
 mod tests {
     use super::*;
     use std::io::{Cursor, Write};
+    use std::path::PathBuf;
 
     thread_local! {
-        static REWRITES: std::cell::RefCell<Vec<Vec<u8>>> = const { std::cell::RefCell::new(Vec::new()) };
+        static REWRITES: std::cell::RefCell<Vec<(PathBuf, Vec<u8>)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
     }
 
-    pub(super) fn rewrite_during_parse(path: &Path) {
-        if let Some(bytes) = REWRITES.with_borrow_mut(Vec::pop) {
+    pub(super) fn rewrite_during_parse() {
+        if let Some((path, bytes)) = REWRITES.with_borrow_mut(Vec::pop) {
             let modified = path.metadata().unwrap().modified().unwrap();
-            let mut file = File::options().write(true).open(path).unwrap();
+            let mut file = File::options().write(true).open(&path).unwrap();
             file.write_all(&bytes).unwrap();
             file.set_modified(modified).unwrap();
         }
@@ -1105,7 +1127,10 @@ mod tests {
         assert!(archive.index_for_name("a/A.class").is_some());
 
         // Restore the original before the parser's caller checks the stamp.
-        REWRITES.replace(vec![original, jar("b/B.class")]);
+        REWRITES.replace(vec![
+            (path.clone(), original),
+            (path.clone(), jar("b/B.class")),
+        ]);
         let result = open_archive_identified(&path);
         REWRITES.with_borrow(|writes| assert!(writes.is_empty()));
         if let Ok((archive, Some(hash))) = result {

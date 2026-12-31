@@ -28,17 +28,25 @@ static URL_USERINFO: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"([A-Za-z][A-Za-z0-9+.\-]*://)([^/\s'"]*)@"#).ok());
 
 /// An assignment to a name that says it holds a secret, the value in group 2.
+///
+/// Colons require trailing whitespace (or a quoted key before `:`) so Maven
+/// coordinates like `com.acme:token-lib:1.0` stay intact, and bare `key` is
+/// excluded so structured JSON like Bazel `aquery` `{"key": "PATH"}` is never
+/// corrupted.
 static ASSIGNMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
-        r#"(?i)([\w.\-]*(?:pass|pwd|secret|token|credential|apikey|api_key|accesskey)"#,
-        r#"[\w.\-]*[ \t]*=[ \t]*)("[^"\n]*"|'[^'\n]*'|[^\s,;&'"\]\}]+)"#,
+        r#"(?i)([\w.\-]*(?:pass|pwd|secret|token|credential|apikey|api_key|api-key|accesskey|access_key|access-key|privatekey|private_key|private-key|signingkey|signing_key|signing-key|secretkey|secret_key|secret-key|authkey|auth_key|auth-key)"#,
+        r#"[\w.\-]*(?:[ \t]*=[ \t]*|["']?[ \t]*:[ \t]+))("[^"\n]*"|'[^'\n]*'|[^\s,;&'"\]\}]+)"#,
     ))
     .ok()
 });
 
 /// An HTTP authorization header, its credential in group 2.
 static AUTHORIZATION: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?i)(authorization:[ \t]*(?:basic|bearer|token)[ \t]+)([^\s,\]]+)").ok()
+    Regex::new(
+        r"(?i)((?:proxy-)?authorization[ \t]*[:=][ \t]*(?:basic|bearer|token)[ \t]+)([^\s,\]]+)",
+    )
+    .ok()
 });
 
 /// The credentials one sync knows of.
@@ -181,9 +189,10 @@ impl Redactor {
                 None if is_named || names_a_secret(&name) => secrets.add(&value),
                 _ => {}
             }
-            // A proxy variable may give its user and password with no scheme.
+            // A proxy variable may give its user and password with no scheme,
+            // and the password itself may contain `/` while a path may hold `@`.
             if name.to_ascii_lowercase().ends_with("_proxy")
-                && let Some((login, _)) = url.unwrap_or(&value).rsplit_once('@')
+                && let (Some(login), _) = network::split_proxy_authority(&value)
             {
                 secrets.add_login(login);
             }
@@ -205,9 +214,11 @@ impl Redactor {
             if names_a_secret(name) {
                 secrets.add(value);
             }
+            secrets.add_assigned(value);
         }
         for secret in network::settings_secrets(environment, root, names_a_secret) {
             secrets.add(&secret);
+            secrets.add_assigned(&secret);
         }
         let mut secrets: Vec<String> = secrets.0.into_iter().collect();
         secrets.sort_by_key(|secret| (std::cmp::Reverse(secret.len()), secret.clone()));
@@ -231,15 +242,15 @@ impl Redactor {
                 text.replace(secret.as_str(), HIDDEN)
             });
         }
-        for (pattern, tail) in [
-            (&URL_USERINFO, "@"),
-            (&ASSIGNMENT, ""),
-            (&AUTHORIZATION, ""),
+        for (pattern, replacement) in [
+            (&URL_USERINFO, "${1}***@"),
+            (&ASSIGNMENT, "${1}***"),
+            (&AUTHORIZATION, "${1}***"),
         ] {
             let Some(pattern) = pattern.as_ref() else {
                 continue;
             };
-            let replaced = match pattern.replace_all(&text, format!("${{1}}{HIDDEN}{tail}")) {
+            let replaced = match pattern.replace_all(&text, replacement) {
                 Cow::Borrowed(_) => None,
                 Cow::Owned(replaced) => Some(replaced),
             };
@@ -336,6 +347,38 @@ mod tests {
         assert_eq!(
             redacted,
             "*** '***' sq7x *** *** *** *** *** *** https://repo.example/***"
+        );
+    }
+
+    #[test]
+    fn redacts_key_assignments_json_colons_proxy_at_in_path_and_non_secret_property_urls() {
+        let dir = tempfile::tempdir().unwrap();
+        let environment: SyncEnvironment = [
+            ("HOME", dir.path().to_str().unwrap()),
+            ("https_proxy", "http://alice:p4ss/w0rd@proxy.local:3128/x@y"),
+        ]
+        .into_iter()
+        .collect();
+        let prop = (
+            "repoUrl".to_owned(),
+            "https://bot:embeddedSecret@artifacts.example/maven".to_owned(),
+        );
+        let redactor = Redactor::of(&environment, &[], [(&prop.0, &prop.1)], dir.path());
+        let out = redactor.redact(
+            r#"api-key=secretA "signingKey": "secretB" {"key": "PATH", "value": "/usr/bin"} com.acme:token-lib:1.0 Proxy-Authorization: Bearer tok123 p4ss/w0rd embeddedSecret"#,
+        );
+        assert!(!out.contains("secretA"), "{out}");
+        assert!(!out.contains("secretB"), "{out}");
+        assert!(!out.contains("tok123"), "{out}");
+        assert!(!out.contains("p4ss/w0rd"), "{out}");
+        assert!(!out.contains("embeddedSecret"), "{out}");
+        assert!(
+            out.contains(r#"{"key": "PATH""#),
+            "aquery JSON key must not be redacted: {out}"
+        );
+        assert!(
+            out.contains("com.acme:token-lib:1.0"),
+            "Maven coordinate must stay intact: {out}"
         );
     }
 }

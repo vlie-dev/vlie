@@ -43,6 +43,24 @@ call and type hierarchy, monikers, and read-only library content
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[definition](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_definition),
+[references](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_references),
+[call hierarchy](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#callHierarchy_incomingCalls),
+[workspace symbols](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_symbol),
+[textDocument/declaration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_declaration),
+[textDocument/typeDefinition](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_typeDefinition),
+[textDocument/implementation](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_implementation),
+[textDocument/prepareCallHierarchy](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_prepareCallHierarchy),
+[callHierarchy/outgoingCalls](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#callHierarchy_outgoingCalls),
+[textDocument/prepareTypeHierarchy](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_prepareTypeHierarchy),
+[typeHierarchy/supertypes](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#typeHierarchy_supertypes),
+[typeHierarchy/subtypes](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#typeHierarchy_subtypes),
+[textDocument/moniker](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_moniker),
+[workspaceSymbol/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_symbolResolve),
+[workspace/textDocumentContent](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_textDocumentContent),
+[workspace/textDocumentContent/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_textDocumentContentRefresh).
+
 This specification owns Vlie's navigation requests: go to definition,
 declaration, type definition, and implementation; call and type
 hierarchy; monikers; read-only library content delivery; and the unified
@@ -231,7 +249,10 @@ one symbol and read `symbol_at`, its first:
   `vlie_def::expect_actual::workspace_expect_actual_index(db)` by the
   declaration's `SourceLocation`; for a Kotlin `actual`, returns
   matching `expect` declaration locations. For all other symbols,
-  returns the definition location.
+  returns the definition location. The same location converter as
+  definition returns `LocationLink` with the origin selection when the
+  client declares `textDocument.declaration.linkSupport`, and plain
+  `Location` otherwise.
 - **Go to type definition (`REQ-8607`)**: When the cursor is on a
   declaration's own name (`declaration_symbol`), resolves that
   declaration's own type directly—the type itself (`DefKind::Type`), the
@@ -399,9 +420,10 @@ diagnostics.
   the rule of incoming calls, so an operator lists the function it calls
   and a write the accessors it calls in both directions. It groups
   ranges by callee in source order, breaking ties by callee name, detail
-  and symbol key, including library callees. Top-level Kotlin properties
-  retain `SymbolKind::Property`. A library caller has no analyzed body
-  and returns an empty list.
+  and symbol key, including library callees. It streams via
+  `partialResultToken` when provided, with an empty final list.
+  Top-level Kotlin properties retain `SymbolKind::Property`. A library
+  caller has no analyzed body and returns an empty list.
 
 ### Monikers (`vlie_service::moniker`, `REQ-9852`)
 
@@ -458,14 +480,17 @@ diagnostics.
   without `workspace.textDocumentContent` receive a fallback `file:` URI
   pointing to a read-only copy extracted atomically via temporary file +
   rename under `$XDG_CACHE_HOME/vlie/library` (or
-  `~/.cache/vlie/library`). For confined attachments without that
-  capability, library locations are omitted and no cache copy is
-  extracted. `parse_document_path` rejects non-hex archive hashes, a
-  release suffix that isn't a number, a source set suffix that is empty
-  or holds characters other than ASCII letters, digits and `_`, and
-  unsafe path segments (empty segments, `.`, `..`, or any segment
-  containing `.`, `\`, or `\0`). Debugger source mapping is out of scope
-  and owned by the debugger adapter.
+  `~/.cache/vlie/library`). Copies are compared with bounded scratch
+  space, reused only when read-only and identical, and rejected when
+  their canonical parent leaves the cache root or the destination is a
+  symbolic link. For confined attachments without that capability,
+  library locations are omitted and no cache copy is extracted.
+  `parse_document_path` rejects non-hex archive hashes, a release suffix
+  that isn't a number, a source set suffix that is empty or holds
+  characters other than ASCII letters, digits and `_`, and unsafe path
+  segments (empty segments, `.`, `..`, or any segment containing `.`,
+  `\`, or `\0`). Debugger source mapping is out of scope and owned by
+  the debugger adapter.
 - **Source vs. rendered stub**: Prefers source from the build model's
   `JarEntry.sources`, `<name>-sources.jar` beside the binary JAR, or the
   JDK's `lib/src.zip` (module-prefixed for runtime image / `ct.sym`
@@ -510,8 +535,11 @@ diagnostics.
   open served documents and sends
   `workspace/textDocumentContent/refresh` for any whose text changed
   (for example, when a newly synced source archive replaces a rendered
-  stub); documents whose class is absent from the classpath are omitted
-  from refresh because refreshing them would only fetch an error.
+  stub). Only a content fetch updates the served hash. A refresh
+  response or refusal leaves it intact so a later reload can ask again
+  if the client has yet to fetch the new text. Documents whose class is
+  absent from the classpath are omitted from refresh because refreshing
+  them would only fetch an error.
 
 ### Unified document resolution and location conversion
 
@@ -532,15 +560,16 @@ diagnostics.
   rather than caching parses in Salsa.
 - **`vlie_lsp::convert::Converter` (`REQ-6061, REQ-6062`)**: Each
   request constructs one `Converter`, caching each workspace file's and
-  library document's URI and `LineIndex` for the lifetime of that
-  request, and is shared across all place-returning features
-  (definition, declaration, type definition, implementation, references,
-  workspace symbols, type and call hierarchies, workspace edits, rename,
-  completion imports, code lenses, and inlay hints). Every `NavTarget`
-  and `LibraryLocation` converts with `full_range` as declaration range
-  and `focus_range` (its name) as selection range — so definition,
-  workspace symbols, and document symbols agree on the same selection —
-  and `LocationLink.originSelectionRange` is the range of the name the
+  library document's URI, `LineIndex`, and lazily computed content hash
+  for the lifetime of that request, and is shared across all
+  place-returning features (definition, declaration, type definition,
+  implementation, references, workspace symbols, type and call
+  hierarchies, workspace edits, rename, completion imports, code lenses,
+  and inlay hints). Every `NavTarget` and `LibraryLocation` converts
+  with `full_range` as declaration range and `focus_range` (its name) as
+  selection range — so definition, workspace symbols, and document
+  symbols agree on the same selection — and
+  `LocationLink.originSelectionRange` is the range of the name the
   request was made on (`name_at` or `library_symbol_at`). Every `file:`
   and `vlie-lib:` URI is constructed through `vlie_lsp::uri` alone
   (never by string concatenation in handlers), and location conversion

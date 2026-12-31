@@ -23,7 +23,13 @@ impl Conversion {
         dirs: &GitDirs,
         attribute_files: impl Iterator<Item = &'a Path>,
     ) -> Conversion {
-        let settings = config_lines(dirs)
+        let all_lines = config_lines(dirs);
+        let attributes_file = all_lines
+            .iter()
+            .rfind(|line| line.section == "core" && line.key == "attributesfile")
+            .and_then(|line| resolve_git_path(dirs, &line.value))
+            .and_then(|path| read_bytes(&path).ok());
+        let settings = all_lines
             .into_iter()
             .filter(|line| {
                 line.section.starts_with("filter")
@@ -36,7 +42,7 @@ impl Conversion {
         let files = attribute_files.map(|path| read_bytes(&dirs.top.join(path)).ok());
         Conversion {
             settings,
-            attributes: std::iter::once(info).chain(files).collect(),
+            attributes: [info, attributes_file].into_iter().chain(files).collect(),
         }
     }
 
@@ -59,6 +65,10 @@ pub(super) fn excludes_file(dirs: &GitDirs) -> Option<PathBuf> {
         .into_iter()
         .rfind(|line| line.section == "core" && line.key == "excludesfile")?
         .value;
+    resolve_git_path(dirs, &value)
+}
+
+fn resolve_git_path(dirs: &GitDirs, value: &str) -> Option<PathBuf> {
     Some(match value.strip_prefix("~/") {
         Some(rest) => std::env::home_dir()?.join(rest),
         None => dirs.top.join(value),
@@ -69,6 +79,25 @@ struct Line {
     section: String,
     key: String,
     value: String,
+}
+
+/// Strip `#` or `;` comments outside double quotes, matching Git config syntax.
+fn strip_comment(line: &str) -> &str {
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if in_quotes => escaped = true,
+            '"' => in_quotes = !in_quotes,
+            '#' | ';' if !in_quotes => return &line[..idx],
+            _ => {}
+        }
+    }
+    line
 }
 
 /// The assignments of the repository's and the worktree's configuration, in
@@ -87,9 +116,17 @@ fn config_lines(dirs: &GitDirs) -> Vec<Line> {
             continue;
         };
         let mut section = String::new();
-        for line in text.lines().map(str::trim) {
+        for raw in text.lines() {
+            let line = strip_comment(raw).trim();
+            if line.is_empty() {
+                continue;
+            }
             if let Some(header) = line.strip_prefix('[') {
-                section = header.trim_end_matches(']').to_ascii_lowercase();
+                if let Some((name, _)) = header.split_once(']') {
+                    section = name.trim().to_ascii_lowercase();
+                } else {
+                    section = header.trim().to_ascii_lowercase();
+                }
             } else if let Some((key, value)) = line.split_once('=') {
                 lines.push(Line {
                     section: section.clone(),

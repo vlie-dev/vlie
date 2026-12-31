@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::io;
+use std::collections::BTreeMap;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -18,9 +19,10 @@ use crate::streams::report;
 
 /// Answers a session's calls. `answer` runs a script over a workspace, which
 /// is all that differs between a server's process and the daemon.
-pub(crate) struct ScriptHost<A> {
+pub(crate) struct ScriptHost<A, P> {
     reference: String,
     answer: A,
+    print: P,
 }
 
 /// What a script gave.
@@ -59,14 +61,16 @@ impl From<OpenError> for Failure {
     }
 }
 
-impl<A> ScriptHost<A>
+impl<A, P> ScriptHost<A, P>
 where
     A: Fn(&Script, &EvalOptions, &Arc<AtomicBool>) -> Result<Answer, Failure> + Sync,
+    P: Fn(&str) + Sync,
 {
-    pub(crate) fn new(answer: A) -> Self {
+    pub(crate) fn new(answer: A, print: P) -> Self {
         Self {
             reference: vlie_script::resource_text(),
             answer,
+            print,
         }
     }
 }
@@ -94,17 +98,46 @@ pub(crate) fn ensure_synced(root: &Path, cancelled: &Arc<AtomicBool>) -> Result<
         })
 }
 
+#[cfg(test)]
+thread_local! {
+    static SOURCE_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Index provenance by relative path, retaining explicit overlay records
+/// ahead of the default text source for divergent editor files.
+fn merge_text_sources<'a>(
+    overlays: &'a [(String, String)],
+    divergent: &'a [String],
+    source: TextSource,
+) -> BTreeMap<&'a str, &'a str> {
+    let source = if overlays.is_empty() {
+        source.name()
+    } else {
+        TextSource::Disk.name()
+    };
+    let mut merged = BTreeMap::new();
+    for (file, source) in overlays {
+        merged.entry(file.as_str()).or_insert(source.as_str());
+    }
+    for file in divergent {
+        merged.entry(file.as_str()).or_insert(source);
+    }
+    merged
+}
+
 /// Names the text each file in `sources` was read from in each of its
 /// diagnostics, and returns a record for each, which also names a file
 /// without any (REQ-0767).
-fn name_text_sources(items: &mut [EvalItem], sources: &[(String, String)]) -> String {
+fn name_text_sources(items: &mut [EvalItem], sources: &BTreeMap<&str, &str>) -> String {
     for item in items {
         if let EvalItem::Diagnostic { object, .. } = item
-            && let Some((_, source)) = sources
-                .iter()
-                .find(|(file, _)| object["file"] == file.as_str())
+            && let Some(file) = object["file"].as_str()
         {
-            object["text_source"] = serde_json::json!(source);
+            #[cfg(test)]
+            SOURCE_LOOKUPS.with(|count| count.set(count.get() + 1));
+            if let Some(source) = sources.get(file) {
+                object["text_source"] = serde_json::json!(source);
+            }
         }
     }
     sources
@@ -173,22 +206,7 @@ fn outcome(
                 .as_ref()
                 .and_then(|report| report.error.clone());
             let overlay_sources = std::mem::take(&mut result.overlay_text_sources);
-            let mut merged: Vec<(String, String)> = if overlay_sources.is_empty() {
-                sources
-                    .iter()
-                    .map(|file| (file.clone(), source.name().to_owned()))
-                    .collect()
-            } else {
-                let mut merged = overlay_sources;
-                for file in sources {
-                    if !merged.iter().any(|(existing, _)| existing == file) {
-                        merged.push((file.clone(), TextSource::Disk.name().to_owned()));
-                    }
-                }
-                merged
-            };
-            merged.sort_by(|a, b| a.0.cmp(&b.0));
-            merged.dedup();
+            let merged = merge_text_sources(&overlay_sources, sources, source);
             let mut items = items(result);
             if let Some(error) = error {
                 items.push(EvalItem::Text(client_text(&error)));
@@ -225,9 +243,10 @@ fn tool_error(message: String) -> Result<EvalOutcome, EvalError> {
     )
 }
 
-impl<A> EvalHost for ScriptHost<A>
+impl<A, P> EvalHost for ScriptHost<A, P>
 where
     A: Fn(&Script, &EvalOptions, &Arc<AtomicBool>) -> Result<Answer, Failure> + Sync,
+    P: Fn(&str) + Sync,
 {
     fn api_reference(&self) -> &str {
         &self.reference
@@ -245,6 +264,10 @@ where
                 arguments: script.manifest.args.to_json_schema(),
             })
             .collect()
+    }
+
+    fn script_output(&self, text: &str) {
+        (self.print)(text);
     }
 
     fn eval(
@@ -400,9 +423,12 @@ pub(super) fn run(root: &Path, daemon_process: Option<u32>) -> i32 {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
-    let host = ScriptHost::new(|script, options, cancelled| {
-        answer(daemon_process, script, options, cancelled)
-    });
+    let host = ScriptHost::new(
+        |script, options, cancelled| answer(daemon_process, script, options, cancelled),
+        |text| {
+            drop(vlie_lsp::logging::Stderr.write_all(text.as_bytes()));
+        },
+    );
     let serve = || {
         let root = root.canonicalize()?;
         if !root.metadata()?.is_dir() {
@@ -420,4 +446,66 @@ pub(super) fn run(root: &Path, daemon_process: Option<u32>) -> i32 {
         )
     };
     exit_code(serve(), root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn diagnostic_provenance_looks_up_each_file_once() {
+        let sources: Vec<_> = (0..128)
+            .map(|index| (format!("File{index:03}.java"), "overlay".to_owned()))
+            .collect();
+        let mut items: Vec<_> = sources
+            .iter()
+            .rev()
+            .map(|(file, _)| EvalItem::Diagnostic {
+                object: json!({"file": file}),
+                text: file.clone(),
+            })
+            .collect();
+        items.push(EvalItem::Diagnostic {
+            object: json!({"file":"other.java"}),
+            text: "other".into(),
+        });
+        SOURCE_LOOKUPS.with(|count| count.set(0));
+        let divergent = vec![
+            "File001.java".to_owned(),
+            "disk.java".to_owned(),
+            "disk.java".to_owned(),
+        ];
+        let merged = merge_text_sources(&sources, &divergent, TextSource::Overlay);
+        assert_eq!(merged.get("File001.java"), Some(&"overlay"));
+        assert_eq!(merged.get("disk.java"), Some(&"disk"));
+        assert_eq!(merged.len(), sources.len() + 1);
+        assert_eq!(
+            merge_text_sources(&[], &divergent, TextSource::Overlay).get("disk.java"),
+            Some(&"overlay")
+        );
+        let records = name_text_sources(&mut items, &merged);
+        assert_eq!(records.lines().count(), sources.len() + 1);
+        let paths: Vec<_> = records
+            .lines()
+            .map(|line| {
+                serde_json::from_str::<serde_json::Value>(line).unwrap()["file"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
+        SOURCE_LOOKUPS.with(|count| assert_eq!(count.get(), items.len()));
+        for item in &items[..sources.len()] {
+            let EvalItem::Diagnostic { object, .. } = item else {
+                panic!("diagnostic");
+            };
+            assert_eq!(object["text_source"], "overlay");
+        }
+        let EvalItem::Diagnostic { object, .. } = items.last().unwrap() else {
+            panic!("diagnostic");
+        };
+        assert!(object.get("text_source").is_none());
+    }
 }

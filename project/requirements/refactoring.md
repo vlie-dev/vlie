@@ -147,6 +147,7 @@ moves must project cross-language JVM names consistently.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/write.rs,
+  crates/vlie-workspace/tests/confined_writer.rs,
   crates/vlie-workspace/tests/it/write.rs]
 
 When any part of applying a Starlark script's edits is refused or fails,
@@ -162,7 +163,8 @@ broken, uncompilable state.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/it/write.rs,
+- tests: [crates/vlie-workspace/tests/confined_writer.rs,
+  crates/vlie-workspace/tests/it/write.rs,
   crates/vlied/src/transaction.rs, crates/vlied/tests/it/script.rs]
 
 Vlie MUST refuse to write any file whose contents on disk changed after
@@ -181,8 +183,10 @@ silently overwritten.
 - tests: [tests/it/unsaved_buffers.rs,
   tests/it/unsaved_buffers/transactions.rs,
   tests/it/unsaved_buffers/transactions/snapshots.rs,
+  crates/vlie-lsp/src/session/actor.rs,
   crates/vlie-workspace/tests/it/write.rs,
-  crates/vlied/src/daemon/editors.rs]
+  crates/vlied/src/daemon/editors.rs,
+  crates/vlied/src/editor_session.rs]
 
 Applying edits from the CLI or MCP MUST NOT overwrite a file that a
 running Vlie language server reports as having unsaved changes in an
@@ -338,7 +342,9 @@ preview a proposed change.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/it/write.rs]
+- tests: [crates/vlie-common/src/filesystem.rs,
+  crates/vlie-workspace/tests/confined_writer.rs,
+  crates/vlie-workspace/tests/it/write.rs]
 
 Vlie MUST refuse a script or refactoring transaction that attempts to
 create a file at a path that already exists on disk.
@@ -553,9 +559,9 @@ the requested cursor or selection.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/actions.rs]
 
-When the client does not advertise `codeActionResolveSupport`, the
-server MUST include each action's edit in the `textDocument/codeAction`
-response.
+When the client supports code action literals but neither lazy edit
+resolution nor `workspace/applyEdit`, the server MUST include each
+action's edit in the `textDocument/codeAction` response.
 
 ## REQ-1464
 
@@ -630,7 +636,8 @@ missing `@Override`, MUST carry that edit as a fix.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlied/src/output.rs, tests/it/smoke.rs,
-  crates/vlie-service/src/fixes/tests.rs]
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlied/src/waves/tests.rs]
 
 `vlie check --format json` MUST list, for each diagnostic, every fix the
 diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.

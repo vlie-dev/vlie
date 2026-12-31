@@ -24,7 +24,7 @@ use smol_str::SmolStr;
 use tokio::sync::oneshot;
 use vlie_service::fixes::{Answers, OptionKind, RefactoringOption};
 
-use crate::actions::{ActionEdit, current_fix, resolve_edit, send_edit};
+use crate::actions::{ActionEdit, current_fix, require_apply_edit, resolve_edit, send_edit};
 use crate::bridge::Client;
 use crate::diagnostics::Shown;
 use crate::executor::{available, on_document};
@@ -263,6 +263,11 @@ pub fn run(
             "the argument names no code action",
         );
     };
+    if available::<ExecuteCommandRequest>(state)
+        && let Err(error) = require_apply_edit(state)
+    {
+        return std::future::ready(Err(error)).boxed();
+    }
     let Some(options) = declared(state, data.clone()) else {
         return std::future::ready(Ok(Value::Null)).boxed();
     };
@@ -325,7 +330,6 @@ pub fn register(router: &mut Router<ServerState>) {
 mod tests {
     use std::ops::ControlFlow;
     use std::path::PathBuf;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
@@ -341,7 +345,6 @@ mod tests {
     use vlie_service::transaction::{RefactoringTransaction, TransactionError};
 
     use super::*;
-    use crate::capabilities::CapabilityFilter;
 
     struct PauseOnce;
 
@@ -467,9 +470,8 @@ mod tests {
 
         let (client_io, server_io) = tokio::io::duplex(1 << 16);
         let (server_read, server_write) = tokio::io::split(server_io);
-        let (main_loop, socket) = async_lsp::MainLoop::new_server(|socket| {
-            let filter = Arc::new(CapabilityFilter::new());
-            let client = Client::new(socket, filter.clone());
+        let (session, client) = crate::transport::Session::new(|client| {
+            let filter = client.filter().clone();
             let mut router = Router::new(ServerState::new(client), filter);
             crate::executor::register(&mut router);
             register(&mut router);
@@ -506,7 +508,7 @@ mod tests {
             router
         });
         let loop_task = tokio::spawn(async move {
-            let _ = main_loop
+            let _ = session
                 .run(
                     futures::io::BufReader::new(server_read.compat()),
                     server_write.compat_write(),
@@ -519,7 +521,7 @@ mod tests {
         let text = "class Old {}\n".to_owned();
         let uri = crate::uri::from_path(&path);
         let (setup_tx, setup_rx) = oneshot::channel();
-        socket
+        client
             .emit(Setup {
                 path,
                 text: text.clone(),
@@ -548,7 +550,7 @@ mod tests {
 
         // 1. Internal change during option lookup (`declared`) reruns cleanly.
         let (decl_tx, decl_rx) = oneshot::channel();
-        socket
+        client
             .emit(StartDeclared {
                 data: data.clone(),
                 answer: decl_tx,
@@ -558,7 +560,7 @@ mod tests {
             .await
             .expect("options lookup entered")
             .unwrap();
-        socket.emit(InternalChange).unwrap();
+        client.emit(InternalChange).unwrap();
         let options = tokio::time::timeout(patience, decl_rx)
             .await
             .expect("options lookup finished")
@@ -575,7 +577,7 @@ mod tests {
             fix.set_answers(answers);
         }
         let (computed_tx, computed_rx) = oneshot::channel();
-        socket
+        client
             .emit(AnswersReady {
                 data: answered,
                 defaulted: Vec::new(),
@@ -592,7 +594,7 @@ mod tests {
             .await
             .expect("edit computation entered")
             .unwrap();
-        socket.emit(InternalChange).unwrap();
+        client.emit(InternalChange).unwrap();
         let _edit = tokio::time::timeout(patience, edit_task)
             .await
             .expect("edit computation finished")
@@ -601,7 +603,7 @@ mod tests {
         assert_eq!(COMPUTE_RUNS.load(Ordering::SeqCst), 2);
 
         drop(client_io);
-        drop(socket);
+        drop(client);
         let _ = loop_task.await;
     }
 }

@@ -13,12 +13,10 @@
     reason = "test code: a failed unwrap fails the test"
 )]
 
-use vlie_test_support as _;
-
 use std::collections::BTreeSet;
 use std::task::Poll;
 
-use async_lsp::{AnyRequest, ClientSocket};
+use async_lsp::{AnyNotification, AnyRequest, ErrorCode, LspService};
 use gen_lsp_types::{LspNotificationMethod, LspRequestMethod};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -41,10 +39,6 @@ struct MetaModel {
     notifications: Vec<Message>,
 }
 
-/// Incoming messages a later decision of this branch handles, with that
-/// decision. The phase 2 gate of the branch plan requires this list empty.
-const PENDING: &[(&str, &str)] = &[];
-
 fn meta_model() -> MetaModel {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -55,7 +49,7 @@ fn meta_model() -> MetaModel {
 
 fn router() -> vlie_lsp::router::Router<vlie_lsp::server::ServerState> {
     let filter = std::sync::Arc::new(CapabilityFilter::new());
-    vlie_lsp::router(Client::new(ClientSocket::new_closed(), filter))
+    vlie_lsp::router(Client::closed(filter))
 }
 
 fn handled() -> BTreeSet<String> {
@@ -100,38 +94,17 @@ fn editor_protocol_lists_the_custom_request_handlers() {
     assert_eq!(listed, actual);
 }
 
-/// REQ-9812: every message the client sends has a handler, or a decision
-/// of this branch that adds one.
+/// REQ-9812: every message the client sends has a handler.
 #[test]
-fn every_incoming_message_has_a_handler_or_an_owner() {
+fn every_incoming_message_has_a_handler() {
     let model = meta_model();
     assert_eq!(model.version, "3.18.0");
     let handled = handled();
-    let pending: BTreeSet<&str> = PENDING.iter().map(|(m, _)| *m).collect();
     let missing: Vec<&str> = incoming(&model)
         .map(|m| m.method.as_str())
-        .filter(|m| !handled.contains(*m) && !pending.contains(m))
+        .filter(|m| !handled.contains(*m))
         .collect();
-    assert!(missing.is_empty(), "no handler and no owner: {missing:?}");
-}
-
-/// The pending list shrinks as handlers land, and never names a message
-/// the server already handles or one 3.18 doesn't define.
-#[test]
-fn the_pending_list_names_only_unhandled_messages() {
-    let model = meta_model();
-    let handled = handled();
-    let defined: BTreeSet<&str> = incoming(&model).map(|m| m.method.as_str()).collect();
-    for (method, owner) in PENDING {
-        assert!(
-            !handled.contains(*method),
-            "{method} is handled; drop it from PENDING"
-        );
-        assert!(
-            defined.contains(method),
-            "{method} ({owner}) is not an incoming 3.18 message"
-        );
-    }
+    assert!(missing.is_empty(), "no handler: {missing:?}");
 }
 
 /// Every 3.18 message has a typed form, so the router and the client handle
@@ -222,4 +195,53 @@ fn advertised(capabilities: &serde_json::Map<String, Value>, gate: &str) -> bool
         }
     }
     !matches!(value, Value::Null | Value::Bool(false))
+}
+
+/// Invalid typed input and unknown messages never end the router session.
+#[tokio::test]
+async fn malformed_and_unknown_messages_leave_router_available() {
+    let mut router = router();
+    let request = |method: &str, params: Value| -> AnyRequest {
+        serde_json::from_value(json!({"id": 1, "method": method, "params": params})).unwrap()
+    };
+    let notification = |method: &str, params: Value| -> AnyNotification {
+        serde_json::from_value(json!({"method": method, "params": params})).unwrap()
+    };
+    assert_eq!(
+        router
+            .call(request("unknown/request", Value::Null))
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::METHOD_NOT_FOUND
+    );
+    assert_eq!(
+        router
+            .call(request("textDocument/hover", json!({})))
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::INVALID_PARAMS
+    );
+    assert!(
+        router
+            .notify(notification("unknown/notification", Value::Null))
+            .is_continue()
+    );
+    assert!(
+        router
+            .notify(notification("textDocument/didOpen", json!({})))
+            .is_continue()
+    );
+    assert!(
+        router
+            .call(request(
+                "initialize",
+                json!({
+                    "processId": null, "capabilities": {}, "unknownField": 7
+                })
+            ))
+            .await
+            .is_ok()
+    );
 }

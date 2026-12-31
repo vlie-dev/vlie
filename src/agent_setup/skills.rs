@@ -383,7 +383,7 @@ fn write_bundle(
         owners: &[],
         approved_digests: None,
     };
-    with_dir_lock(dir, true, false, || {
+    with_dir_lock(dir, true, || {
         reconcile(dir, bundle, options, &mut |_| Ok(()))
     })
 }
@@ -428,7 +428,7 @@ pub fn apply_update(
         owners,
         approved_digests: Some(&approved.before_digests),
     };
-    with_dir_lock(dir, true, false, || {
+    with_dir_lock(dir, true, || {
         if preview_update(dir, force, owners)? != *approved {
             return Err(SkillsError::Conflict {
                 path: dir.to_path_buf(),
@@ -460,7 +460,7 @@ fn check_applied(changes: &[FileDiff]) -> Result<(), SkillsError> {
 }
 /// Removes untouched Vlie files recorded in `.vlie-skills.manifest.json`,
 /// prunes now-empty directories created for them strictly inside `dir`, and
-/// deletes the manifest itself.
+/// deletes the manifest itself. The directory's advisory lock file remains.
 ///
 /// Locally modified tracked files are preserved with a warning so user edits
 /// are never destroyed. Non-Vlie sibling skills and unrelated files are left
@@ -471,9 +471,7 @@ fn check_applied(changes: &[FileDiff]) -> Result<(), SkillsError> {
 /// path, encounters a symlink or non-regular file, or a filesystem removal
 /// fails.
 pub fn uninstall(dir: &Path) -> Result<UninstallReport, SkillsError> {
-    with_dir_lock(dir, false, true, || {
-        remove_installed(dir, None, ApplyMode::Write)
-    })
+    with_dir_lock(dir, false, || remove_installed(dir, None, ApplyMode::Write))
 }
 
 /// Reports what [`apply_uninstall`] would do to `dir`, writing nothing.
@@ -500,8 +498,7 @@ pub fn apply_uninstall(
     owners: Option<&[&str]>,
     approved: &UninstallReport,
 ) -> Result<UninstallReport, SkillsError> {
-    let remove_lock = approved.owners_left.is_empty();
-    with_dir_lock(dir, false, remove_lock, || {
+    with_dir_lock(dir, false, || {
         if preview_uninstall(dir, owners)? != *approved {
             return Err(SkillsError::Conflict {
                 path: dir.to_path_buf(),

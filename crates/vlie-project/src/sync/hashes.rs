@@ -18,10 +18,10 @@
 mod names;
 mod references;
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::{BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 
 use rustc_hash::FxHashSet;
 use walkdir::WalkDir;
@@ -30,6 +30,7 @@ use crate::trust::strip_verbatim_prefix;
 
 use super::build_inputs::{BuildInputs, resolved};
 use super::config::ProjectConfig;
+use super::input_hash::{BuildInput, hash_build_input};
 use super::model_file::PROJECT_CONFIG_PATH;
 
 pub use names::is_build_input;
@@ -37,9 +38,6 @@ pub(super) use names::{BUILD_INPUT_PATTERNS, Place};
 use names::{is_gradle_script, is_named_input, is_settings_gradle, module_files};
 use references::{NamedPoms, is_known_path, pom_at, resolve_against, resolve_gradle_path};
 pub(super) use references::{element_text, maven_base, maven_option_files, parse_xml, read_text};
-
-/// Read buffer size when streaming build files into xxHash3.
-const HASH_BUFFER_BYTES: usize = 8_192;
 
 /// Compute deterministic 64-bit xxHash3 digests (`{:016x}`) for every build
 /// file under `root` (and any referenced parent POM, included build, version
@@ -51,17 +49,47 @@ pub fn collect_build_file_hashes(
     root: &Path,
     config: Option<&ProjectConfig>,
 ) -> BTreeMap<String, String> {
-    collect_build_files(root, config).hashes
+    digests(&collect_build_files(root, config).states)
 }
 
-/// The digests [`collect_build_file_hashes`] computes, with the places a
-/// change to them can come from.
+/// What [`collect_build_file_hashes`] reads, with the inputs it finds and
+/// can't hash, under the same keys.
+pub(super) fn collect_build_file_states(
+    root: &Path,
+    config: Option<&ProjectConfig>,
+) -> BuildStates {
+    collect_build_files(root, config).states
+}
+
+/// Each build input found, by its key.
+pub(super) type BuildStates = BTreeMap<String, BuildInput>;
+
+/// Whether an input is there whose content nobody could read.
+pub(super) fn holds_unreadable(states: &BuildStates) -> bool {
+    states
+        .values()
+        .any(|input| *input == BuildInput::Unreadable)
+}
+
+/// The digests of the inputs that were read.
+pub(super) fn digests(states: &BuildStates) -> BTreeMap<String, String> {
+    states
+        .iter()
+        .filter_map(|(key, input)| match input {
+            BuildInput::Regular(digest) => Some((key.clone(), digest.clone())),
+            BuildInput::Missing | BuildInput::NotRegular | BuildInput::Unreadable => None,
+        })
+        .collect()
+}
+
+/// The inputs [`collect_build_file_states`] finds, with the places a change
+/// to them can come from.
 pub(super) fn build_files_and_inputs(
     root: &Path,
     config: Option<&ProjectConfig>,
-) -> (BTreeMap<String, String>, BuildInputs) {
+) -> (BuildStates, BuildInputs) {
     let collector = collect_build_files(root, config);
-    (collector.hashes, collector.inputs)
+    (collector.states, collector.inputs)
 }
 
 /// The digests [`collect_build_file_hashes`] computes, with the canonical
@@ -69,9 +97,9 @@ pub(super) fn build_files_and_inputs(
 pub(super) fn hashed_build_files(
     root: &Path,
     config: Option<&ProjectConfig>,
-) -> (BTreeMap<String, String>, FxHashSet<PathBuf>) {
+) -> (BuildStates, FxHashSet<PathBuf>) {
     let collector = collect_build_files(root, config);
-    (collector.hashes, collector.visited_files)
+    (collector.states, collector.visited_files)
 }
 
 fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFileCollector {
@@ -86,9 +114,20 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
     collector.expect_file(&collector.canonical_root.join(PROJECT_CONFIG_PATH));
     let root = collector.canonical_root.clone();
     collector.collect_tree(&root);
-    collector.expect_file(&root.join(crate::config::CONFIG_FILE_NAME));
-    if let Some(path) = crate::config::find_config_file(&root) {
-        collector.expect_file(&path);
+    let mut found = None;
+    let user = crate::config::user_config_path();
+    for candidate in crate::config::config_candidates(&root, user) {
+        // A change to any of these can change which file is found.
+        collector.expect_file(&candidate);
+        if vlie_common::filesystem::workspace_file_exists(&candidate) {
+            found = Some(candidate);
+            break;
+        }
+        // Discovery passes over what isn't a file, such as a link to
+        // itself, which is an input all the same.
+        collector.record_file(&candidate, &root);
+    }
+    if let Some(path) = found {
         if let Ok(settings) = crate::config::load_sync(&path) {
             if settings != crate::config::SyncSection::default() {
                 collector.record_sync_settings(&path, &settings);
@@ -167,7 +206,7 @@ impl Linking {
 struct BuildFileCollector {
     canonical_root: PathBuf,
     is_bazel: bool,
-    hashes: BTreeMap<String, String>,
+    states: BuildStates,
     visited_files: FxHashSet<PathBuf>,
     inputs: BuildInputs,
     visited_dirs: FxHashSet<PathBuf>,
@@ -189,7 +228,7 @@ impl BuildFileCollector {
         Self {
             canonical_root,
             is_bazel,
-            hashes: BTreeMap::new(),
+            states: BTreeMap::new(),
             visited_files: FxHashSet::default(),
             inputs: BuildInputs::default(),
             visited_dirs: FxHashSet::default(),
@@ -244,13 +283,10 @@ impl BuildFileCollector {
                 if entry.depth() == 0 || !entry.file_type().is_dir() {
                     return true;
                 }
-                let relative = entry.path().strip_prefix(dir).ok();
-                match relative.and_then(|relative| place.within(relative)) {
-                    // Another repository's build isn't this one's.
-                    Some(Place::Build { .. }) => !crate::trust::has_vcs_root_marker(entry.path()),
-                    Some(Place::BuildSrc | Place::PluginSources) => true,
-                    None => false,
-                }
+                entry
+                    .path()
+                    .strip_prefix(dir)
+                    .is_ok_and(|relative| place.enters_directory(entry.path(), relative))
             });
         for entry in walk.filter_map(Result::ok) {
             if entry.file_type().is_dir() {
@@ -313,8 +349,8 @@ impl BuildFileCollector {
         self.inputs.add_file(canonical.clone());
         if let Ok(bytes) = serde_json::to_vec(settings) {
             let digest = xxhash_rust::xxh3::xxh3_64(&bytes);
-            self.hashes
-                .insert(self.format_key(&canonical), format!("{digest:016x}"));
+            let input = BuildInput::Regular(format!("{digest:016x}"));
+            self.states.insert(self.format_key(&canonical), input);
             self.visited_files.insert(canonical);
         }
     }
@@ -335,11 +371,30 @@ impl BuildFileCollector {
     }
 
     fn record(&mut self, path: &Path, tree_root: &Path, origin: InputOrigin) {
-        let Ok(canonical) = path.canonicalize().map(|p| strip_verbatim_prefix(&p)) else {
-            return;
+        let canonical = match path.canonicalize() {
+            Ok(canonical) => strip_verbatim_prefix(&canonical),
+            Err(error)
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+            {
+                return;
+            }
+            // Something is there, such as a link to itself.
+            Err(_) => resolved(path),
         };
-        if !canonical.is_file() {
-            return;
+        if !self.visited_files.contains(&canonical) {
+            let input = hash_build_input(&canonical);
+            if input == BuildInput::Missing {
+                return;
+            }
+            let read = matches!(input, BuildInput::Regular(_));
+            self.states.insert(self.format_key(&canonical), input);
+            if !read {
+                // It names no other file, and a change to it still counts.
+                self.inputs.add_file(path.to_path_buf());
+                self.inputs.add_file(canonical);
+                return;
+            }
+            self.visited_files.insert(canonical.clone());
         }
         let name = path
             .file_name()
@@ -348,13 +403,6 @@ impl BuildFileCollector {
         // A link is an input under its own path too.
         self.inputs.add_file(path.to_path_buf());
         self.inputs.add_file(canonical.clone());
-        if self.visited_files.insert(canonical.clone()) {
-            let Ok(digest) = hash_file_xxh3(&canonical) else {
-                return;
-            };
-            let key = self.format_key(&canonical);
-            self.hashes.insert(key, digest);
-        }
         // A POM can have any filename and may already be hashed as another
         // input. Follow what it names once, even in a cycle.
         let linking = match origin {
@@ -516,6 +564,19 @@ fn slash_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
+/// Normalize parent traversals for worktree comparisons. Resolve the parent
+/// through the filesystem, retaining the final file name and paths that
+/// already have no parent traversal so symlink aliases remain candidates.
+fn normalize_reference_path(path: &Path) -> Cow<'_, Path> {
+    if !path.components().any(|part| part == Component::ParentDir) {
+        return Cow::Borrowed(path);
+    }
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        return Cow::Owned(resolved(parent).join(name));
+    }
+    Cow::Owned(resolved(path))
+}
+
 /// The root of the Gradle build that owns the script at `script`, which
 /// `$rootDir` names inside it: the nearest directory above the script, up to
 /// `tree_root`, that holds a settings file or is a `buildSrc`, and
@@ -541,9 +602,11 @@ fn owning_build_root(script: &Path, tree_root: &Path) -> PathBuf {
 /// The inputs inside `root` that the Gradle scripts and POMs among
 /// `build_files`, paths relative to `root`, lead to by naming them: declared
 /// version catalogs, applied scripts, parent and module POMs, Maven settings
-/// and imported Bazel options, plus configured Gradle init scripts. The result
-/// is relative to `root` and also holds the files of `build_files` that were
-/// read. No directory is walked.
+/// and imported Bazel options, plus configured Gradle init scripts, whether or
+/// not they are there. The result is relative to `root` and also holds the
+/// files of `build_files` that are there, one that can't be read included. It
+/// is sorted and deduplicated after resolving parent traversals. No directory
+/// is walked.
 pub fn referenced_build_inputs<'a>(
     root: &Path,
     build_files: impl IntoIterator<Item = &'a Path>,
@@ -555,7 +618,9 @@ pub fn referenced_build_inputs<'a>(
     collector.walks_trees = false;
     if let Ok(settings) = crate::config::load_sync_from(&root) {
         for script in settings.gradle.init_scripts {
-            collector.record_file(&root.join(script), &root);
+            let script = root.join(script);
+            collector.expect_file(&script);
+            collector.record_file(&script, &root);
         }
     }
     for relative in build_files {
@@ -567,26 +632,15 @@ pub fn referenced_build_inputs<'a>(
         }
     }
     collector.drain_worklists();
-    collector
-        .visited_files
-        .iter()
+    let mut paths: Vec<_> = collector
+        .inputs
+        .files()
+        .map(normalize_reference_path)
         .filter_map(|file| file.strip_prefix(&root).ok().map(Path::to_path_buf))
-        .collect()
-}
-
-fn hash_file_xxh3(path: &Path) -> std::io::Result<String> {
-    let file = File::open(path)?;
-    let mut reader = BufReader::new(file);
-    let mut buffer = [0u8; HASH_BUFFER_BYTES];
-    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-    loop {
-        let read = reader.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(format!("{:016x}", hasher.digest()))
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 #[cfg(test)]

@@ -19,22 +19,25 @@ mod tests;
 #[derive(Debug, thiserror::Error)]
 pub enum GitFallback {
     /// Git is unavailable.
-    #[error("git is not installed")]
+    #[error("git is not installed; install git or run without git scoping")]
     MissingGit,
     /// The workspace is outside a Git working tree.
-    #[error("workspace is not in a git work tree")]
+    #[error("workspace is not in a git work tree; run without git scoping")]
     NotWorkTree,
     /// No initial commit exists.
-    #[error("git HEAD is unborn")]
+    #[error("git HEAD is unborn; create an initial commit or run without git scoping")]
     UnbornHead,
     /// Repository configuration may execute commands.
-    #[error("workspace is not trusted")]
+    #[error("workspace is not trusted; run `vlie trust --grant` to trust it")]
     Untrusted,
     /// A project or configuration input changed.
     #[error("build or configuration input changed: {}", .0.display())]
     BuildInputChanged(PathBuf),
     /// Build or configuration inputs differ between the requested ref and the working tree.
-    #[error("build files differ from the working tree: {}", format_paths(.0))]
+    #[error(
+        "build files differ from the working tree: {}; check out a separate worktree or match build files before comparing",
+        format_paths(.0)
+    )]
     BuildFilesChanged(Vec<PathBuf>),
     /// Git refused the operation or returned unexpected data.
     #[error("git failed: {0}")]
@@ -44,8 +47,6 @@ pub enum GitFallback {
 /// Difference between a resolved Git ref and the current working tree.
 #[derive(Debug, PartialEq, Eq)]
 pub struct GitRefDelta {
-    /// The resolved commit object id for the requested ref.
-    pub commit: String,
     /// Workspace-relative source files (`.java`, `.kt`, `.kts`) whose raw blob
     /// bytes at the ref differ from the working tree, or that exist at the ref
     /// and are absent in the working tree.
@@ -207,7 +208,16 @@ impl GitScope {
     /// Returns a reason to check the whole workspace instead.
     pub fn changes(&self, scope: GitChangeScope) -> Result<Vec<GitChange>, GitFallback> {
         let output = self.status()?;
-        let mut entries = self.parse_status(&output, scope)?;
+        let (mut entries, non_source_changed) = self.parse_status(&output, scope)?;
+        if !non_source_changed.is_empty() {
+            let referenced = self.referenced_build_inputs()?;
+            if let Some(path) = non_source_changed
+                .into_iter()
+                .find(|path| referenced.contains(path))
+            {
+                return Err(GitFallback::BuildInputChanged(path));
+            }
+        }
         let blobs =
             self.head_blobs(entries.iter().filter_map(|entry| entry.head_oid.as_deref()))?;
         let mut blobs = blobs.into_iter();
@@ -220,8 +230,48 @@ impl GitScope {
         Ok(entries.into_iter().map(|entry| entry.change).collect())
     }
 
+    fn referenced_build_inputs(&self) -> Result<FxHashSet<PathBuf>, GitFallback> {
+        let tracked = self.output(&["ls-files", "--full-name", "-z", "--", "."])?;
+        let untracked = self.output(&[
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "--full-name",
+            "-z",
+            "--",
+            ".",
+        ])?;
+        let mut build_files = Vec::new();
+        for list in [tracked.as_slice(), untracked.as_slice()] {
+            if list.is_empty() {
+                continue;
+            }
+            if list.last() != Some(&0) {
+                return Err(invalid_output());
+            }
+            for path_bytes in list[..list.len() - 1]
+                .split(|byte| *byte == 0)
+                .filter(|record| !record.is_empty())
+            {
+                if let Some(rel) = self.relative(path_bytes)?
+                    && is_build_input_path(&rel)
+                {
+                    build_files.push(rel);
+                }
+            }
+        }
+        Ok(vlie_project::referenced_build_inputs(
+            &self.root,
+            build_files.iter().map(PathBuf::as_path),
+        )
+        .into_iter()
+        .collect())
+    }
+
     fn status(&self) -> Result<Vec<u8>, GitFallback> {
         self.output(&[
+            "-c",
+            "status.renames=true",
             "status",
             "--porcelain=v2",
             "-z",
@@ -255,7 +305,7 @@ impl GitScope {
         &self,
         output: &[u8],
         scope: GitChangeScope,
-    ) -> Result<Vec<PendingChange>, GitFallback> {
+    ) -> Result<(Vec<PendingChange>, Vec<PathBuf>), GitFallback> {
         if output.last() != Some(&0) {
             return Err(invalid_output());
         }
@@ -263,6 +313,7 @@ impl GitScope {
             .split(|byte| *byte == 0)
             .filter(|record| !record.is_empty());
         let mut entries: Vec<PendingChange> = Vec::new();
+        let mut non_source_changed: Vec<PathBuf> = Vec::new();
         let staged = scope == GitChangeScope::Staged;
         let mut removed: FxHashMap<PathBuf, usize> = FxHashMap::default();
         let mut saw_head = false;
@@ -278,9 +329,18 @@ impl GitScope {
             if record.starts_with(b"# ") {
                 continue;
             }
+            if record.starts_with(b"u ") {
+                return Err(GitFallback::GitFailed(
+                    "working tree has unmerged conflict entries; resolve conflicts before running a git-scoped check"
+                        .into(),
+                ));
+            }
             if let Some(path) = record.strip_prefix(b"? ") {
                 if let Some(path) = self.relative(path)? {
                     check_build(&path)?;
+                    if !source(&path) {
+                        non_source_changed.push(path.clone());
+                    }
                     if !staged {
                         // A staged deletion followed by recreation has a HEAD
                         // counterpart even though Git also lists it as untracked.
@@ -322,12 +382,16 @@ impl GitScope {
             };
             for path in path.iter().chain(original.iter()) {
                 check_build(path)?;
+                if !source(path) {
+                    non_source_changed.push(path.clone());
+                }
             }
             if staged && status[0] == b'.' {
                 continue;
             }
+            let head_regular = matches!(fields[3], b"100644" | b"100755");
             let oid = object_id(fields[6])?;
-            let oid = if oid.bytes().all(|byte| byte == b'0') {
+            let oid = if !head_regular || oid.bytes().all(|byte| byte == b'0') {
                 None
             } else {
                 Some(oid)
@@ -368,7 +432,7 @@ impl GitScope {
         if !saw_head {
             return Err(invalid_output());
         }
-        Ok(entries)
+        Ok((entries, non_source_changed))
     }
 
     fn head_blobs<'a>(
@@ -502,18 +566,9 @@ impl GitScope {
             "--",
             ".",
         ])?;
-        let ignored_output = self.output(&[
-            "ls-files",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-            "--full-name",
-            "-z",
-            "--",
-            ".",
-        ])?;
         let tracked_output = self.output(&["ls-files", "--full-name", "-z", "--", "."])?;
         let extra_inputs = self.ref_extra_inputs(&tracked_output, &untracked_output)?;
+        let ignored_output = self.ignored_ref_inputs(&extra_inputs)?;
         let ParsedRefDiff {
             pending_blobs,
             removed,
@@ -535,11 +590,38 @@ impl GitScope {
         for ((path, _), bytes) in pending_blobs.into_iter().zip(blobs) {
             files.insert(path, bytes);
         }
-        Ok(GitRefDelta {
-            commit,
-            files,
-            removed,
-        })
+        Ok(GitRefDelta { files, removed })
+    }
+
+    fn ignored_ref_inputs(&self, extra: &RefExtraInputs) -> Result<Vec<u8>, GitFallback> {
+        let mut command = self.command();
+        command.args([
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--full-name",
+            "-z",
+            "--",
+            "*.java",
+            "*.kt",
+            "*.kts",
+            crate::extensions::PROJECT_EXTENSIONS_DIR,
+        ]);
+        for name in extra.config_names.names() {
+            command.arg(name.as_str());
+            command.arg(format!("*/{name}"));
+        }
+        for path in &extra.extension_paths {
+            command.arg(path);
+        }
+        let output = command.output().map_err(|error| spawn_error(&error))?;
+        if !output.status.success() {
+            return Err(GitFallback::GitFailed(
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            ));
+        }
+        Ok(output.stdout)
     }
 
     fn ref_extra_inputs(
@@ -572,7 +654,10 @@ impl GitScope {
         )
         .into_iter()
         .collect();
-        let config_names = crate::extensions::ConfigNames::for_workspace(&self.root);
+        let config_names = crate::extensions::ConfigNames::for_workspace(
+            &self.root,
+            crate::extensions::ExtensionTrust::Trusted,
+        );
         let extension_config = crate::extensions::read_extension_config(&self.root, &config_names);
         let extension_paths: FxHashSet<PathBuf> = extension_config
             .watched_paths()

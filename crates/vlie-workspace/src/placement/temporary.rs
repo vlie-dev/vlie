@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use rustc_hash::FxHashSet;
 use salsa::{Durability, Setter};
 use smol_str::SmolStr;
 use vlie_common::ContentHash;
@@ -55,6 +56,9 @@ pub enum TemporarySourceError {
     /// A create target already refers to a source held by the database.
     #[error("the create target {} already exists", .0.display())]
     OccupiedTarget(PathBuf),
+    /// A temporary create supplied an invalid or reserved [`FileId`].
+    #[error("invalid or reserved file id {0}")]
+    InvalidFileId(FileId),
 }
 
 /// Installs edits as overlays and calls `analyze` on the resulting database.
@@ -65,7 +69,9 @@ pub enum TemporarySourceError {
 /// before it returns. The VFS's original overlays and disk state are preserved.
 ///
 /// # Errors
-/// Refuses a missing source or a create at an occupied path.
+/// Refuses a missing workspace, a missing source, a create at an occupied
+/// path, or a create naming an invalid or reserved [`FileId`]
+/// ([`TemporarySourceError::InvalidFileId`]).
 ///
 /// # Panics
 /// Propagates an unwind from the callback after restoring the workspace.
@@ -92,10 +98,13 @@ pub fn with_temporary_sources<R>(
         inputs,
         saved: Vec::new(),
         created: Vec::new(),
+        pending_deletes: FxHashSet::default(),
+        pending_out_of_root: Vec::new(),
     };
     for change in changes {
         trial.stage(layout, change)?;
     }
+    trial.flush_membership();
     let created: Vec<_> = trial
         .created
         .iter()
@@ -112,9 +121,35 @@ struct Trial<'a> {
     inputs: Option<Inputs>,
     saved: Vec<SavedSource>,
     created: Vec<FileId>,
+    pending_deletes: FxHashSet<FileId>,
+    pending_out_of_root: Vec<(FileId, FileLanguage)>,
 }
 
 impl Trial<'_> {
+    fn flush_membership(&mut self) {
+        if self.pending_deletes.is_empty() && self.pending_out_of_root.is_empty() {
+            return;
+        }
+        let db = &mut *self.db;
+        let mut files: Vec<FileId> = self
+            .workspace
+            .files(db)
+            .iter()
+            .copied()
+            .filter(|id| !self.pending_deletes.contains(id))
+            .collect();
+        self.pending_deletes.clear();
+        if !self.pending_out_of_root.is_empty() {
+            let mut placed = Inputs::read(db);
+            for (file, language) in self.pending_out_of_root.drain(..) {
+                placed.place_beside_neighbor(&self.vfs, &files, file, language);
+                files.extend(self.vfs.ids_of(file));
+            }
+            write_existing(db, placed);
+        }
+        self.workspace.set_files(db).to(files.into());
+    }
+
     fn stage(
         &mut self,
         layout: &SourceLayout,
@@ -150,16 +185,14 @@ impl Trial<'_> {
                     self.saved.push(SavedSource::read(db, id)?);
                     apply_vfs_changes(db, &[VfsChange::delete(id)]);
                 }
-                let files = self
-                    .workspace
-                    .files(db)
-                    .iter()
-                    .copied()
-                    .filter(|id| !ids.contains(id))
-                    .collect();
-                self.workspace.set_files(db).to(files);
+                self.pending_deletes.extend(ids);
             }
             TemporarySource::Create { path, text, file } => {
+                if let Some(preferred) = *file
+                    && !preferred.is_valid()
+                {
+                    return Err(TemporarySourceError::InvalidFileId(preferred));
+                }
                 let path = vlie_common::path_from_logical(path.as_str());
                 let language = FileLanguage::from_path(&path);
                 let file = self.vfs.intern_file_with_id(&path, language, *file);
@@ -188,13 +221,11 @@ impl Trial<'_> {
                     // A proposed source outside the scanned roots must still
                     // be checked. Include it for this revision alone, placed
                     // as `add_text_file` places it.
-                    let mut placed = Inputs::read(db);
-                    let members = self.workspace.files(db).clone();
-                    placed.place_beside_neighbor(&self.vfs, &members, file, language);
-                    write_existing(db, placed);
-                    let mut files = self.workspace.files(db).to_vec();
-                    files.extend(self.vfs.ids_of(file));
-                    self.workspace.set_files(db).to(files.into());
+                    self.pending_out_of_root.push((file, language));
+                } else {
+                    for id in summary.added {
+                        self.pending_deletes.remove(&id);
+                    }
                 }
             }
         }

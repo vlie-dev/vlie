@@ -16,7 +16,7 @@ fn super_in_nested_class_resolves_generic_shadowed_and_private_superclasses() {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    vlie_stubs::open_stub_cache();
+    let _library_cache = vlie_stubs::open_stub_cache();
 
     let source = r#"
 class Base {

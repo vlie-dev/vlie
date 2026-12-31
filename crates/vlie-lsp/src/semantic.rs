@@ -10,9 +10,10 @@
 //! (REQ-8387).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use async_lsp::{ErrorCode, ResponseError};
+use futures::future::Either;
 use gen_lsp_types::{
     SemanticToken, SemanticTokens, SemanticTokensDelta, SemanticTokensDeltaRequest,
     SemanticTokensDeltaResponse, SemanticTokensEdit, SemanticTokensRangeRequest,
@@ -28,16 +29,60 @@ use crate::router::Router;
 use crate::server::ServerState;
 use crate::structure::Text;
 
+/// Bound the history even when a client requests tokens without opening
+/// documents, or names the same document under many URIs.
+const MAX_RESULTS: usize = 128;
+const MAX_WORDS: usize = 4_000_000;
+
 /// A document's last `full` result: its id and its encoded data.
-type LastResult = (String, Vec<u32>);
+type LastResult = (u64, Arc<[u32]>);
 
 /// The last `full` result sent for each document, by identity: a library
 /// document's path, whichever way its `vlie-lib` URI spells the empty
 /// authority, and any other document's URI.
 #[derive(Clone, Default)]
 pub struct SemanticCache {
-    results: Arc<Mutex<FxHashMap<String, LastResult>>>,
-    next: Arc<AtomicU64>,
+    cache: Arc<Mutex<Results>>,
+}
+
+#[derive(Default)]
+struct Results {
+    by_document: FxHashMap<String, LastResult>,
+    words: usize,
+    next: u64,
+}
+
+impl Results {
+    fn remove(&mut self, key: &str) {
+        if let Some((_, data)) = self.by_document.remove(key) {
+            self.words -= data.len();
+        }
+    }
+
+    fn insert(&mut self, key: String, data: Arc<[u32]>) -> u64 {
+        let id = self.next;
+        self.next = self.next.wrapping_add(1);
+        self.remove(&key);
+        if data.len() > MAX_WORDS {
+            return id;
+        }
+        // The map never holds more than MAX_RESULTS entries. Evict by
+        // generation, with no secondary queue of superseded entries.
+        while self.by_document.len() >= MAX_RESULTS || self.words + data.len() > MAX_WORDS {
+            let Some(oldest) = self
+                .by_document
+                .iter()
+                .min_by_key(|(_, (age, _))| *age)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            self.remove(&oldest);
+        }
+        self.words += data.len();
+        self.by_document.insert(key, (id, data));
+        id
+    }
 }
 
 /// The key of the document `uri` names.
@@ -46,26 +91,25 @@ fn key(uri: &Uri) -> String {
 }
 
 impl SemanticCache {
-    pub(crate) fn store(&self, uri: &Uri, data: Vec<u32>) -> String {
-        let id = self.next.fetch_add(1, Ordering::Relaxed).to_string();
-        self.results.lock().insert(key(uri), (id.clone(), data));
-        id
+    pub(crate) fn store(&self, uri: &Uri, data: impl Into<Arc<[u32]>>) -> String {
+        let data = data.into();
+        self.cache.lock().insert(key(uri), data).to_string()
     }
 
-    fn previous(&self, uri: &Uri, id: &str) -> Option<Vec<u32>> {
-        let results = self.results.lock();
-        let (stored, data) = results.get(&key(uri))?;
-        (stored == id).then(|| data.clone())
+    fn previous(&self, uri: &Uri, id: &str) -> Option<Arc<[u32]>> {
+        let cache = self.cache.lock();
+        let (stored, data) = cache.by_document.get(&key(uri))?;
+        (stored.to_string() == id).then(|| data.clone())
     }
 
     /// Forget a closed document's result.
     pub fn forget(&self, uri: &Uri) {
-        self.results.lock().remove(&key(uri));
+        self.cache.lock().remove(&key(uri));
     }
 
     /// How many documents have a result kept.
     pub(crate) fn len(&self) -> usize {
-        self.results.lock().len()
+        self.cache.lock().by_document.len()
     }
 }
 
@@ -84,7 +128,7 @@ pub fn options() -> Value {
 
 /// The tokens of `document` in `within`, or all of them, as the protocol's
 /// relative groups. A token that crosses an edge of `within` is split into
-/// its lines and keeps those inside, so a block comment that starts above
+/// its lines and keeps those intersecting it, so a block comment that starts above
 /// the visible range still colors its visible lines (REQ-8546). With
 /// `within`, only the tokens that share text with it are classified.
 fn encode(
@@ -94,36 +138,41 @@ fn encode(
     within: Option<rowan::TextRange>,
     multiline: bool,
 ) -> Vec<u32> {
+    if within.is_some_and(|range| range.is_empty()) {
+        return Vec::new();
+    }
     let mut data = Vec::new();
     let (mut line, mut start) = (0u32, 0u32);
+    let mut emit_piece = |piece: rowan::TextRange, kind: u32, modifiers: u32| {
+        if let Some(w) = within
+            && (piece.end() <= w.start() || w.end() <= piece.start())
+        {
+            return;
+        }
+        let range = text.range(piece);
+        // A multi-line token's length counts its line breaks too.
+        let length = text.units(piece);
+        let delta_line = range.start.line - line;
+        let delta_start = if delta_line == 0 {
+            range.start.character - start
+        } else {
+            range.start.character
+        };
+        data.extend([delta_line, delta_start, length, kind, modifiers]);
+        (line, start) = (range.start.line, range.start.character);
+    };
     for token in vlie_service::semantic_tokens(db, &document.syntax(), within) {
         let whole = within.is_none_or(|w| w.contains_range(token.range));
-        let pieces = if multiline && whole {
-            vec![token.range]
-        } else {
-            text.line_pieces(token.range)
+        let single_line = || {
+            let slice = text.slice(token.range);
+            !slice.is_empty() && !slice.contains(['\n', '\r'])
         };
-        let inside = pieces
-            .into_iter()
-            .filter(|piece| within.is_none_or(|w| w.contains_range(*piece)));
-        for piece in inside {
-            let range = text.range(piece);
-            // A multi-line token's length counts its line breaks too.
-            let length = text.units(piece);
-            let delta_line = range.start.line - line;
-            let delta_start = if delta_line == 0 {
-                range.start.character - start
-            } else {
-                range.start.character
-            };
-            data.extend([
-                delta_line,
-                delta_start,
-                length,
-                token.kind as u32,
-                token.modifiers,
-            ]);
-            (line, start) = (range.start.line, range.start.character);
+        if (multiline && whole) || single_line() {
+            emit_piece(token.range, token.kind as u32, token.modifiers);
+        } else {
+            for piece in text.line_pieces(token.range) {
+                emit_piece(piece, token.kind as u32, token.modifiers);
+            }
         }
     }
     data
@@ -175,40 +224,65 @@ fn multiline(state: &ServerState) -> bool {
     state.client.filter().negotiated().semantic_multiline_tokens
 }
 
+fn unsupported_format(state: &ServerState) -> Option<ResponseError> {
+    state
+        .client
+        .filter()
+        .negotiated()
+        .semantic_format_unsupported
+        .then(|| {
+            ResponseError::new(
+                ErrorCode::REQUEST_FAILED,
+                "the client declares no supported semantic token format",
+            )
+        })
+}
+
 /// Register the semantic token handlers.
 pub fn register(router: &mut Router<ServerState>) {
     router.request::<SemanticTokensRequest, _>(|state, params| {
+        if let Some(error) = unsupported_format(state) {
+            return Either::Left(std::future::ready(Err(error)));
+        }
         let uri = params.text_document.uri;
         let cache = state.semantic.clone();
         let multiline = multiline(state);
         let key = uri.clone();
-        on_document::<SemanticTokensRequest, _, _>(state, &uri, None, move |db, document, text| {
-            let started = Instant::now();
-            let data = encode(db, document, text, None, multiline);
-            let micros = started.elapsed().as_micros();
-            let result_id = cache.store(&key, data.clone());
-            // The computation alone, without the wait for the request or
-            // the protocol, which `bench lsp` reads by result id (REQ-8385).
-            tracing::debug!("semantic tokens {result_id} computed in {micros} us");
-            Some(SemanticTokens {
-                result_id: Some(result_id),
-                data: groups(&data),
-            })
-        })
+        Either::Right(on_document::<SemanticTokensRequest, _, _>(
+            state,
+            &uri,
+            None,
+            move |db, document, text| {
+                let started = Instant::now();
+                let data: Arc<[u32]> = encode(db, document, text, None, multiline).into();
+                let micros = started.elapsed().as_micros();
+                let result_id = cache.store(&key, data.clone());
+                // The computation alone, without the wait for the request or
+                // the protocol, which `bench lsp` reads by result id (REQ-8385).
+                tracing::debug!("semantic tokens {result_id} computed in {micros} us");
+                Some(SemanticTokens {
+                    result_id: Some(result_id),
+                    data: groups(&data),
+                })
+            },
+        ))
     });
 
     router.request::<SemanticTokensDeltaRequest, _>(|state, params| {
+        if let Some(error) = unsupported_format(state) {
+            return Either::Left(std::future::ready(Err(error)));
+        }
         let uri = params.text_document.uri;
         let previous_id = params.previous_result_id;
         let cache = state.semantic.clone();
         let multiline = multiline(state);
         let key = uri.clone();
-        on_document::<SemanticTokensDeltaRequest, _, _>(
+        Either::Right(on_document::<SemanticTokensDeltaRequest, _, _>(
             state,
             &uri,
             None,
             move |db, document, text| {
-                let data = encode(db, document, text, None, multiline);
+                let data: Arc<[u32]> = encode(db, document, text, None, multiline).into();
                 let previous = cache.previous(&key, &previous_id);
                 let result_id = cache.store(&key, data.clone());
                 Some(match previous {
@@ -225,14 +299,17 @@ pub fn register(router: &mut Router<ServerState>) {
                     }),
                 })
             },
-        )
+        ))
     });
 
     router.request::<SemanticTokensRangeRequest, _>(|state, params| {
+        if let Some(error) = unsupported_format(state) {
+            return Either::Left(std::future::ready(Err(error)));
+        }
         let uri = params.text_document.uri;
         let range = params.range;
         let multiline = multiline(state);
-        on_document::<SemanticTokensRangeRequest, _, _>(
+        Either::Right(on_document::<SemanticTokensRangeRequest, _, _>(
             state,
             &uri,
             None,
@@ -245,13 +322,53 @@ pub fn register(router: &mut Router<ServerState>) {
                     data: groups(&data),
                 })
             },
-        )
+        ))
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_results_keep_a_bounded_history() {
+        let cache = SemanticCache::default();
+        let first = Uri::from("file:///First.java");
+        let first_id = cache.store(&first, vec![0, 0, 1, 0, 0]);
+        let retained = Uri::from("file:///Retained.kt");
+        for n in 0..127 {
+            let uri = Uri::from(format!("file:///Other{n}.java").as_str());
+            cache.store(&uri, vec![0, 0, 1, 0, 0]);
+        }
+        let retained_id = cache.store(&retained, vec![0, 0, 1, 0, 0]);
+        assert_eq!(cache.len(), 128);
+        assert!(cache.previous(&first, &first_id).is_none());
+        assert!(cache.previous(&retained, &retained_id).is_some());
+
+        let newer = cache.store(&retained, vec![0, 0, 2, 0, 0]);
+        assert_eq!(cache.len(), 128);
+        assert!(cache.previous(&retained, &retained_id).is_none());
+        assert!(cache.previous(&retained, &newer).is_some());
+        cache.forget(&retained);
+        assert_eq!(cache.len(), 127);
+        assert!(cache.previous(&retained, &newer).is_none());
+    }
+
+    #[test]
+    fn token_results_keep_a_bounded_word_count() {
+        let cache = SemanticCache::default();
+        let first = Uri::from("file:///Large.java");
+        let next = Uri::from("file:///Large.kt");
+        let full: Arc<[u32]> = vec![0; MAX_WORDS].into();
+        let first_id = cache.store(&first, full);
+        let next_id = cache.store(&next, vec![0, 0, 1, 0, 0]);
+        assert!(cache.previous(&first, &first_id).is_none());
+        assert!(cache.previous(&next, &next_id).is_some());
+
+        let oversized = cache.store(&next, vec![0; MAX_WORDS + 5]);
+        assert!(cache.previous(&next, &oversized).is_none());
+        assert_eq!(cache.len(), 0);
+    }
 
     #[test]
     fn a_delta_replaces_only_the_changed_groups() {

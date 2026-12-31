@@ -46,7 +46,7 @@
   },
   "library_store": {
     "hint": null,
-    "path": "$ROOT/cache/vlie/stubs/format-2",
+    "path": "$ROOT/cache/vlie/stubs/format-3",
     "size_bytes": 7,
     "status": "ok",
     "summary": "Store found."
@@ -96,7 +96,7 @@
   "workspace": "$ROOT/workspace",
   "workspace_store": {
     "hint": null,
-    "path": "$ROOT/cache/vlie/repos/$GROUP/$SALT/format-2",
+    "path": "$ROOT/cache/vlie/repos/$GROUP/$SALT/format-3",
     "platform_default_unconfirmed": false,
     "size_bytes": 0,
     "status": "ok",

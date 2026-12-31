@@ -14,6 +14,7 @@ use vlie_common::ContentHash;
 
 pub(crate) struct Buffer {
     pub(crate) text: Arc<str>,
+    pub(crate) hash: ContentHash,
     pub(crate) changed: u64,
     pub(crate) document: Document,
 }
@@ -36,12 +37,18 @@ pub(crate) struct Overlays {
 }
 
 impl Overlays {
+    pub(crate) fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
     pub(crate) fn set(&mut self, owner: u64, path: PathBuf, text: Arc<str>, document: Document) {
         self.sequence += 1;
+        let hash = ContentHash::of(&text);
         self.files.entry(path).or_default().insert(
             owner,
             Buffer {
                 text,
+                hash,
                 changed: self.sequence,
                 document,
             },
@@ -56,13 +63,15 @@ impl Overlays {
         self.files
             .get(path)?
             .values()
-            .max_by_key(|buffer| (ContentHash::of(&buffer.text) != disk, buffer.changed))
+            .max_by_key(|buffer| (buffer.hash != disk, buffer.changed))
             .map(|buffer| buffer.text.clone())
     }
 
     pub(crate) fn remove(&mut self, owner: u64, path: &Path) {
         if let Some(buffers) = self.files.get_mut(path) {
-            buffers.remove(&owner);
+            if buffers.remove(&owner).is_some() {
+                self.sequence += 1;
+            }
             if buffers.is_empty() {
                 self.files.remove(path);
             }
@@ -73,9 +82,9 @@ impl Overlays {
         self.files.is_empty()
     }
 
-    /// Every connection's buffer with its owner, the least recently changed
-    /// first.
-    pub(crate) fn snapshot(&self) -> Vec<(u64, PathBuf, Arc<str>)> {
+    /// Every connection's buffer with its owner and cached content hash, the
+    /// least recently changed first.
+    pub(crate) fn snapshot(&self) -> Vec<(u64, PathBuf, Arc<str>, ContentHash)> {
         let mut buffers: Vec<_> = self
             .files
             .iter()
@@ -88,7 +97,7 @@ impl Overlays {
         buffers.sort_by_key(|(_, _, buffer)| buffer.changed);
         buffers
             .into_iter()
-            .map(|(owner, path, buffer)| (owner, path.clone(), buffer.text.clone()))
+            .map(|(owner, path, buffer)| (owner, path.clone(), buffer.text.clone(), buffer.hash))
             .collect()
     }
 
@@ -98,10 +107,5 @@ impl Overlays {
                 .iter()
                 .map(move |(&owner, buffer)| (owner, path.as_path(), buffer))
         })
-    }
-
-    pub(crate) fn conflicts(&self, owner: u64, path: &Path, selected: &str) -> bool {
-        self.owned(owner, path)
-            .is_some_and(|text| text.as_ref() != selected)
     }
 }

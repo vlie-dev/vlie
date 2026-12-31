@@ -294,6 +294,27 @@ fn one_partial_view_marks_cli_findings_and_clears_json_fixes() {
             .filter(|(id, _)| *id == secondary)
             .all(|(_, d)| d.fixes.is_empty())
     );
+    for (partial, capped) in [(true, false), (false, true), (false, false)] {
+        let reports = [
+            vlie_analysis::UnitReport {
+                unit: sources[0],
+                diagnostics: Arc::from([Diagnostic::new(DiagnosticKind::UnusedImport, range)]),
+                partial: false,
+                capped: false,
+                elapsed: std::time::Duration::ZERO,
+            },
+            vlie_analysis::UnitReport {
+                unit: sources[1],
+                diagnostics: Arc::from([]),
+                partial,
+                capped,
+                elapsed: std::time::Duration::ZERO,
+            },
+        ];
+        let (batch, _) = reporter.collect_reports(&reports);
+        assert_eq!(batch.len(), 1);
+        assert_eq!(batch[0].1.fixes.is_empty(), partial || capped);
+    }
     let findings = render_merged_files(&db, &vfs, findings);
     assert_eq!(findings.len(), 2);
     let json = output::format_json(&findings);
@@ -558,6 +579,10 @@ fn stale_model_diagnostic_respects_anchors_and_min_severity() {
     let dir = tempfile::tempdir().expect("tempdir");
     let pom = dir.path().join("pom.xml");
     std::fs::write(&pom, "<project/>").expect("write pom");
+    let pom = vlie_project::StaleInput {
+        path: pom,
+        change: vlie_project::InputChange::Changed,
+    };
 
     assert!(stale_model_diagnostic(dir.path(), &[], None).is_none());
     assert!(

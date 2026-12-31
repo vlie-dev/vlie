@@ -69,13 +69,20 @@ impl Index {
                 continue;
             }
             let name = entry.path(&file);
-            if name
-                .split(|&byte| byte == b'/')
-                .any(|part| matches!(part, b"" | b"." | b".."))
+            if name.contains(&0)
+                || name
+                    .split(|&byte| byte == b'/')
+                    .any(|part| matches!(part, b"" | b"." | b".."))
             {
                 return None;
             }
             let full = path_from_bytes(name);
+            if full
+                .components()
+                .any(|component| !matches!(component, std::path::Component::Normal(_)))
+            {
+                return None;
+            }
             if full
                 .file_name()
                 .is_some_and(|name| name == ".gitattributes")
@@ -186,7 +193,7 @@ impl Probe {
                 is_symlink: true,
             })),
             Ok(_) => Ok(None),
-            Err(error) if is_absent(&error) => Ok(None),
+            Err(error) if is_absent(&error) || is_symlink_loop(&error) => Ok(None),
             Err(error) => Err(error),
         }
     }
@@ -194,4 +201,49 @@ impl Probe {
 
 fn is_absent(error: &io::Error) -> bool {
     matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
+fn is_symlink_loop(error: &io::Error) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    const LOOP_ERR: i32 = 40;
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+    ))]
+    const LOOP_ERR: i32 = 62;
+    #[cfg(windows)]
+    const LOOP_ERR: i32 = 1921;
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        windows,
+    ))]
+    {
+        error.raw_os_error() == Some(LOOP_ERR)
+    }
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly",
+        windows,
+    )))]
+    {
+        let _ = error;
+        false
+    }
 }

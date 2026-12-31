@@ -3,6 +3,7 @@
 
 //! Connection-owned protocol registrations driven by the workspace writer.
 
+use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
@@ -10,7 +11,7 @@ use gen_lsp_types::{
     Registration, RegistrationParams, RegistrationRequest, Unregistration, UnregistrationParams,
     UnregistrationRequest,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::bridge::Client;
 use crate::router::Router;
@@ -38,9 +39,15 @@ pub(super) struct ClientCoverage {
     owner: u64,
     client: Client,
     desired: u64,
+    /// What the client watches at the desired revision, once a change has
+    /// computed it.
+    patterns: Option<Patterns>,
     confirmed: Option<u64>,
     phase: Phase,
 }
+
+/// The client's watchers, each once, by their text.
+type Patterns = BTreeMap<String, Value>;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Phase {
@@ -56,6 +63,7 @@ impl ClientCoverage {
             owner,
             client,
             desired: 0,
+            patterns: None,
             confirmed: None,
             phase: Phase::Idle,
         }
@@ -74,6 +82,7 @@ impl ClientCoverage {
     /// A new coverage revision supersedes all earlier registration replies.
     pub(super) fn supersede(&mut self) {
         self.desired += 1;
+        self.patterns = None;
     }
 }
 
@@ -83,17 +92,58 @@ struct WatchReply {
     error: Option<String>,
 }
 
-/// Begin a new desired coverage revision. Install native coverage before
-/// waiting for any client request, including removal of an old registration.
+/// Cover what the configuration and the build inputs lead to now. Begin a new
+/// desired coverage revision if the client has to watch something else for it:
+/// two sources can name one place, and the client watches it once. Install
+/// native coverage before waiting for any client request, including removal of
+/// an old registration.
 pub(super) fn coverage_changed(state: &mut ServerState) {
+    let patterns = state
+        .workspace
+        .watch
+        .coverage
+        .as_ref()
+        .map(|coverage| client_patterns(state, coverage));
+    let covered = state
+        .workspace
+        .watch
+        .coverage
+        .as_ref()
+        .filter(|coverage| coverage.patterns == patterns);
+    if covered.is_some_and(|coverage| coverage.confirmed == Some(coverage.desired)) {
+        return;
+    }
+    let covered = covered.is_some();
     if let Some(sink) = state.workspace.watch.sink.clone() {
         super::watch_natively(state, sink);
+    }
+    if covered {
+        return;
     }
     let Some(coverage) = state.workspace.watch.coverage.as_mut() else {
         return;
     };
     coverage.supersede();
+    coverage.patterns = patterns;
     drive_registration(state);
+}
+
+/// Everything the client has to watch for the current configuration and build
+/// inputs.
+fn client_patterns(state: &ServerState, coverage: &ClientCoverage) -> Patterns {
+    let relative = coverage
+        .client
+        .filter()
+        .negotiated()
+        .watched_files_relative;
+    let config = state.workspace.watch.config.read();
+    watchers(&state.roots, relative, &config.project_watch_targets)
+        .into_iter()
+        .chain(input_watchers(&state.workspace.watch.input_watch, relative))
+        .chain(extension_config_watchers(&state.roots, relative, &config))
+        .chain(baseline_watchers(relative, &config))
+        .map(|watcher| (watcher.to_string(), watcher))
+        .collect()
 }
 
 /// Only one operation may be in flight on the owning connection. An
@@ -102,11 +152,14 @@ fn drive_registration(state: &mut ServerState) {
     if state.workspace.watch.sink.is_none() {
         return;
     }
-    let Some(coverage) = state.workspace.watch.coverage.as_mut() else {
+    let Some(coverage) = state.workspace.watch.coverage.as_ref() else {
         return;
     };
-    let negotiated = coverage.client.filter().negotiated();
-    if !negotiated.watched_files_registration
+    if !coverage
+        .client
+        .filter()
+        .negotiated()
+        .watched_files_registration
         || coverage.phase != Phase::Idle
         || coverage.confirmed == Some(coverage.desired)
     {
@@ -116,17 +169,11 @@ fn drive_registration(state: &mut ServerState) {
         WatchRequest::Register(coverage.desired),
         WatchRequest::Remove,
     );
-    coverage.phase = Phase::Pending(request);
     let owner = coverage.owner;
     let client = coverage.client.clone();
-    let relative = negotiated.watched_files_relative;
     let registration = match request {
         WatchRequest::Register(_) => {
-            let config = state.workspace.watch.config.read();
-            let mut patterns = watchers(&state.roots, relative, &config.project_files);
-            patterns.extend(input_watchers(&state.workspace.watch.input_watch, relative));
-            patterns.extend(extension_config_watchers(&state.roots, relative, &config));
-            patterns.extend(baseline_watchers(relative, &config));
+            let patterns: Vec<_> = client_patterns(state, coverage).into_values().collect();
             Some(Registration {
                 id: WATCHERS.to_owned(),
                 method: "workspace/didChangeWatchedFiles".to_owned(),
@@ -135,6 +182,9 @@ fn drive_registration(state: &mut ServerState) {
         }
         WatchRequest::Remove(_) => None,
     };
+    if let Some(coverage) = state.workspace.watch.coverage.as_mut() {
+        coverage.phase = Phase::Pending(request);
+    }
     vlie_common::context::spawn(async move {
         let reply = tokio::time::timeout(WATCH_REPLY_TIMEOUT, async {
             if let Some(registration) = registration {
@@ -220,6 +270,57 @@ pub(super) fn register(router: &mut Router<ServerState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Falling back from one inherited configuration to the next, and a build
+    /// check that names the same places, need no other registration. A place
+    /// nothing covered yet does.
+    #[tokio::test]
+    async fn watch_coverage_is_replaced_only_for_new_places() {
+        let base = tempfile::tempdir().unwrap();
+        let base = base.path().canonicalize().unwrap();
+        let root = base.join("app");
+        std::fs::create_dir(&root).unwrap();
+        let own = root.join(".vlie.toml");
+        let ancestor = base.join(".vlie.toml");
+        for file in [&own, &ancestor] {
+            std::fs::write(file, "").unwrap();
+        }
+        let mut state = ServerState::for_test();
+        state.roots = vec![root.clone()];
+        super::super::begin(&mut state);
+        let settle = |state: &mut ServerState| {
+            super::super::refresh_config_watch(state);
+            let (_, inputs) = vlie_project::check_model(&root, None);
+            super::super::watch_inputs(state, vec![std::sync::Arc::new(inputs)]);
+            let coverage = state.workspace.watch.coverage.as_mut().unwrap();
+            coverage.confirmed = Some(coverage.desired);
+            state.workspace.watch.native = None;
+            coverage.desired
+        };
+        let first = settle(&mut state);
+        std::fs::remove_file(&own).unwrap();
+        let inherited = settle(&mut state);
+        assert_eq!(inherited, first + 1, "the inherited places are new");
+        std::fs::remove_file(&ancestor).unwrap();
+        assert_eq!(settle(&mut state), inherited);
+        std::fs::write(&ancestor, "").unwrap();
+        assert_eq!(settle(&mut state), inherited);
+        std::fs::write(&own, "").unwrap();
+        assert_eq!(settle(&mut state), inherited);
+        let (_, inputs) = vlie_project::check_model(&root, None);
+        super::super::watch_inputs(&mut state, vec![std::sync::Arc::new(inputs)]);
+        assert!(
+            state.workspace.watch.native.is_none(),
+            "the client's confirmed watchers cover the same places"
+        );
+
+        std::fs::write(
+            root.join("pom.xml"),
+            "<project><parent><relativePath>../company.xml</relativePath></parent></project>",
+        )
+        .unwrap();
+        assert_eq!(settle(&mut state), inherited + 1);
+    }
 
     /// Rejected removal keeps the confirmed registration and native
     /// coverage. A reply from the departed owner cannot affect its successor.

@@ -16,7 +16,7 @@ fn java_method_reference_projects_wildcard_result_before_fixup() {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    vlie_stubs::open_stub_cache();
+    let _library_cache = vlie_stubs::open_stub_cache();
     let source = include_str!(
         "../../../../tests/diagnostics/java/10-type-inference/CaptureResultProjection_generic_method_reference.java"
     );
@@ -80,7 +80,7 @@ fn java_overloaded_method_reference_unboxes_and_widens() {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    vlie_stubs::open_stub_cache();
+    let _library_cache = vlie_stubs::open_stub_cache();
     let source = include_str!(
         "../../../../tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_negative.java"
     );

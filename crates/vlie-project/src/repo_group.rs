@@ -9,10 +9,12 @@
 //! does not depend on the user's Git configuration.
 
 use std::fmt;
+#[cfg(test)]
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use vlie_common::filesystem::{workspace_contains, workspace_metadata};
 use vlie_common::path_from_bytes;
 
 /// The identity of a repository group: the hash of its canonical Git common
@@ -116,11 +118,11 @@ fn git_dirs_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<G
     let start = root.canonicalize().ok()?;
     let start_device = device(&start);
     for dir in start.ancestors() {
-        if device(dir) != start_device {
+        if !workspace_contains(dir) || device(dir) != start_device {
             return None;
         }
         let dot_git = dir.join(".git");
-        let Ok(meta) = fs::metadata(&dot_git) else {
+        let Ok(meta) = workspace_metadata(&dot_git) else {
             continue;
         };
         let (git_dir, common_dir) = if !meta.is_dir() {
@@ -130,10 +132,12 @@ fn git_dirs_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<G
         } else {
             continue;
         };
+        let git_dir = git_dir.canonicalize().ok()?;
+        let common_dir = common_dir.canonicalize().ok()?;
         return Some(GitDirs {
             top: dir.to_path_buf(),
-            git_dir: git_dir.canonicalize().ok()?,
-            common_dir: common_dir.canonicalize().ok()?,
+            git_dir,
+            common_dir,
         });
     }
     None
@@ -145,44 +149,51 @@ pub fn repo_group_id(root: &Path) -> RepoGroupId {
     WorktreeLocation::of(root).group
 }
 
+const MAX_GITFILE_BYTES: u64 = 64 * 1024;
+
+fn read_bounded_bytes(path: &Path) -> Result<Vec<u8>, ErrorKind> {
+    crate::regular_file::read_workspace(path, MAX_GITFILE_BYTES).map_err(|error| error.kind())
+}
+
 /// The Git and common directories for the `.git` file at `dot_git` in
 /// `worktree`: the directory its `gitdir:` line names, and that directory or
 /// the one its `commondir` file names. `None` when the file is malformed or
 /// the common directory is not a Git directory.
 fn dirs_of_gitfile(worktree: &Path, dot_git: &Path) -> Option<(PathBuf, PathBuf)> {
-    let text = fs::read(dot_git).ok()?;
+    let text = read_bounded_bytes(dot_git).ok()?;
     let line = text.split(|&b| b == b'\n').next()?;
     let target = line.strip_prefix(b"gitdir:")?.trim_ascii();
     if target.is_empty() {
         return None;
     }
-    let gitdir = worktree.join(path_from_bytes(target));
-    let common = match fs::read(gitdir.join("commondir")) {
+    let gitdir = vlie_common::join_path(worktree, &path_from_bytes(target));
+    let common = match read_bounded_bytes(&gitdir.join("commondir")) {
         Ok(text) => {
             let line = text.split(|&b| b == b'\n').next()?.trim_ascii();
             if line.is_empty() {
                 return None;
             }
-            gitdir.join(path_from_bytes(line))
+            vlie_common::join_path(&gitdir, &path_from_bytes(line))
         }
-        Err(err) if err.kind() == ErrorKind::NotFound => gitdir.clone(),
+        Err(ErrorKind::NotFound) => gitdir.clone(),
         Err(_) => return None,
     };
-    (fs::metadata(gitdir.join("HEAD")).is_ok() && is_git_dir(&common)).then_some((gitdir, common))
+    (workspace_metadata(&gitdir.join("HEAD")).is_ok() && is_git_dir(&common))
+        .then_some((gitdir, common))
 }
 
 /// Whether `dir` looks like a Git directory the way `git` checks: it holds a
 /// `HEAD` and `objects` and `refs` directories.
 fn is_git_dir(dir: &Path) -> bool {
-    let is_dir = |name: &str| fs::metadata(dir.join(name)).is_ok_and(|meta| meta.is_dir());
-    fs::metadata(dir.join("HEAD")).is_ok() && is_dir("objects") && is_dir("refs")
+    let is_dir = |name: &str| workspace_metadata(&dir.join(name)).is_ok_and(|meta| meta.is_dir());
+    workspace_metadata(&dir.join("HEAD")).is_ok() && is_dir("objects") && is_dir("refs")
 }
 
 /// The device holding `path`, so the walk up can stop at a filesystem boundary.
 #[cfg(unix)]
 fn device(path: &Path) -> Option<u64> {
     use std::os::unix::fs::MetadataExt;
-    fs::metadata(path).ok().map(|meta| meta.dev())
+    workspace_metadata(path).ok().map(|meta| meta.dev())
 }
 
 /// Without device ids the walk runs to the filesystem root.

@@ -48,6 +48,10 @@ zip = { workspace = true }
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
 
+# The tests make a named pipe.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes"] }
+
 [dev-dependencies]
 vlie-test-support = { path = "../vlie-test-support" }
 tempfile = "3"

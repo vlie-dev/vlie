@@ -54,6 +54,15 @@ function! s:Wait(buffer, seconds, until) abort
     return 0
 endfunction
 
+" What ALE did for a buffer: whether a linter is still at work, and each
+" command with its status, exit code and output.
+function! s:Linting(buffer) abort
+    return {
+    \   'checking': ale#engine#IsCheckingBuffer(a:buffer),
+    \   'history': getbufvar(a:buffer, 'ale_history', []),
+    \}
+endfunction
+
 function! s:HasProblems(buffer) abort
     return !empty(ale#engine#GetLoclist(a:buffer))
 endfunction
@@ -222,7 +231,7 @@ function! s:Check_mode() abort
         call ale#Queue(0, 'lint_file', l:buffer)
         let l:done = s:Wait(l:buffer, 60, empty(l:codes) ? 's:Anything' : 's:HasProblems')
         let l:loclist = ale#engine#GetLoclist(l:buffer)
-        call s:Check(l:done, l:relative . ' finishes linting')
+        call s:Check(l:done, l:relative . ' finishes linting', s:Linting(l:buffer))
         call s:Equal(sort(copy(l:codes)), sort(map(copy(l:loclist), 'v:val.code')), l:relative . ' reports its findings')
         for l:item in l:loclist
             call s:Check(l:item.lnum > 0 && l:item.col > 0 && l:item.bufnr == l:buffer, l:relative . ' ' . l:item.code . ' has a position', l:item)

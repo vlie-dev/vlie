@@ -44,14 +44,27 @@ impl ServerState {
     ) -> impl Future<Output = Result<(), async_lsp::ResponseError>> + Send + 'static + use<> {
         self.shutting_down = true;
         self.workspace.classpath_prefetch.cancel();
-        crate::executor::run_on_snapshot::<ShutdownRequest, _, _, _>(
-            self,
-            |state| {
-                let write = crate::usages::IndexWrite::new(state);
-                Resuming(move |snapshots: &mut Snapshots| write.persist(snapshots))
-            },
-            crate::executor::Reruns::AFTER_MEMBERSHIP,
-            None,
-        )
+        // A server can be shut down after initialize but before initialized.
+        // Its new workspace has no indexing job or stores to flush, and a
+        // membership wait would never finish. An already started shared
+        // workspace still needs its usual flush.
+        let flush = self.workspace.started.then(|| {
+            crate::executor::run_on_snapshot::<ShutdownRequest, _, _, _>(
+                self,
+                |state| {
+                    let write = crate::usages::IndexWrite::new(state);
+                    Resuming(move |snapshots: &mut Snapshots| write.persist(snapshots))
+                },
+                crate::executor::Reruns::AFTER_MEMBERSHIP,
+                None,
+            )
+        });
+        async move {
+            if let Some(flush) = flush {
+                flush.await
+            } else {
+                Ok(())
+            }
+        }
     }
 }

@@ -8,9 +8,14 @@
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use vlie::daemon::{Control, ControlReply};
-use vlie_ipc::{Address, Endpoint, Incoming, Listener, Message, Token};
+use vlie_ipc::{Address, Channel, Endpoint, Incoming, Listener, Message, Token};
+
+/// Bound the number of unverified peers for each listener independently.
+const MAX_PENDING_HANDSHAKES: usize = 64;
 
 /// Where a daemon listens besides its local endpoint.
 pub(crate) struct Listen {
@@ -72,9 +77,14 @@ impl Listen {
         mut roots: RootPolicy,
     ) -> Result<Self, String> {
         let address: Option<Address> = address
-            .map(|address| address.to_string_lossy().parse())
-            .transpose()
-            .map_err(|e: vlie_ipc::InvalidAddress| e.to_string())?;
+            .map(|address| {
+                let text = address
+                    .to_str()
+                    .ok_or_else(|| format!("daemon address {address:?} is not valid UTF-8"))?;
+                text.parse()
+                    .map_err(|e: vlie_ipc::InvalidAddress| e.to_string())
+            })
+            .transpose()?;
         roots.canonicalize().map_err(|error| error.to_string())?;
         if !roots.token.is_empty() && !matches!(address, Some(Address::Tcp { .. })) {
             return Err("--token-root requires a TCP listener".into());
@@ -185,12 +195,19 @@ pub(super) enum Origin {
 
 /// What the daemon listens on.
 pub(super) struct Listeners {
-    pub(super) local: Listener,
-    pub(super) address: Option<Listener>,
+    local: BoundedListener,
+    address: Option<BoundedListener>,
 }
 
 impl Listeners {
-    pub(super) async fn accept(&self) -> (Result<Incoming, vlie_ipc::Error>, Origin) {
+    pub(super) fn new(local: Listener, address: Option<Listener>) -> Self {
+        Self {
+            local: BoundedListener::new(local),
+            address: address.map(BoundedListener::new),
+        }
+    }
+
+    pub(super) async fn accept(&self) -> (Result<PendingHandshake, vlie_ipc::Error>, Origin) {
         let address = async {
             match &self.address {
                 Some(listener) => listener.accept().await,
@@ -204,14 +221,132 @@ impl Listeners {
     }
 
     pub(super) fn close(self) -> io::Result<()> {
-        let address = self.address.map_or(Ok(()), Listener::close);
-        self.local.close().and(address)
+        let address = self
+            .address
+            .map_or(Ok(()), |address| address.listener.close());
+        self.local.listener.close().and(address)
+    }
+}
+
+struct BoundedListener {
+    listener: Listener,
+    handshakes: Arc<Semaphore>,
+}
+
+impl BoundedListener {
+    fn new(listener: Listener) -> Self {
+        Self {
+            listener,
+            handshakes: Arc::new(Semaphore::new(MAX_PENDING_HANDSHAKES)),
+        }
+    }
+
+    async fn accept(&self) -> Result<PendingHandshake, vlie_ipc::Error> {
+        // Reserve before accepting so excess peers remain in the kernel queue.
+        // Cancelling this accept also returns its reservation.
+        let slot = Arc::clone(&self.handshakes)
+            .acquire_owned()
+            .await
+            .map_err(io::Error::other)?;
+        Ok(PendingHandshake {
+            incoming: self.listener.accept().await?,
+            slot,
+        })
+    }
+}
+
+/// One accepted peer, counted against its listener until the handshake ends.
+pub(super) struct PendingHandshake {
+    incoming: Incoming,
+    slot: OwnedSemaphorePermit,
+}
+
+impl PendingHandshake {
+    pub(super) async fn handshake(self) -> Result<Channel, vlie_ipc::Error> {
+        let Self {
+            incoming,
+            slot: _slot,
+        } = self;
+        incoming.handshake().await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn handshake_admission_is_bounded_independently_for_each_listener() {
+        use std::os::unix::fs::PermissionsExt as _;
+        use std::time::Duration;
+        use tokio::net::UnixStream;
+
+        let directory = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")
+            .unwrap();
+        let endpoint = Endpoint::in_directory("handshakes", directory.path()).unwrap();
+        let addressed = directory.path().join("remote.sock");
+        let listeners = Listeners::new(
+            endpoint.bind().unwrap(),
+            Some(
+                Listener::bind_at(&Address::Unix(addressed.clone()), None)
+                    .await
+                    .unwrap(),
+            ),
+        );
+        let mut peers = Vec::new();
+        let mut admitted = Vec::new();
+        for _ in 0..MAX_PENDING_HANDSHAKES {
+            peers.push(UnixStream::connect(endpoint.socket_path()).await.unwrap());
+            let (incoming, origin) = listeners.accept().await;
+            assert_eq!(origin, Origin::Local);
+            admitted.push(incoming.unwrap());
+        }
+        peers.push(UnixStream::connect(endpoint.socket_path()).await.unwrap());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), listeners.accept())
+                .await
+                .is_err(),
+            "a full handshake budget leaves the next peer queued"
+        );
+
+        let remote = UnixStream::connect(&addressed).await.unwrap();
+        let (incoming, origin) = tokio::time::timeout(Duration::from_secs(2), listeners.accept())
+            .await
+            .unwrap();
+        assert_eq!(origin, Origin::Address);
+        drop(incoming.unwrap());
+        drop(remote);
+
+        drop(admitted.pop());
+        let (incoming, origin) = tokio::time::timeout(Duration::from_secs(2), listeners.accept())
+            .await
+            .unwrap();
+        assert_eq!(origin, Origin::Local);
+        drop(incoming.unwrap());
+
+        // A completed handshake releases the permit even while both admitted
+        // channels remain live.
+        let (server, client) = tokio::join!(
+            async {
+                let (incoming, origin) = listeners.accept().await;
+                assert_eq!(origin, Origin::Local);
+                incoming.unwrap().handshake().await.unwrap()
+            },
+            endpoint.connect()
+        );
+        let client = client.unwrap();
+        peers.push(UnixStream::connect(endpoint.socket_path()).await.unwrap());
+        let (incoming, origin) = tokio::time::timeout(Duration::from_secs(2), listeners.accept())
+            .await
+            .unwrap();
+        assert_eq!(origin, Origin::Local);
+        drop(incoming.unwrap());
+        drop((server, client, admitted, peers));
+        listeners.close().unwrap();
+    }
 
     #[test]
     fn root_policy_canonicalizes_deduplicates_and_requires_directories() {
@@ -245,6 +380,13 @@ mod tests {
             )
             .is_err()
         );
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt as _;
+            let address = OsStr::from_bytes(b"unix:///tmp/vlie-\xff.sock");
+            let result = Listen::new(Some(address), None, RootPolicy::default());
+            assert!(result.err().is_some_and(|error| error.contains("UTF-8")));
+        }
         let root = tempfile::tempdir().unwrap();
         let policy = RootPolicy {
             token: vec![root.path().to_path_buf()],

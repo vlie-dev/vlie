@@ -349,6 +349,7 @@ fn child_peer() {
         Store::shared_with_map_size_for_test(Path::new(&dir), SMALL_MAP).unwrap()
     };
     println!("ok");
+    let mut held_publisher: Option<vlie_store::PublisherLease> = None;
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let mut words = line.split(' ');
@@ -367,6 +368,34 @@ fn child_peer() {
                 for key in first..first + count {
                     assert!(holds(&store, key), "key {key} reads as a miss");
                 }
+            }
+            "pub-begin" => {
+                held_publisher = Some(store.publisher_lease().unwrap());
+            }
+            "pub-publish" => {
+                let digest = [first as u8; 16];
+                let publisher = held_publisher.take().expect("peer holds a publisher lease");
+                let published = publisher
+                    .publish(|w| {
+                        let ok = w.archive_publishable(None, &digest)?;
+                        if ok {
+                            w.put(
+                                Table::Stubs,
+                                &vlie_store::archive_key(&digest, "p/Peer.class"),
+                                &first,
+                            )?;
+                        }
+                        Ok(ok)
+                    })
+                    .unwrap();
+                assert_eq!(
+                    published,
+                    count != 0,
+                    "unexpected publish outcome for digest byte {first}"
+                );
+            }
+            "pub-drop" => {
+                drop(held_publisher.take());
             }
             other => panic!("unknown command {other}"),
         }
@@ -1743,4 +1772,70 @@ fn project_keyed_stores_are_removed_for_their_project_alone() {
     Store::remove_project_keyed_stores(cache.path(), &project, limit);
     assert!(!own.exists());
     assert!(other.join("opened").exists());
+}
+
+/// REQ-1155: across processes, a peer acquiring a publisher lease between
+/// `update_archives`'s scan and `txn.commit()` still observes the retirement
+/// marker and cannot resurrect retired content; once pre-retirement peers end,
+/// overlapping post-retirement peers do not pin older retirement markers.
+#[test]
+fn cross_process_publisher_racing_retirement_commit_and_overlapping_peers() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::shared(dir.path()).unwrap();
+    let loc = [5u8; 16];
+    let (h1, h2, h3) = ([1u8; 16], [2u8; 16], [3u8; 16]);
+    store.write(|w| w.update_archives(&[(loc, h1)])).unwrap();
+
+    // Part A: peer1 acquires its publisher lease AFTER `update_archives` scans
+    // `publishers/` and BEFORE `txn.commit()` commits the retirement of `h1`.
+    let mut peer1 = Peer::spawn(dir.path());
+    store
+        .write(|w| {
+            w.update_archives(&[(loc, h2)])?;
+            peer1.run("pub-begin 0 0");
+            Ok(())
+        })
+        .unwrap();
+
+    // While peer1 holds its pre-retirement lease, the marker cannot be pruned.
+    assert_eq!(store.prune_retired_archives().unwrap(), 0);
+    assert!(store.write(|w| w.archive_retired(&h1)).unwrap());
+
+    // peer1 attempts to publish `h1` (expecting published == false -> 0); its
+    // commit rejects `h1` and prunes the marker.
+    peer1.run("pub-publish 1 0");
+    assert!(
+        store
+            .get::<u32>(Table::Stubs, &vlie_store::archive_key(&h1, "p/Peer.class"))
+            .is_none()
+    );
+    assert!(!store.write(|w| w.archive_retired(&h1)).unwrap());
+
+    // Part B: overlapping peer processes: peer1 begins before retiring `h2`,
+    // peer2 begins AFTER retiring `h2`. Once peer1 drops its lease, `retired:h2`
+    // prunes immediately even though peer2 still holds an active lease.
+    peer1.run("pub-begin 0 0");
+    store.write(|w| w.update_archives(&[(loc, h3)])).unwrap();
+    assert_eq!(store.prune_retired_archives().unwrap(), 0);
+    assert!(store.write(|w| w.archive_retired(&h2)).unwrap());
+
+    let mut peer2 = Peer::spawn(dir.path());
+    peer2.run("pub-begin 0 0");
+    peer1.run("pub-drop 0 0");
+
+    assert_eq!(
+        store.prune_retired_archives().unwrap(),
+        1,
+        "post-retirement peer2 must not pin retired:h2 once pre-retirement peer1 ends"
+    );
+    assert!(!store.write(|w| w.archive_retired(&h2)).unwrap());
+
+    // peer2 can still publish current `h3` (expecting published == true -> 1).
+    peer2.run("pub-publish 3 1");
+    assert_eq!(
+        store.get::<u32>(Table::Stubs, &vlie_store::archive_key(&h3, "p/Peer.class")),
+        Some(3)
+    );
+    peer1.finish();
+    peer2.finish();
 }

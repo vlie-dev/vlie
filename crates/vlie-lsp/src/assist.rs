@@ -11,20 +11,40 @@ use gen_lsp_types::{
 
 use crate::document::Document;
 use crate::executor::on_document;
-use crate::position::Encoding;
 use crate::router::Router;
 use crate::server::ServerState;
 
-/// `text[..byte]`'s length in the negotiated encoding's code units, the
-/// unit a parameter's label offsets count in.
-fn units(text: &str, byte: u32, encoding: Encoding) -> u32 {
-    let prefix = text.get(..byte as usize).unwrap_or(text);
-    let count = match encoding {
-        Encoding::Utf8 => prefix.len(),
-        Encoding::Utf16 => prefix.encode_utf16().count(),
-        Encoding::Utf32 => prefix.chars().count(),
-    };
-    u32::try_from(count).unwrap_or(u32::MAX)
+/// The service records ordered byte ranges while rendering the signature.
+/// LSP ParameterInformation.label offsets count UTF-16 code units within
+/// that label, independently of the negotiated document position encoding.
+fn parameters(label: &str, ranges: &[(u32, u32)], offsets: bool) -> Vec<ParameterInformation> {
+    let mut previous_byte = 0;
+    let mut previous_unit = 0u32;
+    let units = |text: &str| u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX);
+    ranges
+        .iter()
+        .map(|&(start, end)| {
+            let (start, end) = (start as usize, end as usize);
+            let parameter = label.get(start..end).unwrap_or_default();
+            let label = if offsets {
+                let start_unit = if let Some(gap) = label.get(previous_byte..start) {
+                    previous_unit.saturating_add(units(gap))
+                } else {
+                    units(label.get(..start).unwrap_or_default())
+                };
+                let end_unit = start_unit.saturating_add(units(parameter));
+                previous_byte = end;
+                previous_unit = end_unit;
+                ParameterInformationLabel::Tuple((start_unit, end_unit))
+            } else {
+                ParameterInformationLabel::String(parameter.to_owned())
+            };
+            ParameterInformation {
+                label,
+                documentation: None,
+            }
+        })
+        .collect()
 }
 
 fn markdown(value: String) -> MarkupContent {
@@ -32,6 +52,21 @@ fn markdown(value: String) -> MarkupContent {
         kind: MarkupKind::Markdown,
         value,
     }
+}
+
+/// The active parameter for one overload, including the last vararg
+/// parameter when additional arguments belong to it (REQ-9878).
+fn active_parameter(
+    index: usize,
+    count: usize,
+    variadic: bool,
+    null_active: bool,
+) -> Option<ActiveParameter> {
+    if count == 0 || (index >= count && !variadic) {
+        return null_active.then_some(ActiveParameter::Null);
+    }
+    let active = u32::try_from(index.min(count - 1)).ok()?;
+    Some(ActiveParameter::Int(active))
 }
 
 /// Register the hover and signature help handlers.
@@ -73,6 +108,7 @@ pub fn register(router: &mut Router<ServerState>) {
         let at = params.text_document_position_params;
         let negotiated = state.client.filter().negotiated();
         let null_active = negotiated.signature_null_active_parameter;
+        let per_signature = negotiated.signature_active_parameter;
         let offsets = negotiated.signature_label_offsets;
         on_document::<SignatureHelpRequest, _, _>(
             state,
@@ -83,43 +119,33 @@ pub fn register(router: &mut Router<ServerState>) {
                 // read-only, so it has no call to help with.
                 let file = document.workspace()?;
                 let help = vlie_service::signature_help(db, file, text.offset(at.position))?;
-                let active = u32::try_from(help.active_parameter).unwrap_or(u32::MAX);
+                let active = |signature: &vlie_service::signature::Signature| {
+                    active_parameter(
+                        help.active_parameter,
+                        signature.parameters.len(),
+                        signature.variadic,
+                        null_active,
+                    )
+                };
+                let global_active = if per_signature {
+                    None
+                } else {
+                    help.signatures
+                        .get(help.active_signature)
+                        .or_else(|| help.signatures.first())
+                        .and_then(active)
+                };
                 let signatures = help
                     .signatures
                     .into_iter()
                     .map(|signature| {
-                        let parameters = signature
-                            .parameters
-                            .iter()
-                            .map(|&(start, end)| ParameterInformation {
-                                label: if offsets {
-                                    ParameterInformationLabel::Tuple((
-                                        units(&signature.label, start, text.encoding),
-                                        units(&signature.label, end, text.encoding),
-                                    ))
-                                } else {
-                                    ParameterInformationLabel::String(
-                                        signature.label[start as usize..end as usize].to_owned(),
-                                    )
-                                },
-                                documentation: None,
-                            })
-                            .collect::<Vec<_>>();
-                        // Past the last parameter of a signature with no
-                        // vararg, no parameter is active (REQ-9878).
-                        let past_the_end =
-                            help.active_parameter >= parameters.len() && !signature.variadic;
-                        let active_parameter = match (past_the_end, null_active) {
-                            (false, _) => {
-                                let last = parameters.len().saturating_sub(1);
-                                Some(ActiveParameter::Int(
-                                    u32::try_from(help.active_parameter.min(last))
-                                        .unwrap_or(active),
-                                ))
-                            }
-                            (true, true) => Some(ActiveParameter::Null),
-                            (true, false) => None,
+                        let active_parameter = if per_signature {
+                            active(&signature)
+                        } else {
+                            None
                         };
+                        let parameters =
+                            parameters(&signature.label, &signature.parameters, offsets);
                         SignatureInformation {
                             label: signature.label,
                             documentation: signature
@@ -133,7 +159,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 Some(SignatureHelp {
                     signatures,
                     active_signature: u32::try_from(help.active_signature).ok(),
-                    active_parameter: None,
+                    active_parameter: global_active,
                 })
             },
         )
@@ -145,11 +171,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn label_offsets_count_in_the_negotiated_unit() {
-        let label = "f(é: Int)";
+    fn label_offsets_count_in_utf16_units() {
+        let label = "f(é😀: Int, b: Int)";
+        let first = label.find(',').unwrap() as u32;
+        let second = label.find("b: Int").unwrap() as u32;
         let end = label.find(')').unwrap() as u32;
-        assert_eq!(units(label, end, Encoding::Utf8), 9);
-        assert_eq!(units(label, end, Encoding::Utf16), 8);
-        assert_eq!(units(label, end, Encoding::Utf32), 8);
+        let ranges = [(2, first), (second, end)];
+        let encoded = parameters(label, &ranges, true);
+        assert_eq!(encoded[0].label, ParameterInformationLabel::Tuple((2, 10)));
+        assert_eq!(encoded[1].label, ParameterInformationLabel::Tuple((12, 18)));
+        let plain = parameters(label, &ranges, false);
+        assert_eq!(
+            plain[0].label,
+            ParameterInformationLabel::String("é😀: Int".into())
+        );
     }
 }

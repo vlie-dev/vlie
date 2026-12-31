@@ -856,3 +856,54 @@ fn checkout_below_handles_filesystem_root() {
     assert_eq!(trailing.below("/repo"), "");
     assert_eq!(trailing.below("/repo2/A.java"), "/repo2/A.java");
 }
+
+#[test]
+fn worktree_and_config_churn_retires_idle_stores_while_persisted_readers_stay_live() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    let indexes = [erased::<ItemTreeIndex>()];
+
+    let mut db = VlieDatabase::new();
+    db.set_availability(AvailabilityLevel::FullyParsed);
+    let src = file(
+        &db,
+        1,
+        &vlie_common::logical_path(&root.join("A.java")),
+        "package p; class A {}",
+    );
+    let first_store = open_workspace_store_for_model_in(&root, cache.path(), 1, &indexes).unwrap();
+    let first_weak = Arc::downgrade(first_store.shared());
+    assert_eq!(persist(&db, &first_store, &[src], &indexes).unwrap(), 1);
+    assert_eq!(load(&mut db, &first_store, &[src], &indexes), 1);
+
+    // Dropping the worktree CheckoutStore leaves the attached Persisted reader
+    // lease alive on `db`.
+    drop(first_store);
+    assert!(
+        first_weak.upgrade().is_some(),
+        "attached Persisted handle still holds a reader lease"
+    );
+
+    // Churn through distinct configuration salts; every idle store retires on drop.
+    for model in 2..=12u64 {
+        let store =
+            open_workspace_store_for_model_in(&root, cache.path(), model, &indexes).unwrap();
+        let weak = Arc::downgrade(store.shared());
+        assert_eq!(persist(&db, &store, &[src], &indexes).unwrap(), 1);
+        drop(store);
+        assert!(
+            weak.upgrade().is_none(),
+            "churned store for model {model} must retire once idle"
+        );
+    }
+
+    // Concurrent readers on `db` still read their persisted item tree cleanly.
+    let tree = stored::<ItemTreeIndex>(&db, src).expect("reader lease serves persisted tree");
+    assert!(tree.package.is_some());
+
+    // Detaching persisted handles releases the last reader lease on the first store.
+    detach(&mut db, &[src]);
+    assert!(first_weak.upgrade().is_none());
+}

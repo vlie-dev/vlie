@@ -5,35 +5,36 @@
 //!
 //! When a worktree attaches to a repository group that already has a warm
 //! sibling, [`attach_sibling_workspace`] computes the worktree delta
-//! ([`worktree_delta_detailed`]), populates the target VFS and Salsa
+//! (`worktree_delta_detailed`), populates the target VFS and Salsa
 //! `SourceFile` inputs from the interner for unchanged files without reading
 //! them from disk, and reads only files in the delta.
 
 mod fast;
+mod prepare;
 mod snapshot;
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use rustc_hash::{FxHashMap, FxHashSet};
-use salsa::Setter as _;
-use vlie_common::{ContentHash, FileId, Undecodable};
+use rustc_hash::FxHashSet;
+use vlie_common::{
+    ContentHash, FileId, SnapshotIdentityError, SnapshotIdentityNamespace, Undecodable,
+};
 use vlie_salsa::Db;
-use vlie_vfs::{DiskRead, DiskReader, SourceEncoding, Vfs};
+use vlie_vfs::{SourceEncoding, Vfs};
 
-use self::fast::{FastAttach, FastAttachContext, apply_fast_attach, try_fast_rebase_attach};
+use self::fast::{FastAttachContext, apply_fast_attach};
+use self::prepare::PreparedBody;
+pub use self::prepare::{
+    PreparedAttach, prepare_sibling_attach, prepare_sibling_attach_with_progress,
+};
 use self::snapshot::{
     FileMetaSnapshot, ScanTemplate, SiblingBaseBuild, SiblingFile, build_sibling_base,
-    capture_scan_template, copy_keeper_rels, generated_root_rels, scan_target_generated,
-    seeded_discovery_scan,
+    capture_scan_template, copy_keeper_rels, generated_root_rels,
 };
-use crate::bootstrap::{
-    BootstrapReport, WorkspaceScan, apply_workspace_scan_with_interner, discover_workspace,
-    map_language,
-};
-use crate::delta::{is_build_delta_path, worktree_delta_detailed};
+pub use self::snapshot::{RefreshSiblingBaseArgs, refresh_sibling_base};
+use crate::bootstrap::{BootstrapReport, apply_workspace_scan_with_interner};
 use crate::interner::{ContentInterner, InternedFile, InternerPartition, SessionRetention};
 
 /// Per-file seed reused from a warm sibling during discovery and read.
@@ -63,6 +64,16 @@ pub struct SiblingBase {
     scan_template: Option<ScanTemplate>,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub(super) enum SnapshotValidationError {
+    #[error("sibling snapshot entry count ({files}) does not match path table ({paths})")]
+    LengthMismatch { files: usize, paths: usize },
+    #[error("sibling snapshot contains duplicate relative path {}", .0.display())]
+    DuplicatePath(PathBuf),
+    #[error(transparent)]
+    Identity(#[from] SnapshotIdentityError),
+}
+
 impl SiblingBase {
     /// Canonical root of the worktree that produced this base snapshot.
     #[must_use]
@@ -82,14 +93,50 @@ impl SiblingBase {
     pub fn generated_roots_rel(&self) -> &[PathBuf] {
         &self.generated_roots_rel
     }
+
+    /// Validate that every preferred [`FileId`] recorded in this snapshot
+    /// belongs to the supported, non-reserved, unique, file-count-bounded
+    /// identity namespace.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SnapshotIdentityError`] if any preferred ID is invalid,
+    /// reserved, out of range, too sparse for `file_count`, or duplicated.
+    pub fn validate_identities(&self) -> Result<SnapshotIdentityNamespace, SnapshotIdentityError> {
+        SnapshotIdentityNamespace::validate(
+            self.files.len(),
+            self.files.iter().map(|file| file.file_id),
+        )
+    }
+
+    pub(super) fn validate_snapshot(
+        &self,
+    ) -> Result<SnapshotIdentityNamespace, SnapshotValidationError> {
+        if self.files.len() != self.relative_paths.len() {
+            return Err(SnapshotValidationError::LengthMismatch {
+                files: self.files.len(),
+                paths: self.relative_paths.len(),
+            });
+        }
+        let mut seen_paths: FxHashSet<&Path> =
+            FxHashSet::with_capacity_and_hasher(self.relative_paths.len(), Default::default());
+        for rel in self.relative_paths.iter() {
+            if !seen_paths.insert(rel.as_path()) {
+                return Err(SnapshotValidationError::DuplicatePath(rel.clone()));
+            }
+        }
+        Ok(self.validate_identities()?)
+    }
 }
 
 /// Outcome of bootstrapping or delta-attaching a workspace with an interner.
 pub struct AttachReport {
     /// Standard workspace bootstrap report.
     pub bootstrap: BootstrapReport,
-    /// Published disk-only snapshot for future siblings in the same group.
-    pub sibling_base: Arc<SiblingBase>,
+    /// Published disk-only snapshot for future siblings in the same group, or
+    /// `None` if the workspace could not be represented within
+    /// [`SnapshotIdentityNamespace`].
+    pub sibling_base: Option<Arc<SiblingBase>>,
     /// Per-session retention table keeping interned entries alive.
     pub retention: SessionRetention,
     /// Delta size (`added + modified + deleted`) when attached to a warm
@@ -102,290 +149,6 @@ pub struct AttachReport {
     /// Indexed files whose interned entry did not already hold a cached
     /// `ItemTree` when installed (only delta files on a warm sibling attach).
     pub uncached_files: Vec<FileId>,
-}
-
-enum PreparedBody {
-    Scan(Box<WorkspaceScan>),
-    Fast(Box<FastAttach>),
-}
-
-/// Off-main-loop scan prepared for [`apply_prepared_attach`].
-pub struct PreparedAttach {
-    /// Target canonical root.
-    pub root: PathBuf,
-    body: PreparedBody,
-    /// Delta size (`added + modified + deleted`) when attached to a warm
-    /// sibling, or `None` on a cold scan.
-    pub delta_files: Option<usize>,
-    /// Files populated from the interner without reading from disk.
-    pub interned_hits: usize,
-    /// Files read from disk during preparation.
-    pub disk_reads: usize,
-    partition: InternerPartition,
-}
-
-impl PreparedAttach {
-    /// Fingerprint of the project model captured during preparation.
-    #[must_use]
-    pub fn model_fingerprint(&self) -> u64 {
-        match &self.body {
-            PreparedBody::Scan(scan) => scan.model_fingerprint(),
-            PreparedBody::Fast(fast) => fast.model_fingerprint,
-        }
-    }
-
-    /// Number of primary files prepared for installation.
-    #[must_use]
-    pub fn file_count(&self) -> usize {
-        match &self.body {
-            PreparedBody::Scan(scan) => scan.discovered.len(),
-            PreparedBody::Fast(fast) => fast.files.len(),
-        }
-    }
-
-    /// Every file and compilation view prepared for installation, so callers
-    /// can register checkout holds on a shared workspace store.
-    #[must_use]
-    pub fn read_files(&self) -> Vec<crate::bootstrap::ReadFile> {
-        match &self.body {
-            PreparedBody::Scan(scan) => scan.read_files(),
-            PreparedBody::Fast(fast) => fast
-                .files
-                .iter()
-                .enumerate()
-                .filter_map(|(idx, file)| {
-                    let DiskRead::Loaded { hash, .. } = &file.read else {
-                        return None;
-                    };
-                    let target_path = self.root.join(&fast.relative_paths[idx]);
-                    Some(crate::bootstrap::ReadFile {
-                        path: vlie_common::logical_path(&Vfs::canonical_path(&target_path)),
-                        compilation: file.compilation.clone(),
-                        language: map_language(file.language),
-                        content_hash: *hash,
-                    })
-                })
-                .collect(),
-        }
-    }
-
-    /// Store entries for files whose interned artifact does not already hold an
-    /// in-memory `ItemTree`.
-    #[must_use]
-    pub fn uncached_read_files(&self) -> Vec<crate::bootstrap::ReadFile> {
-        match &self.body {
-            PreparedBody::Scan(scan) => scan.read_files(),
-            PreparedBody::Fast(fast) => fast
-                .files
-                .iter()
-                .enumerate()
-                .filter_map(|(idx, file)| {
-                    let DiskRead::Loaded { hash, .. } = &file.read else {
-                        return None;
-                    };
-                    let target_path = self.root.join(&fast.relative_paths[idx]);
-                    let target_path = if file.known_canonical {
-                        target_path
-                    } else {
-                        Vfs::canonical_path(&target_path)
-                    };
-                    if file.interned.has_item_tree(&target_path) {
-                        return None;
-                    }
-                    Some(crate::bootstrap::ReadFile {
-                        path: vlie_common::logical_path(&target_path),
-                        compilation: file.compilation.clone(),
-                        language: map_language(file.language),
-                        content_hash: *hash,
-                    })
-                })
-                .collect(),
-        }
-    }
-}
-
-/// Prepare a workspace scan off the database writer thread, attaching via
-/// `base` when a warm sibling exists in `partition` and reading only delta
-/// files from disk.
-pub fn prepare_sibling_attach(
-    workspace_root: &Path,
-    reader: &DiskReader,
-    base: Option<&SiblingBase>,
-    interner: &ContentInterner,
-    partition: InternerPartition,
-    on_file: impl FnMut(),
-) -> PreparedAttach {
-    prepare_sibling_attach_with_progress(
-        workspace_root,
-        reader,
-        base,
-        interner,
-        partition,
-        |_| {},
-        on_file,
-    )
-}
-
-/// Like [`prepare_sibling_attach`], calling `on_total` once the workspace file
-/// count is known and `on_file` as each file is prepared so callers such as
-/// the language server can report incremental progress (`REQ-8808`).
-pub fn prepare_sibling_attach_with_progress(
-    workspace_root: &Path,
-    reader: &DiskReader,
-    base: Option<&SiblingBase>,
-    interner: &ContentInterner,
-    partition: InternerPartition,
-    on_total: impl FnOnce(usize),
-    mut on_file: impl FnMut(),
-) -> PreparedAttach {
-    let canonical_root = workspace_root
-        .canonicalize()
-        .unwrap_or_else(|_| workspace_root.to_path_buf());
-    if let Some(base) = base {
-        let base_rels: FxHashSet<&Path> =
-            base.relative_paths.iter().map(PathBuf::as_path).collect();
-        // Run the target source-root subset check concurrently with
-        // `worktree_delta_detailed` when the fast path is eligible so verifying
-        // Git-ignored target-only sources adds zero wall-clock latency.
-        let check_unlisted_in_parallel =
-            base.scan_template.is_some() && base.copy_keepers_rel.is_empty();
-        let (delta_result, parallel_unlisted) = std::thread::scope(|scope| {
-            let unlisted_handle = check_unlisted_in_parallel.then(|| {
-                scope.spawn(|| {
-                    let template = base.scan_template.as_ref()?;
-                    let rebased = template.layout_header.rebase_header(
-                        &base.root,
-                        &canonical_root,
-                        std::collections::BTreeMap::new(),
-                    )?;
-                    Some(rebased.has_unlisted_source(&canonical_root, reader, &base_rels))
-                })
-            });
-            let delta_result =
-                worktree_delta_detailed(&base.root, &canonical_root, &base.relative_paths);
-            let unlisted = unlisted_handle.and_then(|h| h.join().ok().flatten());
-            (delta_result, unlisted)
-        });
-        if let Ok(detailed) = delta_result {
-            let mut delta_set: FxHashSet<PathBuf> = FxHashSet::default();
-            let mut build_changed = false;
-            for rel in detailed
-                .delta
-                .added
-                .iter()
-                .chain(&detailed.delta.modified)
-                .chain(&detailed.delta.deleted)
-            {
-                if is_build_delta_path(rel) {
-                    build_changed = true;
-                }
-                delta_set.insert(rel.clone());
-            }
-            let extra_generated =
-                scan_target_generated(&canonical_root, &base.generated_roots_rel, &base_rels);
-            for rel in &extra_generated {
-                delta_set.insert(rel.clone());
-            }
-            let delta_files = delta_set.len();
-
-            // If `detailed.unchanged` contains a source file that was not in
-            // `base.files` (for example a file committed in the base after its
-            // session loaded), fall back to seeded discovery so it is indexed.
-            let base_missing_unchanged_source = detailed.unchanged.keys().any(|rel| {
-                crate::layout::walked_language(rel).is_some() && !base_rels.contains(rel.as_path())
-            });
-
-            let can_fast_rebase = !build_changed
-                && detailed.delta.added.is_empty()
-                && detailed.delta.deleted.is_empty()
-                && extra_generated.is_empty()
-                && !base_missing_unchanged_source
-                && parallel_unlisted == Some(false)
-                && base.copy_keepers_rel.is_empty()
-                && base.scan_template.is_some();
-
-            let (body, interned_hits, disk_reads) = if can_fast_rebase
-                && let Some((fast, hits, reads)) = try_fast_rebase_attach(
-                    base,
-                    &canonical_root,
-                    reader,
-                    &detailed.delta.modified,
-                    &detailed.unchanged,
-                    interner,
-                    partition,
-                ) {
-                let count = fast.files.len();
-                on_total(count);
-                for _ in 0..count {
-                    on_file();
-                }
-                (PreparedBody::Fast(Box::new(fast)), hits, reads)
-            } else {
-                let modified_set: FxHashSet<&Path> = detailed
-                    .delta
-                    .modified
-                    .iter()
-                    .map(PathBuf::as_path)
-                    .collect();
-                let mut seeds: FxHashMap<PathBuf, FileSeed> =
-                    FxHashMap::with_capacity_and_hasher(base.files.len(), Default::default());
-                for (idx, file) in base.files.iter().enumerate() {
-                    let rel = base.relative_paths[idx].as_path();
-                    if modified_set.contains(rel) {
-                        continue;
-                    }
-                    if let Some(stats) = detailed.unchanged.get(rel)
-                        && stats.base_mtime == file.disk_mtime
-                        && !stats.target_symlink
-                    {
-                        seeds.insert(
-                            canonical_root.join(rel),
-                            FileSeed {
-                                file_id: file.file_id,
-                                encoding: file.encoding.clone(),
-                                hash: file.hash,
-                                undecodable: file.undecodable.clone(),
-                                target_mtime: stats.target_mtime,
-                                interned: Arc::clone(&file.interned),
-                                known_canonical: true,
-                            },
-                        );
-                    }
-                }
-                let (scan, hits, reads) = seeded_discovery_scan(
-                    &canonical_root,
-                    reader,
-                    &seeds,
-                    interner,
-                    partition,
-                    on_total,
-                    on_file,
-                );
-                (PreparedBody::Scan(Box::new(scan)), hits, reads)
-            };
-            return PreparedAttach {
-                root: canonical_root,
-                body,
-                delta_files: Some(delta_files),
-                interned_hits,
-                disk_reads,
-                partition,
-            };
-        }
-    }
-
-    let discovered = discover_workspace(&canonical_root, reader);
-    let disk_reads = discovered.file_count();
-    on_total(disk_reads);
-    let scan = discovered.read(reader, on_file);
-    PreparedAttach {
-        root: canonical_root,
-        body: PreparedBody::Scan(Box::new(scan)),
-        delta_files: None,
-        interned_hits: 0,
-        disk_reads,
-        partition,
-    }
 }
 
 /// Install a [`PreparedAttach`] onto `db` and `vfs` without performing disk I/O.
@@ -502,140 +265,12 @@ pub fn attach_sibling_workspace<D: Db>(
     apply_prepared_attach(db, vfs, prepared, interner)
 }
 
-/// Inputs for [`refresh_sibling_base`].
-pub struct RefreshSiblingBaseArgs<'a> {
-    /// Workspace root directory.
-    pub root: &'a Path,
-    /// Project model fingerprint of the loaded session.
-    pub model_fingerprint: u64,
-    /// Indexed `FileId`s in workspace order.
-    pub files_indexed: &'a [FileId],
-    /// Copy keepers recorded on `Workspace`.
-    pub copy_keepers: &'a BTreeSet<FileId>,
-    /// Root-relative generated-source directories declared by the project model.
-    pub generated_roots_rel: Vec<PathBuf>,
-    /// Daemon-wide content interner.
-    pub interner: &'a ContentInterner,
-    /// Partition key for this worktree.
-    pub partition: InternerPartition,
-}
-
-/// Refresh a session's [`SiblingBase`] and [`SessionRetention`] after an
-/// incremental disk update or reconciliation, ensuring any newly modified or
-/// created file is interned and editor overlays never leak into [`SiblingBase`].
-pub fn refresh_sibling_base<D: Db>(
-    db: &mut D,
-    vfs: &Vfs,
-    args: RefreshSiblingBaseArgs<'_>,
-) -> (Arc<SiblingBase>, SessionRetention) {
-    let RefreshSiblingBaseArgs {
-        root,
-        model_fingerprint,
-        files_indexed,
-        copy_keepers,
-        mut generated_roots_rel,
-        interner,
-        partition,
-    } = args;
-    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let reader = vfs.disk_reader();
-    let mut retention = SessionRetention::new(partition);
-    let mut relative_paths = Vec::with_capacity(files_indexed.len());
-    let mut files = Vec::with_capacity(files_indexed.len());
-    let mut hashes = FxHashSet::default();
-    let mut seen_primaries = FxHashSet::default();
-
-    for &id in files_indexed {
-        let primary = vfs.file_of(id);
-        if !seen_primaries.insert(primary) {
-            continue;
-        }
-        let path = vfs.file_path(primary);
-        let Ok(relative) = path.strip_prefix(&canonical_root) else {
-            continue;
-        };
-        let Some(content) = vfs.disk_content(primary) else {
-            continue;
-        };
-        let hash = vfs.content_hash(primary);
-        if hash.is_unknown() {
-            continue;
-        }
-        let file_lang = vfs.language(primary);
-        let lang = map_language(file_lang);
-        let entry = interner.intern(partition, hash, lang, content);
-        retention.retain(Arc::clone(&entry));
-
-        // Attach shared content on the Salsa input when no editor overlay is active.
-        if !vfs.has_overlay(primary) {
-            for view_id in vfs.ids_of(primary) {
-                if let Some(sf) = db.lookup_file(view_id)
-                    && sf.content_hash(db) == hash
-                    && sf.language(db) == lang
-                    && sf.shared(db).is_none()
-                {
-                    let durability = db
-                        .file_durability(view_id)
-                        .unwrap_or(salsa::Durability::MEDIUM);
-                    sf.set_shared(db)
-                        .with_durability(durability)
-                        .to(Some(entry.shared_content()));
-                }
-            }
-        }
-
-        hashes.insert(hash);
-        relative_paths.push(relative.to_path_buf());
-        files.push(SiblingFile {
-            file_id: primary,
-            language: file_lang,
-            encoding: reader.encoding_for(path),
-            hash,
-            undecodable: vfs.disk_undecodable(primary),
-            disk_mtime: vfs.disk_mtime(primary),
-            interned: entry,
-            version: None,
-            module: None,
-            compilation: None,
-            classpath_incomplete: false,
-            trusted: false,
-        });
-    }
-
-    let copy_keepers_rel = copy_keepers
-        .iter()
-        .filter_map(|&id| {
-            vfs.file_path(vfs.file_of(id))
-                .strip_prefix(&canonical_root)
-                .ok()
-                .map(Path::to_path_buf)
-        })
-        .collect();
-    if generated_roots_rel.is_empty() {
-        generated_roots_rel = vlie_common::GENERATED_SOURCE_DIRS
-            .iter()
-            .map(PathBuf::from)
-            .collect();
-    }
-
-    let base = Arc::new(SiblingBase {
-        root: canonical_root,
-        model_fingerprint,
-        relative_paths: Arc::from(relative_paths),
-        files,
-        hashes,
-        copy_keepers_rel,
-        generated_roots_rel,
-        scan_template: None,
-    });
-    (base, retention)
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::process::Command;
 
+    use rustc_hash::FxHashMap;
     use vlie_salsa::VlieDatabase;
 
     use super::*;
@@ -716,7 +351,7 @@ mod tests {
         let report_b = attach_sibling_workspace(
             &mut db_b,
             &mut vfs_b,
-            &report_a.sibling_base,
+            report_a.sibling_base.as_deref().unwrap(),
             &sibling_dir,
             &interner,
             partition,
@@ -809,7 +444,7 @@ mod tests {
         let report_b = attach_sibling_workspace(
             &mut db_b,
             &mut vfs_b,
-            &report_a.sibling_base,
+            report_a.sibling_base.as_deref().unwrap(),
             &sibling_dir,
             &interner,
             partition,
@@ -871,7 +506,7 @@ mod tests {
         let report_b = attach_sibling_workspace(
             &mut db_b,
             &mut vfs_b,
-            &report_a.sibling_base,
+            report_a.sibling_base.as_deref().unwrap(),
             &sibling_dir,
             &interner,
             partition,
@@ -945,7 +580,7 @@ mod tests {
         let report_b = attach_sibling_workspace(
             &mut db_b,
             &mut vfs_b,
-            &report_a.sibling_base,
+            report_a.sibling_base.as_deref().unwrap(),
             &sibling_dir,
             &interner,
             partition,
@@ -1004,7 +639,7 @@ mod tests {
         let report_b = attach_sibling_workspace(
             &mut db_b,
             &mut vfs_b,
-            &report_a.sibling_base,
+            report_a.sibling_base.as_deref().unwrap(),
             &sibling_dir,
             &interner,
             partition,
@@ -1081,7 +716,7 @@ mod tests {
         let prepared = prepare_sibling_attach(
             &sibling_dir,
             &reader_b,
-            Some(&report_a.sibling_base),
+            report_a.sibling_base.as_deref(),
             &interner,
             partition,
             || {},
@@ -1129,6 +764,126 @@ mod tests {
         assert_eq!(
             report_b.bootstrap.file_modules.module_of(extra_id),
             Some(None)
+        );
+    }
+
+    #[test]
+    fn sibling_attach_falls_back_when_two_modified_files_share_new_content() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base_dir = tmp.path().join("base");
+        let sibling_dir = tmp.path().join("sibling");
+        fs::create_dir_all(base_dir.join("src/main/java/p")).unwrap();
+        fs::write(
+            base_dir.join("src/main/java/p/A.java"),
+            "package p; class A {}\n",
+        )
+        .unwrap();
+        fs::write(
+            base_dir.join("src/main/java/p/B.java"),
+            "package p; class B {}\n",
+        )
+        .unwrap();
+        git(&base_dir, &["init", "-q"]);
+        git(&base_dir, &["add", "-A"]);
+        git(&base_dir, &["commit", "-qm", "init"]);
+        git(
+            &base_dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                sibling_dir.to_str().unwrap(),
+            ],
+        );
+
+        let interner = ContentInterner::new();
+        let partition =
+            InternerPartition::new(TenantId::LOCAL, vlie_project::repo_group_id(&base_dir));
+        let mut db_a = VlieDatabase::new();
+        let mut vfs_a = Vfs::new();
+        let report_a =
+            bootstrap_workspace_interned(&mut db_a, &mut vfs_a, &base_dir, &interner, partition);
+
+        // Both modified files in the sibling take the exact same new content.
+        let shared = "package p; class Duplicate {}\n";
+        fs::write(sibling_dir.join("src/main/java/p/A.java"), shared).unwrap();
+        fs::write(sibling_dir.join("src/main/java/p/B.java"), shared).unwrap();
+
+        let mut db_b = VlieDatabase::new();
+        let mut vfs_b = Vfs::new();
+        let report_b = attach_sibling_workspace(
+            &mut db_b,
+            &mut vfs_b,
+            report_a.sibling_base.as_deref().unwrap(),
+            &sibling_dir,
+            &interner,
+            partition,
+        );
+
+        // Compare against a fresh cold bootstrap of the sibling worktree.
+        let mut db_cold = VlieDatabase::new();
+        let mut vfs_cold = Vfs::new();
+        let report_cold = crate::bootstrap_workspace(&mut db_cold, &mut vfs_cold, &sibling_dir);
+        assert_eq!(
+            report_b.bootstrap.files_indexed.len(),
+            report_cold.files_indexed.len()
+        );
+    }
+
+    #[test]
+    fn prepared_scan_uncached_read_files_skips_interned_item_trees() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base_dir = tmp.path().join("base");
+        let sibling_dir = tmp.path().join("sibling");
+        fs::create_dir_all(base_dir.join("src")).unwrap();
+        fs::write(base_dir.join("src/A.java"), "class A {}\n").unwrap();
+        fs::write(base_dir.join("src/B.java"), "class B {}\n").unwrap();
+        git(&base_dir, &["init", "-q"]);
+        git(&base_dir, &["add", "-A"]);
+        git(&base_dir, &["commit", "-qm", "init"]);
+        git(
+            &base_dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                sibling_dir.to_str().unwrap(),
+            ],
+        );
+        // An added file in the sibling forces `PreparedBody::Scan` with seeded
+        // unchanged entries from `report_a.sibling_base`.
+        fs::write(sibling_dir.join("src/C.java"), "class C {}\n").unwrap();
+
+        let interner = ContentInterner::new();
+        let partition =
+            InternerPartition::new(TenantId::LOCAL, vlie_project::repo_group_id(&base_dir));
+        let mut db_a = VlieDatabase::new();
+        let mut vfs_a = Vfs::new();
+        let report_a =
+            bootstrap_workspace_interned(&mut db_a, &mut vfs_a, &base_dir, &interner, partition);
+        // Populate ItemTree in interner for A.java only.
+        let a_id = vfs_a.lookup(&base_dir.join("src/A.java")).unwrap();
+        let sf_a = db_a.lookup_file(a_id).unwrap();
+        let _ = vlie_def::queries::item_tree(&db_a, sf_a);
+
+        let vfs_b = Vfs::new();
+        let reader = vfs_b.disk_reader();
+        let prepared = prepare_sibling_attach(
+            &sibling_dir,
+            &reader,
+            Some(report_a.sibling_base.as_deref().unwrap()),
+            &interner,
+            partition,
+            || {},
+        );
+        assert!(matches!(prepared.body, PreparedBody::Scan(_)));
+        let uncached = prepared.uncached_read_files();
+        assert_eq!(uncached.len(), 2, "{uncached:?}");
+        assert!(
+            !uncached.iter().any(|f| f.path.ends_with("A.java")),
+            "cached ItemTree entry must be omitted: {uncached:?}"
         );
     }
 }

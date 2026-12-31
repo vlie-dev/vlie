@@ -829,7 +829,8 @@ flicker.
 - verification: judgement
 - verifier: person
 - tests: [crates/vlie-analysis/src/configuration.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/delivery/configuration.rs,
+  crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/diagnostics.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs,
   crates/vlie-workspace/src/bootstrap/classpath/tests.rs,

@@ -33,7 +33,6 @@ pub(super) struct CheckAnalysis {
     /// The configuration of that snapshot.
     pub(super) config: DiagnosticsConfig,
     pub(super) settings: CheckSettings,
-    pub(super) formats: vlie_project::FormatConfigs,
     pub(super) prepared: Arc<Mutex<Option<transaction::Prepared>>>,
     pub(super) editor_snapshot: Option<transaction::EditorSnapshot>,
     pub(super) turns: Option<Arc<dyn StagedTurns>>,
@@ -53,7 +52,6 @@ impl CheckAnalysis {
             layout,
             config,
             settings,
-            formats: vlie_project::FormatConfigs::default(),
             prepared: Arc::new(Mutex::new(None)),
             editor_snapshot: None,
             turns: None,
@@ -183,9 +181,10 @@ impl Analysis for CheckAnalysis {
         let reports = self
             .reports(db, &files)
             .map_err(|error| TransactionHostError::Host(Box::new(error)))?;
+        let incomplete = crate::diagnostics::incomplete_physical_files(db, &self.vfs, &reports);
         let mut found = None;
         for report in &reports {
-            if report.partial || report.capped {
+            if incomplete.contains(&self.vfs.file_of(report.unit.file_id(db))) {
                 continue;
             }
             let diagnostics = vlie_service::diagnostics::report_view(db, report, Some(self.config))
@@ -200,9 +199,9 @@ impl Analysis for CheckAnalysis {
                 |tx| {
                     let mut tx = tx.clone();
                     // Quick fixes edit the source of the diagnostic's compilation view.
-                    // Scripts stage edits to the physical file, identified by its declaring view.
+                    // Independent compilations can read the same physical source.
                     for edit in &mut tx.file_edits {
-                        edit.file = vlie_salsa::declaring_file(db, edit.file);
+                        edit.file = self.vfs.file_of(edit.file);
                     }
                     Some(tx)
                 },
@@ -225,7 +224,7 @@ impl Analysis for CheckAnalysis {
         db.lookup_file(file)
             .map_or_else(vlie_service::formatting::FormatOptions::default, |file| {
                 crate::fmt::options_or_default(
-                    &self.formats,
+                    &self.settings.formats,
                     &vlie_common::path_from_logical(file.path(db).as_str()),
                     file.language(db),
                 )
@@ -257,14 +256,9 @@ impl Analysis for CheckAnalysis {
             vfs: &self.vfs,
             project_root,
             config: self.config,
-            formats: &self.formats,
+            formats: &self.settings.formats,
         };
-        let mut completed = vlie_analysis::CompletedClassFiles::new();
-        let mut found = Vec::new();
-        for report in &reports {
-            completed.record_report(db, report);
-            reporter.append(report, &mut found);
-        }
+        let (found, completed) = reporter.collect_reports(&reports);
         let working_set = crate::working_set_of(project_root);
         let compilation = compilation_reports_with_class_files(
             db,
@@ -292,6 +286,7 @@ impl Analysis for CheckAnalysis {
             is_base,
             editor,
             unsaved_paths,
+            ..
         } = &self.settings;
         if *is_base {
             return Err(OverlayError::Invalid(
@@ -424,5 +419,216 @@ pub(super) fn map_overlay_error(error: CheckError) -> OverlayError {
         CheckError::Overlay(err) => OverlayError::Invalid(err.to_string()),
         CheckError::Analysis(vlie_analysis::DriverError::Cancelled) => OverlayError::Cancelled,
         other => OverlayError::Failed(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicBool;
+
+    use serde_json::Map;
+    use vlie_common::evaluation::{EvalMode, Verify};
+    use vlie_script::{Arguments, Attached, Script};
+
+    use super::super::ScriptWorkspace;
+
+    fn configured_workspace() -> (tempfile::TempDir, ScriptWorkspace) {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("dep")).unwrap();
+        for (path, text) in [
+            (
+                "A.java",
+                "import static dep.Statics.value;\nclass A{Helper field;int x=value;}\n",
+            ),
+            (
+                "B.kt",
+                "import dep.First as Alias\nclass B{val field:Later?=null;val alias:Alias?=null}\n",
+            ),
+            (
+                "dep/Statics.java",
+                "package dep; public class Statics { public static int value; }",
+            ),
+            ("dep/Helper.java", "package dep; public class Helper {}"),
+            ("dep/First.kt", "package dep\nclass First"),
+            ("dep/Later.kt", "package dep\nclass Later"),
+        ] {
+            std::fs::write(root.path().join(path), text).unwrap();
+        }
+        let config = root.path().join("explicit.toml");
+        std::fs::write(&config, "[format.java]\nindent_width=2\nstatic_imports=\"first\"\n[format.kotlin]\nindent_width=3\nalias_imports=\"last\"\n").unwrap();
+        let workspace = ScriptWorkspace::open(
+            root.path(),
+            Some(&config),
+            &[],
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        (root, workspace)
+    }
+
+    fn shared_java_workspace() -> (tempfile::TempDir, ScriptWorkspace) {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("src/p")).unwrap();
+        std::fs::create_dir_all(root.path().join("src/q")).unwrap();
+        std::fs::create_dir(root.path().join(".vlie")).unwrap();
+        std::fs::write(
+            root.path().join("src/p/Single.java"),
+            "package p; public class Single {}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.path().join("src/q/Use.java"),
+            "package q; class Use { Single field; }\n",
+        )
+        .unwrap();
+        let model = serde_json::json!({"version":3, "model_features":vlie_project::MODEL_FEATURES,
+            "build_files":{}, "module_edges_complete":true,
+            "modules":[{"id":"app", "path":".", "source_roots":[{"path":"src","kind":"source","language":"java"}],
+                "compilations":[
+                    {"name":"main","target_platform":"jvm","source_roots":["src"],"scopes":["main"],"classpath":[]},
+                    {"name":"alt","target_platform":"jvm","source_roots":["src"],"scopes":["alt"],"classpath":[]}
+                ]}]
+        });
+        std::fs::write(root.path().join(".vlie/project.json"), model.to_string()).unwrap();
+        let workspace =
+            ScriptWorkspace::open(root.path(), None, &[], &AtomicBool::new(false), |_| {}).unwrap();
+        (root, workspace)
+    }
+
+    #[test]
+    fn script_fix_collapses_equal_edits_from_independent_compilation_views() {
+        use vlie_script::Analysis;
+        let (_root, workspace) = shared_java_workspace();
+        let revision = workspace.live.revision();
+        let file = revision
+            .vfs
+            .lookup(&workspace.check.project_root.join("src/q/Use.java"))
+            .unwrap();
+        let ids = revision.vfs.ids_of(file);
+        assert_eq!(ids.len(), 2);
+        assert_ne!(
+            vlie_salsa::declaring_file(&revision.db, ids[0]),
+            vlie_salsa::declaring_file(&revision.db, ids[1])
+        );
+        let staged = super::CheckAnalysis::staged(
+            workspace.check,
+            revision.vfs,
+            revision.layout,
+            revision.config,
+        );
+        let tx = staged
+            .transaction_fix(&revision.db, "add-import:p.Single")
+            .expect("equal edits of one physical source are one offered fix");
+        assert_eq!(tx.file_edits.len(), 1);
+        assert_eq!(tx.file_edits[0].file, file);
+        let diagnostics = staged
+            .diagnostics(&revision.db, &[file], vlie_script::Fixes::Include)
+            .unwrap();
+        assert!(
+            diagnostics.iter().any(|finding| finding["fixes"]
+                .as_array()
+                .is_some_and(|fixes| fixes.iter().any(|fix| fix["id"] == "add-import:p.Single"))),
+            "{diagnostics:?}"
+        );
+        let sf = revision.db.lookup_file(file).unwrap();
+        assert!(
+            vlie_service::transaction::apply(sf.content(&revision.db), &tx.file_edits[0].edits)
+                .contains("import p.Single;")
+        );
+    }
+
+    #[test]
+    fn script_fix_refuses_a_physical_file_with_any_incomplete_view() {
+        use vlie_salsa::Db;
+        use vlie_script::{Analysis, TransactionHostError};
+        let (_root, workspace) = shared_java_workspace();
+        let revision = workspace.live.revision();
+        let path = workspace.check.project_root.join("src/q/Use.java");
+        let file = revision.vfs.lookup(&path).unwrap();
+        let ids = revision.vfs.ids_of(file);
+        assert_eq!(ids.len(), 2);
+        let capped = revision.db.lookup_file(ids[1]).unwrap();
+        revision.db.full_parse_observations().record(
+            ids[1],
+            capped.content_hash(&revision.db),
+            std::time::Duration::from_secs(6),
+        );
+        let report = vlie_analysis::compute_file_diagnostics(
+            &revision.db,
+            capped,
+            vlie_salsa::AvailabilityLevel::FullSemantic,
+        );
+        assert!(report.capped && !report.partial);
+        let staged = super::CheckAnalysis::staged(
+            workspace.check,
+            revision.vfs,
+            revision.layout,
+            revision.config,
+        );
+        let result = staged.transaction_fix(&revision.db, "add-import:p.Single");
+        assert!(
+            matches!(result, Err(TransactionHostError::FixNotFound(_))),
+            "{result:?}"
+        );
+        let diagnostics = staged
+            .diagnostics(&revision.db, &[file], vlie_script::Fixes::Include)
+            .unwrap();
+        assert!(!diagnostics.is_empty());
+        assert!(
+            diagnostics
+                .iter()
+                .all(|finding| finding["fixes"].as_array().is_some_and(Vec::is_empty)),
+            "{diagnostics:?}"
+        );
+    }
+
+    #[test]
+    fn script_format_uses_explicit_language_settings() {
+        let (_root, workspace) = configured_workspace();
+        let script = Script::text("inline", "tx.format(['A.java', 'B.kt'])")
+            .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+        let result = workspace
+            .run(
+                &script,
+                Arguments::Json(&Map::new()),
+                None,
+                Attached::Nothing,
+                &AtomicBool::new(false),
+            )
+            .result
+            .unwrap();
+        let diff = result.transaction_report.unwrap().diff;
+        assert!(diff.contains("+  Helper field;"), "{diff}");
+        assert!(diff.contains("+   val field: Later? = null"), "{diff}");
+    }
+
+    #[test]
+    fn staged_analysis_keeps_explicit_language_settings() {
+        use vlie_common::{AliasImports, StaticImports};
+        use vlie_script::Analysis;
+
+        let (_root, workspace) = configured_workspace();
+        let revision = workspace.live.revision();
+        let staged = super::CheckAnalysis::staged(
+            workspace.check,
+            revision.vfs,
+            revision.layout,
+            revision.config,
+        );
+        let java = staged
+            .vfs
+            .lookup(&staged.settings.project_root.join("A.java"))
+            .unwrap();
+        let kotlin = staged
+            .vfs
+            .lookup(&staged.settings.project_root.join("B.kt"))
+            .unwrap();
+        let java = staged.format_options(&revision.db, java);
+        let kotlin = staged.format_options(&revision.db, kotlin);
+        assert_eq!(java.indent_width, 2);
+        assert_eq!(java.imports.static_imports, StaticImports::First);
+        assert_eq!(kotlin.indent_width, 3);
+        assert_eq!(kotlin.imports.alias_imports, AliasImports::Last);
     }
 }

@@ -684,12 +684,11 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   the `dependsOn` edges in reverse post-order, so a source set comes
   before every source set it depends on. A `dependsOn` cycle ends the
   walk.
-- **Visible source sets:** `ProjectStructure::visible_source_sets` and
-  `ProjectStructure::visible_source_sets_for` give the source sets of a
-  library that a metadata compilation sees, most specific first, from
-  the per-platform resolutions (`PlatformResolution`) and the consuming
-  plugin's visibility rule (SPC-0160). The intersection rules follow the
-  Kotlin Gradle plugin:
+- **Visible source sets:** `ProjectStructure::visible_source_sets_for`
+  gives the source sets of a library that a metadata compilation sees,
+  most specific first, from the per-platform resolutions
+  (`PlatformResolution`) and the consuming plugin's visibility rule
+  (SPC-0160). The intersection rules follow the Kotlin Gradle plugin:
   - A platform compilation with `PlatformResolution::Variants` sees the
     union of the source sets of its variants, with a `-published` suffix
     stripped from each variant name.

@@ -14,8 +14,8 @@ use crate::{Error, Stream as Io, Token};
 /// Bound per-frame buffering while allowing large messages and chunks of stdio.
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
-/// The most a peer may make the listener buffer before it is admitted.
-const MAX_HELLO: usize = 4 * 1024;
+/// The maximum payload in either direction before admission.
+pub(crate) const MAX_HELLO: usize = 4 * 1024;
 
 /// An inclusive range of IPC protocol versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,9 +155,18 @@ pub struct Channel(Frames, u32);
 impl Channel {
     pub(crate) async fn connect(stream: Box<dyn Io>, hello: &Hello) -> Result<Self, Error> {
         let mut frames = framed(stream);
+        frames.codec_mut().set_max_frame_length(MAX_HELLO);
+        if hello.build_id.len().saturating_add(hello.token.len()) > MAX_HELLO {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "the IPC Hello exceeds 4 KiB",
+            )
+            .into());
+        }
         send(&mut frames, hello).await?;
         match receive(&mut frames).await? {
             Some(Handshake::Accept(version)) if hello.versions.contains(version) => {
+                frames.codec_mut().set_max_frame_length(MAX_FRAME);
                 Ok(Self(frames, version))
             }
             Some(Handshake::Accept(accepted)) => Err(Error::Unoffered {
@@ -187,7 +196,6 @@ impl Channel {
         {
             return Err(Error::Unauthenticated);
         }
-        frames.codec_mut().set_max_frame_length(MAX_FRAME);
         if expected.build_id.is_some_and(|id| id != hello.build_id) {
             send(&mut frames, &Handshake::Refuse(Refusal::Build)).await?;
             return Err(Error::Refused(Refusal::Build));
@@ -201,6 +209,7 @@ impl Channel {
             });
         };
         send(&mut frames, &Handshake::Accept(version)).await?;
+        frames.codec_mut().set_max_frame_length(MAX_FRAME);
         Ok(Self(frames, version))
     }
 
@@ -322,6 +331,110 @@ mod tests {
         let mut bytes = [0; 6];
         peer.read_exact(&mut bytes).await.unwrap();
         assert_eq!(bytes, [0, 0, 0, 2, 2, 8]);
+    }
+
+    #[tokio::test]
+    async fn hello_limit_is_enforced_before_admission() {
+        let versions = VersionRange { min: 9, max: 9 };
+        let expected = Expected {
+            build_id: None,
+            token: None,
+            versions,
+        };
+        for size in [MAX_HELLO, MAX_HELLO + 1] {
+            let base = Hello::new(&"x".repeat(MAX_HELLO - 16), versions, "");
+            let extra = size - postcard::to_allocvec(&base).unwrap().len();
+            let hello = Hello::new(&"x".repeat(base.build_id.len() + extra), versions, "");
+            assert_eq!(postcard::to_allocvec(&hello).unwrap().len(), size);
+            let (local, peer) = duplex(MAX_HELLO * 3);
+            let following = Message::Response {
+                id: 8,
+                payload: vec![0; MAX_HELLO],
+            };
+            let client = async {
+                let mut frames = framed(peer);
+                send(&mut frames, &hello).await.unwrap();
+                // The following frame may already be buffered before admission.
+                send(&mut frames, &following).await.unwrap();
+                receive::<Handshake, _>(&mut frames).await
+            };
+            let server = async {
+                let mut channel = Channel::accept(Box::new(local), &expected).await?;
+                assert_eq!(channel.receive().await?, Some(following.clone()));
+                Ok::<_, Error>(())
+            };
+            let (client, server) = tokio::join!(client, server);
+            if size == MAX_HELLO {
+                assert_eq!(client.unwrap(), Some(Handshake::Accept(9)));
+                server.unwrap();
+            } else {
+                assert!(matches!(server, Err(Error::Io(_))));
+                assert!(matches!(client, Err(_) | Ok(None)));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn clients_bound_both_handshake_frames() {
+        use futures_util::poll;
+        use std::{pin::pin, task::Poll};
+        let versions = VersionRange { min: 9, max: 9 };
+        for size in [MAX_HELLO, MAX_HELLO + 1] {
+            let oversized = Hello::new(&"x".repeat(size), versions, "");
+            let (local, mut peer) = duplex(MAX_HELLO * 2);
+            let server = async {
+                let mut prefix = [0; 4];
+                if peer.read_exact(&mut prefix).await.is_ok() {
+                    send(&mut framed(peer), &Handshake::Accept(9))
+                        .await
+                        .unwrap();
+                    Some(prefix)
+                } else {
+                    None
+                }
+            };
+            let (client, observed) =
+                tokio::join!(Channel::connect(Box::new(local), &oversized), server);
+            let Err(Error::Io(error)) = client else {
+                panic!("oversized Hello must fail");
+            };
+            if size > MAX_HELLO {
+                assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+                assert_eq!(error.to_string(), "the IPC Hello exceeds 4 KiB");
+            }
+            assert_eq!(observed, None);
+        }
+
+        let (local, peer) = duplex(MAX_HELLO * 2);
+        let hello = Hello::new("build", versions, "");
+        let mut client = pin!(Channel::connect(Box::new(local), &hello));
+        assert!(poll!(&mut client).is_pending());
+        let mut frames = framed(peer);
+        receive::<Hello, _>(&mut frames).await.unwrap().unwrap();
+        // Only the oversize length prefix is needed for immediate rejection.
+        frames
+            .get_mut()
+            .write_all(&u32::try_from(MAX_HELLO + 1).unwrap().to_be_bytes())
+            .await
+            .unwrap();
+        assert!(matches!(poll!(&mut client), Poll::Ready(Err(Error::Io(_)))));
+
+        let (local, peer) = duplex(MAX_HELLO * 2);
+        let message = Message::Response {
+            id: 8,
+            payload: vec![0; MAX_HELLO],
+        };
+        let server = async {
+            let mut frames = framed(peer);
+            receive::<Hello, _>(&mut frames).await.unwrap().unwrap();
+            send(&mut frames, &Handshake::Accept(9)).await.unwrap();
+            send(&mut frames, &message).await.unwrap();
+        };
+        let client = async {
+            let mut channel = Channel::connect(Box::new(local), &hello).await.unwrap();
+            assert_eq!(channel.receive().await.unwrap(), Some(message.clone()));
+        };
+        tokio::join!(client, server);
     }
 
     #[tokio::test]

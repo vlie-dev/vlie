@@ -20,61 +20,16 @@
 //! hands out only after the write, once every snapshot of the old revision
 //! has dropped.
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+mod snapshots;
 
-use parking_lot::Mutex;
-use vlie_salsa::VlieDatabase;
+use std::time::Instant;
+
+pub(crate) use self::snapshots::{
+    Breach, Claim, ClaimSlot, MAX_OUTSTANDING_SNAPSHOTS, SnapshotGuard,
+};
 
 use crate::server::ServerState;
 use crate::window;
-
-/// Live snapshots a main-loop write tolerates before the guard drops the
-/// unclaimed ones (REQ-8796).
-pub(crate) const MAX_OUTSTANDING_SNAPSHOTS: usize = 16;
-
-/// The window in which repeated breaches warn the user (REQ-8796).
-const BREACH_WINDOW: Duration = Duration::from_secs(60);
-
-/// Breaches within [`BREACH_WINDOW`] that warn the user (REQ-8796).
-const WARN_BREACH_THRESHOLD: usize = 3;
-
-/// A weak reference to a [`Claim`]'s snapshot slot so a superseding
-/// cancellation can drop an unclaimed snapshot before an analysis thread takes
-/// it (`REQ-1355`).
-pub(crate) type ClaimSlot = Weak<Mutex<Option<VlieDatabase>>>;
-
-/// A snapshot handed to an analysis thread, which the thread claims when
-/// the run starts, unless the guard or a superseding request dropped it first.
-pub(crate) struct Claim(Arc<Mutex<Option<VlieDatabase>>>);
-
-impl Claim {
-    /// The snapshot, or `None` when the guard or a superseding request dropped
-    /// it before the run started.
-    pub(crate) fn take(self) -> Option<VlieDatabase> {
-        // The mutex holds only `Option<VlieDatabase>`, and every caller
-        // performs a single `Option::take` with no intermediate state, so no
-        // partial update can escape even if another thread poisoned the lock.
-        self.0.lock().take()
-    }
-
-    /// A weak handle to this claim's snapshot slot.
-    pub(crate) fn slot(&self) -> ClaimSlot {
-        Arc::downgrade(&self.0)
-    }
-
-    /// Drop the snapshot held in `slot` if no analysis thread has claimed it
-    /// yet.
-    pub(crate) fn release(slot: &ClaimSlot) {
-        if let Some(slot) = slot.upgrade() {
-            // The mutex holds only `Option<VlieDatabase>` and only ever runs
-            // a single `Option::take`, so recovering a poisoned lock cannot
-            // expose a partial update.
-            drop(slot.lock().take());
-        }
-    }
-}
 
 /// The main-loop write a guard check comes before, which the breach log
 /// names so a report of one says what the write was (REQ-8796).
@@ -123,77 +78,6 @@ impl Update {
     }
 }
 
-/// What [`SnapshotGuard::breach`] did for a write that found more than
-/// [`MAX_OUTSTANDING_SNAPSHOTS`] live snapshots.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Breach {
-    /// Snapshots dropped before any analysis thread claimed them.
-    pub(crate) released: usize,
-    /// Breaches within [`BREACH_WINDOW`], this one included.
-    pub(crate) breaches_in_window: usize,
-    /// Whether this breach warns the user through `window/showMessage`.
-    pub(crate) warn_user: bool,
-}
-
-/// The snapshots handed to analysis threads and the recent breaches
-/// (REQ-8796).
-#[derive(Default)]
-pub(crate) struct SnapshotGuard {
-    /// Each handed-off snapshot's slot. The run owns the slot, so one the
-    /// runtime drops unrun drops its snapshot too.
-    unclaimed: Vec<Weak<Mutex<Option<VlieDatabase>>>>,
-    breaches: VecDeque<Instant>,
-    last_warned: Option<Instant>,
-}
-
-impl SnapshotGuard {
-    /// Hold `snapshot` for the run an analysis thread starts, so a breach
-    /// can drop it while the run waits for a thread.
-    pub(crate) fn hand_off(&mut self, snapshot: VlieDatabase) -> Claim {
-        self.unclaimed.retain(|slot| slot.strong_count() > 0);
-        let slot = Arc::new(Mutex::new(Some(snapshot)));
-        self.unclaimed.push(Arc::downgrade(&slot));
-        Claim(slot)
-    }
-
-    /// Drop every snapshot no analysis thread has claimed, and record the
-    /// breach at `now`.
-    pub(crate) fn breach(&mut self, now: Instant) -> Breach {
-        let released: Vec<VlieDatabase> = self
-            .unclaimed
-            .drain(..)
-            .filter_map(|slot| slot.upgrade())
-            .filter_map(|slot| {
-                // The mutex holds only `Option<VlieDatabase>` and only ever
-                // runs a single `Option::take`, so recovering a poisoned lock
-                // cannot expose a partial update.
-                slot.lock().take()
-            })
-            .collect();
-        while self
-            .breaches
-            .front()
-            .is_some_and(|&earlier| now.saturating_duration_since(earlier) > BREACH_WINDOW)
-        {
-            self.breaches.pop_front();
-        }
-        self.breaches.push_back(now);
-        let breaches_in_window = self.breaches.len();
-        let warn_user = breaches_in_window >= WARN_BREACH_THRESHOLD
-            && self
-                .last_warned
-                .is_none_or(|prev| now.saturating_duration_since(prev) >= BREACH_WINDOW);
-        if warn_user {
-            self.last_warned = Some(now);
-        }
-        Breach {
-            released: released.len(),
-            breaches_in_window,
-            warn_user,
-        }
-    }
-}
-
 impl ServerState {
     /// Guard `update`, the main-loop write about to happen, against runaway
     /// snapshots (REQ-8796). Call it only before a write that changes an
@@ -201,6 +85,13 @@ impl ServerState {
     /// write in `db_mutations`, which tells a deferred request a write
     /// landed.
     pub(crate) fn before_db_mutation(&mut self, update: Update) {
+        self.record_db_mutation(update);
+        self.guard_snapshots(update, Instant::now());
+    }
+
+    /// Record a completed or imminent database mutation without checking
+    /// outstanding snapshots.
+    pub(crate) fn record_db_mutation(&mut self, update: Update) {
         match update {
             Update::UsageCounts | Update::Sweep => {}
             Update::DocumentEdit => {
@@ -218,7 +109,6 @@ impl ServerState {
         }
         self.workspace.db_mutations += 1;
         self.workspace.gates.before_write();
-        self.guard_snapshots(update, Instant::now());
     }
 
     /// The check of [`Self::before_db_mutation`] at `now`, with the breach it
@@ -271,6 +161,7 @@ pub(crate) mod tests {
     mod wire_server;
 
     use std::sync::mpsc;
+    use std::time::Duration;
 
     use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
     use salsa::Database;
@@ -278,10 +169,10 @@ pub(crate) mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
     use tokio::sync::mpsc::{Receiver, Sender, channel};
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+    use vlie_salsa::VlieDatabase;
 
     use super::*;
     use crate::bridge::Client;
-    use crate::capabilities::CapabilityFilter;
 
     /// How long one wait for a wire message lasts before the test fails.
     const PATIENCE: Duration = Duration::from_secs(30);
@@ -316,17 +207,16 @@ pub(crate) mod tests {
         pub(crate) fn capture() -> (Client, Wire) {
             let (client_io, server_io) = tokio::io::duplex(1 << 16);
             let (server_read, server_write) = tokio::io::split(server_io);
-            let (main_loop, socket) =
-                async_lsp::MainLoop::new_server(|_| async_lsp::router::Router::new(()));
+            let (session, client) =
+                crate::transport::Session::new(|_| async_lsp::router::Router::new(()));
             tokio::spawn(async move {
-                let _ = main_loop
+                let _ = session
                     .run(
                         futures::io::BufReader::new(server_read.compat()),
                         server_write.compat_write(),
                     )
                     .await;
             });
-            let client = Client::new(socket, Arc::new(CapabilityFilter::new()));
             (client, Wire::over(client_io))
         }
 
@@ -511,61 +401,6 @@ pub(crate) mod tests {
                 return;
             }
         }
-    }
-
-    /// REQ-8796: the third breach within 60 seconds warns, a fourth within
-    /// the minute after a warning doesn't, a breach once it passed warns
-    /// again, and three breaches spread over more than 60 seconds never do.
-    #[test]
-    fn three_breaches_within_sixty_seconds_warn_once_a_minute() {
-        let t0 = Instant::now();
-        let at = |seconds| t0 + Duration::from_secs(seconds);
-        let mut guard = SnapshotGuard::default();
-        let windows: Vec<(usize, bool)> = [0, 10, 20, 30, 85, 88]
-            .into_iter()
-            .map(|seconds| {
-                let breach = guard.breach(at(seconds));
-                (breach.breaches_in_window, breach.warn_user)
-            })
-            .collect();
-        assert_eq!(
-            windows,
-            [
-                (1, false),
-                (2, false),
-                (3, true),
-                (4, false),
-                // 30 s and 85 s are still in the window, 0 s to 20 s aren't.
-                (2, false),
-                (3, true),
-            ]
-        );
-
-        let mut spread = SnapshotGuard::default();
-        assert!(!spread.breach(at(0)).warn_user);
-        assert!(!spread.breach(at(30)).warn_user);
-        let expired = spread.breach(at(61));
-        assert_eq!(expired.breaches_in_window, 2);
-        assert!(!expired.warn_user);
-    }
-
-    /// REQ-8796: a breach drops the snapshot of a run no thread claimed, so
-    /// a write needn't wait for one, and leaves the claimed one to the
-    /// write's cancellation.
-    #[test]
-    fn a_breach_drops_only_unclaimed_snapshots() {
-        let db = VlieDatabase::new();
-        let mut guard = SnapshotGuard::default();
-        let queued = guard.hand_off(db.clone());
-        let started = guard.hand_off(db.clone());
-        let running = started.take().unwrap();
-        assert_eq!(db.outstanding_snapshots(), 2);
-
-        assert_eq!(guard.breach(Instant::now()).released, 1);
-        assert_eq!(db.outstanding_snapshots(), 1);
-        assert!(queued.take().is_none(), "the run finds its snapshot gone");
-        drop(running);
-        assert_eq!(db.outstanding_snapshots(), 0);
     }
 
     /// REQ-8796: sixteen live snapshots at a write leave the guard idle,
@@ -787,7 +622,6 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn main_loop_write_cancels_in_flight_worker_snapshot_below_limit() {
         use salsa::Database as _;
-        use std::sync::mpsc;
         use vlie_common::{FileId, Language};
         use vlie_salsa::{Durability, VfsChange, apply_vfs_changes};
 

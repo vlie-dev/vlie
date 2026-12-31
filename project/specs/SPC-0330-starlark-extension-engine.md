@@ -275,9 +275,15 @@ with the same `id` as a bundled extension replaces the bundled one; two
 in-project extensions declaring the same `id` are both refused.
 `StarlarkHost::load_source` also refuses an id already installed on the
 host and retains the first extension and its descriptor. Refused
-manifests and duplicate IDs are returned as `RefusedExtension`s, which
+manifests, symbolic links along `.vlie/extensions` or extension
+subdirectories (reported in both trusted and untrusted workspaces,
+except a symlinked `.vlie` with no `extensions` subdirectory behind it),
+and duplicate IDs are returned as `RefusedExtension`s, which
 `vlie check` prints as warnings on stderr and `vlie lsp` logs
-(`REQ-1459`).
+(`REQ-1459`). Extension configuration files and their resolved imports,
+archives included, are read through authorized handles. A confined
+worker resolves no link in an import's name and refuses one it can't
+reach under its grants (`SPC-0150`, `SPC-0755`).
 
 Daemon script calls whose launch permits in-process execution use the
 shared scheduler (`SPC-0755`). Script exploration without a semantic
@@ -657,15 +663,20 @@ converts slash-separated logical paths back to native paths for
 filesystem resolution, staging, and writing, including Windows verbatim
 paths. The host retains only owned transaction data. Quick fixes offered
 through several compilation views of a shared source are compared and
-staged on the declaring file. The host merges primitive edits on the
-original snapshot, then organizes imports and formats selected files on
-their staged text. Both postprocessing calls select existing source
-files from the snapshot. Files created in the same transaction require a
-later evaluation after creation. The merge checks ranges, overlap,
-staleness and targets, and by default checks for additional syntax
-errors (`parse_ok`). `verify = none` omits this final syntax check.
-`verify = no_new_errors` also runs the semantic gate (`SPC-0350`) on the
-merged staged set before `dry_run` returns or `commit` writes, returning
+staged using the VFS identity of the physical file, including views from
+independent compilations. When any analyzed view of that source is
+partial or capped, the host neither offers its quick fixes in script
+diagnostics nor resolves them for `tx.apply_fix`. Staged overlay
+diagnostics use the same reporting mechanism and effective format
+settings. The host merges primitive edits on the original snapshot, then
+organizes imports and formats selected files on their staged text. Both
+postprocessing calls select existing source files from the snapshot.
+Files created in the same transaction require a later evaluation after
+creation. The merge checks ranges, overlap, staleness and targets, and
+by default checks for additional syntax errors (`parse_ok`).
+`verify = none` omits this final syntax check. `verify = no_new_errors`
+also runs the semantic gate (`SPC-0350`) on the merged staged set before
+`dry_run` returns or `commit` writes, returning
 `diagnostics_delta: {fixed, introduced}` with each introduced error in
 the CLI's JSON shape and rolling back with status `rolled_back` and zero
 writes when any new error-level diagnostic appears. Staging evaluations
@@ -1025,7 +1036,10 @@ a name that isn't bundled is refused there with a message that names
 workspace. Bundled scripts, inline text, and files from elsewhere run
 without trust. A `.star` file is read as an entry file is: it has to be
 a regular file of at most `MAX_SOURCE_BYTES`, and never more than that
-is read (`REQ-8813`).
+is read (`REQ-8813`). Source, configuration and configuration-import
+reads use the common filesystem boundary (SPC-0140). Size and type
+checks use the opened file, and archive imports read the authorized
+archive handle.
 
 The bundled script `deprecated-callers`
 (`extensions/deprecated-callers/`) lists the callers of every method and

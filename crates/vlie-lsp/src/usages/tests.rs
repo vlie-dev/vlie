@@ -70,6 +70,136 @@ fn collectors_wait_for_the_same_workspace_across_processes() {
     assert!(child.wait().unwrap().success());
 }
 
+/// Live membership retires closed sources and their views, preserves editor
+/// overlays, and keeps the writeback order of the surviving sources.
+#[tokio::test]
+async fn review_usage_store_membership_tracks_and_retires_in_order() {
+    use gen_lsp_types::{DidCloseTextDocumentParams, DidOpenTextDocumentParams};
+    use serde_json::json;
+    use vlie_vfs::ChangeKind;
+
+    let mut membership = StoreFiles::default();
+    membership.insert(FileId::new(0));
+    let capacity = membership.positions.capacity();
+    membership.remove(FileId::new(0));
+    for id in 1..16 {
+        membership.insert(FileId::new(id));
+        membership.remove(FileId::new(id));
+        assert_eq!(membership.positions.capacity(), capacity);
+    }
+    for id in 0..1_000 {
+        membership.insert(FileId::new(id));
+    }
+    assert!(membership.positions.capacity() >= 1_000);
+    for id in 0..1_000 {
+        membership.remove(FileId::new(id));
+    }
+    assert!(membership.iter().next().is_none());
+    assert!(membership.positions.is_empty());
+    assert!(membership.positions.capacity() > 0 && membership.positions.capacity() <= 64);
+
+    for extension in ["java", "kt"] {
+        let root = tempfile::tempdir().unwrap();
+        let src = root.path().join("src");
+        std::fs::create_dir(&src).unwrap();
+        let a = src.join(format!("A.{extension}"));
+        let b = src.join(format!("B.{extension}"));
+        let c = src.join(format!("C.{extension}"));
+        for (path, text) in [(&a, "class A {}"), (&b, "class B {}"), (&c, "class C {}")] {
+            std::fs::write(path, text).unwrap();
+        }
+        let mut state = ServerState::for_test();
+        let report = vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            root.path(),
+        );
+        let a_id = state.workspace.vfs.lookup(&a).unwrap();
+        let b_id = state.workspace.vfs.lookup(&b).unwrap();
+        let c_id = state.workspace.vfs.lookup(&c).unwrap();
+        // Supply a deliberately non-numeric order and two overlapping stores.
+        let order = vec![c_id, a_id, b_id];
+        assert_eq!(report.files_indexed.len(), order.len());
+        state.workspace.layout = report.layout;
+        for folder in [root.path(), src.as_path()] {
+            let store =
+                vlie_def::persist::open_workspace_store(folder, &vlie_service::workspace_indexes())
+                    .unwrap();
+            state
+                .workspace
+                .usages
+                .add_store(folder, store, order.clone());
+        }
+        let assert_order = |state: &ServerState, expected: &[FileId]| {
+            for folder in &state.workspace.usages.stores {
+                assert_eq!(folder.files.iter().copied().collect::<Vec<_>>(), expected);
+            }
+        };
+        state.workspace.usages.track(&state.workspace.vfs, a_id);
+        assert_order(&state, &order);
+
+        std::fs::remove_file(&a).unwrap();
+        crate::disk_sync::sync_paths(&mut state, [(a.clone(), ChangeKind::Deleted)]);
+        assert!(state.workspace.db.lookup_file(a_id).is_none());
+        assert_order(&state, &[c_id, b_id]);
+
+        // The native disk event cannot retire an open document. Closing it
+        // after deletion must remove the source from both stores.
+        let uri = crate::uri::from_path(&b);
+        let open: DidOpenTextDocumentParams = serde_json::from_value(json!({
+            "textDocument": {"uri": uri, "languageId": if extension == "java" {"java"} else {"kotlin"},
+                "version": 1, "text": "class B {}"}
+        })).unwrap();
+        state.did_open(open);
+        std::fs::remove_file(&b).unwrap();
+        crate::disk_sync::sync_paths(&mut state, [(b, ChangeKind::Deleted)]);
+        assert_order(&state, &[c_id, b_id]);
+        let close: DidCloseTextDocumentParams = serde_json::from_value(json!({
+            "textDocument": {"uri": uri}
+        }))
+        .unwrap();
+        state.did_close(close);
+        assert!(state.workspace.db.lookup_file(b_id).is_none());
+        assert_order(&state, &[c_id]);
+
+        std::fs::write(&a, "class A {}\n").unwrap();
+        crate::workspace::sync_source(&mut state, &a, ChangeKind::Created);
+        assert_eq!(state.workspace.vfs.lookup(&a), Some(a_id));
+        assert_order(&state, &[c_id, a_id]);
+
+        // A provisional copy selected ahead of discovery is tracked until
+        // discovery actually rejects it. Include a secondary compilation
+        // view that is not listed as a workspace member.
+        state.roots = vec![root.path().to_path_buf()];
+        let copy = src.join(format!("Z.{extension}"));
+        std::fs::write(&copy, "class C {}").unwrap();
+        crate::disk_sync::sync_paths(&mut state, [(copy.clone(), ChangeKind::Created)]);
+        let copy_id = state.workspace.vfs.lookup(&copy).unwrap();
+        let view = state.workspace.vfs.add_view(copy_id);
+        let language = if extension == "java" {
+            vlie_common::Language::Java
+        } else {
+            vlie_common::Language::Kotlin
+        };
+        vlie_salsa::apply_vfs_changes(
+            &mut state.workspace.db,
+            &[vlie_salsa::VfsChange::create(
+                view,
+                Arc::from("class C {}"),
+                language,
+                vlie_common::logical_path(&copy),
+                salsa::Durability::MEDIUM,
+            )],
+        );
+        state.workspace.usages.track(&state.workspace.vfs, view);
+        assert_order(&state, &[c_id, a_id, copy_id, view]);
+        crate::disk_sync::reconcile_now(&mut state);
+        assert!(state.workspace.db.lookup_file(copy_id).is_none());
+        assert!(state.workspace.db.lookup_file(view).is_none());
+        assert_order(&state, &[c_id, a_id]);
+    }
+}
+
 /// An edit schedules fresh counts after the debounce, whether or not a
 /// collection was running (REQ-3988).
 #[test]

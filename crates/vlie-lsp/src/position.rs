@@ -89,6 +89,13 @@ impl<'a> PositionCodec<'a> {
         }
         let start = self.lines.line_start(position.line);
         let end = self.line_end(position.line);
+        if self.encoding == Encoding::Utf8 {
+            let mut offset = start + position.character.min(end - start);
+            while !self.text.is_char_boundary(offset as usize) {
+                offset -= 1;
+            }
+            return offset;
+        }
         let line = &self.text[start as usize..end as usize];
         let mut units = 0u32;
         for (byte, c) in line.char_indices() {
@@ -241,6 +248,18 @@ mod tests {
             assert_eq!(codec.position(7), pos(0, line_end));
             assert_eq!(codec.position(8), pos(1, 0));
         }
+    }
+
+    #[test]
+    fn utf8_offsets_clamp_on_long_lines() {
+        let text = format!("{}😀x\r\n", "a".repeat(100_000));
+        let lines = LineIndex::new(&text);
+        let codec = PositionCodec::new(Encoding::Utf8, &text, &lines);
+        for col in 100_000..100_004 {
+            assert_eq!(codec.offset(pos(0, col)), 100_000);
+        }
+        assert_eq!(codec.offset(pos(0, u32::MAX)), 100_005);
+        assert_eq!(codec.offset(pos(u32::MAX, u32::MAX)), 100_007);
     }
 
     /// A UTF-16 position inside a surrogate pair maps to the character's

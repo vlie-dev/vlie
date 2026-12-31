@@ -97,6 +97,60 @@ fn daemon_management_stops_open_mcp() {
     reader.join().unwrap();
 }
 
+/// The server's own shutdown terminates each live subscription explicitly.
+#[test]
+fn daemon_shutdown_completes_live_mcp_subscriptions() {
+    let (home, root) = (Home::new(), project());
+    let mut agent = McpClient::start(home.vlie(), root.path());
+    let subscription_key = "io.modelcontextprotocol/subscriptionId";
+    for id in 1..=32 {
+        agent.send(
+            Some(id),
+            "subscriptions/listen",
+            json!({"notifications":{}}),
+        );
+        let ack = agent.receive();
+        assert_eq!(
+            ack["method"], "notifications/subscriptions/acknowledged",
+            "{ack}"
+        );
+        assert_eq!(ack["params"]["_meta"][subscription_key], id, "{ack}");
+    }
+    agent.send(None, "notifications/cancelled", json!({"requestId":2}));
+    agent.send(Some(33), "ping", json!({}));
+    assert_eq!(agent.receive()["id"], 33);
+    assert!(
+        home.vlie()
+            .args(["daemon", "stop"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut remaining: std::collections::BTreeSet<_> = (1..=32).filter(|id| *id != 2).collect();
+    for _ in 0..31 {
+        let cancelled = agent.receive();
+        let id = cancelled["params"]["requestId"].as_u64().unwrap();
+        assert!(remaining.remove(&id), "unexpected subscription {id}");
+        assert_eq!(
+            cancelled["method"], "notifications/cancelled",
+            "{cancelled}"
+        );
+        assert_eq!(cancelled["params"]["requestId"], id, "{cancelled}");
+        assert_eq!(
+            cancelled["params"]["_meta"][subscription_key], id,
+            "{cancelled}"
+        );
+        let complete = agent.receive();
+        assert_eq!(complete["id"], id, "{complete}");
+        assert_eq!(complete["result"]["resultType"], "complete", "{complete}");
+        assert_eq!(
+            complete["result"]["_meta"][subscription_key], id,
+            "{complete}"
+        );
+    }
+    assert!(remaining.is_empty());
+}
+
 /// What `answer`'s script gave, as text.
 fn text(answer: &Value) -> &str {
     assert_eq!(answer["isError"], false, "{answer}");

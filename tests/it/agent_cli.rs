@@ -21,6 +21,7 @@ use vlie::agent_setup::command;
 use vlie::agent_setup::command::Console;
 use vlie::agent_setup::command::DaemonEnv;
 use vlie::agent_setup::command::Host;
+use vlie::agent_setup::skills::LOCK_FILE_NAME;
 use vlie::cli::Cli;
 use vlie::cli::Commands;
 
@@ -89,6 +90,13 @@ impl Fixture {
             }
         }
         files
+    }
+
+    /// Locks stay in place across uninstall so concurrent callers serialize.
+    fn skill_locks(&self) -> impl Iterator<Item = (PathBuf, Vec<u8>)> {
+        self.files()
+            .into_iter()
+            .filter(|(path, _)| path.file_name().is_some_and(|name| name == LOCK_FILE_NAME))
     }
 
     /// Every file and directory under the home and the project.
@@ -374,6 +382,11 @@ fn setup_update_and_uninstall_preview_every_file_they_touch() {
 
     let uninstall = fixture.apply_as_previewed(&["uninstall"]);
     assert!(uninstall.contains("-vlie-skill-version: "), "{uninstall}");
+    assert!(
+        !uninstall
+            .lines()
+            .any(|line| { line.starts_with("delete ") && line.ends_with(LOCK_FILE_NAME) })
+    );
 }
 
 #[test]
@@ -489,7 +502,7 @@ fn uninstall_gives_back_the_original_files_of_every_agent() {
             CURSOR.replace("// mine\n  ", "").as_str(),
         );
         fixture.write("project/.zed/settings.json", CURSOR);
-        let before = fixture.files();
+        let mut before = fixture.files();
 
         fixture.ok(&[
             "setup", "--agent", "all", "--scope", scope, "--hooks", "--yes",
@@ -525,6 +538,7 @@ fn uninstall_gives_back_the_original_files_of_every_agent() {
             assert_ne!(script.metadata().unwrap().permissions().mode() & 0o100, 0);
         }
         assert_ne!(fixture.files(), before, "{scope}");
+        before.extend(fixture.skill_locks());
         fixture.ok(&["uninstall", "--scope", scope, "--yes"]);
 
         assert_eq!(fixture.files(), before, "{scope}");
@@ -731,7 +745,7 @@ fn hooks_are_opt_in_previewed_and_round_trip() {
             &path,
             "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n",
         );
-        let before = fixture.files();
+        let mut before = fixture.files();
         fixture.ok(&["setup", "--agent", "cursor", "--scope", scope, "--yes"]);
         assert!(!fixture.read(&path).contains("vlie agent hook"));
         let preview = fixture.ok(&[
@@ -760,6 +774,7 @@ fn hooks_are_opt_in_previewed_and_round_trip() {
                 .ok(&["status", "--agent", "cursor", "--scope", scope])
                 .contains("post-edit hook")
         );
+        before.extend(fixture.skill_locks());
         fixture.ok(&["uninstall", "--scope", scope, "--yes"]);
         assert_eq!(fixture.files(), before);
     }
@@ -770,8 +785,9 @@ fn uninstall_keeps_a_hook_that_was_present_before_setup() {
     let fixture = Fixture::new();
     let path = "home/.cursor/hooks.json";
     fixture.write(path, "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"vlie agent hook --agent cursor\",\"matcher\":\"Edit|Write|MultiEdit|edit_file|write_file\"}]}}\n");
-    let before = fixture.files();
+    let mut before = fixture.files();
     fixture.ok(&["setup", "--agent", "cursor", "--hooks", "--yes"]);
+    before.extend(fixture.skill_locks());
     fixture.ok(&["uninstall", "--agent", "cursor", "--yes"]);
     assert_eq!(fixture.files(), before);
 }

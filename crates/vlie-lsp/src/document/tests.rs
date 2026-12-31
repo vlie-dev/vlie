@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use gen_lsp_types::{TextDocumentIdentifier, Uri};
+use gen_lsp_types::{TextDocumentContentChangeEvent, TextDocumentIdentifier, Uri};
 
 use super::*;
 
@@ -565,6 +565,85 @@ fn partial(start: u32, end: u32, text: &str) -> TextDocumentContentChangeEvent {
     )
 }
 
+/// A malformed range in the middle of one notification cannot apply either
+/// its valid prefix or its invalid suffix. A full open resynchronizes it.
+#[tokio::test]
+async fn review_sync_reversed_range_rejects_the_whole_notification() {
+    use crate::guard::tests::Wire;
+    use serde_json::json;
+
+    let mut wire = Wire::serve(|_| {});
+    wire.initialize_full(json!({"textDocument": {"diagnostic": {}}}))
+        .await;
+    for (uri, language, text) in [
+        ("file:///review/A.java", "java", "class A {}"),
+        ("file:///review/B.kt", "kotlin", "class B"),
+    ] {
+        wire.notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": uri, "languageId": language, "version": 1, "text": text
+            }}),
+        )
+        .await;
+        wire.notify("textDocument/didChange", json!({
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [
+                {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "text": "//prefix"},
+                {"range": {"start": {"line": 0, "character": 5}, "end": {"line": 0, "character": 1}}, "text": "invalid"}
+            ]
+        })).await;
+        wire.send_request(
+            110,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+        assert_eq!(wire.response(110).await["error"]["code"], -32801);
+        wire.until(|message| {
+            message["method"] == "window/logMessage"
+                && message["params"]["message"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("reversed range"))
+        })
+        .await;
+        wire.notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {
+                "uri": uri, "languageId": language, "version": 3, "text": text
+            }}),
+        )
+        .await;
+        wire.send_request(
+            111,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+        assert_ne!(wire.response(111).await["error"]["code"], -32801);
+    }
+}
+
+#[tokio::test]
+async fn review_sync_invalid_batch_leaves_version_and_text_untouched() {
+    let mut state = ServerState::for_test();
+    let path = Path::new("/w/A.java");
+    open(&mut state, "/w/A.java", "class A {}");
+    state.did_change(DidChangeTextDocumentParams {
+        text_document: gen_lsp_types::VersionedTextDocumentIdentifier {
+            text_document_identifier: TextDocumentIdentifier {
+                uri: uri::from_path(path),
+            },
+            version: 2,
+        },
+        content_changes: vec![partial(0, 0, "//"), partial(5, 1, "bad")],
+    });
+    let document = &state.open[path];
+    assert_eq!(document.version, 1);
+    let source = state.workspace.db.lookup_file(document.file).unwrap();
+    assert_eq!(source.content(&state.workspace.db).as_ref(), "class A {}");
+}
+
 /// REQ-8019: every pair and triple of small changes, in any order and
 /// overlap, reduces to an edit that turns the original into the text the
 /// changes give one by one, with no unchanged character at either end.
@@ -586,7 +665,7 @@ fn a_batch_of_changes_reduces_to_one_edit() {
             expected.replace_range((start as usize).min(end)..end, text);
         }
         let changes = batch.iter().map(|&(s, e, t)| partial(s, e, t)).collect();
-        match coalesce_changes(Encoding::Utf8, ORIGINAL, changes) {
+        match coalesce_changes(Encoding::Utf8, ORIGINAL, changes).unwrap() {
             ContentUpdate::Edit { range, inserted } => {
                 let range = range.start as usize..range.end as usize;
                 let replaced = &ORIGINAL[range.clone()];
@@ -648,7 +727,7 @@ fn the_coalesced_edit_spans_only_changed_bytes() {
         (vec![partial(1, 4, "bXd")], edit(2..3, "X")),
     ];
     for (changes, expected) in cases {
-        let update = coalesce_changes(Encoding::Utf8, "abcdef", changes.clone());
+        let update = coalesce_changes(Encoding::Utf8, "abcdef", changes.clone()).unwrap();
         assert_eq!(update, expected, "{changes:?}");
     }
 }
@@ -755,7 +834,7 @@ async fn stale_document_changes_do_not_replace_newer_text() {
 
 #[test]
 fn an_empty_batch_or_a_whole_document_change_has_no_single_edit() {
-    let empty = coalesce_changes(Encoding::Utf8, "ab", Vec::new());
+    let empty = coalesce_changes(Encoding::Utf8, "ab", Vec::new()).unwrap();
     assert_eq!(empty, ContentUpdate::Replace("ab".to_owned()));
     let whole = TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
         gen_lsp_types::TextDocumentContentChangeWholeDocument {
@@ -766,7 +845,8 @@ fn an_empty_batch_or_a_whole_document_change_has_no_single_edit() {
         Encoding::Utf8,
         "ab",
         vec![partial(0, 1, "x"), whole, partial(0, 0, "y")],
-    );
+    )
+    .unwrap();
     assert_eq!(applied, ContentUpdate::Replace("ycd".to_owned()));
 }
 
@@ -1501,4 +1581,129 @@ async fn keystroke_syntax_answer_does_not_purge_or_reparse_whole_file() {
             "{language}: 10 body keystrokes lexed {tokens_lexed_delta} tokens (file has {total_tokens})"
         );
     }
+}
+
+#[tokio::test]
+async fn did_close_overlay_switch_bumps_internal_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("A.java");
+    std::fs::write(&path, "class A {}").unwrap();
+    let mut state = ServerState::for_test();
+    vlie_workspace::bootstrap_workspace(
+        &mut state.workspace.db,
+        &mut state.workspace.vfs,
+        dir.path(),
+    );
+    let file = state.workspace.vfs.lookup(&path).unwrap();
+    let canonical = state.workspace.vfs.file_path(file).to_path_buf();
+    let doc_uri = uri::from_path(&path);
+
+    let other_text: Arc<str> = Arc::from("class A { int other; }");
+    state.workspace.overlays.set(
+        state.connection_id + 1,
+        canonical,
+        other_text.clone(),
+        crate::session::overlays::Document {
+            uri: doc_uri.clone(),
+            version: 1,
+            encoding: state.encoding,
+        },
+    );
+    state.did_open(DidOpenTextDocumentParams {
+        text_document: gen_lsp_types::TextDocumentItem {
+            uri: doc_uri.clone(),
+            language_id: gen_lsp_types::LanguageKind::Java,
+            version: 1,
+            text: "class A { int mine; }".to_owned(),
+        },
+    });
+    let internal_before = state.workspace.internal_changes;
+
+    close(&mut state, doc_uri);
+
+    assert_eq!(state.workspace.internal_changes, internal_before + 1);
+    assert!(state.workspace.vfs.has_overlay(file));
+    assert_eq!(
+        state
+            .workspace
+            .db
+            .lookup_file(file)
+            .unwrap()
+            .content(&state.workspace.db),
+        &other_text
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn did_close_one_symlink_alias_preserves_other_open_alias_overlay() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("A.java");
+    let alias = dir.path().join("Alias.java");
+    std::fs::write(&real, "class A {}").unwrap();
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+
+    let mut state = ServerState::for_test();
+    vlie_workspace::bootstrap_workspace(
+        &mut state.workspace.db,
+        &mut state.workspace.vfs,
+        dir.path(),
+    );
+    let file = state.workspace.vfs.lookup(&real).unwrap();
+    let canonical = state.workspace.vfs.file_path(file).to_path_buf();
+    let real_uri = uri::from_path(&real);
+    let alias_uri = uri::from_path(&alias);
+
+    for target in [&real_uri, &alias_uri] {
+        state.did_open(DidOpenTextDocumentParams {
+            text_document: gen_lsp_types::TextDocumentItem {
+                uri: target.clone(),
+                language_id: gen_lsp_types::LanguageKind::Java,
+                version: 1,
+                text: "class A { int edited; }".to_owned(),
+            },
+        });
+    }
+
+    close(&mut state, alias_uri);
+
+    assert!(state.workspace.vfs.has_overlay(file));
+    assert!(
+        state
+            .workspace
+            .overlays
+            .owned(state.connection_id, &canonical)
+            .is_some()
+    );
+    assert_eq!(
+        state
+            .workspace
+            .db
+            .lookup_file(file)
+            .unwrap()
+            .content(&state.workspace.db)
+            .as_ref(),
+        "class A { int edited; }"
+    );
+
+    close(&mut state, real_uri);
+
+    assert!(!state.workspace.vfs.has_overlay(file));
+    assert!(
+        state
+            .workspace
+            .overlays
+            .owned(state.connection_id, &canonical)
+            .is_none()
+    );
+    assert_eq!(
+        state
+            .workspace
+            .db
+            .lookup_file(file)
+            .unwrap()
+            .content(&state.workspace.db)
+            .as_ref(),
+        "class A {}"
+    );
 }

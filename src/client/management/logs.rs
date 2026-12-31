@@ -51,7 +51,7 @@ async fn running_log(endpoint: &Endpoint) -> PathBuf {
 
 async fn show(path: &Path, follow: bool, lines: Option<usize>) -> io::Result<()> {
     let mut reader = Reader::new(path);
-    let text = reader.read_new()?;
+    let text = reader.read_initial(lines)?;
     write(lines.map_or(&text[..], |lines| last_lines(&text, lines)))?;
     if reader.held.is_none() {
         writeln!(io::stderr(), "No daemon log at {}.", path.display())?;
@@ -70,11 +70,37 @@ struct Reader<'a> {
     path: &'a Path,
     /// The newest file read so far, at the position read up to.
     held: Option<Handle>,
+    #[cfg(test)]
+    bytes_read: usize,
 }
 
 impl<'a> Reader<'a> {
     fn new(path: &'a Path) -> Self {
-        Self { path, held: None }
+        Self {
+            path,
+            held: None,
+            #[cfg(test)]
+            bytes_read: 0,
+        }
+    }
+
+    fn read_initial(&mut self, lines: Option<usize>) -> io::Result<Vec<u8>> {
+        if lines != Some(0) {
+            return self.read_new();
+        }
+        // A zero-line tail starts at the end of the newest existing
+        // generation without reading old bytes. Hold the same rotation
+        // lock as read_new so following resumes from this exact position.
+        let _lock = daemon::share_log(self.path)?;
+        for generation in 0..LOG_KEPT {
+            let path = daemon::log_generation(self.path, generation);
+            if let Some(mut file) = identify(&path)? {
+                file.as_file_mut().seek(io::SeekFrom::End(0))?;
+                self.held = Some(file);
+                break;
+            }
+        }
+        Ok(Vec::new())
     }
 
     /// What was added since the last call, oldest first. No writer rotates
@@ -105,6 +131,10 @@ impl<'a> Reader<'a> {
                 file.as_file_mut().read_to_end(&mut text)?;
                 self.held = Some(file);
             }
+        }
+        #[cfg(test)]
+        {
+            self.bytes_read += text.len();
         }
         Ok(text)
     }
@@ -206,6 +236,26 @@ mod tests {
             add(&path, true, text);
         }
         assert_eq!(read(), "b\nc\nd\n");
+    }
+
+    #[test]
+    fn zero_initial_lines_skip_history_and_follow_new_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vlied-x.log");
+        let mut empty = Reader::new(&path);
+        assert!(empty.read_initial(Some(0)).unwrap().is_empty());
+        assert!(empty.held.is_none());
+        add(&path, false, "old\n");
+        assert_eq!(empty.read_new().unwrap(), b"old\n");
+        add(&path, true, "newest\n");
+        let mut reader = Reader::new(&path);
+        let initial = reader.read_initial(Some(0)).unwrap();
+        assert!(last_lines(&initial, 0).is_empty());
+        assert_eq!(reader.bytes_read, 0);
+        assert!(reader.held.is_some());
+        add(&path, false, "next\n");
+        add(&path, true, "rotated\n");
+        assert_eq!(reader.read_new().unwrap(), b"next\nrotated\n");
     }
 
     #[test]

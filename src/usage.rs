@@ -48,19 +48,17 @@ impl UsageError {
 
 /// The subcommand names `args` descend through, outermost first.
 fn invoked_path(root: &Command, args: &[String]) -> Vec<String> {
+    // Let the same parser that recognizes the command distinguish option
+    // values from subcommands. Partial matches retain the command reached
+    // before a malformed argument, for which we still need the usage line.
+    let Ok(matches) = root.clone().ignore_errors(true).try_get_matches_from(args) else {
+        return Vec::new();
+    };
     let mut path = Vec::new();
-    let mut command = root;
-    for arg in args.iter().skip(1) {
-        if arg == "--" {
-            break;
-        }
-        if arg.starts_with('-') {
-            continue;
-        }
-        if let Some(sub) = command.find_subcommand(arg) {
-            path.push(sub.get_name().to_owned());
-            command = sub;
-        }
+    let mut current = &matches;
+    while let Some((name, subcommand)) = current.subcommand() {
+        path.push(name.to_owned());
+        current = subcommand;
     }
     path
 }
@@ -171,6 +169,8 @@ mod tests {
     struct Probe {
         #[arg(long, short = 'q', global = true)]
         quiet: bool,
+        #[arg(long, global = true)]
+        config: Option<String>,
         #[command(subcommand)]
         command: Option<Sub>,
     }
@@ -218,6 +218,11 @@ mod tests {
 
     #[test]
     fn every_kind_vlie_can_hit_renders_whole() {
+        assert_rendered(
+            &["vlie", "--config", "check", "sync", "--bogus"],
+            "unexpected argument '--bogus'",
+            "usage: vlie sync [OPTIONS]",
+        );
         assert_rendered(
             &["vlie", "check", "--bogus"],
             "unexpected argument '--bogus'",
@@ -278,6 +283,9 @@ mod tests {
         let args: Vec<String> = ["vlie", "-q", "check", "-v"].map(str::to_owned).to_vec();
         let rendered =
             UsageError::new(&Probe::command(), &args, "--quiet conflicts with --verbose");
+        assert_eq!(rendered.usage, "usage: vlie check [OPTIONS]");
+        let args = ["vlie", "--config", "sync", "check"].map(str::to_owned);
+        let rendered = UsageError::new(&Probe::command(), &args, "invalid option combination");
         assert_eq!(rendered.usage, "usage: vlie check [OPTIONS]");
     }
 

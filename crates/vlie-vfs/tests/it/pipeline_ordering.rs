@@ -258,10 +258,7 @@ fn a_disk_event_for_a_file_overlaid_through_the_sender_is_ignored() {
     std::fs::write(&path, "class Open { int later; }").unwrap();
     pipeline.submit(modified(&path));
     assert!(pipeline.drain().is_empty(), "a later disk event is ignored");
-    assert_eq!(
-        &*pipeline.vfs_mut().content(file),
-        "class Open { int editor; }"
-    );
+    assert_eq!(&*pipeline.vfs().content(file), "class Open { int editor; }");
 }
 
 /// REQ-1085: clearing an overlay through the sender alone reverts the file

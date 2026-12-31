@@ -283,10 +283,14 @@ mod tests {
     /// LMDB gives it root page 0, on which it aborts the process.
     #[test]
     fn a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page() {
-        let prefix: Open = |store, txn| store.checkouts(txn).map(drop);
+        let prefix: Open = |store, txn| {
+            store
+                .prefix_cursor(store.meta(), txn, crate::references::META_CHECKOUT)
+                .map(drop)
+        };
         let keys: Open = |store, txn| {
             let db = store.tables()[Table::Stubs.index()];
-            store.key_cursor(db, txn).map(drop)
+            store.key_range_cursor(db, txn, None).map(drop)
         };
         for open in [prefix, keys] {
             let dir = tempfile::tempdir().unwrap();

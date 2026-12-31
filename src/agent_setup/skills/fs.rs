@@ -25,11 +25,11 @@ use super::manifest::sha256_hex;
 pub const LOCK_FILE_NAME: &str = ".vlie-skills.lock";
 
 /// Runs `f` while holding an exclusive per-directory advisory lock on
-/// `<dir>/.vlie-skills.lock`.
+/// `<dir>/.vlie-skills.lock`. The lock file keeps its identity across
+/// installations and uninstalls so waiters always acquire the same lock.
 pub(super) fn with_dir_lock<T>(
     dir: &Path,
     create_dir: bool,
-    remove_lock_on_exit: bool,
     f: impl FnOnce() -> Result<T, SkillsError>,
 ) -> Result<T, SkillsError> {
     match std::fs::metadata(dir) {
@@ -73,17 +73,11 @@ pub(super) fn with_dir_lock<T>(
             source,
         })?;
     let mut lock = fd_lock::RwLock::new(file);
-    let guard = lock.write().map_err(|source| SkillsError::Io {
+    let _guard = lock.write().map_err(|source| SkillsError::Io {
         path: lock_path.clone(),
         source,
     })?;
-    let result = f();
-    drop(guard);
-    drop(lock);
-    if remove_lock_on_exit {
-        let _ = std::fs::remove_file(&lock_path);
-    }
-    result
+    f()
 }
 
 /// Outcome of a conflict-aware tracked file replacement.

@@ -42,7 +42,29 @@ fn mapped_agent_mcp_entry() {
     for (name, value) in entry["env"].as_object().unwrap() {
         command.env(name, value.as_str().unwrap());
     }
-    let mut mcp = McpClient::launch(command);
+    let script_stderr = tempfile::NamedTempFile::new().unwrap();
+    let mut mcp =
+        McpClient::launch_with_stderr(command, Stdio::from(script_stderr.reopen().unwrap()));
+    mcp.send(Some(900), "server/discover", json!({}));
+    let discovery = mcp.receive();
+    assert_eq!(discovery["jsonrpc"], "2.0", "{discovery}");
+    assert_eq!(discovery["id"], 900, "{discovery}");
+    assert_eq!(
+        discovery["result"]["supportedVersions"],
+        json!(["2026-07-28", "2025-11-25"])
+    );
+    assert_eq!(discovery["result"]["cacheScope"], "private");
+    assert_eq!(discovery["result"]["resultType"], "complete");
+    for (id, uri) in [
+        (901, "vlie://scripts/../../outside"),
+        (902, "file:///outside/A.java"),
+    ] {
+        mcp.send(Some(id), "resources/read", json!({"uri":uri}));
+        let refused = mcp.receive();
+        assert_eq!(refused["id"], id, "{refused}");
+        assert_eq!(refused["error"]["code"], -32602, "{refused}");
+        assert!(refused.get("result").is_none());
+    }
     let answer = mcp.eval(&json!({"script": "workspace.diagnostics()"}));
     assert_eq!(answer["isError"], false, "{answer}");
     let diagnostics = answer["structuredContent"]["diagnostics"]
@@ -124,14 +146,8 @@ def main(args):
     assert!(answer["structuredContent"]["result"].is_array(), "{answer}");
     let log_script = "ARGS = {\"message\": arg.string(doc = \"Message\")}\ndef main(args):\n    print(args.message)\n    return args.message";
     mcp.send(Some(999), "tools/call", json!({"name":"vlie_eval", "arguments": {"script": log_script, "args": {"message": format!("`{}`", root.display())}}, "_meta": {"io.modelcontextprotocol/logLevel": "debug"}}));
-    let log = mcp.receive();
-    assert_eq!(log["method"], "notifications/message", "{log}");
-    assert_eq!(
-        log["params"]["data"],
-        format!("`{}`\n", client_root.display()),
-        "{log}"
-    );
     let reply = mcp.receive();
+    assert!(reply.get("method").is_none(), "{reply}");
     assert_eq!(reply["id"], 999, "{reply}");
     assert_eq!(
         reply["result"]["structuredContent"]["result"],
@@ -173,7 +189,21 @@ def main(args):
     let answer = mcp.eval(&json!({"script": "workspace.files().total"}));
     assert_eq!(answer["isError"], false, "{answer}");
     mcp.finish();
+    let stderr = std::fs::read_to_string(script_stderr.path()).unwrap();
+    assert!(
+        stderr.contains(&format!("`{}`\n", client_root.display())),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains(&format!("`{}`\n", root.display())),
+        "{stderr}"
+    );
 
+    // The private relay refuses the connection before opening an MCP stream.
+    let (_rejected, mut command) = client(&address, "incorrect token");
+    let output = command.args(["mcp", "--root"]).arg(&root).output().unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
     let (_client, command) = client(&address, TOKEN);
     let mut mcp = McpClient::start(command, &root);
     let answer = mcp.eval(&json!({"script": script, "args": {"file": root.join("B.java")}}));

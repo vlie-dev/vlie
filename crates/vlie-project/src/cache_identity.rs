@@ -111,6 +111,9 @@ fn worktree_spellings(root: &Path) -> Vec<(String, String)> {
             marker.to_string_lossy().trim_end_matches('/').to_owned(),
         ));
     }
+    // Longest prefix first so a symlink located inside the worktree matches
+    // before the shorter enclosing worktree root.
+    spellings.sort_by_key(|(dir, _)| std::cmp::Reverse(dir.len()));
     spellings
 }
 
@@ -161,7 +164,7 @@ pub fn load_workspace_model_fingerprint(root: &Path) -> u64 {
 /// Identify a JDK by feature and release-file digest.
 pub fn jdk_identity(home: &Path) -> (Option<u32>, Option<u64>) {
     let feature = vlie_common::jdk_feature_version(home);
-    let release = std::fs::read(home.join("release"))
+    let release = crate::regular_file::read(&home.join("release"))
         .ok()
         .map(|bytes| xxh3_64(&bytes));
     (feature, release)
@@ -338,5 +341,46 @@ mod tests {
         );
         assert_ne!(clean, nested_a);
         assert_eq!(nested_a, nested_reordered);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_inside_worktree_produces_same_fingerprint_as_canonical_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let sub = repo.join("sub/deep");
+        std::fs::create_dir_all(repo.join(".git/objects")).unwrap();
+        std::fs::create_dir_all(repo.join(".git/refs")).unwrap();
+        std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::create_dir_all(&sub).unwrap();
+        // A symlink inside `repo` whose target is `repo/sub/deep`: the shorter
+        // spelling (`repo/link`) is not a prefix of `repo/sub/deep`, whereas
+        // placing a symlink at `repo/sub/deep/alias` -> `repo` makes the
+        // canonical spelling a strict prefix of the symlink spelling so
+        // descending-length ordering is required when relocating model paths.
+        let alias = sub.join("alias");
+        std::os::unix::fs::symlink(&repo, &alias).unwrap();
+
+        let spellings = worktree_spellings(&alias);
+        let longest_first = spellings
+            .windows(2)
+            .all(|pair| pair[0].0.len() >= pair[1].0.len());
+        assert!(
+            longest_first,
+            "spellings must be longest-first: {spellings:?}"
+        );
+
+        let model_via_canonical = serde_json::json!({
+            "source": repo.canonicalize().unwrap().join("app/src").display().to_string(),
+        });
+        let model_via_alias = serde_json::json!({
+            "source": alias.join("app/src").display().to_string(),
+        });
+        let mut a = model_via_canonical;
+        let mut b = model_via_alias;
+        relocate(&mut a, &spellings);
+        relocate(&mut b, &spellings);
+        assert_eq!(a, b);
+        assert_eq!(a["source"], format!("{WORKTREE_MARKER}/app/src"));
     }
 }

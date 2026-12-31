@@ -260,6 +260,10 @@ pub(super) struct RunRecord {
     /// The digest of each build file as the run found it before its build
     /// tool started.
     pub(super) build_files: BTreeMap<String, String>,
+    /// Whether an input couldn't be read then, so `build_files` doesn't
+    /// tell what the run began on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) unreadable_inputs: bool,
     /// Where the run stands.
     #[serde(flatten)]
     pub(super) state: RunState,
@@ -276,8 +280,20 @@ impl RunRecord {
             run: format!("{}-{nanos}-{seq}", std::process::id()),
             request,
             build_files,
+            unreadable_inputs: false,
             state: RunState::Running,
         }
+    }
+
+    /// Whether the run began on the inputs there are now, whose digests are
+    /// `build_files`. An input that couldn't be read, then or now, has none
+    /// to compare.
+    pub(super) fn ran_on(
+        &self,
+        build_files: &BTreeMap<String, String>,
+        unreadable_inputs: bool,
+    ) -> bool {
+        !unreadable_inputs && !self.unreadable_inputs && self.build_files == *build_files
     }
 
     /// Whether the run has ended, with a model or a failure.
@@ -334,8 +350,8 @@ pub(super) fn ended_while_waiting(
     if !ended_since_arrival || last.request != *request {
         return None;
     }
-    let current = super::hashes::collect_build_file_hashes(root, published);
-    match last.state {
+    let current = super::hashes::collect_build_file_states(root, published);
+    match &last.state {
         RunState::Running => None,
         RunState::Published => published
             .filter(|model| {
@@ -343,9 +359,12 @@ pub(super) fn ended_while_waiting(
             })
             .cloned()
             .map(Ok),
-        RunState::Failed { error } => {
-            (last.build_files == current).then_some(Err(SyncError::Repeated(error)))
-        }
+        RunState::Failed { error } => last
+            .ran_on(
+                &super::hashes::digests(&current),
+                super::hashes::holds_unreadable(&current),
+            )
+            .then(|| Err(SyncError::Repeated(error.clone()))),
     }
 }
 
@@ -406,6 +425,34 @@ mod tests {
         assert!(ended_while_waiting(root, None, &request, Some(&model)).is_some());
         model.model_features -= 1;
         assert!(ended_while_waiting(root, None, &request, Some(&model)).is_none());
+    }
+
+    /// REQ-0678: a recorded failure doesn't answer for a sync that waited
+    /// once an input can't be read, or couldn't be when the run began.
+    #[cfg(unix)]
+    #[test]
+    fn a_failure_does_not_answer_beside_an_unreadable_input() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join(".vlie")).unwrap();
+        fs::write(root.join("pom.xml"), "<project/>").unwrap();
+        let options = SyncOptions::new(root.to_path_buf());
+        let request = SyncRequest::of(crate::wrapper::BuildSystem::Maven, &options);
+        let hashes = super::super::collect_build_file_hashes(root, None);
+        let mut record = RunRecord::starting(request.clone(), hashes).in_state(RunState::Failed {
+            error: "broken".to_owned(),
+        });
+        write_run(root, &record).unwrap();
+        assert!(ended_while_waiting(root, None, &request, None).is_some());
+
+        let unreadable = root.join("other.gradle");
+        std::os::unix::fs::symlink(&unreadable, &unreadable).unwrap();
+        assert!(ended_while_waiting(root, None, &request, None).is_none());
+
+        fs::remove_file(unreadable).unwrap();
+        record.unreadable_inputs = true;
+        write_run(root, &record).unwrap();
+        assert!(ended_while_waiting(root, None, &request, None).is_none());
     }
 
     /// REQ-1145: syncs in different environments make different requests,

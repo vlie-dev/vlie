@@ -60,10 +60,15 @@ impl CompositeArchive {
     /// The composite metadata archive at `path`, or `None` when the path
     /// names no readable archive with structure metadata.
     pub fn open(path: &Path) -> Option<Self> {
-        if path.is_dir() || is_klib_path(path) {
+        Self::from_file(path, vlie_common::filesystem::open_read(path).ok()?)
+    }
+
+    /// The composite metadata in an already opened archive file.
+    pub fn from_file(path: &Path, file: std::fs::File) -> Option<Self> {
+        if is_klib_path(path) {
             return None;
         }
-        let mut archive = crate::jar::open_archive(path).ok()?;
+        let mut archive = crate::jar::open_archive_file(file).ok()?;
         let structure = ProjectStructure::read(&mut archive).ok()??;
         let held: BTreeSet<SmolStr> = archive
             .file_names()

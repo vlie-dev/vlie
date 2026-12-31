@@ -12,10 +12,23 @@ use vlie_vfs::Vfs;
 pub struct ArchiveStamp {
     path: PathBuf,
     hash: Option<[u8; 16]>,
+    access: ArchiveAccess,
+}
+
+/// The authority used by the bootstrap reader for this fingerprint.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ArchiveAccess {
+    Ordinary,
+    Authorized,
 }
 
 impl ArchiveStamp {
-    fn hash(path: &Path) -> Option<[u8; 16]> {
+    fn hash(path: &Path, access: ArchiveAccess) -> Option<[u8; 16]> {
+        if access == ArchiveAccess::Authorized {
+            return vlie_common::ContentHash::of_authorized_classpath_entry_cached(path)
+                .ok()
+                .map(|hash| *hash.as_bytes());
+        }
         let metadata = std::fs::metadata(path).ok()?;
         if metadata.is_file() || metadata.is_dir() {
             vlie_project::compute_jar_hash(path).ok()
@@ -26,13 +39,13 @@ impl ArchiveStamp {
 
     /// Whether this path still has the installed content identity.
     pub fn is_current(&self) -> bool {
-        self.hash == Self::hash(&self.path)
+        self.hash == Self::hash(&self.path, self.access)
     }
 
     /// Keep the content identities used to construct the database inputs.
     /// Missing entries are inputs too, including a processor or generated
     /// class that arrives without a new project model.
-    pub fn before_load(root: &Path) -> rustc_hash::FxHashMap<PathBuf, Option<[u8; 16]>> {
+    pub fn before_load(root: &Path) -> Vec<Self> {
         let mut paths = rustc_hash::FxHashSet::default();
         if let Ok(Some(model)) = vlie_project::load_project_config(root) {
             paths.extend(
@@ -55,8 +68,9 @@ impl ArchiveStamp {
         let mut hashes: rustc_hash::FxHashMap<_, _> = paths
             .into_iter()
             .map(|path| {
-                let hash = Self::hash(&path);
-                (path, hash)
+                let access = ArchiveAccess::Ordinary;
+                let hash = Self::hash(&path, access);
+                (path.clone(), Self { path, hash, access })
             })
             .collect();
         if let Some(captured) = vlie_project::sync::capture::load_captured(root) {
@@ -71,57 +85,106 @@ impl ArchiveStamp {
                     .name
                     .split('.')
                     .try_fold(file.as_path(), |path, _| path.parent())
-                    .is_some_and(|root| root.join(class_path) == file)
+                    .is_some_and(|root| {
+                        vlie_common::join_path(root, Path::new(&class_path)) == file
+                    })
                 {
                     // The generated-class input supplies the actual hash
                     // when bootstrap reads the class successfully.
-                    hashes.entry(file).or_insert(None);
+                    hashes.entry(file.clone()).or_insert(Self {
+                        path: file,
+                        hash: None,
+                        access: ArchiveAccess::Authorized,
+                    });
                 }
             }
         }
-        hashes
+        hashes.into_values().collect()
     }
 
     /// Record the archive identities actually installed in the database.
     pub fn of(
         db: &vlie_salsa::VlieDatabase,
         missing_archives: &[PathBuf],
-        mut hashes: rustc_hash::FxHashMap<PathBuf, Option<[u8; 16]>>,
+        before: Vec<Self>,
     ) -> Vec<Self> {
+        let mut stamps: rustc_hash::FxHashMap<_, _> = before
+            .into_iter()
+            .map(|stamp| (stamp.path.clone(), stamp))
+            .collect();
         for path in missing_archives {
-            hashes.insert(path.clone(), None);
+            stamps.insert(
+                path.clone(),
+                Self {
+                    path: path.clone(),
+                    hash: None,
+                    access: ArchiveAccess::Authorized,
+                },
+            );
         }
         if let Some(classpath) = db.classpath() {
             for jar in classpath.jars(db).iter() {
-                hashes.insert(jar.path.clone(), Some(jar.hash));
+                stamps.insert(
+                    jar.path.clone(),
+                    Self {
+                        path: jar.path.clone(),
+                        hash: Some(jar.hash),
+                        access: ArchiveAccess::Ordinary,
+                    },
+                );
             }
         }
         if let Some(options) = db.compiler_options() {
-            for path in options
+            for javac in options
                 .by_module(db)
                 .values()
                 .chain(options.by_compilation(db).values())
                 .chain(std::iter::once(options.default(db)))
-                .flat_map(|javac| javac.processor_path.iter().flatten())
             {
-                hashes.entry(path.clone()).or_insert(None);
+                for path in javac.processor_path.iter().flatten() {
+                    stamps.insert(
+                        path.clone(),
+                        Self {
+                            path: path.clone(),
+                            hash: None,
+                            access: ArchiveAccess::Authorized,
+                        },
+                    );
+                }
+                // Patch archives are fingerprinted through the authorized
+                // reader when their classpath entries are installed.
+                for path in javac.patch_modules.iter().flat_map(|(_, paths)| paths) {
+                    if let Some(stamp) = stamps.get_mut(path) {
+                        stamp.access = ArchiveAccess::Authorized;
+                    }
+                }
             }
             for jar in options.processor_archives(db).iter() {
-                hashes.insert(jar.path.clone(), Some(jar.hash));
+                stamps.insert(
+                    jar.path.clone(),
+                    Self {
+                        path: jar.path.clone(),
+                        hash: Some(jar.hash),
+                        access: ArchiveAccess::Authorized,
+                    },
+                );
             }
         }
         if let Some(captured) = db.external_diagnostics() {
             for class in captured.generated_classes(db).iter() {
-                hashes.insert(
-                    class.root.path.join(class.class_path.as_str()),
-                    Some(class.root.hash),
+                let path =
+                    vlie_common::join_path(&class.root.path, Path::new(class.class_path.as_str()));
+                stamps.insert(
+                    path.clone(),
+                    Self {
+                        path,
+                        hash: Some(class.root.hash),
+                        access: ArchiveAccess::Authorized,
+                    },
                 );
             }
         }
-        hashes
-            .into_iter()
-            .map(|(path, hash)| Self { path, hash })
-            .collect()
+        stamps.into_values().collect()
     }
 }
 
@@ -144,7 +207,7 @@ pub struct BootstrapSettings {
 #[derive(Clone, PartialEq, Eq)]
 struct ConfigInput {
     path: PathBuf,
-    settings: Option<crate::ProjectSettings>,
+    settings: Result<crate::ProjectSettings, Result<vlie_common::ContentHash, std::io::ErrorKind>>,
 }
 
 impl BootstrapSettings {
@@ -159,25 +222,36 @@ impl BootstrapSettings {
         // Keep only the raw-byte identities of the project metadata inputs.
         let fingerprint =
             |path: &Path| vlie_common::ContentHash::of_file(path).map_err(|error| error.kind());
-        let model = fingerprint(&root.join(".vlie/project.json"));
-        let conventions = if model.is_err() {
-            vlie_project::detect_project(&root)
-        } else {
-            None
-        };
+        let model = fingerprint(&vlie_common::join_path(
+            &root,
+            Path::new(".vlie/project.json"),
+        ));
+        // Convention detection runs alongside synced models in bootstrap
+        // (`bootstrap::model::resolve_modules`), so keep its result even when
+        // `.vlie/project.json` exists or is malformed.
+        let conventions = vlie_project::detect_project(&root);
         Self {
             root_created: root.metadata().and_then(|metadata| metadata.created()).ok(),
             model,
             conventions,
-            captured: fingerprint(&root.join(".vlie/captured.json")),
-            extension_lock: fingerprint(&root.join(".vlie/extensions.lock")),
+            captured: fingerprint(&vlie_common::join_path(
+                &root,
+                Path::new(".vlie/captured.json"),
+            )),
+            extension_lock: fingerprint(&vlie_common::join_path(
+                &root,
+                Path::new(".vlie/extensions.lock"),
+            )),
             trusted: vlie_project::is_workspace_trusted(&root),
             config: config.map(|path| {
-                let settings = vlie_project::load(&path).ok().map(|mut config| {
-                    config.daemon_ignored = false;
-                    config.starlark.unknown_keys.clear();
-                    crate::ProjectSettings::new(&config, named)
-                });
+                let settings = match vlie_project::load(&path) {
+                    Ok(mut config) => {
+                        config.daemon_ignored = false;
+                        config.starlark.unknown_keys.clear();
+                        Ok(crate::ProjectSettings::new(&config, named))
+                    }
+                    Err(_) => Err(fingerprint(&path)),
+                };
                 ConfigInput {
                     path: Vfs::canonical_path(&path),
                     settings,
@@ -206,21 +280,13 @@ impl BootstrapFingerprint {
         Self {
             folder: root.to_path_buf(),
             settings: BootstrapSettings::read(root, None),
-            archives: ArchiveStamp::before_load(root)
-                .into_iter()
-                .map(|(path, hash)| ArchiveStamp { path, hash })
-                .collect(),
+            archives: ArchiveStamp::before_load(root),
         }
     }
 
     /// Use the classpath and captured class hashes actually installed by indexing.
     pub fn installed(&mut self, db: &vlie_salsa::VlieDatabase, missing: &[PathBuf]) {
-        let hashes = self
-            .archives
-            .drain(..)
-            .map(|archive| (archive.path, archive.hash))
-            .collect();
-        self.archives = ArchiveStamp::of(db, missing, hashes);
+        self.archives = ArchiveStamp::of(db, missing, std::mem::take(&mut self.archives));
     }
 
     /// Whether disk bootstrap inputs still match the installed workspace.
@@ -244,12 +310,67 @@ mod tests {
         std::fs::create_dir_all(&services).unwrap();
         let descriptor = services.join("p.Svc");
         std::fs::write(&descriptor, "p.One\n").unwrap();
-        let stamp = ArchiveStamp {
-            path: root.to_owned(),
-            hash: ArchiveStamp::hash(root),
-        };
-        assert!(stamp.is_current());
+        let stamps = [ArchiveAccess::Ordinary, ArchiveAccess::Authorized].map(|access| {
+            ArchiveStamp {
+                path: root.to_owned(),
+                hash: ArchiveStamp::hash(root, access),
+                access,
+            }
+        });
+        assert!(stamps[0].hash.is_some() && stamps[0].hash == stamps[1].hash);
+        assert!(stamps.iter().all(ArchiveStamp::is_current));
         std::fs::write(&descriptor, "p.Two\n").unwrap();
+        assert!(!stamps.iter().any(ArchiveStamp::is_current));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_processor_subdirectory_keeps_fingerprint_current() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::Arc;
+
+        struct RestoreMode(PathBuf);
+        impl Drop for RestoreMode {
+            fn drop(&mut self) {
+                let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700));
+            }
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("processors");
+        let unreadable = directory.join("unreadable");
+        let class = directory.join("Processor.class");
+        std::fs::create_dir_all(&unreadable).unwrap();
+        std::fs::write(&class, b"processor").unwrap();
+        std::fs::write(unreadable.join("Hidden.class"), b"hidden").unwrap();
+        let _mode = RestoreMode(unreadable.clone());
+        std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let javac = Arc::new(vlie_salsa::JavacOptions {
+            processor_path: Some(vec![directory.clone()]),
+            ..Default::default()
+        });
+        let archives = crate::bootstrap::processor_archives([&javac]);
+        assert_eq!(archives.len(), 1);
+        assert_eq!(
+            archives[0].hash,
+            vlie_project::compute_jar_hash(&directory).unwrap()
+        );
+
+        let mut db = vlie_salsa::VlieDatabase::new();
+        let options = vlie_salsa::CompilerOptions::builder(
+            Default::default(),
+            Default::default(),
+            javac,
+            Default::default(),
+            archives,
+        )
+        .new(&db);
+        db.set_compiler_options(options);
+        let stamps = ArchiveStamp::of(&db, &[], Default::default());
+        let stamp = stamps.iter().find(|stamp| stamp.path == directory).unwrap();
+        assert!(stamp.is_current());
+        std::fs::write(&class, b"changed").unwrap();
         assert!(!stamp.is_current());
     }
 
@@ -386,7 +507,10 @@ mod tests {
             assert_eq!(fingerprint, Err(ErrorKind::NotFound));
         }
 
-        assert!(missing.config.unwrap().settings.is_none());
+        assert_eq!(
+            missing.config.unwrap().settings,
+            Err(Err(ErrorKind::NotFound))
+        );
 
         std::fs::create_dir(&metadata).unwrap();
         let model_bytes = b"{}\r\n";
@@ -404,7 +528,7 @@ mod tests {
         assert_eq!(saved.extension_lock, Ok(ContentHash::of_bytes(lock_bytes)));
         assert_eq!(
             saved.config.as_ref().unwrap().settings,
-            Some(crate::ProjectSettings::new(
+            Ok(crate::ProjectSettings::new(
                 &vlie_project::load(&config).unwrap(),
                 root
             ))
@@ -420,5 +544,53 @@ mod tests {
         let changed = BootstrapSettings::read(root, Some(&config));
         assert!(saved != changed);
         assert_eq!(changed.captured, Ok(ContentHash::of_bytes(b"{}\n")));
+    }
+
+    #[test]
+    fn malformed_model_still_tracks_convention_changes_and_broken_config_edits() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        std::fs::create_dir(root.join(".vlie")).unwrap();
+        std::fs::write(root.join(".vlie").join("project.json"), "not valid json").unwrap();
+        let config = root.join(".vlie.toml");
+        std::fs::write(&config, "[analysis\nbroken = 1\n").unwrap();
+
+        let before = BootstrapSettings::read(root, Some(&config));
+
+        // Adding a Maven descriptor changes convention detection even with a malformed model.
+        std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+        let after_pom = BootstrapSettings::read(root, Some(&config));
+        assert!(before != after_pom);
+
+        // Editing one invalid `.vlie.toml` into a different invalid `.vlie.toml` invalidates.
+        std::fs::write(&config, "[analysis\nbroken = 2\n").unwrap();
+        let after_config = BootstrapSettings::read(root, Some(&config));
+        assert!(after_pom != after_config);
+    }
+
+    #[test]
+    fn archive_stamp_detects_missing_modified_and_new_archives() {
+        let directory = tempfile::tempdir().unwrap();
+        let jar = directory.path().join("dep.jar");
+        let missing = directory.path().join("absent.jar");
+        std::fs::write(&jar, b"v1").unwrap();
+
+        let initial = vec![ArchiveStamp {
+            hash: ArchiveStamp::hash(&jar, ArchiveAccess::Ordinary),
+            path: jar.clone(),
+            access: ArchiveAccess::Ordinary,
+        }];
+        let db = vlie_salsa::VlieDatabase::default();
+        let stamps = ArchiveStamp::of(&db, std::slice::from_ref(&missing), initial);
+        assert!(stamps.iter().all(ArchiveStamp::is_current));
+
+        std::fs::write(&jar, b"v2-modified").unwrap();
+        assert!(!stamps.iter().all(ArchiveStamp::is_current));
+
+        std::fs::write(&jar, b"v1").unwrap();
+        assert!(stamps.iter().all(ArchiveStamp::is_current));
+
+        std::fs::write(&missing, b"arrived").unwrap();
+        assert!(!stamps.iter().all(ArchiveStamp::is_current));
     }
 }

@@ -13,6 +13,7 @@ mod working_set;
 #[cfg(test)]
 mod working_set_tests;
 
+use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -504,18 +505,39 @@ fn write_oracle_type_records(
     analyzed: &[FileId],
     path: &Path,
 ) -> std::io::Result<()> {
-    let mut records = Vec::new();
-    for &id in analyzed {
-        if let Some(source) = db.lookup_file(id) {
-            records.extend(vlie_infer::type_records::collect_file(
+    let mut writer = BufWriter::new(std::fs::File::create(path)?);
+    let records = analyzed
+        .iter()
+        .filter_map(|&id| {
+            let source = db.lookup_file(id)?;
+            Some(vlie_infer::type_records::collect_file(
                 db,
                 source,
                 vfs.file_path(id).display().to_string(),
                 source.content(db).as_ref(),
-            ));
-        }
+            ))
+        })
+        .flatten();
+    write_type_records(&mut writer, records)?;
+    writer.flush()
+}
+
+fn write_type_records(
+    writer: impl std::io::Write,
+    records: impl Iterator<Item = vlie_common::inferred_types::TypeRecord>,
+) -> std::io::Result<()> {
+    use serde::ser::{SerializeSeq as _, Serializer as _};
+
+    let mut serializer = serde_json::Serializer::new(writer);
+    let mut sequence = serializer
+        .serialize_seq(None)
+        .map_err(std::io::Error::other)?;
+    for record in records {
+        sequence
+            .serialize_element(&record)
+            .map_err(std::io::Error::other)?;
     }
-    serde_json::to_writer(std::fs::File::create(path)?, &records).map_err(std::io::Error::other)
+    sequence.end().map_err(std::io::Error::other)
 }
 
 pub(crate) fn run_loaded_check(

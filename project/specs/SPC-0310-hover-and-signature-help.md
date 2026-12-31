@@ -40,6 +40,10 @@ startup and use inference and library types at `FullSemantic`.
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[hover](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_hover),
+[signature help](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_signatureHelp).
+
 This specification defines `textDocument/hover` and
 `textDocument/signatureHelp` across workspace Java/Kotlin files and
 read-only `vlie-lib:` library documents, including declaration header
@@ -81,9 +85,12 @@ the requesting file's `ClassViewKey` (`symbol_view` / `view_of`), while
 Both `textDocument/hover` and `textDocument/signatureHelp` register
 dynamically at `AvailabilityLevel::OpenFilesParsed`
 (`crates/vlie-lsp/src/registration.rs`). `CapabilityFilter::apply`
-downgrades Markdown `MarkupContent` to plain text when the client omits
-`"markdown"` from `textDocument.hover.contentFormat` or
-`textDocument.signatureHelp.signatureInformation.documentationFormat`.
+selects the first supported markup format in the client's
+`textDocument.hover.contentFormat` or
+`textDocument.signatureHelp.signatureInformation.documentationFormat`
+list, independently for each feature. If the first supported format is
+`plaintext`, or the client lists no supported format, Markdown content
+is rendered as plain text with its Markdown syntax removed.
 
 ## Behaviour
 
@@ -418,11 +425,17 @@ documentation.
   constructor. Parameter byte ranges are recorded as the renderer writes
   the label. The resolved parameter modifiers or bytecode vararg flag
   determine `Signature.variadic`.
-- Emits parameter labels as `(start, end)` offsets in the negotiated
-  encoding (`Utf8`, `Utf16`, or `Utf32`) when `labelOffsetSupport` is
-  negotiated, or substrings otherwise.
-- Leaves top-level `SignatureHelp.active_parameter` as `None` and
-  populates per-signature `SignatureInformation.active_parameter`. When
+- Emits parameter labels as `(start, end)` UTF-16 offsets within the
+  signature label when `labelOffsetSupport` is negotiated, or substrings
+  otherwise. These offsets are independent of document position
+  encoding, as specified by LSP `ParameterInformation.label`. The
+  converter counts UTF-16 units in parameter order, making one pass over
+  the relevant portions of the signature.
+- Populates per-signature `SignatureInformation.active_parameter` only
+  when the client declares
+  `signatureInformation.activeParameterSupport`. Otherwise the active
+  overload's parameter is sent through the top-level
+  `SignatureHelp.active_parameter`. When
   `active_parameter >= parameters.len` and `!signature.variadic`, emits
   `ActiveParameter::Null` if the client declares
   `noActiveParameterSupport`, or omits `active_parameter` otherwise

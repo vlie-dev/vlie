@@ -93,7 +93,10 @@ async fn tcp_is_never_bound_without_a_token() {
 async fn an_address_admits_a_client_of_another_build() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let directory = tempfile::tempdir().unwrap();
+    let directory = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .unwrap();
     let path = directory.path().join("vlied.sock");
     let address = Address::Unix(path.clone());
     let listener = Listener::bind_at(&address, None).await.unwrap();
@@ -113,9 +116,156 @@ async fn an_address_admits_a_client_of_another_build() {
     let listener = Listener::bind_at(&address, None).await.unwrap();
     listener.close().unwrap();
     assert!(!path.exists());
+    assert!(directory.path().join("vlied.sock.vlied.lock").is_file());
     std::fs::write(&path, "kept").unwrap();
     assert!(Listener::bind_at(&address, None).await.is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn explicit_listeners_cannot_claim_a_generated_local_endpoint() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+    use vlie_ipc::{Endpoint, EndpointState};
+
+    let directory = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .unwrap();
+    let endpoint = Endpoint::in_directory("local-build", directory.path()).unwrap();
+    endpoint.create_run_dir().unwrap();
+    let path = endpoint.socket_path();
+    let alias = directory.path().join("alias");
+    symlink(endpoint.run_dir(), &alias).unwrap();
+    for name in [
+        path.to_owned(),
+        alias.join(path.file_name().unwrap()),
+        path.with_file_name(
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_ascii_uppercase(),
+        ),
+        endpoint.lock_path(),
+    ] {
+        let error = Listener::bind_at(&Address::Unix(name), None)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+    assert_eq!(endpoint.probe().await.unwrap(), EndpointState::Absent);
+
+    let old = endpoint.bind().unwrap();
+    drop(old);
+    assert_eq!(endpoint.probe().await.unwrap(), EndpointState::Stale);
+    let error = Listener::bind_at(&Address::Unix(path.to_owned()), None)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(endpoint.probe().await.unwrap(), EndpointState::Stale);
+    endpoint.remove_stale().await.unwrap();
+    let replacement = endpoint.bind().unwrap();
+    let (incoming, client) = tokio::join!(
+        async { replacement.accept().await.unwrap().handshake().await },
+        endpoint.connect(),
+    );
+    incoming.unwrap();
+    client.unwrap();
+    replacement.close().unwrap();
+
+    let ordinary = Address::Unix(path.with_file_name("vlied-custom.sock"));
+    Listener::bind_at(&ordinary, None)
+        .await
+        .unwrap()
+        .close()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn generated_pipe_names_are_reserved_at_the_shared_bind_boundary() {
+    let digest = "1234567890abcdef1234567890abcdef";
+    for name in [
+        format!(r"\\.\pipe\vlied-S-1-5-21-100-{digest}"),
+        format!(r"\\.\PIPE\VLIED-s-1-5-21-100-{digest}-0123456789abcdef"),
+    ] {
+        let error = Listener::bind_at(&Address::Pipe(name), None)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("reserved"), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn oversized_tokens_are_rejected_before_io() {
+    let secret = "x".repeat(3 * 1024);
+    let (listener, address) = listening(&secret).await;
+    let token = Token::new(&secret).unwrap();
+    let client = async {
+        drop(
+            connect_at(&address, "a client build", Some(&token))
+                .await
+                .unwrap(),
+        );
+    };
+    let (served, ()) = tokio::join!(serve_one(&listener), client);
+    served.unwrap();
+
+    let oversized = Token::new(&format!("{secret}x")).unwrap();
+    let error = Listener::bind_at(&loopback(), Some(oversized.clone()))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(error.to_string().contains("token"));
+    // The address is unreachable, so a connection attempt would yield a different error.
+    let error = connect_at(&loopback(), "a client build", Some(&oversized))
+        .await
+        .err()
+        .unwrap();
+    assert!(matches!(error, Error::Io(error) if error.kind() == std::io::ErrorKind::InvalidInput));
+}
+
+#[tokio::test]
+async fn constructed_addresses_obey_the_same_syntax_as_parsed_addresses() {
+    for address in [
+        Address::Unix("relative.sock".into()),
+        Address::Unix("/tmp/vlie.sock/".into()),
+        Address::Unix("/tmp/vlie\0.sock".into()),
+        Address::Pipe(r"\\another-host\pipe\vlied".to_owned()),
+        Address::Pipe(r"\\.\pipe\".to_owned()),
+        Address::Tcp {
+            host: String::new(),
+            port: 0,
+        },
+        Address::Tcp {
+            host: "[::1]".to_owned(),
+            port: 0,
+        },
+    ] {
+        let token = Token::new("secret").unwrap();
+        let error = Listener::bind_at(&address, Some(token.clone()))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::InvalidInput,
+            "{address}: {error}"
+        );
+        let error = connect_at(&address, "a client build", Some(&token))
+            .await
+            .err()
+            .unwrap();
+        assert!(
+            matches!(error, Error::Io(ref error) if error.kind() == std::io::ErrorKind::InvalidInput),
+            "{address}: {error}"
+        );
+    }
 }
 
 /// The pipe counterpart of the socket test: another build is admitted, a

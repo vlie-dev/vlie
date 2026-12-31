@@ -33,6 +33,79 @@ pub(super) fn toolchain_system<'a>(
     javac
 }
 
+type ToolchainPlatformKey = (PathBuf, Option<u8>);
+type ToolchainPlatformResult = (
+    Option<vlie_salsa::PlatformArchive>,
+    Option<UnreadableToolchain>,
+);
+
+/// Per-scan cache of JDK `release` file reads, `ct.sym` release views, and
+/// alternate toolchain runtime-image probes so multi-module/multi-compilation
+/// workspaces inspect each distinct `(java_home, release)` at most once.
+#[derive(Default)]
+pub(super) struct PlatformCache {
+    detected_feature: Option<Option<u32>>,
+    toolchain_compilers: FxHashMap<String, Option<vlie_common::JavaVersion>>,
+    release_views: FxHashMap<(u16, Option<String>), Option<vlie_salsa::PlatformArchive>>,
+    toolchain_platforms: FxHashMap<ToolchainPlatformKey, ToolchainPlatformResult>,
+}
+
+impl PlatformCache {
+    pub(super) fn detected_feature(&mut self) -> Option<u32> {
+        *self.detected_feature.get_or_insert_with(detected_feature)
+    }
+
+    pub(super) fn host_compiler(&mut self) -> vlie_common::JavaVersion {
+        self.detected_feature()
+            .and_then(|feature| u8::try_from(feature).ok())
+            .map_or(vlie_common::JavaVersion::LATEST, vlie_common::JavaVersion)
+    }
+
+    pub(super) fn toolchain_compiler(&mut self, home: &str) -> Option<vlie_common::JavaVersion> {
+        if let Some(&cached) = self.toolchain_compilers.get(home) {
+            return cached;
+        }
+        let version = toolchain_compiler(home);
+        self.toolchain_compilers.insert(home.to_owned(), version);
+        version
+    }
+
+    pub(super) fn release_view(
+        &mut self,
+        release: u16,
+        java_home: Option<&str>,
+    ) -> Option<vlie_salsa::PlatformArchive> {
+        let key = (release, java_home.map(str::to_owned));
+        self.release_views
+            .entry(key)
+            .or_insert_with(|| {
+                release_ct_sym(release, java_home).map(|path| vlie_salsa::PlatformArchive {
+                    path,
+                    release: Some(release),
+                })
+            })
+            .clone()
+    }
+
+    pub(super) fn toolchain_platform(
+        &mut self,
+        home: &Path,
+        level: Option<u8>,
+    ) -> (
+        Option<vlie_salsa::PlatformArchive>,
+        Option<UnreadableToolchain>,
+    ) {
+        let key = (home.to_path_buf(), level);
+        if let Some(cached) = self.toolchain_platforms.get(&key) {
+            return cached.clone();
+        }
+        let host_feature = self.detected_feature();
+        let result = toolchain_platform_with_host(home, level, host_feature);
+        self.toolchain_platforms.insert(key, result.clone());
+        result
+    }
+}
+
 /// The `ct.sym` serving `--release` at `release`: the detected JDK's first so
 /// every compilation at the same release shares one archive, or the toolchain
 /// JDK's own `ct.sym` when the detected JDK does not hold `release` (for
@@ -121,7 +194,7 @@ pub(super) fn java_compilation_platform(
     preview: bool,
     host: vlie_common::JavaVersion,
     host_platform: Option<&vlie_salsa::PlatformArchive>,
-    release_view: &mut impl FnMut(u8, Option<&str>) -> Option<vlie_salsa::PlatformArchive>,
+    cache: &mut PlatformCache,
 ) -> (
     Option<vlie_salsa::PlatformArchive>,
     Option<UnreadableToolchain>,
@@ -133,12 +206,12 @@ pub(super) fn java_compilation_platform(
         let compiler = compilation
             .java_home
             .as_deref()
-            .and_then(toolchain_compiler)
+            .and_then(|home| cache.toolchain_compiler(home))
             .unwrap_or(host);
         !(preview && compiler.0 == release)
     });
     if let Some(release) = release
-        && let Some(view) = release_view(release, compilation.java_home.as_deref())
+        && let Some(view) = cache.release_view(release.into(), compilation.java_home.as_deref())
     {
         return (Some(view), None);
     }
@@ -147,7 +220,7 @@ pub(super) fn java_compilation_platform(
         .or(compilation.java_home.as_deref())
     {
         let (platform, unreadable) =
-            toolchain_platform(Path::new(home), module.source_of(compilation));
+            cache.toolchain_platform(Path::new(home), module.source_of(compilation));
         return (platform.or_else(|| host_platform.cloned()), unreadable);
     }
     (host_platform.cloned(), None)
@@ -196,6 +269,7 @@ pub(super) fn kotlin_compilation_platform(
     compilation: &vlie_project::CompilationConfig,
     kotlin_jdk_release: Option<u8>,
     host_platform: Option<&vlie_salsa::PlatformArchive>,
+    cache: &mut PlatformCache,
 ) -> (
     Option<vlie_salsa::PlatformArchive>,
     Option<UnreadableToolchain>,
@@ -210,42 +284,27 @@ pub(super) fn kotlin_compilation_platform(
         return (None, None);
     }
     if let Some(release) = kotlin_jdk_release
-        && let Some(path) = release_ct_sym(release.into(), compilation.java_home.as_deref())
+        && let Some(view) = cache.release_view(release.into(), compilation.java_home.as_deref())
     {
-        return (
-            Some(vlie_salsa::PlatformArchive {
-                path,
-                release: Some(release.into()),
-            }),
-            None,
-        );
+        return (Some(view), None);
     }
     if let Some(home) = compilation.java_home.as_deref() {
-        let (platform, unreadable) = toolchain_platform(Path::new(home), None);
+        let (platform, unreadable) = cache.toolchain_platform(Path::new(home), None);
         return (platform.or_else(|| host_platform.cloned()), unreadable);
     }
     (host_platform.cloned(), None)
 }
 
-/// The platform a compilation on the toolchain JDK at `home` reads,
-/// compiling at `level`, or `None` where the workspace's view serves it,
-/// and the warning to report where the JDK's own platform can't be read.
-///
-/// A known feature version matching the detected JDK serves the same API,
-/// so the workspace's view stands in for it and its classes are read once
-/// (REQ-9985). All other homes are inspected, including homes with no
-/// readable release file. Where the image can't be read, the detected
-/// JDK's view at `level`, or the toolchain's feature version when known,
-/// serves as `platform_view` gives it (REQ-6038, REQ-6039).
-fn toolchain_platform(
+fn toolchain_platform_with_host(
     home: &Path,
     level: Option<u8>,
+    host_feature: Option<u32>,
 ) -> (
     Option<vlie_salsa::PlatformArchive>,
     Option<UnreadableToolchain>,
 ) {
     let feature = vlie_common::jdk_feature_version(home);
-    if feature.is_some() && feature == detected_feature() {
+    if feature.is_some() && feature == host_feature {
         return (None, None);
     }
     let source = vlie_stubs::jdk_at(home);
@@ -334,9 +393,10 @@ pub(super) fn push_jdk_companion(jars: &mut Vec<JarEntry>, companion: PathBuf) {
 /// across Java compilations of all modeled roots wins.
 pub(super) fn jdk_view_release_across<'a>(
     configs: impl IntoIterator<Item = &'a vlie_project::ProjectConfig>,
+    cache: &mut PlatformCache,
 ) -> Option<u16> {
     let mut release = None;
-    let host = detected_compiler();
+    let host = cache.host_compiler();
     for config in configs {
         for module in &config.modules {
             let java_roots: FxHashSet<&str> = module
@@ -368,7 +428,7 @@ pub(super) fn jdk_view_release_across<'a>(
                 let compiler = compilation
                     .java_home
                     .as_deref()
-                    .and_then(toolchain_compiler)
+                    .and_then(|home| cache.toolchain_compiler(home))
                     .unwrap_or(host);
                 let comp_release = module
                     .release_of(&compilation)
@@ -384,22 +444,18 @@ pub(super) fn jdk_view_release_across<'a>(
     release
 }
 
-#[cfg(test)]
-fn jdk_view_release(config: &vlie_project::ProjectConfig) -> Option<u16> {
-    jdk_view_release_across([config])
-}
-
 /// JEP 238 follows --release or the compiler JDK, independent of -source.
 pub(super) fn jar_release(
     module: &vlie_project::ModuleConfig,
     compilation: &vlie_project::CompilationConfig,
     host: vlie_common::JavaVersion,
+    cache: &mut PlatformCache,
 ) -> u16 {
     u16::from(module.release_of(compilation).unwrap_or_else(|| {
         compilation
             .java_home
             .as_deref()
-            .and_then(toolchain_compiler)
+            .and_then(|home| cache.toolchain_compiler(home))
             .unwrap_or(host)
             .0
     }))

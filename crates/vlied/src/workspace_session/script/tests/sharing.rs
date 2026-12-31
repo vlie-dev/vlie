@@ -27,6 +27,32 @@ fn check(
     session.check(request, |_| {}).unwrap()
 }
 
+#[test]
+fn command_configuration_reads_run_on_the_caller() {
+    use crate::workspace_session::editor::take_command_config_reads;
+
+    let (_dir, root, _) = folder();
+    let editor = Editor::open(&[&root]);
+    let mut session = WorkspaceSession::retained();
+    session.set_editor(Some(Arc::clone(&editor.endpoint)));
+    take_command_config_reads();
+
+    check(&mut session, &root, None);
+    assert!(!session.is_loaded());
+    assert_eq!(take_command_config_reads(), 1);
+
+    check(&mut session, &root, Some(&root.join(".vlie.toml")));
+    assert!(!session.is_loaded());
+    assert_eq!(take_command_config_reads(), 2);
+
+    let query = session
+        .query(&root, vlie::cli::QueryOperation::Symbols, None, None)
+        .unwrap();
+    assert!(query.warm);
+    assert!(!session.is_loaded());
+    assert_eq!(take_command_config_reads(), 1);
+}
+
 /// REQ-6222, REQ-8853: a query finds the configuration above the link an editor opened
 /// its folder through, so it shares the editor's workspace, and the workspace
 /// it loads where it can't share has that configuration too.

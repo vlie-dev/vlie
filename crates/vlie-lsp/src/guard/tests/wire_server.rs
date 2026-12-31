@@ -70,7 +70,6 @@ impl Wire {
                         });
                         extend(router);
                     },
-                    None,
                 );
                 let _ = runtime.block_on(scheduler.scope(
                     vlie_common::scheduler::Lane::Interactive,

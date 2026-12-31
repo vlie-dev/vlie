@@ -11,6 +11,8 @@
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gen_lsp_types::{
     LspNotificationMethod, MessageActionItem, MessageDirection, MessageType, Notification,
@@ -18,6 +20,7 @@ use gen_lsp_types::{
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
+use vlie_vfs::Vfs;
 
 use crate::router::Router;
 use crate::server::ServerState;
@@ -27,15 +30,17 @@ use crate::workspace::SyncMode;
 /// The syncs in flight, one per folder.
 #[derive(Debug, Default)]
 pub(crate) struct Syncs {
-    /// Each folder's latest sync, by generation, until it ends.
-    running: FxHashMap<PathBuf, u64>,
+    /// Each folder's latest sync, keyed by canonical root, with its
+    /// generation and running cancellation flag until it ends.
+    running: FxHashMap<PathBuf, (u64, Option<Arc<AtomicBool>>)>,
     next: u64,
     /// Whether a sync that ended since the last reload succeeded.
     succeeded: bool,
     /// Folders that joined the session never synced, waiting for the
     /// editor's settings.
     unsynced: Vec<PathBuf>,
-    /// Folders offered their first sync, each once a session.
+    /// Folders offered their first sync, keyed by canonical root, each once a
+    /// session.
     offered: FxHashSet<PathBuf>,
 }
 
@@ -84,12 +89,44 @@ impl Syncs {
         !self.running.is_empty()
     }
 
-    /// Start a sync of `root`, superseding the one in flight there, and
-    /// return its generation.
-    pub(crate) fn start(&mut self, root: PathBuf) -> u64 {
+    fn is_running(&self, root: &Path) -> bool {
+        self.running.contains_key(&Vfs::canonical_path(root))
+    }
+
+    /// Start a sync of `root`, superseding and cancelling the one in flight
+    /// there, and return its generation.
+    pub(crate) fn start(&mut self, root: &Path) -> u64 {
         self.next += 1;
-        self.running.insert(root, self.next);
+        let key = Vfs::canonical_path(root);
+        if let Some((_, Some(cancel))) = self.running.insert(key, (self.next, None)) {
+            cancel.store(true, Ordering::Release);
+        }
         self.next
+    }
+
+    /// Attach `cancel` to the running sync `generation` of `root`. Returns
+    /// `false` when the generation was already superseded or removed.
+    fn attach_cancel(&mut self, root: &Path, generation: u64, cancel: Arc<AtomicBool>) -> bool {
+        let key = Vfs::canonical_path(root);
+        match self.running.get_mut(&key) {
+            Some((current, slot)) if *current == generation => {
+                *slot = Some(cancel);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Cancel and drop any in-flight sync for a removed folder.
+    fn remove(&mut self, root: &Path) {
+        let key = Vfs::canonical_path(root);
+        if let Some((_, Some(cancel))) = self.running.remove(&key) {
+            cancel.store(true, Ordering::Release);
+        }
+        if !self.in_flight() {
+            // The workspace folder change already reloads the published model.
+            self.succeeded = false;
+        }
     }
 
     /// Hold the folders among `roots`, which just joined the session, that
@@ -103,10 +140,11 @@ impl Syncs {
 
     /// The sync `generation` of `root` ended, successfully when `ok`.
     fn end(&mut self, root: &Path, generation: u64, ok: bool) -> Ended {
-        if self.running.get(root) != Some(&generation) {
+        let key = Vfs::canonical_path(root);
+        if self.running.get(&key).map(|(current, _)| *current) != Some(generation) {
             return Ended::Superseded;
         }
-        self.running.remove(root);
+        self.running.remove(&key);
         self.succeeded |= ok;
         if !self.running.is_empty() {
             return Ended::Waiting;
@@ -160,17 +198,19 @@ fn failure_reason(
     }
 }
 
+/// Build the refusal text on disk, including the selected build tool.
+pub(crate) fn refusal_message(policy: vlie_project::TrustPolicy, root: &Path) -> String {
+    let refusal = vlie_project::untrusted_refusal(root);
+    let remedy = trust_remedy(policy, root);
+    format!(
+        "project sync of {} refused: {refusal}; {remedy}",
+        root.display()
+    )
+}
+
 /// Log that the folder at `root` isn't synced for want of trust.
 pub(crate) fn log_refusal(state: &ServerState, root: &Path) {
-    let refusal = vlie_project::untrusted_refusal(root);
-    let remedy = trust_remedy(state.client_trust, root);
-    window::log_error(
-        &state.client,
-        format!(
-            "project sync of {} refused: {refusal}; {remedy}",
-            root.display()
-        ),
-    );
+    window::log_error(&state.client, refusal_message(state.client_trust, root));
 }
 
 /// Offer each newly joined folder that was never synced its first sync
@@ -179,10 +219,11 @@ pub(crate) fn log_refusal(state: &ServerState, root: &Path) {
 /// now" holds when the folder is removed and added again.
 pub(crate) fn offer_first_syncs(state: &mut ServerState) {
     for root in std::mem::take(&mut state.syncs.unsynced) {
+        let key = Vfs::canonical_path(&root);
         if !state.roots.contains(&root)
-            || state.syncs.running.contains_key(&root)
+            || state.syncs.running.contains_key(&key)
             || !vlie_project::needs_first_sync(&root)
-            || !state.syncs.offered.insert(root.clone())
+            || !state.syncs.offered.insert(key)
         {
             continue;
         }
@@ -262,11 +303,7 @@ pub(crate) fn remove_folder(state: &mut ServerState, root: &Path) {
     let folder = crate::uri::from_path(root);
     window::clear_condition(state, &failure_key(&folder));
     window::clear_condition(state, &incomplete_key(&folder));
-    state.syncs.running.remove(root);
-    if !state.syncs.in_flight() {
-        // The workspace folder change already reloads the published model.
-        state.syncs.succeeded = false;
-    }
+    state.syncs.remove(root);
 }
 
 fn start_sync(state: &mut ServerState, root: PathBuf) {
@@ -274,15 +311,11 @@ fn start_sync(state: &mut ServerState, root: PathBuf) {
         return;
     }
     if !state.is_folder_trusted(&root) {
-        let refusal = vlie_project::untrusted_refusal(&root);
-        window::log_error(
-            &state.client,
-            format!("project sync of {} refused: {refusal}", root.display()),
-        );
+        log_refusal(state, &root);
         return;
     }
     let title = format!("Syncing {}", root.display());
-    let generation = state.syncs.start(root.clone());
+    let generation = state.syncs.start(&root);
     window::start_progress(state, &title, Sync { root, generation });
 }
 
@@ -361,7 +394,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         // While the user decided, the folder may have left the workspace, or
         // another sync of it may have started or published its model.
         if !state.roots.contains(&root)
-            || state.syncs.running.contains_key(&root)
+            || state.syncs.is_running(&root)
             || !vlie_project::needs_first_sync(&root)
         {
             window::trace(
@@ -402,7 +435,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
                     });
             } else if !state.is_folder_trusted(&root) {
                 log_refusal(state, &root);
-            } else if !state.syncs.running.contains_key(&root) {
+            } else if !state.syncs.is_running(&root) {
                 start_sync(state, root);
             }
             ControlFlow::Continue(())
@@ -410,9 +443,10 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
     );
     router.event::<ProgressReady<Sync>>(|state, ProgressReady { progress, work }| {
         let Sync { root, generation } = work;
+        let cancel = progress.cancel_flag();
         // The progress request may have outlived the folder or this
         // generation of its sync. Do not start a superseded build.
-        if state.syncs.running.get(&root) != Some(&generation) {
+        if !state.syncs.attach_cancel(&root, generation, cancel.clone()) {
             progress.end("Cancelled");
             return ControlFlow::Continue(());
         }
@@ -437,7 +471,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
                 let mut options = vlie_project::SyncOptions::new(root.clone())
                     .with_trust_policy(trust_policy)
                     .capture_mode(capture_mode)
-                    .cancellable(progress.cancel_flag());
+                    .cancellable(cancel);
                 if let Some(dir) = trust_config_dir {
                     options = options.with_trust_config_dir(dir);
                 }
@@ -478,13 +512,26 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
     });
     // Each folder's sync is a job of its own, so every result comes here and
     // `Syncs` tells a superseded one apart.
-    crate::executor::on_each_job::<Synced>(router, |state, synced| {
-        let cancelled = synced.cancelled();
-        synced.progress.end(match (&synced.result, cancelled) {
-            (_, true) => "Cancelled",
-            (Ok(()), false) => "Synced",
-            (Err(_), false) => "Failed",
-        });
+    crate::executor::on_each_job::<Synced>(router, finish_sync);
+}
+
+fn finish_sync(state: &mut ServerState, synced: Synced) {
+    let cancelled = synced.cancelled();
+    synced.progress.end(match (&synced.result, cancelled) {
+        (_, true) => "Cancelled",
+        (Ok(()), false) => "Synced",
+        (Err(_), false) => "Failed",
+    });
+    // Only a published model needs to be loaded into the database.
+    let ok = synced.result.is_ok();
+    let ended = state.syncs.end(&synced.root, synced.generation, ok);
+    let canonical = Vfs::canonical_path(&synced.root);
+    let active = ended != Ended::Superseded
+        && state
+            .roots
+            .iter()
+            .any(|root| Vfs::canonical_path(root) == canonical);
+    if active {
         if let Err(e) = &synced.result
             && !cancelled
         {
@@ -511,19 +558,14 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
                 ),
             );
         }
-        // Only a published model needs to be loaded into the database.
-        let ok = synced.result.is_ok();
-        let ended = state.syncs.end(&synced.root, synced.generation, ok);
-        if ended != Ended::Superseded && state.roots.contains(&synced.root) {
-            report_outcome(state, &synced);
-        }
-        // The indexing that follows a reload checks every folder again.
-        if ended == Ended::Reload {
-            state.reload();
-        } else {
-            crate::staleness::refresh(state, vec![synced.root]);
-        }
-    });
+        report_outcome(state, &synced);
+    }
+    // The indexing that follows a reload checks every folder again.
+    if ended == Ended::Reload {
+        state.reload();
+    } else if active {
+        crate::staleness::refresh(state, vec![synced.root]);
+    }
 }
 
 #[cfg(test)]
@@ -535,13 +577,13 @@ mod tests {
     #[test]
     fn the_last_folder_sync_to_end_reloads_once() {
         let mut syncs = Syncs::default();
-        let a = syncs.start(PathBuf::from("/w/a"));
-        let b = syncs.start(PathBuf::from("/w/b"));
+        let a = syncs.start(Path::new("/w/a"));
+        let b = syncs.start(Path::new("/w/b"));
         assert_eq!(syncs.end(Path::new("/w/a"), a, false), Ended::Waiting);
         assert_eq!(syncs.end(Path::new("/w/b"), b, true), Ended::Reload);
 
-        let a = syncs.start(PathBuf::from("/w/a"));
-        let b = syncs.start(PathBuf::from("/w/b"));
+        let a = syncs.start(Path::new("/w/a"));
+        let b = syncs.start(Path::new("/w/b"));
         assert_eq!(syncs.end(Path::new("/w/b"), b, false), Ended::Waiting);
         assert_eq!(syncs.end(Path::new("/w/a"), a, false), Ended::Unchanged);
     }
@@ -551,8 +593,8 @@ mod tests {
     #[test]
     fn a_later_sync_of_a_folder_supersedes_the_earlier() {
         let mut syncs = Syncs::default();
-        let first = syncs.start(PathBuf::from("/w/a"));
-        let second = syncs.start(PathBuf::from("/w/a"));
+        let first = syncs.start(Path::new("/w/a"));
+        let second = syncs.start(Path::new("/w/a"));
         assert_eq!(syncs.end(Path::new("/w/a"), first, true), Ended::Superseded);
         assert_eq!(syncs.end(Path::new("/w/a"), second, true), Ended::Reload);
     }
@@ -563,6 +605,172 @@ mod tests {
         let root = PathBuf::from("/w/removed");
         start_sync(&mut state, root);
         assert!(!state.syncs.in_flight());
+    }
+
+    #[tokio::test]
+    async fn superseded_and_removed_syncs_cancel_running_flag_and_skip_staleness_and_logs() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Vfs::canonical_path(dir.path());
+        let (client, mut wire) = crate::guard::tests::Wire::capture();
+        let mut state = ServerState::new(client);
+        state.roots.push(root.clone());
+
+        let first = state.syncs.start(&root);
+        let first_progress = Progress::unreported(state.client.clone());
+        let first_cancel = first_progress.cancel_flag();
+        assert!(
+            state
+                .syncs
+                .attach_cancel(&root, first, first_cancel.clone())
+        );
+
+        // Superseding flips the running cancel flag immediately.
+        let second = state.syncs.start(&root);
+        assert!(first_cancel.load(Ordering::Acquire));
+
+        let second_progress = Progress::unreported(state.client.clone());
+        let second_cancel = second_progress.cancel_flag();
+        assert!(
+            state
+                .syncs
+                .attach_cancel(&root, second, second_cancel.clone())
+        );
+
+        // Superseded completion logs nothing, sends no status, and starts no staleness check.
+        finish_sync(
+            &mut state,
+            Synced {
+                root: root.clone(),
+                generation: first,
+                result: Err(std::io::Error::other("superseded boom").into()),
+                incomplete: None,
+                capture: Some("superseded uncaptured".into()),
+                capture_off: true,
+                progress: first_progress,
+            },
+        );
+        assert_eq!(state.workspace.jobs.started("model freshness"), 0);
+
+        // Removing the folder flips the running cancel flag immediately.
+        remove_folder(&mut state, &root);
+        state.roots.retain(|folder| folder != &root);
+        assert!(second_cancel.load(Ordering::Acquire));
+
+        // Removed completion logs nothing, sends no status, and starts no staleness check.
+        finish_sync(
+            &mut state,
+            Synced {
+                root,
+                generation: second,
+                result: Err(std::io::Error::other("removed boom").into()),
+                incomplete: None,
+                capture: Some("removed uncaptured".into()),
+                capture_off: true,
+                progress: second_progress,
+            },
+        );
+        assert_eq!(state.workspace.jobs.started("model freshness"), 0);
+
+        window::log_info(&state.client, "sync-test-sentinel");
+        let sentinel = wire
+            .until(|message| {
+                let method = message["method"].as_str().unwrap_or_default();
+                assert_ne!(
+                    method, "vlie/syncStatus",
+                    "superseded/removed sync must not emit syncStatus: {message}"
+                );
+                if method == "window/logMessage" {
+                    let text = message["params"]["message"].as_str().unwrap_or_default();
+                    if text == "sync-test-sentinel" {
+                        return true;
+                    }
+                    panic!("unexpected log message for superseded/removed sync: {text}");
+                }
+                false
+            })
+            .await;
+        assert_eq!(sentinel["params"]["message"], "sync-test-sentinel");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn offered_deduplicates_canonical_symlink_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::write(real.join("pom.xml"), "<project/>").unwrap();
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+
+        let (client, mut wire) = crate::guard::tests::Wire::capture();
+        let mut state = ServerState::new(client);
+        state.roots = vec![real.clone()];
+        state.syncs.queue_first_syncs([real]);
+        offer_first_syncs(&mut state);
+        let first_prompt = wire
+            .until(|message| message["method"] == "window/showMessageRequest")
+            .await;
+        assert!(
+            first_prompt["params"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("has not been synced")
+        );
+        assert_eq!(state.syncs.offered.len(), 1);
+
+        // Re-adding the same folder through a symlink alias must not re-offer.
+        state.roots = vec![alias.clone()];
+        state.syncs.queue_first_syncs([alias]);
+        offer_first_syncs(&mut state);
+        assert_eq!(state.syncs.offered.len(), 1);
+
+        window::log_info(&state.client, "offer-sentinel");
+        let sentinel = wire
+            .until(|message| {
+                assert_ne!(
+                    message["method"], "window/showMessageRequest",
+                    "symlink alias must not trigger a second first-sync prompt: {message}"
+                );
+                message["method"] == "window/logMessage"
+                    && message["params"]["message"] == "offer-sentinel"
+            })
+            .await;
+        assert_eq!(sentinel["params"]["message"], "offer-sentinel");
+    }
+
+    #[tokio::test]
+    async fn accepted_sync_trust_refusal_logs_remedy() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let config_dir = tempfile::tempdir().unwrap();
+        let (client, mut wire) = crate::guard::tests::Wire::capture();
+        let mut state = ServerState::new(client);
+        state.roots = vec![root.clone()];
+        state.client_trust = vlie_project::TrustPolicy::ClientUntrusted;
+
+        start_sync(&mut state, root.clone());
+        let client_log = wire
+            .until(|message| message["method"] == "window/logMessage")
+            .await;
+        let client_text = client_log["params"]["message"].as_str().unwrap();
+        assert!(
+            client_text.contains("refused:")
+                && client_text.contains("trust the folder in your editor, then sync again"),
+            "missing client-untrusted remedy in: {client_text}"
+        );
+
+        state.client_trust = vlie_project::TrustPolicy::UserList;
+        state.set_trust_config_dir(Some(config_dir.path().to_path_buf()));
+        start_sync(&mut state, root.clone());
+        let user_log = wire
+            .until(|message| message["method"] == "window/logMessage")
+            .await;
+        let user_text = user_log["params"]["message"].as_str().unwrap();
+        let expected_remedy = vlie_project::trust_grant_remedy(&root);
+        assert!(
+            user_text.contains("refused:") && user_text.contains(&expected_remedy),
+            "missing user-list remedy `{expected_remedy}` in: {user_text}"
+        );
     }
 
     /// REQ-8698: a model with a failed build is reported with each failed

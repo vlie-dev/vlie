@@ -4,11 +4,11 @@
 //! The packaged scripts a workspace may run: the bundled ones and, once the
 //! user trusts the workspace, those under its `.vlie/extensions/`.
 //!
-//! Listing a script reads its manifest and its entry file and evaluates
-//! neither, so the command line and MCP can show its arguments without
+//! Listing a script reads its manifest alone and neither reads nor evaluates
+//! its entry file, so the command line and MCP can show its arguments without
 //! running it (REQ-0789).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -101,8 +101,9 @@ fn collect(
             }),
         }
     }
-    let mut by_name: BTreeMap<SmolStr, Vec<PackagedScript>> = BTreeMap::new();
+    let mut by_name: BTreeMap<SmolStr, Vec<(PathBuf, ScriptManifest, Stability)>> = BTreeMap::new();
     for project in by_id.into_values() {
+        let stability = project.manifest.script_stability();
         for declared in [
             project.manifest.script.as_ref(),
             project.manifest.transform.as_ref(),
@@ -110,32 +111,29 @@ fn collect(
         .into_iter()
         .flatten()
         {
-            match entry_of(&project.dir, &declared.entry) {
-                Ok(entry) => {
-                    let origin = ExtensionOrigin::Project(project.dir.clone());
-                    let script =
-                        packaged(origin, declared, project.manifest.script_stability(), entry);
-                    by_name
-                        .entry(script.manifest.name.clone())
-                        .or_default()
-                        .push(script);
-                }
-                Err(reason) => refused.push(RefusedExtension::project(&project.dir, reason)),
-            }
+            by_name.entry(declared.name.clone()).or_default().push((
+                project.dir.clone(),
+                declared.clone(),
+                stability,
+            ));
         }
     }
-    let bundled: BTreeSet<SmolStr> = scripts.keys().cloned().collect();
     for (name, mut same) in by_name {
-        if same.len() == 1 && !bundled.contains(&name) {
-            scripts.extend(same.pop().map(|script| (name, script)));
+        if same.len() == 1 && !scripts.contains_key(&name) {
+            if let Some((dir, declared, stability)) = same.pop() {
+                match entry_of(&dir, &declared.entry) {
+                    Ok(entry) => {
+                        let script =
+                            packaged(ExtensionOrigin::Project(dir), &declared, stability, entry);
+                        scripts.insert(name, script);
+                    }
+                    Err(reason) => refused.push(RefusedExtension::project(&dir, reason)),
+                }
+            }
             continue;
         }
-        refused.extend(same.iter().map(|script| RefusedExtension {
-            location: match &script.origin {
-                ExtensionOrigin::Project(dir) => dir.display().to_string(),
-                ExtensionOrigin::Bundled => name.to_string(),
-            },
-            reason: format!("another script is also named `{name}`"),
+        refused.extend(same.iter().map(|(dir, _, _)| {
+            RefusedExtension::project(dir, format!("another script is also named `{name}`"))
         }));
     }
     CollectedScripts {
@@ -334,5 +332,19 @@ applies_to = ["p.Clock.now"]
             ExtensionOrigin::Bundled
         );
         assert_eq!(found.refused.len(), 4);
+    }
+
+    #[test]
+    fn duplicate_script_name_with_broken_entry_is_refused_in_both_list_and_collect() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "a", "dup-broken", ENTRY);
+        write(root.path(), "b", "dup-broken", "def main(args:\n");
+
+        let listed = list_scripts(root.path(), ExtensionTrust::Trusted);
+        let collected = collect_scripts(root.path(), ExtensionTrust::Trusted);
+        assert!(!listed.scripts.contains_key("dup-broken"));
+        assert!(!collected.scripts.contains_key("dup-broken"));
+        assert_eq!(listed.refused.len(), 2, "{:?}", listed.refused);
+        assert_eq!(collected.refused.len(), 2, "{:?}", collected.refused);
     }
 }

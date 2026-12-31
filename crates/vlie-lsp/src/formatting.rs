@@ -19,7 +19,7 @@ use gen_lsp_types::{
 };
 use parking_lot::Mutex;
 use rowan::TextRange;
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
 use vlie_common::{IndentStyle, Language};
 use vlie_project::{FormatConfigs, FormatOverrides, FormatSection};
 use vlie_service::formatting::{FormatOptions, ImportLayout};
@@ -36,7 +36,25 @@ use crate::structure::Text;
 pub(crate) struct WorkspaceFormats {
     configs: FormatConfigs,
     client: Client,
-    warned: Arc<Mutex<FxHashSet<PathBuf>>>,
+    warned: Arc<Mutex<FxHashMap<PathBuf, Notice>>>,
+}
+
+/// The latest accepted observation of a configuration's daemon table.
+#[derive(Clone, Copy)]
+struct Notice {
+    order: u64,
+    ignored: bool,
+}
+
+/// Record an observation and report whether it warrants a new warning.
+fn record_notice(warned: &mut FxHashMap<PathBuf, Notice>, path: &Path, notice: Notice) -> bool {
+    let previous = warned.get(path);
+    if previous.is_some_and(|previous| previous.order > notice.order) {
+        return false;
+    }
+    let announce = notice.ignored && !previous.is_some_and(|previous| previous.ignored);
+    warned.insert(path.to_path_buf(), notice);
+    announce
 }
 
 impl WorkspaceFormats {
@@ -51,22 +69,39 @@ impl WorkspaceFormats {
 
     /// Forget notices for configuration files that have disappeared.
     pub(crate) fn clear_missing(&self) {
-        self.warned.lock().retain(|path| path.is_file());
+        let paths: Vec<_> = self
+            .warned
+            .lock()
+            .iter()
+            .filter(|(_, notice)| notice.ignored)
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in paths {
+            let order = self.configs.observation_order();
+            if !path.is_file() {
+                self.observe_daemon_ordered(&path, false, order);
+            }
+        }
+    }
+
+    /// Reserve an observation order before reading a workspace configuration.
+    pub(crate) fn observation_order(&self) -> u64 {
+        self.configs.observation_order()
     }
 
     /// Announce a daemon table once per configuration file while it is present.
-    pub(crate) fn observe_daemon(&self, path: &Path, ignored: bool) {
-        let path = vlie_vfs::Vfs::canonical_path(path);
-        let mut warned = self.warned.lock();
-        if !ignored {
-            warned.remove(&path);
-        } else if !warned.contains(&path) {
+    pub(crate) fn observe_daemon(&self, path: &Path, ignored: bool, order: u64) {
+        self.observe_daemon_ordered(&vlie_vfs::Vfs::canonical_path(path), ignored, order);
+    }
+
+    fn observe_daemon_ordered(&self, path: &Path, ignored: bool, order: u64) {
+        let announce = record_notice(&mut self.warned.lock(), path, Notice { order, ignored });
+        if announce {
             let message = format!(
                 "{}: {}",
                 path.display(),
                 vlie_project::config::WORKSPACE_DAEMON_WARNING
             );
-            warned.insert(path);
             if self.client.filter().negotiated().show_message {
                 crate::window::show_warning(&self.client, message);
             } else {
@@ -78,8 +113,8 @@ impl WorkspaceFormats {
     fn section_for(&self, path: &Path) -> Result<Arc<FormatSection>, vlie_project::ConfigError> {
         self.clear_missing();
         self.configs
-            .section_for_observing(path, |config, ignored| {
-                self.observe_daemon(config, ignored);
+            .section_for_observing(path, |config, ignored, order| {
+                self.observe_daemon_ordered(&vlie_vfs::Vfs::canonical_path(config), ignored, order);
             })
             .inspect_err(|error| {
                 let config = self.configs.config_path_for(path);
@@ -96,8 +131,8 @@ impl WorkspaceFormats {
 ///
 /// The nearest `.vlie.toml` and `.editorconfig` of the file decide the
 /// layout, whichever workspace folder the file is in and whether indexing
-/// has finished, as for `vlie fmt`; `editor` (the request's `tabSize` and
-/// `insertSpaces`) fills what neither sets (`REQ-8872`).
+/// has finished, as for `vlie fmt`; `editor` (the request's `tabSize`,
+/// `insertSpaces`, and optional whitespace fields) fills what neither sets (`REQ-8872`).
 #[derive(Clone)]
 pub(crate) struct FormatRequest {
     path: Option<PathBuf>,
@@ -122,6 +157,9 @@ impl FormatRequest {
             }),
             indent_width: u8::try_from(options.tab_size.clamp(1, 16)).ok(),
             line_width: None,
+            trim_trailing_whitespace: options.trim_trailing_whitespace,
+            insert_final_newline: options.insert_final_newline,
+            trim_final_newlines: options.trim_final_newlines,
             ..FormatOverrides::default()
         });
         Self {
@@ -142,17 +180,22 @@ impl FormatRequest {
         let path = vlie_project::normalize_path(path);
         let section = self.configs.section_for(&path).unwrap_or_default();
         let settings = section.resolve(self.language, &path, self.editor);
-        FormatOptions::new(
-            settings.indent_style,
-            settings.indent_width,
-            settings.line_width,
-        )
-        .with_imports(
-            ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(
-                settings.on_demand_threshold,
-                settings.static_on_demand_threshold,
-            ),
-        )
+        FormatOptions {
+            trim_trailing_whitespace: settings.trim_trailing_whitespace,
+            insert_final_newline: settings.insert_final_newline,
+            trim_final_newlines: settings.trim_final_newlines,
+            ..FormatOptions::new(
+                settings.indent_style,
+                settings.indent_width,
+                settings.line_width,
+            )
+            .with_imports(
+                ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(
+                    settings.on_demand_threshold,
+                    settings.static_on_demand_threshold,
+                ),
+            )
+        }
     }
 }
 
@@ -329,4 +372,99 @@ pub fn register(router: &mut Router<ServerState>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn daemon_notice_registry_rejects_late_observations() {
+        let mut warned = FxHashMap::default();
+        let path = Path::new(".vlie.toml");
+        assert!(!record_notice(
+            &mut warned,
+            path,
+            Notice {
+                order: 2,
+                ignored: false
+            }
+        ));
+        assert!(!record_notice(
+            &mut warned,
+            path,
+            Notice {
+                order: 1,
+                ignored: true
+            }
+        ));
+        assert!(!warned[path].ignored);
+        assert!(record_notice(
+            &mut warned,
+            path,
+            Notice {
+                order: 3,
+                ignored: true
+            }
+        ));
+        assert!(!record_notice(
+            &mut warned,
+            path,
+            Notice {
+                order: 4,
+                ignored: true
+            }
+        ));
+        assert!(!record_notice(
+            &mut warned,
+            path,
+            Notice {
+                order: 2,
+                ignored: false
+            }
+        ));
+        assert!(warned[path].ignored);
+    }
+
+    #[test]
+    fn a_missing_config_check_preserves_a_replacement_notice() {
+        let replaced = PathBuf::from("/w/.vlie.toml");
+        let gone = PathBuf::from("/w/sub/.vlie.toml");
+        let mut warned = FxHashMap::default();
+        assert!(record_notice(
+            &mut warned,
+            &replaced,
+            Notice {
+                order: 2,
+                ignored: true
+            }
+        ));
+        assert!(record_notice(
+            &mut warned,
+            &gone,
+            Notice {
+                order: 3,
+                ignored: true
+            }
+        ));
+        assert!(!record_notice(
+            &mut warned,
+            &replaced,
+            Notice {
+                order: 1,
+                ignored: false
+            }
+        ));
+        assert!(!record_notice(
+            &mut warned,
+            &gone,
+            Notice {
+                order: 4,
+                ignored: false
+            }
+        ));
+        assert_eq!(warned[&replaced].order, 2);
+        assert!(warned[&replaced].ignored);
+        assert!(!warned[&gone].ignored);
+    }
 }

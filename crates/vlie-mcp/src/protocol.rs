@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::borrow::Cow;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
@@ -13,6 +14,7 @@ pub(crate) const MODERN: &str = "2026-07-28";
 const LEGACY: &str = "2025-11-25";
 const PROTOCOL_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const CLIENT_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
+const CLIENT_INFO: &str = "io.modelcontextprotocol/clientInfo";
 const TOOL: &str = "vlie_eval";
 const API_URI: &str = "vlie://api";
 /// What a script's resource URI starts with, before its name.
@@ -94,6 +96,15 @@ impl RpcError {
     }
 }
 
+/// Converts a resource-provider failure into a protocol error. A failed
+/// listing cannot terminate the reader or erase the watch's last snapshot.
+pub(crate) fn resource_value<T>(read: impl FnOnce() -> T) -> Result<T, RpcError> {
+    // The provider returns owned data. A failed read publishes no partial
+    // result and the caller retains its previous snapshot.
+    vlie_common::isolation::catch(AssertUnwindSafe(read))
+        .map_err(|_| RpcError::new(-32603, "Resource provider failed"))
+}
+
 pub(crate) fn success(id: &Value, result: &Value) -> Value {
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
@@ -145,7 +156,8 @@ impl Protocol {
     }
 
     /// Whether a call with `params` wants what its script prints. A modern
-    /// request says so itself; a legacy client that set no level gets it.
+    /// request opts into separate text output; a legacy client that set no
+    /// level gets its print notifications.
     fn wants_print(&self, params: &Value, modern: bool) -> Result<bool, RpcError> {
         let threshold = if modern {
             match params["_meta"].get(LOG_LEVEL) {
@@ -169,12 +181,38 @@ impl Protocol {
                     .with_data(json!({"supported":[MODERN, LEGACY],"requested":version})));
             }
             if version == MODERN {
-                return if meta[CLIENT_CAPABILITIES].is_object() {
-                    Ok(true)
-                } else {
-                    Err(invalid_params())
-                };
+                if !valid_client_capabilities(&meta[CLIENT_CAPABILITIES])
+                    || meta
+                        .get(CLIENT_INFO)
+                        .is_some_and(|info| !valid_implementation(info))
+                {
+                    return Err(invalid_params());
+                }
+                if let Some(level) = meta.get(LOG_LEVEL) {
+                    log_level(level)?;
+                }
+                // These methods support input-response parameters, but Vlie
+                // never requests additional input or uses a request-state token.
+                if matches!(method, "resources/read" | "tools/call")
+                    && (params
+                        .get("inputResponses")
+                        .is_some_and(|value| !value.is_object())
+                        || params
+                            .get("requestState")
+                            .is_some_and(|value| !value.is_string()))
+                {
+                    return Err(invalid_params());
+                }
+                return Ok(true);
             }
+        }
+        if [CLIENT_CAPABILITIES, CLIENT_INFO, LOG_LEVEL]
+            .iter()
+            .any(|key| meta.get(*key).is_some())
+        {
+            // Modern per-request metadata needs the modern revision, even
+            // when the request explicitly names the legacy revision.
+            return Err(invalid_params());
         }
         if method == "server/discover" {
             return Err(invalid_params());
@@ -197,12 +235,16 @@ impl Protocol {
         version: &str,
         host: &dyn EvalHost,
     ) -> Result<Action, RpcError> {
-        let capabilities = || json!({"tools":{},"resources":{"listChanged":true},"logging":{}});
-        let info = || json!({"name":"vlie","version":version});
+        let capabilities = || {
+            let mut capabilities = json!({"tools":{},"resources":{"listChanged":true}});
+            if !modern {
+                capabilities["logging"] = json!({});
+            }
+            capabilities
+        };
         let response = match method {
             "server/discover" if modern => cacheable(json!({
-                "supportedVersions":[MODERN, LEGACY], "capabilities":capabilities(),
-                "_meta":{"io.modelcontextprotocol/serverInfo":info()}
+                "supportedVersions":[MODERN, LEGACY], "capabilities":capabilities()
             })),
             "initialize" if !modern && self.legacy == LegacyState::New => {
                 let client = &params["clientInfo"];
@@ -215,7 +257,7 @@ impl Protocol {
                 }
                 self.legacy = LegacyState::AwaitingInitialized;
                 cacheable(json!({
-                    "protocolVersion":LEGACY, "capabilities":capabilities(), "serverInfo":info()
+                    "protocolVersion":LEGACY, "capabilities":capabilities(), "serverInfo":server_info(version)
                 }))
             }
             "ping" if !modern => json!({}),
@@ -227,10 +269,25 @@ impl Protocol {
                 let wanted = params["notifications"]
                     .as_object()
                     .ok_or_else(invalid_params)?;
-                let resources = match wanted.get("resourcesListChanged") {
-                    Some(wanted) => wanted.as_bool().ok_or_else(invalid_params)?,
-                    None => false,
-                };
+                if [
+                    "toolsListChanged",
+                    "promptsListChanged",
+                    "resourcesListChanged",
+                ]
+                .iter()
+                .any(|key| wanted.get(*key).is_some_and(|value| !value.is_boolean()))
+                    || wanted.get("resourceSubscriptions").is_some_and(|value| {
+                        !value
+                            .as_array()
+                            .is_some_and(|uris| uris.iter().all(Value::is_string))
+                    })
+                {
+                    return Err(invalid_params());
+                }
+                let resources = wanted
+                    .get("resourcesListChanged")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 return Ok(Action::Listen { resources });
             }
             "tools/list" => {
@@ -242,14 +299,16 @@ impl Protocol {
                 let mut resources = vec![json!({
                     "uri":API_URI,"name":"Vlie API","mimeType":"text/plain"
                 })];
-                resources.extend(host.scripts(root).into_iter().map(|script| {
-                    json!({
-                        "uri":format!("{SCRIPT_URI}{}", script.name),
-                        "name":script.name,
-                        "description":script.description,
-                        "mimeType":SCHEMA_TYPE
-                    })
-                }));
+                resources.extend(resource_value(|| host.scripts(root))?.into_iter().map(
+                    |script| {
+                        json!({
+                            "uri":format!("{SCRIPT_URI}{}", script.name),
+                            "name":script.name,
+                            "description":script.description,
+                            "mimeType":SCHEMA_TYPE
+                        })
+                    },
+                ));
                 cacheable(json!({"resources":resources}))
             }
             "resources/templates/list" => {
@@ -259,12 +318,18 @@ impl Protocol {
             "resources/read" => {
                 let uri = params["uri"].as_str().ok_or_else(invalid_params)?;
                 let (kind, text) = if uri == API_URI {
-                    ("text/plain", host.api_reference().to_owned())
+                    (
+                        "text/plain",
+                        resource_value(|| host.api_reference().to_owned())?,
+                    )
                 } else {
-                    let script = uri.strip_prefix(SCRIPT_URI).and_then(|name| {
-                        let mut scripts = host.scripts(root).into_iter();
-                        scripts.find(|script| script.name == name)
-                    });
+                    let script = if let Some(name) = uri.strip_prefix(SCRIPT_URI) {
+                        resource_value(|| host.scripts(root))?
+                            .into_iter()
+                            .find(|script| script.name == name)
+                    } else {
+                        None
+                    };
                     let Some(script) = script else {
                         return Err(RpcError::new(-32602, "Resource not found")
                             .with_data(json!({"uri":uri})));
@@ -279,8 +344,96 @@ impl Protocol {
             }
             _ => return Err(RpcError::new(-32601, "Method not found")),
         };
-        Ok(Action::Reply(complete(response, modern)))
+        let mut reply = complete(response, modern);
+        if modern {
+            reply["_meta"] = server_metadata(version);
+        }
+        Ok(Action::Reply(reply))
     }
+}
+
+/// Known client capability fields have the shapes in the modern schema;
+/// extension and experimental settings are opaque objects.
+fn valid_client_capabilities(capabilities: &Value) -> bool {
+    capabilities.is_object()
+        && ["roots", "sampling", "elicitation"]
+            .iter()
+            .all(|key| capabilities.get(*key).is_none_or(Value::is_object))
+        && capabilities["roots"]
+            .get("listChanged")
+            .is_none_or(Value::is_boolean)
+        && ["context", "tools"].iter().all(|key| {
+            capabilities["sampling"]
+                .get(*key)
+                .is_none_or(Value::is_object)
+        })
+        && ["form", "url"].iter().all(|key| {
+            capabilities["elicitation"]
+                .get(*key)
+                .is_none_or(Value::is_object)
+        })
+        && capabilities.get("experimental").is_none_or(|value| {
+            value
+                .as_object()
+                .is_some_and(|settings| settings.values().all(Value::is_object))
+        })
+        && capabilities.get("extensions").is_none_or(|value| {
+            value.as_object().is_some_and(|extensions| {
+                extensions
+                    .iter()
+                    .all(|(key, settings)| valid_extension_key(key) && settings.is_object())
+            })
+        })
+}
+
+/// Extension identifiers require a prefix and follow the schema's metadata
+/// key grammar. Unknown valid identifiers and settings are accepted.
+fn valid_extension_key(key: &str) -> bool {
+    let Some((prefix, name)) = key.split_once('/') else {
+        return false;
+    };
+    let prefix_valid = prefix.split('.').all(|label| {
+        let bytes = label.as_bytes();
+        bytes.first().is_some_and(u8::is_ascii_alphabetic)
+            && bytes.last().is_some_and(u8::is_ascii_alphanumeric)
+            && bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+    });
+    let bytes = name.as_bytes();
+    let name_valid = bytes.is_empty()
+        || bytes.first().is_some_and(u8::is_ascii_alphanumeric)
+            && bytes.last().is_some_and(u8::is_ascii_alphanumeric)
+            && bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    prefix_valid && name_valid
+}
+
+/// Client identity is self-reported and never used to authorize a request.
+/// Validate recognized fields without fetching or rendering its icons.
+fn valid_implementation(info: &Value) -> bool {
+    info["name"].is_string()
+        && info["version"].is_string()
+        && ["title", "description", "websiteUrl"]
+            .iter()
+            .all(|key| info.get(*key).is_none_or(Value::is_string))
+        && info.get("icons").is_none_or(|value| {
+            value.as_array().is_some_and(|icons| {
+                icons.iter().all(|icon| {
+                    icon["src"].is_string()
+                        && icon.get("mimeType").is_none_or(Value::is_string)
+                        && icon.get("sizes").is_none_or(|value| {
+                            value
+                                .as_array()
+                                .is_some_and(|sizes| sizes.iter().all(Value::is_string))
+                        })
+                        && icon
+                            .get("theme")
+                            .is_none_or(|theme| matches!(theme.as_str(), Some("light" | "dark")))
+                })
+            })
+        })
 }
 
 fn invalid_params() -> RpcError {
@@ -303,6 +456,15 @@ fn validate_cursor(params: &Value) -> Result<(), RpcError> {
     Ok(())
 }
 
+fn server_info(version: &str) -> Value {
+    json!({"name":"vlie","version":version})
+}
+
+/// The self-reported implementation identity in modern result metadata.
+pub(crate) fn server_metadata(version: &str) -> Value {
+    json!({"io.modelcontextprotocol/serverInfo":server_info(version)})
+}
+
 pub(crate) fn complete(mut result: Value, modern: bool) -> Value {
     if modern {
         result["resultType"] = json!("complete");
@@ -323,6 +485,9 @@ fn tool_list() -> Value {
         "inputSchema":{
             "type":"object",
             "additionalProperties":false,
+            "oneOf":[{"required":["script"]},{"required":["name"]}],
+            "if":{"required":["base"]},
+            "then":{"properties":{"mode":{"const":"read_only"},"disk":{"const":false}}},
             "properties":{
                 "script":{"type":"string","description":"Starlark text to evaluate."},
                 "name":{"type":"string","description":"A packaged script to run instead."},

@@ -62,8 +62,9 @@ requests, cancellation, and internal failures.
   crates/vlie-lsp/src/diagnostics.rs,
   crates/vlie-service/src/diagnostics.rs,
   crates/vlied/src/diagnostics/tests.rs,
-  crates/vlied/src/fmt/organize.rs, crates/vlied/src/output/tests.rs,
-  crates/vlied/src/watch/session.rs]
+  crates/vlied/src/waves/tests.rs, crates/vlied/src/fmt/organize.rs,
+  crates/vlied/src/output/tests.rs, crates/vlied/src/watch/session.rs,
+  crates/vlie-lsp/src/delivery/pull.rs]
 
 When one diagnostic category panics, the service layer MUST return the
 diagnostics of the categories that completed and mark the response
@@ -171,7 +172,7 @@ top-level class.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-service/tests/it/sweep.rs,
-  crates/vlied/src/transaction.rs, crates/vlied/src/refactor.rs]
+  crates/vlied/src/transaction.rs, crates/vlied/src/refactor/tests.rs]
 
 A refactoring MUST be able to return its edits as a preview without
 applying them.

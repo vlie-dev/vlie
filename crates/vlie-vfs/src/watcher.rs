@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use notify::event::{ModifyKind, RenameMode};
 use notify::{ErrorKind, EventKind, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher};
 use parking_lot::Mutex;
+use rustc_hash::FxHashSet;
 use tracing::warn;
 
 use crate::channel::DiskSender;
@@ -68,27 +70,89 @@ impl NativeWatcher {
         let watched: Arc<Mutex<Vec<Registration>>> = Arc::default();
         let roots = watched.clone();
         let handler: Handler = Arc::new(move |result: notify::Result<notify::Event>| {
-            let Ok(event) = result else {
-                for registration in roots.lock().clone() {
-                    tx.send(RawFileEvent {
-                        path: registration.recovery,
-                        kind: ChangeKind::Created,
-                    });
+            let event = match result {
+                Ok(event) if !event.need_rescan() => event,
+                other => {
+                    if let Err(error) = other {
+                        warn!(%error, "file watcher lost events; rescanning registrations");
+                    }
+                    let registrations = roots.lock().clone();
+                    for registration in registrations {
+                        tx.send(RawFileEvent {
+                            path: registration.recovery,
+                            kind: ChangeKind::Created,
+                        });
+                    }
+                    return;
                 }
-                return;
             };
-            let kind = match event.kind {
-                EventKind::Create(_) => ChangeKind::Created,
-                EventKind::Modify(_) => ChangeKind::Modified,
-                EventKind::Remove(_) => ChangeKind::Deleted,
-                _ => return,
-            };
-            for path in event.paths {
+            let emit = |path: PathBuf, kind: ChangeKind| {
                 if keep(&path) {
                     // Never blocks the watcher callback thread; a full channel
                     // counts the drop.
                     tx.send(RawFileEvent { path, kind });
                 }
+            };
+            let kind_from_presence = |path: &Path| {
+                if path.exists() {
+                    ChangeKind::Created
+                } else {
+                    ChangeKind::Deleted
+                }
+            };
+            match event.kind {
+                EventKind::Create(_) => {
+                    for path in event.paths {
+                        emit(path, ChangeKind::Created);
+                    }
+                }
+                EventKind::Modify(ModifyKind::Name(mode)) => match mode {
+                    RenameMode::From => {
+                        for path in event.paths {
+                            emit(path, ChangeKind::Deleted);
+                        }
+                    }
+                    RenameMode::To => {
+                        for path in event.paths {
+                            emit(path, ChangeKind::Created);
+                        }
+                    }
+                    RenameMode::Both => {
+                        let mut paths = event.paths.into_iter();
+                        match (paths.next(), paths.next()) {
+                            (Some(from), Some(to)) => {
+                                emit(from, ChangeKind::Deleted);
+                                emit(to, ChangeKind::Created);
+                                for extra in paths {
+                                    let kind = kind_from_presence(&extra);
+                                    emit(extra, kind);
+                                }
+                            }
+                            (Some(path), None) => {
+                                let kind = kind_from_presence(&path);
+                                emit(path, kind);
+                            }
+                            (None, _) => {}
+                        }
+                    }
+                    RenameMode::Any | RenameMode::Other => {
+                        for path in event.paths {
+                            let kind = kind_from_presence(&path);
+                            emit(path, kind);
+                        }
+                    }
+                },
+                EventKind::Modify(_) => {
+                    for path in event.paths {
+                        emit(path, ChangeKind::Modified);
+                    }
+                }
+                EventKind::Remove(_) => {
+                    for path in event.paths {
+                        emit(path, ChangeKind::Deleted);
+                    }
+                }
+                _ => {}
             }
         });
         let (backend, polling) = match native(&handler) {
@@ -132,6 +196,11 @@ impl NativeWatcher {
         let parent = file
             .parent()
             .ok_or_else(|| notify::Error::generic("file has no parent"))?;
+        let parent = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
         self.register(parent, RecursiveMode::NonRecursive, file)
     }
 
@@ -141,37 +210,99 @@ impl NativeWatcher {
         mode: RecursiveMode,
         recovery: &Path,
     ) -> notify::Result<()> {
+        let (existing_mode, already_registered_exact) = {
+            let watched = self.watched.lock();
+            let mut existing: Option<RecursiveMode> = None;
+            let mut exact = false;
+            for registration in watched.iter() {
+                if registration.path == path {
+                    if registration.mode == RecursiveMode::Recursive || existing.is_none() {
+                        existing = Some(registration.mode);
+                    }
+                    if registration.recovery == recovery {
+                        exact = true;
+                    }
+                }
+            }
+            (existing, exact)
+        };
+
+        // Never downgrade an existing recursive watch on the same path, and
+        // avoid redundant backend registrations when the current mode already
+        // covers the request.
+        if let Some(current_mode) = existing_mode
+            && (current_mode == RecursiveMode::Recursive || mode == RecursiveMode::NonRecursive)
+        {
+            if !already_registered_exact {
+                self.watched.lock().push(Registration {
+                    path: path.to_path_buf(),
+                    mode: current_mode,
+                    recovery: recovery.to_path_buf(),
+                });
+            }
+            return Ok(());
+        }
+
         match self.backend.watch(path, mode) {
             Err(e) if !self.polling && out_of_watches(&e) => {
                 warn!("the file watcher polls, because it ran out of watches: {e}");
                 let mut polling = polling_backend(&self.handler)?;
                 let roots = self.watched.lock().clone();
+                let mut rewatched: FxHashSet<&Path> = FxHashSet::default();
+                let mut vanished: FxHashSet<&Path> = FxHashSet::default();
                 for registration in &roots {
-                    polling.watch(&registration.path, registration.mode)?;
+                    if !rewatched.insert(registration.path.as_path()) {
+                        continue;
+                    }
+                    let watch_mode = if registration.path == path {
+                        mode
+                    } else {
+                        registration.mode
+                    };
+                    if let Err(err) = polling.watch(&registration.path, watch_mode) {
+                        if is_path_not_found(&err) {
+                            vanished.insert(registration.path.as_path());
+                        } else {
+                            return Err(err);
+                        }
+                    }
                 }
-                polling.watch(path, mode)?;
+                if !rewatched.contains(path) {
+                    polling.watch(path, mode)?;
+                }
+                if !vanished.is_empty() {
+                    self.watched
+                        .lock()
+                        .retain(|registration| !vanished.contains(registration.path.as_path()));
+                }
                 self.backend = polling;
                 self.polling = true;
             }
             result => result?,
         }
-        self.watched.lock().push(Registration {
-            path: path.to_path_buf(),
-            mode,
-            recovery: recovery.to_path_buf(),
-        });
+        let mut watched = self.watched.lock();
+        if mode == RecursiveMode::Recursive {
+            for registration in watched.iter_mut() {
+                if registration.path == path {
+                    registration.mode = RecursiveMode::Recursive;
+                }
+            }
+        }
+        if !already_registered_exact {
+            watched.push(Registration {
+                path: path.to_path_buf(),
+                mode,
+                recovery: recovery.to_path_buf(),
+            });
+        }
         Ok(())
     }
 
     /// Stop watching a directory tree.
     pub fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
+        let result = self.backend.unwatch(path);
         self.watched.lock().retain(|root| root.path != path);
-        self.backend.unwatch(path)
-    }
-
-    /// Whether the watcher polls, the platform's watcher being unavailable.
-    pub fn is_polling(&self) -> bool {
-        self.polling
+        result
     }
 }
 
@@ -193,13 +324,30 @@ fn polling_backend(handler: &Handler) -> notify::Result<Box<dyn Watcher + Send>>
     Ok(Box::new(watcher))
 }
 
+fn is_path_not_found(error: &notify::Error) -> bool {
+    matches!(error.kind, ErrorKind::PathNotFound)
+        || matches!(&error.kind, ErrorKind::Io(io) if io.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Whether `error` says the platform's watcher can watch nothing more, as
 /// inotify says past `max_user_watches`.
 fn out_of_watches(error: &notify::Error) -> bool {
     match &error.kind {
         ErrorKind::MaxFilesWatch => true,
-        // ENOSPC, which inotify answers past its watch limit.
-        ErrorKind::Io(io) => io.raw_os_error() == Some(28),
+        ErrorKind::Io(io) => {
+            if io.kind() == std::io::ErrorKind::StorageFull {
+                return true;
+            }
+            #[cfg(unix)]
+            {
+                // ENOSPC, which inotify answers past its watch limit.
+                io.raw_os_error() == Some(28)
+            }
+            #[cfg(not(unix))]
+            {
+                false
+            }
+        }
         _ => false,
     }
 }
@@ -209,14 +357,131 @@ mod tests {
     use super::*;
 
     #[test]
+    fn review_watcher_rescan_flag_recovers_registered_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let (tx, rx) = crate::channel::disk_channel(64);
+        let mut watcher = NativeWatcher::forwarding(tx, |_| true).unwrap();
+        watcher.watch(&root).unwrap();
+        (watcher.handler)(Ok(
+            notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan)
+        ));
+        let event = rx.try_recv_event().unwrap();
+        assert_eq!(event.path, root);
+        assert_eq!(event.kind, ChangeKind::Created);
+    }
+
+    #[test]
     fn only_running_out_of_watches_falls_back_to_polling() {
         assert!(out_of_watches(&notify::Error::new(
             ErrorKind::MaxFilesWatch
         )));
+        assert!(out_of_watches(&notify::Error::io(std::io::Error::from(
+            std::io::ErrorKind::StorageFull
+        ))));
+        #[cfg(unix)]
         assert!(out_of_watches(&notify::Error::io(
             std::io::Error::from_raw_os_error(28)
         )));
         assert!(!out_of_watches(&notify::Error::path_not_found()));
+    }
+
+    #[test]
+    fn rename_events_map_from_to_and_both_for_directory_renames() {
+        let dir = tempfile::tempdir().unwrap();
+        let old_dir = dir.path().join("old_pkg");
+        let new_dir = dir.path().join("new_pkg");
+        std::fs::create_dir(&new_dir).unwrap();
+
+        let (tx, rx) = crate::channel::disk_channel(64);
+        let watcher = NativeWatcher::forwarding(tx, |_| true).unwrap();
+
+        (watcher.handler)(Ok(notify::Event::new(EventKind::Modify(ModifyKind::Name(
+            RenameMode::From,
+        )))
+        .add_path(old_dir.clone())));
+        let from_ev = rx.try_recv_event().unwrap();
+        assert_eq!(
+            (from_ev.path.as_path(), from_ev.kind),
+            (old_dir.as_path(), ChangeKind::Deleted)
+        );
+
+        (watcher.handler)(Ok(notify::Event::new(EventKind::Modify(ModifyKind::Name(
+            RenameMode::To,
+        )))
+        .add_path(new_dir.clone())));
+        let to_ev = rx.try_recv_event().unwrap();
+        assert_eq!(
+            (to_ev.path.as_path(), to_ev.kind),
+            (new_dir.as_path(), ChangeKind::Created)
+        );
+
+        (watcher.handler)(Ok(notify::Event::new(EventKind::Modify(ModifyKind::Name(
+            RenameMode::Both,
+        )))
+        .add_path(old_dir.clone())
+        .add_path(new_dir.clone())));
+        let first = rx.try_recv_event().unwrap();
+        let second = rx.try_recv_event().unwrap();
+        assert_eq!(
+            (first.path.as_path(), first.kind),
+            (old_dir.as_path(), ChangeKind::Deleted)
+        );
+        assert_eq!(
+            (second.path.as_path(), second.kind),
+            (new_dir.as_path(), ChangeKind::Created)
+        );
+
+        // `RenameMode::Any` and single-path `Both` infer `Created`/`Deleted`
+        // from path presence.
+        (watcher.handler)(Ok(notify::Event::new(EventKind::Modify(ModifyKind::Name(
+            RenameMode::Any,
+        )))
+        .add_path(old_dir.clone())
+        .add_path(new_dir.clone())));
+        let any_old = rx.try_recv_event().unwrap();
+        let any_new = rx.try_recv_event().unwrap();
+        assert_eq!((any_old.path, any_old.kind), (old_dir, ChangeKind::Deleted));
+        assert_eq!((any_new.path, any_new.kind), (new_dir, ChangeKind::Created));
+    }
+
+    #[test]
+    fn watch_file_inside_recursive_root_keeps_recursive_mode_and_unwatch_cleans_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let config = root.join(".vlie.toml");
+        std::fs::write(&config, "[lint]\n").unwrap();
+        let sub = root.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+
+        let (tx, _rx) = crate::channel::disk_channel(64);
+        let mut watcher = NativeWatcher::forwarding(tx, |_| true).unwrap();
+
+        // Duplicate recursive watches are deduplicated.
+        watcher.watch(&root).unwrap();
+        watcher.watch(&root).unwrap();
+        assert_eq!(watcher.watched.lock().len(), 1);
+
+        // Watching a file inside the recursive root keeps Recursive mode and
+        // deduplicates repeats.
+        watcher.watch_file(&config).unwrap();
+        watcher.watch_file(&config).unwrap();
+        {
+            let watched = watcher.watched.lock();
+            assert_eq!(watched.len(), 2);
+            assert!(watched.iter().all(|r| r.mode == RecursiveMode::Recursive));
+        }
+
+        // Bare relative filenames watch `.` instead of failing on an empty parent.
+        watcher.watch_file(Path::new(".vlie.toml")).unwrap();
+        watcher.unwatch(Path::new(".")).unwrap();
+
+        // Unwatching a deleted directory removes its registration even if the
+        // backend reports an error.
+        watcher.watch(&sub).unwrap();
+        std::fs::remove_dir(&sub).unwrap();
+        let _ = watcher.unwatch(&sub);
+        assert!(watcher.watched.lock().iter().all(|r| r.path != sub));
     }
 
     #[test]

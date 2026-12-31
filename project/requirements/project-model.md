@@ -124,6 +124,7 @@ the refusal; on the CLI, this refusal exits with code 2.
 - verification: behavioural
 - tests: [crates/vlie-common/src/path.rs,
   crates/vlie-project/src/trust.rs,
+  crates/vlie-project/tests/confined_configuration.rs,
   crates/vlie-project/tests/it/trust_gate.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-starlark/src/tests.rs, tests/it/trust_cli.rs,
@@ -284,13 +285,14 @@ later or a `JAVA_HOME` setting.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/staleness.rs,
   crates/vlie-lsp/src/watch.rs,
   crates/vlie-project/tests/it/freshness.rs,
   crates/vlie-project/tests/it/bazel_sync.rs, tests/it/trust_cli.rs,
   crates/vlie-project/src/sync/hashes/tests.rs,
+  crates/vlie-project/src/sync/input_hash.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 When a build file changes after the last sync or a model lacks current
@@ -355,7 +357,8 @@ executable bit, warn, and retry.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/tool.rs,
+- tests: [crates/vlie-config/src/sync.rs,
+  crates/vlie-project/src/sync/tool.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
   crates/vlie-project/src/sync/redact.rs,

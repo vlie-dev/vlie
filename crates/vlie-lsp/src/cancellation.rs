@@ -42,16 +42,21 @@ use crate::capabilities::CapabilityFilter;
 /// `-32802 ServerCancelled`, new in 3.17 and absent from `async-lsp`.
 pub const SERVER_CANCELLED: ErrorCode = ErrorCode(-32802);
 
-/// The error a cancelled request with `method` gets.
-pub fn cancellation_error(method: &str, filter: &CapabilityFilter) -> ResponseError {
-    let server_cancellable = match method {
+/// Whether the protocol allows the server to cancel this client's request
+/// so the client asks again.
+pub(crate) fn server_cancellable(method: &str, filter: &CapabilityFilter) -> bool {
+    match method {
         "textDocument/diagnostic" | "workspace/diagnostic" => true,
         "textDocument/semanticTokens/full"
         | "textDocument/semanticTokens/full/delta"
         | "textDocument/semanticTokens/range" => filter.negotiated().semantic_server_cancel,
         _ => false,
-    };
-    if server_cancellable {
+    }
+}
+
+/// The error a cancelled request with `method` gets.
+pub fn cancellation_error(method: &str, filter: &CapabilityFilter) -> ResponseError {
+    if server_cancellable(method, filter) {
         ResponseError::new_with_data(
             SERVER_CANCELLED,
             "a newer revision cancelled the request",
@@ -303,6 +308,96 @@ mod tests {
             cancellation_error("textDocument/semanticTokens/full", &with).code,
             SERVER_CANCELLED
         );
+    }
+
+    /// Exercise the cancellation layer's actual response envelopes for
+    /// every method that allows server cancellation, including all three
+    /// semantic token forms with and without the client's permission.
+    #[tokio::test]
+    async fn review_server_cancellation_wire_codes_and_retrigger_data() {
+        use crate::guard::tests::Wire;
+        use gen_lsp_types::{
+            DocumentDiagnosticRequest, HoverRequest, SemanticTokensDeltaRequest,
+            SemanticTokensRangeRequest, SemanticTokensRequest, WorkspaceDiagnosticRequest,
+        };
+
+        async fn canceled<T>() -> Result<T, ResponseError> {
+            std::panic::resume_unwind(Box::new(salsa::Cancelled::PendingWrite));
+        }
+
+        for support in [false, true] {
+            let mut wire = Wire::serve(|router| {
+                router
+                    .request::<DocumentDiagnosticRequest, _>(|_, _| canceled())
+                    .request::<WorkspaceDiagnosticRequest, _>(|_, _| canceled())
+                    .request::<SemanticTokensRequest, _>(|_, _| canceled())
+                    .request::<SemanticTokensDeltaRequest, _>(|_, _| canceled())
+                    .request::<SemanticTokensRangeRequest, _>(|_, _| canceled())
+                    .request::<HoverRequest, _>(|_, _| canceled());
+            });
+            wire.initialize_with(json!({"capabilities": {"textDocument": {"semanticTokens": {
+                "requests": {"full": {"delta": true}, "range": true},
+                "tokenTypes": [], "tokenModifiers": [], "formats": ["relative"],
+                "serverCancelSupport": support
+            }}}}))
+            .await;
+            let document = json!({"uri": "file:///A.java"});
+            for (method, params, can_cancel) in [
+                (
+                    "textDocument/diagnostic",
+                    json!({"textDocument": document}),
+                    true,
+                ),
+                (
+                    "workspace/diagnostic",
+                    json!({"previousResultIds": []}),
+                    true,
+                ),
+                (
+                    "textDocument/semanticTokens/full",
+                    json!({"textDocument": document}),
+                    support,
+                ),
+                (
+                    "textDocument/semanticTokens/full/delta",
+                    json!({"textDocument": document, "previousResultId": "old"}),
+                    support,
+                ),
+                (
+                    "textDocument/semanticTokens/range",
+                    json!({"textDocument": document, "range": {
+                        "start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 0}
+                    }}),
+                    support,
+                ),
+                (
+                    "textDocument/hover",
+                    json!({"textDocument": document, "position": {"line": 0, "character": 0}}),
+                    false,
+                ),
+            ] {
+                wire.send_request(1, method, params).await;
+                let response = wire.response(1).await;
+                let expected = if can_cancel { -32802 } else { -32801 };
+                assert_eq!(response["error"]["code"], expected, "{method}: {response}");
+                assert_eq!(
+                    response["error"]["data"],
+                    if can_cancel {
+                        json!({"retriggerRequest": true})
+                    } else {
+                        serde_json::Value::Null
+                    }
+                );
+                assert_eq!(response["jsonrpc"], "2.0");
+                assert_eq!(response["id"], 1);
+                assert!(
+                    response["error"]["message"]
+                        .as_str()
+                        .is_some_and(|s| !s.is_empty())
+                );
+                assert!(response.get("result").is_none());
+            }
+        }
     }
 
     #[test]

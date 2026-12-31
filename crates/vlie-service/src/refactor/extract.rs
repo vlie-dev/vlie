@@ -108,6 +108,15 @@ impl FixProvider for ExtractLocal {
         }
         actions
     }
+    fn cli_option_keys(&self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<SmolStr> {
+        if !matches!(data, FixData::ExtractLocal { .. }) {
+            return Vec::new();
+        }
+        supported_option_keys(file.language(db))
+            .iter()
+            .map(|&key| SmolStr::from(key))
+            .collect()
+    }
     fn compute(
         &self,
         _: &[&dyn FixProvider],
@@ -179,6 +188,19 @@ fn parse_bool_option(key: &str, value: &str) -> Result<bool, TransactionError> {
     }
 }
 
+fn supported_option_keys(language: Language) -> &'static [&'static str] {
+    if language == Language::Java {
+        &[
+            "name",
+            "replace_all_occurrences",
+            "declare_final",
+            "use_var",
+        ]
+    } else {
+        &["name", "replace_all_occurrences"]
+    }
+}
+
 fn parse_overrides(
     db: &dyn Db,
     file: SourceFile,
@@ -230,11 +252,7 @@ fn parse_overrides(
                 }
             }
             _ => {
-                let supported = if language == Language::Java {
-                    "name, replace_all_occurrences, declare_final, use_var"
-                } else {
-                    "name, replace_all_occurrences"
-                };
+                let supported = supported_option_keys(language).join(", ");
                 return Err(TransactionError::InvalidOption {
                     key: SmolStr::from(key),
                     reason: format!(

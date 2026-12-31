@@ -458,6 +458,7 @@ including Kotlin source-set refinement.
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/bootstrap/dedup/tests.rs,
   crates/vlie-workspace/src/bootstrap/discovery/generated_tests.rs,
+  crates/vlied/src/fmt/organize.rs,
   crates/vlie-workspace/tests/it/changes.rs]
 
 A source file whose content is identical to a file already analyzed in
@@ -984,6 +985,7 @@ giving Java↔Kotlin interoperability its own 100-project suite.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlied/src/check/tests.rs,
   crates/vlie-xtask/tests/it/nightly_workflow.rs]
 
 One GitHub Actions workflow (`corpus.yml`) MUST run the `java`,
