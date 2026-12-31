@@ -2635,6 +2635,7 @@ pub(super) fn let_binding_type<'db>(
             if !is_java(ctx)
                 && let InferTy::Resolved(expected) = &d
                 && expected.nullability(ctx.db) == Nullability::NotNull
+                && !crate::kotlin_view::holds_null(ctx.db, ctx.view, *expected)
                 && let InferTy::Resolved(actual) = &i
                 && actual.nullability(ctx.db) == Nullability::Unknown
                 && actual.warning_enhancement(ctx.db).is_none()

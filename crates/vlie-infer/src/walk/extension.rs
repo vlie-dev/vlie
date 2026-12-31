@@ -12,7 +12,7 @@
 use std::cell::Cell;
 
 use vlie_common::FileId;
-use vlie_def::{FunctionItem, Item, KotlinValueParam, MemberItem};
+use vlie_def::{FunctionItem, Item, MemberItem};
 use vlie_hir::{ExprId, FunctionLoc, MemberId};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin};
@@ -266,30 +266,6 @@ pub(super) fn has_ordinary_extension<'db>(
     receiver: Type<'db>,
 ) -> bool {
     !call_names(ctx, call, receiver, ArityFallback::OrdinaryOnly).is_empty()
-}
-
-/// The source-level value parameters of a Kotlin extension read from a class file.
-pub(super) fn library_value_parameters<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> Option<Vec<KotlinValueParam>> {
-    let (ResolvedName::Member {
-        owner,
-        member_index,
-    }
-    | ResolvedName::Extension {
-        receiver: owner,
-        member_index,
-    }) = *name
-    else {
-        return None;
-    };
-    let declaration = ctx.type_decl(owner);
-    let (has_receiver, _) = declaration.member_kotlin_param_shape(ctx.db, member_index)?;
-    if !has_receiver {
-        return None;
-    }
-    declaration.member_kotlin_value_params(ctx.db, member_index)
 }
 
 /// The first extension level with a function that accepts the supplied arguments,

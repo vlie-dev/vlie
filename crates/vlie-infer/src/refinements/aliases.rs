@@ -23,12 +23,16 @@ pub(super) struct Aliases<'db> {
     /// Needed at joins to distinguish surviving copies from independent new
     /// assignments to the same pair of places on both paths.
     writes: FxHashMap<NarrowTarget<'db>, usize>,
+    /// Aliases detached only because a closure may write them. They no longer
+    /// share a representative with their source, yet remain copies for the
+    /// unstable-alias guard check until a direct write replaces them.
+    closure_detached: FxHashSet<NarrowTarget<'db>>,
     next_order: usize,
 }
 
 impl<'db> Aliases<'db> {
     pub(super) fn is_empty(&self) -> bool {
-        self.links.is_empty() && self.writes.is_empty()
+        self.links.is_empty() && self.writes.is_empty() && self.closure_detached.is_empty()
     }
 
     /// A property read follows its longest aliased receiver prefix as well
@@ -77,6 +81,22 @@ impl<'db> Aliases<'db> {
         self.prefix_link(place).is_some()
     }
 
+    pub(super) fn is_alias_or_closure_detached(&self, place: &NarrowTarget<'db>) -> bool {
+        self.is_alias(place)
+            || self
+                .closure_detached
+                .iter()
+                .any(|candidate| place.is_within(candidate))
+    }
+
+    pub(super) fn closure_detached(&self) -> impl Iterator<Item = &NarrowTarget<'db>> {
+        self.closure_detached.iter()
+    }
+
+    pub(super) fn mark_closure_detached(&mut self, place: NarrowTarget<'db>) {
+        self.closure_detached.insert(place);
+    }
+
     /// Relate two places whose current values are known equal. The caller
     /// has already detached an assignment's previous value. If an earlier
     /// representative becomes a copy (for example during an overlay), move
@@ -122,6 +142,7 @@ impl<'db> Aliases<'db> {
                     touched.push(key.clone());
                 }
             }
+            self.closure_detached.remove(&place);
             self.links.insert(
                 place.clone(),
                 Alias {
@@ -207,7 +228,21 @@ impl<'db> Aliases<'db> {
     pub(super) fn affects(&self, written: &NarrowTarget<'db>) -> bool {
         self.links.iter().any(|(place, alias)| {
             place.is_within(written) || alias.representative.is_within(written)
-        })
+        }) || self
+            .closure_detached
+            .iter()
+            .any(|place| place.is_within(written))
+    }
+
+    /// Detach `written` from its alias class because a closure may write it,
+    /// while recording that it originated as an alias for guard stability.
+    pub(super) fn detach_for_closure(
+        &mut self,
+        written: &NarrowTarget<'db>,
+    ) -> FxHashMap<NarrowTarget<'db>, NarrowTarget<'db>> {
+        let replacements = self.detach(written);
+        self.closure_detached.insert(written.clone());
+        replacements
     }
 
     /// Cut the written places out of their value classes. Each representative
@@ -216,6 +251,8 @@ impl<'db> Aliases<'db> {
         &mut self,
         written: &NarrowTarget<'db>,
     ) -> FxHashMap<NarrowTarget<'db>, NarrowTarget<'db>> {
+        self.closure_detached
+            .retain(|place| !place.is_within(written));
         self.writes.insert(written.clone(), self.next_order);
         self.next_order += 1;
         let mut replacements = FxHashMap::<NarrowTarget<'db>, NarrowTarget<'db>>::default();
@@ -330,6 +367,18 @@ impl<'db> Aliases<'db> {
             let representative = self.representative(place);
             if other.representative(place) == representative {
                 drop(joined.link(place.clone(), &representative));
+            }
+        }
+        for place in self
+            .closure_detached
+            .iter()
+            .chain(other.closure_detached.iter())
+        {
+            if !joined.is_alias(place)
+                && self.is_alias_or_closure_detached(place)
+                && other.is_alias_or_closure_detached(place)
+            {
+                joined.closure_detached.insert(place.clone());
             }
         }
         joined

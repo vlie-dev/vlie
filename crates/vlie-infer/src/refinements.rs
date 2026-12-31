@@ -212,7 +212,7 @@ impl<'db> FlowFacts<'db> {
             // are still cleared below because a closure reassignment can break
             // them, leaving the representative's implications intact).
             let narrowings = self.narrowings.get(&representative).cloned();
-            drop(Arc::make_mut(&mut self.aliases).detach(target));
+            drop(Arc::make_mut(&mut self.aliases).detach_for_closure(target));
             let detached = self.aliases.representative(target);
             if detached != representative
                 && let Some(facts) = narrowings
@@ -311,6 +311,11 @@ impl<'db> FlowFacts<'db> {
     fn overlay(&mut self, db: &'db dyn Db, other: &FlowFacts<'db>) {
         for (place, representative) in other.aliases.ordered() {
             self.link(db, place, representative);
+        }
+        for place in other.aliases.closure_detached() {
+            if !self.aliases.is_alias(place) {
+                Arc::make_mut(&mut self.aliases).mark_closure_detached(place.clone());
+            }
         }
         let mut narrowings: Vec<_> = other.narrowings.iter().collect();
         narrowings.sort_by(|(a, _), (b, _)| crate::context::cmp_narrow_target(db, a, b));
@@ -444,6 +449,15 @@ impl<'db> InferenceFlow<'db> {
     /// Whether this place is a local copy of another value.
     pub(crate) fn is_alias(&self, target: &NarrowTarget<'db>) -> bool {
         self.graph.current().aliases.is_alias(target)
+    }
+
+    /// Whether this place is a local copy of another value or was detached
+    /// from its alias class only by a closure write.
+    pub(crate) fn is_alias_or_closure_detached(&self, target: &NarrowTarget<'db>) -> bool {
+        self.graph
+            .current()
+            .aliases
+            .is_alias_or_closure_detached(target)
     }
 
     /// Record value-derived implications for `binding` in the current layer.

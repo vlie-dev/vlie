@@ -2535,7 +2535,9 @@ fn maybe_emit_assign_platform_coercion<'db>(
     let Some(InferTy::Resolved(declared)) = ctx.binding_types.get(&binding).cloned() else {
         return;
     };
-    if declared.nullability(ctx.db) != Nullability::NotNull {
+    if declared.nullability(ctx.db) != Nullability::NotNull
+        || crate::kotlin_view::holds_null(ctx.db, ctx.view, declared)
+    {
         return;
     }
     let InferTy::Resolved(actual) = ctx.expr_ty(value) else {

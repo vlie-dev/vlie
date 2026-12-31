@@ -723,7 +723,9 @@ pub(super) fn maybe_emit_return_platform_coercion<'db>(
     {
         crate::java_nullability::check_enhanced_type_mismatch(ctx, value, *actual, expected);
     }
-    if expected.nullability(ctx.db) != Nullability::NotNull {
+    if expected.nullability(ctx.db) != Nullability::NotNull
+        || crate::kotlin_view::holds_null(ctx.db, ctx.view, expected)
+    {
         return;
     }
     if actual.nullability(ctx.db) != Nullability::Unknown

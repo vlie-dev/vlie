@@ -1068,12 +1068,14 @@ fn record_diamond_invocation<'db>(
             }
         }
     }
-    match as_inferred_arg_targets {
-        Some(targets) => {
-            ctx.call_arg_targets.insert(expr_id, targets);
-        }
-        None => {
-            ctx.call_arg_targets.remove(&expr_id);
+    if !created.has_error(ctx.db) {
+        match as_inferred_arg_targets {
+            Some(targets) => {
+                ctx.call_arg_targets.insert(expr_id, targets);
+            }
+            None => {
+                ctx.call_arg_targets.remove(&expr_id);
+            }
         }
     }
 }
@@ -1743,8 +1745,9 @@ pub(super) fn diagnose_call_application<'db>(
                     .enumerate()
                     .find_map(|(i, (&arg, &ty))| {
                         functional_result(ctx, arg).map(|leaf| {
-                            let want = ctx.type_printer().display_type(*elem);
-                            let got = shown_arguments(ctx, &[leaf], &[ty]);
+                            let printer = ctx.type_printer();
+                            let want = printer.display_type(*elem);
+                            let got = shown_arguments_with(ctx, &printer, &[leaf], &[ty]);
                             (i, want, got)
                         })
                     })
@@ -1769,7 +1772,7 @@ pub(super) fn diagnose_call_application<'db>(
                             let printer = ctx.type_printer();
                             let want = printer.display_type(*elem);
                             let got = match args.get(i) {
-                                Some(&expr) => shown_arguments(ctx, &[expr], &[arg]),
+                                Some(&expr) => shown_arguments_with(ctx, &printer, &[expr], &[arg]),
                                 None => printer.display_type(arg),
                             };
                             (i, want, got)
@@ -2057,7 +2060,7 @@ fn diagnose_inferred_candidate_argument<'db>(
     let printer = ctx.type_printer();
     let want = printer.display_type(elem);
     let got = match args.get(i) {
-        Some(&expr) => shown_arguments(ctx, &[expr], &[arg]),
+        Some(&expr) => shown_arguments_with(ctx, &printer, &[expr], &[arg]),
         None => printer.display_type(arg),
     };
     report_varargs_mismatch(ctx, expr_id, method_name, i, want, got);

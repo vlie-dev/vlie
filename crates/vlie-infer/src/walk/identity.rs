@@ -204,9 +204,12 @@ fn parameter_info(
         return match &member.kind {
             vlie_def::MemberDeclKind::Method { params, .. }
             | vlie_def::MemberDeclKind::Constructor { params, .. } => {
+                let count = decl
+                    .member_param_count(ctx.db, index)
+                    .unwrap_or(params.len());
                 let varargs = member.modifiers.contains(vlie_def::Modifiers::VARARG)
                     || params.last().is_some_and(|p| p.is_vararg);
-                Some((params.len(), varargs))
+                Some((count, varargs))
             }
             _ => None,
         };

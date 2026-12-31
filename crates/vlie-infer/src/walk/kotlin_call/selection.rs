@@ -372,21 +372,49 @@ fn duplicate_library_projection<'db>(
     winner: &KotlinCandidate<'db>,
     other: &KotlinCandidate<'db>,
 ) -> bool {
-    let (ResolvedName::Member { owner: owner_a, .. }, ResolvedName::Member { owner: owner_b, .. }) =
-        (&winner.signature.name, &other.signature.name)
-    else {
+    let extract = |name: &ResolvedName<'db>| match *name {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => Some((owner, member_index)),
+        _ => None,
+    };
+    let (Some((owner_a, member_a)), Some((owner_b, member_b))) = (
+        extract(&winner.signature.name),
+        extract(&other.signature.name),
+    ) else {
         return false;
     };
     if owner_a == owner_b
+        || winner.dispatch_receiver.is_some()
+        || other.dispatch_receiver.is_some()
         || !matches!(owner_a.origin_ref(ctx.db), vlie_salsa::DeclOrigin::Bytecode)
         || !matches!(owner_b.origin_ref(ctx.db), vlie_salsa::DeclOrigin::Bytecode)
         || owner_a.fqn_ref(ctx.db).package != owner_b.fqn_ref(ctx.db).package
     {
         return false;
     }
+    let decl_owner_a = ctx.type_decl(owner_a);
+    let decl_owner_b = ctx.type_decl(owner_b);
+    if !decl_owner_a.is_kotlin_file_facade(ctx.db) || !decl_owner_b.is_kotlin_file_facade(ctx.db) {
+        return false;
+    }
+    let (Some((has_recv_a, _)), Some((has_recv_b, _))) = (
+        decl_owner_a.member_kotlin_param_shape(ctx.db, member_a),
+        decl_owner_b.member_kotlin_param_shape(ctx.db, member_b),
+    ) else {
+        return false;
+    };
+    if has_recv_a != has_recv_b {
+        return false;
+    }
     let (Some(meta_a), Some(meta_b)) = (
-        crate::walk::extension::library_value_parameters(ctx, &winner.signature.name),
-        crate::walk::extension::library_value_parameters(ctx, &other.signature.name),
+        decl_owner_a.member_kotlin_value_params(ctx.db, member_a),
+        decl_owner_b.member_kotlin_value_params(ctx.db, member_b),
     ) else {
         return false;
     };

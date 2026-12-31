@@ -130,9 +130,5 @@
 ["66:12-13","e","kotlin.String!"],
 ["66:12-20","e","kotlin.Int!"],
 ["66:12-20","x","kotlin.Int!"]
-],
-"known_differences":[
-["48:61-62","x",["kotlin.String!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["49:65-66","x",["kotlin.Long!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

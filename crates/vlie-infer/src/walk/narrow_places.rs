@@ -246,7 +246,7 @@ pub(super) fn unstable_alias<'db>(
         NarrowTarget::Qualified { root, .. } => NarrowTarget::from_root((**root).clone()),
         other => other.clone(),
     };
-    ctx.refinements.is_alias(&root) && identity_unstable(ctx, expr, &root)
+    ctx.refinements.is_alias_or_closure_detached(&root) && identity_unstable(ctx, expr, &root)
 }
 
 /// The value that a guard, assertion or contract can establish facts about.
