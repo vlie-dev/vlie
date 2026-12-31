@@ -324,18 +324,19 @@ fn the_end_is_reached_past_dead_code_only_by_a_new_path() {
 }
 
 #[test]
-fn dead_code_if_preserves_recovery_liveness_symmetrically() {
+fn dead_code_if_matches_javac_visit_if_liveness() {
+    assert_eq!(
+        method_body_reachability("elseAfterDead"),
+        (false, false, 1),
+        "elseAfterDead"
+    );
     for name in [
-        "elseAfterDead",
         "ifReturnElseNormalAfterDead",
         "ifReturnNoElseAfterDead",
+        "switchValueInDoCondAfterDead",
     ] {
-        assert_eq!(method_body_reachability(name), (false, false, 1), "{name}");
+        assert_eq!(method_body_reachability(name), (false, true, 1), "{name}");
     }
-    assert_eq!(
-        method_body_reachability("switchValueInDoCondAfterDead"),
-        (false, true, 1)
-    );
 }
 
 #[test]

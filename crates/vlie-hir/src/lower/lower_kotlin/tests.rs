@@ -727,3 +727,38 @@ fn malformed_do_without_while_preserves_loop_step_and_body() {
         );
     });
 }
+
+#[test]
+fn malformed_for_without_parens_preserves_body_call() {
+    // `for { body() }` with no parentheses at all.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_FOR_STMT));
+    b.token(raw(SyntaxKind::KT_FOR_KW), "for");
+    b.start_node(raw(SyntaxKind::KT_BLOCK));
+    b.token(raw(SyntaxKind::L_BRACE), "{");
+    b.start_node(raw(SyntaxKind::KT_CALL_EXPR));
+    b.start_node(raw(SyntaxKind::KT_NAME_EXPR));
+    b.start_node(raw(SyntaxKind::KT_NAME_REF));
+    b.token(raw(SyntaxKind::IDENT), "body");
+    b.finish_node();
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::KT_VALUE_ARG_LIST));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_BRACE), "}");
+    b.finish_node();
+    b.finish_node();
+    let node = SyntaxNode::new_root(b.finish());
+
+    with_ctx(|ctx| {
+        let _ = run_stmt_or_expr(ctx, &node);
+        assert!(
+            ctx.exprs.iter().any(|(_, expr)| {
+                matches!(expr, Expr::Call { method_name, .. } if method_name == "body")
+            }),
+            "malformed `for {{ body() }}` without parens must still lower its body call"
+        );
+    });
+}

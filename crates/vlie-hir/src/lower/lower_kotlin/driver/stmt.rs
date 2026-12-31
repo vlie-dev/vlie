@@ -516,25 +516,39 @@ impl<'db> KtLowerDriver<'_, 'db> {
         let destr_node = param_node
             .as_ref()
             .and_then(|p| child_node(p, SyntaxKind::KT_DESTRUCTURING_DECL));
+        let has_rparen = node
+            .children_with_tokens()
+            .any(|e| e.kind() == SyntaxKind::R_PAREN);
         let mut iterable_node: Option<SyntaxNode> = None;
         let mut body_node: Option<SyntaxNode> = None;
-        let mut after_rparen = false;
-        for item in node.children_with_tokens() {
-            match item {
-                rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::R_PAREN => {
-                    after_rparen = true;
+        if has_rparen {
+            let mut after_rparen = false;
+            for item in node.children_with_tokens() {
+                match item {
+                    rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::R_PAREN => {
+                        after_rparen = true;
+                    }
+                    rowan::NodeOrToken::Node(n) if after_rparen => {
+                        body_node.get_or_insert(n);
+                    }
+                    rowan::NodeOrToken::Node(n)
+                        if !after_rparen
+                            && !matches!(n.kind(), SyntaxKind::KT_PARAM | SyntaxKind::KT_BLOCK) =>
+                    {
+                        iterable_node.get_or_insert(n);
+                    }
+                    _ => {}
                 }
-                rowan::NodeOrToken::Node(n) if after_rparen => {
-                    body_node.get_or_insert(n);
+            }
+        } else {
+            for child in node.children().filter(|c| c.kind() != SyntaxKind::KT_PARAM) {
+                if child.kind() == SyntaxKind::KT_BLOCK {
+                    body_node.get_or_insert(child);
+                } else if iterable_node.is_none() {
+                    iterable_node = Some(child);
+                } else {
+                    body_node.get_or_insert(child);
                 }
-                rowan::NodeOrToken::Node(n)
-                    if !after_rparen
-                        && !matches!(n.kind(), SyntaxKind::KT_PARAM | SyntaxKind::KT_BLOCK)
-                        && iterable_node.is_none() =>
-                {
-                    iterable_node = Some(n);
-                }
-                _ => {}
             }
         }
 

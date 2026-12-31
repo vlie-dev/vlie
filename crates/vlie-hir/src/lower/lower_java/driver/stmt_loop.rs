@@ -161,7 +161,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             self.tasks.push(JavaLowerTask::ForAfterBody(state));
             self.tasks.push(JavaLowerTask::StmtOrBlock(body));
         } else {
-            let absent = self.ctx.absent_expr(&state.node);
+            let absent = self.ctx.alloc_expr(Expr::Missing, None);
             self.exprs.push(absent);
             self.step_for_after_body(&state);
         }

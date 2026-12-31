@@ -691,19 +691,13 @@ fn anonymous_classes_in_body<'db>(
         // Strict-containment sweep (`O((A + C) log^2 (A + C))`) using a sorted
         // stack of open declarations and small-to-large `BinaryHeap` merges.
         if !strict_unmatched.is_empty() {
-            #[derive(Copy, Clone)]
+            #[derive(Copy, Clone, PartialEq, Eq)]
             struct HeapCandidate<'db> {
                 len: rowan::TextSize,
                 ord: usize,
                 range: rowan::TextRange,
                 tid: vlie_salsa::TypeId<'db>,
             }
-            impl PartialEq for HeapCandidate<'_> {
-                fn eq(&self, other: &Self) -> bool {
-                    self.len == other.len && self.ord == other.ord
-                }
-            }
-            impl Eq for HeapCandidate<'_> {}
             impl PartialOrd for HeapCandidate<'_> {
                 fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
                     Some(self.cmp(other))

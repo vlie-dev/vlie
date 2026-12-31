@@ -7,7 +7,5 @@
 ["2:26-31","e",":error"],
 ["2:26-31","x","java.lang.Runnable"]
 ],
-"known_differences":[
-["2:26-31","e",[":error"],["java.lang.Runnable"],3778,"The pinned javac lexical/syntax recovery attributes a different recovered subtree or error type; Vlie retains its recovered HIR and associated best-effort value type."]
-]
+"known_differences":[]
 }

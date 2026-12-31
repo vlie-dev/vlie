@@ -129,10 +129,7 @@ enum Read<'g, 'db> {
     AfterStatement(&'g [StmtId<'db>], Liveness),
     AfterDeadRegion(Box<RegionState<'db>>),
     AfterLabel(ExprId<'db>),
-    AfterThen {
-        else_branch: Option<ExprId<'db>>,
-        entered: Liveness,
-    },
+    AfterThen(Option<ExprId<'db>>),
     AfterElse(Liveness),
     AfterLoop {
         loop_expr: ExprId<'db>,
@@ -366,17 +363,14 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
                 self.state.targets.pop();
                 *result = result.or(Liveness::from(self.breaks_to(expr)));
             }
-            Read::AfterThen {
-                else_branch: Some(other),
-                entered,
-            } => {
+            // Mirrors javac `Flow.AliveAnalyzer.visitIf`: both an explicit
+            // `else` branch and an absent `else` start a fresh `Alive` path
+            // even when the `if` itself was reached in `Recovery`.
+            Read::AfterThen(Some(other)) => {
                 pending.push(Read::AfterElse(*result));
-                pending.push(Read::Expr(other, entered));
+                pending.push(Read::Expr(other, Liveness::Alive));
             }
-            Read::AfterThen {
-                else_branch: None,
-                entered,
-            } => *result = result.or(entered),
+            Read::AfterThen(None) => *result = Liveness::Alive,
             Read::AfterElse(then) => *result = result.or(then),
             Read::AfterLoop {
                 loop_expr,
@@ -441,10 +435,7 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
                 else_branch,
                 ..
             }) => {
-                pending.push(Read::AfterThen {
-                    else_branch: *else_branch,
-                    entered,
-                });
+                pending.push(Read::AfterThen(*else_branch));
                 pending.push(Read::Expr(*then_branch, entered));
             }
             Some(FlowControl::Loop { body, step, .. }) => {

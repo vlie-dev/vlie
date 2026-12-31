@@ -50,6 +50,9 @@ pub(super) fn infer_method_ref_combine<'db>(
     type_ref: Option<&TypeRef>,
     method_name: &str,
 ) -> InferTy<'db> {
+    if method_name == vlie_hir::MISSING_NAME {
+        return ctx.error_ty();
+    }
     if !super::flow::is_java(ctx) {
         return super::callable_ref::infer_kotlin_callable_ref(
             ctx,
@@ -582,6 +585,9 @@ pub(super) fn method_ref_owner<'db>(
     else {
         return None;
     };
+    if method_name == vlie_hir::MISSING_NAME {
+        return None;
+    }
     if receiver.is_none()
         && matches!(
             type_ref.as_ref().map(TypeRef::unannotated),
