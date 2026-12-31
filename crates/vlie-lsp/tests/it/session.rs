@@ -2255,6 +2255,8 @@ async fn kotlin_semantic_tokens_answer_a_delta() {
             .is_some_and(|d| !d.is_empty() && d.len() % 5 == 0),
         "{delta}"
     );
+    let updated = client.request(4, "textDocument/semanticTokens/full", json!({"textDocument": document})).await;
+    assert_semantic_delta(&full["result"], &delta["result"], &updated["result"]);
 }
 
 /// REQ-9930: renaming a Kotlin class edits every file and moves the
@@ -4873,10 +4875,15 @@ async fn documentation_links_resolve_across_files_and_ignore_stale_text() {
             "{links}"
         );
         assert_eq!(links["result"][1]["target"], "http://x");
+        assert_eq!(wire_ascii_text(a, &lazy["range"]), "B");
+        assert_eq!(wire_ascii_text(a, &links["result"][1]["range"]), "http://x");
+        assert!(lazy.get("tooltip").is_none());
         let resolved = client
             .request(3, "documentLink/resolve", lazy.clone())
             .await;
         assert_eq!(resolved["result"]["target"], format!("{}#L1,7", uris[1]));
+        assert_eq!(resolved["result"]["range"], lazy["range"]);
+        assert_eq!(resolved["result"]["data"], lazy["data"]);
         let mut stale = lazy.clone();
         stale["data"]["hash"] = json!("stale");
         let answer = client
@@ -6073,12 +6080,27 @@ async fn organize_imports_and_fix_all_are_source_actions() {
         assert_eq!(session.applied(3, &organize).await, organized, "{language}");
         let fix_all = action_titled(&listed, "Fix all");
         assert_eq!(session.applied(4, &fix_all).await, fixed, "{language}");
-        let listed = session.list(5, at, Some(&["source.fixAll"])).await;
+        let listed = session.list(5, at.clone(), Some(&["source.fixAll"])).await;
         assert_eq!(
             listed["result"].as_array().map(Vec::len),
             Some(1),
             "{language}: {listed}"
         );
+        let absent = session.list(6, at.clone(), Some(&[])).await;
+        assert_eq!(absent["result"], json!([]), "{language}: {absent}");
+        let unrelated = session.list(7, at, Some(&["source.fix"])).await;
+        assert_eq!(unrelated["result"], json!([]), "{language}: {unrelated}");
+        for action in [&organize, &fix_all] {
+            assert!(action["title"].is_string());
+            assert!(action["data"].is_object());
+            assert!(action.get("edit").is_none());
+            assert!(action.get("disabled").is_none());
+            assert!(action.get("tags").is_none());
+        }
+        let mut malformed = organize;
+        malformed["data"] = json!({"v": 0});
+        let resolved = session.client.request(8, "codeAction/resolve", malformed.clone()).await;
+        assert_eq!(resolved["result"], malformed);
     }
 }
 
@@ -6989,14 +7011,23 @@ async fn streamed_symbols_honor_tag_support() {
         ("Widget.kt", "@Deprecated(\"Old\") class Widget\n"),
     ] {
         for tags in [json!([]), json!([1])] {
-            let capabilities = json!({"workspace": {"symbol": {"tagSupport": {"valueSet": tags}}}});
-            let (mut client, _workspace, _uris) = session_on(&[file], capabilities).await;
+            let capabilities = json!({"workspace": {"symbol": {"tagSupport": {"valueSet": tags},
+                "resolveSupport": {"properties": ["location.range"]}}}});
+            let (mut client, _workspace, uris) = session_on(&[file], capabilities).await;
             let query = json!({"query": "Widget"});
             let whole = client.request(2, "workspace/symbol", query.clone()).await;
             assert_eq!(whole["result"][0]["name"], json!("Widget"), "{whole}");
+            let symbol = &whole["result"][0];
+            assert_eq!(symbol["kind"], 5);
+            assert_eq!(symbol["location"]["uri"], uris[0]);
+            assert_eq!(wire_ascii_text(file.1, &symbol["location"]["range"]), "Widget");
+            assert_eq!(symbol.get("tags").cloned(), (tags == json!([1])).then(|| json!([1])));
+            assert!(symbol.get("data").is_none());
             let (answer, partial) = client.streamed(3, "workspace/symbol", query).await;
             assert_eq!(answer["result"], json!([]), "{answer}");
             assert_eq!(partial, [whole["result"].clone()]);
+            let resolved = client.request(4, "workspaceSymbol/resolve", symbol.clone()).await;
+            assert_eq!(resolved["result"], *symbol);
         }
     }
 }
@@ -7136,6 +7167,7 @@ async fn semantic_tokens_answer_a_delta() {
         )
         .await;
     assert!(stale["result"]["data"].is_array(), "{stale}");
+    assert_semantic_delta(&full["result"], &delta["result"], &stale["result"]);
 }
 
 #[tokio::test]
@@ -7639,6 +7671,12 @@ async fn inline_values_name_the_variables_in_scope_at_the_stop() {
             .filter_map(|v| v["variableName"].as_str())
             .collect();
         assert_eq!(names, ["a", "b", "a", "b"], "{file}: {listed}");
+        for value in listed["result"].as_array().unwrap() {
+            assert_eq!(value["caseSensitiveLookup"], true);
+            assert_eq!(wire_ascii_text(text, &value["range"]), value["variableName"].as_str().unwrap());
+            assert!(value.get("expression").is_none());
+            assert!(value.get("text").is_none());
+        }
         client.skipped.clear();
         client
             .notify(
@@ -7695,10 +7733,8 @@ async fn document_colors_and_their_presentations() {
             .unwrap_or_else(|| panic!("{listed}"));
         assert_eq!(colors.len(), 1, "{}: {listed}", files[0].0);
         let color = &colors[0]["color"];
-        assert_eq!(
-            (color["red"].as_f64(), color["blue"].as_f64()),
-            (Some(1.0), Some(0.0))
-        );
+        assert_eq!(*color, json!({"red": 1.0, "green": 0.0, "blue": 0.0, "alpha": 1.0}));
+        assert!(wire_ascii_text(files[0].1, &colors[0]["range"]).contains("Color"));
         let presented = client
             .request(
                 3,
@@ -7716,6 +7752,10 @@ async fn document_colors_and_their_presentations() {
             "{}: {presented}",
             files[0].0
         );
+        let presentation = &presented["result"][0];
+        assert!(presentation["label"].as_str().is_some_and(|label| !label.is_empty()));
+        assert_range_contains(&colors[0]["range"], &presentation["textEdit"]["range"]);
+        assert!(presentation.get("additionalTextEdits").is_none());
     }
 }
 
@@ -7778,6 +7818,13 @@ async fn code_lenses_count_references_and_implementations() {
                 .await;
             let command = &resolved["result"]["command"];
             assert!(command["tooltip"].is_string(), "{resolved}");
+            assert_eq!(command["command"], "vlie.showReferences");
+            assert_eq!(command["arguments"][0], uris[0]);
+            assert_eq!(command["arguments"][1], lens["range"]["start"]);
+            assert_eq!(command["arguments"][2].as_array().unwrap().len(), if n == 0 { 2 } else { 1 });
+            assert_eq!(lens["range"]["start"]["line"], lens["range"]["end"]["line"]);
+            assert_eq!(resolved["result"]["range"], lens["range"]);
+            assert_eq!(resolved["result"]["data"], lens["data"]);
             titles.push(command["title"].as_str().unwrap_or_default().to_owned());
         }
         assert_eq!(
@@ -9072,6 +9119,7 @@ async fn formatting_range_formatting_and_format_on_save_work_in_java_and_kotlin(
             .unwrap_or_else(|| panic!("{name}: {full}"));
         assert_eq!(full_edits.len(), 1, "{name}: {full}");
         assert_eq!(full_edits[0]["newText"], expected_full, "{name}: {full}");
+        assert_eq!(wire_ascii_text(source, &full_edits[0]["range"]), source);
 
         // Single-range formatting edits only the first statement.
         let r0 = json!({"start": {"line": 2, "character": 8}, "end": {"line": 2, "character": 16}});
@@ -9098,6 +9146,8 @@ async fn formatting_range_formatting_and_format_on_save_work_in_java_and_kotlin(
             single_2["result"][0]["newText"], expected_third,
             "{name}: {single_2}"
         );
+        assert!(wire_ascii_text(source, &single_0["result"][0]["range"]).contains("a=1"));
+        assert!(wire_ascii_text(source, &single_2["result"][0]["range"]).contains("c=3"));
 
         // Multi-range formatting matches the individual rangeFormatting edits (REQ-9859).
         let multi = client
@@ -9112,6 +9162,7 @@ async fn formatting_range_formatting_and_format_on_save_work_in_java_and_kotlin(
             json!([single_0["result"][0], single_2["result"][0]]),
             "{name}: {multi}"
         );
+        assert!(wire_point(&multi["result"][0]["range"]["end"]) <= wire_point(&multi["result"][1]["range"]["start"]));
 
         // Distinct selections can expand to partially overlapping statements.
         let overlap = client
@@ -10409,4 +10460,541 @@ async fn watch_coverage_unanswered_removal_recovers_external_build() {
     published_on(&mut client, "/company.xml", |found| found.is_empty()).await;
     std::fs::write(&external, "<project><!-- changed again --></project>\n").unwrap();
     published_on(&mut client, "/company.xml", stale_notice).await;
+}
+
+/// Coordinates in the order specified by LSP, for an ASCII test document.
+fn wire_point(position: &Value) -> (u64, u64) {
+    (position["line"].as_u64().unwrap(), position["character"].as_u64().unwrap())
+}
+
+fn assert_range_contains(outer: &Value, inner: &Value) {
+    assert!(wire_point(&outer["start"]) <= wire_point(&inner["start"]));
+    assert!(wire_point(&inner["end"]) <= wire_point(&outer["end"]));
+    assert!(wire_point(&inner["start"]) <= wire_point(&inner["end"]));
+}
+
+fn wire_ascii_text<'a>(source: &'a str, range: &Value) -> &'a str {
+    let offset = |point: &Value| {
+        let (line, character) = wire_point(point);
+        let before: usize = source.split_inclusive('\n').take(line as usize).map(str::len).sum();
+        before + character as usize
+    };
+    &source[offset(&range["start"])..offset(&range["end"])]
+}
+
+/// Every go-to request selects its own link capability and preserves both the
+/// origin name and the target's full/selection ranges (LSP 3.18).
+#[tokio::test]
+async fn navigation_link_capabilities_are_independent() {
+    let cases = [
+        [
+            ("Use.java", "class Use { Base field; }\n"),
+            ("Base.java", "abstract class Base {}\n"),
+            ("Child.java", "class Child extends Base {}\n"),
+        ],
+        [
+            ("Use.kt", "class Use(val field: Base)\n"),
+            ("Base.kt", "abstract class Base\n"),
+            ("Child.kt", "class Child : Base()\n"),
+        ],
+    ];
+    for files in cases {
+        for links in [false, true] {
+            let capabilities = json!({"textDocument": {
+                "definition": {"linkSupport": links},
+                "declaration": {"linkSupport": !links},
+                "typeDefinition": {"linkSupport": links},
+                "implementation": {"linkSupport": !links}
+            }});
+            let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
+            let requests = [
+                ("definition", 0, "Base", 1, "Base", links),
+                ("declaration", 0, "Base", 1, "Base", !links),
+                ("typeDefinition", 0, "field", 1, "Base", links),
+                ("implementation", 1, "Base", 2, "Child", !links),
+            ];
+            for (id, (method, origin, needle, target, target_name, link)) in (2..).zip(requests) {
+                let request = json!({"textDocument": {"uri": uris[origin]},
+                    "position": position(files[origin].1, needle)});
+                let (response, partial) = client.streamed(id, &format!("textDocument/{method}"), request).await;
+                assert!(partial.is_empty(), "the full result is returned: {response}");
+                let item = &response["result"][0];
+                if link {
+                    assert_eq!(item["targetUri"], uris[target], "{method}: {response}");
+                    assert_eq!(wire_ascii_text(files[origin].1, &item["originSelectionRange"]), needle);
+                    assert_eq!(wire_ascii_text(files[target].1, &item["targetSelectionRange"]), target_name);
+                    assert_range_contains(&item["targetRange"], &item["targetSelectionRange"]);
+                    assert!(item.get("uri").is_none());
+                } else {
+                    assert_eq!(item["uri"], uris[target], "{method}: {response}");
+                    assert_eq!(wire_ascii_text(files[target].1, &item["range"]), target_name);
+                    assert!(item.get("targetUri").is_none());
+                }
+            }
+            finish_session(&mut client, 6).await;
+        }
+    }
+}
+
+/// Every returned selection contains its requested position and every outer
+/// range contains its inner range. Linked edits contain exactly the same text.
+#[tokio::test]
+async fn structural_ranges_obey_selection_and_linked_editing_contracts() {
+    for (name, source, label, call) in [
+        ("A.java", "class A {\n  void f() {\n    outer: for (;;) { if (true) break outer; continue outer; }\n  }\n}\n", "outer:", "break outer"),
+        ("A.kt", "class A {\n  fun f() {\n    outer@ while (true) { if (true) break@outer; continue@outer }\n  }\n}\n", "outer@", "break@outer"),
+    ] {
+        for hierarchical in [false, true] {
+            let caps = json!({"textDocument": {"documentSymbol": {
+                "hierarchicalDocumentSymbolSupport": hierarchical
+            }, "foldingRange": {"lineFoldingOnly": hierarchical}}});
+            let (mut client, _workspace, uris) = session_on(&[(name, source)], caps).await;
+            let doc = json!({"uri": uris[0]});
+            let positions = [position(source, label), position(source, call), json!({"line": 1, "character": 0}), json!({"line": 5, "character": 0})];
+            let result = client.request(2, "textDocument/selectionRange", json!({"textDocument": doc, "positions": positions})).await;
+            let selections = result["result"].as_array().unwrap();
+            assert_eq!(selections.len(), positions.len(), "{result}");
+            for (selection, at) in selections.iter().zip(positions) {
+                assert_range_contains(&selection["range"], &json!({"start": at, "end": at}));
+                let mut child = selection;
+                while let Some(parent) = child.get("parent") {
+                    assert_range_contains(&parent["range"], &child["range"]);
+                    assert_ne!(parent["range"], child["range"]);
+                    child = parent;
+                }
+            }
+            let linked = client.request(3, "textDocument/linkedEditingRange", json!({"textDocument": doc, "position": position(source, label)})).await;
+            let mut ranges: Vec<_> = linked["result"]["ranges"].as_array().unwrap().iter().collect();
+            assert_eq!(ranges.len(), 3, "{linked}");
+            ranges.sort_by_key(|range| wire_point(&range["start"]));
+            assert!(ranges.iter().all(|range| wire_ascii_text(source, range) == "outer"));
+            assert!(ranges.windows(2).all(|pair| wire_point(&pair[0]["end"]) <= wire_point(&pair[1]["start"])));
+            assert!(linked["result"].get("wordPattern").is_none());
+            let unlinked = client.request(4, "textDocument/linkedEditingRange", json!({"textDocument": doc, "position": position(source, "class")})).await;
+            assert!(unlinked["result"].is_null(), "{unlinked}");
+            let symbols = client.request(5, "textDocument/documentSymbol", json!({"textDocument": doc})).await;
+            let class = &symbols["result"][0];
+            assert_eq!(class["name"], "A");
+            assert_eq!(class["kind"], 5);
+            if hierarchical {
+                assert_range_contains(&class["range"], &class["selectionRange"]);
+                assert_eq!(wire_ascii_text(source, &class["selectionRange"]), "A");
+                let member = &class["children"][0];
+                assert_eq!(member["name"], "f");
+                assert_range_contains(&class["range"], &member["range"]);
+                assert_range_contains(&member["range"], &member["selectionRange"]);
+            } else {
+                assert_eq!(class["location"]["uri"], uris[0]);
+                assert_eq!(symbols["result"][1]["containerName"], "A");
+                assert!(class.get("children").is_none());
+            }
+            let folds = client.request(6, "textDocument/foldingRange", json!({"textDocument": doc})).await;
+            assert!(!folds["result"].as_array().unwrap().is_empty());
+            for fold in folds["result"].as_array().unwrap() {
+                let first = fold["startLine"].as_u64().unwrap();
+                let last = fold["endLine"].as_u64().unwrap();
+                assert!(first < last && last < source.lines().count() as u64);
+                assert_eq!(fold.get("startCharacter").is_none(), hierarchical);
+                if let Some(character) = fold["startCharacter"].as_u64() {
+                    assert!(character <= source.lines().nth(first as usize).unwrap().len() as u64);
+                }
+                assert!(fold.get("endCharacter").is_none());
+                assert!(fold.get("collapsedText").is_none());
+            }
+            finish_session(&mut client, 7).await;
+        }
+    }
+}
+
+/// The server's semantic legend describes every emitted type/modifier, even
+/// when the client recognizes only some of them. Relative units and overlap
+/// must suit the negotiated encoding and multiline capability.
+#[tokio::test]
+async fn semantic_token_vocabulary_and_coordinates_match_registration() {
+    for (name, language) in [("A.java", "java"), ("A.kt", "kotlin")] {
+        let source = "/* 😀\r\nend */\r\nclass A {}\r\n";
+        let lines: Vec<_> = source.split_inclusive("\r\n").collect();
+        for (encoding, multiline) in [("utf-8", false), ("utf-16", false), ("utf-32", true)] {
+            let units = |text: &str| match encoding {
+                "utf-8" => text.len(),
+                "utf-16" => text.encode_utf16().count(),
+                _ => text.chars().count(),
+            };
+            let workspace = tempfile::tempdir().unwrap();
+            let path = workspace.path().join(name);
+            std::fs::write(&path, source).unwrap();
+            let root = vlie_lsp::uri::from_path(workspace.path()).0;
+            let uri = vlie_lsp::uri::from_path(&path).0;
+            let (mut client, _server) = start();
+            let requests = if multiline { json!({"range": true}) } else { json!({"full": {"delta": true}}) };
+            let initialized = client.request(1, "initialize", json!({"processId": null, "rootUri": root,
+                "capabilities": {"general": {"positionEncodings": [encoding]},
+                    "textDocument": {"semanticTokens": {
+                        "requests": requests, "formats": ["relative"],
+                        "tokenTypes": ["class"], "tokenModifiers": [],
+                        "overlappingTokenSupport": false, "multilineTokenSupport": multiline
+                    }}
+                }
+            })).await;
+            let provider = &initialized["result"]["capabilities"]["semanticTokensProvider"];
+            assert_eq!(provider["full"]["delta"], true);
+            assert_eq!(provider["range"], true);
+            let types = provider["legend"]["tokenTypes"].as_array().unwrap();
+            let modifiers = provider["legend"]["tokenModifiers"].as_array().unwrap();
+            assert!(types.iter().any(|kind| kind == "comment"));
+            assert!(types.iter().any(|kind| kind == "class"));
+            client.notify("initialized", json!({})).await;
+            client.notify("textDocument/didOpen", json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": source}})).await;
+            let doc = json!({"uri": uri});
+            let (response, partial) = if multiline {
+                client.streamed(2, "textDocument/semanticTokens/range", json!({"textDocument": doc,
+                    "range": {"start": {"line": 0, "character": 0}, "end": {"line": 3, "character": 0}}
+                })).await
+            } else {
+                client.streamed(2, "textDocument/semanticTokens/full", json!({"textDocument": doc})).await
+            };
+            assert!(partial.is_empty());
+            assert_eq!(response["result"]["resultId"].is_string(), !multiline);
+            let data = response["result"]["data"].as_array().unwrap();
+            assert!(data.len() >= 15 && data.len() % 5 == 0, "{response}");
+            let (mut line, mut column, mut previous_end) = (0, 0, 0);
+            let mut comments = Vec::new();
+            for group in data.chunks_exact(5) {
+                let [delta_line, delta_column, length, kind, flags]: [usize; 5] = std::array::from_fn(|i| group[i].as_u64().unwrap() as usize);
+                line += delta_line;
+                column = if delta_line == 0 { column + delta_column } else { delta_column };
+                assert!(line < lines.len() && kind < types.len() && kind < 65536 && flags >> modifiers.len() == 0);
+                assert!(length > 0);
+                let absolute = lines[..line].iter().map(|line| units(line)).sum::<usize>() + column;
+                assert!(absolute >= previous_end && absolute + length <= units(source), "{response}");
+                previous_end = absolute + length;
+                if !multiline {
+                    assert!(column + length <= units(lines[line].trim_end_matches("\r\n")), "{response}");
+                }
+                if types[kind] == "comment" {
+                    comments.push((line, column, length));
+                }
+            }
+            let expected = if multiline {
+                vec![(0, 0, units("/* 😀\r\nend */"))]
+            } else {
+                vec![(0, 0, units("/* 😀")), (1, 0, units("end */"))]
+            };
+            assert_eq!(comments, expected, "{name} {encoding}: {response}");
+            finish_session(&mut client, 3).await;
+        }
+    }
+}
+
+/// Type and call items own their declaration URI and contiguous full/selection
+/// ranges, while call-site ranges belong to the caller. Monikers retain the
+/// same JVM identity between a declaration and a use.
+#[tokio::test]
+async fn hierarchy_and_moniker_fields_resolve_across_documents() {
+    for files in [
+        [("Base.java", "public class Base { public void run() {} }\n"), ("Child.java", "class Child extends Base { void go() { run(); } }\n")],
+        [("Base.kt", "open class Base { fun run() {} }\n"), ("Child.kt", "class Child : Base() { fun go() { run() } }\n")],
+    ] {
+        let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+        let at = |file: usize, needle: &str| json!({"textDocument": {"uri": uris[file]}, "position": position(files[file].1, needle)});
+        let assert_item = |item: &Value, file: usize, name: &str, kind: u64| {
+            assert_eq!(item["uri"], uris[file], "{item}");
+            assert_eq!(item["name"], name);
+            assert_eq!(item["kind"], kind);
+            assert_eq!(wire_ascii_text(files[file].1, &item["selectionRange"]), name);
+            assert_range_contains(&item["range"], &item["selectionRange"]);
+            assert!(item["data"].is_object());
+            assert_eq!(item["data"]["uri"], uris[file]);
+            assert!(item.get("tags").is_none());
+        };
+        let base = client.request(2, "textDocument/prepareTypeHierarchy", at(0, "Base")).await;
+        let base = &base["result"][0];
+        assert_item(base, 0, "Base", 5);
+        let (subtypes, partial) = client.streamed(3, "typeHierarchy/subtypes", json!({"item": base})).await;
+        assert!(partial.is_empty());
+        let child = &subtypes["result"][0];
+        assert_item(child, 1, "Child", 5);
+        let (supertypes, partial) = client.streamed(4, "typeHierarchy/supertypes", json!({"item": child})).await;
+        assert!(partial.is_empty());
+        assert_eq!(supertypes["result"][0], *base);
+        let mut malformed = base.clone();
+        malformed["data"] = json!({"v": 0});
+        let absent = client.request(5, "typeHierarchy/subtypes", json!({"item": malformed})).await;
+        assert!(absent["result"].is_null(), "{absent}");
+        let run = client.request(6, "textDocument/prepareCallHierarchy", at(0, "run()")).await;
+        let run = &run["result"][0];
+        assert_item(run, 0, "run", 6);
+        let (response, partial) = client.streamed(7, "callHierarchy/incomingCalls", json!({"item": run})).await;
+        assert_eq!(response["result"], json!([]));
+        let call = &partial[0][0];
+        assert_item(&call["from"], 1, "go", 6);
+        assert_eq!(wire_ascii_text(files[1].1, &call["fromRanges"][0]), "run");
+        assert_range_contains(&call["from"]["range"], &call["fromRanges"][0]);
+        let (response, partial) = client.streamed(8, "callHierarchy/outgoingCalls", json!({"item": call["from"]})).await;
+        assert_eq!(response["result"], json!([]));
+        assert_eq!(partial[0][0]["to"], *run);
+        assert_eq!(partial[0][0]["fromRanges"], call["fromRanges"]);
+        for (id, (file, kind)) in [(0, "export"), (1, "import")].into_iter().enumerate() {
+            let (response, partial) = client.streamed(9 + id as i64, "textDocument/moniker", at(file, "Base")).await;
+            assert!(partial.is_empty());
+            assert_eq!(response["result"], json!([{"scheme":"jvm", "identifier":"Base", "unique":"scheme", "kind": kind}]), "{response}");
+        }
+        finish_session(&mut client, 11).await;
+    }
+}
+
+/// The selected content format applies to hover and signature documentation
+/// independently. Parameter labels are substrings or offset pairs according
+/// to labelOffsetSupport, and the active overload/parameter must be valid.
+#[tokio::test]
+async fn hover_and_signature_help_wire_forms_follow_capabilities() {
+    for (name, source, needle) in [
+        ("A.java", "class A { /** Documented method. */ int pick(int a, int b) { return b; } int pick(int a) { return a; } int f() { return pick(1, 2); }}\n", "pick(1, 2)"),
+        ("A.kt", "class A { /** Documented method. */ fun pick(a: Int, b: Int) = b\n fun pick(a: Int) = a\n fun f() = pick(1, 2) }\n", "pick(1, 2)"),
+    ] {
+        for (hover_format, signature_format, offsets, per_signature) in [
+            ("plaintext", "markdown", false, false),
+            ("markdown", "plaintext", true, true),
+        ] {
+            let caps = json!({"textDocument": {
+                "hover": {"contentFormat": [hover_format]},
+                "signatureHelp": {"contextSupport": true, "signatureInformation": {
+                    "documentationFormat": [signature_format], "activeParameterSupport": per_signature,
+                    "parameterInformation": {"labelOffsetSupport": offsets}
+                }}
+            }});
+            let (mut client, _workspace, uris) = session_on(&[(name, source)], caps).await;
+            let doc = json!({"uri": uris[0]});
+            let hover = client.request(2, "textDocument/hover", json!({"textDocument": doc, "position": position(source, needle)})).await;
+            assert_eq!(hover["result"]["contents"]["kind"], hover_format, "{hover}");
+            assert!(hover["result"]["contents"]["value"].as_str().unwrap().contains("pick"));
+            assert_eq!(wire_ascii_text(source, &hover["result"]["range"]), "pick");
+            let cursor = position(source, "2)");
+            let help = client.request(3, "textDocument/signatureHelp", json!({"textDocument": doc, "position": cursor,
+                "context": {"triggerKind": 2, "triggerCharacter": ",", "isRetrigger": false}})).await;
+            let result = &help["result"];
+            let signatures = result["signatures"].as_array().unwrap();
+            assert_eq!(signatures.len(), 2, "{help}");
+            let active = result["activeSignature"].as_u64().unwrap() as usize;
+            assert!(active < signatures.len());
+            let chosen = &signatures[active];
+            assert_eq!(chosen["parameters"].as_array().unwrap().len(), 2, "{help}");
+            assert_eq!(chosen["documentation"]["kind"], signature_format);
+            assert!(chosen["documentation"]["value"].as_str().unwrap().contains("Documented method."));
+            for signature in signatures {
+                let label = signature["label"].as_str().unwrap();
+                for parameter in signature["parameters"].as_array().unwrap() {
+                    if offsets {
+                        let pair = parameter["label"].as_array().unwrap();
+                        let (start, end) = (pair[0].as_u64().unwrap() as usize, pair[1].as_u64().unwrap() as usize);
+                        assert!(start < end && end <= label.encode_utf16().count());
+                    } else {
+                        assert!(label.contains(parameter["label"].as_str().unwrap()));
+                    }
+                }
+                assert!(signature.get("activeParameter").is_none() || per_signature);
+            }
+            if per_signature {
+                assert!(result.get("activeParameter").is_none());
+                assert_eq!(chosen["activeParameter"], 1);
+            } else {
+                assert_eq!(result["activeParameter"], 1);
+            }
+            let retriggered = client.request(4, "textDocument/signatureHelp", json!({"textDocument": doc, "position": cursor,
+                "context": {"triggerKind": 3, "isRetrigger": true, "activeSignatureHelp": result}})).await;
+            assert_eq!(retriggered["result"], *result);
+            let none = client.request(5, "textDocument/signatureHelp", json!({"textDocument": doc, "position": position(source,"class")})).await;
+            assert!(none["result"].is_null(), "{none}");
+            finish_session(&mut client, 6).await;
+        }
+    }
+}
+
+/// The two deprecation forms and restricted kind set apply to the real
+/// completion item. Resolve must retain its replacement and filtering fields.
+#[tokio::test]
+async fn completion_items_follow_kind_deprecation_and_markup_capabilities() {
+    for (name, source) in [
+        ("A.java", "class A { /** Old method. */ @Deprecated int oldMethod() { return 0; } void f() { this.oldM } }\n"),
+        ("A.kt", "class A { /** Old method. */ @Deprecated(\"old\") fun oldMethod() = 0\n fun f() { this.oldM } }\n"),
+    ] {
+        for (tags, deprecated, format) in [(true, true, "markdown"), (false, true, "plaintext"), (false, false, "plaintext")] {
+            let caps = json!({"textDocument": {"completion": {
+                "contextSupport": true,
+                "completionItemKind": {"valueSet": [1, 6]},
+                "completionItem": {"tagSupport": {"valueSet": if tags { vec![1] } else { vec![] }},
+                    "deprecatedSupport": deprecated, "documentationFormat": [format]}
+            }}});
+            let (mut client, _workspace, uris) = session_on(&[(name, source)], caps).await;
+            let mut cursor = position(source, "this.oldM");
+            cursor["character"] = json!(cursor["character"].as_u64().unwrap() + "this.oldM".len() as u64);
+            let result = client.request(2, "textDocument/completion", json!({"textDocument": {"uri": uris[0]}, "position": cursor,
+                "context": {"triggerKind": 1}})).await;
+            assert!(result["result"]["isIncomplete"].is_boolean(), "{result}");
+            let item = result["result"]["items"].as_array().unwrap().iter()
+                .find(|item| item["label"] == "oldMethod").unwrap_or_else(|| panic!("{result}"));
+            assert!(matches!(item["kind"].as_u64(), Some(1 | 6)), "{item}");
+            assert_eq!(item["filterText"], "oldMethod");
+            assert!(item["sortText"].is_string());
+            assert_eq!(item["insertTextFormat"], 1);
+            assert!(item["data"].is_object());
+            assert_eq!(item["command"]["command"], "vlie.completion.accepted");
+            assert!(item["command"]["arguments"].is_array());
+            assert_eq!(wire_ascii_text(source, &item["textEdit"]["range"]), "oldM");
+            assert_range_contains(&item["textEdit"]["range"], &json!({"start": cursor, "end": cursor}));
+            assert_eq!(item.get("tags").cloned(), tags.then(|| json!([1])), "{item}");
+            assert_eq!(item.get("deprecated").cloned(), (!tags && deprecated).then(|| json!(true)), "{item}");
+            for absent in ["labelDetails", "commitCharacters", "preselect", "insertText", "textEditText", "insertTextMode"] {
+                assert!(item.get(absent).is_none(), "{absent}: {item}");
+            }
+            let resolved = client.request(3, "completionItem/resolve", item.clone()).await;
+            let mut resolved_item = resolved["result"].clone();
+            let documentation = resolved_item.as_object_mut().unwrap().remove("documentation").unwrap();
+            assert_eq!(documentation["kind"], format);
+            assert!(documentation["value"].as_str().unwrap().contains("Old method."));
+            assert_eq!(resolved_item, *item, "{resolved}");
+            finish_session(&mut client, 4).await;
+        }
+    }
+}
+
+/// The two edits of a completion cannot overlap, including two insertions
+/// at the same position. A cached item can no longer be accepted safely if
+/// resolving its import collides with its main edit.
+#[tokio::test]
+async fn completion_resolve_rejects_an_overlapping_import_edit() {
+    for (name, source) in [("A.java", "class A {}\n"), ("A.kt", "class A\n")] {
+        let caps = json!({"textDocument": {"completion": {"completionItem": {
+            "resolveSupport": {"properties": ["additionalTextEdits"]}
+        }}}});
+        let (mut client, _workspace, uris) = session_on(&[(name, source)], caps).await;
+        let data = vlie_lsp::resolve::ResolveData::new(
+            &gen_lsp_types::Uri::from(uris[0].as_str()), &vlie_common::ContentHash::of(source),
+            vlie_lsp::resolve::ResolveItem::Completion {symbol: None, local: None, import: Some("p.Helper".into())},
+        );
+        let item = json!({"label":"Helper", "data":data});
+        let resolved = client.request(2, "completionItem/resolve", item.clone()).await;
+        let edits = resolved["result"]["additionalTextEdits"].as_array().unwrap();
+        assert_eq!(edits.len(), 1, "{resolved}");
+        let mut conflicting = item;
+        conflicting["textEdit"] = json!({"range": edits[0]["range"], "newText": "Helper"});
+        let answer = client.request(3, "completionItem/resolve", conflicting).await;
+        assert_eq!(answer["error"]["code"], -32801, "{name}: {answer}");
+        finish_session(&mut client, 4).await;
+    }
+}
+
+#[tokio::test]
+async fn inlay_hint_resolve_property_sets_are_independent() {
+    for files in inlay_workspaces() {
+        for properties in [vec!["tooltip"], vec!["label.location"], vec!["tooltip", "label.location"]] {
+            let lazy = properties.len() == 2;
+            let caps = json!({"textDocument": {"inlayHint": {"resolveSupport": {"properties": properties}},
+                "hover": {"contentFormat": ["plaintext"]}}});
+            let (mut client, _workspace, uris) = session_on(&files, caps).await;
+            let hints = inlay_hints_of(&mut client, 2, &uris[0]).await;
+            assert_eq!(hints.len(), 2);
+            let typed = &hints[0];
+            assert_eq!(typed["kind"], 1);
+            assert_eq!(typed["paddingLeft"], false);
+            assert_eq!(typed["paddingRight"], false);
+            assert_eq!(hints[1]["paddingRight"], true);
+            assert!(typed.get("textEdits").is_none());
+            assert_eq!(typed.get("tooltip").is_none(), lazy);
+            assert_eq!(typed["label"][1].get("location").is_none(), lazy);
+            let result = client.request(3, "inlayHint/resolve", typed.clone()).await;
+            let resolved = &result["result"];
+            assert_eq!(resolved["tooltip"]["kind"], "plaintext", "{result}");
+            assert_eq!(resolved["label"][1]["location"]["uri"], uris[1]);
+            assert_eq!(wire_ascii_text(files[1].1, &resolved["label"][1]["location"]["range"]), "Box");
+            assert_eq!(resolved["position"], typed["position"]);
+            assert_eq!(resolved["data"], typed["data"]);
+            assert!(resolved["label"][1].get("tooltip").is_none());
+            assert!(resolved["label"][1].get("command").is_none());
+            if !lazy {
+                assert_eq!(*resolved, *typed);
+            }
+            let mut malformed = typed.clone();
+            malformed["label"].as_array_mut().unwrap().pop();
+            let result = client.request(4, "inlayHint/resolve", malformed.clone()).await;
+            assert_eq!(result["result"], malformed);
+            finish_session(&mut client, 5).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn rename_workspace_edit_shapes_follow_resource_capabilities() {
+    for files in [
+        [("A.java", "class A { B field; }\n"), ("B.java", "class B {}\n")],
+        [("A.kt", "class A(val field: B)\n"), ("B.kt", "class B\n")],
+    ] {
+        for (document_changes, operations) in [(false, vec!["rename"]), (true, vec!["create", "delete"]), (true, vec!["rename"])] {
+            let caps = json!({"textDocument": {"rename": {"prepareSupport": true}},
+                "workspace": {"workspaceEdit": {"documentChanges": document_changes, "resourceOperations": operations}}});
+            let (mut client, _workspace, uris) = session_on(&files, caps).await;
+            let at = json!({"textDocument": {"uri": uris[0]}, "position": position(files[0].1, "B")});
+            let prepared = client.request(2, "textDocument/prepareRename", at.clone()).await;
+            assert_eq!(prepared["result"]["placeholder"], "B", "{prepared}");
+            assert_eq!(wire_ascii_text(files[0].1, &prepared["result"]["range"]), "B");
+            let mut params = at.clone();
+            params["newName"] = json!("Bee");
+            let renamed = client.request(3, "textDocument/rename", params).await;
+            let result = &renamed["result"];
+            if document_changes {
+                assert!(result.get("changes").is_none());
+                let documents = result["documentChanges"].as_array().unwrap();
+                for (file, uri) in uris.iter().enumerate() {
+                    let change = documents.iter().find(|change| change["textDocument"]["uri"] == *uri).unwrap();
+                    assert_eq!(change["textDocument"]["version"], if file == 0 { json!(1) } else { Value::Null });
+                    assert_eq!(change["edits"][0]["newText"], "Bee");
+                    assert_eq!(wire_ascii_text(files[file].1, &change["edits"][0]["range"]), "B");
+                }
+                if operations == ["rename"] {
+                    let moved = documents.last().unwrap();
+                    assert_eq!(moved["kind"], "rename");
+                    assert_eq!(moved["oldUri"], uris[1]);
+                    assert_eq!(moved["newUri"], uris[1].replace("/B.", "/Bee."));
+                    assert!(moved.get("options").is_none());
+                    assert!(moved.get("annotationId").is_none());
+                } else {
+                    assert!(documents.iter().all(|change| change.get("kind").is_none()));
+                }
+            } else {
+                assert!(result.get("documentChanges").is_none());
+                for (file, uri) in uris.iter().enumerate() {
+                    assert_eq!(result["changes"][uri][0]["newText"], "Bee");
+                    assert_eq!(wire_ascii_text(files[file].1, &result["changes"][uri][0]["range"]), "B");
+                }
+            }
+            assert!(result.get("changeAnnotations").is_none());
+            let mut invalid = at;
+            invalid["newName"] = json!("");
+            let refused = client.request(4, "textDocument/rename", invalid).await;
+            assert_eq!(refused["error"]["code"], -32803, "{refused}");
+            let missing = client.request(5, "textDocument/prepareRename", json!({"textDocument": {"uri": uris[0]}, "position": {"line": 1, "character": 0}})).await;
+            assert!(missing["result"].is_null(), "{missing}");
+            finish_session(&mut client, 6).await;
+        }
+    }
+}
+
+/// Apply all edits against the old token array from the end of the array
+/// toward its beginning, as specified for SemanticTokensDelta.
+fn assert_semantic_delta(old: &Value, delta: &Value, current: &Value) {
+    assert!(old["resultId"].is_string());
+    assert!(delta["resultId"].is_string());
+    assert_ne!(old["resultId"], delta["resultId"]);
+    let mut data = old["data"].as_array().unwrap().clone();
+    let mut edits = delta["edits"].as_array().unwrap().clone();
+    edits.sort_by_key(|edit| std::cmp::Reverse(edit["start"].as_u64().unwrap()));
+    for edit in edits {
+        let start = edit["start"].as_u64().unwrap() as usize;
+        let count = edit["deleteCount"].as_u64().unwrap() as usize;
+        assert_eq!(start % 5, 0);
+        assert_eq!(count % 5, 0);
+        let inserted = edit["data"].as_array().cloned().unwrap_or_default();
+        data.splice(start..start + count, inserted);
+    }
+    assert_eq!(data, *current["data"].as_array().unwrap());
 }

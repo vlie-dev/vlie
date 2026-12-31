@@ -16,6 +16,8 @@
 
 mod file_ops;
 mod settings;
+#[cfg(test)]
+mod protocol_tests;
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};

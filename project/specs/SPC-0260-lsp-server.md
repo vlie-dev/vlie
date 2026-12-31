@@ -244,8 +244,11 @@ flowchart LR
    the successful initialize response the server waits for one valid
    object-shaped `initialized` notification. Malformed or repeated
    `initialized` notifications are dropped. Other requests while
-   waiting receive `InvalidRequest`, except shutdown for cleanup.
-   A failed well-formed initialization admits no further work. A valid
+   waiting receive `InvalidRequest`, except shutdown for cleanup. A
+   shutdown before startup skips store flushing for a never-started
+   workspace; an already-started shared writer still flushes normally.
+   A failed well-formed initialization returns `InitializeError` with
+   `retry: false` and admits no further work. A valid
    `exit` records `ExitStatus` (`0` after a valid `shutdown`, `1`
    otherwise); an exit carrying parameters is dropped.
 3. **Client-process monitor (`ClientProcessMonitorLayer`, `REQ-8794`,

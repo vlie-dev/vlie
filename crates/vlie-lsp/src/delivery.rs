@@ -15,6 +15,8 @@ mod batch;
 mod push;
 #[cfg(test)]
 mod scope_tests;
+#[cfg(test)]
+mod protocol_tests;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::ControlFlow;
@@ -51,6 +53,9 @@ use vlie_service::diagnostics::{CachedReport, Demand, DiagnosticCache, Diagnosti
 pub(crate) use self::batch::analysis_jobs;
 use self::batch::{Analyzed, Batch, Target};
 use self::push::{Publish, publish};
+
+/// The identifier used by both diagnostic capability registration and pulls.
+pub(crate) const DIAGNOSTIC_IDENTIFIER: &str = "vlie";
 
 /// How long the server waits after the last edit before it pushes.
 const DEBOUNCE: Duration = Duration::from_millis(200);
@@ -692,6 +697,19 @@ fn workspace_item(
     )
 }
 
+/// The single diagnostic provider accepts an omitted identifier for legacy
+/// clients and its own announced identifier. A different provider is not
+/// ours to report.
+fn check_identifier(identifier: Option<&str>) -> Result<(), ResponseError> {
+    if identifier.is_some_and(|identifier| identifier != DIAGNOSTIC_IDENTIFIER) {
+        return Err(ResponseError::new(
+            async_lsp::ErrorCode::INVALID_PARAMS,
+            "unknown diagnostic provider identifier",
+        ));
+    }
+    Ok(())
+}
+
 /// Register the delivery handlers and events.
 pub fn register(router: &mut Router<ServerState>) {
     crate::executor::on_job::<ConfigurationNotices>(router, show_configuration_notices);
@@ -701,13 +719,15 @@ pub fn register(router: &mut Router<ServerState>) {
             let previous = params.previous_result_id;
             let client = state.client.clone();
             let document = uri.clone();
-            let computed = on_snapshot_prepared::<DocumentDiagnosticRequest, _, _, _>(
-                state,
-                None,
-                move |state| document_pull(state, &document),
-            );
+            let computed = check_identifier(params.identifier.as_deref()).map(|()| {
+                on_snapshot_prepared::<DocumentDiagnosticRequest, _, _, _>(
+                    state,
+                    None,
+                    move |state| document_pull(state, &document),
+                )
+            });
             async move {
-                let report = computed.await?;
+                let report = computed?.await?;
                 if let Some(report) = &report
                     && previous.as_deref() != Some(report.result_id.as_str())
                 {
@@ -716,7 +736,11 @@ pub fn register(router: &mut Router<ServerState>) {
                 Ok(into_document_report(report, previous.as_deref()))
             }
         })
-        .request::<WorkspaceDiagnosticRequest, _>(workspace_pull)
+        .request::<WorkspaceDiagnosticRequest, _>(|state, params| {
+            let computed = check_identifier(params.identifier.as_deref())
+                .map(|()| workspace_pull(state, params));
+            async move { computed?.await }
+        })
         .event::<DebounceElapsed>(|state, DebounceElapsed(generation)| {
             if generation == state.delivery.debounce {
                 if generation == state.delivery.generation && state.delivery.mode == Mode::Push {

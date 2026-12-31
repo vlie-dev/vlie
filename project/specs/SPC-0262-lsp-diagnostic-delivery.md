@@ -143,6 +143,11 @@ flowchart LR
   diagnostic data support. The marker is part of the serialized items
   used to compute `resultId`. Streamed workspace reports use the same
   capability filter as the workspace response.
+- **Provider identifier**. The static capability and dynamic registration
+  announce `vlie`, a single provider with inter-file dependencies and
+  workspace diagnostics. A document or workspace pull may omit the
+  optional identifier or select `vlie`. An explicitly different identifier
+  returns `InvalidParams` before planning diagnostics.
 - **Stable `resultId` (`REQ-9855`)**: `diagnostics::result_id` hashes
   the JSON-serialized `Vec<LspDiagnostic>` with `xxh3_64` (16 hex
   digits), so two revisions yielding identical diagnostics produce the
