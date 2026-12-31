@@ -166,11 +166,13 @@ impl CaptureKit {
 
     /// Makes the capture directory, which must not exist.
     fn create(&self) -> std::io::Result<()> {
-        let mut builder = std::fs::DirBuilder::new();
         // A compiler's messages quote the code they are about.
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&self.dir)
+        let made = std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700)
+            .create(&self.dir);
+        #[cfg(not(unix))]
+        let made = std::fs::create_dir(&self.dir);
+        made
     }
 
     /// Whether the capture directory is a directory itself, not a link to
