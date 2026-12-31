@@ -194,3 +194,38 @@ pub(crate) fn map_language(language: FileLanguage) -> vlie_salsa::Language {
         FileLanguage::Groovy => vlie_salsa::Language::Groovy,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_walk_prunes_only_excluded_untrusted_descendants() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let excluded = root.join(".git");
+        std::fs::create_dir(&excluded).unwrap();
+        let ordinary = root.join("Visible.kt");
+        let hidden = excluded.join("Hidden.java");
+        std::fs::write(&ordinary, "class Visible").unwrap();
+        std::fs::write(&hidden, "class Hidden {}").unwrap();
+
+        let mut reader = vlie_vfs::Vfs::new().disk_reader();
+        let ordinary = (ordinary, FileLanguage::Kotlin);
+        let hidden = (hidden, FileLanguage::Java);
+        let mut unread = Vec::new();
+        assert_eq!(
+            walk_source_files_pruned(root, &reader, &mut unread),
+            [ordinary.clone()]
+        );
+        assert_eq!(
+            walk_source_files_pruned(&excluded, &reader, &mut unread),
+            [hidden.clone()]
+        );
+        let both = [hidden, ordinary];
+        assert_eq!(walk_source_files(root, &mut unread), both);
+        reader.set_trusted_roots([excluded]);
+        assert_eq!(walk_source_files_pruned(root, &reader, &mut unread), both);
+        assert!(unread.is_empty());
+    }
+}

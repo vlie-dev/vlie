@@ -128,3 +128,21 @@ fn jdk_8_boot_companions_come_before_the_class_path() {
     );
     assert_eq!(ordered, [jce, jsse, dep]);
 }
+
+#[test]
+fn platform_cache_keeps_toolchain_warnings_per_language_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = PlatformCache {
+        detected_feature: Some(Some(17)),
+        ..PlatformCache::default()
+    };
+    let old = cache.toolchain_platform(dir.path(), Some(11));
+    assert_eq!(old.1.as_ref().unwrap().home, dir.path());
+
+    // Repairing the feature metadata cannot revise an already inspected
+    // selection during this scan. Distinct levels probe independently.
+    std::fs::write(dir.path().join("release"), "JAVA_VERSION=\"17\"\n").unwrap();
+    assert_eq!(cache.toolchain_platform(dir.path(), Some(11)), old);
+    assert_eq!(cache.toolchain_platform(dir.path(), Some(17)), (None, None));
+    assert_eq!(cache.toolchain_platform(dir.path(), None), (None, None));
+}

@@ -68,6 +68,7 @@ without debouncing.
 - tests: [crates/vlie-lsp/src/workspace.rs,
   crates/vlie-vfs/src/validate.rs, crates/vlie-vfs/src/exclusion.rs,
   crates/vlie-vfs/src/reader.rs, crates/vlie-vfs/tests/it/vfs.rs,
+  crates/vlie-workspace/src/bootstrap/walk.rs,
   crates/vlie-workspace/tests/it/changes.rs]
 
 The VFS MUST NOT intern files under VCS directories, build outputs,

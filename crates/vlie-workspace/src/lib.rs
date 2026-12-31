@@ -14,6 +14,8 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Toolchain platform warnings are cached per home and compilation level. | configuration, project-model or command-line parsing | REQ-6038, REQ-6039 | `bootstrap::platform::selection_tests::platform_cache_keeps_toolchain_warnings_per_language_level` |
+//! | Source walks prune excluded untrusted descendants while retaining explicit and trusted roots. | configuration, project-model or command-line parsing | REQ-1089 | `bootstrap::walk::tests::source_walk_prunes_only_excluded_untrusted_descendants` |
 //! | Undetected roots inherit reloadable configuration even with an older detected JDK. | configuration, project-model or command-line parsing | REQ-3311 | `bootstrap::model::version_tests::undetected_root_inherits_configured_target_on_an_older_jdk` |
 //! | A generated source compiled by main and test has one visible declaration in the test compilation | configuration, project-model or command-line parsing | REQ-7028 | `tests/it/kotlin_compilations.rs::shared_generated_source_on_test_classpath_is_seen_once` |
 //! | The Git scope distinguishes staged and working-tree source changes and preserves HEAD bytes | pure data structure or algorithm | REQ-0734 | `git_scope::tests::working_tree_and_index_changes` |
