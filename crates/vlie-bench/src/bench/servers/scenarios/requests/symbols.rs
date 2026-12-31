@@ -4,7 +4,7 @@
 //! Group H: document symbols on the largest and the smallest file, and
 //! workspace symbol by exact name, prefix, abbreviation and broad queries.
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::bench::record::Unit;
 use crate::bench::servers::Plan;
@@ -171,6 +171,8 @@ fn most_common_initial(types: &[Site]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
     use crate::bench::servers::session::tests::Fixture;
 
