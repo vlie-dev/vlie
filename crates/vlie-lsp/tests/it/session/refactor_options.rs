@@ -447,11 +447,13 @@ async fn the_advertised_kinds_are_the_session_registrys() {
     let (mut client, _server) = start_configured(None, |state| {
         state.set_fix_registry(FixRegistry::new(MOVER));
     });
+    let mut declared = capabilities(true, true);
+    declared["textDocument"]["codeAction"]["documentationSupport"] = json!(true);
     let initialized = client
         .request(
             1,
             "initialize",
-            json!({"processId": null, "capabilities": capabilities(true, true)}),
+            json!({"processId": null, "capabilities": declared}),
         )
         .await;
     let provider = &initialized["result"]["capabilities"]["codeActionProvider"];

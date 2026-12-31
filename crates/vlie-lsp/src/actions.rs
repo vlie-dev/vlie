@@ -44,19 +44,6 @@ use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
 
-/// The CodeActionKind of `kind`, which the client filters by.
-fn kind_name(kind: ActionKind) -> &'static str {
-    match kind {
-        ActionKind::QuickFix => "quickfix",
-        ActionKind::OrganizeImports => "source.organizeImports",
-        ActionKind::FixAll => "source.fixAll",
-        ActionKind::Extract => "refactor.extract",
-        ActionKind::Inline => "refactor.inline",
-        ActionKind::Rewrite => "refactor.rewrite",
-        ActionKind::Move => "refactor.move",
-    }
-}
-
 /// The command that explains a code action kind (REQ-9876).
 pub const EXPLAIN_KIND: &str = "vlie.explainActionKind";
 
@@ -98,7 +85,7 @@ pub fn explain(fixes: FixRegistry, name: &str) -> Option<&'static str> {
     fixes
         .offered_kinds()
         .into_iter()
-        .find(|kind| kind_name(*kind) == name)
+        .find(|kind| kind.as_str() == name)
         .map(explanation)
 }
 
@@ -106,16 +93,16 @@ pub fn explain(fixes: FixRegistry, name: &str) -> Option<&'static str> {
 /// documentation entry per kind whose command explains it (REQ-9876).
 pub fn options(fixes: FixRegistry) -> Value {
     let offered = fixes.offered_kinds();
-    let kinds: Vec<&str> = offered.iter().copied().map(kind_name).collect();
+    let kinds: Vec<&str> = offered.iter().copied().map(ActionKind::as_str).collect();
     let documentation: Vec<Value> = offered
         .into_iter()
         .map(|kind| {
             json!({
-                "kind": kind_name(kind),
+                "kind": kind.as_str(),
                 "command": {
-                    "title": format!("What {} does", kind_name(kind)),
+                    "title": format!("What {} does", kind.as_str()),
                     "command": EXPLAIN_KIND,
-                    "arguments": [kind_name(kind)],
+                    "arguments": [kind.as_str()],
                 },
             })
         })
@@ -127,7 +114,7 @@ pub fn options(fixes: FixRegistry) -> Value {
 /// asks for itself and every kind below it, `source` for
 /// `source.organizeImports`, and an absent list for every kind.
 fn wanted(only: Option<&[String]>, kind: ActionKind) -> bool {
-    let name = kind_name(kind);
+    let name = kind.as_str();
     only.is_none_or(|kinds| {
         kinds.iter().any(|k| {
             k.is_empty()
@@ -151,14 +138,19 @@ enum Delivery {
 }
 
 impl Delivery {
-    fn of(state: &ServerState) -> Self {
+    fn of(state: &ServerState) -> Option<Self> {
         let negotiated = state.client.filter().negotiated();
-        if negotiated.code_action_data && negotiated.code_action_resolve_edit {
-            Delivery::Resolve
+        if negotiated.code_action_literals
+            && negotiated.code_action_data
+            && negotiated.code_action_resolve_edit
+        {
+            Some(Delivery::Resolve)
         } else if negotiated.apply_edit {
-            Delivery::Command
+            Some(Delivery::Command)
+        } else if negotiated.code_action_literals {
+            Some(Delivery::Eager)
         } else {
-            Delivery::Eager
+            None
         }
     }
 }
@@ -197,12 +189,30 @@ pub fn apply(
         .boxed();
     };
     let title = title.clone();
+    if available::<ExecuteCommandRequest>(state)
+        && let Err(error) = require_apply_edit(state)
+    {
+        return std::future::ready(Err(error)).boxed();
+    }
     let Some(computed) = resolve_edit::<ExecuteCommandRequest>(state, data, Vec::new()) else {
         return std::future::ready(Ok(Value::Null)).boxed();
     };
     let marks_refactorings = state.client.filter().negotiated().edit_metadata;
     let client = state.client.clone();
     async move { send_edit(&client, title, computed.await?, marks_refactorings).await }.boxed()
+}
+
+/// A direct command may be sent without having been offered an action.
+/// Both action commands require the client's edit application capability.
+pub(crate) fn require_apply_edit(state: &ServerState) -> Result<(), ResponseError> {
+    if state.client.filter().negotiated().apply_edit {
+        Ok(())
+    } else {
+        Err(ResponseError::new(
+            ErrorCode::REQUEST_FAILED,
+            "the editor does not support applying workspace edits",
+        ))
+    }
 }
 
 /// Send the edit of the action titled `title` with `workspace/applyEdit`,
@@ -270,17 +280,11 @@ pub(crate) fn resolve_edit<R: Request>(
             )));
         };
         Some(
-            workspace_edit(fixes, db, file, &fix, &format.options(), &cx).and_then(|edit| {
-                let edit = serde_json::from_value(edit).map_err(|error| {
-                    ResponseError::new(
-                        ErrorCode::INTERNAL_ERROR,
-                        format!("an unsendable edit: {error}"),
-                    )
-                })?;
-                Ok(ActionEdit {
+            workspace_edit(fixes, db, file, &fix, &format.options(), &cx).map(|edit| {
+                ActionEdit {
                     edit,
                     refactoring: fix.kind().is_refactoring(),
-                })
+                }
             }),
         )
     });
@@ -301,18 +305,10 @@ fn workspace_edit(
     fix: &FixData,
     options: &FormatOptions,
     cx: &EditContext,
-) -> Result<Value, ResponseError> {
-    let transaction = fixes.compute_fix(db, file, fix, options).map_err(|error| {
-        let code = match error {
-            vlie_service::transaction::TransactionError::StaleContent(_) => {
-                ErrorCode::CONTENT_MODIFIED
-            }
-            _ => ErrorCode::REQUEST_FAILED,
-        };
-        ResponseError::new(code, error)
-    })?;
-    let edit = crate::edits::to_workspace_edit(db, &transaction, cx)?;
-    serde_json::to_value(edit).map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e))
+) -> Result<WorkspaceEdit, ResponseError> {
+    let transaction = fixes.compute_fix(db, file, fix, options)
+        .map_err(crate::edits::transaction_error)?;
+    crate::edits::to_workspace_edit(db, &transaction, cx)
 }
 
 /// Select only server diagnostics in the range (REQ-1467). Count occurrences
@@ -431,7 +427,9 @@ pub fn register(router: &mut Router<ServerState>) {
                 .filter_map(|kind| serde_json::to_value(kind).ok()?.as_str().map(str::to_owned))
                 .collect()
         });
-        let delivery = Delivery::of(state);
+        let Some(delivery) = Delivery::of(state) else {
+            return futures::future::Either::Right(std::future::ready(Ok(Some(Vec::new()))));
+        };
         // An editor asks on its own to decide on a light bulb, which shows
         // no source action (REQ-9940).
         let automatic =
@@ -443,7 +441,7 @@ pub fn register(router: &mut Router<ServerState>) {
         let negotiated = state.client.filter().negotiated();
         let applies_edits = negotiated.apply_edit;
         let takes_input = negotiated.input_request;
-        on_document::<CodeActionRequest, _, _>(
+        futures::future::Either::Left(on_document::<CodeActionRequest, _, _>(
             state,
             &params.text_document.uri,
             None,
@@ -493,7 +491,7 @@ pub fn register(router: &mut Router<ServerState>) {
                         let data = data.to_value()?;
                         let mut value = json!({
                             "title": action.title,
-                            "kind": kind_name(action.kind),
+                            "kind": action.kind.as_str(),
                             "data": data,
                         });
                         // The capability filter drops it for a client
@@ -552,11 +550,13 @@ pub fn register(router: &mut Router<ServerState>) {
                     .collect::<Vec<_>>();
                 Some(actions)
             },
-        )
+        ))
     });
 
     router.request::<CodeActionResolveRequest, _>(|state, mut action| {
-        let resolved = ResolveData::from_value(action.data.as_ref())
+        let resolved = (Delivery::of(state) == Some(Delivery::Resolve) && action.edit.is_none())
+            .then(|| ResolveData::from_value(action.data.as_ref()))
+            .flatten()
             .and_then(|data| resolve_edit::<CodeActionResolveRequest>(state, data, Vec::new()));
         async move {
             if let Some(resolved) = resolved {
@@ -570,6 +570,49 @@ pub fn register(router: &mut Router<ServerState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn action_delivery_requires_a_form_the_client_can_apply() {
+        for (caps, expected) in [
+            (json!({}), None),
+            (
+                json!({"workspace": {"applyEdit": true}, "textDocument": {"codeAction": {
+                    "dataSupport": true, "resolveSupport": {"properties": ["edit"]}
+                }}}),
+                Some(Delivery::Command),
+            ),
+            (
+                json!({"textDocument": {"codeAction": {
+                    "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}
+                }}}),
+                Some(Delivery::Eager),
+            ),
+        ] {
+            let state = ServerState::for_test();
+            state.client.filter().set_client(caps);
+            assert_eq!(Delivery::of(&state), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn direct_action_commands_require_apply_edit_support() {
+        let mut state = ServerState::for_test();
+        state.workspace.db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let data = ResolveData::new(
+            &gen_lsp_types::Uri::from("file:///A.java"),
+            &vlie_common::ContentHash::of("class A {}"),
+            ResolveItem::Action {
+                title: "Import".to_owned(),
+                fix: FixData::AddImport { fqn: "p.A".into() },
+                anchor: None,
+            },
+        ).to_value().unwrap();
+        let arguments = [data];
+        let apply_error = apply(&mut state, &arguments).await.unwrap_err();
+        assert_eq!(apply_error.code, ErrorCode::REQUEST_FAILED);
+        let option_error = crate::refactor_options::run(&mut state, &arguments).await.unwrap_err();
+        assert_eq!(option_error.code, ErrorCode::REQUEST_FAILED);
+    }
 
     #[test]
     fn partial_reports_refuse_import_removal_at_offer_and_resolve() {

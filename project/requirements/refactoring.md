@@ -554,9 +554,9 @@ the requested cursor or selection.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/actions.rs]
 
-When the client does not advertise `codeActionResolveSupport`, the
-server MUST include each action's edit in the `textDocument/codeAction`
-response.
+When the client supports code action literals but neither lazy edit
+resolution nor `workspace/applyEdit`, the server MUST include each
+action's edit in the `textDocument/codeAction` response.
 
 ## REQ-1464
 

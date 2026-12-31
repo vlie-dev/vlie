@@ -7,6 +7,7 @@
 
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{Location, LspRequestMethod, MessageDirection, Request, Uri};
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use vlie_salsa::VlieDatabase;
 
@@ -100,10 +101,15 @@ fn search(
     for found in &found.matches {
         locations.push(cx.range(found.file, found.range)?);
     }
+    let mut documents = FxHashMap::default();
     for found in &found.library_matches {
+        // Resolve an archive document once even if many matches name it.
         // A document the classpath no longer holds is left out.
-        if let Some(document) = vlie_service::library::library_document_at(db, &found.document)
-            && let Some(location) = cx.library_range(&document, found.range)?
+        let document = documents.entry(found.document.as_str()).or_insert_with(|| {
+            vlie_service::library::library_document_at(db, &found.document)
+        });
+        if let Some(document) = document.as_ref()
+            && let Some(location) = cx.library_range(document, found.range)?
         {
             locations.push(location);
         }

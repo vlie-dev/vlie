@@ -39,6 +39,11 @@ implemented in `crates/vlie-lsp`.
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[push diagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics),
+[document diagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_diagnostic),
+[workspace diagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_diagnostic).
+
 This specification defines how `vlie-lsp` delivers diagnostics to LSP
 3.18.0 clients in pull or push mode from one shared diagnostic
 computation. Diagnostic semantics, suppression, and severity resolution
@@ -208,7 +213,9 @@ module is in the working set (`ServerState::file_in_working_set`,
   unfinished document changes, and idle memory reclamation (`flush` and
   `rebuild`) clear the cache. For uncached targets, as each physical
   file's last view arrives, the server merges all its views into one
-  report; a file one of whose views a change cancelled gets no report,
+  report; a target lacking a source input has no driver event, so its
+  slot is completed with an empty source report before later targets are
+  emitted. A file one of whose views a change cancelled gets no report,
   since the pull then ends. Matching `previousResultIds` yield unchanged
   reports. Clean files without a prior result are omitted. A file the
   pull leaves out that has a prior nonempty result, such as a closed
@@ -252,7 +259,9 @@ module is in the working set (`ServerState::file_in_working_set`,
   for clients that support declaration-related refreshes. A duplicate
   open queues a comparison without replacing the prior baseline.
 - **Open files**. Document edits and disk changes debounce for 200 ms.
-  The current debounce, configuration changes and save hooks submit open
+  A single timer task per delivery session resets to the latest edit
+  generation and ends when the delivery state drops, so rapid edits do
+  not accumulate sleeping tasks. The current debounce, configuration changes and save hooks submit open
   views to the driver on a snapshot, which runs the stages of the
   current startup level, so no type, flow or semantic finding is
   published before `FullSemantic`. The main loop publishes open files

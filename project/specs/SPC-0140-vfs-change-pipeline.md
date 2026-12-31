@@ -160,8 +160,8 @@ this restores the backslashes required by verbatim paths.
   `Vfs::notify_disk_change` emits a `ChangeEvent::Disk` without mutating
   VFS deletion state; deletion state transitions and duplicate-deletion
   deduplication occur at a single boundary
-  (`ChangePipeline::validate_disk_event`, and `vlie-lsp`'s `sync_source`
-  when bypassing `ChangePipeline`). Recreating a deleted file with
+  (`Vfs::validate_disk_events` / `Vfs::apply_disk_stage`, shared by
+  `ChangePipeline`, LSP disk reports, and post-index rereads). Recreating a deleted file with
   identical bytes reuses its `FileId` without false content-hash
   deduplication (with a `Modified` event on a deleted entry upgraded to
   `ChangeKind::Created`).

@@ -37,15 +37,21 @@ pub struct Negotiated {
     pub declaration_links: bool,
     /// Completion items may insert snippets.
     pub completion_snippets: bool,
+    /// Completion edits can adjust continuation lines to the current indentation.
+    pub completion_adjust_indentation: bool,
     /// The client resolves a completion item's `additionalTextEdits`, so
     /// an item's import is computed only for the item the user picks.
     pub completion_resolve_imports: bool,
     /// Signature help may have no active parameter.
     pub signature_null_active_parameter: bool,
+    /// Signature information may carry its own active parameter.
+    pub signature_active_parameter: bool,
     /// Signature help parameters may be label offsets.
     pub signature_label_offsets: bool,
     /// Document symbols may be a hierarchy.
     pub hierarchical_document_symbols: bool,
+    /// Preferred maximum number of folding ranges.
+    pub folding_range_limit: Option<usize>,
     /// Folding ranges hold whole lines only.
     pub folding_line_only: bool,
     /// Semantic tokens may span lines.
@@ -54,8 +60,14 @@ pub struct Negotiated {
     pub semantic_refresh: bool,
     /// The server may cancel a semantic tokens request.
     pub semantic_server_cancel: bool,
+    /// The client reads static documentation for code action kinds.
+    pub code_action_documentation: bool,
+    /// The client sends a prepare-rename request before renaming.
+    pub rename_prepare: bool,
     /// The client keeps a code action's data for resolve.
     pub code_action_data: bool,
+    /// The client accepts code action literals.
+    pub code_action_literals: bool,
     /// The client resolves a code action's edit.
     pub code_action_resolve_edit: bool,
     /// The client applies an edit the server sends with `workspace/applyEdit`.
@@ -83,6 +95,8 @@ pub struct Negotiated {
     pub text_document_content: bool,
     /// The client answers `workspace/configuration`.
     pub configuration: bool,
+    /// The client registers configuration change notifications dynamically.
+    pub configuration_registration: bool,
     /// The server may register file watchers dynamically.
     pub watched_files_registration: bool,
     /// A file watcher may be relative to a base.
@@ -110,6 +124,10 @@ pub struct Negotiated {
     pub inlay_hint_resolve_tooltip: bool,
     /// The client resolves an inlay hint label part's location.
     pub inlay_hint_resolve_location: bool,
+    /// The preferred markup formats for documentation.
+    hover_markdown: bool,
+    signature_markdown: bool,
+    completion_markdown: bool,
     /// Feature capability paths whose dynamic registration was declared.
     dynamic_registration: Vec<&'static [&'static str]>,
 }
@@ -123,6 +141,12 @@ impl Negotiated {
                 .unwrap_or(false)
         };
         let links = |request: &str| declares(&["textDocument", request, "linkSupport"]);
+        let prefers_markdown = |path: &[&str]| {
+            at(capabilities, path)
+                .and_then(Value::as_array)
+                .and_then(|list| list.iter().filter_map(Value::as_str).find(|kind| matches!(*kind, "plaintext" | "markdown")))
+                == Some("markdown")
+        };
         let resolves_inlay = |property: &str| {
             at(
                 capabilities,
@@ -132,6 +156,9 @@ impl Negotiated {
             .is_some_and(|properties| properties.iter().any(|p| p == property))
         };
         Negotiated {
+            hover_markdown: prefers_markdown(&["textDocument", "hover", "contentFormat"]),
+            signature_markdown: prefers_markdown(&["textDocument", "signatureHelp", "signatureInformation", "documentationFormat"]),
+            completion_markdown: prefers_markdown(&["textDocument", "completion", "completionItem", "documentationFormat"]),
             definition_links: links("definition"),
             type_definition_links: links("typeDefinition"),
             implementation_links: links("implementation"),
@@ -154,11 +181,19 @@ impl Negotiated {
                 "completionItem",
                 "snippetSupport",
             ]),
+            completion_adjust_indentation: at(capabilities, &["textDocument", "completion", "insertTextMode"]).and_then(Value::as_u64) == Some(2)
+                || at(capabilities, &["textDocument", "completion", "completionItem", "insertTextModeSupport", "valueSet"]).and_then(Value::as_array).is_some_and(|modes| modes.iter().any(|mode| mode.as_u64() == Some(2))),
             signature_null_active_parameter: declares(&[
                 "textDocument",
                 "signatureHelp",
                 "signatureInformation",
                 "noActiveParameterSupport",
+            ]),
+            signature_active_parameter: declares(&[
+                "textDocument",
+                "signatureHelp",
+                "signatureInformation",
+                "activeParameterSupport",
             ]),
             signature_label_offsets: declares(&[
                 "textDocument",
@@ -172,6 +207,9 @@ impl Negotiated {
                 "documentSymbol",
                 "hierarchicalDocumentSymbolSupport",
             ]),
+            folding_range_limit: at(capabilities, &["textDocument", "foldingRange", "rangeLimit"])
+                .and_then(Value::as_u64)
+                .and_then(|limit| usize::try_from(limit).ok()),
             folding_line_only: declares(&["textDocument", "foldingRange", "lineFoldingOnly"]),
             semantic_multiline_tokens: declares(&[
                 "textDocument",
@@ -184,7 +222,13 @@ impl Negotiated {
                 "semanticTokens",
                 "serverCancelSupport",
             ]),
+            code_action_documentation: declares(&["textDocument", "codeAction", "documentationSupport"]),
+            rename_prepare: declares(&["textDocument", "rename", "prepareSupport"]),
             code_action_data: declares(&["textDocument", "codeAction", "dataSupport"]),
+            code_action_literals: at(
+                capabilities,
+                &["textDocument", "codeAction", "codeActionLiteralSupport"],
+            ).is_some_and(Value::is_object),
             code_action_resolve_edit: at(
                 capabilities,
                 &["textDocument", "codeAction", "resolveSupport", "properties"],
@@ -208,8 +252,9 @@ impl Negotiated {
             )
             .and_then(Value::as_array)
             .map(|ops| {
-                ops.iter()
-                    .filter_map(|op| op.as_str().map(str::to_owned))
+                ["create", "rename", "delete"].into_iter()
+                    .filter(|kind| ops.iter().any(|op| op.as_str() == Some(*kind)))
+                    .map(str::to_owned)
                     .collect()
             })
             .unwrap_or_default(),
@@ -221,6 +266,7 @@ impl Negotiated {
             text_document_content: at(capabilities, &["workspace", "textDocumentContent"])
                 .is_some_and(Value::is_object),
             configuration: declares(&["workspace", "configuration"]),
+            configuration_registration: declares(&["workspace", "didChangeConfiguration", "dynamicRegistration"]),
             watched_files_registration: declares(&[
                 "workspace",
                 "didChangeWatchedFiles",
@@ -280,6 +326,47 @@ fn at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
     Some(value)
 }
 
+/// Keep the known numeric choices in the client's order, once per
+/// session. A large list of duplicates cannot multiply filtering work
+/// on every completion, symbol, or diagnostic.
+fn normalize_numeric_sets(capabilities: &mut Value) {
+    const SETS: &[(&[&str], u32)] = &[
+        (&["textDocument", "publishDiagnostics", "tagSupport"], 2),
+        (&["textDocument", "diagnostic", "tagSupport"], 2),
+        (&["textDocument", "completion", "completionItemKind"], 25),
+        (&["textDocument", "completion", "completionItem", "tagSupport"], 1),
+        (&["textDocument", "completion", "completionItem", "insertTextModeSupport"], 2),
+        (&["textDocument", "documentSymbol", "symbolKind"], 26),
+        (&["textDocument", "documentSymbol", "tagSupport"], 1),
+        (&["workspace", "symbol", "symbolKind"], 26),
+        (&["workspace", "symbol", "tagSupport"], 1),
+    ];
+    for &(path, max) in SETS {
+        let values = path
+            .iter()
+            .try_fold(&mut *capabilities, |value, segment| value.get_mut(*segment))
+            .and_then(|value| value.get_mut("valueSet"))
+            .and_then(Value::as_array_mut);
+        let Some(values) = values else {
+            continue;
+        };
+        let mut seen = 0u32;
+        values.retain(|value| {
+            let Some(number) = value.as_u64().and_then(|n| u32::try_from(n).ok()) else {
+                return false;
+            };
+            if !(1..=max).contains(&number) {
+                return false;
+            }
+            let bit = 1u32 << (number - 1);
+            let fresh = seen & bit == 0;
+            seen |= bit;
+            fresh
+        });
+        values.shrink_to_fit();
+    }
+}
+
 /// The client capabilities and the rules that follow from them.
 #[derive(Debug, Default)]
 pub struct CapabilityFilter {
@@ -300,10 +387,13 @@ impl CapabilityFilter {
 
     /// Record the capabilities the client declared at `initialize`. A second
     /// call is ignored, because the capabilities are fixed for the session.
-    pub fn set_client(&self, capabilities: Value) {
-        self.client.get_or_init(|| ClientCapabilities {
-            negotiated: Negotiated::of(&capabilities),
-            raw: capabilities,
+    pub fn set_client(&self, mut capabilities: Value) {
+        self.client.get_or_init(|| {
+            normalize_numeric_sets(&mut capabilities);
+            ClientCapabilities {
+                negotiated: Negotiated::of(&capabilities),
+                raw: capabilities,
+            }
         });
     }
 
@@ -360,7 +450,7 @@ impl CapabilityFilter {
             "completionItem/resolve" => self.completion_item(message),
             "textDocument/hover" => {
                 if let Some(contents) = message.get_mut("contents") {
-                    self.markup(contents, &["textDocument", "hover", "contentFormat"]);
+                    Self::markup(contents, self.negotiated().hover_markdown);
                 }
             }
             "textDocument/codeAction" => self.code_actions(message),
@@ -392,26 +482,21 @@ impl CapabilityFilter {
     /// An inlay hint's tooltip in a format the client reads.
     fn inlay_hint(&self, hint: &mut Value) {
         if let Some(tooltip) = hint.get_mut("tooltip") {
-            self.markup(tooltip, &["textDocument", "hover", "contentFormat"]);
+            Self::markup(tooltip, self.negotiated().hover_markdown);
         }
     }
 
     /// Signature and parameter documentation in Markdown falls back to plain
     /// text for a client whose format list lacks it.
     fn signature_help(&self, help: &mut Value) {
-        let formats = [
-            "textDocument",
-            "signatureHelp",
-            "signatureInformation",
-            "documentationFormat",
-        ];
+        let markdown = self.negotiated().signature_markdown;
         for signature in items_mut(help.get_mut("signatures")) {
             if let Some(documentation) = signature.get_mut("documentation") {
-                self.markup(documentation, &formats);
+                Self::markup(documentation, markdown);
             }
             for parameter in items_mut(signature.get_mut("parameters")) {
                 if let Some(documentation) = parameter.get_mut("documentation") {
-                    self.markup(documentation, &formats);
+                    Self::markup(documentation, markdown);
                 }
             }
         }
@@ -511,6 +596,18 @@ impl CapabilityFilter {
         if !self.declares(&path("labelDetailsSupport")) {
             map.remove("labelDetails");
         }
+        if !self.declares(&path("preselectSupport")) {
+            map.remove("preselect");
+        }
+        if !self.declares(&path("commitCharactersSupport")) {
+            map.remove("commitCharacters");
+        }
+        if map.get("insertTextMode").and_then(Value::as_i64).is_some_and(|mode| {
+            !self.value_set(&path("insertTextModeSupport"))
+                .is_some_and(|set| contains_number(set, mode))
+        }) {
+            map.remove("insertTextMode");
+        }
         let tags = self.value_set(&path("tagSupport"));
         // Tag 1 is `Deprecated`. A client that takes the tag gets the current
         // form, and the deprecated `deprecated` property goes (REQ-9820).
@@ -530,7 +627,7 @@ impl CapabilityFilter {
         }
         retain_values(map, "tags", tags);
         if let Some(documentation) = map.get_mut("documentation") {
-            self.markup(documentation, &path("documentationFormat"));
+            Self::markup(documentation, self.negotiated().completion_markdown);
         }
         // An insert-replace edit falls back to a plain edit over the range it
         // replaces, which is the range a client without the capability edits.
@@ -543,19 +640,20 @@ impl CapabilityFilter {
         }
     }
 
-    /// Markdown content falls back to plain text when the client's format
-    /// list at `formats` lacks it.
-    fn markup(&self, content: &mut Value, formats: &[&str]) {
-        let markdown = self
-            .lookup(formats)
-            .and_then(Value::as_array)
-            .is_some_and(|list| list.iter().any(|f| f == "markdown"));
+    /// Honor the first supported format in the client's preference list.
+    /// Clients with no preference receive plain text.
+    fn markup(content: &mut Value, markdown: bool) {
         if markdown {
             return;
         }
         if let Value::Object(map) = content
-            && map.get("kind") == Some(&Value::from("markdown"))
+            && map.get("kind").and_then(Value::as_str) == Some("markdown")
         {
+            if let Some(text) = map.get_mut("value")
+                && let Some(markdown) = text.as_str()
+            {
+                *text = Value::String(vlie_service::hover::markdown_to_plain_text(markdown));
+            }
             map.insert("kind".to_owned(), Value::from("plaintext"));
         }
     }
@@ -565,9 +663,7 @@ impl CapabilityFilter {
     /// dropped, because it has no form that client can run. A client
     /// without `isPreferredSupport` gets no `isPreferred` (REQ-9933).
     fn code_actions(&self, list: &mut Value) {
-        let literals = self
-            .lookup(&["textDocument", "codeAction", "codeActionLiteralSupport"])
-            .is_some_and(Value::is_object);
+        let literals = self.negotiated().code_action_literals;
         let Value::Array(items) = list else {
             return;
         };

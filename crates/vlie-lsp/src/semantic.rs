@@ -126,7 +126,7 @@ pub fn options() -> Value {
 
 /// The tokens of `document` in `within`, or all of them, as the protocol's
 /// relative groups. A token that crosses an edge of `within` is split into
-/// its lines and keeps those inside, so a block comment that starts above
+/// its lines and keeps those intersecting it, so a block comment that starts above
 /// the visible range still colors its visible lines (REQ-8546). With
 /// `within`, only the tokens that share text with it are classified.
 fn encode(
@@ -136,6 +136,9 @@ fn encode(
     within: Option<rowan::TextRange>,
     multiline: bool,
 ) -> Vec<u32> {
+    if within.is_some_and(|range| range.is_empty()) {
+        return Vec::new();
+    }
     let mut data = Vec::new();
     let (mut line, mut start) = (0u32, 0u32);
     for token in vlie_service::semantic_tokens(db, &document.syntax(), within) {
@@ -147,7 +150,9 @@ fn encode(
         };
         let inside = pieces
             .into_iter()
-            .filter(|piece| within.is_none_or(|w| w.contains_range(*piece)));
+            .filter(|piece| {
+                within.is_none_or(|w| w.start() < piece.end() && piece.start() < w.end())
+            });
         for piece in inside {
             let range = text.range(piece);
             // A multi-line token's length counts its line breaks too.

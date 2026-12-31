@@ -161,8 +161,8 @@ fn finish_operations(state: &mut ServerState, result: Result<(), String>) {
     }
 }
 
-/// Apply what a report's validation changed to the database, in one batch.
-fn apply(state: &mut ServerState, mut validated: DiskValidation) {
+/// Record paths to retry when a disk validation could not read them.
+pub(super) fn record_unread(state: &mut ServerState, validated: &mut DiskValidation) {
     if let Some(first) = validated.unread.first() {
         crate::window::log_error(
             &state.client,
@@ -178,6 +178,11 @@ fn apply(state: &mut ServerState, mut validated: DiskValidation) {
             .layout
             .record_unread(std::mem::take(&mut validated.unread));
     }
+}
+
+/// Apply what a report's validation changed to the database, in one batch.
+fn apply(state: &mut ServerState, mut validated: DiskValidation) {
+    record_unread(state, &mut validated);
     let Some(summary) = apply_changes(state, validated) else {
         return;
     };
@@ -215,6 +220,7 @@ fn apply_changes(
             state.workspace.usages.track(&state.workspace.vfs, file);
         }
     }
+    state.workspace.usages.retire(&state.workspace.db, &state.workspace.vfs, &summary);
     Some(summary)
 }
 
@@ -294,6 +300,7 @@ fn discovered(
     );
     state.workspace.layout = discovery.into_layout();
     state.workspace.membership.arrived = std::mem::take(&mut summary.arrived);
+    state.workspace.usages.retire(&state.workspace.db, &state.workspace.vfs, &summary);
     for &file in &summary.added {
         state.workspace.usages.track(&state.workspace.vfs, file);
     }

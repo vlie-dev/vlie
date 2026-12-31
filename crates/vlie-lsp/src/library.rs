@@ -10,7 +10,7 @@
 //! other unconfined client gets the `file:` URI of a copy written under the user
 //! cache directory. A confined attachment omits locations it cannot serve.
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
@@ -75,24 +75,62 @@ pub use vlie_service::library::extracted_root;
 /// read-only, because an edit to it changes nothing. A document whose path
 /// could leave `root`, which an archive's class file can spell, gets none.
 fn extract(root: &Path, document: &LibraryDocument) -> Option<PathBuf> {
-    let path = root.join(document.relative_path()?);
-    if std::fs::read(&path).ok().as_deref() == Some(document.text.as_bytes()) {
+    let relative = document.relative_path()?;
+    let path = root.join(&relative);
+    std::fs::create_dir_all(root).ok()?;
+    let canonical_root = root.canonicalize().ok()?;
+    let mut directory = canonical_root.clone();
+    for component in relative.parent()?.components() {
+        directory.push(component);
+        match std::fs::create_dir(&directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => return None,
+        }
+        directory = directory.canonicalize().ok()?;
+        if !directory.starts_with(&canonical_root) {
+            return None;
+        }
+    }
+    let destination = directory.join(relative.file_name()?);
+    if std::fs::symlink_metadata(&destination)
+        .is_ok_and(|metadata| !metadata.is_file())
+    {
+        return None;
+    }
+    if copy_matches(&destination, document.text.as_bytes()) {
         return Some(path);
     }
-    let directory = path.parent()?;
-    std::fs::create_dir_all(directory).ok()?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory).ok()?;
+    let mut temporary = tempfile::NamedTempFile::new_in(&directory).ok()?;
     temporary.write_all(document.text.as_bytes()).ok()?;
     let file = temporary.as_file();
-    if let Ok(metadata) = file.metadata() {
-        let mut permissions = metadata.permissions();
-        permissions.set_readonly(true);
-        let _ = file.set_permissions(permissions);
-    }
-    make_replaceable(&path);
+    let mut permissions = file.metadata().ok()?.permissions();
+    permissions.set_readonly(true);
+    file.set_permissions(permissions).ok()?;
+    make_replaceable(&destination);
     // A failed rename deletes the temporary file with it.
-    temporary.persist(&path).ok()?;
+    temporary.persist(&destination).ok()?;
     Some(path)
+}
+
+/// Compare an existing read-only copy using bounded scratch space.
+fn copy_matches(path: &Path, text: &[u8]) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    if !file.metadata().is_ok_and(|metadata| {
+        metadata.permissions().readonly() && metadata.len() == text.len() as u64
+    }) {
+        return false;
+    }
+    let mut buffer = [0; 8192];
+    for expected in text.chunks(buffer.len()) {
+        let actual = &mut buffer[..expected.len()];
+        if file.read_exact(actual).is_err() || actual != expected {
+            return false;
+        }
+    }
+    file.read(&mut buffer[..1]).is_ok_and(|read| read == 0)
 }
 
 /// Clear the read-only attribute of an earlier copy at `path`, because
@@ -160,24 +198,20 @@ impl Served {
 /// The client got `text` for the document at the path.
 struct ContentServed(String, u64);
 
-/// The documents whose text changed since they were served, with the hash
-/// of their text now.
-struct ContentChanged(Vec<(String, u64)>);
-
 fn text_hash(text: &str) -> u64 {
     xxhash_rust::xxh3::xxh3_64(text.as_bytes())
 }
 
-/// The served documents whose text `db` now gives differently, with their
-/// new hash. A document the classpath no longer holds is left out: a
+/// The served documents whose text `db` now gives differently.
+/// A document the classpath no longer holds is left out: a
 /// refresh would only fetch an error.
-fn changed(db: &VlieDatabase, served: &[(String, u64)]) -> Vec<(String, u64)> {
+fn changed(db: &VlieDatabase, served: &[(String, u64)]) -> Vec<String> {
     served
         .iter()
         .filter_map(|(path, hash)| {
             let document = vlie_service::library::library_document_at(db, path)?;
             let now = text_hash(&document.text);
-            (now != *hash).then(|| (path.clone(), now))
+            (now != *hash).then(|| path.clone())
         })
         .collect()
 }
@@ -203,18 +237,22 @@ pub fn refresh(state: &mut ServerState) {
     });
 }
 
-/// The served documents a refresh found changed, with their new hashes.
-struct Rerendered(Vec<(String, u64)>);
+/// The served documents a refresh found changed.
+struct Rerendered(Vec<String>);
 
-/// Ask the client to fetch each changed document again, then record the
-/// new hashes.
-fn ask_to_refetch(state: &mut ServerState, changed: Vec<(String, u64)>) {
+/// Ask the client to fetch each changed document again. Only the content
+/// handler records a new served hash, when the client fetches its text.
+fn ask_to_refetch(state: &mut ServerState, changed: Vec<String>) {
+    let changed: Vec<_> = changed
+        .into_iter()
+        .filter(|path| state.library.texts.contains_key(path))
+        .collect();
     if changed.is_empty() {
         return;
     }
     let client = state.client.clone();
     vlie_common::context::spawn(async move {
-        for (path, _) in &changed {
+        for path in &changed {
             let params = TextDocumentContentRefreshParams {
                 uri: uri::library(path),
             };
@@ -225,7 +263,6 @@ fn ask_to_refetch(state: &mut ServerState, changed: Vec<(String, u64)>) {
                 tracing::debug!("the client refused a library content refresh: {e}");
             }
         }
-        let _ = client.emit(ContentChanged(changed));
     });
 }
 
@@ -267,15 +304,6 @@ pub fn register(router: &mut Router<ServerState>) {
         })
         .event::<ContentServed>(|state, ContentServed(path, hash)| {
             state.library.serve(path, hash);
-            ControlFlow::Continue(())
-        })
-        .event::<ContentChanged>(|state, ContentChanged(changed)| {
-            for (path, hash) in changed {
-                // A document closed while the refresh ran stays forgotten.
-                if let Some(served) = state.library.texts.get_mut(&path) {
-                    *served = hash;
-                }
-            }
             ControlFlow::Continue(())
         });
     // A later refresh, after another project change, supersedes this one.
@@ -364,7 +392,7 @@ mod tests {
     }
 
     /// REQ-9875: a served document whose text the classpath now gives
-    /// differently is found changed, with its new hash, and one served as it
+    /// differently is found changed, and one served as it
     /// is now isn't. A machine without a JDK has no class to serve.
     #[test]
     fn a_served_document_with_new_text_is_changed() {
@@ -381,7 +409,7 @@ mod tests {
         let hash = text_hash(&now.text);
         assert!(changed(&db, &[(path.clone(), hash)]).is_empty());
         // The text a stub had before a source archive replaced it.
-        assert_eq!(changed(&db, &[(path.clone(), hash ^ 1)]), [(path, hash)]);
+        assert_eq!(changed(&db, &[(path.clone(), hash ^ 1)]), [path]);
         let gone = format!("/{}/java/lang/NoSuchClass.java", "09".repeat(16));
         assert!(changed(&db, &[(gone, 0)]).is_empty());
     }
@@ -391,5 +419,18 @@ mod tests {
         let uris = LibraryUris::new(true, PathBuf::new());
         let uri = uris.uri(&document("")).unwrap();
         assert_eq!(uri.0, "vlie-lib:///0a1b/java/lang/String.java");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_cache_directory_cannot_escape_the_library_root() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("library");
+        let outside = parent.path().join("outside");
+        std::fs::create_dir_all(root.join("0a1b")).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("0a1b/java")).unwrap();
+        assert_eq!(extract(&root, &document("class String {}")), None);
+        assert!(!outside.join("lang").exists());
     }
 }

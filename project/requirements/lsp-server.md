@@ -527,10 +527,12 @@ time.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-lsp/src/poison/tests.rs,
+  crates/vlie-lsp/tests/it/conformance.rs]
 
 The LSP server MUST handle every request and notification that the LSP
-3.18 metaModel defines, in the direction the metaModel gives it.
+[3.18 metaModel](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#metaModel)
+defines, in the direction the metaModel gives it.
 
 The protocol itself would accept a server that leaves features out. The
 owner chose full coverage, so notebook sync, document color, inline
@@ -542,7 +544,8 @@ values and telemetry are in scope with every other feature.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/conformance.rs,
+- tests: [crates/vlie-lsp/src/registration.rs,
+  crates/vlie-lsp/tests/it/conformance.rs,
   crates/vlie-lsp/src/server/tests.rs]
 
 The LSP server MUST NOT advertise a capability, in its `initialize`
@@ -664,6 +667,7 @@ computed on the older state "might still be useful for the client".
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/capabilities/tests.rs,
+  crates/vlie-lsp/src/registration.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 The LSP server MUST NOT send a message, structure, property or value
@@ -857,7 +861,8 @@ progress reports.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/navigation.rs, crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/partial.rs, crates/vlie-service/src/references.rs]
+  crates/vlie-lsp/src/hierarchy.rs, crates/vlie-lsp/src/partial.rs,
+  crates/vlie-service/src/references.rs]
 
 When a references, workspace symbol, call hierarchy or workspace
 diagnostic request carries a `partialResultToken`, the LSP server MUST
@@ -1385,6 +1390,7 @@ of the watching connection from a shared workspace.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/src/workspace/settings.rs]
 
 When the client supports `workspace/configuration`, the LSP server MUST
 read its editor settings for each workspace folder with that folder as
@@ -1399,6 +1405,7 @@ library beside a Java 25 service.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/src/workspace/settings.rs]
 
 When the client sends `workspace/didChangeConfiguration`, the LSP server
 MUST apply the changed settings to every later result without a restart.
@@ -1604,7 +1611,8 @@ document whose content changed.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/src/registration.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 When the client supports code action documentation, the LSP server MUST
 provide documentation for every code action kind it offers.
@@ -1627,6 +1635,8 @@ that code formatted as code.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/constructor_calls.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 When the cursor is past the last parameter of a signature with no
 variable-arity parameter, `textDocument/signatureHelp` MUST mark no

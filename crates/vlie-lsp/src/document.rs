@@ -422,12 +422,12 @@ impl ServerState {
     /// (REQ-8019), which reparses only the body it falls in (REQ-9883). A
     /// batch with a whole-document change, or one that leaves the text as it
     /// was, replaces the text.
-    pub(crate) fn did_change(&mut self, params: DidChangeTextDocumentParams) {
+    pub(crate) fn did_change(&mut self, params: DidChangeTextDocumentParams) -> bool {
         let Some(path) = uri::to_path(&params.text_document.text_document_identifier.uri) else {
-            return;
+            return true;
         };
         let Some(document) = self.open.get_mut(&path) else {
-            return;
+            return true;
         };
         if params.text_document.version <= document.version {
             crate::window::log_error(
@@ -440,12 +440,11 @@ impl ServerState {
                     document.version
                 ),
             );
-            return;
+            return true;
         }
         let Some(source) = self.workspace.db.lookup_file(document.file) else {
-            return;
+            return false;
         };
-        document.version = params.text_document.version;
         let file = document.file;
 
         let effective = source.content(&self.workspace.db).clone();
@@ -455,7 +454,18 @@ impl ServerState {
             .overlays
             .owned(self.connection_id, &canonical)
             .unwrap_or_else(|| effective.clone());
-        let update = coalesce_changes(self.encoding, &original, params.content_changes);
+        let Some(update) = coalesce_changes(self.encoding, &original, params.content_changes) else {
+            crate::window::log_error(
+                &self.client,
+                format!(
+                    "ignored a document change for {} with reversed range; \
+                     close and reopen the document to resynchronize",
+                    path.display()
+                ),
+            );
+            return false;
+        };
+        document.version = params.text_document.version;
         let text: Arc<str> = match &update {
             ContentUpdate::Edit { range, inserted } => {
                 let mut text = original.to_string();
@@ -495,6 +505,7 @@ impl ServerState {
                 delivery::document_changed(self, file);
             }
         }
+        true
     }
 
     /// Replace the range of an open document, reparsing only its edited body (REQ-9883).
@@ -585,11 +596,12 @@ impl ServerState {
                 if pending.writes(&self.workspace.db) {
                     self.internal_change();
                     self.before_db_mutation(Update::Document);
-                    pending.apply(
+                    let summary = pending.apply(
                         &mut self.workspace.db,
                         &self.workspace.vfs,
                         &self.workspace.layout,
                     );
+                    self.workspace.usages.retire(&self.workspace.db, &self.workspace.vfs, &summary);
                     delivery::files_changed(self);
                 }
             }
@@ -711,20 +723,25 @@ fn coalesce_changes(
     encoding: Encoding,
     original: &str,
     mut changes: Vec<TextDocumentContentChangeEvent>,
-) -> ContentUpdate {
-    let byte_range = |text: &str, range| {
+) -> Option<ContentUpdate> {
+    let byte_range = |text: &str, range: gen_lsp_types::Range| {
+        if (range.start.line, range.start.character) > (range.end.line, range.end.character) {
+            return None;
+        }
         let lines = LineIndex::new(text);
         let range = PositionCodec::new(encoding, text, &lines).text_range(range);
-        range.start as usize..range.end as usize
+        Some(range.start as usize..range.end as usize)
     };
     // A keystroke is one ranged change, which needs no copy of the text.
     if let [TextDocumentContentChangeEvent::TextDocumentContentChangePartial(change)] =
         changes.as_mut_slice()
     {
-        let range = byte_range(original, change.range);
+        let range = byte_range(original, change.range)?;
         let inserted = std::mem::take(&mut change.text);
-        return trimmed_edit(original, range, inserted)
-            .unwrap_or_else(|| ContentUpdate::Replace(original.to_owned()));
+        return Some(
+            trimmed_edit(original, range, inserted)
+                .unwrap_or_else(|| ContentUpdate::Replace(original.to_owned())),
+        );
     }
     let mut text = original.to_owned();
     let mut span = None;
@@ -736,7 +753,7 @@ fn coalesce_changes(
                 replaced_whole = true;
             }
             TextDocumentContentChangeEvent::TextDocumentContentChangePartial(partial) => {
-                let range = byte_range(&text, partial.range);
+                let range = byte_range(&text, partial.range)?;
                 text.replace_range(range.clone(), &partial.text);
                 // A whole-document change leaves no edit of `original` to
                 // track, and its text may be shorter than the span.
@@ -746,12 +763,14 @@ fn coalesce_changes(
             }
         }
     }
-    span.filter(|_| !replaced_whole)
-        .and_then(|span| {
-            let inserted = text[span.start..span.new_end].to_owned();
-            trimmed_edit(original, span.start..span.old_end, inserted)
-        })
-        .unwrap_or(ContentUpdate::Replace(text))
+    Some(
+        span.filter(|_| !replaced_whole)
+            .and_then(|span| {
+                let inserted = text[span.start..span.new_end].to_owned();
+                trimmed_edit(original, span.start..span.old_end, inserted)
+            })
+            .unwrap_or(ContentUpdate::Replace(text)),
+    )
 }
 
 /// The edit that replaces `range` of `original` with `inserted`, without the

@@ -98,6 +98,13 @@ incoming LSP 3.18.0 message (`crates/vlie-lsp/tests/it/conformance.rs`).
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[base protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#baseProtocol),
+[server lifecycle](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#lifeCycleMessages),
+[position](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#position),
+[partial results](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#partialResults),
+[text document synchronization](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_synchronization).
+
 This specification covers the `vlie-lsp` protocol shell: JSON-RPC
 transport, middleware layers, initialization and capability
 registration, outgoing capability filtering, position encoding, request
@@ -156,7 +163,13 @@ exit code 1.
   suite (`crates/vlie-lsp/tests/it/conformance.rs`) verifies against
   `tests/data/lsp-3.18-messages.json` that every incoming 3.18.0 message
   has a registered handler and every advertised capability has handlers
-  for the messages it gates (`REQ-9813`). Standing LSP version-tracking
+  for the messages it gates (`REQ-9813`). The router looks up the method
+  first and returns `MethodNotFound` for unknown or `$/` requests. It
+  validates and decodes the registered method's parameter shape before
+  checking document refusal on the URI field that the method reads.
+  Unknown notification methods are ignored, and malformed known
+  notification parameters are logged and dropped. LSP batches are
+  prohibited by the protocol. Standing LSP version-tracking
   policy (`REQ-9811`): when the LSP specification publishes a newer
   release beyond 3.18.0, record an adoption or deferral decision within
   the next Vlie minor release.
@@ -177,16 +190,23 @@ exit code 1.
   Dynamic registration checks only the exact capability paths of the
   feature registry.
   `CapabilityFilter::apply` in `Router` (and through `bridge::Client`
-  for server-to-client messages) is the single wire-downgrade boundary:
-  Markdown falls back to `plaintext` (hover, signature help, completion,
-  inlay-hint tooltips), `SymbolKind` and `CompletionItemKind` outside
-  the client's `valueSet` (or LSP 3.0 baseline `1..=18`) map to nearest
+  for server-to-client messages) is the single wire-downgrade boundary.
+  Hover, signature help, completion documentation and inlay-hint
+  tooltips honor the first supported markup format in the client's
+  preference list. Markdown converts to plain text when that is the
+  preferred or default format. Values of `SymbolKind` and
+  `CompletionItemKind` outside the client's `valueSet` (or LSP 3.0 baseline `1..=18`) map to nearest
   baseline kinds, or to the first valid kind in a restricted set if the
-  nearest fallback is absent. `deprecated: true` upgrades to `tags: [1]` when
-  supported, `InsertReplaceEdit` degrades to plain `TextEdit`,
+  nearest fallback is absent. Known numeric capability sets are
+  deduplicated at initialization, retaining client preference order.
+  Markup preferences and resource operation membership are also
+  negotiated once.
+  `deprecated: true` upgrades to `tags: [1]` when supported,
+  `InsertReplaceEdit` degrades to plain `TextEdit`,
   `documentChanges` degrades to `changes`, and `CodeAction` degrades to
-  `Command`. Flat and hierarchical document symbols use the same
-  document-symbol capability, independently of workspace symbols.
+  `Command`. Completion items omit unadvertised edit modes, preselect
+  and commit characters. Flat and hierarchical document symbols use the
+  same document-symbol capability, independently of workspace symbols.
   Offered and resolved code actions use the same diagnostic, preference
   and data gates. Push diagnostics carry a version only when the client
   declares `versionSupport`. Diagnostic markup is used only for pull
@@ -204,10 +224,10 @@ flowchart LR
  IN["JSON-RPC stdio"] --> TR["TracingLayer (async-lsp)"]
  TR --> LC["LifecycleLayer (vlie-lsp)"]
  LC --> MON["ClientProcessMonitorLayer (async-lsp)"]
- MON --> CU["CatchUnwindLayer (async-lsp)"]
+ MON --> PA["PartialResultsLayer (vlie-lsp)"]
+ PA --> CU["CatchUnwindLayer (async-lsp)"]
  CU --> CON["ConcurrencyLayer (vlie-lsp)"]
- CON --> PA["PartialResultsLayer (vlie-lsp)"]
- PA --> SC["SalsaCancellationLayer (vlie-lsp)"]
+ CON --> SC["SalsaCancellationLayer (vlie-lsp)"]
  SC --> PR["PriorityLayer (vlie-lsp)"]
  PR --> RT["Router (vlie-lsp)"]
 ```
@@ -220,6 +240,11 @@ flowchart LR
    requests with `-32600 InvalidRequest`. Malformed initialize or
    shutdown parameters are rejected with `-32602 InvalidParams` before
    changing lifecycle state; a non-null process ID must be positive.
+   Omitted nullable `processId` and `rootUri` are accepted as null. After
+   the successful initialize response the server waits for one valid
+   object-shaped `initialized` notification. Malformed or repeated
+   `initialized` notifications are dropped. Other requests while
+   waiting receive `InvalidRequest`, except shutdown for cleanup.
    A failed well-formed initialization admits no further work. A valid
    `exit` records `ExitStatus` (`0` after a valid `shutdown`, `1`
    otherwise); an exit carrying parameters is dropped.
@@ -233,11 +258,26 @@ flowchart LR
    so a session that ends also cancels its work-done progress and, off
    the main loop, the queries still running on its database
    (`SPC-0755`).
-4. **Catch-unwind (`CatchUnwindLayer`, `REQ-1297`)**: turns unexpected
+4. **Partial results (`PartialResultsLayer`, `partial.rs`,
+   `REQ-9827`)**: validates and reserves string or integer tokens on
+   standard partial-result methods while the request lives. Reusing an
+   in-flight token receives `InvalidParams`. Each worker holds the
+   request's own sender, which filters and enqueues progress while the
+   stream is open. The layer closes it for every response, including
+   cancellation or a caught panic, and inserts a loopback event after
+   all queued progress. The main loop sends the response after reaching
+   that event. The request ID and token remain reserved through this
+   barrier. A stale worker cannot report after the response or send
+   on a token used by a later request. A chunk-send failure reaches the
+   request. Unknown fields on methods without partial results are
+   ignored.
+5. **Catch-unwind (`CatchUnwindLayer`, `REQ-1297`)**: turns unexpected
    panics into `-32603 InternalError` so the server stays alive.
-5. **Concurrency (`ConcurrencyLayer`, `concurrency.rs`, `REQ-1299`,
+6. **Concurrency (`ConcurrencyLayer`, `concurrency.rs`, `REQ-1299`,
    `REQ-1300`)**: tracks in-flight request futures by id and aborts them
-   on `$/cancelRequest` (`-32800 RequestCancelled`). `poll_ready` always
+   on `$/cancelRequest` (`-32800 RequestCancelled`). Malformed cancel
+   parameters are logged and dropped, and the request ID's string or
+   integer type is preserved. `poll_ready` always
    forwards to the inner service without returning `Poll::Pending`,
    because `async-lsp`'s `MainLoop::run` does not poll in-flight request
    futures, loopback events or job results while awaiting `poll_ready`,
@@ -271,15 +311,6 @@ flowchart LR
      than 16 live snapshots, it drops every unclaimed snapshot. Ending
      the workspace releases all unclaimed snapshots before cancelling
      its revision.
-6. **Partial results (`PartialResultsLayer`, `partial.rs`,
-   `REQ-9827`)**: holds the response to a request with a
-   `partialResultToken` until the main loop has sent every `$/progress`
-   notification the request queued. `async-lsp`'s main loop sends a
-   finished response before the notifications in its queue, and a client
-   stops listening to the token once it has the response. The layer
-   queues a loopback event behind the results and answers when the main
-   loop reaches it, for a result and an error alike. A request the
-   client cancels answers at once.
 7. **Salsa cancellation (`SalsaCancellationLayer`, `cancellation.rs`)**:
    translates uncaught Salsa cancellations into `-32802 ServerCancelled`
    or `-32801 ContentModified` and logs handler panics before letting
@@ -345,9 +376,9 @@ A document change that doesn't finish leaves the document's text
 unknown. `ServerState::change_document` (`poison.rs`) therefore poisons
 the document before `didOpen`, `didChange` or `didClose` runs and clears
 it only when a `didOpen` returns, or when a `didChange` or `didClose` of
-a document that wasn't poisoned returns. A panic or Salsa cancellation
-leaves it poisoned, and a `didOpen` whose parameters don't decode cannot
-clear a poisoned document. The
+a document that wasn't poisoned returns successfully. A panic, Salsa
+cancellation or rejected malformed edit leaves it poisoned. A `didOpen`
+whose parameters don't decode cannot clear a poisoned document. The
 document is identified by the path the VFS keys its file by
 (`Vfs::canonical_path`), so every URI that reads the file, through a
 symbolic link included, finds it poisoned. When a change unwinds, the
@@ -357,8 +388,8 @@ pulls diagnostics and declares the refresh.
 While a document is poisoned:
 
 - the router answers `-32801 ContentModified`, without running the
-  handler, to a request naming it in `textDocument`, `item`, `data` or a
-  command's first argument, so `vlie.applyCodeAction` sends no
+  handler, to a well-formed request whose method reads its URI from
+  `textDocument`, `item`, `data` or a command's first argument, so `vlie.applyCodeAction` sends no
   `workspace/applyEdit`;
 - its `didChange` notifications are dropped, because a ranged change
   means nothing against an unknown text;
@@ -517,7 +548,11 @@ so a client holding answers from a lower level asks again (`REQ-1383`).
 Capability registration follows `crates/vlie-lsp/src/registration.rs`.
 Each `Feature` states its options once (`options: fn -> Value`),
 deriving both `advertised` (for `initialize`) and `register_options`
-(for `client/registerCapability`). Clients declaring dynamic
+(for `client/registerCapability`) from the negotiated option shape.
+Rename and code action providers use boolean static advertisements when
+prepare-rename or code action literals, respectively, are unsupported.
+Code action documentation is included only with documentation support.
+Clients declaring dynamic
 registration for a feature receive `Lexical` capabilities at
 `initialize` and higher-level capabilities via
 `client/registerCapability` when `registration::level_reached` runs
@@ -712,7 +747,8 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   multi-line or consecutive-line comments (`REQ-8802`). One green-tree
   walk collects each node's significant-token bounds from its direct
   tokens and finished children, and folds the comment runs in token
-  order. The walk uses an explicit stack and avoids traversing each
+  order. A client's `rangeLimit` bounds the number returned. The walk
+  uses an explicit stack and avoids traversing each
   enclosing block's descendants again. `refresh.rs` sends
   `workspace/foldingRange/refresh` on `Cause::Indexed` (`REQ-9835`).
 
@@ -873,8 +909,8 @@ a private scheduler and transport runtime:
   and disk changes check before they write:
   `set_text`/`set_disk_text` (`didChange`, existing-file `didOpen`,
   `didClose`) filter with `VfsChange::writes`, and
-  `workspace::sync_source` checks
-  `vlie_workspace::PendingChanges::writes` across every compilation view
+  `workspace::sync_sources` admits files through the shared VFS disk
+  boundary and checks `vlie_workspace::PendingChanges::writes` across every compilation view
   and the workspace file list before it advances `internal_changes`. A
   change that leaves every view's text hash and `undecodable` record as
   they are, and supplies no `new_language`, writes nothing once the
@@ -1034,7 +1070,8 @@ a private scheduler and transport runtime:
   xxHash3 `resultId` over the serialized LSP items. Build descriptors
   receive separate compilation reports (`SPC-0262`).
 - **Push order**. Pull clients never receive `publishDiagnostics`. Push
-  debounces edits for 200 ms (`REQ-8803`, `REQ-8262`). The main loop
+  debounces edits for 200 ms (`REQ-8803`, `REQ-8262`) with a single
+  resettable session timer. The main loop
   checks open versions and skips unchanged reports (`REQ-1302`,
   `REQ-8805`). After publishing open files, cross-file checks process
   the closed files of the working set with prior diagnostics in batches
@@ -1044,8 +1081,9 @@ a private scheduler and transport runtime:
 - **Partial result streaming (`REQ-9827`)**: `workspace/diagnostic`
   streams chunks of 64 reports (`PARTIAL_CHUNK`) via `$/progress` when
   `partialResultToken` is present. `textDocument/references`,
-  `workspace/symbol`, and `callHierarchy/incomingCalls` deliver their
-  results via `delivery::stream_partial` and pass their chunks through
+  `workspace/symbol`, `callHierarchy/incomingCalls`, and
+  `callHierarchy/outgoingCalls` deliver their results via a request-bound
+  `PartialSender` and pass their chunks through
   the same method-specific capability filter as their ordinary response.
   They return an empty final list when a `partialResultToken` is
   supplied. `PartialResultsLayer` sends

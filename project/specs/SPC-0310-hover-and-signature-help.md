@@ -40,6 +40,10 @@ startup and use inference and library types at `FullSemantic`.
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[hover](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_hover),
+[signature help](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_signatureHelp).
+
 This specification defines `textDocument/hover` and
 `textDocument/signatureHelp` across workspace Java/Kotlin files and
 read-only `vlie-lib:` library documents, including declaration header
@@ -424,8 +428,10 @@ documentation.
   encoding, as specified by LSP `ParameterInformation.label`. The
   converter counts UTF-16 units in parameter order, making one pass
   over the relevant portions of the signature.
-- Leaves top-level `SignatureHelp.active_parameter` as `None` and
-  populates per-signature `SignatureInformation.active_parameter`. When
+- Populates per-signature `SignatureInformation.active_parameter`
+  only when the client declares `signatureInformation.activeParameterSupport`.
+  Otherwise the active overload's parameter is sent through the
+  top-level `SignatureHelp.active_parameter`. When
   `active_parameter >= parameters.len` and `!signature.variadic`, emits
   `ActiveParameter::Null` if the client declares
   `noActiveParameterSupport`, or omits `active_parameter` otherwise

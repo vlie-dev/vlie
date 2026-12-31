@@ -51,6 +51,21 @@ fn markdown(value: String) -> MarkupContent {
     }
 }
 
+/// The active parameter for one overload, including the last vararg
+/// parameter when additional arguments belong to it (REQ-9878).
+fn active_parameter(
+    index: usize,
+    count: usize,
+    variadic: bool,
+    null_active: bool,
+) -> Option<ActiveParameter> {
+    if count == 0 || (index >= count && !variadic) {
+        return null_active.then_some(ActiveParameter::Null);
+    }
+    let active = u32::try_from(index.min(count - 1)).ok()?;
+    Some(ActiveParameter::Int(active))
+}
+
 /// Register the hover and signature help handlers.
 pub fn register(router: &mut Router<ServerState>) {
     router.request::<HoverRequest, _>(|state, params| {
@@ -90,6 +105,7 @@ pub fn register(router: &mut Router<ServerState>) {
         let at = params.text_document_position_params;
         let negotiated = state.client.filter().negotiated();
         let null_active = negotiated.signature_null_active_parameter;
+        let per_signature = negotiated.signature_active_parameter;
         let offsets = negotiated.signature_label_offsets;
         on_document::<SignatureHelpRequest, _, _>(
             state,
@@ -100,28 +116,33 @@ pub fn register(router: &mut Router<ServerState>) {
                 // read-only, so it has no call to help with.
                 let file = document.workspace()?;
                 let help = vlie_service::signature_help(db, file, text.offset(at.position))?;
-                let active = u32::try_from(help.active_parameter).unwrap_or(u32::MAX);
+                let active = |signature: &vlie_service::signature::Signature| {
+                    active_parameter(
+                        help.active_parameter,
+                        signature.parameters.len(),
+                        signature.variadic,
+                        null_active,
+                    )
+                };
+                let global_active = if per_signature {
+                    None
+                } else {
+                    help.signatures
+                        .get(help.active_signature)
+                        .or_else(|| help.signatures.first())
+                        .and_then(active)
+                };
                 let signatures = help
                     .signatures
                     .into_iter()
                     .map(|signature| {
+                        let active_parameter = if per_signature {
+                            active(&signature)
+                        } else {
+                            None
+                        };
                         let parameters =
                             parameters(&signature.label, &signature.parameters, offsets);
-                        // Past the last parameter of a signature with no
-                        // vararg, no parameter is active (REQ-9878).
-                        let past_the_end =
-                            help.active_parameter >= parameters.len() && !signature.variadic;
-                        let active_parameter = match (past_the_end, null_active) {
-                            (false, _) => {
-                                let last = parameters.len().saturating_sub(1);
-                                Some(ActiveParameter::Int(
-                                    u32::try_from(help.active_parameter.min(last))
-                                        .unwrap_or(active),
-                                ))
-                            }
-                            (true, true) => Some(ActiveParameter::Null),
-                            (true, false) => None,
-                        };
                         SignatureInformation {
                             label: signature.label,
                             documentation: signature
@@ -135,7 +156,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 Some(SignatureHelp {
                     signatures,
                     active_signature: u32::try_from(help.active_signature).ok(),
-                    active_parameter: None,
+                    active_parameter: global_active,
                 })
             },
         )

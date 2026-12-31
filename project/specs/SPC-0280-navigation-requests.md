@@ -43,6 +43,12 @@ call and type hierarchy, monikers, and read-only library content
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[definition](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_definition),
+[references](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_references),
+[call hierarchy](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#callHierarchy_incomingCalls),
+[workspace symbols](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_symbol).
+
 This specification owns Vlie's navigation requests: go to definition,
 declaration, type definition, and implementation; call and type
 hierarchy; monikers; read-only library content delivery; and the unified
@@ -398,7 +404,9 @@ diagnostics.
   the rule of incoming calls, so an operator lists the function it calls
   and a write the accessors it calls in both directions. It groups
   ranges by callee in source order, breaking ties by callee name, detail
-  and symbol key, including library callees. Top-level Kotlin properties
+  and symbol key, including library callees. It streams via
+  `partialResultToken` when provided, with an empty final list.
+  Top-level Kotlin properties
   retain `SymbolKind::Property`. A library caller has no analyzed body
   and returns an empty list.
 
@@ -457,7 +465,10 @@ diagnostics.
   without `workspace.textDocumentContent` receive a fallback `file:` URI
   pointing to a read-only copy extracted atomically via temporary file +
   rename under `$XDG_CACHE_HOME/vlie/library` (or
-  `~/.cache/vlie/library`). For confined attachments without that
+  `~/.cache/vlie/library`). Copies are compared with bounded scratch
+  space, reused only when read-only and identical, and rejected when
+  their canonical parent leaves the cache root or the destination is a
+  symbolic link. For confined attachments without that
   capability, library locations are omitted and no cache copy is
   extracted. `parse_document_path` rejects non-hex archive hashes, a
   release suffix that isn't a number, a source set suffix that is empty
@@ -509,7 +520,9 @@ diagnostics.
   open served documents and sends
   `workspace/textDocumentContent/refresh` for any whose text changed
   (for example, when a newly synced source archive replaces a rendered
-  stub); documents whose class is absent from the classpath are omitted
+  stub). Only a content fetch updates the served hash. A refresh response
+  or refusal leaves it intact so a later reload can ask again if the
+  client has yet to fetch the new text. Documents whose class is absent from the classpath are omitted
   from refresh because refreshing them would only fetch an error.
 
 ### Unified document resolution and location conversion
@@ -531,8 +544,8 @@ diagnostics.
   rather than caching parses in Salsa.
 - **`vlie_lsp::convert::Converter` (`REQ-6061, REQ-6062`)**: Each
   request constructs one `Converter`, caching each workspace file's and
-  library document's URI and `LineIndex` for the lifetime of that
-  request, and is shared across all place-returning features
+  library document's URI, `LineIndex`, and lazily computed content hash
+  for the lifetime of that request, and is shared across all place-returning features
   (definition, declaration, type definition, implementation, references,
   workspace symbols, type and call hierarchies, workspace edits, rename,
   completion imports, code lenses, and inlay hints). Every `NavTarget`

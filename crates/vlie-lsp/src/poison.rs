@@ -19,10 +19,9 @@
 
 use std::path::PathBuf;
 
-use async_lsp::{AnyRequest, ErrorCode, ResponseError};
+use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::Uri;
 use rustc_hash::FxHashSet;
-use serde_json::Value;
 use vlie_vfs::Vfs;
 
 use crate::bridge::Client;
@@ -44,57 +43,28 @@ pub(crate) enum DocumentChange {
     Close,
 }
 
-/// Where a request's parameters name a document: the document itself, the
-/// hierarchy item it expands, the document the item it resolves was computed
-/// on, and the one a command's argument was.
-const DOCUMENT_URIS: [&str; 4] = [
-    "/textDocument/uri",
-    "/item/uri",
-    "/data/uri",
-    "/arguments/0/uri",
-];
-
 /// The VFS identity of the file `uri` names.
-fn identity(uri: &str) -> Option<PathBuf> {
-    crate::uri::to_path(&Uri(uri.to_owned())).map(|path| Vfs::canonical_path(&path))
+fn identity(uri: &Uri) -> Option<PathBuf> {
+    crate::uri::to_path(uri).map(|path| Vfs::canonical_path(&path))
 }
 
-impl Poisoned {
-    /// Whether a request with `params` names a poisoned document.
-    fn covers(&self, params: &Value) -> bool {
-        // An identity reads the file system, so none is taken while nothing
-        // is poisoned.
-        !self.0.is_empty()
-            && DOCUMENT_URIS
-                .into_iter()
-                .filter_map(|at| params.pointer(at)?.as_str())
-                .filter_map(identity)
-                .any(|path| self.0.contains(&path))
+/// The error for a request whose document has divergent or unknown text.
+pub(crate) fn refusal(state: &mut ServerState, uri: &Uri) -> Option<ResponseError> {
+    if state.poisoned.0.is_empty() && state.workspace.overlays.is_empty() {
+        return None;
     }
-}
-
-/// The error for `request` when it names a poisoned document.
-pub(crate) fn refusal(state: &mut ServerState, request: &AnyRequest) -> Option<ResponseError> {
-    for path in DOCUMENT_URIS
-        .into_iter()
-        .filter_map(|at| request.params.pointer(at)?.as_str())
-        .filter_map(identity)
+    let path = identity(uri)?;
+    if let Some(text) = state.workspace.overlays.owned(state.connection_id, &path)
+        && let Some(file) = state.workspace.vfs.lookup(&path)
+        && let Some(source) = state.workspace.db.lookup_file(file)
+        && text.as_ref() != source.content(&state.workspace.db).as_ref()
     {
-        if let Some(file) = state.workspace.vfs.lookup(&path)
-            && let Some(source) = state.workspace.db.lookup_file(file)
-            && state.workspace.overlays.conflicts(
-                state.connection_id,
-                &path,
-                source.content(&state.workspace.db),
-            )
-        {
-            return Some(ResponseError::new(
-                ErrorCode::CONTENT_MODIFIED,
-                "another editor holds a different unsaved version of the document",
-            ));
-        }
+        return Some(ResponseError::new(
+            ErrorCode::CONTENT_MODIFIED,
+            "another editor holds a different unsaved version of the document",
+        ));
     }
-    state.poisoned.covers(&request.params).then(|| {
+    state.poisoned.0.contains(&path).then(|| {
         ResponseError::new(
             ErrorCode::CONTENT_MODIFIED,
             "a failed change left the document's text unknown; reopen the document",
@@ -131,20 +101,36 @@ impl ServerState {
         change: DocumentChange,
         apply: impl FnOnce(&mut Self),
     ) {
-        let Some(path) = identity(&uri.0) else {
-            apply(self);
-            return;
+        self.change_document_checked(uri, change, |state| {
+            apply(state);
+            true
+        });
+    }
+
+    /// Apply a checked document change. A rejected edit leaves the text
+    /// unknown just as an unwound edit does and requests fresh diagnostics.
+    /// Returns whether the change completed.
+    pub(crate) fn change_document_checked(
+        &mut self,
+        uri: &Uri,
+        change: DocumentChange,
+        apply: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        let Some(path) = identity(uri) else {
+            return apply(self);
         };
         let was_poisoned = !self.poisoned.0.insert(path.clone());
         if was_poisoned && change == DocumentChange::Edit {
-            return;
+            return false;
         }
         let mut unfinished = Unfinished {
             client: self.client.clone(),
             diagnostics: self.workspace.diagnostics.clone(),
             finished: false,
         };
-        apply(self);
+        if !apply(self) {
+            return false;
+        }
         #[cfg(test)]
         if let Some(fault) = self.change_fault {
             let text = self
@@ -157,6 +143,7 @@ impl ServerState {
         if !(was_poisoned && change == DocumentChange::Close) {
             self.poisoned.0.remove(&path);
         }
+        true
     }
 }
 

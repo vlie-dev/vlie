@@ -18,7 +18,7 @@ use vlie_vfs::{DiskRead, DiskReader};
 
 use super::permits::Permits;
 use super::turns::{Access, Turns};
-use super::{Refreshed, UsageCollected, WorkspaceStore};
+use super::{Refreshed, UsageCollected};
 use crate::executor::Snapshots;
 use crate::server::ServerState;
 
@@ -83,10 +83,17 @@ impl Unsaved {
     }
 }
 
+/// The ordered live IDs and store a worker reads, without the writer's
+/// membership index.
+struct FolderSnapshot {
+    store: Arc<CheckoutStore>,
+    files: Vec<FileId>,
+}
+
 /// Folder membership and editor overlays for a write on the analysis pool.
 /// The main loop supplies paths and IDs. Only the worker reads disk and Salsa.
 pub(crate) struct IndexWrite {
-    stores: Vec<WorkspaceStore>,
+    stores: Vec<FolderSnapshot>,
     reader: DiskReader,
     overlays: Vec<(PathBuf, Vec<FileId>)>,
     permits: Permits,
@@ -97,7 +104,10 @@ impl IndexWrite {
     pub(crate) fn new(state: &ServerState) -> Self {
         Self {
             // The main loop can install another scan while this job runs.
-            stores: state.workspace.usages.stores.clone(),
+            stores: state.workspace.usages.stores.iter().map(|folder| FolderSnapshot {
+                store: folder.store.clone(),
+                files: folder.files.iter().copied().collect(),
+            }).collect(),
             permits: Permits::new(state.workspace.usages.local_gate.clone(), &state.roots),
             turns: state.workspace.usages.turns.clone(),
             reader: state.workspace.vfs.disk_reader(),

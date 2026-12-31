@@ -54,6 +54,10 @@ states:
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[completion](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_completion),
+[inline completion](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlineCompletion).
+
 This specification defines context classification, candidate gathering,
 expected-type and usage-weighted scoring, import-on-accept edits, inline
 completion, and the LSP handlers for `textDocument/completion`,
@@ -734,7 +738,13 @@ collecting external telemetry:
   between files once an edit cancels its revision. Document edits
   schedule collection once edits pause. It writes missing entries for
   all seven content indexes and missing or stale usage lists for saved
-  open files in batches (`SPC-0175`). The main loop drops counts of a
+  open files in batches (`SPC-0175`). Each folder's store tracks its live
+  files and compilation views in insertion order, with an indexed
+  membership lookup. A disk change, discovery, or document close removes
+  a retired ID from every covering store when the database no longer
+  holds it and no editor overlay owns it. A recreated file reenters at
+  the end of the order, while surviving files retain their order. The
+  main loop drops counts of a
   revision that no longer stands and collects again (`SPC-0260`). Else
   it refreshes changed persisted handles and installs the
   `CompletionStats` Salsa input when counts change. An unchanged
@@ -776,6 +786,8 @@ collecting external telemetry:
   containing `"additionalTextEdits"`, `textDocument/completion` omits
   `additionalTextEdits` and attaches `ResolveData.import`, letting
   `completionItem/resolve` compute the `ImportBlock` edit on demand.
+  A refused import transaction returns a request error. An import that
+  is already present needs no additional edit.
 - `import_transaction` takes the file's resolved `FormatOptions`, which
   `vlie-lsp` resolves on the request worker for
   `textDocument/completion` and `completionItem/resolve` (`REQ-3313`).
@@ -797,11 +809,18 @@ collecting external telemetry:
   never `argN` (`REQ-8706`). A library member's names come from the
   class file, else from the attached source archive, as `SPC-0310`
   describes.
+- A stub's continuation lines are relative when the client supports
+  `AdjustIndentation` or declares it as its default insertion mode.
+  Otherwise the server inserts the existing line indentation into each
+  continuation line and omits the mode, so applying literal text
+  produces the same declaration.
 - `completionItem/resolve` renders documentation lazily from
   `ResolveData`: by `SymbolId` for types and members (valid across
   document edits and resolved in the archive view named by the symbol),
   or by declaration offset for locals only when the document's content
   hash still matches.
+  A resolve response preserves documentation and additional edits already
+  present in the incoming item.
 - **Capability downgrading**: both `textDocument/completion` and
   `completionItem/resolve` pass through `CapabilityFilter::apply`.
 
@@ -847,8 +866,10 @@ inline text over `replace`, and returns `None` when:
 - no prefix has been typed (`replace` is empty),
 - only postfix templates match,
 - the top two candidates tie in score, where a candidate's locality band
-  is part of its score, or
-- the top candidate requires an import (`item.import.is_some`).
+  is part of its score,
+- the top candidate requires an import (`item.import.is_some`), or
+- a selected completion is provided and the suggestion does not extend
+  its text over exactly the selected completion's replacement range.
 
 ## Failure paths
 

@@ -25,7 +25,7 @@ use std::time::Duration;
 use async_lsp::ResponseError;
 use gen_lsp_types::{
     DocumentDiagnosticReport, DocumentDiagnosticRequest, FullDocumentDiagnosticReport,
-    ProgressNotification, ProgressParams, PublishDiagnosticsNotification, PublishDiagnosticsParams,
+    PublishDiagnosticsNotification, PublishDiagnosticsParams,
     RelatedFullDocumentDiagnosticReport, RelatedUnchangedDocumentDiagnosticReport,
     UnchangedDocumentDiagnosticReport, Uri, WorkspaceDiagnosticParams, WorkspaceDiagnosticReport,
     WorkspaceDiagnosticReportPartialResult, WorkspaceDiagnosticRequest,
@@ -42,6 +42,7 @@ use crate::capabilities::CapabilityFilter;
 use crate::diagnostics::{FileReport, Rendering, descriptor_reports_in, file_diagnostics};
 use crate::executor::{on_snapshot_prepared, on_snapshot_resuming};
 use crate::router::Router;
+use crate::partial::PartialSender;
 use crate::server::ServerState;
 use crate::uri;
 
@@ -79,6 +80,8 @@ pub struct Delivery {
     /// Configuration changes invalidate push jobs without cancelling an
     /// edit's outstanding usage collection debounce.
     debounce: u64,
+    /// A single timer task, reset by the latest edit generation.
+    debounce_reset: Option<tokio::sync::watch::Sender<u64>>,
     last_active: Option<FileId>,
     /// Retain the published URI across close so a deletion can clear it.
     prior_diagnostics: BTreeMap<FileId, Uri>,
@@ -498,10 +501,36 @@ fn schedule(state: &mut ServerState) {
     state.delivery.generation += 1;
     let generation = state.delivery.generation;
     state.delivery.debounce = generation;
+    if state
+        .delivery
+        .debounce_reset
+        .as_ref()
+        .is_some_and(|sender| sender.send(generation).is_ok())
+    {
+        return;
+    }
+    let (sender, mut resets) = tokio::sync::watch::channel(generation);
+    state.delivery.debounce_reset = Some(sender);
     let client = state.client.clone();
     vlie_common::context::spawn(async move {
-        tokio::time::sleep(DEBOUNCE).await;
-        let _ = client.emit(DebounceElapsed(generation));
+        loop {
+            let generation = *resets.borrow_and_update();
+            tokio::select! {
+                biased;
+                changed = resets.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+                () = tokio::time::sleep(DEBOUNCE) => {
+                    if client.emit(DebounceElapsed(generation)).is_err()
+                        || resets.changed().await.is_err()
+                    {
+                        return;
+                    }
+                }
+            }
+        }
     });
 }
 
@@ -758,22 +787,27 @@ fn workspace_pull(
     let batch = Batch::new(state, ordered);
     let cache = state.workspace.diagnostics.clone();
     let generation = cache.lock().generation();
-    let token = params.partial_result_params.partial_result_token;
+    let stream = params.partial_result_params.partial_result_token
+        .and_then(|token| state.client.partial_sender(token));
     let client = state.client.clone();
-    on_snapshot_resuming::<WorkspaceDiagnosticRequest, _, _>(
+    let answered = on_snapshot_resuming::<WorkspaceDiagnosticRequest, _, _>(
         state,
-        WorkspaceDiagnosticReport { items: Vec::new() },
+        Ok(WorkspaceDiagnosticReport { items: Vec::new() }),
         move |snapshots| {
             use salsa::Database as _;
 
             let first = batch.admitted(snapshots)?;
             let level = first.availability();
-            let mut pulled = Pulled::new(&client, token.as_ref(), &previous);
+            let mut pulled = Pulled::new(&client, stream.as_ref(), &previous);
             let mut descriptors = None;
             let ordered = &batch.targets;
 
             // Partition ordered targets into cached slots and uncached targets
             // without holding the cache mutex across any Salsa query.
+            let available: Vec<bool> = ordered
+                .iter()
+                .map(|target| target.views.iter().any(|&id| first.lookup_file(id).is_some()))
+                .collect();
             let mut cached_slots: Vec<Option<Vec<CachedReport>>> = vec![None; ordered.len()];
             let mut uncached: Vec<Target> = Vec::new();
             let mut uncached_order: Vec<usize> = Vec::new();
@@ -782,8 +816,11 @@ fn workspace_pull(
                 let usable =
                     guard.generation() == generation && guard.availability() == Some(level);
                 for (idx, target) in ordered.iter().enumerate() {
-                    if usable
-                        && !target.views.is_empty()
+                    if !available[idx] {
+                        // A target without a source input has no driver event.
+                        // Complete its slot so later reports can still be emitted.
+                        cached_slots[idx] = Some(Vec::new());
+                    } else if usable
                         && let Some(entries) = target
                             .views
                             .iter()
@@ -917,11 +954,10 @@ fn workspace_pull(
                 pulled.emit(uri::from_path(&path), None, report);
             }
             pulled.clear_unreported();
-            Some(WorkspaceDiagnosticReport {
-                items: pulled.finish(),
-            })
+            Some(pulled.finish().map(|items| WorkspaceDiagnosticReport { items }))
         },
-    )
+    );
+    async move { answered.await? }
 }
 
 /// The items of a workspace pull as its batch delivers them: streamed in
@@ -929,7 +965,8 @@ fn workspace_pull(
 /// token, and answered at the end otherwise (REQ-9827).
 struct Pulled<'a> {
     client: &'a Client,
-    token: Option<&'a gen_lsp_types::ProgressToken>,
+    stream: Option<&'a PartialSender>,
+    failed: Option<ResponseError>,
     /// The result each file had when the client sent the pull.
     previous: &'a FxHashMap<String, String>,
     /// The files of `previous` reported so far.
@@ -940,12 +977,13 @@ struct Pulled<'a> {
 impl<'a> Pulled<'a> {
     fn new(
         client: &'a Client,
-        token: Option<&'a gen_lsp_types::ProgressToken>,
+        stream: Option<&'a PartialSender>,
         previous: &'a FxHashMap<String, String>,
     ) -> Self {
         Self {
             client,
-            token,
+            stream,
+            failed: None,
             previous,
             reported: FxHashSet::default(),
             items: Vec::new(),
@@ -954,6 +992,9 @@ impl<'a> Pulled<'a> {
 
     /// Take `uri`'s `report`, at `version` when the client has it open.
     fn emit(&mut self, uri: Uri, version: Option<i32>, report: FileReport) {
+        if self.failed.is_some() {
+            return;
+        }
         if self.previous.contains_key(&uri.0) {
             self.reported.insert(uri.0.clone());
         }
@@ -986,52 +1027,36 @@ impl<'a> Pulled<'a> {
 
     /// Stream the items held, when the request carries a token.
     fn flush(&mut self) {
-        if let Some(token) = self.token
+        if let Some(stream) = self.stream
             && !self.items.is_empty()
         {
-            stream(self.client, token, std::mem::take(&mut self.items));
+            let items = std::mem::take(&mut self.items);
+            if let Err(error) = stream.send(&WorkspaceDiagnosticReportPartialResult { items }) {
+                self.failed = Some(error);
+            }
         }
     }
 
     /// The items the pull answers with: none past the last chunk when it
     /// streams, and every item otherwise.
-    fn finish(mut self) -> Vec<WorkspaceDocumentDiagnosticReport> {
+    fn finish(mut self) -> Result<Vec<WorkspaceDocumentDiagnosticReport>, ResponseError> {
         self.flush();
-        self.items
+        self.failed.map_or(Ok(self.items), Err)
     }
 }
 
-/// Report `items` through `$/progress` under `token`, in chunks, as a
-/// request that carries a partial result token takes its results
-/// (REQ-9827); the request then returns an empty final result.
+/// Report `items` through the request's `$/progress` stream, in chunks
+/// (REQ-9827). A canceled stream consumes no more items.
 pub(crate) fn stream_partial<T: serde::Serialize>(
-    client: &Client,
-    method: &str,
-    token: &gen_lsp_types::ProgressToken,
+    stream: &PartialSender,
     items: &[T],
-) {
+) -> Result<(), ResponseError> {
     for chunk in items.chunks(PARTIAL_CHUNK) {
-        let mut value = serde_json::to_value(chunk).unwrap_or_default();
-        client.filter().apply(method, &mut value);
-        let _ = client.notify::<ProgressNotification>(ProgressParams {
-            token: token.clone(),
-            value,
-        });
+        if !stream.send(chunk)? {
+            break;
+        }
     }
-}
-
-fn stream(
-    client: &Client,
-    token: &gen_lsp_types::ProgressToken,
-    items: Vec<WorkspaceDocumentDiagnosticReport>,
-) {
-    let mut value =
-        serde_json::to_value(WorkspaceDiagnosticReportPartialResult { items }).unwrap_or_default();
-    client.filter().apply("workspace/diagnostic", &mut value);
-    let _ = client.notify::<ProgressNotification>(ProgressParams {
-        token: token.clone(),
-        value,
-    });
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1046,6 +1071,76 @@ mod tests {
             sources: Vec::new(),
             partial: false,
             result_id,
+        }
+    }
+
+    #[tokio::test]
+    async fn review_sync_debounce_owns_one_resettable_timer() {
+        let mut state = ServerState::for_test();
+        schedule(&mut state);
+        let sender = state.delivery.debounce_reset.as_ref().unwrap().clone();
+        for _ in 0..100 {
+            schedule(&mut state);
+        }
+        assert!(sender.same_channel(state.delivery.debounce_reset.as_ref().unwrap()));
+        assert_eq!(*sender.borrow(), state.delivery.generation);
+    }
+
+    #[tokio::test]
+    async fn review_sync_workspace_pull_advances_past_a_missing_source() {
+        use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+        use salsa::Setter as _;
+        use serde_json::{Value, json};
+        use vlie_vfs::FileLanguage;
+
+        enum MissingSource {}
+        impl Request for MissingSource {
+            type Params = Value;
+            type Result = Value;
+            const METHOD: LspRequestMethod<'static> =
+                LspRequestMethod::Custom("test/missingSource");
+            const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let java = root.path().join("Broken.java");
+        let kotlin = root.path().join("Broken.kt");
+        std::fs::write(&java, "class Broken { int f() { return 1 } }").unwrap();
+        std::fs::write(&kotlin, "class Broken { fun f( }").unwrap();
+        let missing = root.path().join("Missing.java");
+        let missing_uri = uri::from_path(&missing);
+        let mut wire = crate::guard::tests::Wire::serve(move |router| {
+            router.request::<MissingSource, _>(move |state, _| {
+                let file = state.workspace.vfs.intern_file(&missing, FileLanguage::Java);
+                state.internal_change();
+                state.before_db_mutation(crate::guard::Update::Disk);
+                let workspace = state.workspace.db.workspace().unwrap();
+                let mut files = workspace.files(&state.workspace.db).to_vec();
+                files.insert(0, file);
+                workspace.set_files(&mut state.workspace.db).to(files.into());
+                std::future::ready(Ok(Value::Null))
+            });
+        });
+        wire.initialize_ready(json!({
+            "processId": null,
+            "rootUri": uri::from_path(root.path()),
+            "capabilities": {"textDocument": {"diagnostic": {}}},
+            "trace": "messages"
+        })).await;
+        wire.wait_for_usage_collection().await;
+        wire.send_request(1, "test/missingSource", Value::Null).await;
+        assert!(wire.response(1).await.get("result").is_some());
+        wire.send_request(2, "workspace/diagnostic", json!({
+            "previousResultIds": [{"uri": missing_uri, "value": "previous"}]
+        })).await;
+        let response = wire.response(2).await;
+        let items = response["result"]["items"].as_array().expect("full workspace result");
+        assert_eq!(items[0]["uri"], json!(missing_uri));
+        assert_eq!(items[0]["items"], json!([]));
+        for path in [&java, &kotlin] {
+            let uri = json!(uri::from_path(path));
+            assert!(items.iter().any(|item| {
+                item["uri"] == uri && item["items"].as_array().is_some_and(|d| !d.is_empty())
+            }), "missing later diagnostics for {path:?}: {response}");
         }
     }
 
@@ -1100,11 +1195,14 @@ mod tests {
         }
 
         let (client, mut wire) = crate::guard::tests::Wire::capture();
-        stream(
-            &client,
-            &gen_lsp_types::ProgressToken::Int(1),
-            vec![workspace],
-        );
+        let token = gen_lsp_types::ProgressToken::Int(1);
+        let _guard = client.partials().register(
+            token.clone(),
+            "workspace/diagnostic",
+            async_lsp::RequestId::Number(1),
+        ).unwrap();
+        let stream = client.partial_sender(token).unwrap();
+        stream.send(&WorkspaceDiagnosticReportPartialResult { items: vec![workspace] }).unwrap();
         let progress = tokio::time::timeout(
             std::time::Duration::from_secs(5),
             wire.until(|message| message["method"] == "$/progress"),
@@ -1547,15 +1645,21 @@ mod tests {
         for i in 0..=PARTIAL_CHUNK {
             pulled.emit(uri(i), None, report(1));
         }
-        assert_eq!(pulled.finish().len(), PARTIAL_CHUNK + 1);
+        assert_eq!(pulled.finish().unwrap().len(), PARTIAL_CHUNK + 1);
 
         let token = gen_lsp_types::ProgressToken::Int(1);
-        let mut pulled = Pulled::new(&client, Some(&token), &previous);
+        let _guard = client.partials().register(
+            token.clone(),
+            "workspace/diagnostic",
+            async_lsp::RequestId::Number(1),
+        ).unwrap();
+        let stream = client.partial_sender(token).unwrap();
+        let mut pulled = Pulled::new(&client, Some(&stream), &previous);
         for i in 0..=PARTIAL_CHUNK {
             pulled.emit(uri(i), None, report(1));
         }
         // The first chunk went out, and the last file waits for the next.
         assert_eq!(pulled.items.len(), 1);
-        assert!(pulled.finish().is_empty(), "the last chunk streamed");
+        assert!(pulled.finish().unwrap().is_empty(), "the last chunk streamed");
     }
 }

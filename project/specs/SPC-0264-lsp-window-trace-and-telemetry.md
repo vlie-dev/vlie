@@ -39,6 +39,10 @@ stderr/`ClientLog` tracing pipeline are implemented.
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[window features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#windowFeatures),
+[work-done progress](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workDoneProgress).
+
 This specification defines how `vlie lsp` communicates out-of-band
 status, failures, prompts, progress, logs, traces, and opt-in telemetry
 to the editor and user. General LSP transport, middleware, and debug
@@ -257,8 +261,10 @@ progress from a lost daemon connection before replaying the editor state
   lacks work-done progress support or refuses token creation, the work
   runs with a silent `Progress`. The active cancellation registry also
   covers silent work. A completed progress removes its cancellation
-  entry immediately; dropping the final owner of unfinished progress
-  releases the entry. Session teardown cancels all remaining entries.
+  entry immediately. Reporting and ending a progress serialize on its
+  registration, so a stale worker cannot enqueue a report after its end.
+  Dropping the final owner of unfinished progress releases the entry.
+  Session teardown cancels all remaining entries.
 - **Telemetry privacy by type (`window.rs::TelemetryEvent`, `REQ-9828`,
   `REQ-9829`)**: `TelemetryEvent` contains only four fields —
   `event: &'static str`, `version: &'static str`,

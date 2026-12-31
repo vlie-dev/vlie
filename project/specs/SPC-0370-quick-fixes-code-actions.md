@@ -56,6 +56,9 @@ states:
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[code actions](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
+
 This specification defines the code-action and quick-fix engine: the
 `FixProvider` registry in `vlie-service`, the shared `ImportBlock` model
 for Java and Kotlin import edits, the writing of semantic types as Java
@@ -1143,7 +1146,9 @@ flowchart LR
   (by default `quickfix`, `source.organizeImports`, `source.fixAll`,
   `refactor.rewrite`, `refactor.extract`), `resolveProvider: true`, and
   LSP 3.18 `documentation` entries invoking `vlie.explainActionKind`
-  (registered in `crates/vlie-lsp/src/commands.rs`, `REQ-9876`).
+  (registered in `crates/vlie-lsp/src/commands.rs`, `REQ-9876`) for
+  clients declaring documentation support. Clients without code action
+  literal support receive a boolean provider and command results.
 - **Diagnostics source and filtering**:
 - Library documents return an empty action list.
 - Uses server-side `Shown::report(db)` (`file_diagnostics`) rather than
@@ -1165,18 +1170,21 @@ flowchart LR
   edit-computation cost on every cursor move when the editor queries
   `textDocument/codeAction` to show the lightbulb.
 
-1. `Delivery::Resolve` (`code_action_data && code_action_resolve_edit`):
+1. `Delivery::Resolve` (literal, data and edit resolve support):
    omits `edit` and attaches versioned `ResolveData` (`v: 2`, document
    URI, `ContentHash`, `ResolveItem::Action { title, fix, anchor }`).
-2. `Delivery::Command` (`apply_edit` without resolve): attaches command
+2. `Delivery::Command` (`apply_edit` without literal edit resolve):
+   attaches command
    `vlie.applyCodeAction` with `[data]` (`REQ-9941`). Running it
    computes the edit on current text, sends `workspace/applyEdit`
    (marking `WorkspaceEditMetadata { is_refactoring: Some(true) }` when
    supported, `REQ-9872`), and shows an error message if the client
    rejects the edit (`REQ-9871`).
-3. `Delivery::Eager` (neither): computes `WorkspaceEdit` inline during
+3. `Delivery::Eager` (literal support, neither edit resolve nor apply
+   edit): computes `WorkspaceEdit` inline during
    `textDocument/codeAction` (`REQ-1463`, `REQ-8756`), omitting actions
-   whose edit fails.
+   whose edit fails. A client with neither literal support nor apply
+   edit obtains an empty list without computing actions.
 
 - **Capability filtering (`crates/vlie-lsp/src/capabilities.rs`)**:
   Strips `isPreferred` when the client lacks `isPreferredSupport`
@@ -1185,9 +1193,14 @@ flowchart LR
 - **Startup (`REQ-8807`, `REQ-1227`)**. Before `FullSemantic`,
   `codeAction/resolve` returns the incoming action unchanged and a valid
   `vlie.applyCodeAction` command returns `null` without sending
+  `workspace/applyEdit`. Once ready, directly invoked action commands
+  refuse with `RequestFailed` when the client does not support
   `workspace/applyEdit`.
 - **Resolve and staleness (`codeAction/resolve`)**:
 - Unknown or incompatible `ResolveData` returns the action unchanged.
+- Only a client that declares literal, data and edit resolve support
+  receives a newly resolved edit. An action carrying an edit already
+  returns unchanged.
 - If the document's `ContentHash` still matches `ResolveData`, actions
   that can proceed with partial diagnostics call `compute_fix` directly,
   with the file's settings resolved on the request worker from the

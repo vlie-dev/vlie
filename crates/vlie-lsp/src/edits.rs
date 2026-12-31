@@ -19,6 +19,7 @@ use gen_lsp_types::{
     Uri, WorkspaceEdit,
 };
 use rustc_hash::FxHashMap;
+use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_salsa::VlieDatabase;
@@ -83,6 +84,15 @@ fn failed(message: impl std::fmt::Display) -> ResponseError {
     ResponseError::new(ErrorCode::REQUEST_FAILED, message)
 }
 
+/// Convert a refused transaction to the request error the client can act on.
+pub(crate) fn transaction_error(error: vlie_service::transaction::TransactionError) -> ResponseError {
+    let code = match error {
+        vlie_service::transaction::TransactionError::StaleContent(_) => ErrorCode::CONTENT_MODIFIED,
+        _ => ErrorCode::REQUEST_FAILED,
+    };
+    ResponseError::new(code, error)
+}
+
 /// The text edits of one file, converted through the file's current text
 /// (ADR-0462).
 pub(crate) fn text_edits(
@@ -100,25 +110,16 @@ pub(crate) fn text_edits(
         .collect())
 }
 
+type Marks = Vec<(std::ops::Range<usize>, usize)>;
+
 /// `sent`, the LSP form of `edit`, as a snippet edit when it holds a value
 /// the client is to leave selected for the user.
 fn client_edit(
-    transaction: &RefactoringTransaction,
-    file: FileId,
+    mut marks: Marks,
     edit: &vlie_service::transaction::TextEdit,
     sent: TextEdit,
-    cx: &EditContext,
 ) -> Edit {
-    let mut marks: Vec<_> = transaction
-        .placeholders
-        .iter()
-        .filter(|mark| mark.file == file && mark.edit == edit.range)
-        .filter_map(|mark| {
-            let stop = cx.placeholders.iter().position(|key| *key == mark.option)?;
-            Some((std::ops::Range::<usize>::from(mark.span), stop + 1))
-        })
-        .collect();
-    if marks.is_empty() || !cx.negotiated.snippet_edits {
+    if marks.is_empty() {
         return Edit::TextEdit(sent);
     }
     // Validation refused overlapping marks, so in this order each one starts
@@ -214,6 +215,21 @@ fn workspace_edit(
     let mut changes: Option<std::collections::hash_map::HashMap<Uri, Vec<TextEdit>>> =
         (!cx.document_changes).then(std::collections::hash_map::HashMap::new);
     let mut documents: Vec<DocumentChange> = Vec::new();
+    let mut marks: FxHashMap<(FileId, TextRange), Marks> = FxHashMap::default();
+    if cx.document_changes && cx.negotiated.snippet_edits && !cx.placeholders.is_empty() {
+        let mut stops = FxHashMap::default();
+        for (index, key) in cx.placeholders.iter().enumerate() {
+            stops.entry(key).or_insert(index + 1);
+        }
+        for mark in &transaction.placeholders {
+            if let Some(&stop) = stops.get(&mark.option) {
+                marks
+                    .entry((mark.file, mark.edit))
+                    .or_default()
+                    .push((mark.span.into(), stop));
+            }
+        }
+    }
     for (path, text) in &transaction.creates {
         let uri = cx.uris.path_uri(&vlie_common::path_from_logical(path));
         documents.push(DocumentChange::CreateFile(CreateFile {
@@ -250,7 +266,10 @@ fn workspace_edit(
                     .edits
                     .iter()
                     .zip(edits)
-                    .map(|(edit, sent)| client_edit(transaction, file_edit.file, edit, sent, cx))
+                    .map(|(edit, sent)| {
+                        let marks = marks.remove(&(file_edit.file, edit.range)).unwrap_or_default();
+                        client_edit(marks, edit, sent)
+                    })
                     .collect(),
             }));
         }
