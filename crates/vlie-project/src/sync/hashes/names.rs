@@ -165,7 +165,8 @@ pub(super) fn is_named_input(path: &Path) -> bool {
     BUILD_INPUT_PATTERNS.iter().any(|&pattern| {
         let (dirs, file) = pattern.rsplit_once('/').unwrap_or(("", pattern));
         let named = if let Some(end) = file.strip_prefix('*') {
-            name.ends_with(end)
+            // `*.gradle` isn't Gradle's own `.gradle` directory.
+            name.len() > end.len() && name.ends_with(end)
         } else if let Some(start) = file.strip_suffix('*') {
             name.starts_with(start)
         } else {

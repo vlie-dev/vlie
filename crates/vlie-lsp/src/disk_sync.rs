@@ -364,6 +364,9 @@ mod tests {
         assert!(is_build_file(Path::new("/w/app/BUILD")));
         assert!(is_build_file(Path::new("/w/tools/defs.bzl")));
         assert!(!is_build_file(Path::new("/w/App.java")));
+        // Gradle makes this directory at every build (REQ-9824).
+        assert!(!is_build_file(Path::new("/w/.gradle")));
+        assert!(is_build_file(Path::new("/w/app/other.gradle")));
         assert!(is_source(Path::new("/w/App.kt")));
     }
 
