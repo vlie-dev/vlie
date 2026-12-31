@@ -678,7 +678,7 @@ pub(crate) mod tests {
 
     #[test]
     fn output_that_never_ends_a_header_block_ends_the_wait() {
-        const NOISE: [u8; 64 * 1024] = [b'x'; 64 * 1024];
+        static NOISE: [u8; 64 * 1024] = [b'x'; 64 * 1024];
         assert_eq!(wait_after(&NOISE), BROKEN_FRAMING);
     }
 

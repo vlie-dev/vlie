@@ -141,7 +141,7 @@ fn a_deeply_nested_attribute_is_refused() {
     annotations.extend([b's', 0, 1]);
     let cases: [(&str, Vec<u8>); 7] = [
         ("AnnotationDefault", arrays),
-        ("RuntimeVisibleAnnotations", annotation.clone()),
+        ("RuntimeVisibleAnnotations", annotation),
         ("RuntimeInvisibleAnnotations", annotations),
         ("RuntimeVisibleParameterAnnotations", parameter),
         ("RuntimeVisibleTypeAnnotations", on_type),

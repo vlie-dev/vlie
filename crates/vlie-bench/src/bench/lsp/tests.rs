@@ -48,7 +48,7 @@ fn a_missing_project_the_command_names_fails_the_run() {
     for named in [
         args(Some("missing"), vec![], None),
         args(None, vec![present.clone(), missing.clone()], None),
-        args(None, vec![present.clone()], Some(missing)),
+        args(None, vec![present], Some(missing)),
     ] {
         let error = found(named).unwrap_err();
         assert!(error.to_string().contains("missing"), "{error}");
