@@ -507,7 +507,10 @@ mod tests {
         db.add_kotlin("package p\nactual typealias C = String\nactual fun f(a: String)");
         db.seal_workspace();
         let index = workspace_expect_actual_index(db.db());
-        let actual_f = index.iter().find(|d| !d.is_expect && d.name == "f").unwrap();
+        let actual_f = index
+            .iter()
+            .find(|d| !d.is_expect && d.name == "f")
+            .unwrap();
         let matched: Vec<_> = index
             .iter()
             .filter(|d| d.is_expect && actual_f.fulfills(d))
@@ -560,7 +563,10 @@ mod tests {
         db.add_kotlin("package p\nclass Plain { fun m() {} }\nfun g()");
         db.seal_workspace();
         let index = workspace_expect_actual_index(db.db());
-        assert!(index.is_empty(), "plain/Java declarations excluded: {index:?}");
+        assert!(
+            index.is_empty(),
+            "plain/Java declarations excluded: {index:?}"
+        );
     }
 
     #[test]
@@ -568,8 +574,9 @@ mod tests {
         let mut db = TestDb::new();
         let (_, common) =
             db.add_kotlin("package p\nexpect class Config(a: Int, b: String = \"x\", c: Int = 1)");
-        let (jvm_file, jvm) =
-            db.add_kotlin("package p\nactual class Config actual constructor(a: Int, b: String, c: Int)");
+        let (jvm_file, jvm) = db.add_kotlin(
+            "package p\nactual class Config actual constructor(a: Int, b: String, c: Int)",
+        );
         db.seal_workspace();
         let id = |name: &str| CompilationId {
             module: "app".into(),
@@ -581,10 +588,7 @@ mod tests {
         };
         let table = vlie_salsa::FileCompilations::builder(
             BTreeMap::from([(common, id("common")), (jvm, id("jvm"))]),
-            BTreeMap::from([
-                (id("common"), set(&[])),
-                (id("jvm"), set(&["common"])),
-            ]),
+            BTreeMap::from([(id("common"), set(&[])), (id("jvm"), set(&["common"]))]),
         )
         .new(db.db());
         db.db_mut().set_file_compilations(table);

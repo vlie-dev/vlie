@@ -244,14 +244,7 @@ pub fn format_body<'db>(
         for (id, expr) in body.exprs.iter() {
             let ptr = source_map.expr_source(id);
             let ptr_str = format_source(ptr, body_base);
-            writeln!(
-                s,
-                "    {:?} = {:?}{}",
-                id,
-                ExprDebug(expr),
-                ptr_str
-            )
-            .unwrap();
+            writeln!(s, "    {:?} = {:?}{}", id, ExprDebug(expr), ptr_str).unwrap();
         }
         writeln!(s, "  ]").unwrap();
     }

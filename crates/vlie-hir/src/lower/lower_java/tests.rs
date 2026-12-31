@@ -208,10 +208,7 @@ fn malformed_for_without_body_keeps_update_in_step() {
         let Stmt::Expr(update_expr) = ctx.stmts[step_stmts[0]] else {
             panic!("expected update expr stmt");
         };
-        assert!(matches!(
-            ctx.exprs[update_expr],
-            Expr::PostIncrement { .. }
-        ));
+        assert!(matches!(ctx.exprs[update_expr], Expr::PostIncrement { .. }));
         assert!(ctx.for_update_exprs.contains(&update_expr));
         let Expr::Block {
             stmts: ref body_stmts,

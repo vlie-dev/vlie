@@ -2362,18 +2362,28 @@ fn cyclic_parent_local_index_in_body_scopes_terminates() {
     let a = TypeId::new(
         db.db(),
         DeclOrigin::Source(file_id),
-        vlie_salsa::FqName::new(SmolStr::new_static(""), Box::new([SmolStr::new_static("A")])),
+        vlie_salsa::FqName::new(
+            SmolStr::new_static(""),
+            Box::new([SmolStr::new_static("A")]),
+        ),
     );
     let b = TypeId::new(
         db.db(),
         DeclOrigin::Source(file_id),
-        vlie_salsa::FqName::new(SmolStr::new_static(""), Box::new([SmolStr::new_static("B")])),
+        vlie_salsa::FqName::new(
+            SmolStr::new_static(""),
+            Box::new([SmolStr::new_static("B")]),
+        ),
     );
 
     // Two-node cycle A -> B -> A must terminate with [B].
-    let two_cycle = crate::hierarchy::collect_body_scope_chain(a, |cur| {
-        if cur == a { Some(b) } else { Some(a) }
-    });
+    let two_cycle =
+        crate::hierarchy::collect_body_scope_chain(
+            a,
+            |cur| {
+                if cur == a { Some(b) } else { Some(a) }
+            },
+        );
     assert_eq!(two_cycle, vec![b]);
 
     // Self-cycle A -> A must terminate immediately with [].
@@ -2398,8 +2408,8 @@ fn kotlin_local_class_override_with_mapped_param_shadows_java_supertype() {
 
     let func = func_loc(&db, kt_sf, 0);
     let body = function_body(db.db(), func);
-    let local_tid = vlie_hir::local_class_type_id(db.db(), &body.body, func, 0)
-        .expect("LocalGreeter TypeId");
+    let local_tid =
+        vlie_hir::local_class_type_id(db.db(), &body.body, func, 0).expect("LocalGreeter TypeId");
     let found = members_over_type_closure(db.db(), local_tid, "greet", kt_file);
     assert_eq!(
         found.len(),
@@ -2521,11 +2531,10 @@ fn visible_names_diamond_hiding_uses_exact_path_intersection() {
     // Verify Case 1: neither A nor B is uniquely offered.
     let f1 = FunctionLoc::of_member(db_ref, use1.file_id(db_ref), ItemLoc::top_level(0), 0);
     let b1 = function_body(db_ref, f1);
-    let types1: Vec<SmolStr> =
-        visible_names_at(db_ref, f1, b1.scopes.root, Namespace::Type, None)
-            .into_iter()
-            .map(|c| c.name)
-            .collect();
+    let types1: Vec<SmolStr> = visible_names_at(db_ref, f1, b1.scopes.root, Namespace::Type, None)
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
     assert!(
         !types1.iter().any(|n| n == "A"),
         "A is ambiguous across Left.A and Top.A via Right: {types1:?}"

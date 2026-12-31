@@ -49,10 +49,9 @@ pub(crate) fn body_enclosing_type_params(
     let Some((func, _)) = declaring_body(db, owner) else {
         return out;
     };
-    let push_tp =
-        |out: &mut Vec<(SmolStr, Box<[TypeRef]>)>, name: &str, bounds: &[TypeRef]| {
-            out.push((SmolStr::new(name), bounds.into()));
-        };
+    let push_tp = |out: &mut Vec<(SmolStr, Box<[TypeRef]>)>, name: &str, bounds: &[TypeRef]| {
+        out.push((SmolStr::new(name), bounds.into()));
+    };
     if func.inner_class(db).is_some() {
         if let Some((class, member_index)) = vlie_hir::inner_method_member(db, func)
             && let Some(members) = vlie_hir::local_or_anon_members(db, class)

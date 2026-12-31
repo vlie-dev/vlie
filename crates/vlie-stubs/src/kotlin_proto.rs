@@ -2361,7 +2361,10 @@ mod tests {
         let mut ordinary = Vec::new();
         field_varint(6, 0, &mut ordinary);
         let ty = ctx.decode_type(&ordinary, 0).unwrap();
-        assert_eq!(ty.classifier, KotlinClassifier::Class("p.Outer$Inner".into()));
+        assert_eq!(
+            ty.classifier,
+            KotlinClassifier::Class("p.Outer$Inner".into())
+        );
         assert_eq!(ty.raw_class_id, None);
 
         let mut nested_dollar = Vec::new();
@@ -2376,7 +2379,10 @@ mod tests {
         let mut alias_dollar = Vec::new();
         field_varint(12, 2, &mut alias_dollar);
         let ty = ctx.decode_type(&alias_dollar, 0).unwrap();
-        assert_eq!(ty.classifier, KotlinClassifier::TypeAlias("p.Foo$Bar".into()));
+        assert_eq!(
+            ty.classifier,
+            KotlinClassifier::TypeAlias("p.Foo$Bar".into())
+        );
         assert_eq!(ty.raw_class_id.as_deref(), Some("p/Foo$Bar"));
     }
 }

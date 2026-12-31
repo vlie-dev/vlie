@@ -142,9 +142,9 @@ collector populates an omitted `permits` clause in the per-file
 `item_tree` with compilation-unit types naming the sealed type as a
 direct supertype (resolved via lexical scope, inherited compilation-unit
 member types, package qualification, and imports), so `J14015`,
-`J14016`, `J14017`, and `J14018` read one unified permitted list
-whether explicit or implied. A sealed interface with same-file
-implementations and no `permits` clause reports nothing.
+`J14016`, `J14017`, and `J14018` read one unified permitted list whether
+explicit or implied. A sealed interface with same-file implementations
+and no `permits` clause reports nothing.
 
 Every violation of JLS 8.1.1.2, 8.1.6, and 9.1.4 is diagnosed from that
 list (`REQ-9758`): sealed types with no permitted subtypes (`J14017`),

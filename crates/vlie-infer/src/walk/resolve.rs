@@ -6894,9 +6894,7 @@ pub(super) fn resolve_when_shorthand<'db>(
                 && ctx
                     .type_decl(*owner)
                     .member(ctx.db, *member_index)
-                    .is_some_and(|m| {
-                        matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant)
-                    })
+                    .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant))
         }
         ResolvedName::Type(tid) => {
             leaves.contains(&vlie_def::canonical_in_view(ctx.db, ctx.view, *tid))

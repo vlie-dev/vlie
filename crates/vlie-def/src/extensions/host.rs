@@ -206,7 +206,10 @@ pub(super) fn plugin_outputs<'db>(
     let simple_names: FxHashSet<&str> = extension
         .annotations
         .iter()
-        .map(|name| name.rsplit_once('.').map_or(name.as_str(), |(_, last)| last))
+        .map(|name| {
+            name.rsplit_once('.')
+                .map_or(name.as_str(), |(_, last)| last)
+        })
         .collect();
     if config.is_empty() && simple_names.is_empty() {
         return PluginOutputs::default();
@@ -241,9 +244,9 @@ pub(super) fn plugin_outputs<'db>(
             decl.config.clone_from(&config);
             if decl.mentions_any(&extension.annotations) || !decl.config.is_empty() {
                 db.unwind_if_revision_cancelled();
-                let result =
-                    db.extension_host()
-                        .evaluate(&id.text(db), &decl, &|| revision_cancelled(db));
+                let result = db
+                    .extension_host()
+                    .evaluate(&id.text(db), &decl, &|| revision_cancelled(db));
                 // The evaluator has returned, so Salsa can unwind safely.
                 db.unwind_if_revision_cancelled();
                 let result = match result {

@@ -787,10 +787,7 @@ fn kotlin_int_min_value_literal_folds_to_int() {
         top_level(": Long = -2147483648L"),
         Some(C::Long(i64::from(i32::MIN)))
     );
-    assert_eq!(
-        top_level(" = -2147483648 + 1"),
-        Some(C::Int(i32::MIN + 1))
-    );
+    assert_eq!(top_level(" = -2147483648 + 1"), Some(C::Int(i32::MIN + 1)));
 }
 
 #[test]
@@ -813,7 +810,10 @@ fn kotlin_deeply_nested_addition_does_not_overflow_stack() {
         });
     }
     let fim = file_import_map(db, sf);
-    assert_eq!(value_in(db, func, &bwsm, &fim, root), Some(Constant::Int(10_000)));
+    assert_eq!(
+        value_in(db, func, &bwsm, &fim, root),
+        Some(Constant::Int(10_000))
+    );
     assert!(is_of_integer_literals(&bwsm, root, true));
 }
 
@@ -830,7 +830,10 @@ fn kotlin_unsigned_compare_to_and_script_const_and_qualified_limit() {
         (" = ULong.MAX_VALUE.compareTo(1u)", C::Int(1)),
         (" = kotlin.Int.MAX_VALUE", C::Int(i32::MAX)),
         (" = kotlin.Long.MIN_VALUE", C::Long(i64::MIN)),
-        (" = kotlin.UInt.MAX_VALUE", C::Unsigned(UnsignedConstant::Int(u32::MAX))),
+        (
+            " = kotlin.UInt.MAX_VALUE",
+            C::Unsigned(UnsignedConstant::Int(u32::MAX)),
+        ),
     ] {
         assert_eq!(top_level(written), Some(expected), "{written}");
     }

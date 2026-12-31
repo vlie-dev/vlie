@@ -423,13 +423,9 @@ struct CompilationGraph {
 /// Build the workspace compilation adjacency graph in `O(V + E)`, memoized
 /// per [`vlie_salsa::FileCompilations`] revision.
 #[salsa::tracked(returns(ref))]
-fn compilation_graph(
-    db: &dyn Db,
-    compilations: vlie_salsa::FileCompilations,
-) -> CompilationGraph {
+fn compilation_graph(db: &dyn Db, compilations: vlie_salsa::FileCompilations) -> CompilationGraph {
     let table = compilations.compilations(db);
-    let mut same_module_deps =
-        FxHashMap::with_capacity_and_hasher(table.len(), Default::default());
+    let mut same_module_deps = FxHashMap::with_capacity_and_hasher(table.len(), Default::default());
     let mut direct_other_module_edges = FxHashMap::default();
     for (id, compilation) in table {
         let mut same: SmallVec<[vlie_salsa::CompilationId; 4]> = SmallVec::new();

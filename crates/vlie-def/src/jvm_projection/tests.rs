@@ -484,24 +484,48 @@ fn default_final_modifiers_and_final_override_property() {
     );
     let closed = class(&p.tree, "Closed");
     assert!(closed.modifiers.contains(Modifiers::FINAL));
-    assert!(method(closed, "closedMethod").modifiers.contains(Modifiers::FINAL));
+    assert!(
+        method(closed, "closedMethod")
+            .modifiers
+            .contains(Modifiers::FINAL)
+    );
 
     let base = class(&p.tree, "Base");
     assert!(!base.modifiers.contains(Modifiers::FINAL));
-    assert!(!method(base, "openMethod").modifiers.contains(Modifiers::FINAL));
-    assert!(!method(base, "getOpenProp").modifiers.contains(Modifiers::FINAL));
+    assert!(
+        !method(base, "openMethod")
+            .modifiers
+            .contains(Modifiers::FINAL)
+    );
+    assert!(
+        !method(base, "getOpenProp")
+            .modifiers
+            .contains(Modifiers::FINAL)
+    );
 
     let abs = class(&p.tree, "Abs");
     assert!(!abs.modifiers.contains(Modifiers::FINAL));
-    assert!(!method(abs, "absMethod").modifiers.contains(Modifiers::FINAL));
+    assert!(
+        !method(abs, "absMethod")
+            .modifiers
+            .contains(Modifiers::FINAL)
+    );
 
     let sealed = class(&p.tree, "Sealed");
     assert!(!sealed.modifiers.contains(Modifiers::FINAL));
     assert!(sealed.modifiers.contains(Modifiers::ABSTRACT));
 
     let sub = class(&p.tree, "Sub");
-    assert!(!method(sub, "openMethod").modifiers.contains(Modifiers::FINAL));
-    assert!(method(sub, "getOpenProp").modifiers.contains(Modifiers::FINAL));
+    assert!(
+        !method(sub, "openMethod")
+            .modifiers
+            .contains(Modifiers::FINAL)
+    );
+    assert!(
+        method(sub, "getOpenProp")
+            .modifiers
+            .contains(Modifiers::FINAL)
+    );
 
     let final_sub = class(&p.tree, "FinalMethodSub");
     assert!(
@@ -757,7 +781,11 @@ fn companion_lateinit_and_jvm_static_jvm_overloads() {
         })
         .collect();
     assert_eq!(builds.len(), 2);
-    assert!(builds.iter().all(|f| f.modifiers.contains(Modifiers::STATIC)));
+    assert!(
+        builds
+            .iter()
+            .all(|f| f.modifiers.contains(Modifiers::STATIC))
+    );
     assert_eq!(builds[0].params.len(), 2);
     assert_eq!(builds[1].params.len(), 1);
 }
@@ -888,10 +916,26 @@ fn type_parameters_shadow_kotlin_builtins_in_projection() {
 
     let c = class(&p.tree, "C");
     let all = method(c, "all");
-    assert!(is_unqualified(&all.params[0].type_ref, "Int", Nullability::NotNull));
-    assert!(is_unqualified(&all.params[1].type_ref, "Unit", Nullability::NotNull));
-    assert!(is_unqualified(&all.params[2].type_ref, "String", Nullability::NotNull));
-    assert!(is_unqualified(&all.params[3].type_ref, "Nothing", Nullability::NotNull));
+    assert!(is_unqualified(
+        &all.params[0].type_ref,
+        "Int",
+        Nullability::NotNull
+    ));
+    assert!(is_unqualified(
+        &all.params[1].type_ref,
+        "Unit",
+        Nullability::NotNull
+    ));
+    assert!(is_unqualified(
+        &all.params[2].type_ref,
+        "String",
+        Nullability::NotNull
+    ));
+    assert!(is_unqualified(
+        &all.params[3].type_ref,
+        "Nothing",
+        Nullability::NotNull
+    ));
     assert!(is_unqualified(
         all.return_type.as_ref().unwrap(),
         "Unit",
@@ -934,7 +978,11 @@ fn type_parameters_shadow_kotlin_builtins_in_projection() {
     ));
 
     let h = method(methods, "h");
-    assert!(is_unqualified(&h.params[0].type_ref, "Int", Nullability::NotNull));
+    assert!(is_unqualified(
+        &h.params[0].type_ref,
+        "Int",
+        Nullability::NotNull
+    ));
     assert!(is_unqualified(
         h.return_type.as_ref().unwrap(),
         "Int",
@@ -1065,7 +1113,10 @@ fn outer_type_params_do_not_leak_into_nested_classes_or_companion_statics() {
     // `inner` class inherits outer type parameters `Int` and `String`.
     let inner_f = method(inner, "f");
     assert!(is_unqualified(&inner_f.params[0].type_ref, "Int"));
-    assert!(is_unqualified(inner_f.return_type.as_ref().unwrap(), "String"));
+    assert!(is_unqualified(
+        inner_f.return_type.as_ref().unwrap(),
+        "String"
+    ));
 
     // Companion statics promoted onto `Outer` do not see `Outer`'s type parameters.
     let label = field(outer, "label");
@@ -1074,7 +1125,10 @@ fn outer_type_params_do_not_leak_into_nested_classes_or_companion_statics() {
 
     let get = method(outer, "get");
     assert!(get.modifiers.contains(Modifiers::STATIC));
-    assert_eq!(get.return_type, Some(TypeRef::Primitive(PrimitiveType::Int)));
+    assert_eq!(
+        get.return_type,
+        Some(TypeRef::Primitive(PrimitiveType::Int))
+    );
 
     // `Outer`'s own methods still see `Outer`'s type parameters after nested/companion projection.
     let own = method(outer, "own");

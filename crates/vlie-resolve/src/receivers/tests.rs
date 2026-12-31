@@ -365,12 +365,7 @@ fn type_var_member_type_resolves_through_its_bound() {
     assert_eq!(result.fqn(db.db()).class_path.as_ref(), ["Base", "Z"]);
 }
 
-fn selected_in(
-    source: &str,
-    class_path: &[&str],
-    var: &str,
-    member: &str,
-) -> Option<Vec<String>> {
+fn selected_in(source: &str, class_path: &[&str], var: &str, member: &str) -> Option<Vec<String>> {
     let (mut db, sf) = TestDb::single_java(source);
     db.seal_workspace();
     let map = file_import_map(db.db(), sf);
@@ -708,7 +703,10 @@ fn compiled_bytecode_dsl_markers_handle_plain_nested_literal_dollar_and_java_cla
     let dollar_mid_dsl = resolve_top("My$Dsl");
     let dollar_lead_dsl = resolve_top("$Dsl");
 
-    assert_eq!(*dsl_markers_of(db, use_sf, resolve_top("HtmlTag")), [html_dsl]);
+    assert_eq!(
+        *dsl_markers_of(db, use_sf, resolve_top("HtmlTag")),
+        [html_dsl]
+    );
     assert_eq!(
         *dsl_markers_of(db, use_sf, resolve_top("NestedTag")),
         [nested_dsl]

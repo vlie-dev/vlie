@@ -631,10 +631,7 @@ mod tests {
 
         let plain = tree("fun helper() {}\n");
         assert_eq!(facade_class(&plain, "123.kt").unwrap().name, "_123Kt");
-        assert_eq!(
-            file_facade_class_name(&[], "1foo-bar.kt"),
-            "_1foo_barKt"
-        );
+        assert_eq!(file_facade_class_name(&[], "1foo-bar.kt"), "_1foo_barKt");
     }
 
     #[test]

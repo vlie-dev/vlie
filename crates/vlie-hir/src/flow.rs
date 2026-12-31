@@ -16,9 +16,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use vlie_salsa::Db;
 
-use crate::{
-    Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InnerClass, Pat, PatId,
-};
+use crate::{Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InnerClass, Pat, PatId};
 use plan::FlowPlan;
 pub use plan::{FlowArm, FlowControl, FlowJumpKind, FlowTransfer, PatternTest};
 
@@ -562,7 +560,11 @@ fn local_classes_by_block<'db>(
         return classes;
     }
     // Sort outer blocks before inner blocks: ascending start, descending end.
-    blocks.sort_unstable_by(|a, b| a.start().cmp(&b.start()).then_with(|| b.end().cmp(&a.end())));
+    blocks.sort_unstable_by(|a, b| {
+        a.start()
+            .cmp(&b.start())
+            .then_with(|| b.end().cmp(&a.end()))
+    });
     blocks.dedup();
 
     let mut locals: Vec<(rowan::TextRange, u32)> = source
@@ -592,18 +594,12 @@ fn local_classes_by_block<'db>(
             if block.end() <= declared.start() {
                 continue;
             }
-            while open
-                .last()
-                .is_some_and(|top| top.end() <= block.start())
-            {
+            while open.last().is_some_and(|top| top.end() <= block.start()) {
                 open.pop();
             }
             open.push(block);
         }
-        while open
-            .last()
-            .is_some_and(|top| top.end() <= declared.start())
-        {
+        while open.last().is_some_and(|top| top.end() <= declared.start()) {
             open.pop();
         }
         if let Some(block) = open
@@ -650,8 +646,10 @@ fn anonymous_classes_in_body<'db>(
         }
     }
     if !unmatched.is_empty() {
-        let mut exact: FxHashMap<rowan::TextRange, SmallVec<[(usize, vlie_salsa::TypeId<'db>); 1]>> =
-            FxHashMap::default();
+        let mut exact: FxHashMap<
+            rowan::TextRange,
+            SmallVec<[(usize, vlie_salsa::TypeId<'db>); 1]>,
+        > = FxHashMap::default();
         for (ord, (id, expr)) in source.body.exprs.iter().enumerate() {
             let Expr::NewAnonymous {
                 anonymous_type_id, ..
@@ -713,7 +711,9 @@ fn anonymous_classes_in_body<'db>(
             }
             impl Ord for HeapCandidate<'_> {
                 fn cmp(&self, other: &Self) -> Ordering {
-                    self.len.cmp(&other.len).then_with(|| self.ord.cmp(&other.ord))
+                    self.len
+                        .cmp(&other.len)
+                        .then_with(|| self.ord.cmp(&other.ord))
                 }
             }
 
@@ -734,12 +734,16 @@ fn anonymous_classes_in_body<'db>(
                         Self::Decl { range, .. } | Self::Candidate { range, .. } => range,
                     }
                 }
-                fn sort_key(&self) -> (rowan::TextSize, Reverse<rowan::TextSize>, u8, Reverse<u32>) {
+                fn sort_key(
+                    &self,
+                ) -> (rowan::TextSize, Reverse<rowan::TextSize>, u8, Reverse<u32>) {
                     let r = self.range();
                     match *self {
                         // Declarations before candidates at equal ranges; larger
                         // `index` pushed deeper so smaller `index` closes first.
-                        Self::Decl { index, .. } => (r.start(), Reverse(r.end()), 0, Reverse(index)),
+                        Self::Decl { index, .. } => {
+                            (r.start(), Reverse(r.end()), 0, Reverse(index))
+                        }
                         Self::Candidate { ord, .. } => {
                             (r.start(), Reverse(r.end()), 1, Reverse(ord as u32))
                         }
@@ -765,26 +769,27 @@ fn anonymous_classes_in_body<'db>(
             }
             events.sort_unstable_by_key(SweepEvent::sort_key);
 
-            let close_top = |stack: &mut Vec<OpenDecl<'db>>,
-                             anonymous: &mut FxHashMap<vlie_salsa::TypeId<'db>, InnerClass>| {
-                let mut closed = stack.pop().expect("non-empty open decl stack");
-                #[cfg(test)]
-                ANON_MATCH_STEPS.with(|c| c.set(c.get() + 1));
-                while let Some(cand) = closed.heap.pop() {
-                    if closed.range.contains_range(cand.range) {
-                        anonymous.insert(cand.tid, InnerClass::Anonymous(closed.index));
-                        break;
-                    }
-                }
-                if let Some(parent) = stack.last_mut() {
-                    if closed.heap.len() > parent.heap.len() {
-                        std::mem::swap(&mut parent.heap, &mut closed.heap);
-                    }
+            let close_top =
+                |stack: &mut Vec<OpenDecl<'db>>,
+                 anonymous: &mut FxHashMap<vlie_salsa::TypeId<'db>, InnerClass>| {
+                    let mut closed = stack.pop().expect("non-empty open decl stack");
                     #[cfg(test)]
-                    ANON_MATCH_STEPS.with(|c| c.set(c.get() + closed.heap.len()));
-                    parent.heap.extend(closed.heap);
-                }
-            };
+                    ANON_MATCH_STEPS.with(|c| c.set(c.get() + 1));
+                    while let Some(cand) = closed.heap.pop() {
+                        if closed.range.contains_range(cand.range) {
+                            anonymous.insert(cand.tid, InnerClass::Anonymous(closed.index));
+                            break;
+                        }
+                    }
+                    if let Some(parent) = stack.last_mut() {
+                        if closed.heap.len() > parent.heap.len() {
+                            std::mem::swap(&mut parent.heap, &mut closed.heap);
+                        }
+                        #[cfg(test)]
+                        ANON_MATCH_STEPS.with(|c| c.set(c.get() + closed.heap.len()));
+                        parent.heap.extend(closed.heap);
+                    }
+                };
 
             let mut stack: Vec<OpenDecl<'db>> = Vec::new();
             for event in events {

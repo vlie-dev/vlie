@@ -899,10 +899,7 @@ fn multifile_part_in_own_output_is_shadowed_by_source_facade() {
         name: SmolStr::new("main"),
     };
     let kotlinc = Arc::new(vlie_salsa::KotlincOptions {
-        raw_args: vec![
-            "-d".to_owned(),
-            format!("{}/./", jar_path.display()),
-        ],
+        raw_args: vec!["-d".to_owned(), format!("{}/./", jar_path.display())],
         ..Default::default()
     });
     let assignments = vlie_salsa::ModuleAssignments::new(

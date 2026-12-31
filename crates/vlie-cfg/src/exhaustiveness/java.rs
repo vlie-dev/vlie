@@ -299,8 +299,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
         decl.members(self.db)
             .iter()
             .find(|m| {
-                matches!(m.kind, MemberDeclKind::EnumConstant)
-                    && m.name.as_str() == name.as_str()
+                matches!(m.kind, MemberDeclKind::EnumConstant) && m.name.as_str() == name.as_str()
             })
             .map(|m| MemberId::new(owner, m.member_index))
     }

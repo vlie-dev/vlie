@@ -342,9 +342,7 @@ pub(super) fn map_stub_member(ms: &vlie_stubs::MemberStub, member_index: u32) ->
 /// Whether a Kotlin metadata parameter type can be inlined: non-nullable and
 /// a Kotlin function class (`FunctionN` / `SuspendFunctionN`), never a type
 /// parameter or non-functional class.
-pub(super) fn kotlin_metadata_type_is_inlinable(
-    ty: &vlie_stubs::kotlin_model::KotlinType,
-) -> bool {
+pub(super) fn kotlin_metadata_type_is_inlinable(ty: &vlie_stubs::kotlin_model::KotlinType) -> bool {
     if ty.nullable {
         return false;
     }

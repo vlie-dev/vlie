@@ -26,9 +26,9 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Owning crates and modules | `vlie-def` (`decl_provider.rs`, `decl_provider/{types,item_nav,source,source_supertypes,source_facade,method_type_params,mapped_types,bytecode,bytecode_supertypes,bytecode_mapping,type_decl,member_index,kotlin_api,kotlin_builtins,kotlin_builtins_members,kotlin_types,schema}.rs`, `declaration_resolver.rs`, `decl_queries.rs`, `decl_queries/{archive_views.rs, file_types.rs, source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs}`, `canonical.rs`, `type_aliases.rs`, `serialization.rs`, `jvm_projection.rs`, `jvm_projection/{class,members,types,value_classes,wildcards}.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `extensions/{host,config,convert,apply}.rs`, `source_nullability.rs`, `override_visibility.rs`, `override_visibility/signature.rs`, `api_model.rs`, `api_declarations.rs`, `expect_actual.rs`, `actuals.rs`, `compilation_scope.rs`, `contracts.rs`, `expanded_type.rs`, `kotlin_internal_annotations.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`, `declared_bounds.rs`) |
 
 ## Scope
@@ -352,9 +352,9 @@ default-imported built-ins during JVM type projection, leaving
 unqualified references to them unmapped (including in `suspend`
 continuation arguments). Class checks include value classes and
 interface checks include fun interfaces. Kotlin annotation classes
-implement `kotlin.Annotation` as an interface. `jvm_projection`
-supplies `java.lang.Object` for Kotlin classes, while `SourceTypeDecl`
-supplies `java.lang.Enum` and `java.lang.Record`.
+implement `kotlin.Annotation` as an interface. `jvm_projection` supplies
+`java.lang.Object` for Kotlin classes, while `SourceTypeDecl` supplies
+`java.lang.Enum` and `java.lang.Record`.
 
 `TypeDecl::kotlin_member` exposes the Kotlin record associated with a
 bytecode member, and `TypeDecl::kotlin_class_info` exposes class-level
@@ -801,10 +801,10 @@ instead of falling back to the pool.
   `same_compilation` tests whether two files share the same scope.
 - **Unified Kotlin contracts (`contracts.rs`):** Defines
   `ContractEffect` (`CallsInPlace`, `ReturnsImplies`), `ContractCond`
-  (`IsNull`, `IsType`, `BoolParam`, `Not`, `And`, `Or`), `ContractParam`,
-  and `ContractReturn` shared by decoded `@kotlin.Metadata` contracts
-  and source `contract { ... }` blocks, capping recursive condition
-  decoding at `MAX_CONTRACT_DEPTH = 64`.
+  (`IsNull`, `IsType`, `BoolParam`, `Not`, `And`, `Or`),
+  `ContractParam`, and `ContractReturn` shared by decoded
+  `@kotlin.Metadata` contracts and source `contract { ... }` blocks,
+  capping recursive condition decoding at `MAX_CONTRACT_DEPTH = 64`.
 - **Typealias expansion for `Unit`/`Nothing` (`expanded_type.rs`):**
   `expand_kotlin_type` expands a written Kotlin `TypeRef` through source
   and classpath typealiases in its enclosing class scope (respecting

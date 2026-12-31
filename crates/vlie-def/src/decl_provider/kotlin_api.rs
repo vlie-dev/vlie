@@ -614,8 +614,8 @@ impl<'db> SourceAnnotationResolver<'db> {
             !index.lookup(package, class).is_empty()
                 || crate::classpath_type_id_from(db, file, package, class).is_some()
         };
-        let unshadowed = !declares(&loaded.package)
-            && !loaded.star_packages.iter().any(|pkg| declares(pkg));
+        let unshadowed =
+            !declares(&loaded.package) && !loaded.star_packages.iter().any(|pkg| declares(pkg));
         self.default_std_unshadowed.insert(class, unshadowed);
         unshadowed
     }

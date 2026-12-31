@@ -869,8 +869,8 @@ fn reachable_budget_exhaustion_falls_back_soundly_and_guards_cyclic_routes() {
     let small_normal =
         small_graph.reachable(FlowPoint::BodyEntry, |kind| kind != FlowEdgeKind::Dead);
     assert!(!small_normal.is_budget_exhausted());
-    let small_exc =
-        small_graph.reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(small_lambda)));
+    let small_exc = small_graph
+        .reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(small_lambda)));
     assert!(!small_exc.is_budget_exhausted());
     assert!(small_exc.contains(&FlowPoint::Exit(HirNode::Expr(small_write))));
 

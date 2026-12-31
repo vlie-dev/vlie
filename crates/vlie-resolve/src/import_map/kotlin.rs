@@ -219,39 +219,39 @@ pub(super) fn resolve_kotlin_named_import<'db>(
         Visibility::PackagePrivate => Some("package-private"),
         Visibility::Public | Visibility::Protected => None,
     };
-    let hidden: Option<(&'static str, SmolStr)> = match type_id.map(|class| (class, class.origin(db)))
-    {
-        Some((class, origin @ (DeclOrigin::Source(_) | DeclOrigin::Bytecode))) => {
-            let visibility = vlie_def::type_decl_from(db, from, class).visibility(db);
-            (!crate::resolve::visible_by_origin(db, class, visibility, from, &from_package))
-                .then(|| visibility_word(visibility))
+    let hidden: Option<(&'static str, SmolStr)> =
+        match type_id.map(|class| (class, class.origin(db))) {
+            Some((class, origin @ (DeclOrigin::Source(_) | DeclOrigin::Bytecode))) => {
+                let visibility = vlie_def::type_decl_from(db, from, class).visibility(db);
+                (!crate::resolve::visible_by_origin(db, class, visibility, from, &from_package))
+                    .then(|| visibility_word(visibility))
+                    .flatten()
+                    .map(|word| {
+                        let owner = match origin {
+                            DeclOrigin::Source(file) => declaring_file_name(db, file),
+                            DeclOrigin::Bytecode if owner_package.is_empty() => SmolStr::new(last),
+                            DeclOrigin::Bytecode => SmolStr::new(&owner_package),
+                            _ => unreachable!(),
+                        };
+                        (word, owner)
+                    })
+            }
+            Some(_) => None,
+            None if alias.is_some() => None,
+            None => source.first().and_then(|first| {
+                (!crate::resolve::is_visible(
+                    db,
+                    first.visibility,
+                    first.file,
+                    &owner_package,
+                    from,
+                    &from_package,
+                ))
+                .then(|| visibility_word(first.visibility))
                 .flatten()
-                .map(|word| {
-                    let owner = match origin {
-                        DeclOrigin::Source(file) => declaring_file_name(db, file),
-                        DeclOrigin::Bytecode if owner_package.is_empty() => SmolStr::new(last),
-                        DeclOrigin::Bytecode => SmolStr::new(&owner_package),
-                        _ => unreachable!(),
-                    };
-                    (word, owner)
-                })
-        }
-        Some(_) => None,
-        None if alias.is_some() => None,
-        None => source.first().and_then(|first| {
-            (!crate::resolve::is_visible(
-                db,
-                first.visibility,
-                first.file,
-                &owner_package,
-                from,
-                &from_package,
-            ))
-            .then(|| visibility_word(first.visibility))
-            .flatten()
-            .map(|word| (word, declaring_file_name(db, first.file)))
-        }),
-    };
+                .map(|word| (word, declaring_file_name(db, first.file)))
+            }),
+        };
     let all_source_hidden = source.iter().all(|member| {
         !crate::resolve::is_visible(
             db,

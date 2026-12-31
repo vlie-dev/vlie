@@ -98,8 +98,8 @@ pub use import_map::{
 pub use receivers::{
     MemberUse, bound_offers_member, class_inherits_member_type, class_on_path, dsl_markers_of,
     enclosing_member_type_is_ambiguous, resolve_supertype_ref, resolve_supertype_ref_in,
-    resolve_type_ref_in_class, resolve_type_ref_in_class_in,
-    resolve_type_ref_to_id_in_class_scope, type_var_member_type, type_var_offers_member,
+    resolve_type_ref_in_class, resolve_type_ref_in_class_in, resolve_type_ref_to_id_in_class_scope,
+    type_var_member_type, type_var_offers_member,
 };
 pub use resolve::{
     CaptureSite, CapturedLocal, ResolutionFacts, SwitchFacts, UseSite, WrittenFacts, capture_scope,

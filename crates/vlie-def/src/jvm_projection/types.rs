@@ -67,7 +67,12 @@ impl<'a> TypeMapper<'a> {
 
     /// The Kotlin built-in `qualifier.name` names, as a dotted name, when it
     /// names one.
-    fn builtin(&self, qualifier: &[Name], name: &Name, scope: &MappingScope<'_>) -> Option<SmolStr> {
+    fn builtin(
+        &self,
+        qualifier: &[Name],
+        name: &Name,
+        scope: &MappingScope<'_>,
+    ) -> Option<SmolStr> {
         if qualifier.is_empty() {
             if self.shadowed.contains(name.as_str()) || scope.is_type_param(name) {
                 return None;

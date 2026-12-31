@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use smol_str::SmolStr;
-use vlie_salsa::{Compilation, CompilationId, DeclOrigin, FileCompilations, FqName, TestDb, TypeId};
+use vlie_salsa::{
+    Compilation, CompilationId, DeclOrigin, FileCompilations, FqName, TestDb, TypeId,
+};
 
 use crate::decl_queries::{ClassViewKey, type_decl, type_decl_in};
 use crate::item_tree::{Item, Name, Nullability, TypeRef};

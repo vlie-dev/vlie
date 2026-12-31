@@ -123,11 +123,8 @@ impl Batch {
         let own = store.checkout().id();
         let mut fresh = Vec::new();
         let mut keyed: FxHashSet<(Table, Vec<u8>)> = FxHashSet::default();
-        for (((id, entry), &mask), retained) in self
-            .files
-            .iter()
-            .zip(&self.masks)
-            .zip(&mut self.retained)
+        for (((id, entry), &mask), retained) in
+            self.files.iter().zip(&self.masks).zip(&mut self.retained)
         {
             let Some(file) = resolve(*id) else {
                 *retained = false;

@@ -758,8 +758,11 @@ mod tests {
             "module sub.mod { exports sub; }",
             Language::Java,
         );
-        let (_, root_rel) =
-            db.add_file_at("pkg/Root.java", "package pkg; class Root {}", Language::Java);
+        let (_, root_rel) = db.add_file_at(
+            "pkg/Root.java",
+            "package pkg; class Root {}",
+            Language::Java,
+        );
         let (_, sub_rel) =
             db.add_file_at("sub/Sub.java", "package sub; class Sub {}", Language::Java);
         db.seal_workspace();

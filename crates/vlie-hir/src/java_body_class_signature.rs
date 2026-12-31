@@ -94,7 +94,10 @@ pub fn java_body_class_signatures<'db>(
             .filter_map(|(i, info)| {
                 let index = u32::try_from(i).ok()?;
                 let tid = crate::anonymous_class_type_id(db, func, index);
-                Some((tid, info.declaration_site.as_ref()?.node_in_file(&root, base)))
+                Some((
+                    tid,
+                    info.declaration_site.as_ref()?.node_in_file(&root, base),
+                ))
             });
         for (class, decl) in local.chain(anonymous) {
             if let Some(decl) = decl {

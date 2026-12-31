@@ -197,17 +197,9 @@ pub fn java_file_scope<'db>(
     }
     let mut found: SmallVec<[ResolvedName<'db>; 1]> = SmallVec::new();
     for star in &map.on_demand {
-        for candidate in star_import_candidates(
-            db,
-            star,
-            from,
-            &from_package,
-            name,
-            ns,
-            true,
-            true,
-            &index,
-        ) {
+        for candidate in
+            star_import_candidates(db, star, from, &from_package, name, ns, true, true, &index)
+        {
             if !found.contains(&candidate) {
                 found.push(candidate);
             }
@@ -215,17 +207,9 @@ pub fn java_file_scope<'db>(
     }
     if found.is_empty() && ns != Namespace::Value {
         for star in &map.module_on_demand {
-            for candidate in star_import_candidates(
-                db,
-                star,
-                from,
-                &from_package,
-                name,
-                ns,
-                true,
-                true,
-                &index,
-            ) {
+            for candidate in
+                star_import_candidates(db, star, from, &from_package, name, ns, true, true, &index)
+            {
                 if !found.contains(&candidate) {
                     found.push(candidate);
                 }
@@ -507,12 +491,9 @@ fn resolve_name_on_demand<'db>(
                     }
                     let importable = match view {
                         None => true,
-                        Some(v) => crate::type_imports::is_java_importable_type(
-                            db,
-                            v,
-                            tid,
-                            from_package,
-                        ),
+                        Some(v) => {
+                            crate::type_imports::is_java_importable_type(db, v, tid, from_package)
+                        }
                     };
                     if importable && !importable_types.contains(&tid) {
                         importable_types.push(tid);
@@ -591,9 +572,7 @@ fn resolve_name_on_demand<'db>(
             }
             let importable = match view {
                 None => true,
-                Some(v) => {
-                    crate::type_imports::is_java_importable_type(db, v, tid, from_package)
-                }
+                Some(v) => crate::type_imports::is_java_importable_type(db, v, tid, from_package),
             };
             if importable && !module_importable.contains(&tid) {
                 module_importable.push(tid);

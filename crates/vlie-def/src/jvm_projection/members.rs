@@ -506,7 +506,11 @@ impl Projector<'_> {
     /// method of its name, with a default where the constructor parameter
     /// declaring it has one, or where a property the class body declares
     /// writes an initializer or a delegate.
-    pub(super) fn annotation_element(&mut self, p: &PropertyItem, class: &ClassItem) -> FunctionItem {
+    pub(super) fn annotation_element(
+        &mut self,
+        p: &PropertyItem,
+        class: &ClassItem,
+    ) -> FunctionItem {
         let parameter = class
             .members
             .iter()

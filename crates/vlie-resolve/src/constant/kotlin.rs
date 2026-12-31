@@ -559,7 +559,9 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 });
                 Value(
                     binary_member(method_name, receiver, value, contextual, self.versions)
-                        .or_else(|| self.eval_binary_extension(expr, method_name, receiver, value))?,
+                        .or_else(|| {
+                            self.eval_binary_extension(expr, method_name, receiver, value)
+                        })?,
                 )
             }
             Fold::IndexBase(index) => Operand(index, Fold::IndexArg(operand)),

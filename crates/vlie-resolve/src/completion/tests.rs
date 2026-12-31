@@ -371,7 +371,11 @@ fn colon_form_switch_group_is_not_treated_as_switch_rule_and_preserves_recovery(
                 _ => None,
             })
             .flat_map(|arms| arms.iter())
-            .map(|arm| bwsm.source_map.expr_source(arm.body).is_some_and(Option::is_some))
+            .map(|arm| {
+                bwsm.source_map
+                    .expr_source(arm.body)
+                    .is_some_and(Option::is_some)
+            })
             .collect();
         let reach = body_reachability(db, &fim, func, &bwsm, &exhaustive);
         let ends_alive = body_ends_alive(db, &fim, func, &bwsm, &exhaustive);
@@ -392,7 +396,10 @@ fn colon_form_switch_group_is_not_treated_as_switch_rule_and_preserves_recovery(
             !reach.reaches_end,
             "{name}: colon-form switch group must preserve Recovery rather than promoting to Alive"
         );
-        assert!(ends_alive, "{name}: revived dead code ends in Recovery, not Dead");
+        assert!(
+            ends_alive,
+            "{name}: revived dead code ends in Recovery, not Dead"
+        );
         assert_eq!(reach.unreachable.len(), 1, "{name}");
         assert_eq!(reach.reported_unreachable.len(), 1, "{name}");
     }

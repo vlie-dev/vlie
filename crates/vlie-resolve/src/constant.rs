@@ -942,8 +942,7 @@ class Outer {
         // 1. DeclOrigin::Local with duplicate FIELD_DECLs sharing a name.
         let local_func = method_loc("localDup");
         let local_body = function_body(db, local_func);
-        let local_tid =
-            vlie_hir::local_class_type_id(db, &local_body.body, local_func, 0).unwrap();
+        let local_tid = vlie_hir::local_class_type_id(db, &local_body.body, local_func, 0).unwrap();
         let local_members = vlie_hir::local_or_anon_members(db, local_tid).unwrap();
         let local_x_indices: Vec<u32> = local_members
             .iter()

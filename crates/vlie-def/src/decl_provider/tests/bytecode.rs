@@ -490,7 +490,10 @@ fn bytecode_synthetic_enum_entries_checks_enum_kind_and_kotlin_guard() {
             class_path: "p/Plain.class".into(),
         },
     );
-    assert_eq!(plain.member_type_ref(db, SYNTHETIC_ENUM_ENTRIES_INDEX), None);
+    assert_eq!(
+        plain.member_type_ref(db, SYNTHETIC_ENUM_ENTRIES_INDEX),
+        None
+    );
 
     // Kotlin enum must not receive Java's synthetic entries fallback.
     let mut kt_enum_stub = ClassStub::new("p.KtColor".into());
@@ -782,7 +785,10 @@ fn bytecode_type_param_bound_vars_is_linear_and_cached() {
 
     // Derived JVM view shares the cached table with zero additional work.
     let jvm = decl.with_jvm_view();
-    assert_eq!(&*jvm.type_param_bound_vars(db.db(), P - 1), &[(P - 2) as u16]);
+    assert_eq!(
+        &*jvm.type_param_bound_vars(db.db(), P - 1),
+        &[(P - 2) as u16]
+    );
     assert_eq!(super::super::bound_var_work(), 0);
 }
 

@@ -9,9 +9,7 @@ use vlie_def::{Name, TypeParameterScope, TypeRef};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use crate::import_map::FileImportMap;
-use crate::type_imports::{
-    TypeImports, class_named_in_file_with_args, resolved_alias_loc_class,
-};
+use crate::type_imports::{TypeImports, class_named_in_file_with_args, resolved_alias_loc_class};
 
 use super::type_var_bounds::{TypeVarScope, bound_static_member_type};
 

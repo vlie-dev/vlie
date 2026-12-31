@@ -532,7 +532,12 @@ mod tests {
         let vararg_params = [param("xs", false, true), param("tag", false, false)];
         let bad_first = [Some(SmolStr::new("missing"))];
         assert_eq!(
-            map_kotlin_arguments(&vararg_params, usize::MAX, &bad_first, LastArgument::InOrder),
+            map_kotlin_arguments(
+                &vararg_params,
+                usize::MAX,
+                &bad_first,
+                LastArgument::InOrder
+            ),
             Err(ArgumentMappingError::UnknownNamedArgument {
                 arg_index: 0,
                 name: SmolStr::new("missing"),

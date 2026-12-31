@@ -286,8 +286,7 @@ impl CuClassIndex<'_> {
             let curr_enclosing = &curr[..curr.len().saturating_sub(1)];
             let mut resolved_supers = Vec::new();
             for raw_sup in raw_supers {
-                if let Some(sup) =
-                    self.resolve_cu_supertype(raw_sup, curr_enclosing, active_supers)
+                if let Some(sup) = self.resolve_cu_supertype(raw_sup, curr_enclosing, active_supers)
                 {
                     resolved_supers.push(sup);
                 }
@@ -418,11 +417,7 @@ impl CuClassIndex<'_> {
     }
 }
 
-fn fill_class_permits(
-    class: &mut crate::ClassItem,
-    path: &mut Vec<Name>,
-    subtypes: &SubtypeIndex,
-) {
+fn fill_class_permits(class: &mut crate::ClassItem, path: &mut Vec<Name>, subtypes: &SubtypeIndex) {
     let Some(name) = class.name.clone() else {
         return;
     };
@@ -675,7 +670,8 @@ mod tests {
     #[test]
     fn fill_implicit_permits_handles_sealed_and_enum_and_skips_plain_classes() {
         let mut db = TestDb::new();
-        let (plain_sf, _) = db.add_java("class Base {} class Child extends Base {} enum Plain { A }");
+        let (plain_sf, _) =
+            db.add_java("class Base {} class Child extends Base {} enum Plain { A }");
         let (sealed_sf, _) = db.add_java(
             "sealed interface Shape {} \
              final class Circle implements Shape {} \

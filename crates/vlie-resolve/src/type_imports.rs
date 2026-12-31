@@ -384,14 +384,9 @@ fn resolved_expanded_type_class<'db>(
             let name = format_smolstr!("{prefix}{arity}");
             vlie_def::kotlin_builtin_type_id_from(db, imports.file(), &name)
         }
-        vlie_def::ExpandedAliasType::DefinitelyNonNull(inner) => resolved_expanded_type_class(
-            db,
-            imports,
-            inner.as_ref(),
-            use_args,
-            depth,
-            resolve_arg,
-        ),
+        vlie_def::ExpandedAliasType::DefinitelyNonNull(inner) => {
+            resolved_expanded_type_class(db, imports, inner.as_ref(), use_args, depth, resolve_arg)
+        }
         vlie_def::ExpandedAliasType::AliasParam { index, .. } => {
             let arg = use_args.get(usize::from(*index))?;
             resolve_arg(arg, depth + 1)

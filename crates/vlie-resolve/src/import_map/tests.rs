@@ -98,8 +98,8 @@ pub(super) fn two_compilations(
         module: module.into(),
         name: "main".into(),
     };
-    let compilation = |(archives, platform): (Vec<PathBuf>, Option<PathBuf>)| {
-        vlie_salsa::Compilation {
+    let compilation =
+        |(archives, platform): (Vec<PathBuf>, Option<PathBuf>)| vlie_salsa::Compilation {
             archives: Some(Arc::from(archives)),
             depends_on: Vec::new(),
             platform: platform.map(|path| vlie_salsa::PlatformArchive {
@@ -108,8 +108,7 @@ pub(super) fn two_compilations(
             }),
             patches: Default::default(),
             ..Default::default()
-        }
-    };
+        };
     let by_file = BTreeMap::from([(one_id, id(":one")), (two_id, id(":two"))]);
     let compilations = BTreeMap::from([
         (id(":one"), compilation(first)),

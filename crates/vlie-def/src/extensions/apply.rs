@@ -108,10 +108,7 @@ fn apply_modifier_flags(
     is_static: Option<bool>,
     is_final: Option<bool>,
 ) -> Modifiers {
-    for (flag, set) in [
-        (Modifiers::STATIC, is_static),
-        (Modifiers::FINAL, is_final),
-    ] {
+    for (flag, set) in [(Modifiers::STATIC, is_static), (Modifiers::FINAL, is_final)] {
         match set {
             Some(true) => mods |= flag,
             Some(false) => mods = Modifiers(mods.0 & !flag.0),

@@ -20,9 +20,7 @@ use super::kotlin_api::{
     self, KotlinApiAvailability, source_api_availability, source_property_api_availability,
 };
 use super::kotlin_builtins::kotlin_builtin_type_id;
-use super::source_supertypes::{
-    expand_alias_in, push_bound_ids, supertype_type_args_from_refs,
-};
+use super::source_supertypes::{expand_alias_in, push_bound_ids, supertype_type_args_from_refs};
 use super::{
     BuildMembersToken, CompanionFact, DeclKind, DeclProvider, InlineParamKind, ItemLoc, MemberDecl,
     MemberDeclKind, ParamDecl, SourceLocation, SupertypeTypeArg, TypeDeclKind, TypeParamDecl,

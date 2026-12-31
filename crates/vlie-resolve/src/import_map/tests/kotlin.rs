@@ -324,7 +324,9 @@ fn kotlin_compiled_java_package_private_import_emits_invisible_reference() {
     assert!(
         other_map.diagnostics.iter().any(|d| {
             d.kind == DiagnosticKind::KInvisibleReference
-                && d.args.get(1).is_some_and(|w| w.as_str() == "package-private")
+                && d.args
+                    .get(1)
+                    .is_some_and(|w| w.as_str() == "package-private")
         }),
         "cross-package bytecode Java package-private import must emit K04002, got {:?}",
         other_map.diagnostics

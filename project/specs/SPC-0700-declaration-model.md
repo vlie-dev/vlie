@@ -20,9 +20,9 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_provider/{types,item_nav,source,source_supertypes,source_facade,method_type_params,mapped_types,bytecode,bytecode_supertypes,bytecode_mapping,type_decl,member_index,kotlin_api,kotlin_builtins,kotlin_builtins_members,kotlin_types,schema}.rs`, `decl_queries.rs`, `decl_queries/{source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs, archive_views.rs}`, `jvm_projection.rs`, `jvm_projection/{class,members,types,value_classes,wildcards}.rs`, `jvm_names.rs`, `extensions.rs`, `extensions/{host,config,convert,apply}.rs`, `override_visibility.rs`, `override_visibility/signature.rs`, `api_model.rs`, `api_declarations.rs`, `expect_actual.rs`, `actuals.rs`, `serialization.rs`, `source_nullability.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
 
 ## Scope
@@ -89,24 +89,24 @@ rather than inspecting raw source trees or `.class` files directly
 - **Providers (`TypeDecl`):** `vlie-def` wraps one provider in
   `TypeDeclKind` alongside a shared, lazily initialized
   `OnceLock<MemberIndex>` (`all`, `by_index`, `by_name`,
-  `by_kotlin_name`, `by_java_name`, `kotlin_entries`); `TypeDecl::eq` compares the type index and the
-  provider's contents, never the member cache (`SPC-0720`). Implemented
-  providers are `SourceTypeDecl`, `BytecodeTypeDecl`,
-  `SourceFacadeDecl`, `KotlinBuiltinDecl`, `MethodTypeParamsDecl`,
-  `BytecodeMethodTypeParamsDecl`, `SchemaDecl`, and `ErrorDecl`. A
-  schema declaration represents a nominal interface with one type
-  parameter per ordered column. Column index `i` has property member
-  indices `2 * i` for the scalar row view and `2 * i + 1` for the column
-  view (`DataColumn<T>`). Both slots share the same column element type
-  parameter. The producing body's inference result records each column's
-  name expression or originating schema member. Navigation follows this
-  provenance and reads the current original expression range from the
-  body source map. `SchemaDecl` has no item-tree `SourceLocation`
-  because item-tree declaration IDs skip bodies.
-  `TypeDecl::bytecode_method_class_type_params` exposes a bytecode
-  method's declaring class identity and type parameters from the method
-  owner's exact archive copy, so its generic bounds resolve against that
-  class.
+  `by_kotlin_name`, `by_java_name`, `kotlin_entries`); `TypeDecl::eq`
+  compares the type index and the provider's contents, never the member
+  cache (`SPC-0720`). Implemented providers are `SourceTypeDecl`,
+  `BytecodeTypeDecl`, `SourceFacadeDecl`, `KotlinBuiltinDecl`,
+  `MethodTypeParamsDecl`, `BytecodeMethodTypeParamsDecl`, `SchemaDecl`,
+  and `ErrorDecl`. A schema declaration represents a nominal interface
+  with one type parameter per ordered column. Column index `i` has
+  property member indices `2 * i` for the scalar row view and
+  `2 * i + 1` for the column view (`DataColumn<T>`). Both slots share
+  the same column element type parameter. The producing body's inference
+  result records each column's name expression or originating schema
+  member. Navigation follows this provenance and reads the current
+  original expression range from the body source map. `SchemaDecl` has
+  no item-tree `SourceLocation` because item-tree declaration IDs skip
+  bodies. `TypeDecl::bytecode_method_class_type_params` exposes a
+  bytecode method's declaring class identity and type parameters from
+  the method owner's exact archive copy, so its generic bounds resolve
+  against that class.
 - **View-scoped reads (`ClassViewKey`):** Every declaration read that
   depends on classpath shadowing or source language passes a
   `ClassViewKey`, combining:

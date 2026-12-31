@@ -344,8 +344,7 @@ impl DeclProvider for BytecodeTypeDecl {
             .unwrap_or_default();
         let kotlin_by_name: Option<FxHashMap<&str, &vlie_stubs::KotlinTypeParameter>> =
             (kotlin.len() > 8).then(|| {
-                let mut map =
-                    FxHashMap::with_capacity_and_hasher(kotlin.len(), Default::default());
+                let mut map = FxHashMap::with_capacity_and_hasher(kotlin.len(), Default::default());
                 for k in kotlin {
                     map.entry(k.name.as_str()).or_insert(k);
                 }

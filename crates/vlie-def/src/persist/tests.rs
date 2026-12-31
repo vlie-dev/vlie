@@ -778,8 +778,18 @@ fn carry_item_trees_memory_fallback_preserves_existing_other_tables() {
         ),
         2
     );
-    assert!(known.persisted(&db).unwrap().has_table(Table::TypeIndex.bit()));
-    assert!(!known.persisted(&db).unwrap().has_table(Table::ItemTree.bit()));
+    assert!(
+        known
+            .persisted(&db)
+            .unwrap()
+            .has_table(Table::TypeIndex.bit())
+    );
+    assert!(
+        !known
+            .persisted(&db)
+            .unwrap()
+            .has_table(Table::ItemTree.bit())
+    );
 
     carry_item_trees(&mut db, None, &[known, sibling]);
 

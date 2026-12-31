@@ -383,17 +383,18 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 ResolvedName::Captured { owner, binding } => {
                     let db = self.db;
                     let facts = self.facts;
-                    let constants = self.captured_owners.entry(*owner).or_insert_with(|| {
-                        match facts {
-                            ConstantFacts::Facts(facts) => {
-                                let owner_body = vlie_hir::function_body(db, *owner);
-                                super::body_constants_with(db, *owner, &owner_body, facts)
-                            }
-                            ConstantFacts::Written | ConstantFacts::Switches { .. } => {
-                                body_constants(db, *owner)
-                            }
-                        }
-                    });
+                    let constants =
+                        self.captured_owners
+                            .entry(*owner)
+                            .or_insert_with(|| match facts {
+                                ConstantFacts::Facts(facts) => {
+                                    let owner_body = vlie_hir::function_body(db, *owner);
+                                    super::body_constants_with(db, *owner, &owner_body, facts)
+                                }
+                                ConstantFacts::Written | ConstantFacts::Switches { .. } => {
+                                    body_constants(db, *owner)
+                                }
+                            });
                     constants.local(*binding).cloned().map(Evaluation::Value)
                 }
                 ResolvedName::Member {
@@ -487,8 +488,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             .is_some_and(|member| {
                 matches!(
                     member.kind,
-                    vlie_def::MemberDeclKind::Field { .. }
-                        | vlie_def::MemberDeclKind::EnumConstant
+                    vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::EnumConstant
                 )
             })
     }

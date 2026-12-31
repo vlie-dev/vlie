@@ -299,7 +299,8 @@ fn compute_hidden_on_all_paths<'db>(
 ) -> (Vec<TypeId<'db>>, FxHashMap<TypeId<'db>, FxHashSet<SmolStr>>) {
     let mut bfs_order: Vec<TypeId<'db>> = vec![root];
     let mut cached_declared: FxHashMap<TypeId<'db>, FxHashSet<SmolStr>> = FxHashMap::default();
-    let mut cached_supers: FxHashMap<TypeId<'db>, SmallVec<[TypeId<'db>; 4]>> = FxHashMap::default();
+    let mut cached_supers: FxHashMap<TypeId<'db>, SmallVec<[TypeId<'db>; 4]>> =
+        FxHashMap::default();
     let mut hidden_all: FxHashMap<TypeId<'db>, FxHashSet<SmolStr>> = FxHashMap::default();
     hidden_all.insert(root, FxHashSet::default());
     let mut queue: VecDeque<TypeId<'db>> = VecDeque::from([root]);
@@ -512,12 +513,11 @@ fn collect_layer_variable_members<'db>(
                     {
                         continue;
                     }
-                    out.entry(SmolStr::new(name)).or_insert(
-                        CompletionCandidateKind::Member {
+                    out.entry(SmolStr::new(name))
+                        .or_insert(CompletionCandidateKind::Member {
                             owner,
                             member_index,
-                        },
-                    );
+                        });
                 }
             }
         } else {
@@ -547,12 +547,11 @@ fn collect_layer_variable_members<'db>(
                     if !visible_by_origin(db, part, m.visibility, map.file, package) {
                         continue;
                     }
-                    out.entry(SmolStr::new(name)).or_insert(
-                        CompletionCandidateKind::Member {
+                    out.entry(SmolStr::new(name))
+                        .or_insert(CompletionCandidateKind::Member {
                             owner: part,
                             member_index: m.member_index,
-                        },
-                    );
+                        });
                 }
             }
         }
@@ -1013,7 +1012,11 @@ fn offer_static_closure_member_types<'db>(
                 .into_iter()
                 .collect()
         },
-        |owner| crate::direct_supertypes_in(db, view, owner).iter().collect(),
+        |owner| {
+            crate::direct_supertypes_in(db, view, owner)
+                .iter()
+                .collect()
+        },
     );
 
     let mut order: Vec<SmolStr> = Vec::new();
@@ -1028,8 +1031,7 @@ fn offer_static_closure_member_types<'db>(
             if root_declared.contains(&nested_name) || hidden.contains(&nested_name) {
                 continue;
             }
-            let Some(nested) =
-                vlie_def::declared_nested_type_id_in(db, view, owner, &nested_name)
+            let Some(nested) = vlie_def::declared_nested_type_id_in(db, view, owner, &nested_name)
             else {
                 continue;
             };

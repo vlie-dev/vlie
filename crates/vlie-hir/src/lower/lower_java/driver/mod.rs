@@ -420,8 +420,11 @@ pub(super) struct JavaLowerDriver<'a, 'db> {
     pub(super) stmts: Vec<Vec<StmtId<'db>>>,
     pub(super) catches: Vec<Vec<CatchClause<'db>>>,
     pub(super) arms: Vec<Vec<MatchArm<'db>>>,
-    pub(super) last_case_labels:
-        Option<(PatId<'db>, SmallVec<[BindingId<'db>; 4]>, Idx<ScopeData<'db>>)>,
+    pub(super) last_case_labels: Option<(
+        PatId<'db>,
+        SmallVec<[BindingId<'db>; 4]>,
+        Idx<ScopeData<'db>>,
+    )>,
 }
 
 impl<'a, 'db> JavaLowerDriver<'a, 'db> {

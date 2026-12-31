@@ -774,8 +774,7 @@ fn declares_member(db: &dyn Db, from: vlie_salsa::FileId, tid: TypeId<'_>, name:
             m.name.as_str() == name
                 && matches!(
                     m.kind,
-                    vlie_def::MemberDeclKind::EnumConstant
-                        | vlie_def::MemberDeclKind::Field { .. }
+                    vlie_def::MemberDeclKind::EnumConstant | vlie_def::MemberDeclKind::Field { .. }
                 )
         })
 }

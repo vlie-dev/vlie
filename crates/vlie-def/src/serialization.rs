@@ -431,9 +431,9 @@ mod tests {
         class
             .members
             .iter()
-            .filter(|member| {
-                matches!(member, MemberItem::Method(m) if m.name.as_str() == "serializer")
-            })
+            .filter(
+                |member| matches!(member, MemberItem::Method(m) if m.name.as_str() == "serializer"),
+            )
             .count()
     }
 

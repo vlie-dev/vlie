@@ -233,9 +233,7 @@ pub(crate) fn member_def_id<'db>(
             MemberDeclKind::Method { .. } => DefKind::Function(id),
             MemberDeclKind::Constructor { .. } => DefKind::Constructor(id),
             MemberDeclKind::Property { .. } => DefKind::Property(id),
-            MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant => {
-                DefKind::Field(id)
-            }
+            MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant => DefKind::Field(id),
         },
         None => implied(id),
     };

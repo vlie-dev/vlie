@@ -135,7 +135,9 @@ fn lower_class_type_as_name<'db>(
         .take_while(|e| e.kind() != SyntaxKind::NAME_REF)
         .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::DOT))
         {
-            ctx.source_map.selection_sites.insert(expr, dot.text_range());
+            ctx.source_map
+                .selection_sites
+                .insert(expr, dot.text_range());
         }
     }
     Some(expr)

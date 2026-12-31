@@ -45,8 +45,8 @@ pub use kotlin_builtins::{
 };
 pub(crate) use kotlin_builtins::{builtin_of, is_kotlin_builtin_named, kotlin_builtin_entries};
 pub use kotlin_types::declared as kotlin_metadata_type_ref;
-pub(crate) use kotlin_types::{decode_function_type_parts, decode_raw_class_id};
 pub use kotlin_types::{KotlinDeclaration, KotlinMemberDeclaration};
+pub(crate) use kotlin_types::{decode_function_type_parts, decode_raw_class_id};
 pub use mapped_types::{
     is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name, mapped_java_super_signature,
     same_mapped_type, shown_java_members,

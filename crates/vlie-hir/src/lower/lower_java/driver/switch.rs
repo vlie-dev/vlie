@@ -473,10 +473,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             None,
         );
         if let Some(range) = group.case_range {
-            self.ctx
-                .source_map
-                .switch_group_ranges
-                .insert(body, range);
+            self.ctx.source_map.switch_group_ranges.insert(body, range);
         }
         if let Some(keyword) = group.keyword {
             self.ctx.source_map.statement_keywords.insert(body, keyword);

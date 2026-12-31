@@ -508,9 +508,9 @@ mod tests {
             Some(api::Type::Class { name, .. }) if name == "kotlin.Number"
         ));
         assert!(
-            decl.interfaces
-                .iter()
-                .any(|ty| matches!(ty, api::Type::Class { name, .. } if name == "kotlin.Comparable"))
+            decl.interfaces.iter().any(
+                |ty| matches!(ty, api::Type::Class { name, .. } if name == "kotlin.Comparable")
+            )
         );
 
         let list_tid = crate::kotlin_builtin_type_id(db.db(), "List").unwrap();

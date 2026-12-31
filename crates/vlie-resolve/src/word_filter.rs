@@ -144,10 +144,7 @@ impl WordFilter {
     }
 
     fn from_distinct(distinct: &FxHashSet<&str>) -> Self {
-        let wanted = distinct
-            .len()
-            .saturating_mul(BITS_PER_WORD)
-            .max(MIN_BITS);
+        let wanted = distinct.len().saturating_mul(BITS_PER_WORD).max(MIN_BITS);
         let mut bits = vec![0u64; wanted.next_power_of_two() / 64].into_boxed_slice();
         let len = bits
             .len()
@@ -213,7 +210,10 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
         return filter;
     }
     let filter = vlie_def::persist::stored::<WordFilterIndex>(db, file).unwrap_or_else(|| {
-        Arc::new(WordFilter::from_distinct(&words(file.content(db), language)))
+        Arc::new(WordFilter::from_distinct(&words(
+            file.content(db),
+            language,
+        )))
     });
     if let Some(artifacts) = &shared {
         artifacts.set_word_filter(Arc::clone(&filter) as Arc<dyn std::any::Any + Send + Sync>);
@@ -615,7 +615,10 @@ mod tests {
         let (db, file) = TestDb::single_kotlin("class A { fun `123`() {} fun `1st test`() {} }");
         let filter = file_word_filter(db.db(), file);
         assert!(filter.may_contain("123"), "`123` must be accepted");
-        assert!(filter.may_contain("1st test"), "`1st test` must be accepted");
+        assert!(
+            filter.may_contain("1st test"),
+            "`1st test` must be accepted"
+        );
     }
 
     #[test]

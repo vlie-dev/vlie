@@ -211,14 +211,13 @@ pub(crate) fn lower_function_body<'db>(
 /// Whether `func_node` is a header-only declaration (`abstract`, `expect`,
 /// `external`, or a member of an interface) that does not require a body.
 fn is_header_only_fun(func_node: &SyntaxNode) -> bool {
-    let has_header_only_mod = child_node(func_node, SyntaxKind::KT_MODIFIER_LIST).is_some_and(
-        |modifiers| {
+    let has_header_only_mod =
+        child_node(func_node, SyntaxKind::KT_MODIFIER_LIST).is_some_and(|modifiers| {
             modifiers
                 .children_with_tokens()
                 .filter_map(NodeOrToken::into_token)
                 .any(|token| matches!(token.text(), "abstract" | "expect" | "external"))
-        },
-    );
+        });
     if has_header_only_mod {
         return true;
     }

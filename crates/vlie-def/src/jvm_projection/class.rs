@@ -79,10 +79,7 @@ impl Projector<'_> {
                 .iter()
                 .find_map(|m| match m {
                     MemberItem::Constructor(c) if c.modifiers.contains(Modifiers::PRIMARY) => {
-                        let policy = self
-                            .wildcards
-                            .apply(&c.annotations)
-                            .for_return_or_field();
+                        let policy = self.wildcards.apply(&c.annotations).for_return_or_field();
                         Some(self.params(&c.params, policy))
                     }
                     _ => None,
@@ -416,8 +413,7 @@ impl Projector<'_> {
                         copy.modifiers |= Modifiers::STATIC;
                         members.append(MemberItem::Method(copy), kotlin.clone());
                     }
-                    if let Some(overload_indices) =
-                        overloads_by_member.get(&(member_index as u32))
+                    if let Some(overload_indices) = overloads_by_member.get(&(member_index as u32))
                     {
                         for &idx in overload_indices {
                             if let Some(MemberItem::Method(m)) = projected.members.get(idx) {

@@ -235,7 +235,9 @@ fn nested_class_merge_preserves_distinct_parameter_overloads_and_checks_kind() {
         .iter()
         .find_map(|m| match m {
             MemberItem::Nested(n)
-                if n.name.as_ref().is_some_and(|name| name.as_str() == "Builder") =>
+                if n.name
+                    .as_ref()
+                    .is_some_and(|name| name.as_str() == "Builder") =>
             {
                 Some(n)
             }
@@ -680,12 +682,7 @@ fn extension_config_flattens_deep_chain_diamond_and_cycle_iteratively() {
     );
     db.db_mut().set_extension_config_files(configs);
     let found = extension_config(db.db(), file);
-    let order: Vec<&str> = found[0]
-        .1
-        .imports
-        .iter()
-        .map(|c| c.path.as_str())
-        .collect();
+    let order: Vec<&str> = found[0].1.imports.iter().map(|c| c.path.as_str()).collect();
     assert_eq!(
         order,
         vec![
@@ -726,9 +723,7 @@ fn plugin_outputs_prefilter_skips_unannotated_files_and_classes() {
 
     // 3. File with matching config builds class_decl for all classes.
     let (mut db, cfg_file) = TestDb::single_java("class A {} class B {} class C {} class D {}");
-    cfg_file
-        .set_path(db.db_mut())
-        .to("/repo/src/A.java".into());
+    cfg_file.set_path(db.db_mut()).to("/repo/src/A.java".into());
     let mut info = extension_info("ext", &["p.Gen"]);
     info.config_files = vec!["lombok.config".into()];
     let host = Arc::new(StaticHost {

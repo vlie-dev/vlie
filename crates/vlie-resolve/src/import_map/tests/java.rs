@@ -54,12 +54,9 @@ fn a_warm_import_map_parses_only_to_report() {
 
     let dir = tempfile::tempdir().unwrap();
     let indexes = [vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>()];
-    let store = vlie_def::persist::open_workspace_store_in(
-        dir.path(),
-        &dir.path().join("cache"),
-        &indexes,
-    )
-    .unwrap();
+    let store =
+        vlie_def::persist::open_workspace_store_in(dir.path(), &dir.path().join("cache"), &indexes)
+            .unwrap();
     let mut cold = TestDb::new();
     let files = open(&mut cold);
     vlie_def::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
@@ -581,13 +578,11 @@ fn java_import_module_resolves_project_transitive_and_visible_names() {
     let priv_ref = vlie_def::TypeRef::named([], Name::new("PackagePrivate"));
 
     assert_eq!(
-        crate::resolve_type_ref_to_id(db.db(), &map, &mid_ref)
-            .map(|id| id.fqn(db.db()).display()),
+        crate::resolve_type_ref_to_id(db.db(), &map, &mid_ref).map(|id| id.fqn(db.db()).display()),
         Some("com.acme.mid.api.MidType".to_string())
     );
     assert_eq!(
-        crate::resolve_type_ref_to_id(db.db(), &map, &core_ref)
-            .map(|id| id.fqn(db.db()).display()),
+        crate::resolve_type_ref_to_id(db.db(), &map, &core_ref).map(|id| id.fqn(db.db()).display()),
         Some("com.acme.core.api.CoreType".to_string())
     );
     assert_eq!(
@@ -661,7 +656,11 @@ fn owner_scan_steps_are_linear_for_deep_nested_star_import() {
     // 20-deep nested Java class `p.C0.C1...C19`.
     let mut decl = String::from("package p;\n");
     for i in 0..20 {
-        let _ = writeln!(decl, "public {}class C{i} {{", if i == 0 { "" } else { "static " });
+        let _ = writeln!(
+            decl,
+            "public {}class C{i} {{",
+            if i == 0 { "" } else { "static " }
+        );
     }
     for _ in 0..20 {
         decl.push_str("}\n");

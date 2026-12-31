@@ -97,8 +97,12 @@ fn lower_impl<'db>(
         crate::BodyOwner::Member(index) => index as usize,
         crate::BodyOwner::Accessor { setter, .. } => {
             let property = func.property_item(db, tree)?;
-            let decl =
-                crate::bodies::declaration_node_in_file(db, source_file, &cst_root, property.ast_id)?;
+            let decl = crate::bodies::declaration_node_in_file(
+                db,
+                source_file,
+                &cst_root,
+                property.ast_id,
+            )?;
             return lower_accessor(db, func, &decl, setter);
         }
         // An annotation body outside an inner class went to
@@ -263,7 +267,8 @@ fn lower_default_constructor<'db>(
         return None;
     }
     let class = vlie_def::navigate_class_item(tree, item_loc)?;
-    let class_node = crate::bodies::declaration_node_in_file(db, source_file, cst_root, class.ast_id)?;
+    let class_node =
+        crate::bodies::declaration_node_in_file(db, source_file, cst_root, class.ast_id)?;
     let mut ctx = LoweringCtx::new(db, func);
     let body_expr = lower_java::lower_default_constructor(&mut ctx, &class_node);
     Some(Arc::new(ctx.finish(Box::new([]), body_expr)))

@@ -763,9 +763,11 @@ mod tests {
     #[test]
     fn is_underscore_property_matches_java_getter_name() {
         let mut db = TestDb::new();
-        db.add_java("package p; public class Base { protected boolean is_open() { return true; } }");
-        let (kt_file, kt_id) =
-            db.add_kotlin("package p\nclass Sub : Base() { override val is_open: Boolean = false }");
+        db.add_java(
+            "package p; public class Base { protected boolean is_open() { return true; } }",
+        );
+        let (kt_file, kt_id) = db
+            .add_kotlin("package p\nclass Sub : Base() { override val is_open: Boolean = false }");
         db.seal_workspace();
         let tree = crate::queries::item_tree(db.db(), kt_file);
         let sub_loc = ItemLoc::top_level(0);

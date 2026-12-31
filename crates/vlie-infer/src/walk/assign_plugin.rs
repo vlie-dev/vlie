@@ -282,7 +282,9 @@ mod tests {
         let view = ClassViewKey::of_file(db, file);
 
         // Exact match fast path.
-        assert!(binary_annotation_matches_in_view(db, view, "p.Ann", "p.Ann"));
+        assert!(binary_annotation_matches_in_view(
+            db, view, "p.Ann", "p.Ann"
+        ));
         assert!(!binary_annotation_matches_in_view(
             db, view, "p.Ann", "p.Other"
         ));
