@@ -232,11 +232,12 @@ impl ServerState {
                 let key = format!("config:{}", canonical.display());
                 let starlark_key = format!("config-starlark:{}", canonical.display());
                 let group_key = format!("config-lint-groups:{}", canonical.display());
+                let order = self.format_configs.observation_order();
                 match vlie_project::load(path) {
                     Ok(config) => {
                         window::clear_condition(self, &key);
                         self.format_configs
-                            .observe_daemon(path, config.daemon_ignored);
+                            .observe_daemon(path, config.daemon_ignored, order);
                         let starlark_warnings = config.starlark.unknown_key_warnings();
                         if starlark_warnings.is_empty() {
                             window::clear_condition(self, &starlark_key);
@@ -260,7 +261,7 @@ impl ServerState {
                         config
                     }
                     Err(e) => {
-                        self.format_configs.observe_daemon(path, false);
+                        self.format_configs.observe_daemon(path, false, order);
                         window::clear_condition(self, &starlark_key);
                         window::clear_condition(self, &group_key);
                         window::show_once(

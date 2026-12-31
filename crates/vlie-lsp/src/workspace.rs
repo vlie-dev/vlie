@@ -171,7 +171,8 @@ fn dispatch_file_changes(
             || is_user_config(&path)
         {
             if kind == ChangeKind::Deleted {
-                state.format_configs.observe_daemon(&path, false);
+                let order = state.format_configs.observation_order();
+                state.format_configs.observe_daemon(&path, false, order);
             }
             let changed = state.reload_project_configs(|root| config_reaches(&path, root));
             crate::watch::refresh_config_watch(state);

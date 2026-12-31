@@ -46,6 +46,17 @@ struct Notice {
     ignored: bool,
 }
 
+/// Record an observation and report whether it warrants a new warning.
+fn record_notice(warned: &mut FxHashMap<PathBuf, Notice>, path: &Path, notice: Notice) -> bool {
+    let previous = warned.get(path);
+    if previous.is_some_and(|previous| previous.order > notice.order) {
+        return false;
+    }
+    let announce = notice.ignored && !previous.is_some_and(|previous| previous.ignored);
+    warned.insert(path.to_path_buf(), notice);
+    announce
+}
+
 impl WorkspaceFormats {
     /// Create an empty formatting cache and notice set for this client.
     pub(crate) fn new(client: Client) -> Self {
@@ -58,7 +69,10 @@ impl WorkspaceFormats {
 
     /// Forget notices for configuration files that have disappeared.
     pub(crate) fn clear_missing(&self) {
-        let paths: Vec<_> = self.warned.lock().iter()
+        let paths: Vec<_> = self
+            .warned
+            .lock()
+            .iter()
             .filter(|(_, notice)| notice.ignored)
             .map(|(path, _)| path.clone())
             .collect();
@@ -70,23 +84,18 @@ impl WorkspaceFormats {
         }
     }
 
+    /// Reserve an observation order before reading a workspace configuration.
+    pub(crate) fn observation_order(&self) -> u64 {
+        self.configs.observation_order()
+    }
+
     /// Announce a daemon table once per configuration file while it is present.
-    pub(crate) fn observe_daemon(&self, path: &Path, ignored: bool) {
-        let order = self.configs.observation_order();
+    pub(crate) fn observe_daemon(&self, path: &Path, ignored: bool, order: u64) {
         self.observe_daemon_ordered(&vlie_vfs::Vfs::canonical_path(path), ignored, order);
     }
 
     fn observe_daemon_ordered(&self, path: &Path, ignored: bool, order: u64) {
-        let announce = {
-            let mut warned = self.warned.lock();
-            let previous = warned.get(path);
-            if previous.is_some_and(|notice| notice.order > order) {
-                return;
-            }
-            let announce = ignored && !previous.is_some_and(|notice| notice.ignored);
-            warned.insert(path.to_path_buf(), Notice { order, ignored });
-            announce
-        };
+        let announce = record_notice(&mut self.warned.lock(), path, Notice { order, ignored });
         if announce {
             let message = format!(
                 "{}: {}",
@@ -122,8 +131,8 @@ impl WorkspaceFormats {
 ///
 /// The nearest `.vlie.toml` and `.editorconfig` of the file decide the
 /// layout, whichever workspace folder the file is in and whether indexing
-/// has finished, as for `vlie fmt`; `editor` (the request's `tabSize` and
-/// `insertSpaces`) fills what neither sets (`REQ-8872`).
+/// has finished, as for `vlie fmt`; `editor` (the request's `tabSize`,
+/// `insertSpaces`, and optional whitespace fields) fills what neither sets (`REQ-8872`).
 #[derive(Clone)]
 pub(crate) struct FormatRequest {
     path: Option<PathBuf>,
@@ -363,4 +372,57 @@ pub fn register(router: &mut Router<ServerState>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn daemon_notice_registry_rejects_late_observations() {
+        let mut warned = FxHashMap::default();
+        let path = Path::new(".vlie.toml");
+        assert!(!record_notice(
+            &mut warned,
+            path,
+            Notice {
+                order: 2,
+                ignored: false
+            }
+        ));
+        assert!(!record_notice(
+            &mut warned,
+            path,
+            Notice {
+                order: 1,
+                ignored: true
+            }
+        ));
+        assert!(!warned[path].ignored);
+        assert!(record_notice(
+            &mut warned,
+            path,
+            Notice {
+                order: 3,
+                ignored: true
+            }
+        ));
+        assert!(!record_notice(
+            &mut warned,
+            path,
+            Notice {
+                order: 4,
+                ignored: true
+            }
+        ));
+        assert!(!record_notice(
+            &mut warned,
+            path,
+            Notice {
+                order: 2,
+                ignored: false
+            }
+        ));
+        assert!(warned[path].ignored);
+    }
 }

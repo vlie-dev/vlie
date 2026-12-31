@@ -398,21 +398,23 @@ fn format_publication_rejects_replaced_generation_and_allows_other_readers() {
         let reader = scope.spawn(|| {
             let resume_rx = resume_rx;
             let first_load = std::cell::Cell::new(true);
-            configs.section_with_loader(
-                &first.join("A.java"),
-                |_, _, _| {
-                    let section = configs.section_for(&first.join("A.java")).unwrap();
-                    assert_eq!(section.shared.indent_width, Some(3));
-                },
-                |source, path, is_user| {
-                    let parsed = config::parse_loaded(source, path, is_user);
-                    if first_load.replace(false) {
-                        parsed_tx.send(()).unwrap();
-                        resume_rx.recv().unwrap();
-                    }
-                    parsed
-                },
-            ).unwrap()
+            configs
+                .section_with_loader(
+                    &first.join("A.java"),
+                    |_, _, _| {
+                        let section = configs.section_for(&first.join("A.java")).unwrap();
+                        assert_eq!(section.shared.indent_width, Some(3));
+                    },
+                    |source, path, is_user| {
+                        let parsed = config::parse_loaded(source, path, is_user);
+                        if first_load.replace(false) {
+                            parsed_tx.send(()).unwrap();
+                            resume_rx.recv().unwrap();
+                        }
+                        parsed
+                    },
+                )
+                .unwrap()
         });
         parsed_rx.recv().unwrap();
         let (other_tx, other_rx) = std::sync::mpsc::sync_channel(1);
@@ -436,22 +438,45 @@ fn format_publication_rejects_replaced_generation_and_allows_other_readers() {
         assert_eq!(other.unwrap(), Some(8));
         assert_eq!(newer.unwrap(), Some(3));
         assert_eq!(reader.join().unwrap().shared.indent_width, Some(3));
-        assert_eq!(configs.section_for(&first.join("A.java")).unwrap().shared.indent_width, Some(3));
+        assert_eq!(
+            configs
+                .section_for(&first.join("A.java"))
+                .unwrap()
+                .shared
+                .indent_width,
+            Some(3)
+        );
     });
     fs::remove_file(config).unwrap();
     fs::write(dir.path().join(".vlie.toml"), "[format]\nindent_width = 6").unwrap();
-    assert_eq!(configs.section_for(&first.join("A.java")).unwrap().shared.indent_width, Some(6));
+    assert_eq!(
+        configs
+            .section_for(&first.join("A.java"))
+            .unwrap()
+            .shared
+            .indent_width,
+        Some(6)
+    );
 }
 
 #[test]
 fn format_whitespace_settings_overlay_explicit_false() {
-    for key in ["trim_trailing_whitespace", "insert_final_newline", "trim_final_newlines"] {
+    for key in [
+        "trim_trailing_whitespace",
+        "insert_final_newline",
+        "trim_final_newlines",
+    ] {
         assert!(error(&format!("[format]\n{key} = \"false\"")).contains("expected a boolean"));
     }
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join(".editorconfig"),
-        "root = true\n[*]\ntrim_trailing_whitespace = false\ninsert_final_newline = false\n").unwrap();
-    let section = section("[format]\ntrim_final_newlines = false\n[format.java]\ninsert_final_newline = true");
+    fs::write(
+        dir.path().join(".editorconfig"),
+        "root = true\n[*]\ntrim_trailing_whitespace = false\ninsert_final_newline = false\n",
+    )
+    .unwrap();
+    let section = section(
+        "[format]\ntrim_final_newlines = false\n[format.java]\ninsert_final_newline = true",
+    );
     let editor = FormatOverrides {
         trim_trailing_whitespace: Some(true),
         insert_final_newline: Some(true),
@@ -460,8 +485,14 @@ fn format_whitespace_settings_overlay_explicit_false() {
     };
     let java = section.resolve(Language::Java, &dir.path().join("A.java"), editor);
     let kotlin = section.resolve(Language::Kotlin, &dir.path().join("A.kt"), editor);
-    assert!(!java.trim_trailing_whitespace && java.insert_final_newline && !java.trim_final_newlines);
-    assert!(!kotlin.trim_trailing_whitespace && !kotlin.insert_final_newline && !kotlin.trim_final_newlines);
+    assert!(
+        !java.trim_trailing_whitespace && java.insert_final_newline && !java.trim_final_newlines
+    );
+    assert!(
+        !kotlin.trim_trailing_whitespace
+            && !kotlin.insert_final_newline
+            && !kotlin.trim_final_newlines
+    );
 }
 
 #[test]
@@ -491,12 +522,29 @@ fn format_publication_rechecks_malformed_and_removed_configurations() {
     assert!(result.is_err());
     assert_eq!(observed.get(), Some(false));
     assert!(configs.daemon_warnings().is_empty());
+    let slot = Arc::clone(&configs.loaded.lock()[&child]);
+    let malformed_revision = slot.lock().revision;
+    fs::write(&child, "[format]\nindent_width = 1000").unwrap();
+    assert!(configs.section_for(&target).is_err());
+    assert_eq!(slot.lock().revision, malformed_revision + 1);
+    assert!(configs.section_for(&target).is_err());
+    assert_eq!(slot.lock().revision, malformed_revision + 1);
 
-    fs::write(&child, "[daemon]\nenabled = false\n[format]\nindent_width = 3").unwrap();
-    assert_eq!(configs.section_for(&target).unwrap().shared.indent_width, Some(3));
+    fs::write(
+        &child,
+        "[daemon]\nenabled = false\n[format]\nindent_width = 3",
+    )
+    .unwrap();
+    assert_eq!(
+        configs.section_for(&target).unwrap().shared.indent_width,
+        Some(3)
+    );
     assert_eq!(configs.daemon_warnings().len(), 1);
     fs::remove_file(child).unwrap();
-    assert_eq!(configs.section_for(&target).unwrap().shared.indent_width, Some(8));
+    assert_eq!(
+        configs.section_for(&target).unwrap().shared.indent_width,
+        Some(8)
+    );
     assert!(configs.daemon_warnings().is_empty());
 }
 
@@ -512,21 +560,25 @@ fn format_publication_orders_observations_before_unlocked_callbacks() {
     std::thread::scope(|scope| {
         let old = scope.spawn(|| {
             let resume_rx = resume_rx;
-            configs.section_for_observing(&target, |_, ignored, order| {
-                assert!(ignored);
-                observed_tx.send(order).unwrap();
-                resume_rx.recv().unwrap();
-            }).unwrap()
+            configs
+                .section_for_observing(&target, |_, ignored, order| {
+                    assert!(ignored);
+                    observed_tx.send(order).unwrap();
+                    resume_rx.recv().unwrap();
+                })
+                .unwrap()
         });
         let old_order = observed_rx.recv().unwrap();
         fs::write(&config, "[format]\nindent_width = 2").unwrap();
         let (new_tx, new_rx) = std::sync::mpsc::sync_channel(1);
         scope.spawn(|| {
             let new_tx = new_tx;
-            configs.section_for_observing(&target, |_, ignored, order| {
-                assert!(!ignored);
-                new_tx.send(order).unwrap();
-            }).unwrap();
+            configs
+                .section_for_observing(&target, |_, ignored, order| {
+                    assert!(!ignored);
+                    new_tx.send(order).unwrap();
+                })
+                .unwrap();
         });
         let newer = new_rx.recv_timeout(std::time::Duration::from_secs(5));
         resume_tx.send(()).unwrap();
@@ -542,12 +594,109 @@ fn format_publication_reuses_recent_content_without_reparsing() {
     let target = dir.path().join("A.java");
     let configs = FormatConfigs::default();
     let parses = std::cell::Cell::new(0);
+    let mut previous = None;
     for _ in 0..2 {
-        let section = configs.section_with_loader(&target, |_, _, _| {}, |content, path, is_user| {
-            parses.set(parses.get() + 1);
-            config::parse_loaded(content, path, is_user)
-        }).unwrap();
+        let section = configs
+            .section_with_loader(
+                &target,
+                |_, _, _| {},
+                |content, path, is_user| {
+                    parses.set(parses.get() + 1);
+                    config::parse_loaded(content, path, is_user)
+                },
+            )
+            .unwrap();
         assert_eq!(section.shared.indent_width, Some(2));
+        if let Some(previous) = previous.as_ref() {
+            assert!(Arc::ptr_eq(previous, &section));
+        }
+        previous = Some(section);
     }
     assert_eq!(parses.get(), 1);
+    let path = dir.path().join(".vlie.toml");
+    let slot = Arc::clone(&configs.loaded.lock()[&path]);
+    assert_eq!(slot.lock().revision, 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn format_publication_settled_stamp_hit_and_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".vlie.toml");
+    let target = dir.path().join("A.java");
+    fs::write(&path, "[format]\nindent_width = 2").unwrap();
+    let configs = FormatConfigs::default();
+    let now = || SystemTime::now() + FileStamp::SETTLE * 2;
+    let first_load = std::cell::Cell::new(true);
+    let parses = std::cell::Cell::new(0);
+    let section = configs
+        .section_with_clock(
+            &target,
+            |_, _, _| {},
+            |content, config, is_user| {
+                parses.set(parses.get() + 1);
+                let parsed = config::parse_loaded(content, config, is_user);
+                if first_load.replace(false) {
+                    let replacement = dir.path().join("replacement.toml");
+                    fs::write(&replacement, "[format]\nindent_width = 3").unwrap();
+                    fs::rename(replacement, config).unwrap();
+                }
+                parsed
+            },
+            now,
+        )
+        .unwrap();
+    assert_eq!(section.shared.indent_width, Some(3));
+    let slot = Arc::clone(&configs.loaded.lock()[&path]);
+    assert!(slot.lock().loaded.as_ref().unwrap().stamp.is_some());
+    let clock_reads = std::cell::Cell::new(0);
+    let hit = configs
+        .section_with_clock(
+            &target,
+            |_, _, _| {},
+            |_, _, _| panic!("settled cache hit must not parse"),
+            || {
+                clock_reads.set(clock_reads.get() + 1);
+                now()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        clock_reads.get(),
+        1,
+        "settled hit bypasses validation reads"
+    );
+    assert!(Arc::ptr_eq(&section, &hit));
+    assert_eq!(parses.get(), 2);
+}
+
+#[test]
+fn format_publication_concurrent_equal_content_reuses_winner() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".vlie.toml");
+    fs::write(&path, "[format]\nindent_width = 2").unwrap();
+    let target = dir.path().join("A.java");
+    let configs = FormatConfigs::default();
+    let parsed = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let read = || {
+            configs
+                .section_with_clock(
+                    &target,
+                    |_, _, _| {},
+                    |content, path, is_user| {
+                        let result = config::parse_loaded(content, path, is_user);
+                        parsed.wait();
+                        result
+                    },
+                    || SystemTime::UNIX_EPOCH,
+                )
+                .unwrap()
+        };
+        let first = scope.spawn(read);
+        let second = scope.spawn(read);
+        assert!(Arc::ptr_eq(&first.join().unwrap(), &second.join().unwrap()));
+    });
+    let slot = Arc::clone(&configs.loaded.lock()[&path]);
+    assert_eq!(slot.lock().revision, 1);
 }

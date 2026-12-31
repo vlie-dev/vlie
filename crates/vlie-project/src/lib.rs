@@ -16,6 +16,12 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Unrelated formatting reads proceed and a replaced generation is discarded. | concurrency or cancellation | REQ-3300 | `format::tests::format_publication_rejects_replaced_generation_and_allows_other_readers` |
+//! | Malformed or removed formatting configurations invalidate the previous result. | configuration, project-model or command-line parsing | REQ-3300 | `format::tests::format_publication_rechecks_malformed_and_removed_configurations` |
+//! | Formatting observations are ordered before unlocked callbacks. | concurrency or cancellation | REQ-3300 | `format::tests::format_publication_orders_observations_before_unlocked_callbacks` |
+//! | Equal content reuses the winning section without changing revision. | concurrency or cancellation | REQ-3300 | `format::tests::format_publication_concurrent_equal_content_reuses_winner` |
+//! | Recent content is not reparsed. | configuration, project-model or command-line parsing | REQ-3300 | `format::tests::format_publication_reuses_recent_content_without_reparsing` |
+//! | Settled stamp hits bypass parsing and replaced stamps invalidate reads. | configuration, project-model or command-line parsing | REQ-3300 | `format::tests::format_publication_settled_stamp_hit_and_replacement` |
 //! | Local sync waiters keep arrival order and a cancelled waiter leaves the queue. | concurrency or cancellation | REQ-0678 | `sync::run::tests::local_waiters_keep_arrival_order_and_leave_when_cancelled` |
 //! | Task-backed Kotlin libraries are available without executing sibling archives or compiler prerequisites | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::kmp_export_tests::kmp_task_backed_libraries_are_available_in_model_run` |
 //! | Incompatible Kotlin model getters leave sibling task-backed libraries available and report affected elements | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::kotlin_model_tests::kotlin_extension_reports_source_sets_and_generated_roots_without_java` |

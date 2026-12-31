@@ -1342,10 +1342,10 @@ GitHub into cache directories under the workspace root.
 
 The formatter MUST apply `indent_size`, `indent_style`, `tab_width`,
 `max_line_length`, `trim_trailing_whitespace`, and
-`insert_final_newline` from the nearest applicable
-`.editorconfig` sections, with `.vlie.toml` `[format]` keys taking
-precedence and `[format].use_editorconfig = false` opting out.
-Whitespace properties apply to whole-document formatting.
+`insert_final_newline` from the nearest applicable `.editorconfig`
+sections, with `.vlie.toml` `[format]` keys taking precedence and
+`[format].use_editorconfig = false` opting out. Whitespace properties
+apply to whole-document formatting.
 
 ## REQ-8874
 

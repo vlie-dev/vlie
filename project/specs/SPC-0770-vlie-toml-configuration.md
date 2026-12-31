@@ -528,9 +528,9 @@ apply to one language's imports, so a value in `[format]` reaches only
 that language. An import key with a value outside its type or range, or
 that sits in the other language's table, fails loading with
 `InvalidSetting::Format`. Brace placement, continuation indentation,
-wrapping style, annotation placement, call-chain wrapping, lambda layout
-are fixed by the canonical layout (`SPC-0340`). The three whitespace
-keys are booleans available in all format tables. Star-import
+wrapping style, annotation placement, call-chain wrapping, and lambda
+layout are fixed by the canonical layout (`SPC-0340`). The three
+whitespace keys are booleans available in all format tables. Star-import
 thresholds, custom import groups, and Kotlin trailing commas are not
 configurable. Collapsing imports into a star import, and grouping
 imports by whether a package belongs to the project, need semantic
@@ -578,18 +578,20 @@ reliable stamp, the resolver reads the bounded contents again and
 verifies the slot revision before publishing. The content hash allows
 reuse of parsed sections even without a settled stamp. A changed file or
 ancestry causes resolution of the current selection. Concurrent readers
-can reuse a publication of the same generation. Malformed results
-invalidate the slot and are reported to the caller. Observers receive
-the accepted snapshot after all locks are released, with an order
-assigned while accepting the snapshot. The LSP warning registry ignores
-earlier observations delivered after a later observation of the same
-path. Workspace-root notices and missing file checks share that order;
-filesystem checks and notification delivery run outside the registry
-lock. An edit applies to the next request without a restart. Where a
-project sets no property, `vlie fmt` uses the default and an editor
-request uses its own `tabSize`, `insertSpaces`, and optional whitespace
-fields; format-on-save carries no editor options. Text that code actions
-and completion imports generate, and the quick fixes in the `fixes` of
+can reuse a publication of the same generation without advancing the
+slot revision. Malformed results invalidate the section and retain the
+content generation for revision checks. They are reported to the caller.
+Observers receive the accepted snapshot after all locks are released,
+with an order assigned while accepting the snapshot. The LSP warning
+registry ignores earlier observations delivered after a later
+observation of the same path. Workspace-root notices reserve an order
+before loading and missing file checks share that order; filesystem
+checks and notification delivery run outside the registry lock. An edit
+applies to the next request without a restart. Where a project sets no
+property, `vlie fmt` uses the default and an editor request uses its own
+`tabSize`, `insertSpaces`, and optional whitespace fields;
+format-on-save carries no editor options. Text that code actions and
+completion imports generate, and the quick fixes in the `fixes` of
 `vlie check --format json`, is normalized with the resolved settings of
 the file it edits, from the selected configuration and `.editorconfig`
 with no editor options. `vlie check --config`, including `--fix` and

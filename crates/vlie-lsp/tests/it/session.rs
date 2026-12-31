@@ -9184,13 +9184,27 @@ async fn formatting_warns_once_per_workspace_daemon_table_until_removed() {
             .await;
     }
     await_daemon_notices(&mut client, 5).await;
-    std::fs::write(workspace.path().join("java/.vlie.toml"), "[format]\nindent_width = 999").unwrap();
-    client.request(12, "textDocument/formatting",
-        json!({"textDocument": {"uri": uris[1]}, "options": options})).await;
+    std::fs::write(
+        workspace.path().join("java/.vlie.toml"),
+        "[format]\nindent_width = 999",
+    )
+    .unwrap();
+    client
+        .request(
+            12,
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": uris[1]}, "options": options}),
+        )
+        .await;
     assert_eq!(daemon_notice_count(&client), 5);
     std::fs::write(workspace.path().join("java/.vlie.toml"), daemon).unwrap();
-    client.request(13, "textDocument/formatting",
-        json!({"textDocument": {"uri": uris[1]}, "options": options})).await;
+    client
+        .request(
+            13,
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": uris[1]}, "options": options}),
+        )
+        .await;
     await_daemon_notices(&mut client, 6).await;
 }
 
@@ -10097,23 +10111,45 @@ async fn formatting_whitespace_options_follow_project_precedence() {
             ("", &enabled, "class  A {}  \n\n", "class A {}\n"),
             ("", &disabled, "class  A {}  \n\n", "class A {}  \n\n"),
             (project_disabled, &enabled, "class  A {}  ", "class A {}  "),
-            (project_enabled, &disabled, "class  A {}  \n\n", "class A {}\n"),
+            (
+                project_enabled,
+                &disabled,
+                "class  A {}  \n\n",
+                "class A {}\n",
+            ),
         ] {
-            let (mut client, _workspace, uris) = session_on(
-                &[(name, source), (".vlie.toml", config)], json!({}),
-            ).await;
-            let response = client.request(2, "textDocument/formatting", json!({
-                "textDocument": {"uri": uris[0]}, "options": options
-            })).await;
-            assert_eq!(response["result"][0]["newText"], expected, "{language}: {response}");
+            let (mut client, _workspace, uris) =
+                session_on(&[(name, source), (".vlie.toml", config)], json!({})).await;
+            let response = client
+                .request(
+                    2,
+                    "textDocument/formatting",
+                    json!({
+                        "textDocument": {"uri": uris[0]}, "options": options
+                    }),
+                )
+                .await;
+            assert_eq!(
+                response["result"][0]["newText"], expected,
+                "{language}: {response}"
+            );
             let line = source.bytes().filter(|byte| *byte == b'\n').count();
             let character = source.rsplit('\n').next().unwrap().len();
             let range = json!({"start": {"line": 0, "character": 0},
                 "end": {"line": line, "character": character}});
-            let response = client.request(3, "textDocument/rangeFormatting", json!({
-                "textDocument": {"uri": uris[0]}, "range": range, "options": options
-            })).await;
-            assert_eq!(response["result"][0]["newText"], "class A {}\n", "{language}: {response}");
+            let response = client
+                .request(
+                    3,
+                    "textDocument/rangeFormatting",
+                    json!({
+                        "textDocument": {"uri": uris[0]}, "range": range, "options": options
+                    }),
+                )
+                .await;
+            assert_eq!(
+                response["result"][0]["newText"], "class A {}\n",
+                "{language}: {response}"
+            );
         }
     }
 }

@@ -124,7 +124,9 @@ limits:
 
 - `FormatOptions` configures `indent_style` (`IndentStyle::Spaces` or
   `IndentStyle::Tabs`), `indent_width` (default `4`), and `line_width`
-  (default `120`).
+  (default `120`), and the whole-document boolean properties
+  `trim_trailing_whitespace`, `insert_final_newline`, and
+  `trim_final_newlines` (all default to true).
 - Greedy flat-width measurement (`fits`) checks each `Group` against
   remaining line width together with its same-line continuation
   (`REQ-8207`).
@@ -344,17 +346,22 @@ configuration file reads in `vlie-lsp`.
 
 Whole-document formatting applies the three common whitespace settings
 after canonical layout. All default to true. False
-`trim_trailing_whitespace` retains source spaces and tabs following a
-mapped token when its line ending survives formatting. True
-`insert_final_newline` supplies the final newline for a nonempty complete
-document; false preserves its absence. False `trim_final_newlines`
-preserves the count of existing final newlines; true keeps at most one.
+`trim_trailing_whitespace` retains source spaces and tabs at retained
+line endings, including whitespace-only lines. Gaps after mapped texts
+pair logical source and printed line endings from left to right; when
+blank lines collapse, the first retained blank line supplies its trivia.
+Leading and EOF trivia, including files with no mapped text, follow the
+same policy. True `insert_final_newline` supplies the final newline for
+a nonempty complete document; false preserves its absence. False
+`trim_final_newlines` preserves the count of existing final newlines;
+true keeps at most one. CRLF, CR and LF each count as one logical line
+ending; layout line endings print as LF, including retained EOF endings.
 These settings are independent. Literal, comment and recovery spans
 remain byte-identical, and EOF inside an unfinished token is preserved.
 The source map accounts for retained trivia. Range and on-type
-formatting and generated replacement edits use canonical scoped
-layout; whole-file formatting, including explicitly formatted staged
-source and created files, applies the whitespace policy.
+formatting and generated replacement edits use canonical scoped layout;
+whole-file formatting, including explicitly formatted staged source and
+created files, applies the whitespace policy.
 
 The project cache publishes parsed sections per configuration path only
 after verifying their file generation, with file reads and parsing
@@ -439,13 +446,13 @@ current entries (`SPC-0770`).
 - **LSP server (`crates/vlie-lsp/src/formatting.rs`, `registration.rs`,
   `server.rs`, `workspace.rs`)**:
 
-| LSP request                      | Advertised capability                                                                  | Behavior                                                                                                                                                                                                                                           |
-| -------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LSP request                      | Advertised capability                                                                  | Behavior                                                                                                                                                                                                                                                                       |
+| -------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `textDocument/formatting`        | Advertised at `Lexical` (`documentFormattingProvider: true`)                           | Formats workspace documents via `vlie_service::format` using the resolved per-file settings, with LSP `FormattingOptions` (`tabSize`, `insertSpaces`, optional whitespace fields) filling what neither `.vlie.toml` nor `.editorconfig` sets; returns `null` for library files |
-| `textDocument/rangeFormatting`   | Advertised at `Lexical` (`documentRangeFormattingProvider: {"rangesSupport": true}`)   | Formats the enclosing container via `vlie_service::format_range`; returns `null` for library files                                                                                                                                                 |
-| `textDocument/rangesFormatting`  | Advertised via `documentRangeFormattingProvider.rangesSupport: true` (`REQ-9859`)      | `vlie_service::formatting::format_ranges` prints once and merges overlapping statement spans before slicing disjoint edits                                                                                                                         |
-| `textDocument/onTypeFormatting`  | Advertised at `Lexical` (`firstTriggerCharacter: "\n"`, `moreTriggerCharacter: ["}"]`) | Runs `vlie_service::on_type::indent_edit` backed by `vlie_formatter::line_indentation` (`REQ-9860`, `REQ-9972`); returns `null` for library files                                                                                                  |
-| `textDocument/willSaveWaitUntil` | Advertised (`textDocumentSync.willSaveWaitUntil: true`)                                | Formats workspace documents via `vlie_service::format` with the resolved per-file settings and no editor options when `vlie.formatOnSave` is `true` (`REQ-9831`); returns `null` when `false` (default)                                            |
+| `textDocument/rangeFormatting`   | Advertised at `Lexical` (`documentRangeFormattingProvider: {"rangesSupport": true}`)   | Formats the enclosing container via `vlie_service::format_range`; returns `null` for library files                                                                                                                                                                             |
+| `textDocument/rangesFormatting`  | Advertised via `documentRangeFormattingProvider.rangesSupport: true` (`REQ-9859`)      | `vlie_service::formatting::format_ranges` prints once and merges overlapping statement spans before slicing disjoint edits                                                                                                                                                     |
+| `textDocument/onTypeFormatting`  | Advertised at `Lexical` (`firstTriggerCharacter: "\n"`, `moreTriggerCharacter: ["}"]`) | Runs `vlie_service::on_type::indent_edit` backed by `vlie_formatter::line_indentation` (`REQ-9860`, `REQ-9972`); returns `null` for library files                                                                                                                              |
+| `textDocument/willSaveWaitUntil` | Advertised (`textDocumentSync.willSaveWaitUntil: true`)                                | Formats workspace documents via `vlie_service::format` with the resolved per-file settings and no editor options when `vlie.formatOnSave` is `true` (`REQ-9831`); returns `null` when `false` (default)                                                                        |
 
 ## Failure paths
 

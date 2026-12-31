@@ -1060,12 +1060,11 @@ writer failure. Errors name the reason on stderr.
   formatted in place. `--check` exits `1` when a file would change,
   `--diff` prints unified diffs, `--no-cache` changes nothing because
   `vlie fmt` keeps no formatted-file cache, and `--changed-since <REF>`
-  keeps the files
-  changed between `git merge-base HEAD <REF>` and HEAD using the trusted
-  workspace Git scope (`SPC-0150`). Uncommitted build or project
-  configuration changes do not affect this selection. A Git scope
-  failure exits with status `2` (`REQ-3203`, `REQ-8202`, `REQ-8216`,
-  `REQ-8854`).
+  keeps the files changed between `git merge-base HEAD <REF>` and HEAD
+  using the trusted workspace Git scope (`SPC-0150`). Uncommitted build
+  or project configuration changes do not affect this selection. A Git
+  scope failure exits with status `2` (`REQ-3203`, `REQ-8202`,
+  `REQ-8216`, `REQ-8854`).
 - **`--config <PATH>`**: Uses the named configuration file for every
   target, including standard input. Otherwise each target searches its
   directory and ancestors, then the user configuration (`SPC-0770`,

@@ -252,7 +252,8 @@ pub fn editorconfig_properties(path: &Path) -> EditorConfigProperties {
 }
 
 /// The formatter settings among [`editorconfig_properties`] of `path`
-/// (`indent_style`, `indent_size`, `tab_width`, and `max_line_length`). A
+/// (`indent_style`, `indent_size`, `tab_width`, `max_line_length`,
+/// `trim_trailing_whitespace`, and `insert_final_newline`). A
 /// value outside the range the formatter accepts is ignored, as the
 /// EditorConfig specification asks of a value a tool cannot use.
 #[must_use]

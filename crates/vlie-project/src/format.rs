@@ -80,7 +80,9 @@ impl FormatOverrides {
             indent_style: higher.indent_style.or(self.indent_style),
             indent_width: higher.indent_width.or(self.indent_width),
             line_width: higher.line_width.or(self.line_width),
-            trim_trailing_whitespace: higher.trim_trailing_whitespace.or(self.trim_trailing_whitespace),
+            trim_trailing_whitespace: higher
+                .trim_trailing_whitespace
+                .or(self.trim_trailing_whitespace),
             insert_final_newline: higher.insert_final_newline.or(self.insert_final_newline),
             trim_final_newlines: higher.trim_final_newlines.or(self.trim_final_newlines),
             static_imports: higher.static_imports.or(self.static_imports),
@@ -187,9 +189,15 @@ impl FormatSection {
             indent_style: layered.indent_style.unwrap_or(defaults.indent_style),
             indent_width: layered.indent_width.unwrap_or(defaults.indent_width),
             line_width: layered.line_width.unwrap_or(defaults.line_width),
-            trim_trailing_whitespace: layered.trim_trailing_whitespace.unwrap_or(defaults.trim_trailing_whitespace),
-            insert_final_newline: layered.insert_final_newline.unwrap_or(defaults.insert_final_newline),
-            trim_final_newlines: layered.trim_final_newlines.unwrap_or(defaults.trim_final_newlines),
+            trim_trailing_whitespace: layered
+                .trim_trailing_whitespace
+                .unwrap_or(defaults.trim_trailing_whitespace),
+            insert_final_newline: layered
+                .insert_final_newline
+                .unwrap_or(defaults.insert_final_newline),
+            trim_final_newlines: layered
+                .trim_final_newlines
+                .unwrap_or(defaults.trim_final_newlines),
             static_imports: layered.static_imports.unwrap_or(defaults.static_imports),
             alias_imports: layered.alias_imports.unwrap_or(defaults.alias_imports),
             on_demand_threshold: layered.on_demand_threshold,
@@ -374,9 +382,14 @@ fn overrides(table_name: &str, table: &toml::Table) -> Result<FormatOverrides, F
         })
         .transpose()?;
     let boolean = |key: &str| {
-        table.get(key).map(|value| {
-            value.as_bool().ok_or_else(|| invalid(key, value, "a boolean".to_owned()))
-        }).transpose()
+        table
+            .get(key)
+            .map(|value| {
+                value
+                    .as_bool()
+                    .ok_or_else(|| invalid(key, value, "a boolean".to_owned()))
+            })
+            .transpose()
     };
     Ok(FormatOverrides {
         trim_trailing_whitespace: boolean("trim_trailing_whitespace")?,
@@ -414,10 +427,8 @@ pub fn normalize_path(path: &Path) -> PathBuf {
 }
 
 /// A stamp is a reliable identity only after its change time has settled.
-fn settled_stamp(path: &Path) -> Option<FileStamp> {
-    let started = SystemTime::now();
-    FileStamp::of(&fs::metadata(path).ok()?)
-        .filter(|stamp| stamp.settled_before(started))
+fn settled_stamp(path: &Path, started: SystemTime) -> Option<FileStamp> {
+    FileStamp::of(&fs::metadata(path).ok()?).filter(|stamp| stamp.settled_before(started))
 }
 
 /// Finds the configuration of each file (or uses an explicit file) and
@@ -432,10 +443,15 @@ pub struct FormatConfigs {
 #[derive(Clone)]
 struct Loaded {
     stamp: Option<FileStamp>,
-    hash: ContentHash,
-    is_user: bool,
     section: Arc<FormatSection>,
     ignored: bool,
+}
+
+/// Identity of the text and its configuration scope, even when malformed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Generation {
+    hash: ContentHash,
+    is_user: bool,
 }
 
 /// The revision protects publication when verification needs an unlocked
@@ -443,6 +459,7 @@ struct Loaded {
 #[derive(Default)]
 struct Slot {
     revision: u64,
+    generation: Option<Generation>,
     loaded: Option<Loaded>,
 }
 
@@ -507,6 +524,16 @@ impl FormatConfigs {
         observe: impl FnOnce(&Path, bool, u64),
         load: impl Fn(&str, &Path, bool) -> Result<config::Config, ConfigError>,
     ) -> Result<Arc<FormatSection>, ConfigError> {
+        self.section_with_clock(path, observe, load, SystemTime::now)
+    }
+
+    fn section_with_clock(
+        &self,
+        path: &Path,
+        observe: impl FnOnce(&Path, bool, u64),
+        load: impl Fn(&str, &Path, bool) -> Result<config::Config, ConfigError>,
+        now: impl Fn() -> SystemTime,
+    ) -> Result<Arc<FormatSection>, ConfigError> {
         loop {
             let Some(config_path) = self.config_path_for(path) else {
                 return Ok(Arc::default());
@@ -517,17 +544,17 @@ impl FormatConfigs {
                     source,
                 }
             })?;
-            let slot = Arc::clone(
-                self.loaded.lock().entry(config_path.clone()).or_default(),
-            );
-            let stamp = settled_stamp(&config_path);
+            let slot = Arc::clone(self.loaded.lock().entry(config_path.clone()).or_default());
             let is_user = config::is_user_config(&config_path);
-            let (revision, cached) = {
+            let (stamp, revision, cached, cached_generation) = {
                 let current = slot.lock();
+                let stamp = settled_stamp(&config_path, now());
                 if let Some(entry) = current.loaded.as_ref()
                     && stamp.is_some()
                     && entry.stamp == stamp
-                    && entry.is_user == is_user
+                    && current
+                        .generation
+                        .is_some_and(|generation| generation.is_user == is_user)
                 {
                     let (section, ignored) = (Arc::clone(&entry.section), entry.ignored);
                     let order = self.observation_order();
@@ -535,20 +562,28 @@ impl FormatConfigs {
                     observe(&config_path, ignored, order);
                     return Ok(section);
                 }
-                (current.revision, current.loaded.clone())
+                (
+                    stamp,
+                    current.revision,
+                    current.loaded.clone(),
+                    current.generation,
+                )
             };
 
             let (source, mut result) = match config::read_config(&config_path) {
                 Ok(source) => {
-                    let hash = ContentHash::of(&source);
+                    let generation = Generation {
+                        hash: ContentHash::of(&source),
+                        is_user,
+                    };
                     let result = match cached {
-                        Some(entry) if entry.hash == hash && entry.is_user == is_user => {
+                        Some(entry) if cached_generation == Some(generation) => {
                             Ok((entry.section, entry.ignored))
                         }
                         _ => load(&source, &config_path, is_user)
                             .map(|config| (Arc::new(config.format), config.daemon_ignored)),
                     };
-                    (Some((source, hash)), result)
+                    (Some((source, generation)), result)
                 }
                 Err(error) => (None, Err(error)),
             };
@@ -556,7 +591,7 @@ impl FormatConfigs {
             // A stable status stamp suffices for an unchanged file. For a
             // recent change or a platform without a reliable stamp, compare
             // the actual bounded text again, without holding either lock.
-            let stamp = if stamp.is_some() && settled_stamp(&config_path) == stamp {
+            let stamp = if stamp.is_some() && settled_stamp(&config_path, now()) == stamp {
                 stamp
             } else {
                 match (source.as_ref(), config::read_config(&config_path)) {
@@ -574,25 +609,44 @@ impl FormatConfigs {
 
             let order = {
                 let mut current = slot.lock();
-                if current.revision != revision
-                    || (stamp.is_some() && settled_stamp(&config_path) != stamp)
-                {
+                if stamp.is_some() && settled_stamp(&config_path, now()) != stamp {
                     continue;
                 }
-                current.revision = current.revision.wrapping_add(1);
-                current.loaded = match (source, &result) {
-                    (Some((_, hash)), Ok((section, ignored))) => Some(Loaded {
-                        stamp,
-                        hash,
-                        is_user,
-                        section: Arc::clone(section),
-                        ignored: *ignored,
-                    }),
-                    _ => None,
-                };
+                let generation = source.as_ref().map(|(_, generation)| *generation);
+                // A concurrent reader may have accepted the same verified
+                // bytes. Reuse its section without invalidating its revision.
+                if generation.is_some()
+                    && current.generation == generation
+                    && let Some(entry) = current.loaded.as_mut()
+                {
+                    if stamp.is_some() {
+                        entry.stamp = stamp;
+                    }
+                    result = Ok((Arc::clone(&entry.section), entry.ignored));
+                } else {
+                    if current.revision != revision {
+                        continue;
+                    }
+                    if current.generation != generation {
+                        current.revision = current.revision.wrapping_add(1);
+                    }
+                    current.generation = generation;
+                    current.loaded = match (generation, &result) {
+                        (Some(_), Ok((section, ignored))) => Some(Loaded {
+                            stamp,
+                            section: Arc::clone(section),
+                            ignored: *ignored,
+                        }),
+                        _ => None,
+                    };
+                }
                 self.observation_order()
             };
-            observe(&config_path, result.as_ref().is_ok_and(|(_, ignored)| *ignored), order);
+            observe(
+                &config_path,
+                result.as_ref().is_ok_and(|(_, ignored)| *ignored),
+                order,
+            );
             return result.map(|(section, _)| section);
         }
     }
@@ -607,22 +661,32 @@ impl FormatConfigs {
 
     /// Warnings for workspace configuration files read by this resolver.
     pub fn daemon_warnings(&self) -> Vec<String> {
-        let slots: Vec<_> = self.loaded.lock().iter()
+        let slots: Vec<_> = self
+            .loaded
+            .lock()
+            .iter()
             .map(|(path, slot)| (path.clone(), Arc::clone(slot)))
             .collect();
-        let mut paths: Vec<_> = slots.into_iter()
+        let mut paths: Vec<_> = slots
+            .into_iter()
             .filter_map(|(path, slot)| {
-                let entry = slot.lock().loaded.clone()?;
+                let (generation, entry) = {
+                    let current = slot.lock();
+                    (current.generation?, current.loaded.clone()?)
+                };
                 if !entry.ignored {
                     return None;
                 }
-                let current = (entry.stamp.is_some() && settled_stamp(&path) == entry.stamp)
-                    || config::read_config(&path).is_ok_and(|source| ContentHash::of(&source) == entry.hash);
+                let current = (entry.stamp.is_some()
+                    && settled_stamp(&path, SystemTime::now()) == entry.stamp)
+                    || config::read_config(&path)
+                        .is_ok_and(|source| ContentHash::of(&source) == generation.hash);
                 (current && !config::is_user_config(&path)).then_some(path)
             })
             .collect();
         paths.sort_unstable();
-        paths.into_iter()
+        paths
+            .into_iter()
             .map(|path| format!("{}: {}", path.display(), config::WORKSPACE_DAEMON_WARNING))
             .collect()
     }

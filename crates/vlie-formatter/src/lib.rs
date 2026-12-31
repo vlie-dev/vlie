@@ -57,7 +57,8 @@
 //! | A splice range that is no range of the text has no edit. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_region_that_is_no_range_of_the_text_gives_no_edit` |
 //! | Java static imports sort last, or first where the setting says so. | a pure data structure or algorithm | REQ-3313, REQ-9934 | `imports::tests::java_statics_can_sort_before_the_type_imports` |
 //! | Kotlin alias imports sort by path, or last where the setting says so. | a pure data structure or algorithm | REQ-3313 | `imports::tests::kotlin_aliases_can_sort_into_a_trailing_section` |
-//! | Whole-file whitespace options respect source line endings and keep mapped text. | a pure data structure or algorithm | REQ-8208 | `tests/it/formatting.rs::whole_document_whitespace_options_preserve_layout_trivia` |
+//! | Whole-file whitespace options respect source line endings and preserve retained blank-line trivia. | a pure data structure or algorithm | REQ-8208 | `tests/it/formatting.rs::whole_document_whitespace_options_preserve_layout_trivia` |
+//! | Whole-file whitespace options preserve literal, comment and recovery spans. | a pure data structure or algorithm | REQ-8208, REQ-1422 | `tests/it/formatting.rs::whitespace_options_preserve_literal_comment_and_recovery_spans` |
 //! | Another language is an error that names it. | an error path that no source file can reach | — | `tests/it/formatting.rs::other_languages_are_an_error` |
 
 #[cfg(test)]
@@ -228,81 +229,186 @@ pub fn format_node_with_source(
     if !(options.trim_trailing_whitespace
         && options.insert_final_newline
         && options.trim_final_newlines)
-        && !printed.code.is_empty()
-        && !cst::ends_open(root, language)
     {
-        apply_whitespace(source, &mut printed, options);
+        apply_whitespace(
+            source,
+            &mut printed,
+            options,
+            cst::ends_open(root, language),
+        );
     }
     Ok(printed)
 }
 
-/// Preserve layout trivia only at corresponding printed line endings.
-/// Mapped text (including literals, comments and recovery regions) is owned
-/// by the frontend and remains byte-identical.
-fn apply_whitespace(source: &str, printed: &mut Printed, options: &FormatOptions) {
-    if !options.trim_trailing_whitespace {
-        let mut insertions = Vec::new();
-        for [_, end] in printed.spans() {
-            let at = usize::from(end.output_offset);
-            let tail = &source[usize::from(end.source_offset)..];
-            let whitespace = &tail[..tail.len() - tail.trim_start_matches([' ', '\t']).len()];
-            let rest = &tail[whitespace.len()..];
-            if !whitespace.is_empty()
-                && (rest.is_empty() || rest.starts_with(['\r', '\n']))
-                && (at == printed.code.len() || printed.code[at..].starts_with('\n'))
-            {
-                insertions.push((at, whitespace));
-            }
+/// Split layout trivia into the horizontal text before each logical line
+/// ending and the remaining unterminated horizontal text. CRLF counts once.
+fn trivia_lines(mut trivia: &str) -> (Vec<&str>, &str) {
+    let mut lines = Vec::new();
+    while let Some(at) = trivia.find(['\r', '\n']) {
+        lines.push(&trivia[..at]);
+        let ending = if trivia[at..].starts_with("\r\n") {
+            2
+        } else {
+            1
+        };
+        trivia = &trivia[at + ending..];
+    }
+    (lines, trivia)
+}
+
+/// Pair retained line endings from left to right. When several source blank
+/// lines collapse into one, the first blank line supplies its whitespace.
+fn retain_gap<'a>(
+    source: &'a str,
+    output: &str,
+    offset: usize,
+    insertions: &mut Vec<(usize, &'a str)>,
+) {
+    if !source.trim_matches([' ', '\t', '\r', '\n']).is_empty()
+        || !output.trim_matches([' ', '\t', '\r', '\n']).is_empty()
+    {
+        return;
+    }
+    let (lines, _) = trivia_lines(source);
+    for ((at, _), whitespace) in output.match_indices('\n').zip(lines) {
+        if !whitespace.is_empty() {
+            insertions.push((offset + at, whitespace));
         }
-        insertions.sort_unstable_by_key(|(at, _)| *at);
-        insertions.dedup_by_key(|(at, _)| *at);
-        if !insertions.is_empty() {
-            let mut code = String::new();
-            let mut from = 0;
-            let mut shifts = Vec::new();
-            for (at, whitespace) in insertions {
-                code.push_str(&printed.code[from..at]);
-                code.push_str(whitespace);
-                shifts.push((at, code.len() - at));
-                from = at;
+    }
+}
+
+/// Restore only unmapped layout trivia, leaving literal, comment and
+/// recovery spans byte-identical.
+fn apply_whitespace(source: &str, printed: &mut Printed, options: &FormatOptions, ends_open: bool) {
+    let mut insertions = Vec::new();
+    if !options.trim_trailing_whitespace {
+        // Pair gaps by their preceding mapped text, rather than assuming
+        // source and output have the same ordering (line suffixes can move).
+        let spans = printed.spans();
+        let mut gaps: Vec<_> = spans
+            .iter()
+            .enumerate()
+            .map(|(index, [start, end])| {
+                let next_source = spans
+                    .get(index + 1)
+                    .map(|[next, _]| usize::from(next.source_offset));
+                (
+                    usize::from(start.output_offset),
+                    usize::from(end.output_offset),
+                    usize::from(end.source_offset),
+                    next_source,
+                )
+            })
+            .collect();
+        gaps.sort_unstable_by_key(|(start, _, _, _)| *start);
+        if let (Some([start, _]), Some((first_output, _, _, _))) = (spans.first(), gaps.first()) {
+            retain_gap(
+                &source[..usize::from(start.source_offset)],
+                &printed.code[..*first_output],
+                0,
+                &mut insertions,
+            );
+        }
+        for pair in gaps.windows(2) {
+            let [
+                (_, end_output, end_source, next_source),
+                (next_output, _, _, _),
+            ] = pair
+            else {
+                continue;
+            };
+            if let Some(next_source) = next_source
+                && end_source <= next_source
+                && end_output <= next_output
+            {
+                retain_gap(
+                    &source[*end_source..*next_source],
+                    &printed.code[*end_output..*next_output],
+                    *end_output,
+                    &mut insertions,
+                );
             }
-            code.push_str(&printed.code[from..]);
-            for entry in &mut printed.source_map {
-                let at = usize::from(entry.output_offset);
-                let before = shifts.partition_point(|(offset, _)| *offset < at);
-                if let Some((_, shift)) = before.checked_sub(1).and_then(|index| shifts.get(index)) {
-                    entry.output_offset += TextSize::try_from(*shift).expect("invariant: formatted text fits in a TextSize");
-                }
-            }
-            printed.code = code;
         }
     }
 
-    if options.insert_final_newline && options.trim_final_newlines {
-        return;
-    }
-    // The source map bounds the text that may be changed at EOF.
-    let mapped_end = printed.source_map.iter()
+    // EOF is bounded independently in both coordinate spaces: a delayed
+    // comment may be the last printed span but not the last source span.
+    let source_end = printed
+        .source_map
+        .iter()
+        .map(|entry| usize::from(entry.source_offset))
+        .max()
+        .unwrap_or(0);
+    let output_end = printed
+        .source_map
+        .iter()
         .map(|entry| usize::from(entry.output_offset))
-        .max().unwrap_or(0);
-    let trailing = &source[source.trim_end_matches([' ', '\t', '\r', '\n']).len()..];
-    let source_newlines = trailing.bytes().filter(|byte| *byte == b'\n').count();
-    let trailing_newlines = |text: &str| text.bytes().rev().take_while(|byte| *byte == b'\n').count();
-    let output_newlines = trailing_newlines(&printed.code[mapped_end..]);
-    let mut desired = if options.trim_final_newlines {
-        source_newlines.min(1)
-    } else {
-        source_newlines
-    };
-    if options.insert_final_newline {
-        desired = desired.max(1);
+        .max()
+        .unwrap_or(0);
+    if !ends_open
+        && source[source_end..]
+            .trim_matches([' ', '\t', '\r', '\n'])
+            .is_empty()
+        && printed.code[output_end..]
+            .trim_matches([' ', '\t', '\r', '\n'])
+            .is_empty()
+    {
+        let (lines, tail) = trivia_lines(&source[source_end..]);
+        let protected_tail = &printed.code[printed.code[..output_end]
+            .trim_end_matches(['\r', '\n'])
+            .len()..output_end];
+        let protected = trivia_lines(protected_tail).0.len();
+        let mut desired = lines.len() + protected;
+        if options.insert_final_newline {
+            if !options.trim_trailing_whitespace && !tail.is_empty() {
+                desired += 1;
+            } else if output_end > 0 {
+                desired = desired.max(1);
+            }
+        }
+        if options.trim_final_newlines {
+            desired = desired.min(1);
+        }
+        desired = desired.saturating_sub(protected);
+        printed.code.truncate(output_end);
+        for index in 0..desired {
+            if !options.trim_trailing_whitespace {
+                if let Some(whitespace) = lines.get(index) {
+                    printed.code.push_str(whitespace);
+                } else if index == lines.len() {
+                    printed.code.push_str(tail);
+                }
+            }
+            printed.code.push('\n');
+        }
+        if !options.trim_trailing_whitespace
+            && !options.insert_final_newline
+            && desired == lines.len()
+        {
+            printed.code.push_str(tail);
+        }
     }
-    // A mapped verbatim region may already contain the file's line ending.
-    desired = desired.saturating_sub(trailing_newlines(&printed.code[..mapped_end]));
-    if desired < output_newlines {
-        printed.code.truncate(printed.code.len() - (output_newlines - desired));
-    } else {
-        printed.code.extend(std::iter::repeat_n('\n', desired - output_newlines));
+
+    if !insertions.is_empty() {
+        let mut code = String::new();
+        let mut from = 0;
+        let mut shifts = Vec::new();
+        for (at, whitespace) in insertions {
+            code.push_str(&printed.code[from..at]);
+            code.push_str(whitespace);
+            shifts.push((at, code.len() - at));
+            from = at;
+        }
+        code.push_str(&printed.code[from..]);
+        for entry in &mut printed.source_map {
+            let at = usize::from(entry.output_offset);
+            let before = shifts.partition_point(|(offset, _)| *offset < at);
+            if let Some((_, shift)) = before.checked_sub(1).and_then(|index| shifts.get(index)) {
+                entry.output_offset += TextSize::try_from(*shift)
+                    .expect("invariant: formatted text fits in a TextSize");
+            }
+        }
+        printed.code = code;
     }
 }
 

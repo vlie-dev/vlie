@@ -22,6 +22,7 @@
 //! | Canonical paths share a usage collection permit. | concurrency or cancellation | REQ-0773 | `usages::tests::collectors_share_a_permit_for_canonical_workspace_roots` |
 //! | A second process waits for a held workspace collection permit. | concurrency or cancellation | REQ-0773 | `usages::tests::collectors_wait_for_the_same_workspace_across_processes` |
 //! | Interactive requests answer while shared background permits are occupied by snapshot and disk jobs. | concurrency or cancellation | REQ-1300 | `priority::tests::interactive_requests_answer_while_jobs_and_a_disk_job_run` |
+//! | A late daemon-table notice cannot replace a newer observation. | a pure data structure or algorithm | REQ-3316 | `formatting::tests::daemon_notice_registry_rejects_late_observations` |
 //! | A descriptorless platform fault is announced once until it clears. | a pure data structure or algorithm | REQ-7514 | `delivery::tests::missing_platform_notice_is_delivered_once_until_the_fault_clears` |
 //! | A slow parse in warm-up or declaration hashing stays capped on a subsequent pull. | incremental recomputation | REQ-8742 | `delivery::tests::pull_after_slow_warm_keeps_syntax_cap` |
 //! | A shutdown flush waits for pending membership discovery before taking its snapshot. | concurrency or cancellation | REQ-9895 | `executor::reruns::tests::a_shutdown_flush_waits_for_membership_discovery` |
