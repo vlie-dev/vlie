@@ -601,6 +601,8 @@ impl MemberNamespace {
 /// Visible member candidates declared directly on `owner`, paired with their
 /// [`MemberShape`], plus whether `owner` declares any field named `name`
 /// allowed by `field_scope` (regardless of visibility, for JLS 8.3 hiding).
+type VisibleMembers<'db> = SmallVec<[(MemberNamespace, MemberShape, ClosureMember<'db>); 1]>;
+
 #[expect(
     clippy::too_many_arguments,
     reason = "internal closure helper threading lookup context"
@@ -615,10 +617,7 @@ fn visible_members_of<'db>(
     keys: ParamKeys,
     field_scope: ClosureFieldScope,
     subst: &Substitution,
-) -> (
-    SmallVec<[(MemberNamespace, MemberShape, ClosureMember<'db>); 1]>,
-    bool,
-) {
+) -> (VisibleMembers<'db>, bool) {
     let mut found = SmallVec::new();
     let mut declares_field = false;
     if matches!(
