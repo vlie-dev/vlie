@@ -4,6 +4,36 @@ All notable changes to the Vlie extension are listed here.
 
 ## Unreleased
 
+## 0.0.5
+
+- Far fewer false errors in Kotlin, and fewer in Java. Kotlin projects
+  can still get some.
+- Java 26 and 27 and Kotlin 2.5 are supported. Kotlin versions before
+  2.0 are analyzed by the rules of 2.0.
+- When you open a Bazel project, the extension offers to sync it, with
+  its Java, Kotlin and Android targets.
+- Projects synced by 0.0.4 need a new sync.
+- A sync now passes only system, proxy and build tool variables to the
+  build. Name others, such as a repository password, in `environment`
+  under `[sync]` in `.vlie.toml`.
+- Added `vlie.syncLoginShell`, to give a sync the variables of your
+  login shell, and `vlie.syncEnvironmentFile`, to read them from a file.
+  They help when you start VS Code from the desktop. The login shell
+  isn't available on Windows.
+- After an incomplete sync, names that Vlie can't find because of
+  missing dependencies are no longer reported as errors.
+- The editor follows the new `baseline`, `exclude`, groups and overrides
+  under `[lint]` in `.vlie.toml`.
+- A Kotlin file with a syntax error still gets the other diagnostics,
+  and completion works after `?.`.
+- On Windows, a new Java or Kotlin file is filled in, and renaming or
+  moving one updates its class name and package.
+- When the extension uses a `vlie` installed on your system, it tells
+  you once about each new release. To turn this off, set
+  `release_check = false` in Vlie's user `config.toml`.
+- Update the extension together with an installed `vlie`: version 0.0.4
+  of the extension refuses a 0.0.5 `vlie` and starts the bundled one.
+
 ## 0.0.4
 
 - **Extract to local variable** works on a selected expression in Java

@@ -1,5 +1,5 @@
 {
   "name": "LSP-vlie",
-  "version": "0.0.4-pre-alpha",
+  "version": "0.0.5-pre-alpha",
   "description": "Java and Kotlin language support for Sublime Text through Vlie."
 }
