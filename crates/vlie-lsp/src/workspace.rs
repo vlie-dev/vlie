@@ -15,9 +15,9 @@
 //! has no key for.
 
 mod file_ops;
-mod settings;
 mod protocol;
 mod replay;
+mod settings;
 
 use std::path::{Path, PathBuf};
 
@@ -30,14 +30,14 @@ use crate::server::ServerState;
 use crate::window::{self, SyncAccepted};
 
 pub(crate) use self::file_ops::FileOpsGuard;
-pub use self::settings::{
-    EditorSettings, SETTINGS, Setting, SettingKind, SyncMode, request_configuration,
-    settings_schema,
-};
 pub use self::protocol::register;
 pub(crate) use self::replay::resync_after_indexing;
 #[cfg(test)]
 pub(crate) use self::replay::sync_source;
+pub use self::settings::{
+    EditorSettings, SETTINGS, Setting, SettingKind, SyncMode, request_configuration,
+    settings_schema,
+};
 
 /// The workspace capabilities the `initialize` result advertises: folder
 /// change notifications, and the file operations for Java and Kotlin files

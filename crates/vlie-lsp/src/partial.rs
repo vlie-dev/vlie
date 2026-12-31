@@ -33,36 +33,37 @@ use crate::bridge::Client;
 /// The partial-result requests in the LSP 3.18 metaModel. An unknown
 /// extension field on another request cannot reserve a real request's token.
 fn permits_partial_results(method: &str) -> bool {
-    matches!(method,
+    matches!(
+        method,
         "callHierarchy/incomingCalls"
-        | "callHierarchy/outgoingCalls"
-        | "textDocument/codeAction"
-        | "textDocument/codeLens"
-        | "textDocument/colorPresentation"
-        | "textDocument/completion"
-        | "textDocument/declaration"
-        | "textDocument/definition"
-        | "textDocument/diagnostic"
-        | "textDocument/documentColor"
-        | "textDocument/documentHighlight"
-        | "textDocument/documentLink"
-        | "textDocument/documentSymbol"
-        | "textDocument/foldingRange"
-        | "textDocument/implementation"
-        | "textDocument/inlayHint"
-        | "textDocument/inlineCompletion"
-        | "textDocument/inlineValue"
-        | "textDocument/moniker"
-        | "textDocument/references"
-        | "textDocument/selectionRange"
-        | "textDocument/semanticTokens/full"
-        | "textDocument/semanticTokens/full/delta"
-        | "textDocument/semanticTokens/range"
-        | "textDocument/typeDefinition"
-        | "typeHierarchy/subtypes"
-        | "typeHierarchy/supertypes"
-        | "workspace/diagnostic"
-        | "workspace/symbol"
+            | "callHierarchy/outgoingCalls"
+            | "textDocument/codeAction"
+            | "textDocument/codeLens"
+            | "textDocument/colorPresentation"
+            | "textDocument/completion"
+            | "textDocument/declaration"
+            | "textDocument/definition"
+            | "textDocument/diagnostic"
+            | "textDocument/documentColor"
+            | "textDocument/documentHighlight"
+            | "textDocument/documentLink"
+            | "textDocument/documentSymbol"
+            | "textDocument/foldingRange"
+            | "textDocument/implementation"
+            | "textDocument/inlayHint"
+            | "textDocument/inlineCompletion"
+            | "textDocument/inlineValue"
+            | "textDocument/moniker"
+            | "textDocument/references"
+            | "textDocument/selectionRange"
+            | "textDocument/semanticTokens/full"
+            | "textDocument/semanticTokens/full/delta"
+            | "textDocument/semanticTokens/range"
+            | "textDocument/typeDefinition"
+            | "typeHierarchy/subtypes"
+            | "typeHierarchy/supertypes"
+            | "workspace/diagnostic"
+            | "workspace/symbol"
     )
 }
 
@@ -118,7 +119,11 @@ impl Streams {
     /// Capture the stream's identity before its handler dispatches work.
     pub(crate) fn sender(&self, client: &Client, token: ProgressToken) -> Option<PartialSender> {
         let active = self.0.lock().tokens.get(&token)?.clone();
-        Some(PartialSender { client: client.clone(), token, active })
+        Some(PartialSender {
+            client: client.clone(),
+            token,
+            active,
+        })
     }
 }
 
@@ -170,7 +175,10 @@ pub(crate) struct PartialSender {
 
 impl PartialSender {
     /// Send a filtered partial result, or `false` once the stream closes.
-    pub(crate) fn send<T: serde::Serialize + ?Sized>(&self, value: &T) -> Result<bool, ResponseError> {
+    pub(crate) fn send<T: serde::Serialize + ?Sized>(
+        &self,
+        value: &T,
+    ) -> Result<bool, ResponseError> {
         if !*self.active.open.lock() {
             return Ok(false);
         }
@@ -184,10 +192,12 @@ impl PartialSender {
         if !*open {
             return Ok(false);
         }
-        self.client.notify::<ProgressNotification>(ProgressParams {
-            token: self.token.clone(),
-            value,
-        }).map_err(|error| ResponseError::new(ErrorCode::INTERNAL_ERROR, error))?;
+        self.client
+            .notify::<ProgressNotification>(ProgressParams {
+                token: self.token.clone(),
+                value,
+            })
+            .map_err(|error| ResponseError::new(ErrorCode::INTERNAL_ERROR, error))?;
         Ok(true)
     }
 }
@@ -252,21 +262,31 @@ where
                 ))
             });
         }
-        let Some(token) = request.params.get("partialResultToken")
+        let Some(token) = request
+            .params
+            .get("partialResultToken")
             .filter(|_| permits_partial_results(&request.method))
         else {
             return Box::pin(self.inner.call(request));
         };
         let token = match serde_json::from_value::<ProgressToken>(token.clone()) {
             Ok(token) => token,
-            Err(error) => return Box::pin(async move {
-                Err(ResponseError::new(ErrorCode::INVALID_PARAMS, error))
-            }),
+            Err(error) => {
+                return Box::pin(async move {
+                    Err(ResponseError::new(ErrorCode::INVALID_PARAMS, error))
+                });
+            }
         };
-        let Some(guard) = self.client.partials().register(token, &request.method, request.id.clone()) else {
+        let Some(guard) =
+            self.client
+                .partials()
+                .register(token, &request.method, request.id.clone())
+        else {
             return Box::pin(async {
-                Err(ResponseError::new(ErrorCode::INVALID_PARAMS,
-                    "partial result token is already in flight; use a unique token"))
+                Err(ResponseError::new(
+                    ErrorCode::INVALID_PARAMS,
+                    "partial result token is already in flight; use a unique token",
+                ))
             });
         };
         let answered = self.inner.call(request);
@@ -332,9 +352,13 @@ mod tests {
 
         let streams = Streams::default();
         let register = |id| {
-            streams.register(
-                ProgressToken::Int(id), "textDocument/references", RequestId::Number(id),
-            ).unwrap()
+            streams
+                .register(
+                    ProgressToken::Int(id),
+                    "textDocument/references",
+                    RequestId::Number(id),
+                )
+                .unwrap()
         };
         drop(register(0));
         let capacities = {
@@ -345,7 +369,11 @@ mod tests {
         for id in 1..16 {
             drop(register(id));
             let active = streams.0.lock();
-            assert_eq!((active.tokens.capacity(), active.requests.capacity()), capacities, "stream {id}");
+            assert_eq!(
+                (active.tokens.capacity(), active.requests.capacity()),
+                capacities,
+                "stream {id}"
+            );
         }
         let burst: Vec<_> = (0..1000).map(register).collect();
         drop(burst);
@@ -378,21 +406,34 @@ mod tests {
         router
             .request::<ReferencesRequest, _>(|_, _| ready(Ok(Some(Vec::<Location>::new()))))
             .request::<StreamRequest, _>(|_, _| ready(Ok(json!("ok"))));
-        let mut layer = super::PartialResultsLayer::new(client).layer(ConcurrencyLayer.layer(router));
+        let mut layer =
+            super::PartialResultsLayer::new(client).layer(ConcurrencyLayer.layer(router));
         let request = |method: &str, params: Value| {
             serde_json::from_value(json!({"id": 1, "method": method, "params": params})).unwrap()
         };
-        let mut first = layer.call(request("textDocument/references", json!({
-            "textDocument": {"uri": "file:///A.java"},
-            "position": {"line": 0, "character": 0},
-            "context": {"includeDeclaration": true},
-            "partialResultToken": "stream"
-        })));
+        let mut first = layer.call(request(
+            "textDocument/references",
+            json!({
+                "textDocument": {"uri": "file:///A.java"},
+                "position": {"line": 0, "character": 0},
+                "context": {"includeDeclaration": true},
+                "partialResultToken": "stream"
+            }),
+        ));
         assert!(matches!(futures::poll!(&mut first), Poll::Pending));
-        let duplicate = layer.call(request("test/stream", Value::Null)).await.unwrap_err();
+        let duplicate = layer
+            .call(request("test/stream", Value::Null))
+            .await
+            .unwrap_err();
         assert_eq!(duplicate.code, ErrorCode::INVALID_REQUEST);
         drop(first);
-        assert_eq!(layer.call(request("test/stream", Value::Null)).await.unwrap(), json!("ok"));
+        assert_eq!(
+            layer
+                .call(request("test/stream", Value::Null))
+                .await
+                .unwrap(),
+            json!("ok")
+        );
     }
 
     /// A cancelled worker cannot deliver a late result to a subsequent
@@ -418,8 +459,10 @@ mod tests {
                     let stream = state.client().partial_sender(token).unwrap();
                     let first = params.text_document_position_params.position.line == 0;
                     crate::delivery::stream_partial(
-                        &stream, &[location(if first { "first" } else { "second" })],
-                    ).unwrap();
+                        &stream,
+                        &[location(if first { "first" } else { "second" })],
+                    )
+                    .unwrap();
                     if first {
                         let release = worker_release.clone();
                         let attempted = worker_attempted.clone();
@@ -434,31 +477,50 @@ mod tests {
                 .request::<StreamRequest, _>(|_, _| std::future::ready(Ok(json!("ping"))));
         });
         wire.initialize().await;
-        let params = |line: u32| json!({
-            "textDocument": {"uri": "file:///A.java"},
-            "position": {"line": line, "character": 0},
-            "context": {"includeDeclaration": true},
-            "partialResultToken": "reused"
-        });
+        let params = |line: u32| {
+            json!({
+                "textDocument": {"uri": "file:///A.java"},
+                "position": {"line": line, "character": 0},
+                "context": {"includeDeclaration": true},
+                "partialResultToken": "reused"
+            })
+        };
         let is_location = |message: &Value, name: &str| {
             message["method"] == "$/progress"
                 && message["params"]["value"][0]["uri"] == format!("file:///{name}.java")
         };
-        wire.send_request(1, "textDocument/references", params(0)).await;
+        wire.send_request(1, "textDocument/references", params(0))
+            .await;
         wire.until(|message| is_location(message, "first")).await;
-        wire.send_request(99, "textDocument/references", params(1)).await;
-        assert_eq!(wire.response(99).await["error"]["code"], ErrorCode::INVALID_PARAMS.0);
+        wire.send_request(99, "textDocument/references", params(1))
+            .await;
+        assert_eq!(
+            wire.response(99).await["error"]["code"],
+            ErrorCode::INVALID_PARAMS.0
+        );
         wire.notify("$/cancelRequest", json!({"id": 1})).await;
-        assert_eq!(wire.response(1).await["error"]["code"], ErrorCode::REQUEST_CANCELLED.0);
-        wire.send_request(2, "textDocument/references", params(1)).await;
+        assert_eq!(
+            wire.response(1).await["error"]["code"],
+            ErrorCode::REQUEST_CANCELLED.0
+        );
+        wire.send_request(2, "textDocument/references", params(1))
+            .await;
         wire.until(|message| is_location(message, "second")).await;
         release.notify_one();
         attempted.notified().await;
         wire.send_request(3, "test/stream", Value::Null).await;
         assert_eq!(wire.response(3).await["result"], "ping");
-        assert!(!wire.seen().iter().any(|message| is_location(message, "late")));
+        assert!(
+            !wire
+                .seen()
+                .iter()
+                .any(|message| is_location(message, "late"))
+        );
         wire.notify("$/cancelRequest", json!({"id": 2})).await;
-        assert_eq!(wire.response(2).await["error"]["code"], ErrorCode::REQUEST_CANCELLED.0);
+        assert_eq!(
+            wire.response(2).await["error"]["code"],
+            ErrorCode::REQUEST_CANCELLED.0
+        );
     }
 
     /// REQ-9827: a request's response, a result or the error of a run a
@@ -469,13 +531,19 @@ mod tests {
         use gen_lsp_types::{Location, Range, ReferencesRequest, Uri};
         let mut wire = Wire::serve(|router| {
             router.request::<ReferencesRequest, _>(|state, params| {
-                let stream = state.client().partial_sender(params.partial_result_params.partial_result_token.unwrap()).unwrap();
+                let stream = state
+                    .client()
+                    .partial_sender(params.partial_result_params.partial_result_token.unwrap())
+                    .unwrap();
                 async move {
                     for n in 0..3 {
-                        crate::delivery::stream_partial(&stream, &[Location {
-                            uri: Uri(format!("file:///F{n}.java")),
-                            range: Range::default(),
-                        }])?;
+                        crate::delivery::stream_partial(
+                            &stream,
+                            &[Location {
+                                uri: Uri(format!("file:///F{n}.java")),
+                                range: Range::default(),
+                            }],
+                        )?;
                     }
                     if params.context.include_declaration {
                         return Err(ResponseError::new(ErrorCode::CONTENT_MODIFIED, "changed"));
@@ -492,7 +560,8 @@ mod tests {
                 "context": {"includeDeclaration": fails},
                 "partialResultToken": token
             });
-            wire.send_request(id, "textDocument/references", params).await;
+            wire.send_request(id, "textDocument/references", params)
+                .await;
             let answer = wire.response(id).await;
             assert_eq!(answer.get("error").is_some(), fails, "{answer}");
             if !fails {
@@ -504,7 +573,15 @@ mod tests {
                 .filter(|m| m["method"] == "$/progress" && m["params"]["token"] == token)
                 .map(|progress| progress["params"]["value"][0]["uri"].clone())
                 .collect();
-            assert_eq!(streamed, [json!("file:///F0.java"), json!("file:///F1.java"), json!("file:///F2.java")], "fails: {fails}");
+            assert_eq!(
+                streamed,
+                [
+                    json!("file:///F0.java"),
+                    json!("file:///F1.java"),
+                    json!("file:///F2.java")
+                ],
+                "fails: {fails}"
+            );
         }
     }
 
@@ -517,9 +594,12 @@ mod tests {
 
         let mut wire = Wire::serve(|router| {
             router
-                .request::<ReferencesRequest, _>(|_, _| std::future::ready(Ok(Some(vec![Location {
-                    uri: Uri("file:///A.java".to_owned()), range: Range::default(),
-                }]))))
+                .request::<ReferencesRequest, _>(|_, _| {
+                    std::future::ready(Ok(Some(vec![Location {
+                        uri: Uri("file:///A.java".to_owned()),
+                        range: Range::default(),
+                    }])))
+                })
                 .request::<HoverRequest, _>(|_, _| std::future::ready(Ok(None)));
         });
         wire.initialize().await;
@@ -529,11 +609,19 @@ mod tests {
             "context": {"includeDeclaration": true}
         });
         let mut id = 0;
-        for token in [Value::Null, json!(true), json!([]), json!({}), json!(0.5), json!(2147483648u64)] {
+        for token in [
+            Value::Null,
+            json!(true),
+            json!([]),
+            json!({}),
+            json!(0.5),
+            json!(2147483648u64),
+        ] {
             id += 1;
             let mut params = refs.clone();
             params["partialResultToken"] = token;
-            wire.send_request(id, "textDocument/references", params).await;
+            wire.send_request(id, "textDocument/references", params)
+                .await;
             let response = wire.response(id).await;
             assert_eq!(response["error"]["code"], -32602, "{response}");
             assert!(response.get("result").is_none());
@@ -545,14 +633,26 @@ mod tests {
             if let Some(token) = token {
                 params["partialResultToken"] = token;
             }
-            wire.send_request(id, "textDocument/references", params).await;
-            assert_eq!(wire.response(id).await["result"][0]["uri"], "file:///A.java");
+            wire.send_request(id, "textDocument/references", params)
+                .await;
+            assert_eq!(
+                wire.response(id).await["result"][0]["uri"],
+                "file:///A.java"
+            );
         }
         id += 1;
         let mut hover = refs;
         hover["partialResultToken"] = json!(false);
         wire.send_request(id, "textDocument/hover", hover).await;
-        assert_eq!(wire.response(id).await, json!({"jsonrpc": "2.0", "id": id, "result": null}));
-        assert!(!wire.seen().iter().any(|message| message["method"] == "$/progress"));
+        assert_eq!(
+            wire.response(id).await,
+            json!({"jsonrpc": "2.0", "id": id, "result": null})
+        );
+        assert!(
+            !wire
+                .seen()
+                .iter()
+                .any(|message| message["method"] == "$/progress")
+        );
     }
 }

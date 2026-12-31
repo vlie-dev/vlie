@@ -10,7 +10,9 @@ use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{Request, Uri};
 use vlie_salsa::VlieDatabase;
 
-use super::{CancelHandle, PROPAGATED, Run, Reruns, Snapshots, Ticket, Work, reruns, resumed, reused};
+use super::{
+    CancelHandle, PROPAGATED, Reruns, Run, Snapshots, Ticket, Work, reruns, resumed, reused,
+};
 use crate::cancellation::{cancellation_error, server_cancellable, superseded};
 use crate::document::{Document, Located};
 use crate::server::ServerState;

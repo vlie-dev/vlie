@@ -1172,14 +1172,14 @@ flowchart LR
   edit-computation cost on every cursor move when the editor queries
   `textDocument/codeAction` to show the lightbulb.
 
-1. `Delivery::Resolve` (literal, data and edit resolve support):
-   omits `edit` and attaches versioned `ResolveData` (`v: 2`, document
-   URI, `ContentHash`, `ResolveItem::Action { title, fix, anchor }`).
+1. `Delivery::Resolve` (literal, data and edit resolve support): omits
+   `edit` and attaches versioned `ResolveData` (`v: 2`, document URI,
+   `ContentHash`, `ResolveItem::Action { title, fix, anchor }`).
 2. `Delivery::Command` (`apply_edit` without literal edit resolve):
-   attaches command
-   `vlie.applyCodeAction` with `[data]` (`REQ-9941`). Running it
-   computes the edit on current text, sends `workspace/applyEdit`
-   (marking `WorkspaceEditMetadata { is_refactoring: Some(true) }` when
+   attaches command `vlie.applyCodeAction` with `[data]` (`REQ-9941`).
+   Running it computes the edit on current text, sends
+   `workspace/applyEdit` (marking
+   `WorkspaceEditMetadata { is_refactoring: Some(true) }` when
    supported, `REQ-9872`), and shows an error message if the client
    rejects the edit (`REQ-9871`).
 3. `Delivery::Eager` (literal support, neither edit resolve nor apply

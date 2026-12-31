@@ -42,8 +42,19 @@ fn normalize_numeric_sets(capabilities: &mut Value) {
         (&["textDocument", "publishDiagnostics", "tagSupport"], 2),
         (&["textDocument", "diagnostic", "tagSupport"], 2),
         (&["textDocument", "completion", "completionItemKind"], 25),
-        (&["textDocument", "completion", "completionItem", "tagSupport"], 1),
-        (&["textDocument", "completion", "completionItem", "insertTextModeSupport"], 2),
+        (
+            &["textDocument", "completion", "completionItem", "tagSupport"],
+            1,
+        ),
+        (
+            &[
+                "textDocument",
+                "completion",
+                "completionItem",
+                "insertTextModeSupport",
+            ],
+            2,
+        ),
         (&["textDocument", "documentSymbol", "symbolKind"], 26),
         (&["textDocument", "documentSymbol", "tagSupport"], 1),
         (&["workspace", "symbol", "symbolKind"], 26),
@@ -172,7 +183,9 @@ impl CapabilityFilter {
             | "workspace/willCreateFiles"
             | "workspace/willRenameFiles"
             | "workspace/willDeleteFiles" => self.workspace_edit(message),
-            "textDocument/documentSymbol" => self.symbols(message, ["textDocument", "documentSymbol"]),
+            "textDocument/documentSymbol" => {
+                self.symbols(message, ["textDocument", "documentSymbol"])
+            }
             "workspace/symbol" => self.symbols(message, ["workspace", "symbol"]),
             "textDocument/signatureHelp" => self.signature_help(message),
             // A tooltip is the documentation hover shows, so it takes the
@@ -227,7 +240,11 @@ impl CapabilityFilter {
             if next == kind {
                 // A restricted set may omit even the closest baseline kind.
                 // Preserve a valid kind the client listed rather than send one it lacks.
-                if let Some(fallback) = set.and_then(|set| set.iter().filter_map(Value::as_i64).find(|kind| (1..=max_kind).contains(kind))) {
+                if let Some(fallback) = set.and_then(|set| {
+                    set.iter()
+                        .filter_map(Value::as_i64)
+                        .find(|kind| (1..=max_kind).contains(kind))
+                }) {
                     return fallback;
                 }
                 break;
@@ -281,9 +298,7 @@ impl CapabilityFilter {
                 map.remove("data");
             }
             retain_values(map, "tags", tags);
-            if !markup
-                && let Some(message @ Value::Object(_)) = map.get_mut("message")
-            {
+            if !markup && let Some(message @ Value::Object(_)) = map.get_mut("message") {
                 Self::markup(message, false);
                 if let Some(value) = message.get_mut("value") {
                     *message = value.take();
@@ -312,10 +327,15 @@ impl CapabilityFilter {
         if !self.declares(&path("commitCharactersSupport")) {
             map.remove("commitCharacters");
         }
-        if map.get("insertTextMode").and_then(Value::as_i64).is_some_and(|mode| {
-            !self.value_set(&path("insertTextModeSupport"))
-                .is_some_and(|set| contains_number(set, mode))
-        }) {
+        if map
+            .get("insertTextMode")
+            .and_then(Value::as_i64)
+            .is_some_and(|mode| {
+                !self
+                    .value_set(&path("insertTextModeSupport"))
+                    .is_some_and(|set| contains_number(set, mode))
+            })
+        {
             map.remove("insertTextMode");
         }
         let tags = self.value_set(&path("tagSupport"));

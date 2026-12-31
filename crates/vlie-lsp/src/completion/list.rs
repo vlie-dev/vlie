@@ -82,7 +82,9 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                 // A client using literal insertion needs the existing line
                 // indentation on a stub's continuation lines.
                 let literal_line = std::cell::LazyCell::new(|| {
-                    let prefix = content.get(..usize::from(found.replace.start())).unwrap_or_default();
+                    let prefix = content
+                        .get(..usize::from(found.replace.start()))
+                        .unwrap_or_default();
                     let line = prefix.rsplit(['\n', '\r']).next().unwrap_or_default();
                     let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
                     format!("\n{indent}")
@@ -107,8 +109,13 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                     // An override stub is laid out by the file's settings.
                     let is_stub = item.stub.is_some();
                     if is_stub
-                        && let Some(stub) =
-                            vlie_service::override_insertion(db, file, found.replace, &item, &options)
+                        && let Some(stub) = vlie_service::override_insertion(
+                            db,
+                            file,
+                            found.replace,
+                            &item,
+                            &options,
+                        )
                     {
                         item.snippet = Some(stub.snippet);
                         item.insert = Some(stub.text);

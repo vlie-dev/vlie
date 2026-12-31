@@ -46,8 +46,8 @@
 //! completion (REQ-1355). The request type determines the cancellation code.
 
 mod jobs;
-mod reruns;
 mod requests;
+mod reruns;
 mod resuming;
 mod superseding;
 
@@ -66,17 +66,17 @@ pub(crate) use self::jobs::{
     on_each_job, on_job, on_job_if, spawn_disk_job, spawn_external_job, spawn_job, spawn_prepared,
     spawn_resuming_job,
 };
+#[cfg(test)]
+pub(crate) use self::requests::request_snapshot;
+pub(crate) use self::requests::{
+    available, on_document, on_document_superseding, on_document_to_completion, on_snapshot,
+    on_snapshot_prepared, on_snapshot_resuming, on_snapshot_to_completion, run_on_snapshot,
+};
 pub(crate) use self::reruns::register;
 pub(crate) use self::reruns::{
     PendingTurn, Rebuilds, Reruns, SnapshotVersion, indexed, indexing_failed, resume_waiting,
     workspace_turn,
 };
-pub(crate) use self::requests::{
-    available, on_document, on_document_superseding, on_document_to_completion, on_snapshot,
-    on_snapshot_prepared, on_snapshot_resuming, on_snapshot_to_completion, run_on_snapshot,
-};
-#[cfg(test)]
-pub(crate) use self::requests::request_snapshot;
 use self::resuming::Resume;
 pub(crate) use self::resuming::{Resuming, Snapshots};
 pub(crate) use self::superseding::{CancelHandle, Superseding, Ticket};

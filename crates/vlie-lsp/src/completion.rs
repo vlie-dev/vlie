@@ -443,7 +443,8 @@ mod tests {
         let mut wire = Wire::serve(|_| {});
         wire.initialize_full(json!({"textDocument": {"completion": {"completionItem": {
             "insertTextModeSupport": {"valueSet": [2]}
-        }}}})).await;
+        }}}}))
+        .await;
         let text = "class A implements Runnable {\n    public ru\n}\n";
         open(&mut wire, "file:///comp/A.java", "java", text).await;
         wire.wait_for_usage_collection().await;

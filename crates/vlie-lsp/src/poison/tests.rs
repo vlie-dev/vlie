@@ -381,7 +381,12 @@ async fn review_protocol_errors_precede_document_refusal() {
     let mut params = hover_params(OTHER, &text);
     params["data"] = json!({"uri": URI});
     let hover = client.settled("textDocument/hover", params).await;
-    assert!(hover["result"]["contents"].to_string().contains("otherValue"), "{hover}");
+    assert!(
+        hover["result"]["contents"]
+            .to_string()
+            .contains("otherValue"),
+        "{hover}"
+    );
 }
 
 /// REQ-9942: a command that names a poisoned document sends no edit.

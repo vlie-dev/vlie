@@ -105,9 +105,9 @@ fn search(
     for found in &found.library_matches {
         // Resolve an archive document once even if many matches name it.
         // A document the classpath no longer holds is left out.
-        let document = documents.entry(found.document.as_str()).or_insert_with(|| {
-            vlie_service::library::library_document_at(db, &found.document)
-        });
+        let document = documents
+            .entry(found.document.as_str())
+            .or_insert_with(|| vlie_service::library::library_document_at(db, &found.document));
         if let Some(document) = document.as_ref()
             && let Some(location) = cx.library_range(document, found.range)?
         {

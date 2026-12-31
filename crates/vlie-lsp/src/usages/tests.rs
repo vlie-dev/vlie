@@ -122,12 +122,13 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
         assert_eq!(report.files_indexed.len(), order.len());
         state.workspace.layout = report.layout;
         for folder in [root.path(), src.as_path()] {
-            let store = vlie_def::persist::open_workspace_store(
-                folder,
-                &vlie_service::workspace_indexes(),
-            )
-            .unwrap();
-            state.workspace.usages.add_store(folder, store, order.clone());
+            let store =
+                vlie_def::persist::open_workspace_store(folder, &vlie_service::workspace_indexes())
+                    .unwrap();
+            state
+                .workspace
+                .usages
+                .add_store(folder, store, order.clone());
         }
         let assert_order = |state: &ServerState, expected: &[FileId]| {
             for folder in &state.workspace.usages.stores {
@@ -155,7 +156,8 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
         assert_order(&state, &[c_id, b_id]);
         let close: DidCloseTextDocumentParams = serde_json::from_value(json!({
             "textDocument": {"uri": uri}
-        })).unwrap();
+        }))
+        .unwrap();
         state.did_close(close);
         assert!(state.workspace.db.lookup_file(b_id).is_none());
         assert_order(&state, &[c_id]);

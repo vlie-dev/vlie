@@ -43,8 +43,7 @@ LSP 3.18 sections:
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/concurrency.rs,
-  crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/executor.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/priority.rs]
 
@@ -214,7 +213,8 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-service/tests/it/sweep.rs,
-  crates/vlie-lsp/src/completion.rs, crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/src/completion.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 Before sending a proposed edit to the client, the server MUST validate
 it and refuse the edit with an error if any of its text changes overlap,
@@ -371,8 +371,7 @@ LSP 3.18 sections:
   crates/vlie-lsp/src/priority/budget.rs,
   crates/vlie-lsp/src/executor.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
-  crates/vlie-lsp/src/server.rs,
-  crates/vlie-lsp/src/workspace.rs,
+  crates/vlie-lsp/src/server.rs, crates/vlie-lsp/src/workspace.rs,
   crates/vlie-salsa/src/vfs_bridge.rs,
   crates/vlie-lsp/src/workspace/replay.rs,
   crates/vlie-lsp/src/guard/snapshots.rs]
@@ -423,10 +422,8 @@ LSP 3.18 sections:
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session/diagnostics.rs,
-  crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/disk_sync.rs,
-  crates/vlie-vfs/src/vfs.rs,
-  crates/vlie-salsa/src/vfs_bridge.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-vfs/src/vfs.rs, crates/vlie-salsa/src/vfs_bridge.rs,
   crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle/document_sync.rs,
@@ -480,7 +477,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-service/src/structure/folding.rs,
-  crates/vlie-service/src/structure.rs, crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-service/src/structure.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 The server MUST provide folding ranges for blocks, import groups, and
 comments from the CST, and document highlights for occurrences of the
@@ -593,8 +591,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs,
-  crates/vlie-lsp/src/uri.rs,
+- tests: [tests/it/lsp_process.rs, crates/vlie-lsp/src/uri.rs,
   crates/vlie-lsp/tests/it/conformance.rs,
   crates/vlied/src/daemon/path_stream.rs]
 
@@ -683,7 +680,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/position.rs, crates/vlie-lsp/src/registration.rs]
+- tests: [crates/vlie-lsp/src/position.rs,
+  crates/vlie-lsp/src/registration.rs]
 
 When a client declares no position encodings, or declares only encodings
 the server doesn't support, the LSP server MUST use UTF-16 positions.
@@ -702,8 +700,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/assist.rs,
-  crates/vlie-lsp/src/position.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/src/position.rs, crates/vlie-lsp/tests/it/session.rs]
 
 Internal source positions MUST be byte offsets, converted to and from
 the position encoding negotiated at `initialize` only at the LSP
@@ -1038,8 +1035,7 @@ LSP 3.18 sections:
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/navigation.rs,
-  crates/vlie-lsp/src/partial.rs,
+  crates/vlie-lsp/src/navigation.rs, crates/vlie-lsp/src/partial.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-lsp/src/delivery/pull/workspace.rs]
 
@@ -1104,8 +1100,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries/tests.rs,
-  crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/workspace/protocol.rs,
@@ -1145,8 +1140,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/src/workspace.rs,
+  crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/src/workspace/protocol.rs,
   crates/vlie-lsp/src/delivery/documents.rs]
 
@@ -1615,8 +1609,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/delivery/pull.rs]
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/delivery/pull.rs]
 
 When the client supports pull diagnostics, the LSP server MUST NOT also
 publish diagnostics through `textDocument/publishDiagnostics`.
@@ -1692,8 +1685,7 @@ LSP 3.18 sections:
   crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/src/watch/registration.rs,
-  crates/vlie-lsp/src/workspace.rs,
-  crates/vlie-lsp/src/watch.rs,
+  crates/vlie-lsp/src/workspace.rs, crates/vlie-lsp/src/watch.rs,
   crates/vlie-lsp/src/workspace/protocol.rs]
 
 When the client adds or removes a workspace folder, the LSP server MUST
@@ -1830,8 +1822,7 @@ LSP 3.18 sections:
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-vfs/src/validate.rs,
-  crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-vfs/src/validate.rs, crates/vlie-lsp/src/disk_sync.rs,
   crates/vlie-lsp/src/disk_sync/rescan.rs,
   crates/vlie-lsp/src/session/actor.rs,
   crates/vlie-lsp/src/workspace.rs,
@@ -1876,8 +1867,8 @@ LSP 3.18 sections:
 
 `workspace/executeCommand` MUST run every command the LSP server lists
 in its `executeCommandProvider`, and answer any other command with
-`-32602 InvalidParams`. A provided malformed folder URI MUST receive
-the same error before any workspace folder is selected.
+`-32602 InvalidParams`. A provided malformed folder URI MUST receive the
+same error before any workspace folder is selected.
 
 LSP 3.18 sections:
 [workspace/executeCommand](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_executeCommand).
@@ -2597,8 +2588,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/lifecycle/document_sync.rs,
-  crates/vlie-lsp/src/refresh.rs,
-  crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-lsp/src/refresh.rs, crates/vlie-lsp/src/disk_sync.rs,
   crates/vlie-lsp/src/disk_sync/membership.rs]
 
 When a workspace event other than a direct edit to an open document can
@@ -3257,8 +3247,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/tests/it/delivery.rs,
-  crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/tests/it/delivery.rs, crates/vlie-lsp/src/delivery.rs,
   crates/vlie-lsp/src/diagnostics.rs,
   crates/vlie-lsp/src/delivery/pull.rs,
   crates/vlie-lsp/src/delivery/pull/workspace.rs,
@@ -3283,7 +3272,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/vlie-service/tests/it/semantic_token_modifiers.rs,
   crates/vlie-service/tests/it/editor_legend.rs,
-  crates/vlie-lsp/tests/it/semantic_tokens.rs, crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/tests/it/semantic_tokens.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/semanticTokens` MUST mark Kotlin extension functions and
 properties `extension`, and each Kotlin use of a nullable or platform

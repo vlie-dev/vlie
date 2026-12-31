@@ -175,8 +175,11 @@ impl Descriptors {
     /// spelling for delivery. Aliases share one report.
     fn entry(&mut self, path: PathBuf) -> &mut FileReport {
         let canonical = vlie_vfs::Vfs::canonical_path(&path);
-        &mut self.0.entry(canonical)
-            .or_insert_with(|| (path, FileReport::empty())).1
+        &mut self
+            .0
+            .entry(canonical)
+            .or_insert_with(|| (path, FileReport::empty()))
+            .1
     }
 
     /// Take the report of the file at `path`, however the path spells it.

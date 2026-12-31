@@ -208,16 +208,40 @@ async fn malformed_and_unknown_messages_leave_router_available() {
         serde_json::from_value(json!({"method": method, "params": params})).unwrap()
     };
     assert_eq!(
-        router.call(request("unknown/request", Value::Null)).await.unwrap_err().code,
+        router
+            .call(request("unknown/request", Value::Null))
+            .await
+            .unwrap_err()
+            .code,
         ErrorCode::METHOD_NOT_FOUND
     );
     assert_eq!(
-        router.call(request("textDocument/hover", json!({}))).await.unwrap_err().code,
+        router
+            .call(request("textDocument/hover", json!({})))
+            .await
+            .unwrap_err()
+            .code,
         ErrorCode::INVALID_PARAMS
     );
-    assert!(router.notify(notification("unknown/notification", Value::Null)).is_continue());
-    assert!(router.notify(notification("textDocument/didOpen", json!({}))).is_continue());
-    assert!(router.call(request("initialize", json!({
-        "processId": null, "capabilities": {}, "unknownField": 7
-    }))).await.is_ok());
+    assert!(
+        router
+            .notify(notification("unknown/notification", Value::Null))
+            .is_continue()
+    );
+    assert!(
+        router
+            .notify(notification("textDocument/didOpen", json!({})))
+            .is_continue()
+    );
+    assert!(
+        router
+            .call(request(
+                "initialize",
+                json!({
+                    "processId": null, "capabilities": {}, "unknownField": 7
+                })
+            ))
+            .await
+            .is_ok()
+    );
 }

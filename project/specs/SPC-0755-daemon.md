@@ -395,19 +395,18 @@ header delimiter candidate once, retains the decoded length until its
 body is complete, and compacts the unread suffix once per input chunk.
 It maps file URIs, including case variants of the file scheme, in both
 message values and URI-keyed maps such as workspace edit changes and
-diagnostic related documents, and recomputes the frame length. Known
-URI fields and URI-keyed maps reject malformed file URIs. Elsewhere,
+diagnostic related documents, and recomputes the frame length. Known URI
+fields and URI-keyed maps reject malformed file URIs. Elsewhere,
 absolute URI-shaped strings can name paths, including in extension
 payloads, while text fields, opaque identifiers and annotation keys
-retain their content. A structured inlay label still translates the
-URI of its location. Legacy
-initialization `rootPath` is mapped. The scoped transport uses the
-connection to monitor the client and clears `initialize.processId`,
-because a container's process ID belongs to its own process namespace. A
-malformed or unauthorized path terminates the confined LSP session with
-an error. Virtual `vlie-lib:` URIs retain their library document
-identity. A confined client without `workspace.textDocumentContent`
-receives no library cache location.
+retain their content. A structured inlay label still translates the URI
+of its location. Legacy initialization `rootPath` is mapped. The scoped
+transport uses the connection to monitor the client and clears
+`initialize.processId`, because a container's process ID belongs to its
+own process namespace. A malformed or unauthorized path terminates the
+confined LSP session with an error. Virtual `vlie-lib:` URIs retain
+their library document identity. A confined client without
+`workspace.textDocumentContent` receives no library cache location.
 
 ## Idle exit
 

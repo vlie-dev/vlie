@@ -12,14 +12,13 @@
 mod descriptors;
 mod message;
 
-pub use descriptors::{Descriptors, compilation_reports, descriptor_reports};
 pub(crate) use descriptors::descriptor_reports_in;
+pub use descriptors::{Descriptors, compilation_reports, descriptor_reports};
 pub use message::markdown_message;
 
 use gen_lsp_types::{
     Code, CodeDescription, Diagnostic as LspDiagnostic, DiagnosticRelatedInformation,
-    DiagnosticSeverity, DiagnosticTag as LspDiagnosticTag, MarkupContent, MarkupKind,
-    Message,
+    DiagnosticSeverity, DiagnosticTag as LspDiagnosticTag, MarkupContent, MarkupKind, Message,
 };
 use salsa::Database;
 use vlie_analysis::UnitReport;

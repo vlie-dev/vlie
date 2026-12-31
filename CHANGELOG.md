@@ -12,6 +12,12 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ## [Unreleased]
 
+### Breaking
+
+- **Editor protocol 13.** Update the VS Code, coc.nvim and Neovim
+  plugins together with Vlie. The updated plugins still accept editor
+  protocols 2 through 12.
+
 ## [0.0.5-pre-alpha] - 2026-12-31
 
 Vlie reports far fewer false errors, above all in Kotlin, because it now

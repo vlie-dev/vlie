@@ -219,7 +219,11 @@ fn flat_document_symbols_use_the_document_symbol_capability() {
     });
     let value = json!([{"name": "T", "kind": 26, "deprecated": true,
         "location": {"uri": "file:///A.java", "range": {}}}]);
-    let document = filtered(Some(capabilities.clone()), "textDocument/documentSymbol", value.clone());
+    let document = filtered(
+        Some(capabilities.clone()),
+        "textDocument/documentSymbol",
+        value.clone(),
+    );
     assert_eq!(document[0]["kind"], 26);
     assert_eq!(document[0]["tags"], json!([1]));
     assert!(document[0].get("deprecated").is_none());
@@ -235,7 +239,11 @@ fn resolved_actions_filter_diagnostics_and_preference_like_offered_actions() {
     }}});
     let action = json!({"title": "fix", "isPreferred": true, "data": 1,
         "diagnostics": [{"message": {"kind": "markdown", "value": "text"}, "tags": [1]}]});
-    let offered = filtered(Some(capabilities.clone()), "textDocument/codeAction", json!([action.clone()]));
+    let offered = filtered(
+        Some(capabilities.clone()),
+        "textDocument/codeAction",
+        json!([action.clone()]),
+    );
     let resolved = filtered(Some(capabilities), "codeAction/resolve", action);
     assert_eq!(resolved, offered[0]);
     assert_eq!(resolved["diagnostics"][0], json!({"message": "text"}));
@@ -277,27 +285,41 @@ fn diagnostic_markup_is_downgraded_to_plain_text_for_unsupported_clients() {
                 "relatedDocuments": {"file:///B.java": {"kind": "full", "items": messages}}
             }),
         );
-        assert_eq!(pulled["items"], *expected, "markup support {markup_support}");
-        assert_eq!(pulled["relatedDocuments"]["file:///B.java"]["items"], *expected,
-            "markup support {markup_support}");
+        assert_eq!(
+            pulled["items"], *expected,
+            "markup support {markup_support}"
+        );
+        assert_eq!(
+            pulled["relatedDocuments"]["file:///B.java"]["items"], *expected,
+            "markup support {markup_support}"
+        );
         let workspace = filtered(
             Some(capabilities.clone()),
             "workspace/diagnostic",
             json!({"items": [{"kind": "full", "items": messages}]}),
         );
-        assert_eq!(workspace["items"][0]["items"], *expected, "markup support {markup_support}");
+        assert_eq!(
+            workspace["items"][0]["items"], *expected,
+            "markup support {markup_support}"
+        );
         let action = filtered(
             Some(capabilities.clone()),
             "textDocument/codeAction",
             json!([{"title": "Fix", "diagnostics": messages}]),
         );
-        assert_eq!(action[0]["diagnostics"], *expected, "markup support {markup_support}");
+        assert_eq!(
+            action[0]["diagnostics"], *expected,
+            "markup support {markup_support}"
+        );
         let resolved = filtered(
             Some(capabilities),
             "codeAction/resolve",
             json!({"title": "Fix", "diagnostics": messages}),
         );
-        assert_eq!(resolved["diagnostics"], *expected, "markup support {markup_support}");
+        assert_eq!(
+            resolved["diagnostics"], *expected,
+            "markup support {markup_support}"
+        );
     }
 }
 
@@ -305,7 +327,8 @@ fn diagnostic_markup_is_downgraded_to_plain_text_for_unsupported_clients() {
 fn dynamic_registration_is_scoped_to_the_actual_feature_path() {
     let negotiated = Negotiated::of(&json!({"textDocument.hover": {"dynamicRegistration": true}}));
     assert!(!negotiated.registers_dynamically(&["textDocument", "hover"]));
-    let negotiated = Negotiated::of(&json!({"textDocument": {"hover": {"dynamicRegistration": true}}}));
+    let negotiated =
+        Negotiated::of(&json!({"textDocument": {"hover": {"dynamicRegistration": true}}}));
     assert!(negotiated.registers_dynamically(&["textDocument", "hover"]));
 }
 
@@ -315,7 +338,11 @@ fn kind_fallback_stays_in_a_restricted_client_value_set() {
         "documentSymbol": {"symbolKind": {"valueSet": [5]}},
         "completion": {"completionItemKind": {"valueSet": [1]}}
     }});
-    let symbols = filtered(Some(caps.clone()), "textDocument/documentSymbol", json!([{"kind": 6}]));
+    let symbols = filtered(
+        Some(caps.clone()),
+        "textDocument/documentSymbol",
+        json!([{"kind": 6}]),
+    );
     assert_eq!(symbols[0]["kind"], 5);
     let completion = filtered(Some(caps), "textDocument/completion", json!([{"kind": 2}]));
     assert_eq!(completion[0]["kind"], 1);
@@ -333,11 +360,18 @@ fn completion_item_edit_modes_and_optional_fields_follow_declared_support() {
         "insertTextModeSupport": {"valueSet": [2]}, "preselectSupport": true,
         "commitCharactersSupport": true
     }}}});
-    assert_eq!(filtered(Some(caps), "completionItem/resolve", item.clone()), item);
+    assert_eq!(
+        filtered(Some(caps), "completionItem/resolve", item.clone()),
+        item
+    );
     let caps = json!({"textDocument": {"completion": {"completionItem": {
         "insertTextModeSupport": {"valueSet": [1]}
     }}}});
-    assert!(filtered(Some(caps), "completionItem/resolve", item).get("insertTextMode").is_none());
+    assert!(
+        filtered(Some(caps), "completionItem/resolve", item)
+            .get("insertTextMode")
+            .is_none()
+    );
 }
 
 #[test]
@@ -349,11 +383,23 @@ fn preferred_plaintext_markup_removes_commonmark_syntax() {
     }});
     let markup = json!({"kind": "markdown", "value": "**name** `value`"});
     let expected = json!({"kind": "plaintext", "value": "name value"});
-    let hover = filtered(Some(caps.clone()), "textDocument/hover", json!({"contents": markup.clone()}));
+    let hover = filtered(
+        Some(caps.clone()),
+        "textDocument/hover",
+        json!({"contents": markup.clone()}),
+    );
     assert_eq!(hover["contents"], expected);
-    let item = filtered(Some(caps.clone()), "completionItem/resolve", json!({"documentation": markup.clone()}));
+    let item = filtered(
+        Some(caps.clone()),
+        "completionItem/resolve",
+        json!({"documentation": markup.clone()}),
+    );
     assert_eq!(item["documentation"], expected);
-    let help = filtered(Some(caps), "textDocument/signatureHelp", json!({"signatures": [{"documentation": markup}]}));
+    let help = filtered(
+        Some(caps),
+        "textDocument/signatureHelp",
+        json!({"signatures": [{"documentation": markup}]}),
+    );
     assert_eq!(help["signatures"][0]["documentation"], expected);
 }
 
@@ -366,7 +412,10 @@ fn large_numeric_capability_sets_keep_distinct_supported_choices() {
     operations.extend(["unknown", "create", "rename"]);
     filter.set_client(json!({"textDocument": {"documentSymbol": {"symbolKind": {"valueSet": kinds}}},
         "workspace": {"workspaceEdit": {"documentChanges": true, "resourceOperations": operations}}}));
-    assert_eq!(filter.value_set(&["textDocument", "documentSymbol", "symbolKind"]), Some([Value::from(26), Value::from(5)].as_slice()));
+    assert_eq!(
+        filter.value_set(&["textDocument", "documentSymbol", "symbolKind"]),
+        Some([Value::from(26), Value::from(5)].as_slice())
+    );
     assert_eq!(filter.negotiated().resource_operations.len(), 2);
     assert!(filter.negotiated().takes_resource_operation("rename"));
     assert!(filter.negotiated().takes_resource_operation("create"));

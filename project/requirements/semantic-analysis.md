@@ -1945,13 +1945,11 @@ A stack overflow kills the process, so no error handler can contain it.
   crates/vlie-lsp/tests/it/lifecycle/watched_files.rs,
   crates/vlie-project/src/sync/nested/ownership_tests.rs,
   crates/vlie-workspace/tests/it/kotlin_compilations.rs,
-  tests/it/multiplatform.rs,
-  crates/vlie-workspace/src/kmp_metadata.rs,
+  tests/it/multiplatform.rs, crates/vlie-workspace/src/kmp_metadata.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
   crates/vlie-workspace/src/bootstrap/layout/tests.rs,
-  tests/it/kmp_metadata.rs,
-  crates/vlie-lsp/src/disk_sync/membership.rs]
+  tests/it/kmp_metadata.rs, crates/vlie-lsp/src/disk_sync/membership.rs]
 
 A source file that belongs to more than one compilation, such as a
 Kotlin multiplatform common source set compiled for several targets,

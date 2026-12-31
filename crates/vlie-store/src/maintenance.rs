@@ -14,7 +14,10 @@ use heed::{CommitOrAbort, CompactionOption, Env, EnvFlags, EnvOpenOptions, RoTxn
 
 use crate::lock::{WRITE_LOCK_FILE, read_holder, record_holder};
 use crate::open::META_WRITER;
-use crate::{Db, META_USED, OPEN_STORES, StoreError, StorePathGuard, Table, doubled_map_size, format_path, sys};
+use crate::{
+    Db, META_USED, OPEN_STORES, StoreError, StorePathGuard, Table, doubled_map_size, format_path,
+    sys,
+};
 
 const LAST_COMPACTION: &[u8] = b"last-compaction";
 
@@ -473,10 +476,7 @@ fn writer_lock(path: &Path, mode: LockMode) -> Result<Option<File>, StoreError> 
     }
 }
 
-fn exclusive_maintenance(
-    path: &Path,
-    key: &Path,
-) -> Result<(Option<File>, File), StoreError> {
+fn exclusive_maintenance(path: &Path, key: &Path) -> Result<(Option<File>, File), StoreError> {
     let writer = writer_lock(path, LockMode::Exclusive)?;
     let store = OPEN_STORES.lock().remove(key);
     if let Some(store) = store {

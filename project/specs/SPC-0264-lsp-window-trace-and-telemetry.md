@@ -27,9 +27,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                      |
+| Field          | Value                                                                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                          |
 | Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/vlie-common/src/context.rs`, and `crates/vlied/src/logging.rs` (`init`) |
 
 All LSP window channels (`window/logMessage`, `window/showMessage`,
@@ -98,9 +98,9 @@ The LSP bridge logs reconnects to its own stderr and ends work-done
 progress from a lost daemon connection before replaying the editor state
 (SPC-0755).
 
-- **Sessions of one process (`logging/scope.rs::Scope`)**: The daemon serves
-  several sessions in one process (`SPC-0755`). Each session has a
-  `Scope`, which carries the session's stderr and is the context
+- **Sessions of one process (`logging/scope.rs::Scope`)**: The daemon
+  serves several sessions in one process (`SPC-0755`). Each session has
+  a `Scope`, which carries the session's stderr and is the context
   (`vlie_common::context`) of the threads that work for it. Work that a
   session hands to another thread takes the context along: each poll of
   a session task on the shared runtime, executor jobs, the analysis
@@ -286,11 +286,11 @@ progress from a lost daemon connection before replaying the editor state
 
 ## Failure paths
 
-| Source                                          | Current behavior                                                                       |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Client refuses `window/workDoneProgress/create` | Work runs immediately with a silent `Progress` (`token: None`)                         |
-| Client lacks `window.workDoneProgress`          | Work runs immediately without progress notifications                                   |
-| Build-file sync prompt unanswered or declined   | The server records `(path, ContentHash)` and asks again when the file content changes. |
-| Failure prompt unanswered or dismissed          | The folder stays in the failed condition until a later sync publishes a model.         |
-| `window/showDocument` fails, is rejected or returns `success: false` | Reported through `window/logMessage` at Warning; command already returned `null` |
-| Invalid `VLIE_LOG` / `RUST_LOG` filter          | Warning printed once to stderr; falls back to `warn`                                   |
+| Source                                                               | Current behavior                                                                       |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Client refuses `window/workDoneProgress/create`                      | Work runs immediately with a silent `Progress` (`token: None`)                         |
+| Client lacks `window.workDoneProgress`                               | Work runs immediately without progress notifications                                   |
+| Build-file sync prompt unanswered or declined                        | The server records `(path, ContentHash)` and asks again when the file content changes. |
+| Failure prompt unanswered or dismissed                               | The folder stays in the failed condition until a later sync publishes a model.         |
+| `window/showDocument` fails, is rejected or returns `success: false` | Reported through `window/logMessage` at Warning; command already returned `null`       |
+| Invalid `VLIE_LOG` / `RUST_LOG` filter                               | Warning printed once to stderr; falls back to `warn`                                   |

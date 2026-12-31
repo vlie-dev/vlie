@@ -40,7 +40,10 @@ pub(super) fn translate_message(
 /// must not be mistaken for a path.
 fn file_reference(text: &str, required_uri: bool) -> bool {
     vlie_lsp::uri::is_file_uri(text)
-        && (required_uri || text.split_once(':').is_some_and(|(_, rest)| rest.starts_with('/')))
+        && (required_uri
+            || text
+                .split_once(':')
+                .is_some_and(|(_, rest)| rest.starts_with('/')))
 }
 
 fn translate_value(
@@ -51,7 +54,10 @@ fn translate_value(
     field: Option<&str>,
 ) -> io::Result<()> {
     // These fields contain source or prose, including structured markup.
-    if matches!(field, Some("text" | "newText" | "insertText" | "message" | "documentation" | "detail")) {
+    if matches!(
+        field,
+        Some("text" | "newText" | "insertText" | "message" | "documentation" | "detail")
+    ) {
         return Ok(());
     }
     match value {
@@ -59,19 +65,50 @@ fn translate_value(
             // These scalar fields are text or opaque identities, even if a
             // client chose a string that looks like a URI. A structured
             // label or command can still carry a location or arguments.
-            if matches!(field, Some(
-                "title" | "name" | "label" | "description" | "tooltip"
-                | "id" | "token" | "workDoneToken" | "partialResultToken"
-                | "resultId" | "previousResultId" | "annotationId" | "method" | "command"
-                | "source" | "kind" | "code" | "languageId" | "identifier"
-                | "sortText" | "filterText" | "version"
-            )) {
+            if matches!(
+                field,
+                Some(
+                    "title"
+                        | "name"
+                        | "label"
+                        | "description"
+                        | "tooltip"
+                        | "id"
+                        | "token"
+                        | "workDoneToken"
+                        | "partialResultToken"
+                        | "resultId"
+                        | "previousResultId"
+                        | "annotationId"
+                        | "method"
+                        | "command"
+                        | "source"
+                        | "kind"
+                        | "code"
+                        | "languageId"
+                        | "identifier"
+                        | "sortText"
+                        | "filterText"
+                        | "version"
+                )
+            ) {
                 return Ok(());
             }
-            let required_uri = matches!(field, Some(
-                "uri" | "rootUri" | "targetUri" | "scopeUri" | "oldUri" | "newUri"
-                | "document" | "href" | "target" | "baseUri"
-            ));
+            let required_uri = matches!(
+                field,
+                Some(
+                    "uri"
+                        | "rootUri"
+                        | "targetUri"
+                        | "scopeUri"
+                        | "oldUri"
+                        | "newUri"
+                        | "document"
+                        | "href"
+                        | "target"
+                        | "baseUri"
+                )
+            );
             if file_reference(text, required_uri) {
                 *text = translate_uri(text, paths, direction, workspace)?;
             }
@@ -85,9 +122,11 @@ fn translate_value(
             let uri_keys = matches!(field, Some("changes" | "relatedDocuments"));
             // The string value of a markup or label part is display text.
             // Other structured fields in a label can name file locations.
-            let text_value = field == Some("label") || matches!(
-                object.get("kind").and_then(Value::as_str), Some("markdown" | "plaintext")
-            );
+            let text_value = field == Some("label")
+                || matches!(
+                    object.get("kind").and_then(Value::as_str),
+                    Some("markdown" | "plaintext")
+                );
             let previous = std::mem::take(object);
             for (key, mut value) in previous {
                 let key = if field != Some("changeAnnotations") && file_reference(&key, uri_keys) {
@@ -141,4 +180,3 @@ fn translate_uri(
     };
     Ok(vlie_lsp::uri::from_path(&translated).0)
 }
-

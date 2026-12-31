@@ -95,7 +95,10 @@ pub(super) fn discovered(
     );
     state.workspace.layout = discovery.into_layout();
     state.workspace.membership.arrived = std::mem::take(&mut summary.arrived);
-    state.workspace.usages.retire(&state.workspace.db, &state.workspace.vfs, &summary);
+    state
+        .workspace
+        .usages
+        .retire(&state.workspace.db, &state.workspace.vfs, &summary);
     for &file in &summary.added {
         state.workspace.usages.track(&state.workspace.vfs, file);
     }
@@ -138,9 +141,9 @@ pub(crate) fn reconcile_now(state: &mut ServerState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::disk_sync::tests::{members, open, state_over, sync};
     use std::path::Path;
     use vlie_vfs::ChangeKind;
-    use crate::disk_sync::tests::{members, open, state_over, sync};
 
     /// REQ-8259, REQ-8266: a new file an editor opened and saved stays out
     /// of the workspace's list while open, since the editor holds its text,

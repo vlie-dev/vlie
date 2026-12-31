@@ -97,11 +97,11 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   (`Negotiated::code_lens_resolve_command`), `textDocument/codeLens`
   returns each lens with its `range` and a `ResolveData` payload
   (`ResolveItem::Lens { symbol: SymbolId, counts: LensKind }`), and
-  `codeLens/resolve` computes the locations and attaches the command.
-  A lens with an existing command or a client without command resolve
-  support returns unchanged from the resolve request.
-  Lazy resolution avoids running hundreds of workspace searches before
-  rendering a large file.
+  `codeLens/resolve` computes the locations and attaches the command. A
+  lens with an existing command or a client without command resolve
+  support returns unchanged from the resolve request. Lazy resolution
+  avoids running hundreds of workspace searches before rendering a large
+  file.
 - Otherwise, `textDocument/codeLens` computes counts eagerly in the
   initial response.
 - Every resolved lens attaches command `vlie.showReferences` with title
@@ -116,9 +116,10 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   payload, it computes the current count directly. After an edit, the
   `SymbolId` must resolve and the current list from
   `vlie_service::lenses::code_lenses` or `library_code_lenses` must
-  contain that symbol with the same lens kind at the lens's range in the negotiated position
-  encoding. Otherwise the server returns `-32801 ContentModified` and
-  the client requests a fresh lens list. The
+  contain that symbol with the same lens kind at the lens's range in the
+  negotiated position encoding. Otherwise the server returns
+  `-32801 ContentModified` and the client requests a fresh lens list.
+  The
   [Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs)
   `code_lens_resolve_checks_the_declaration_range_after_edits` covers
   moved and deleted declarations and edits that preserve the range.

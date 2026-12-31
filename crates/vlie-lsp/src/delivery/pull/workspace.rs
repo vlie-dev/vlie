@@ -123,7 +123,9 @@ pub(super) fn workspace_pull(
     let batch = Batch::new(state, ordered);
     let cache = state.workspace.diagnostics.clone();
     let generation = cache.lock().generation();
-    let stream = params.partial_result_params.partial_result_token
+    let stream = params
+        .partial_result_params
+        .partial_result_token
         .and_then(|token| state.client.partial_sender(token));
     let client = state.client.clone();
     let answered = on_snapshot_resuming::<WorkspaceDiagnosticRequest, _, _>(
@@ -142,7 +144,12 @@ pub(super) fn workspace_pull(
             // without holding the cache mutex across any Salsa query.
             let available: Vec<bool> = ordered
                 .iter()
-                .map(|target| target.views.iter().any(|&id| first.lookup_file(id).is_some()))
+                .map(|target| {
+                    target
+                        .views
+                        .iter()
+                        .any(|&id| first.lookup_file(id).is_some())
+                })
                 .collect();
             let mut cached_slots: Vec<Option<Vec<CachedReport>>> = vec![None; ordered.len()];
             let mut uncached: Vec<Target> = Vec::new();
@@ -290,7 +297,11 @@ pub(super) fn workspace_pull(
                 pulled.emit(uri::from_path(&path), None, report);
             }
             pulled.clear_unreported();
-            Some(pulled.finish().map(|items| WorkspaceDiagnosticReport { items }))
+            Some(
+                pulled
+                    .finish()
+                    .map(|items| WorkspaceDiagnosticReport { items }),
+            )
         },
     );
     async move { answered.await? }
@@ -412,13 +423,18 @@ mod tests {
         let missing_uri = uri::from_path(&missing);
         let mut wire = crate::guard::tests::Wire::serve(move |router| {
             router.request::<MissingSource, _>(move |state, _| {
-                let file = state.workspace.vfs.intern_file(&missing, FileLanguage::Java);
+                let file = state
+                    .workspace
+                    .vfs
+                    .intern_file(&missing, FileLanguage::Java);
                 state.internal_change();
                 state.before_db_mutation(crate::guard::Update::Disk);
                 let workspace = state.workspace.db.workspace().unwrap();
                 let mut files = workspace.files(&state.workspace.db).to_vec();
                 files.insert(0, file);
-                workspace.set_files(&mut state.workspace.db).to(files.into());
+                workspace
+                    .set_files(&mut state.workspace.db)
+                    .to(files.into());
                 std::future::ready(Ok(Value::Null))
             });
         });
@@ -427,22 +443,34 @@ mod tests {
             "rootUri": uri::from_path(root.path()),
             "capabilities": {"textDocument": {"diagnostic": {}}},
             "trace": "messages"
-        })).await;
+        }))
+        .await;
         wire.wait_for_usage_collection().await;
-        wire.send_request(1, "test/missingSource", Value::Null).await;
+        wire.send_request(1, "test/missingSource", Value::Null)
+            .await;
         assert!(wire.response(1).await.get("result").is_some());
-        wire.send_request(2, "workspace/diagnostic", json!({
-            "previousResultIds": [{"uri": missing_uri, "value": "previous"}]
-        })).await;
+        wire.send_request(
+            2,
+            "workspace/diagnostic",
+            json!({
+                "previousResultIds": [{"uri": missing_uri, "value": "previous"}]
+            }),
+        )
+        .await;
         let response = wire.response(2).await;
-        let items = response["result"]["items"].as_array().expect("full workspace result");
+        let items = response["result"]["items"]
+            .as_array()
+            .expect("full workspace result");
         assert_eq!(items[0]["uri"], json!(missing_uri));
         assert_eq!(items[0]["items"], json!([]));
         for path in [&java, &kotlin] {
             let uri = json!(uri::from_path(path));
-            assert!(items.iter().any(|item| {
-                item["uri"] == uri && item["items"].as_array().is_some_and(|d| !d.is_empty())
-            }), "missing later diagnostics for {path:?}: {response}");
+            assert!(
+                items.iter().any(|item| {
+                    item["uri"] == uri && item["items"].as_array().is_some_and(|d| !d.is_empty())
+                }),
+                "missing later diagnostics for {path:?}: {response}"
+            );
         }
     }
 
@@ -481,11 +509,14 @@ mod tests {
         assert_eq!(pulled.finish().unwrap().len(), PARTIAL_CHUNK + 1);
 
         let token = gen_lsp_types::ProgressToken::Int(1);
-        let _guard = client.partials().register(
-            token.clone(),
-            "workspace/diagnostic",
-            async_lsp::RequestId::Number(1),
-        ).unwrap();
+        let _guard = client
+            .partials()
+            .register(
+                token.clone(),
+                "workspace/diagnostic",
+                async_lsp::RequestId::Number(1),
+            )
+            .unwrap();
         let stream = client.partial_sender(token).unwrap();
         let mut pulled = Pulled::new(&client, Some(&stream), &previous);
         for i in 0..=PARTIAL_CHUNK {
@@ -493,6 +524,9 @@ mod tests {
         }
         // The first chunk went out, and the last file waits for the next.
         assert_eq!(pulled.items.len(), 1);
-        assert!(pulled.finish().unwrap().is_empty(), "the last chunk streamed");
+        assert!(
+            pulled.finish().unwrap().is_empty(),
+            "the last chunk streamed"
+        );
     }
 }

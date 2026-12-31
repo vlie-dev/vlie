@@ -89,9 +89,8 @@ impl SnapshotGuard {
     /// can drop it while the run waits for a thread.
     pub(crate) fn hand_off(&mut self, snapshot: VlieDatabase) -> Claim {
         if self.unclaimed.len() >= self.purge_at {
-            self.unclaimed.retain(|slot| {
-                slot.upgrade().is_some_and(|slot| slot.lock().is_some())
-            });
+            self.unclaimed
+                .retain(|slot| slot.upgrade().is_some_and(|slot| slot.lock().is_some()));
             // Reuse small slot allocations across sequential requests.
             if self.unclaimed.capacity() > 64
                 && self.unclaimed.len().saturating_mul(4) < self.unclaimed.capacity()

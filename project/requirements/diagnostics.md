@@ -837,8 +837,7 @@ flicker.
   tests/diagnostics/java/33-compilation/IncompleteClasspath.java,
   tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt,
   tests/diagnostics/java/33-compilation/MissingPlatformLibrary.java,
-  tests/it/smoke.rs,
-  tests/it/sync_cli.rs,
+  tests/it/smoke.rs, tests/it/sync_cli.rs,
   crates/vlie-lsp/src/delivery/configuration.rs]
 
 A missing stdlib class or missing dependency class SHOULD be reported as

@@ -1015,8 +1015,14 @@ async fn kotlin_structure_requests_answer_an_open_document() {
 #[tokio::test]
 async fn folding_ranges_honor_the_clients_limit() {
     for (name, text) in [
-        ("A.java", "/* comment\n continues */\nimport java.util.List;\nimport java.util.Map;\nclass A {\n void f() {\n  int x = 1;\n }\n}\n"),
-        ("A.kt", "/* comment\n continues */\nimport kotlin.collections.List\nimport kotlin.collections.Map\nclass A {\n fun f() {\n  val x = 1\n }\n}\n"),
+        (
+            "A.java",
+            "/* comment\n continues */\nimport java.util.List;\nimport java.util.Map;\nclass A {\n void f() {\n  int x = 1;\n }\n}\n",
+        ),
+        (
+            "A.kt",
+            "/* comment\n continues */\nimport kotlin.collections.List\nimport kotlin.collections.Map\nclass A {\n fun f() {\n  val x = 1\n }\n}\n",
+        ),
     ] {
         for limit in [0, 1, 2, 4] {
             let case = format!("{name}, limit {limit}");
@@ -1034,20 +1040,40 @@ async fn folding_ranges_honor_the_clients_limit() {
             let (mut client, _workspace, uris) = session_on(&[(name, text)], caps).await;
             client.server_request(MARKER).await;
             if refresh {
-                let request = client.server_request("workspace/foldingRange/refresh").await;
+                let request = client
+                    .server_request("workspace/foldingRange/refresh")
+                    .await;
                 assert!(request["params"].is_null(), "{request}");
             }
-            let response = client.request(
-                2, "textDocument/foldingRange",
-                json!({"textDocument": {"uri": uris[0]}})
-            ).await;
+            let response = client
+                .request(
+                    2,
+                    "textDocument/foldingRange",
+                    json!({"textDocument": {"uri": uris[0]}}),
+                )
+                .await;
             let folds = response["result"].as_array().unwrap();
             assert_eq!(folds.len(), limit, "{response}");
-            assert!(folds.iter().all(|fold| fold.get("startCharacter").is_none()), "{case}: {response}");
+            assert!(
+                folds
+                    .iter()
+                    .all(|fold| fold.get("startCharacter").is_none()),
+                "{case}: {response}"
+            );
             let kinds: Vec<_> = folds.iter().map(|fold| fold["kind"].as_str()).collect();
-            assert_eq!(kinds, [Some("comment"), Some("imports"), None, None][..limit], "{case}: {response}");
+            assert_eq!(
+                kinds,
+                [Some("comment"), Some("imports"), None, None][..limit],
+                "{case}: {response}"
+            );
             if !refresh {
-                assert!(client.skipped.iter().all(|message| message["method"] != "workspace/foldingRange/refresh"), "{case}");
+                assert!(
+                    client
+                        .skipped
+                        .iter()
+                        .all(|message| message["method"] != "workspace/foldingRange/refresh"),
+                    "{case}"
+                );
             }
             finish_session(&mut client, 3).await;
         }
@@ -1607,9 +1633,9 @@ async fn kotlin_hierarchy_items_round_trip() {
         json!({"line": 1, "character": column})
     );
     let caller = &incoming["result"][0]["from"];
-    let outgoing = client.request(
-        6, "callHierarchy/outgoingCalls", json!({"item": caller})
-    ).await;
+    let outgoing = client
+        .request(6, "callHierarchy/outgoingCalls", json!({"item": caller}))
+        .await;
     assert_eq!(outgoing["result"][0]["to"]["name"], "run", "{outgoing}");
     let (answer, partial) = client
         .streamed(7, "callHierarchy/outgoingCalls", json!({"item": caller}))
@@ -1644,7 +1670,11 @@ async fn kotlin_signature_help_marks_no_parameter_past_the_end() {
                 "{help}"
             );
             let result = &help["result"];
-            let (active, absent) = if per_signature { (signature, result) } else { (result, signature) };
+            let (active, absent) = if per_signature {
+                (signature, result)
+            } else {
+                (result, signature)
+            };
             assert_eq!(active.get("activeParameter").cloned(), expected, "{help}");
             assert!(absent.get("activeParameter").is_none(), "{help}");
         }
@@ -2275,7 +2305,13 @@ async fn kotlin_semantic_tokens_answer_a_delta() {
             .is_some_and(|d| !d.is_empty() && d.len() % 5 == 0),
         "{delta}"
     );
-    let updated = client.request(4, "textDocument/semanticTokens/full", json!({"textDocument": document})).await;
+    let updated = client
+        .request(
+            4,
+            "textDocument/semanticTokens/full",
+            json!({"textDocument": document}),
+        )
+        .await;
     assert_semantic_delta(&full["result"], &delta["result"], &updated["result"]);
 }
 
@@ -3665,7 +3701,9 @@ async fn a_completion_import_comes_on_resolve_when_the_client_resolves_it() {
                     "{}: listed with its import: {helper}",
                     user.0
                 );
-                let resolved = client.request(70, "completionItem/resolve", helper.clone()).await;
+                let resolved = client
+                    .request(70, "completionItem/resolve", helper.clone())
+                    .await;
                 assert!(
                     edits(&resolved["result"]).contains(import),
                     "{}: {resolved}",
@@ -3673,7 +3711,11 @@ async fn a_completion_import_comes_on_resolve_when_the_client_resolves_it() {
                 );
                 helper["additionalTextEdits"] = json!([]);
                 let resolved = client.request(71, "completionItem/resolve", helper).await;
-                assert_eq!(resolved["result"]["additionalTextEdits"], json!([]), "{resolved}");
+                assert_eq!(
+                    resolved["result"]["additionalTextEdits"],
+                    json!([]),
+                    "{resolved}"
+                );
             } else {
                 assert!(edits(&helper).contains(import), "{}: {helper}", user.0);
             }
@@ -3697,10 +3739,17 @@ async fn completion_resolve_honors_the_import_capability() {
         },
     );
     let result = client
-        .request(2, "completionItem/resolve", json!({"label": "Helper", "data": data}))
+        .request(
+            2,
+            "completionItem/resolve",
+            json!({"label": "Helper", "data": data}),
+        )
         .await;
     assert!(result.get("error").is_none(), "{result}");
-    assert!(result["result"].get("additionalTextEdits").is_none(), "{result}");
+    assert!(
+        result["result"].get("additionalTextEdits").is_none(),
+        "{result}"
+    );
 }
 
 /// A malformed lazy import must not resolve successfully without its edit.
@@ -3720,7 +3769,13 @@ async fn completion_resolve_reports_a_refused_import() {
                 import: Some("p.(".to_owned()),
             },
         );
-        let answer = client.request(2, "completionItem/resolve", json!({"label": "Helper", "data": data})).await;
+        let answer = client
+            .request(
+                2,
+                "completionItem/resolve",
+                json!({"label": "Helper", "data": data}),
+            )
+            .await;
         assert_eq!(answer["error"]["code"], -32803, "{name}: {answer}");
     }
 }
@@ -3911,12 +3966,22 @@ async fn semantic_range_includes_a_token_overlapping_a_character_boundary() {
         ("A.kt", "// comment\nclass A\n"),
     ] {
         let (mut client, _workspace, uris) = session_on(&[(name, source)], json!({})).await;
-        let result = client.request(2, "textDocument/semanticTokens/range", json!({
-            "textDocument": {"uri": uris[0]},
-            "range": { "start": {"line": 0, "character": 3},
-                       "end": {"line": 0, "character": 5} }
-        })).await;
-        assert_eq!(result["result"]["data"], json!([0, 0, 10, 13, 0]), "{name}: {result}");
+        let result = client
+            .request(
+                2,
+                "textDocument/semanticTokens/range",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "range": { "start": {"line": 0, "character": 3},
+                               "end": {"line": 0, "character": 5} }
+                }),
+            )
+            .await;
+        assert_eq!(
+            result["result"]["data"],
+            json!([0, 0, 10, 13, 0]),
+            "{name}: {result}"
+        );
         finish_session(&mut client, 3).await;
     }
 }
@@ -4028,14 +4093,23 @@ async fn inline_completion_suggests_the_first_candidate() {
             (("country", item["range"].clone()), false),
             (("counter", item["range"].clone()), false),
             (("count", other_range), false),
-        ].into_iter().enumerate() {
-            let result = client.request(100 + index as i64, "textDocument/inlineCompletion", json!({
-                "textDocument": {"uri": uris[0]},
-                "position": at,
-                "context": {"triggerKind": 2, "selectedCompletionInfo": {
-                    "range": range, "text": selected
-                }}
-            })).await;
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let result = client
+                .request(
+                    100 + index as i64,
+                    "textDocument/inlineCompletion",
+                    json!({
+                        "textDocument": {"uri": uris[0]},
+                        "position": at,
+                        "context": {"triggerKind": 2, "selectedCompletionInfo": {
+                            "range": range, "text": selected
+                        }}
+                    }),
+                )
+                .await;
             if allowed {
                 assert_eq!(result["result"][0], *item, "{name}: {result}");
             } else {
@@ -4969,11 +5043,23 @@ async fn declaration_honors_link_support() {
             let item = &found["result"][0];
             if links {
                 assert_eq!(item["targetUri"], json!(uris[1]), "{found}");
-                assert_eq!(item["targetSelectionRange"]["start"], json!({"line": 0, "character": 6}), "{case}: {found}");
-                assert_eq!(item["originSelectionRange"]["start"], position(files[0].1, "Target"), "{case}: {found}");
+                assert_eq!(
+                    item["targetSelectionRange"]["start"],
+                    json!({"line": 0, "character": 6}),
+                    "{case}: {found}"
+                );
+                assert_eq!(
+                    item["originSelectionRange"]["start"],
+                    position(files[0].1, "Target"),
+                    "{case}: {found}"
+                );
             } else {
                 assert_eq!(item["uri"], json!(uris[1]), "{found}");
-                assert_eq!(item["range"]["start"], json!({"line": 0, "character": 6}), "{case}: {found}");
+                assert_eq!(
+                    item["range"]["start"],
+                    json!({"line": 0, "character": 6}),
+                    "{case}: {found}"
+                );
             }
         }
     }
@@ -5620,7 +5706,9 @@ async fn source_archive_refreshes_a_stub(language: &str, file: &str, a_text: &st
     // A folder change reindexes the workspace, as a finished sync does.
     // A refusal, or an acknowledgement without a new fetch, does not
     // establish that the client now has the new library text.
-    client.withheld.push("workspace/textDocumentContent/refresh".into());
+    client
+        .withheld
+        .push("workspace/textDocumentContent/refresh".into());
     for attempt in 0..3 {
         client
             .notify(
@@ -6120,7 +6208,10 @@ async fn organize_imports_and_fix_all_are_source_actions() {
         }
         let mut malformed = organize;
         malformed["data"] = json!({"v": 0});
-        let resolved = session.client.request(8, "codeAction/resolve", malformed.clone()).await;
+        let resolved = session
+            .client
+            .request(8, "codeAction/resolve", malformed.clone())
+            .await;
         assert_eq!(resolved["result"], malformed);
     }
 }
@@ -6998,9 +7089,9 @@ async fn hierarchy_items_round_trip() {
     assert_eq!(answer["result"], json!([]), "{answer}");
     assert_eq!(partial, [incoming["result"].clone()]);
     let caller = &incoming["result"][0]["from"];
-    let outgoing = client.request(
-        7, "callHierarchy/outgoingCalls", json!({"item": caller})
-    ).await;
+    let outgoing = client
+        .request(7, "callHierarchy/outgoingCalls", json!({"item": caller}))
+        .await;
     assert_eq!(outgoing["result"][0]["to"]["name"], "run", "{outgoing}");
     let (answer, partial) = client
         .streamed(8, "callHierarchy/outgoingCalls", json!({"item": caller}))
@@ -7042,13 +7133,23 @@ async fn streamed_symbols_honor_tag_support() {
             let symbol = &whole["result"][0];
             assert_eq!(symbol["kind"], 5, "{case}");
             assert_eq!(symbol["location"]["uri"], uris[0], "{case}");
-            assert_eq!(wire_ascii_text(file.1, &symbol["location"]["range"]), "Widget", "{case}");
-            assert_eq!(symbol.get("tags").cloned(), (tags == json!([1])).then(|| json!([1])), "{case}");
+            assert_eq!(
+                wire_ascii_text(file.1, &symbol["location"]["range"]),
+                "Widget",
+                "{case}"
+            );
+            assert_eq!(
+                symbol.get("tags").cloned(),
+                (tags == json!([1])).then(|| json!([1])),
+                "{case}"
+            );
             assert!(symbol.get("data").is_none(), "{case}");
             let (answer, partial) = client.streamed(3, "workspace/symbol", query).await;
             assert_eq!(answer["result"], json!([]), "{answer}");
             assert_eq!(partial, [whole["result"].clone()], "{case}");
-            let resolved = client.request(4, "workspaceSymbol/resolve", symbol.clone()).await;
+            let resolved = client
+                .request(4, "workspaceSymbol/resolve", symbol.clone())
+                .await;
             assert_eq!(resolved["result"], *symbol, "{case}");
         }
     }
@@ -7077,7 +7178,11 @@ async fn signature_help_marks_no_parameter_past_the_end() {
             let signature = &help["result"]["signatures"][0];
             assert_eq!(signature["label"], json!("one(int a)"), "{help}");
             let result = &help["result"];
-            let (active, absent) = if per_signature { (signature, result) } else { (result, signature) };
+            let (active, absent) = if per_signature {
+                (signature, result)
+            } else {
+                (result, signature)
+            };
             assert_eq!(active.get("activeParameter").cloned(), expected, "{help}");
             assert!(absent.get("activeParameter").is_none(), "{help}");
         }
@@ -7121,7 +7226,10 @@ async fn signature_label_offsets_are_always_utf16() {
         assert!(label[..start].contains("café"), "{help}");
         assert_eq!(
             signature["parameters"][1]["label"],
-            json!([label[..start].encode_utf16().count(), label[..end].encode_utf16().count()]),
+            json!([
+                label[..start].encode_utf16().count(),
+                label[..end].encode_utf16().count()
+            ]),
             "{help}"
         );
     }
@@ -7198,10 +7306,13 @@ async fn semantic_tokens_split_bare_cr_for_single_line_clients() {
     let lines: Vec<_> = text.split('\r').collect();
     for name in ["A.java", "A.kt"] {
         let (mut client, _workspace, uris) = session_on(&[(name, text)], json!({})).await;
-        let full = client.request(
-            2, "textDocument/semanticTokens/full",
-            json!({"textDocument": {"uri": uris[0]}})
-        ).await;
+        let full = client
+            .request(
+                2,
+                "textDocument/semanticTokens/full",
+                json!({"textDocument": {"uri": uris[0]}}),
+            )
+            .await;
         let data = full["result"]["data"].as_array().unwrap();
         let (mut line, mut start) = (0usize, 0usize);
         let mut comment_lines = [false; 2];
@@ -7209,9 +7320,16 @@ async fn semantic_tokens_split_bare_cr_for_single_line_clients() {
             let delta_line = group[0].as_u64().unwrap() as usize;
             let delta_start = group[1].as_u64().unwrap() as usize;
             line += delta_line;
-            start = if delta_line == 0 { start + delta_start } else { delta_start };
+            start = if delta_line == 0 {
+                start + delta_start
+            } else {
+                delta_start
+            };
             let length = group[2].as_u64().unwrap() as usize;
-            assert!(start + length <= lines[line].encode_utf16().count(), "{full}");
+            assert!(
+                start + length <= lines[line].encode_utf16().count(),
+                "{full}"
+            );
             if line < 2 {
                 comment_lines[line] = true;
             }
@@ -7370,7 +7488,9 @@ async fn completion_resolves_documentation_lazily() {
         json!({"line": 3, "character": 18})
     );
     assert!(count.get("documentation").is_none());
-    let resolved = client.request(3, "completionItem/resolve", count.clone()).await;
+    let resolved = client
+        .request(3, "completionItem/resolve", count.clone())
+        .await;
     let doc = resolved["result"]["documentation"]["value"]
         .as_str()
         .unwrap_or_default()
@@ -7379,7 +7499,10 @@ async fn completion_resolves_documentation_lazily() {
     let mut count = count;
     count["documentation"] = json!("Already documented");
     let resolved = client.request(4, "completionItem/resolve", count).await;
-    assert_eq!(resolved["result"]["documentation"], "Already documented", "{resolved}");
+    assert_eq!(
+        resolved["result"]["documentation"], "Already documented",
+        "{resolved}"
+    );
 }
 
 /// ADR-0456: a Kotlin completion item names its symbol, so it resolves its
@@ -7566,8 +7689,13 @@ async fn a_client_without_inlay_resolve_gets_locations_in_the_list() {
         );
         let mut incomplete = hints[0].clone();
         incomplete.as_object_mut().unwrap().remove("tooltip");
-        incomplete["label"][1].as_object_mut().unwrap().remove("location");
-        let resolved = client.request(3, "inlayHint/resolve", incomplete.clone()).await;
+        incomplete["label"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("location");
+        let resolved = client
+            .request(3, "inlayHint/resolve", incomplete.clone())
+            .await;
         assert_eq!(resolved["result"], incomplete, "{resolved}");
         finish_session(&mut client, 4).await;
     }
@@ -7695,7 +7823,10 @@ async fn inline_values_name_the_variables_in_scope_at_the_stop() {
         assert_eq!(names, ["a", "b", "a", "b"], "{file}: {listed}");
         for value in listed["result"].as_array().unwrap() {
             assert_eq!(value["caseSensitiveLookup"], true);
-            assert_eq!(wire_ascii_text(text, &value["range"]), value["variableName"].as_str().unwrap());
+            assert_eq!(
+                wire_ascii_text(text, &value["range"]),
+                value["variableName"].as_str().unwrap()
+            );
             assert!(value.get("expression").is_none());
             assert!(value.get("text").is_none());
         }
@@ -7755,7 +7886,10 @@ async fn document_colors_and_their_presentations() {
             .unwrap_or_else(|| panic!("{listed}"));
         assert_eq!(colors.len(), 1, "{}: {listed}", files[0].0);
         let color = &colors[0]["color"];
-        assert_eq!(*color, json!({"red": 1.0, "green": 0.0, "blue": 0.0, "alpha": 1.0}));
+        assert_eq!(
+            *color,
+            json!({"red": 1.0, "green": 0.0, "blue": 0.0, "alpha": 1.0})
+        );
         assert!(wire_ascii_text(files[0].1, &colors[0]["range"]).contains("Color"));
         let presented = client
             .request(
@@ -7775,8 +7909,16 @@ async fn document_colors_and_their_presentations() {
             files[0].0
         );
         let presentation = &presented["result"][0];
-        assert!(presentation["label"].as_str().is_some_and(|label| !label.is_empty()));
-        assert_range_contains(&colors[0]["range"], &presentation["textEdit"]["range"], files[0].0);
+        assert!(
+            presentation["label"]
+                .as_str()
+                .is_some_and(|label| !label.is_empty())
+        );
+        assert_range_contains(
+            &colors[0]["range"],
+            &presentation["textEdit"]["range"],
+            files[0].0,
+        );
         assert!(presentation.get("additionalTextEdits").is_none());
     }
 }
@@ -7843,7 +7985,10 @@ async fn code_lenses_count_references_and_implementations() {
             assert_eq!(command["command"], "vlie.showReferences");
             assert_eq!(command["arguments"][0], uris[0]);
             assert_eq!(command["arguments"][1], lens["range"]["start"]);
-            assert_eq!(command["arguments"][2].as_array().unwrap().len(), if n == 0 { 2 } else { 1 });
+            assert_eq!(
+                command["arguments"][2].as_array().unwrap().len(),
+                if n == 0 { 2 } else { 1 }
+            );
             assert_eq!(lens["range"]["start"]["line"], lens["range"]["end"]["line"]);
             assert_eq!(resolved["result"]["range"], lens["range"]);
             assert_eq!(resolved["result"]["data"], lens["data"]);
@@ -7989,27 +8134,44 @@ async fn code_lens_resolve_rejects_kind_removed_by_edit() {
         "textDocument": {"codeLens": {"resolveSupport": {"properties": ["command"]}}}
     });
     for (name, original, edited) in [
-        ("Base.java", "class Base {}\nclass Derived extends Base {}\n",
-         "class Base {}\nclass Derived {}\n"),
-        ("Base.kt", "open class Base\nclass Derived : Base()\n",
-         "open class Base\nclass Derived\n"),
+        (
+            "Base.java",
+            "class Base {}\nclass Derived extends Base {}\n",
+            "class Base {}\nclass Derived {}\n",
+        ),
+        (
+            "Base.kt",
+            "open class Base\nclass Derived : Base()\n",
+            "open class Base\nclass Derived\n",
+        ),
     ] {
         let (mut client, _workspace, uris) = session_on(&[(name, original)], lazy.clone()).await;
         let uri = &uris[0];
         let lenses = lenses_of(&mut client, 2, uri).await;
-        let lens = lenses.iter().find(|lens| {
-            lens["range"]["start"]["line"] == 0 &&
-                lens["data"]["item"]["counts"] == "implementations"
-        }).unwrap_or_else(|| panic!("{name}: {lenses:?}"));
-        client.notify("textDocument/didChange", json!({
-            "textDocument": {"uri": uri, "version": 2},
-            "contentChanges": [{"text": edited}]
-        })).await;
+        let lens = lenses
+            .iter()
+            .find(|lens| {
+                lens["range"]["start"]["line"] == 0
+                    && lens["data"]["item"]["counts"] == "implementations"
+            })
+            .unwrap_or_else(|| panic!("{name}: {lenses:?}"));
+        client
+            .notify(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": {"uri": uri, "version": 2},
+                    "contentChanges": [{"text": edited}]
+                }),
+            )
+            .await;
         let current = lenses_of(&mut client, 3, uri).await;
-        assert!(!current.iter().any(|value| {
-            value["range"] == lens["range"] &&
-                value["data"]["item"]["counts"] == "implementations"
-        }), "{name}: {current:?}");
+        assert!(
+            !current.iter().any(|value| {
+                value["range"] == lens["range"]
+                    && value["data"]["item"]["counts"] == "implementations"
+            }),
+            "{name}: {current:?}"
+        );
         let resolved = client.request(4, "codeLens/resolve", lens.clone()).await;
         assert_eq!(resolved["error"]["code"], -32801, "{name}: {resolved}");
         finish_session(&mut client, 5).await;
@@ -9068,7 +9230,13 @@ async fn navigation_counts_columns_in_the_negotiated_encoding() {
             let highlighted = client
                 .request(4, "textDocument/documentHighlight", at(uses[1]))
                 .await;
-            assert!(highlighted["result"].as_array().unwrap().iter().all(|highlight| highlight["kind"] == 1));
+            assert!(
+                highlighted["result"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|highlight| highlight["kind"] == 1)
+            );
             let mut marked: Vec<Value> = highlighted["result"]
                 .as_array()
                 .unwrap_or_else(|| panic!("{encoding}: {highlighted}"))
@@ -9185,7 +9353,10 @@ async fn formatting_range_formatting_and_format_on_save_work_in_java_and_kotlin(
             json!([single_0["result"][0], single_2["result"][0]]),
             "{name}: {multi}"
         );
-        assert!(wire_point(&multi["result"][0]["range"]["end"]) <= wire_point(&multi["result"][1]["range"]["start"]));
+        assert!(
+            wire_point(&multi["result"][0]["range"]["end"])
+                <= wire_point(&multi["result"][1]["range"]["start"])
+        );
 
         // Distinct selections can expand to partially overlapping statements.
         let overlap = client
@@ -10487,19 +10658,35 @@ async fn watch_coverage_unanswered_removal_recovers_external_build() {
 
 /// Coordinates in the order specified by LSP, for an ASCII test document.
 fn wire_point(position: &Value) -> (u64, u64) {
-    (position["line"].as_u64().unwrap(), position["character"].as_u64().unwrap())
+    (
+        position["line"].as_u64().unwrap(),
+        position["character"].as_u64().unwrap(),
+    )
 }
 
 fn assert_range_contains(outer: &Value, inner: &Value, case: &str) {
-    assert!(wire_point(&outer["start"]) <= wire_point(&inner["start"]), "{case}: {outer}, {inner}");
-    assert!(wire_point(&inner["end"]) <= wire_point(&outer["end"]), "{case}: {outer}, {inner}");
-    assert!(wire_point(&inner["start"]) <= wire_point(&inner["end"]), "{case}: {outer}, {inner}");
+    assert!(
+        wire_point(&outer["start"]) <= wire_point(&inner["start"]),
+        "{case}: {outer}, {inner}"
+    );
+    assert!(
+        wire_point(&inner["end"]) <= wire_point(&outer["end"]),
+        "{case}: {outer}, {inner}"
+    );
+    assert!(
+        wire_point(&inner["start"]) <= wire_point(&inner["end"]),
+        "{case}: {outer}, {inner}"
+    );
 }
 
 fn wire_ascii_text<'a>(source: &'a str, range: &Value) -> &'a str {
     let offset = |point: &Value| {
         let (line, character) = wire_point(point);
-        let before: usize = source.split_inclusive('\n').take(line as usize).map(str::len).sum();
+        let before: usize = source
+            .split_inclusive('\n')
+            .take(line as usize)
+            .map(str::len)
+            .sum();
         before + character as usize
     };
     &source[offset(&range["start"])..offset(&range["end"])]
@@ -10540,18 +10727,39 @@ async fn navigation_link_capabilities_are_independent() {
                 let case = format!("{}, {method}, linkSupport {link}", files[origin].0);
                 let request = json!({"textDocument": {"uri": uris[origin]},
                     "position": position(files[origin].1, needle)});
-                let (response, partial) = client.streamed(id, &format!("textDocument/{method}"), request).await;
-                assert!(partial.is_empty(), "the full result is returned: {response}");
+                let (response, partial) = client
+                    .streamed(id, &format!("textDocument/{method}"), request)
+                    .await;
+                assert!(
+                    partial.is_empty(),
+                    "the full result is returned: {response}"
+                );
                 let item = &response["result"][0];
                 if link {
                     assert_eq!(item["targetUri"], uris[target], "{method}: {response}");
-                    assert_eq!(wire_ascii_text(files[origin].1, &item["originSelectionRange"]), needle, "{case}");
-                    assert_eq!(wire_ascii_text(files[target].1, &item["targetSelectionRange"]), target_name, "{case}");
-                    assert_range_contains(&item["targetRange"], &item["targetSelectionRange"], &case);
+                    assert_eq!(
+                        wire_ascii_text(files[origin].1, &item["originSelectionRange"]),
+                        needle,
+                        "{case}"
+                    );
+                    assert_eq!(
+                        wire_ascii_text(files[target].1, &item["targetSelectionRange"]),
+                        target_name,
+                        "{case}"
+                    );
+                    assert_range_contains(
+                        &item["targetRange"],
+                        &item["targetSelectionRange"],
+                        &case,
+                    );
                     assert!(item.get("uri").is_none(), "{case}");
                 } else {
                     assert_eq!(item["uri"], uris[target], "{method}: {response}");
-                    assert_eq!(wire_ascii_text(files[target].1, &item["range"]), target_name, "{case}");
+                    assert_eq!(
+                        wire_ascii_text(files[target].1, &item["range"]),
+                        target_name,
+                        "{case}"
+                    );
                     assert!(item.get("targetUri").is_none(), "{case}");
                 }
             }
@@ -10565,8 +10773,18 @@ async fn navigation_link_capabilities_are_independent() {
 #[tokio::test]
 async fn structural_ranges_obey_selection_and_linked_editing_contracts() {
     for (name, source, label, call) in [
-        ("A.java", "@Deprecated class A {\n  void f() {\n    outer: for (;;) { if (true) break outer; continue outer; }\n  }\n}\n", "outer:", "break outer"),
-        ("A.kt", "@Deprecated(\"old\") class A {\n  fun f() {\n    outer@ while (true) { if (true) break@outer; continue@outer }\n  }\n}\n", "outer@", "break@outer"),
+        (
+            "A.java",
+            "@Deprecated class A {\n  void f() {\n    outer: for (;;) { if (true) break outer; continue outer; }\n  }\n}\n",
+            "outer:",
+            "break outer",
+        ),
+        (
+            "A.kt",
+            "@Deprecated(\"old\") class A {\n  fun f() {\n    outer@ while (true) { if (true) break@outer; continue@outer }\n  }\n}\n",
+            "outer@",
+            "break@outer",
+        ),
     ] {
         for hierarchical in [false, true] {
             let case = format!("{name}, hierarchical {hierarchical}");
@@ -10576,8 +10794,19 @@ async fn structural_ranges_obey_selection_and_linked_editing_contracts() {
             }, "foldingRange": {"lineFoldingOnly": hierarchical}}});
             let (mut client, _workspace, uris) = session_on(&[(name, source)], caps).await;
             let doc = json!({"uri": uris[0]});
-            let positions = [position(source, label), position(source, call), json!({"line": 1, "character": 0}), json!({"line": 5, "character": 0})];
-            let result = client.request(2, "textDocument/selectionRange", json!({"textDocument": doc, "positions": positions})).await;
+            let positions = [
+                position(source, label),
+                position(source, call),
+                json!({"line": 1, "character": 0}),
+                json!({"line": 5, "character": 0}),
+            ];
+            let result = client
+                .request(
+                    2,
+                    "textDocument/selectionRange",
+                    json!({"textDocument": doc, "positions": positions}),
+                )
+                .await;
             let selections = result["result"].as_array().unwrap();
             assert_eq!(selections.len(), positions.len(), "{result}");
             for (selection, at) in selections.iter().zip(positions) {
@@ -10589,16 +10818,48 @@ async fn structural_ranges_obey_selection_and_linked_editing_contracts() {
                     child = parent;
                 }
             }
-            let linked = client.request(3, "textDocument/linkedEditingRange", json!({"textDocument": doc, "position": position(source, label)})).await;
-            let mut ranges: Vec<_> = linked["result"]["ranges"].as_array().unwrap().iter().collect();
+            let linked = client
+                .request(
+                    3,
+                    "textDocument/linkedEditingRange",
+                    json!({"textDocument": doc, "position": position(source, label)}),
+                )
+                .await;
+            let mut ranges: Vec<_> = linked["result"]["ranges"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .collect();
             assert_eq!(ranges.len(), 3, "{linked}");
             ranges.sort_by_key(|range| wire_point(&range["start"]));
-            assert!(ranges.iter().all(|range| wire_ascii_text(source, range) == "outer"), "{case}: {linked}");
-            assert!(ranges.windows(2).all(|pair| wire_point(&pair[0]["end"]) <= wire_point(&pair[1]["start"])), "{case}: {linked}");
+            assert!(
+                ranges
+                    .iter()
+                    .all(|range| wire_ascii_text(source, range) == "outer"),
+                "{case}: {linked}"
+            );
+            assert!(
+                ranges
+                    .windows(2)
+                    .all(|pair| wire_point(&pair[0]["end"]) <= wire_point(&pair[1]["start"])),
+                "{case}: {linked}"
+            );
             assert!(linked["result"].get("wordPattern").is_none(), "{case}");
-            let unlinked = client.request(4, "textDocument/linkedEditingRange", json!({"textDocument": doc, "position": position(source, "class")})).await;
+            let unlinked = client
+                .request(
+                    4,
+                    "textDocument/linkedEditingRange",
+                    json!({"textDocument": doc, "position": position(source, "class")}),
+                )
+                .await;
             assert!(unlinked["result"].is_null(), "{unlinked}");
-            let symbols = client.request(5, "textDocument/documentSymbol", json!({"textDocument": doc})).await;
+            let symbols = client
+                .request(
+                    5,
+                    "textDocument/documentSymbol",
+                    json!({"textDocument": doc}),
+                )
+                .await;
             let class = &symbols["result"][0];
             assert_eq!(class["name"], "A", "{case}");
             assert_eq!(class["kind"], 5, "{case}");
@@ -10607,7 +10868,11 @@ async fn structural_ranges_obey_selection_and_linked_editing_contracts() {
                 assert!(class.get("deprecated").is_none(), "{case}");
                 assert!(class.get("detail").is_none(), "{case}");
                 assert_range_contains(&class["range"], &class["selectionRange"], &case);
-                assert_eq!(wire_ascii_text(source, &class["selectionRange"]), "A", "{case}");
+                assert_eq!(
+                    wire_ascii_text(source, &class["selectionRange"]),
+                    "A",
+                    "{case}"
+                );
                 let member = &class["children"][0];
                 assert_eq!(member["name"], "f", "{case}");
                 assert_range_contains(&class["range"], &member["range"], &case);
@@ -10619,15 +10884,23 @@ async fn structural_ranges_obey_selection_and_linked_editing_contracts() {
                 assert_eq!(symbols["result"][1]["containerName"], "A", "{case}");
                 assert!(class.get("children").is_none(), "{case}");
             }
-            let folds = client.request(6, "textDocument/foldingRange", json!({"textDocument": doc})).await;
+            let folds = client
+                .request(6, "textDocument/foldingRange", json!({"textDocument": doc}))
+                .await;
             assert!(!folds["result"].as_array().unwrap().is_empty(), "{case}");
             for fold in folds["result"].as_array().unwrap() {
                 let first = fold["startLine"].as_u64().unwrap();
                 let last = fold["endLine"].as_u64().unwrap();
-                assert!(first < last && last < source.lines().count() as u64, "{case}: {fold}");
+                assert!(
+                    first < last && last < source.lines().count() as u64,
+                    "{case}: {fold}"
+                );
                 assert_eq!(fold.get("startCharacter").is_none(), hierarchical, "{case}");
                 if let Some(character) = fold["startCharacter"].as_u64() {
-                    assert!(character <= source.lines().nth(first as usize).unwrap().len() as u64, "{case}: {fold}");
+                    assert!(
+                        character <= source.lines().nth(first as usize).unwrap().len() as u64,
+                        "{case}: {fold}"
+                    );
                 }
                 assert!(fold.get("endCharacter").is_none(), "{case}");
                 assert!(fold.get("collapsedText").is_none(), "{case}");
@@ -10658,16 +10931,26 @@ async fn semantic_token_vocabulary_and_coordinates_match_registration() {
             let root = vlie_lsp::uri::from_path(workspace.path()).0;
             let uri = vlie_lsp::uri::from_path(&path).0;
             let (mut client, _server) = start();
-            let requests = if multiline { json!({"range": true}) } else { json!({"full": {"delta": true}}) };
-            let initialized = client.request(1, "initialize", json!({"processId": null, "rootUri": root,
-                "capabilities": {"general": {"positionEncodings": [encoding]},
-                    "textDocument": {"semanticTokens": {
-                        "requests": requests, "formats": ["relative"],
-                        "tokenTypes": ["class"], "tokenModifiers": [],
-                        "overlappingTokenSupport": false, "multilineTokenSupport": multiline
-                    }}
-                }
-            })).await;
+            let requests = if multiline {
+                json!({"range": true})
+            } else {
+                json!({"full": {"delta": true}})
+            };
+            let initialized = client
+                .request(
+                    1,
+                    "initialize",
+                    json!({"processId": null, "rootUri": root,
+                        "capabilities": {"general": {"positionEncodings": [encoding]},
+                            "textDocument": {"semanticTokens": {
+                                "requests": requests, "formats": ["relative"],
+                                "tokenTypes": ["class"], "tokenModifiers": [],
+                                "overlappingTokenSupport": false, "multilineTokenSupport": multiline
+                            }}
+                        }
+                    }),
+                )
+                .await;
             let provider = &initialized["result"]["capabilities"]["semanticTokensProvider"];
             assert_eq!(provider["full"]["delta"], true, "{case}");
             assert_eq!(provider["range"], true, "{case}");
@@ -10683,25 +10966,52 @@ async fn semantic_token_vocabulary_and_coordinates_match_registration() {
                     "range": {"start": {"line": 0, "character": 0}, "end": {"line": 3, "character": 0}}
                 })).await
             } else {
-                client.streamed(2, "textDocument/semanticTokens/full", json!({"textDocument": doc})).await
+                client
+                    .streamed(
+                        2,
+                        "textDocument/semanticTokens/full",
+                        json!({"textDocument": doc}),
+                    )
+                    .await
             };
             assert!(partial.is_empty(), "{case}: {partial:?}");
-            assert_eq!(response["result"]["resultId"].is_string(), !multiline, "{case}");
+            assert_eq!(
+                response["result"]["resultId"].is_string(),
+                !multiline,
+                "{case}"
+            );
             let data = response["result"]["data"].as_array().unwrap();
             assert!(data.len() >= 15 && data.len() % 5 == 0, "{response}");
             let (mut line, mut column, mut previous_end) = (0, 0, 0);
             let mut comments = Vec::new();
             for group in data.chunks_exact(5) {
-                let [delta_line, delta_column, length, kind, flags]: [usize; 5] = std::array::from_fn(|i| group[i].as_u64().unwrap() as usize);
+                let [delta_line, delta_column, length, kind, flags]: [usize; 5] =
+                    std::array::from_fn(|i| group[i].as_u64().unwrap() as usize);
                 line += delta_line;
-                column = if delta_line == 0 { column + delta_column } else { delta_column };
-                assert!(line < lines.len() && kind < types.len() && kind < 65536 && flags >> modifiers.len() == 0, "{case}: {group:?}");
+                column = if delta_line == 0 {
+                    column + delta_column
+                } else {
+                    delta_column
+                };
+                assert!(
+                    line < lines.len()
+                        && kind < types.len()
+                        && kind < 65536
+                        && flags >> modifiers.len() == 0,
+                    "{case}: {group:?}"
+                );
                 assert!(length > 0, "{case}: {group:?}");
                 let absolute = lines[..line].iter().map(|line| units(line)).sum::<usize>() + column;
-                assert!(absolute >= previous_end && absolute + length <= units(source), "{response}");
+                assert!(
+                    absolute >= previous_end && absolute + length <= units(source),
+                    "{response}"
+                );
                 previous_end = absolute + length;
                 if !multiline {
-                    assert!(column + length <= units(lines[line].trim_end_matches("\r\n")), "{response}");
+                    assert!(
+                        column + length <= units(lines[line].trim_end_matches("\r\n")),
+                        "{response}"
+                    );
                 }
                 if types[kind] == "comment" {
                     comments.push((line, column, length));
@@ -10724,8 +11034,23 @@ async fn semantic_token_vocabulary_and_coordinates_match_registration() {
 #[tokio::test]
 async fn hierarchy_and_moniker_fields_resolve_across_documents() {
     for files in [
-        [("Base.java", "package p;\npublic class Base { public void run() {} }\n"), ("Child.java", "package p;\nclass Child extends Base { void go() { run(); } }\n")],
-        [("Base.kt", "package p\nopen class Base { fun run() {} }\n"), ("Child.kt", "package p\nclass Child : Base() { fun go() { run() } }\n")],
+        [
+            (
+                "Base.java",
+                "package p;\npublic class Base { public void run() {} }\n",
+            ),
+            (
+                "Child.java",
+                "package p;\nclass Child extends Base { void go() { run(); } }\n",
+            ),
+        ],
+        [
+            ("Base.kt", "package p\nopen class Base { fun run() {} }\n"),
+            (
+                "Child.kt",
+                "package p\nclass Child : Base() { fun go() { run() } }\n",
+            ),
+        ],
     ] {
         let case = files[0].0;
         let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
@@ -10734,44 +11059,86 @@ async fn hierarchy_and_moniker_fields_resolve_across_documents() {
             assert_eq!(item["uri"], uris[file], "{item}");
             assert_eq!(item["name"], name, "{case}");
             assert_eq!(item["kind"], kind, "{case}, {name}");
-            assert_eq!(wire_ascii_text(files[file].1, &item["selectionRange"]), name, "{case}");
+            assert_eq!(
+                wire_ascii_text(files[file].1, &item["selectionRange"]),
+                name,
+                "{case}"
+            );
             assert_range_contains(&item["range"], &item["selectionRange"], case);
             assert!(item["data"].is_object(), "{case}, {name}");
             assert_eq!(item["data"]["uri"], uris[file], "{case}, {name}");
             assert!(item.get("tags").is_none(), "{case}, {name}");
-            assert_eq!(item["detail"], if kind == 5 { "p" } else if file == 0 { "p.Base" } else { "p.Child" }, "{case}, {name}");
+            assert_eq!(
+                item["detail"],
+                if kind == 5 {
+                    "p"
+                } else if file == 0 {
+                    "p.Base"
+                } else {
+                    "p.Child"
+                },
+                "{case}, {name}"
+            );
         };
-        let base = client.request(2, "textDocument/prepareTypeHierarchy", at(0, "Base")).await;
+        let base = client
+            .request(2, "textDocument/prepareTypeHierarchy", at(0, "Base"))
+            .await;
         let base = &base["result"][0];
         assert_item(base, 0, "Base", 5);
-        let (subtypes, partial) = client.streamed(3, "typeHierarchy/subtypes", json!({"item": base})).await;
+        let (subtypes, partial) = client
+            .streamed(3, "typeHierarchy/subtypes", json!({"item": base}))
+            .await;
         assert!(partial.is_empty(), "{case}: {subtypes}");
         let child = &subtypes["result"][0];
         assert_item(child, 1, "Child", 5);
-        let (supertypes, partial) = client.streamed(4, "typeHierarchy/supertypes", json!({"item": child})).await;
+        let (supertypes, partial) = client
+            .streamed(4, "typeHierarchy/supertypes", json!({"item": child}))
+            .await;
         assert!(partial.is_empty(), "{case}: {supertypes}");
         assert_eq!(supertypes["result"][0], *base, "{case}");
         let mut malformed = base.clone();
         malformed["data"] = json!({"v": 0});
-        let absent = client.request(5, "typeHierarchy/subtypes", json!({"item": malformed})).await;
+        let absent = client
+            .request(5, "typeHierarchy/subtypes", json!({"item": malformed}))
+            .await;
         assert!(absent["result"].is_null(), "{absent}");
-        let run = client.request(6, "textDocument/prepareCallHierarchy", at(0, "run()")).await;
+        let run = client
+            .request(6, "textDocument/prepareCallHierarchy", at(0, "run()"))
+            .await;
         let run = &run["result"][0];
         assert_item(run, 0, "run", 6);
-        let (response, partial) = client.streamed(7, "callHierarchy/incomingCalls", json!({"item": run})).await;
+        let (response, partial) = client
+            .streamed(7, "callHierarchy/incomingCalls", json!({"item": run}))
+            .await;
         assert_eq!(response["result"], json!([]), "{case}: {response}");
         let call = &partial[0][0];
         assert_item(&call["from"], 1, "go", 6);
-        assert_eq!(wire_ascii_text(files[1].1, &call["fromRanges"][0]), "run", "{case}");
+        assert_eq!(
+            wire_ascii_text(files[1].1, &call["fromRanges"][0]),
+            "run",
+            "{case}"
+        );
         assert_range_contains(&call["from"]["range"], &call["fromRanges"][0], case);
-        let (response, partial) = client.streamed(8, "callHierarchy/outgoingCalls", json!({"item": call["from"]})).await;
+        let (response, partial) = client
+            .streamed(
+                8,
+                "callHierarchy/outgoingCalls",
+                json!({"item": call["from"]}),
+            )
+            .await;
         assert_eq!(response["result"], json!([]), "{case}: {response}");
         assert_eq!(partial[0][0]["to"], *run, "{case}");
         assert_eq!(partial[0][0]["fromRanges"], call["fromRanges"], "{case}");
         for (id, (file, kind)) in [(0, "export"), (1, "import")].into_iter().enumerate() {
-            let (response, partial) = client.streamed(9 + id as i64, "textDocument/moniker", at(file, "Base")).await;
+            let (response, partial) = client
+                .streamed(9 + id as i64, "textDocument/moniker", at(file, "Base"))
+                .await;
             assert!(partial.is_empty(), "{case}, {kind}");
-            assert_eq!(response["result"], json!([{"scheme":"jvm", "identifier":"p/Base", "unique":"scheme", "kind": kind}]), "{response}");
+            assert_eq!(
+                response["result"],
+                json!([{"scheme":"jvm", "identifier":"p/Base", "unique":"scheme", "kind": kind}]),
+                "{response}"
+            );
         }
         finish_session(&mut client, 11).await;
     }
@@ -10783,14 +11150,24 @@ async fn hierarchy_and_moniker_fields_resolve_across_documents() {
 #[tokio::test]
 async fn hover_and_signature_help_wire_forms_follow_capabilities() {
     for (name, source, needle) in [
-        ("A.java", "class A { /** Documented method. */ int pick(int a, int b) { return b; } int pick(int a) { return a; } int f() { return pick(1, 2); }}\n", "pick(1, 2)"),
-        ("A.kt", "class A { /** Documented method. */ fun pick(a: Int, b: Int) = b\n fun pick(a: Int) = a\n fun f() = pick(1, 2) }\n", "pick(1, 2)"),
+        (
+            "A.java",
+            "class A { /** Documented method. */ int pick(int a, int b) { return b; } int pick(int a) { return a; } int f() { return pick(1, 2); }}\n",
+            "pick(1, 2)",
+        ),
+        (
+            "A.kt",
+            "class A { /** Documented method. */ fun pick(a: Int, b: Int) = b\n fun pick(a: Int) = a\n fun f() = pick(1, 2) }\n",
+            "pick(1, 2)",
+        ),
     ] {
         for (hover_format, signature_format, offsets, per_signature) in [
             ("plaintext", "markdown", false, false),
             ("markdown", "plaintext", true, true),
         ] {
-            let case = format!("{name}, hover {hover_format}, signature {signature_format}, offsets {offsets}, per signature {per_signature}");
+            let case = format!(
+                "{name}, hover {hover_format}, signature {signature_format}, offsets {offsets}, per signature {per_signature}"
+            );
             let caps = json!({"textDocument": {
                 "hover": {"contentFormat": [hover_format]},
                 "signatureHelp": {"contextSupport": true, "signatureInformation": {
@@ -10800,13 +11177,35 @@ async fn hover_and_signature_help_wire_forms_follow_capabilities() {
             }});
             let (mut client, _workspace, uris) = session_on(&[(name, source)], caps).await;
             let doc = json!({"uri": uris[0]});
-            let hover = client.request(2, "textDocument/hover", json!({"textDocument": doc, "position": position(source, needle)})).await;
+            let hover = client
+                .request(
+                    2,
+                    "textDocument/hover",
+                    json!({"textDocument": doc, "position": position(source, needle)}),
+                )
+                .await;
             assert_eq!(hover["result"]["contents"]["kind"], hover_format, "{hover}");
-            assert!(hover["result"]["contents"]["value"].as_str().unwrap().contains("pick"), "{case}");
-            assert_eq!(wire_ascii_text(source, &hover["result"]["range"]), "pick", "{case}");
+            assert!(
+                hover["result"]["contents"]["value"]
+                    .as_str()
+                    .unwrap()
+                    .contains("pick"),
+                "{case}"
+            );
+            assert_eq!(
+                wire_ascii_text(source, &hover["result"]["range"]),
+                "pick",
+                "{case}"
+            );
             let cursor = position(source, "2)");
-            let help = client.request(3, "textDocument/signatureHelp", json!({"textDocument": doc, "position": cursor,
-                "context": {"triggerKind": 2, "triggerCharacter": ",", "isRetrigger": false}})).await;
+            let help = client
+                .request(
+                    3,
+                    "textDocument/signatureHelp",
+                    json!({"textDocument": doc, "position": cursor,
+                "context": {"triggerKind": 2, "triggerCharacter": ",", "isRetrigger": false}}),
+                )
+                .await;
             let result = &help["result"];
             let signatures = result["signatures"].as_array().unwrap();
             assert_eq!(signatures.len(), 2, "{help}");
@@ -10814,20 +11213,41 @@ async fn hover_and_signature_help_wire_forms_follow_capabilities() {
             assert!(active < signatures.len(), "{case}: {help}");
             let chosen = &signatures[active];
             assert_eq!(chosen["parameters"].as_array().unwrap().len(), 2, "{help}");
-            assert_eq!(chosen["documentation"]["kind"], signature_format, "{case}: {help}");
-            assert!(chosen["documentation"]["value"].as_str().unwrap().contains("Documented method."), "{case}");
+            assert_eq!(
+                chosen["documentation"]["kind"], signature_format,
+                "{case}: {help}"
+            );
+            assert!(
+                chosen["documentation"]["value"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Documented method."),
+                "{case}"
+            );
             for signature in signatures {
                 let label = signature["label"].as_str().unwrap();
                 for parameter in signature["parameters"].as_array().unwrap() {
                     if offsets {
                         let pair = parameter["label"].as_array().unwrap();
-                        let (start, end) = (pair[0].as_u64().unwrap() as usize, pair[1].as_u64().unwrap() as usize);
-                        assert!(start < end && end <= label.encode_utf16().count(), "{case}: {parameter}");
+                        let (start, end) = (
+                            pair[0].as_u64().unwrap() as usize,
+                            pair[1].as_u64().unwrap() as usize,
+                        );
+                        assert!(
+                            start < end && end <= label.encode_utf16().count(),
+                            "{case}: {parameter}"
+                        );
                     } else {
-                        assert!(label.contains(parameter["label"].as_str().unwrap()), "{case}: {parameter}");
+                        assert!(
+                            label.contains(parameter["label"].as_str().unwrap()),
+                            "{case}: {parameter}"
+                        );
                     }
                 }
-                assert!(signature.get("activeParameter").is_none() || per_signature, "{case}");
+                assert!(
+                    signature.get("activeParameter").is_none() || per_signature,
+                    "{case}"
+                );
             }
             if per_signature {
                 assert!(result.get("activeParameter").is_none(), "{case}");
@@ -10835,10 +11255,22 @@ async fn hover_and_signature_help_wire_forms_follow_capabilities() {
             } else {
                 assert_eq!(result["activeParameter"], 1, "{case}");
             }
-            let retriggered = client.request(4, "textDocument/signatureHelp", json!({"textDocument": doc, "position": cursor,
-                "context": {"triggerKind": 3, "isRetrigger": true, "activeSignatureHelp": result}})).await;
+            let retriggered = client
+                .request(
+                    4,
+                    "textDocument/signatureHelp",
+                    json!({"textDocument": doc, "position": cursor,
+                "context": {"triggerKind": 3, "isRetrigger": true, "activeSignatureHelp": result}}),
+                )
+                .await;
             assert_eq!(retriggered["result"], *result, "{case}");
-            let none = client.request(5, "textDocument/signatureHelp", json!({"textDocument": doc, "position": position(source,"class")})).await;
+            let none = client
+                .request(
+                    5,
+                    "textDocument/signatureHelp",
+                    json!({"textDocument": doc, "position": position(source,"class")}),
+                )
+                .await;
             assert!(none["result"].is_null(), "{none}");
             finish_session(&mut client, 6).await;
         }
@@ -10850,10 +11282,20 @@ async fn hover_and_signature_help_wire_forms_follow_capabilities() {
 #[tokio::test]
 async fn completion_items_follow_kind_deprecation_and_markup_capabilities() {
     for (name, source) in [
-        ("A.java", "class A { /** Old method. */ @Deprecated int oldMethod() { return 0; } void f() { this.oldM } }\n"),
-        ("A.kt", "class A { /** Old method. */ @Deprecated(\"old\") fun oldMethod(): Int = 0\n fun f() { this.oldM } }\n"),
+        (
+            "A.java",
+            "class A { /** Old method. */ @Deprecated int oldMethod() { return 0; } void f() { this.oldM } }\n",
+        ),
+        (
+            "A.kt",
+            "class A { /** Old method. */ @Deprecated(\"old\") fun oldMethod(): Int = 0\n fun f() { this.oldM } }\n",
+        ),
     ] {
-        for (tags, deprecated, format) in [(true, true, "markdown"), (false, true, "plaintext"), (false, false, "plaintext")] {
+        for (tags, deprecated, format) in [
+            (true, true, "markdown"),
+            (false, true, "plaintext"),
+            (false, false, "plaintext"),
+        ] {
             let case = format!("{name}, tags {tags}, deprecated {deprecated}, {format}");
             let caps = json!({"textDocument": {"completion": {
                 "contextSupport": true,
@@ -10863,32 +11305,89 @@ async fn completion_items_follow_kind_deprecation_and_markup_capabilities() {
             }}});
             let (mut client, _workspace, uris) = session_on(&[(name, source)], caps).await;
             let mut cursor = position(source, "this.oldM");
-            cursor["character"] = json!(cursor["character"].as_u64().unwrap() + "this.oldM".len() as u64);
-            let result = client.request(2, "textDocument/completion", json!({"textDocument": {"uri": uris[0]}, "position": cursor,
-                "context": {"triggerKind": 1}})).await;
+            cursor["character"] =
+                json!(cursor["character"].as_u64().unwrap() + "this.oldM".len() as u64);
+            let result = client
+                .request(
+                    2,
+                    "textDocument/completion",
+                    json!({"textDocument": {"uri": uris[0]}, "position": cursor,
+                "context": {"triggerKind": 1}}),
+                )
+                .await;
             assert!(result["result"]["isIncomplete"].is_boolean(), "{result}");
-            let item = result["result"]["items"].as_array().unwrap().iter()
-                .find(|item| item["label"] == "oldMethod").unwrap_or_else(|| panic!("{result}"));
+            let item = result["result"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["label"] == "oldMethod")
+                .unwrap_or_else(|| panic!("{result}"));
             assert!(matches!(item["kind"].as_u64(), Some(1 | 6)), "{item}");
             assert_eq!(item["filterText"], "oldMethod", "{case}");
-            assert_eq!(item["detail"], if name.ends_with(".java") { "int ()" } else { "(): Int" }, "{case}");
+            assert_eq!(
+                item["detail"],
+                if name.ends_with(".java") {
+                    "int ()"
+                } else {
+                    "(): Int"
+                },
+                "{case}"
+            );
             assert!(item["sortText"].is_string(), "{case}");
             assert_eq!(item["insertTextFormat"], 1, "{case}");
             assert!(item["data"].is_object(), "{case}");
-            assert_eq!(item["command"]["command"], "vlie.completion.accepted", "{case}");
+            assert_eq!(
+                item["command"]["command"], "vlie.completion.accepted",
+                "{case}"
+            );
             assert!(item["command"]["arguments"].is_array(), "{case}");
-            assert_eq!(wire_ascii_text(source, &item["textEdit"]["range"]), "oldM", "{case}");
-            assert_range_contains(&item["textEdit"]["range"], &json!({"start": cursor, "end": cursor}), &case);
-            assert_eq!(item.get("tags").cloned(), tags.then(|| json!([1])), "{item}");
-            assert_eq!(item.get("deprecated").cloned(), (!tags && deprecated).then(|| json!(true)), "{item}");
-            for absent in ["labelDetails", "commitCharacters", "preselect", "insertText", "textEditText", "insertTextMode"] {
+            assert_eq!(
+                wire_ascii_text(source, &item["textEdit"]["range"]),
+                "oldM",
+                "{case}"
+            );
+            assert_range_contains(
+                &item["textEdit"]["range"],
+                &json!({"start": cursor, "end": cursor}),
+                &case,
+            );
+            assert_eq!(
+                item.get("tags").cloned(),
+                tags.then(|| json!([1])),
+                "{item}"
+            );
+            assert_eq!(
+                item.get("deprecated").cloned(),
+                (!tags && deprecated).then(|| json!(true)),
+                "{item}"
+            );
+            for absent in [
+                "labelDetails",
+                "commitCharacters",
+                "preselect",
+                "insertText",
+                "textEditText",
+                "insertTextMode",
+            ] {
                 assert!(item.get(absent).is_none(), "{absent}: {item}");
             }
-            let resolved = client.request(3, "completionItem/resolve", item.clone()).await;
+            let resolved = client
+                .request(3, "completionItem/resolve", item.clone())
+                .await;
             let mut resolved_item = resolved["result"].clone();
-            let documentation = resolved_item.as_object_mut().unwrap().remove("documentation").unwrap();
+            let documentation = resolved_item
+                .as_object_mut()
+                .unwrap()
+                .remove("documentation")
+                .unwrap();
             assert_eq!(documentation["kind"], format, "{case}");
-            assert!(documentation["value"].as_str().unwrap().contains("Old method."), "{case}");
+            assert!(
+                documentation["value"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Old method."),
+                "{case}"
+            );
             assert_eq!(resolved_item, *item, "{resolved}");
             finish_session(&mut client, 4).await;
         }
@@ -10907,16 +11406,27 @@ async fn completion_resolve_rejects_an_overlapping_import_edit() {
         }}}});
         let (mut client, _workspace, uris) = session_on(&[(name, source)], caps).await;
         let data = vlie_lsp::resolve::ResolveData::new(
-            &gen_lsp_types::Uri::from(uris[0].as_str()), &vlie_common::ContentHash::of(source),
-            vlie_lsp::resolve::ResolveItem::Completion {symbol: None, local: None, import: Some("p.Helper".into())},
+            &gen_lsp_types::Uri::from(uris[0].as_str()),
+            &vlie_common::ContentHash::of(source),
+            vlie_lsp::resolve::ResolveItem::Completion {
+                symbol: None,
+                local: None,
+                import: Some("p.Helper".into()),
+            },
         );
         let item = json!({"label":"Helper", "data":data});
-        let resolved = client.request(2, "completionItem/resolve", item.clone()).await;
-        let edits = resolved["result"]["additionalTextEdits"].as_array().unwrap();
+        let resolved = client
+            .request(2, "completionItem/resolve", item.clone())
+            .await;
+        let edits = resolved["result"]["additionalTextEdits"]
+            .as_array()
+            .unwrap();
         assert_eq!(edits.len(), 1, "{resolved}");
         let mut conflicting = item.clone();
         conflicting["textEdit"] = json!({"range": edits[0]["range"], "newText": "Helper"});
-        let answer = client.request(3, "completionItem/resolve", conflicting).await;
+        let answer = client
+            .request(3, "completionItem/resolve", conflicting)
+            .await;
         assert_eq!(answer["error"]["code"], -32801, "{name}: {answer}");
         // The import's insertion touches the replacement at its start, but
         // coincides with the completion's alternative insertion.
@@ -10927,8 +11437,11 @@ async fn completion_resolve_rejects_an_overlapping_import_edit() {
             "line": start["line"], "character": start["character"].as_u64().unwrap() + 1
         }});
         let mut conflicting = item;
-        conflicting["textEdit"] = json!({"insert": insert, "replace": replace, "newText": "Helper"});
-        let answer = client.request(4, "completionItem/resolve", conflicting).await;
+        conflicting["textEdit"] =
+            json!({"insert": insert, "replace": replace, "newText": "Helper"});
+        let answer = client
+            .request(4, "completionItem/resolve", conflicting)
+            .await;
         assert_eq!(answer["error"]["code"], -32801, "{name}: {answer}");
         finish_session(&mut client, 5).await;
     }
@@ -10937,7 +11450,11 @@ async fn completion_resolve_rejects_an_overlapping_import_edit() {
 #[tokio::test]
 async fn inlay_hint_resolve_requires_both_tooltip_and_location_properties() {
     for files in inlay_workspaces() {
-        for properties in [vec!["tooltip"], vec!["label.location"], vec!["tooltip", "label.location"]] {
+        for properties in [
+            vec!["tooltip"],
+            vec!["label.location"],
+            vec!["tooltip", "label.location"],
+        ] {
             let case = format!("{}, {properties:?}", files[0].0);
             let lazy = properties.len() == 2;
             let caps = json!({"textDocument": {"inlayHint": {"resolveSupport": {"properties": properties}},
@@ -10957,7 +11474,11 @@ async fn inlay_hint_resolve_requires_both_tooltip_and_location_properties() {
             let resolved = &result["result"];
             assert_eq!(resolved["tooltip"]["kind"], "plaintext", "{result}");
             assert_eq!(resolved["label"][1]["location"]["uri"], uris[1], "{case}");
-            assert_eq!(wire_ascii_text(files[1].1, &resolved["label"][1]["location"]["range"]), "Box", "{case}");
+            assert_eq!(
+                wire_ascii_text(files[1].1, &resolved["label"][1]["location"]["range"]),
+                "Box",
+                "{case}"
+            );
             assert_eq!(resolved["position"], typed["position"], "{case}");
             assert_eq!(resolved["data"], typed["data"], "{case}");
             assert!(resolved["label"][1].get("tooltip").is_none(), "{case}");
@@ -10967,17 +11488,31 @@ async fn inlay_hint_resolve_requires_both_tooltip_and_location_properties() {
             }
             let mut malformed = typed.clone();
             malformed["label"].as_array_mut().unwrap().pop();
-            let result = client.request(4, "inlayHint/resolve", malformed.clone()).await;
+            let result = client
+                .request(4, "inlayHint/resolve", malformed.clone())
+                .await;
             assert_eq!(result["result"], malformed, "{case}");
             let at = &typed["position"];
-            let narrow = client.request(5, "textDocument/inlayHint", json!({
-                "textDocument": {"uri": uris[0]}, "range": {"start": at, "end": at}
-            })).await;
+            let narrow = client
+                .request(
+                    5,
+                    "textDocument/inlayHint",
+                    json!({
+                        "textDocument": {"uri": uris[0]}, "range": {"start": at, "end": at}
+                    }),
+                )
+                .await;
             assert_eq!(narrow["result"], json!([typed]), "{narrow}");
             let eof = json!({"line": files[0].1.lines().count(), "character": 0});
-            let empty = client.request(6, "textDocument/inlayHint", json!({
-                "textDocument": {"uri": uris[0]}, "range": {"start": eof, "end": eof}
-            })).await;
+            let empty = client
+                .request(
+                    6,
+                    "textDocument/inlayHint",
+                    json!({
+                        "textDocument": {"uri": uris[0]}, "range": {"start": eof, "end": eof}
+                    }),
+                )
+                .await;
             assert_eq!(empty["result"], json!([]), "{empty}");
             finish_session(&mut client, 7).await;
         }
@@ -10987,18 +11522,35 @@ async fn inlay_hint_resolve_requires_both_tooltip_and_location_properties() {
 #[tokio::test]
 async fn rename_workspace_edit_shapes_follow_resource_capabilities() {
     for files in [
-        [("A.java", "class A { B field; }\n"), ("B.java", "class B {}\n")],
+        [
+            ("A.java", "class A { B field; }\n"),
+            ("B.java", "class B {}\n"),
+        ],
         [("A.kt", "class A(val field: B)\n"), ("B.kt", "class B\n")],
     ] {
-        for (document_changes, operations) in [(false, vec!["rename"]), (true, vec!["create", "delete"]), (true, vec!["rename"])] {
-            let case = format!("{}, documentChanges {document_changes}, {operations:?}", files[0].0);
+        for (document_changes, operations) in [
+            (false, vec!["rename"]),
+            (true, vec!["create", "delete"]),
+            (true, vec!["rename"]),
+        ] {
+            let case = format!(
+                "{}, documentChanges {document_changes}, {operations:?}",
+                files[0].0
+            );
             let caps = json!({"textDocument": {"rename": {"prepareSupport": true}},
                 "workspace": {"workspaceEdit": {"documentChanges": document_changes, "resourceOperations": operations}}});
             let (mut client, _workspace, uris) = session_on(&files, caps).await;
-            let at = json!({"textDocument": {"uri": uris[0]}, "position": position(files[0].1, "B")});
-            let prepared = client.request(2, "textDocument/prepareRename", at.clone()).await;
+            let at =
+                json!({"textDocument": {"uri": uris[0]}, "position": position(files[0].1, "B")});
+            let prepared = client
+                .request(2, "textDocument/prepareRename", at.clone())
+                .await;
             assert_eq!(prepared["result"]["placeholder"], "B", "{prepared}");
-            assert_eq!(wire_ascii_text(files[0].1, &prepared["result"]["range"]), "B", "{case}");
+            assert_eq!(
+                wire_ascii_text(files[0].1, &prepared["result"]["range"]),
+                "B",
+                "{case}"
+            );
             let mut params = at.clone();
             params["newName"] = json!("Bee");
             let renamed = client.request(3, "textDocument/rename", params).await;
@@ -11007,10 +11559,21 @@ async fn rename_workspace_edit_shapes_follow_resource_capabilities() {
                 assert!(result.get("changes").is_none(), "{case}");
                 let documents = result["documentChanges"].as_array().unwrap();
                 for (file, uri) in uris.iter().enumerate() {
-                    let change = documents.iter().find(|change| change["textDocument"]["uri"] == *uri).unwrap();
-                    assert_eq!(change["textDocument"]["version"], if file == 0 { json!(1) } else { Value::Null }, "{case}, {uri}");
+                    let change = documents
+                        .iter()
+                        .find(|change| change["textDocument"]["uri"] == *uri)
+                        .unwrap();
+                    assert_eq!(
+                        change["textDocument"]["version"],
+                        if file == 0 { json!(1) } else { Value::Null },
+                        "{case}, {uri}"
+                    );
                     assert_eq!(change["edits"][0]["newText"], "Bee", "{case}, {uri}");
-                    assert_eq!(wire_ascii_text(files[file].1, &change["edits"][0]["range"]), "B", "{case}, {uri}");
+                    assert_eq!(
+                        wire_ascii_text(files[file].1, &change["edits"][0]["range"]),
+                        "B",
+                        "{case}, {uri}"
+                    );
                 }
                 if operations == ["rename"] {
                     let moved = documents.last().unwrap();
@@ -11020,13 +11583,20 @@ async fn rename_workspace_edit_shapes_follow_resource_capabilities() {
                     assert!(moved.get("options").is_none(), "{case}");
                     assert!(moved.get("annotationId").is_none(), "{case}");
                 } else {
-                    assert!(documents.iter().all(|change| change.get("kind").is_none()), "{case}");
+                    assert!(
+                        documents.iter().all(|change| change.get("kind").is_none()),
+                        "{case}"
+                    );
                 }
             } else {
                 assert!(result.get("documentChanges").is_none(), "{case}");
                 for (file, uri) in uris.iter().enumerate() {
                     assert_eq!(result["changes"][uri][0]["newText"], "Bee", "{case}, {uri}");
-                    assert_eq!(wire_ascii_text(files[file].1, &result["changes"][uri][0]["range"]), "B", "{case}, {uri}");
+                    assert_eq!(
+                        wire_ascii_text(files[file].1, &result["changes"][uri][0]["range"]),
+                        "B",
+                        "{case}, {uri}"
+                    );
                 }
             }
             assert!(result.get("changeAnnotations").is_none(), "{case}");
@@ -11090,29 +11660,62 @@ async fn semantic_tokens_require_a_mutually_supported_format() {
                     "tokenTypes": ["class"], "tokenModifiers": []
                 }});
             }
-            let initialized = client.request(1, "initialize", json!({"processId": null, "rootUri": root, "capabilities": capabilities})).await;
+            let initialized = client
+                .request(
+                    1,
+                    "initialize",
+                    json!({"processId": null, "rootUri": root, "capabilities": capabilities}),
+                )
+                .await;
             assert!(initialized.get("error").is_none(), "{initialized}");
             let provider = initialized["result"]["capabilities"].get("semanticTokensProvider");
             client.notify("initialized", json!({})).await;
             client.notify("textDocument/didOpen", json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": source}})).await;
             client.server_request(MARKER).await;
             let doc = json!({"uri": uri});
-            let full = client.request(2, "textDocument/semanticTokens/full", json!({"textDocument": doc})).await;
+            let full = client
+                .request(
+                    2,
+                    "textDocument/semanticTokens/full",
+                    json!({"textDocument": doc}),
+                )
+                .await;
             let previous = full["result"]["resultId"].as_str().unwrap_or("absent");
-            let delta = client.request(3, "textDocument/semanticTokens/full/delta", json!({"textDocument": doc, "previousResultId": previous})).await;
+            let delta = client
+                .request(
+                    3,
+                    "textDocument/semanticTokens/full/delta",
+                    json!({"textDocument": doc, "previousResultId": previous}),
+                )
+                .await;
             let range = client.request(4, "textDocument/semanticTokens/range", json!({"textDocument": doc, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 10}}})).await;
             // Collect the advertised and executed contract together: a server
             // skipping only registration would still fail the method checks.
             let expected_error = (!supported).then(|| json!(-32803)).unwrap_or(Value::Null);
-            assert_eq!(json!([provider.is_some(), full["error"]["code"], delta["error"]["code"], range["error"]["code"]]),
-                json!([supported, expected_error, expected_error, expected_error]), "{name}: {capabilities}: {full} {delta} {range}");
+            assert_eq!(
+                json!([
+                    provider.is_some(),
+                    full["error"]["code"],
+                    delta["error"]["code"],
+                    range["error"]["code"]
+                ]),
+                json!([supported, expected_error, expected_error, expected_error]),
+                "{name}: {capabilities}: {full} {delta} {range}"
+            );
             if supported {
                 assert!(full["result"]["data"].is_array());
                 assert!(delta["result"]["edits"].is_array() || delta["result"]["data"].is_array());
                 assert!(range["result"]["data"].is_array());
-                client.server_request("workspace/semanticTokens/refresh").await;
+                client
+                    .server_request("workspace/semanticTokens/refresh")
+                    .await;
             } else {
-                assert!(client.skipped.iter().all(|message| message["method"] != "workspace/semanticTokens/refresh"));
+                assert!(
+                    client
+                        .skipped
+                        .iter()
+                        .all(|message| message["method"] != "workspace/semanticTokens/refresh")
+                );
             }
             finish_session(&mut client, 5).await;
         }

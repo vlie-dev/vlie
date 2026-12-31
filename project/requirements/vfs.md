@@ -68,10 +68,8 @@ without debouncing.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/workspace.rs,
-  crates/vlie-vfs/src/validate.rs,
-  crates/vlie-vfs/src/exclusion.rs,
-  crates/vlie-vfs/src/reader.rs,
-  crates/vlie-vfs/src/vfs.rs,
+  crates/vlie-vfs/src/validate.rs, crates/vlie-vfs/src/exclusion.rs,
+  crates/vlie-vfs/src/reader.rs, crates/vlie-vfs/src/vfs.rs,
   crates/vlie-vfs/tests/it/vfs.rs,
   crates/vlie-workspace/tests/it/changes.rs,
   crates/vlie-lsp/src/workspace/replay.rs]
@@ -88,7 +86,8 @@ MUST match complete path components.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-vfs/src/exclusion.rs,
-  crates/vlie-vfs/src/validate.rs, crates/vlie-lsp/src/workspace/replay.rs]
+  crates/vlie-vfs/src/validate.rs,
+  crates/vlie-lsp/src/workspace/replay.rs]
 
 The VFS MUST NOT intern a file excluded by `.gitignore`, `.vlieignore`,
 or a configured exclusion glob.
@@ -150,7 +149,8 @@ application of a staged batch MUST use its staged reads.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/src/scanner.rs, crates/vlie-vfs/src/watcher.rs,
+- tests: [crates/vlie-vfs/src/scanner.rs,
+  crates/vlie-vfs/src/watcher.rs,
   crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlied/src/watch/session.rs]
@@ -288,8 +288,7 @@ checkout cause no redundant work.
   crates/vlie-vfs/src/validate.rs,
   crates/vlie-vfs/tests/it/pipeline_ordering.rs,
   crates/vlie-workspace/tests/it/changes.rs,
-  crates/vlied/src/watch/session.rs,
-  crates/vlied/src/watch/tests.rs,
+  crates/vlied/src/watch/session.rs, crates/vlied/src/watch/tests.rs,
   crates/vlie-lsp/src/disk_sync/membership.rs]
 
 A change to a file on disk MUST propagate end to end to the
@@ -375,8 +374,7 @@ without the daemon, including while it waits for standard input.
 - tests: [crates/vlied/src/watch/session.rs,
   crates/vlie-vfs/src/validate.rs,
   crates/vlie-workspace/tests/it/changes.rs,
-  crates/vlie-lsp/src/disk_sync.rs,
-  tests/it/smoke.rs,
+  crates/vlie-lsp/src/disk_sync.rs, tests/it/smoke.rs,
   crates/vlie-lsp/src/disk_sync/membership.rs]
 
 In watch mode, external file changes, additions, and deletions MUST

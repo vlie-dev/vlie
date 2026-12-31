@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/`, `crates/vlie-service/src/member_stub.rs`, `crates/vlie-analysis/src/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/completion/`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/usages/`, `crates/vlie-lsp/src/registration.rs` |
-| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## Scope
 
@@ -739,19 +739,18 @@ collecting external telemetry:
   between files once an edit cancels its revision. Document edits
   schedule collection once edits pause. It writes missing entries for
   all seven content indexes and missing or stale usage lists for saved
-  open files in batches (`SPC-0175`). Each folder's store tracks its live
-  files and compilation views in insertion order, with an indexed
+  open files in batches (`SPC-0175`). Each folder's store tracks its
+  live files and compilation views in insertion order, with an indexed
   membership lookup. A disk change, discovery, or document close removes
   a retired ID from every covering store when the database no longer
   holds it and no editor overlay owns it. A recreated file reenters at
   the end of the order, while surviving files retain their order. The
-  main loop drops counts of a
-  revision that no longer stands and collects again (`SPC-0260`). Else
-  it refreshes changed persisted handles and installs the
-  `CompletionStats` Salsa input when counts change. An unchanged
-  collection completes without a database mutation or refresh. Resolving
-  an open Kotlin body can read inferred types from closed declarations
-  (`SPC-0470`).
+  main loop drops counts of a revision that no longer stands and
+  collects again (`SPC-0260`). Else it refreshes changed persisted
+  handles and installs the `CompletionStats` Salsa input when counts
+  change. An unchanged collection completes without a database mutation
+  or refresh. Resolving an open Kotlin body can read inferred types from
+  closed declarations (`SPC-0470`).
 - During scoring, a candidate uses the first applicable count
   (`by_receiver` in member access, else `by_expected`, else `overall`)
   and receives `min(25, round(8 * ln(1 + count)))` points. Until the
@@ -786,9 +785,9 @@ collecting external telemetry:
 - When the client advertises `completionItem.resolveSupport.properties`
   containing `"additionalTextEdits"`, `textDocument/completion` omits
   `additionalTextEdits` and attaches `ResolveData.import`, letting
-  `completionItem/resolve` compute the `ImportBlock` edit on demand.
-  A refused import transaction returns a request error. An import that
-  is already present needs no additional edit.
+  `completionItem/resolve` compute the `ImportBlock` edit on demand. A
+  refused import transaction returns a request error. An import that is
+  already present needs no additional edit.
 - `import_transaction` takes the file's resolved `FormatOptions`, which
   `vlie-lsp` resolves on the request worker for
   `textDocument/completion` and `completionItem/resolve` (`REQ-3313`).
@@ -819,20 +818,19 @@ collecting external telemetry:
   `ResolveData`: by `SymbolId` for types and members (valid across
   document edits and resolved in the archive view named by the symbol),
   or by declaration offset for locals only when the document's content
-  hash still matches.
-  A resolve response preserves documentation and additional edits already
-  present in the incoming item. Additional edits must not overlap the
-  main edit, including insertions at the same position. An eager
-  candidate with an overlapping edit is omitted. If a lazy import's
-  edit overlaps the incoming item's text edit, including either the
-  insert or replacement range of an `InsertReplaceEdit`, resolve returns
-  `ContentModified`, so the client requests a fresh completion list.
-  Both ranges are normalized before the overlap check.
+  hash still matches. A resolve response preserves documentation and
+  additional edits already present in the incoming item. Additional
+  edits must not overlap the main edit, including insertions at the same
+  position. An eager candidate with an overlapping edit is omitted. If a
+  lazy import's edit overlaps the incoming item's text edit, including
+  either the insert or replacement range of an `InsertReplaceEdit`,
+  resolve returns `ContentModified`, so the client requests a fresh
+  completion list. Both ranges are normalized before the overlap check.
 - **Capability downgrading**: both `textDocument/completion` and
-  `completionItem/resolve` pass through `CapabilityFilter::apply`.
-  A deprecated candidate carries the deprecated flag for a legacy
-  client that supports it, a deprecated tag for a client that supports
-  tags, and neither field when neither capability is declared.
+  `completionItem/resolve` pass through `CapabilityFilter::apply`. A
+  deprecated candidate carries the deprecated flag for a legacy client
+  that supports it, a deprecated tag for a client that supports tags,
+  and neither field when neither capability is declared.
 
 ### Session recency
 

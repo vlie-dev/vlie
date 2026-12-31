@@ -722,7 +722,10 @@ impl ServerState {
 }
 
 /// Modern workspace folders take precedence over the legacy root fields.
-#[expect(deprecated, reason = "initialize accepts the legacy rootUri and rootPath fields")]
+#[expect(
+    deprecated,
+    reason = "initialize accepts the legacy rootUri and rootPath fields"
+)]
 fn initialization_roots(params: &InitializeParams) -> Vec<PathBuf> {
     match &params.workspace_folders_initialize_params.workspace_folders {
         Some(WorkspaceFolders::WorkspaceFolderList(folders)) => folders

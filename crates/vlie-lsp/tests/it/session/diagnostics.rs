@@ -40,10 +40,15 @@ async fn cross_file_edits_recheck_closed_files_after_open_files() {
             "Dependency.kt",
         ),
     ] {
-        let capabilities = json!({"textDocument": {"publishDiagnostics": {"versionSupport": true}}});
-        let session =
-            ActionSession::open_as(language, &[(dependency, "class Other {}")], user, capabilities)
-                .await;
+        let capabilities =
+            json!({"textDocument": {"publishDiagnostics": {"versionSupport": true}}});
+        let session = ActionSession::open_as(
+            language,
+            &[(dependency, "class Other {}")],
+            user,
+            capabilities,
+        )
+        .await;
         let descriptor =
             vlie_lsp::uri::from_path(&session._workspace.path().join(".vlie/project.json")).0;
         let mut client = session.client;

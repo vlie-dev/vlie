@@ -21,7 +21,8 @@ fn sync_sources(state: &mut ServerState, events: Vec<RawFileEvent>) {
     // event and this reread, even if the VFS already contains the disk text.
     let mut reported: rustc_hash::FxHashSet<_> =
         validated.changes.iter().map(|change| change.file).collect();
-    let unread: rustc_hash::FxHashSet<&Path> = validated.unread.iter().map(PathBuf::as_path).collect();
+    let unread: rustc_hash::FxHashSet<&Path> =
+        validated.unread.iter().map(PathBuf::as_path).collect();
     let reader = state.workspace.vfs.disk_reader();
     for event in &events {
         let Some(file) = state.workspace.vfs.lookup(&event.path) else {
@@ -91,7 +92,10 @@ fn sync_sources(state: &mut ServerState, events: Vec<RawFileEvent>) {
             &state.workspace.layout,
         )
     };
-    state.workspace.usages.retire(&state.workspace.db, &state.workspace.vfs, &summary);
+    state
+        .workspace
+        .usages
+        .retire(&state.workspace.db, &state.workspace.vfs, &summary);
     for file in summary.added {
         state.workspace.usages.track(&state.workspace.vfs, file);
     }
@@ -146,19 +150,34 @@ mod tests {
         let root = dir.path();
         let mut state = ServerState::for_test();
         state.workspace.vfs = Vfs::new().with_max_file_size(32);
-        vlie_workspace::bootstrap_workspace(&mut state.workspace.db, &mut state.workspace.vfs, root);
+        vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            root,
+        );
         std::fs::create_dir(root.join(".git")).unwrap();
-        let paths = [root.join("Big.java"), root.join("Big.kt"), root.join(".git/Hidden.java"), root.join(".git/Hidden.kt")];
+        let paths = [
+            root.join("Big.java"),
+            root.join("Big.kt"),
+            root.join(".git/Hidden.java"),
+            root.join(".git/Hidden.kt"),
+        ];
         for path in &paths[..2] {
             std::fs::write(path, " ".repeat(64)).unwrap();
         }
         for path in &paths[2..] {
             std::fs::write(path, "class Hidden {}").unwrap();
         }
-        state.workspace.synced_while_indexing.extend(paths.iter().cloned());
+        state
+            .workspace
+            .synced_while_indexing
+            .extend(paths.iter().cloned());
         resync_after_indexing(&mut state);
         for path in &paths {
-            assert!(state.workspace.vfs.lookup(path).is_none(), "oversized or excluded file {path:?} was interned");
+            assert!(
+                state.workspace.vfs.lookup(path).is_none(),
+                "oversized or excluded file {path:?} was interned"
+            );
         }
     }
 

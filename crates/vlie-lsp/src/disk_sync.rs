@@ -33,10 +33,10 @@ mod membership;
 mod rescan;
 
 pub(crate) use command::refresh_for_command;
-pub(crate) use membership::{closed, reconcile_later};
-use membership::{Discovered, discovered};
 #[cfg(test)]
 pub(crate) use membership::reconcile_now;
+use membership::{Discovered, discovered};
+pub(crate) use membership::{closed, reconcile_later};
 pub(crate) use rescan::OperationWait;
 
 /// What waits for work off the main loop: the files a discovery of the
@@ -217,7 +217,10 @@ fn apply_changes(
             state.workspace.usages.track(&state.workspace.vfs, file);
         }
     }
-    state.workspace.usages.retire(&state.workspace.db, &state.workspace.vfs, &summary);
+    state
+        .workspace
+        .usages
+        .retire(&state.workspace.db, &state.workspace.vfs, &summary);
     Some(summary)
 }
 
@@ -243,8 +246,8 @@ pub(crate) fn is_build_file(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vlie_salsa::Db as _;
     use crate::workspace::files_changed;
+    use vlie_salsa::Db as _;
 
     #[test]
     fn build_files_and_sources_are_told_apart() {

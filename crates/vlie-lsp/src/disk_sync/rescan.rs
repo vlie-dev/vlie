@@ -122,7 +122,10 @@ pub(super) fn later(state: &mut ServerState, reports: impl IntoIterator<Item = R
         rescans.events.push(report);
     }
     rescans.settled.clear();
-    let plan = state.workspace.vfs.prepare_disk_stage(rescans.events.events());
+    let plan = state
+        .workspace
+        .vfs
+        .prepare_disk_stage(rescans.events.events());
     let generation = state.workspace.watch.generation();
     crate::executor::spawn_disk_job(
         state,
@@ -319,7 +322,11 @@ mod tests {
                 .is_some()
         );
         let rescan = &state.workspace.membership.rescans;
-        let stage = state.workspace.vfs.prepare_disk_stage(rescan.events.events()).read();
+        let stage = state
+            .workspace
+            .vfs
+            .prepare_disk_stage(rescan.events.events())
+            .read();
         let generation = state.workspace.watch.generation();
         rescanned(
             &mut state,

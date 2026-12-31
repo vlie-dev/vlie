@@ -17,9 +17,8 @@ use futures::future::Either;
 use gen_lsp_types::{
     CallHierarchyIncomingCall, CallHierarchyIncomingCallsRequest, CallHierarchyItem,
     CallHierarchyOutgoingCall, CallHierarchyOutgoingCallsRequest, CallHierarchyPrepareRequest,
-    MonikerKind, MonikerRequest,
-    TypeHierarchyItem, TypeHierarchyPrepareRequest, TypeHierarchySubtypesRequest,
-    TypeHierarchySupertypesRequest, UniquenessLevel, Uri,
+    MonikerKind, MonikerRequest, TypeHierarchyItem, TypeHierarchyPrepareRequest,
+    TypeHierarchySubtypesRequest, TypeHierarchySupertypesRequest, UniquenessLevel, Uri,
 };
 use serde_json::Value;
 use vlie_salsa::VlieDatabase;
@@ -60,7 +59,9 @@ fn type_item(
     let Some(place) = cx.place(&item.target)? else {
         return Ok(None);
     };
-    let data = cx.content_hash(&item.target)?.and_then(|hash| item_data(item, &place.uri, hash));
+    let data = cx
+        .content_hash(&item.target)?
+        .and_then(|hash| item_data(item, &place.uri, hash));
     Ok(Some(TypeHierarchyItem {
         name: item.name.to_string(),
         kind: symbol_kind(item.kind),
@@ -80,7 +81,9 @@ fn call_item(
     let Some(place) = cx.place(&item.target)? else {
         return Ok(None);
     };
-    let data = cx.content_hash(&item.target)?.and_then(|hash| item_data(item, &place.uri, hash));
+    let data = cx
+        .content_hash(&item.target)?
+        .and_then(|hash| item_data(item, &place.uri, hash));
     Ok(Some(CallHierarchyItem {
         name: item.name.to_string(),
         kind: symbol_kind(item.kind),
@@ -267,7 +270,9 @@ pub fn register(router: &mut Router<ServerState>) {
         let Some(symbol) = item_symbol(item.data.as_ref()) else {
             return Either::Right(std::future::ready(Ok(None)));
         };
-        let stream = params.partial_result_params.partial_result_token
+        let stream = params
+            .partial_result_params
+            .partial_result_token
             .and_then(|token| state.client().partial_sender(token));
         let answered = on_symbol::<CallHierarchyIncomingCallsRequest, _, _>(
             state,
@@ -288,7 +293,9 @@ pub fn register(router: &mut Router<ServerState>) {
         let Some(symbol) = item_symbol(item.data.as_ref()) else {
             return Either::Right(std::future::ready(Ok(None)));
         };
-        let stream = params.partial_result_params.partial_result_token
+        let stream = params
+            .partial_result_params
+            .partial_result_token
             .and_then(|token| state.client().partial_sender(token));
         let answered = on_symbol::<CallHierarchyOutgoingCallsRequest, _, _>(
             state,

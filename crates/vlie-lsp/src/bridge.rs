@@ -53,7 +53,11 @@ pub struct Client {
 impl Client {
     /// A handle sending through `socket`, filtered by `filter`.
     pub fn new(socket: ClientSocket, filter: Arc<CapabilityFilter>) -> Self {
-        Client { socket, filter, partials: Streams::default() }
+        Client {
+            socket,
+            filter,
+            partials: Streams::default(),
+        }
     }
 
     /// The capability filter every outgoing message passes.
@@ -127,34 +131,49 @@ mod tests {
     async fn review_client_bridge_round_trips_responses_and_notifications() {
         let (client, mut wire) = Wire::capture();
         let caller = client.clone();
-        let reply = tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
-        let request = wire.until(|message| message["method"] == "workspace/workspaceFolders").await;
+        let reply =
+            tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
+        let request = wire
+            .until(|message| message["method"] == "workspace/workspaceFolders")
+            .await;
         let id = request["id"].clone();
         assert!(id.is_i64());
-        assert_eq!(request, json!({
-            "jsonrpc": "2.0", "id": id, "method": "workspace/workspaceFolders"
-        }));
+        assert_eq!(
+            request,
+            json!({
+                "jsonrpc": "2.0", "id": id, "method": "workspace/workspaceFolders"
+            })
+        );
         let folders = json!([{"uri": "file:///É", "name": "漢字"}]);
-        wire.send(json!({"jsonrpc": "2.0", "id": id, "result": folders})).await;
+        wire.send(json!({"jsonrpc": "2.0", "id": id, "result": folders}))
+            .await;
         let result = reply.await.unwrap().unwrap();
         assert_eq!(serde_json::to_value(result).unwrap(), folders);
 
         let caller = client.clone();
-        let reply = tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
-        let empty = wire.until(|message| message["method"] == "workspace/workspaceFolders").await;
+        let reply =
+            tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
+        let empty = wire
+            .until(|message| message["method"] == "workspace/workspaceFolders")
+            .await;
         assert_ne!(empty["id"], id);
-        wire.send(json!({"jsonrpc": "2.0", "id": empty["id"], "result": null})).await;
+        wire.send(json!({"jsonrpc": "2.0", "id": empty["id"], "result": null}))
+            .await;
         assert_eq!(reply.await.unwrap().unwrap(), None);
 
         let caller = client.clone();
-        let reply = tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
-        let second = wire.until(|message| message["method"] == "workspace/workspaceFolders").await;
+        let reply =
+            tokio::spawn(async move { caller.request::<WorkspaceFoldersRequest>(()).await });
+        let second = wire
+            .until(|message| message["method"] == "workspace/workspaceFolders")
+            .await;
         assert_ne!(second["id"], id);
         assert_ne!(second["id"], empty["id"]);
         let data = json!({"detail": [1, null, "É"]});
         wire.send(json!({"jsonrpc": "2.0", "id": second["id"], "error": {
             "code": -32803, "message": "client unable to list folders", "data": data
-        }})).await;
+        }}))
+        .await;
         let error = reply.await.unwrap().unwrap_err();
         match error {
             async_lsp::Error::Response(error) => {
@@ -166,14 +185,25 @@ mod tests {
         }
 
         let value = json!([true, null, 0.125, "é😀"]);
-        for token in [ProgressToken::Int(i32::MIN), ProgressToken::String("漢字".to_owned())] {
-            client.notify::<ProgressNotification>(ProgressParams {
-                token: token.clone(), value: value.clone()
-            }).unwrap();
-            let progress = wire.until(|message| message["method"] == "$/progress").await;
-            assert_eq!(progress, json!({"jsonrpc": "2.0", "method": "$/progress", "params": {
-                "token": token, "value": value
-            }}));
+        for token in [
+            ProgressToken::Int(i32::MIN),
+            ProgressToken::String("漢字".to_owned()),
+        ] {
+            client
+                .notify::<ProgressNotification>(ProgressParams {
+                    token: token.clone(),
+                    value: value.clone(),
+                })
+                .unwrap();
+            let progress = wire
+                .until(|message| message["method"] == "$/progress")
+                .await;
+            assert_eq!(
+                progress,
+                json!({"jsonrpc": "2.0", "method": "$/progress", "params": {
+                    "token": token, "value": value
+                }})
+            );
         }
     }
 }

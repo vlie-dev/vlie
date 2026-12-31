@@ -65,14 +65,29 @@ fn wire_changes_require_a_bump() {
             r#"key: "threads""#,
         ),
         (
-            "vlie-lsp/src/actions.rs",
+            "vlie-service/src/fixes.rs",
             r#"ActionKind::QuickFix => "quickfix""#,
             r#"ActionKind::QuickFix => "quickFix""#,
         ),
         (
             "vlie-lsp/src/actions.rs",
-            r#""arguments": [kind_name(kind)]"#,
+            r#""arguments": [kind.as_str()]"#,
             r#""arguments": ["other"]"#,
+        ),
+        (
+            "vlie-lsp/src/completion/list.rs",
+            "command: crate::recency::ACCEPTED.to_owned()",
+            r#"command: "vlie.completion.other".to_owned()"#,
+        ),
+        (
+            "vlie-lsp/src/completion/list.rs",
+            "arguments: Some(vec![serde_json::to_value(symbol).ok()?])",
+            "arguments: Some(vec![])",
+        ),
+        (
+            "vlie-lsp/src/completion/list.rs",
+            "command: accepted,",
+            "command: None,",
         ),
         (
             "vlie-lsp/src/lenses.rs",
@@ -81,17 +96,17 @@ fn wire_changes_require_a_bump() {
         ),
         (
             "vlie-lsp/src/lenses.rs",
-            r#""arguments": [uri.0.as_str(), lens["range"]["start"].clone(), locations]"#,
-            r#""arguments": [uri.0.as_str(), locations]"#,
+            "arguments: Some(vec![json!(uri), json!(lens.range.start), json!(locations)])",
+            "arguments: Some(vec![json!(uri), json!(locations)])",
         ),
         (
             "vlie-lsp/src/lenses.rs",
-            "serde_json::to_value(location).ok()",
-            "Some(Value::Null)",
+            "Ok(location) => Some(location)",
+            "Ok(location) => None",
         ),
         (
             "vlie-lsp/src/lenses.rs",
-            "let locations: Vec<Value>",
+            "let locations: Vec<Location>",
             "let locations: Vec<String>",
         ),
         (
@@ -219,6 +234,18 @@ fn lens_target_iteration_does_not_require_a_bump() {
         "lens_targets(db, symbol, kind)\n        .into_iter()\n        .filter_map(|(file, range)|";
     let changed = replaced(&base, &format!("{LSP}lenses.rs"), shared, owned);
     check(&changed, &base).unwrap();
+}
+
+#[test]
+fn completion_candidate_iteration_does_not_require_a_bump() {
+    let base = live();
+    let changed = replaced(
+        &base,
+        &format!("{LSP}completion/list.rs"),
+        "found.items.into_iter().enumerate()",
+        "found.items.iter().cloned().enumerate()",
+    );
+    check(&base, &changed).unwrap();
 }
 
 #[test]

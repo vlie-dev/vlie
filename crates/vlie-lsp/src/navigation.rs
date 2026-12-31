@@ -9,22 +9,21 @@ use std::sync::Arc;
 
 use async_lsp::ResponseError;
 use gen_lsp_types::{
-    BaseSymbolInformation, Declaration, DeclarationRequest, DeclarationResponse,
-    Definition, DefinitionRequest, DefinitionResponse,
-    ImplementationRequest, ImplementationResponse, Location, LocationLink, Range,
-    ReferencesRequest, SymbolTag, TypeDefinitionRequest, TypeDefinitionResponse, WorkspaceSymbol,
-    WorkspaceSymbolLocation, WorkspaceSymbolRequest, WorkspaceSymbolResolveRequest,
-    WorkspaceSymbolResponse,
+    BaseSymbolInformation, Declaration, DeclarationRequest, DeclarationResponse, Definition,
+    DefinitionRequest, DefinitionResponse, ImplementationRequest, ImplementationResponse, Location,
+    LocationLink, Range, ReferencesRequest, SymbolTag, TypeDefinitionRequest,
+    TypeDefinitionResponse, WorkspaceSymbol, WorkspaceSymbolLocation, WorkspaceSymbolRequest,
+    WorkspaceSymbolResolveRequest, WorkspaceSymbolResponse,
 };
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
 use vlie_salsa::VlieDatabase;
 use vlie_service::Destination;
 
-use crate::partial::PartialSender;
 use crate::convert::Converter;
 use crate::document::Document;
 use crate::executor::{on_document, on_snapshot, on_snapshot_to_completion};
+use crate::partial::PartialSender;
 use crate::router::Router;
 use crate::server::{ServerState, UriMapper};
 
@@ -267,7 +266,9 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<WorkspaceSymbolRequest, _>(|state, params| {
         let uris = state.uri_mapper();
         let encoding = state.encoding;
-        let stream = params.partial_result_params.partial_result_token
+        let stream = params
+            .partial_result_params
+            .partial_result_token
             .and_then(|token| state.client().partial_sender(token));
         let answered =
             on_snapshot::<WorkspaceSymbolRequest, _, _>(state, Ok(Vec::new()), move |db| {
@@ -291,7 +292,10 @@ pub fn register(router: &mut Router<ServerState>) {
             .partial_result_params
             .partial_result_token
             .and_then(|token| state.client().partial_sender(token))
-            .map(|sender| Partial { sender, sent: Arc::default() });
+            .map(|sender| Partial {
+                sender,
+                sent: Arc::default(),
+            });
         let answered =
             on_snapshot_to_completion::<ReferencesRequest, _, _, _>(state, move |state| {
                 let located = crate::document::locate(state, &at.text_document.uri);
@@ -429,11 +433,15 @@ mod reference_retry_tests {
             range: Range::default(),
         };
         let token = gen_lsp_types::ProgressToken::String("references".into());
-        let _guard = state.client().partials().register(
-            token.clone(),
-            "textDocument/references",
-            async_lsp::RequestId::Number(1),
-        ).unwrap();
+        let _guard = state
+            .client()
+            .partials()
+            .register(
+                token.clone(),
+                "textDocument/references",
+                async_lsp::RequestId::Number(1),
+            )
+            .unwrap();
         let partial = Partial {
             sender: state.client().partial_sender(token).unwrap(),
             sent: Arc::default(),

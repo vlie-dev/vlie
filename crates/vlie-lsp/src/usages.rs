@@ -70,7 +70,10 @@ struct StoreFiles {
 impl StoreFiles {
     fn insert(&mut self, file: FileId) {
         if let std::collections::hash_map::Entry::Vacant(entry) = self.positions.entry(file) {
-            let position = self.ordered.last_key_value().map_or(0, |(&last, _)| last + 1);
+            let position = self
+                .ordered
+                .last_key_value()
+                .map_or(0, |(&last, _)| last + 1);
             self.ordered.insert(position, file);
             entry.insert(position);
         }
@@ -156,9 +159,11 @@ impl Collector {
         vfs: &Vfs,
         summary: &vlie_workspace::ChangeSummary,
     ) {
-        let retired = summary.removed.iter().copied().chain(
-            summary.rejected.iter().flat_map(|&file| vfs.ids_of(file)),
-        );
+        let retired = summary
+            .removed
+            .iter()
+            .copied()
+            .chain(summary.rejected.iter().flat_map(|&file| vfs.ids_of(file)));
         for file in retired {
             if db.lookup_file(file).is_none() && !vfs.has_overlay(file) {
                 for folder in &mut self.stores {

@@ -27,9 +27,7 @@ pub use channel::{DiskReceiver, DiskSender, OverlaySender, disk_channel};
 pub use debouncer::{CoalescedEvents, Debouncer, DiskBatch, coalesce, spawn_disk_batcher};
 pub use encoding::{Decoded, EditableSource, SourceEncoding};
 pub use exclusion::{ExclusionSet, walk_unignored_sources};
-pub use pipeline::{
-    ChangePipeline, DISK_EVENT_CHANNEL_CAPACITY, PipelineMetrics, PipelineSenders,
-};
+pub use pipeline::{ChangePipeline, DISK_EVENT_CHANNEL_CAPACITY, PipelineMetrics, PipelineSenders};
 pub use reader::{DiskRead, DiskReader, is_confirmed_absent, read_bytes};
 pub use registry::{FileDurability, SourceRootId, SourceRootRegistry};
 pub use scanner::{
@@ -38,9 +36,7 @@ pub use scanner::{
     scan_source_names,
 };
 pub use text_source::{DiskTextSource, LazyTextError, TextLoad};
-pub use types::{
-    ChangeEvent, ChangeKind, FileLanguage, OverlayEdit, RawFileEvent,
-};
+pub use types::{ChangeEvent, ChangeKind, FileLanguage, OverlayEdit, RawFileEvent};
 pub use validate::{DiskStage, DiskStagePlan, DiskValidation, ValidatedChange};
 pub use vfs::{OverlayRemoval, Vfs};
 pub use vlie_common::{ContentHash, FileId};

@@ -37,11 +37,10 @@ use tracing_subscriber::layer;
 
 mod scope;
 
-pub(crate) use self::scope::{record_panic, report_workspaces};
 pub use self::scope::{
-    ProcessLog, RECORD_TARGET, Scope, Stderr, record_panics, set_process_log,
-    set_process_origin,
+    ProcessLog, RECORD_TARGET, Scope, Stderr, record_panics, set_process_log, set_process_origin,
 };
+pub(crate) use self::scope::{record_panic, report_workspaces};
 use crate::bridge::Client;
 use crate::window::{SharedTrace, Trace};
 
@@ -229,10 +228,13 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
         if let Some(kind) = kind {
             let message = format!("{}{}", fields.message, fields.rest);
             for (client, trace) in &sessions {
-                if client.notify::<LogMessageNotification>(LogMessageParams {
-                    kind,
-                    message: message.clone(),
-                }).is_err() {
+                if client
+                    .notify::<LogMessageNotification>(LogMessageParams {
+                        kind,
+                        message: message.clone(),
+                    })
+                    .is_err()
+                {
                     disconnected.push(trace);
                 }
             }
@@ -253,18 +255,21 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
                     Trace::Messages => None,
                     Trace::Verbose => Some(verbose.clone()),
                 };
-                if client.notify::<LogTraceNotification>(LogTraceParams {
-                    message: message.clone(),
-                    verbose,
-                }).is_err() {
+                if client
+                    .notify::<LogTraceNotification>(LogTraceParams {
+                        message: message.clone(),
+                        verbose,
+                    })
+                    .is_err()
+                {
                     disconnected.push(trace);
                 }
             }
         }
         if !disconnected.is_empty() {
-            SESSIONS.lock().retain(|session| {
-                !disconnected.iter().any(|trace| session.trace.is(trace))
-            });
+            SESSIONS
+                .lock()
+                .retain(|session| !disconnected.iter().any(|trace| session.trace.is(trace)));
         }
     }
 }
@@ -498,7 +503,11 @@ mod tests {
         struct CheckRegistry;
         impl io::Write for CheckRegistry {
             fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                assert!(SESSIONS.try_lock_for(std::time::Duration::from_secs(5)).is_some());
+                assert!(
+                    SESSIONS
+                        .try_lock_for(std::time::Duration::from_secs(5))
+                        .is_some()
+                );
                 Ok(bytes.len())
             }
 

@@ -26,9 +26,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                            |
-| -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                      |
+| Field          | Value                                                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                      |
 | Owning modules | `crates/vlie-lsp/src/workspace.rs` (`workspace/{settings,file_ops,protocol,replay}.rs`), `crates/vlie-service/src/file_moves.rs` |
 
 Workspace folder updates, editor settings (`workspace/configuration` +
@@ -148,20 +148,19 @@ configuration across a daemon restart (SPC-0755).
   client processes settings notifications and offers first syncs without
   waiting for the registration response. Rejection or a five-second
   timeout is logged; a pull client then proceeds with the pull. Later
-  configuration changes never register again. The first
-  folder setting a key wins;
-  unknown keys and wrong-typed values are ignored. A configuration
-  response must return one section per requested item in request order,
-  including null for an unavailable section. A response of a different
-  length is logged and leaves the current settings in force. Project settings in
-  `.vlie.toml` govern analysis. The server loads the nearest
-  `.vlie.toml` found upward from each workspace folder as named by the
-  client, falling back to the user configuration when no ancestor file
-  exists. Each file takes its diagnostic configuration from the deepest
-  workspace folder containing its canonical path, using workspace order
-  to break ties and falling back to the first folder for files outside
-  all folders (`REQ-9944`). Language versions, extensions and analysis
-  settings come from the first folder.
+  configuration changes never register again. The first folder setting a
+  key wins; unknown keys and wrong-typed values are ignored. A
+  configuration response must return one section per requested item in
+  request order, including null for an unavailable section. A response
+  of a different length is logged and leaves the current settings in
+  force. Project settings in `.vlie.toml` govern analysis. The server
+  loads the nearest `.vlie.toml` found upward from each workspace folder
+  as named by the client, falling back to the user configuration when no
+  ancestor file exists. Each file takes its diagnostic configuration
+  from the deepest workspace folder containing its canonical path, using
+  workspace order to break ties and falling back to the first folder for
+  files outside all folders (`REQ-9944`). Language versions, extensions
+  and analysis settings come from the first folder.
 - **Live configuration and extension-config reload (`REQ-9950`)**: A
   watched `.vlie.toml` change reloads each workspace folder whose
   ancestor chain reaches that file with no nearer configuration. A
@@ -199,13 +198,13 @@ configuration across a daemon restart (SPC-0755).
   layout lookup share a warning for an ignored workspace `[daemon]`
   table, once per configuration file until the file or table is removed.
   Checking for removed configurations reads their paths outside the
-  notice mutex and clears only the generation observed before the
-  check, leaving any replacement notice active.
-  A malformed selected configuration is shown once per configuration
-  file via `window/showMessage`, including when several folders share
-  it. Defaults apply to the affected folders and a successful load
-  clears the notice. When client trust is unspecified, the server checks
-  the first folder’s per-user trust decision each second in a background
+  notice mutex and clears only the generation observed before the check,
+  leaving any replacement notice active. A malformed selected
+  configuration is shown once per configuration file via
+  `window/showMessage`, including when several folders share it.
+  Defaults apply to the affected folders and a successful load clears
+  the notice. When client trust is unspecified, the server checks the
+  first folder’s per-user trust decision each second in a background
   task, waking the main loop only when the installed extension trust
   differs. A changed decision reloads extensions in place, refreshes
   configuration watchers and diagnostics, and warns once per folder and
@@ -376,39 +375,38 @@ configuration across a daemon restart (SPC-0755).
   loop: the VFS prepares a `DiskStagePlan` with the held paths and its
   `DiskReader`; the `"rescan"` disk job walks and reads the plan's
   admitted or already held files (`DiskStagePlan::read`). The latest
-  rescan of the current
-  watch generation is applied with `Vfs::apply_disk_stage`, which keeps
-  the editor text of a file opened since and leaves a path a later
-  report settled as that report read it (`REQ-6049`, `REQ-8255`). A new
-  file joins the workspace at once, under the module of the nearest file
-  beside or above it (`vlie_workspace::place_arrivals`), and a batch
-  that brings or removes a file, or edits a member into or out of a
-  group of copies that decode to the same text, starts a background
-  discovery of the folders, and the latest one of the current watch
-  generation places new files as indexing would, views included, retires
-  what a copy that decodes to the same text displaces, and rejects what
-  indexing would skip (`SPC-0150`), off the main loop. A discovery
-  result that changes membership, rejects a file, or only changes the
-  order of the workspace's list or a file's metadata calls
-  `delivery::files_changed`, because the list's order decides which of
-  two declarations of one type is the duplicate (`REQ-9857`,
-  `REQ-9927`). A member discovery displaces while an editor holds it
-  stays until the editor closes it. Closing a document the workspace
-  doesn't list, or one that discovery left waiting while it was open,
-  waits on the same discovery. Every applied background or finite
-  discovery replaces the source layout in workspace folder order,
-  clearing resolved unread paths. Rereading paths settled during
-  indexing uses the same VFS batch validator, including exclusions, size
-  limits, decoding and unread-path recording, and preserves overlays
-  held by any attached editor. The replay restores compilation
-  membership lost during indexing as needed, and checks for input changes
-  before canceling snapshots. A disk
-  batch records unread file or directory paths in the layout and logs
-  the read failure, so discovery can retry them. A finite command that
-  refreshes that workspace reports an error if verification or discovery
-  cannot read a source file or directory for a reason other than
-  confirmed absence. The next refresh discovers an incomplete layout
-  again (`SPC-0140`, `SPC-0755`).
+  rescan of the current watch generation is applied with
+  `Vfs::apply_disk_stage`, which keeps the editor text of a file opened
+  since and leaves a path a later report settled as that report read it
+  (`REQ-6049`, `REQ-8255`). A new file joins the workspace at once,
+  under the module of the nearest file beside or above it
+  (`vlie_workspace::place_arrivals`), and a batch that brings or removes
+  a file, or edits a member into or out of a group of copies that decode
+  to the same text, starts a background discovery of the folders, and
+  the latest one of the current watch generation places new files as
+  indexing would, views included, retires what a copy that decodes to
+  the same text displaces, and rejects what indexing would skip
+  (`SPC-0150`), off the main loop. A discovery result that changes
+  membership, rejects a file, or only changes the order of the
+  workspace's list or a file's metadata calls `delivery::files_changed`,
+  because the list's order decides which of two declarations of one type
+  is the duplicate (`REQ-9857`, `REQ-9927`). A member discovery
+  displaces while an editor holds it stays until the editor closes it.
+  Closing a document the workspace doesn't list, or one that discovery
+  left waiting while it was open, waits on the same discovery. Every
+  applied background or finite discovery replaces the source layout in
+  workspace folder order, clearing resolved unread paths. Rereading
+  paths settled during indexing uses the same VFS batch validator,
+  including exclusions, size limits, decoding and unread-path recording,
+  and preserves overlays held by any attached editor. The replay
+  restores compilation membership lost during indexing as needed, and
+  checks for input changes before canceling snapshots. A disk batch
+  records unread file or directory paths in the layout and logs the read
+  failure, so discovery can retry them. A finite command that refreshes
+  that workspace reports an error if verification or discovery cannot
+  read a source file or directory for a reason other than confirmed
+  absence. The next refresh discovers an incomplete layout again
+  (`SPC-0140`, `SPC-0755`).
 
 ### File operations (`REQ-9865`–`REQ-9869`)
 

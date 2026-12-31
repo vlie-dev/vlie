@@ -456,7 +456,8 @@ impl ServerState {
             .overlays
             .owned(self.connection_id, &canonical)
             .unwrap_or_else(|| effective.clone());
-        let Some(update) = coalesce_changes(self.encoding, &original, params.content_changes) else {
+        let Some(update) = coalesce_changes(self.encoding, &original, params.content_changes)
+        else {
             crate::window::log_error(
                 &self.client,
                 format!(
@@ -603,7 +604,9 @@ impl ServerState {
                         &self.workspace.vfs,
                         &self.workspace.layout,
                     );
-                    self.workspace.usages.retire(&self.workspace.db, &self.workspace.vfs, &summary);
+                    self.workspace
+                        .usages
+                        .retire(&self.workspace.db, &self.workspace.vfs, &summary);
                     delivery::files_changed(self);
                 }
             }

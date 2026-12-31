@@ -155,21 +155,22 @@ this restores the backslashes required by verbatim paths.
   live-path index in `Vfs` supports exact and component subtree
   selection via `files_at_or_under`, yielding each physical file once
   without walking unrelated members. Directory-event validation uses
-  this index, and `file_count` takes its length in constant time. It excludes tombstones without
-  overlays and includes files restored by an overlay or disk reload.
-  `Vfs::notify_disk_change` emits a `ChangeEvent::Disk` without mutating
-  VFS deletion state; deletion state transitions and duplicate-deletion
-  deduplication occur at a single boundary
-  (`Vfs::validate_disk_events` / `Vfs::apply_disk_stage`, shared by
-  `ChangePipeline`, LSP disk reports, and post-index rereads). Recreating a deleted file with
-  identical bytes reuses its `FileId` without false content-hash
-  deduplication (with a `Modified` event on a deleted entry upgraded to
+  this index, and `file_count` takes its length in constant time. It
+  excludes tombstones without overlays and includes files restored by an
+  overlay or disk reload. `Vfs::notify_disk_change` emits a
+  `ChangeEvent::Disk` without mutating VFS deletion state; deletion
+  state transitions and duplicate-deletion deduplication occur at a
+  single boundary (`Vfs::validate_disk_events` /
+  `Vfs::apply_disk_stage`, shared by `ChangePipeline`, LSP disk reports,
+  and post-index rereads). Recreating a deleted file with identical
+  bytes reuses its `FileId` without false content-hash deduplication
+  (with a `Modified` event on a deleted entry upgraded to
   `ChangeKind::Created`).
 - **Max file size**: `Vfs` defaults to `DEFAULT_MAX_FILE_SIZE = 16 MiB`
-  (`FileContent::TooLarge`). The reader checks the opened file and limits
-  the read to the configured size plus one byte, so a file that grows
-  during the read cannot bypass the limit. An oversized installed file
-  has an unknown hash and no recorded modification time.
+  (`FileContent::TooLarge`). The reader checks the opened file and
+  limits the read to the configured size plus one byte, so a file that
+  grows during the read cannot bypass the limit. An oversized installed
+  file has an unknown hash and no recorded modification time.
 
 ### Lazy text loading
 
@@ -305,10 +306,9 @@ a file under no registered root, and every Kotlin file decode as UTF-8
 - For **editable sources**, `Vfs::read_for_edit` applies the registered
   decoder and requires the decoded text to encode back to the original
   bytes. It rejects non-regular files, binary files, unsupported
-  encodings and lossy input.
-  `EditableSource::encode` preserves the byte order and any byte order
-  mark, then checks that decoding the new bytes reproduces the edited
-  text before `vlie fmt` writes them.
+  encodings and lossy input. `EditableSource::encode` preserves the byte
+  order and any byte order mark, then checks that decoding the new bytes
+  reproduces the edited text before `vlie fmt` writes them.
 
 ### Change pipeline
 
@@ -334,13 +334,13 @@ flowchart LR
   for an unregistered identity. `Clear` removes it and reads the file
   again, because disk events for it were ignored meanwhile, yielding a
   `Modified` change with the disk's text and the file's source-root
-  durability, or a `Deleted`
-  change when the file is gone or over the size limit. A disk event for
-  a file whose overlay was set through the sender alone is therefore
-  ignored like any other overlaid file's (`REQ-1085`). Disk events enter
-  a bounded channel of `DISK_EVENT_CHANNEL_CAPACITY` (10 000) through
-  `DiskSender::send`, a `try_send` whose every drop on a full channel
-  increments one counter shared by all clones of the sender, which
+  durability, or a `Deleted` change when the file is gone or over the
+  size limit. A disk event for a file whose overlay was set through the
+  sender alone is therefore ignored like any other overlaid file's
+  (`REQ-1085`). Disk events enter a bounded channel of
+  `DISK_EVENT_CHANNEL_CAPACITY` (10 000) through `DiskSender::send`, a
+  `try_send` whose every drop on a full channel increments one counter
+  shared by all clones of the sender, which
   `PipelineMetrics::events_dropped_backpressure` reads. Each overlay
   send also puts a wake marker on the disk channel, which is never
   counted as an event or a drop, so a pipeline waiting on disk events
@@ -409,10 +409,10 @@ flowchart LR
   forwarding predicate selects the accepted events. The polling fallback
   preserves registration modes. `NativeWatcher::watch_children` watches
   a directory non-recursively, reporting the directory itself for
-  recovery. On a notify error or a notify rescan flag, the watcher
-  sends a `Created` event for
-  each watched root, watched parent directory, or explicitly watched
-  file, so a receiver rescans that directory or rereads that file.
+  recovery. On a notify error or a notify rescan flag, the watcher sends
+  a `Created` event for each watched root, watched parent directory, or
+  explicitly watched file, so a receiver rescans that directory or
+  rereads that file.
 - **Disk validation (`crates/vlie-vfs/src/validate.rs`)**: The pipeline
   and the language server validate disk events by one rule.
   `Vfs::prepare_disk_stage(events)` captures each canonical event path,
@@ -421,21 +421,20 @@ flowchart LR
   admitted source candidate or held file once, including a non-source
   file the VFS holds because an editor opened it. It skips unheld
   excluded and non-source files before reading content. The plan owns
-  this information, so reading can run on a worker without borrowing
-  the VFS. A directory replacing a held file produces a staged
-  non-regular-file error.
-  `Vfs::apply_disk_stage(stage, durability)` then reads nothing: it
-  expands each staged event to the files it names, coalesces the result
-  to one event per file, drops every event for a file an editor overlay
-  holds when the stage is applied, whatever it held when the stage was
-  read (`REQ-1085`), and for a path `DiskStage::leave` named, which a
-  caller uses for a path it validated after the stage was read, and
-  compares what was read with what the VFS holds. A nonadmitted path
-  that wasn't held when planning began cannot be treated as an unread
-  held file merely because it was interned later.
-  `Vfs::validate_disk_events(events, durability)` runs these steps in one
-  call for a caller that may read the disk on the thread that owns the
-  VFS, as the pipeline does:
+  this information, so reading can run on a worker without borrowing the
+  VFS. A directory replacing a held file produces a staged
+  non-regular-file error. `Vfs::apply_disk_stage(stage, durability)`
+  then reads nothing: it expands each staged event to the files it
+  names, coalesces the result to one event per file, drops every event
+  for a file an editor overlay holds when the stage is applied, whatever
+  it held when the stage was read (`REQ-1085`), and for a path
+  `DiskStage::leave` named, which a caller uses for a path it validated
+  after the stage was read, and compares what was read with what the VFS
+  holds. A nonadmitted path that wasn't held when planning began cannot
+  be treated as an unread held file merely because it was interned
+  later. `Vfs::validate_disk_events(events, durability)` runs these
+  steps in one call for a caller that may read the disk on the thread
+  that owns the VFS, as the pipeline does:
   - A `Created` event for a directory rescans it: the walk skips each
     subdirectory `DiskReader::prunes`, a file the VFS knows becomes
     `Modified`, an admitted file it doesn't know becomes `Created`, and,
@@ -543,11 +542,11 @@ excluded files do not leak into Salsa as false diagnostics:
   entries, on the `Vfs` as trusted roots (`Vfs::set_trusted_roots`), and
   `DiskReader` admits a path under one of them, and never prunes a
   directory that holds or lies under one, so a disk event or a rescan
-  admits what bootstrap admitted. Trusted roots use ordered path
-  lookups for descendants and ancestor probes for containment. Root
-  durability and Java encoding registers use ancestor-keyed lookups,
-  starting with the deepest matching root. Cloned readers keep the root
-  registrations they captured.
+  admits what bootstrap admitted. Trusted roots use ordered path lookups
+  for descendants and ancestor probes for containment. Root durability
+  and Java encoding registers use ancestor-keyed lookups, starting with
+  the deepest matching root. Cloned readers keep the root registrations
+  they captured.
 - `ExclusionSet::prunes_dir` answers whether a walk may skip a whole
   directory: an excluded directory that can't hold a generated-source
   directory. Both exclusion entry points give build configuration

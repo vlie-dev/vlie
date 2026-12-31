@@ -52,7 +52,9 @@ impl Text {
 
     /// The hash of the exact text that the ranges are converted against.
     pub(crate) fn content_hash(&self) -> vlie_common::ContentHash {
-        *self.hash.get_or_init(|| vlie_common::ContentHash::of(&self.text))
+        *self
+            .hash
+            .get_or_init(|| vlie_common::ContentHash::of(&self.text))
     }
 
     fn codec(&self) -> PositionCodec<'_> {

@@ -71,11 +71,7 @@ pub(crate) struct VfsEntry {
 }
 
 impl VfsEntry {
-    pub fn new(
-        content: FileContent,
-        hash: ContentHash,
-        language: FileLanguage,
-    ) -> Self {
+    pub fn new(content: FileContent, hash: ContentHash, language: FileLanguage) -> Self {
         Self {
             content,
             hash,

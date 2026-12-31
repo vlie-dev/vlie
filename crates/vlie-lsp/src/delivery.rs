@@ -12,10 +12,10 @@
 //! REQ-9856).
 
 mod batch;
-mod push;
 mod configuration;
 mod documents;
 mod pull;
+mod push;
 #[cfg(test)]
 mod scope_tests;
 
@@ -34,16 +34,15 @@ use vlie_salsa::VlieDatabase;
 use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
 use crate::diagnostics::{FileReport, Rendering, file_diagnostics};
-use crate::router::Router;
 use crate::partial::PartialSender;
+use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
 
-
 pub(crate) use self::batch::analysis_jobs;
+use self::batch::{Analyzed, Batch, Target};
 pub(crate) use self::configuration::configuration_notices;
 pub use self::documents::{did_save, document_changed, document_opened, will_save};
-use self::batch::{Analyzed, Batch, Target};
 use self::push::{Publish, publish};
 
 /// The identifier used by both diagnostic capability registration and pulls.
@@ -367,16 +366,15 @@ fn sources(db: &vlie_salsa::VlieDatabase, views: &[FileId]) -> Option<Vec<vlie_s
 pub fn register(router: &mut Router<ServerState>) {
     configuration::register(router);
     pull::register(router);
-    router
-        .event::<DebounceElapsed>(|state, DebounceElapsed(generation)| {
-            if generation == state.delivery.debounce {
-                if generation == state.delivery.generation && state.delivery.mode == Mode::Push {
-                    publish(state, Publish::All);
-                }
-                crate::usages::edits_paused(state);
+    router.event::<DebounceElapsed>(|state, DebounceElapsed(generation)| {
+        if generation == state.delivery.debounce {
+            if generation == state.delivery.generation && state.delivery.mode == Mode::Push {
+                publish(state, Publish::All);
             }
-            ControlFlow::Continue(())
-        });
+            crate::usages::edits_paused(state);
+        }
+        ControlFlow::Continue(())
+    });
     push::register(router);
 }
 
@@ -675,5 +673,4 @@ mod tests {
             );
         }
     }
-
 }

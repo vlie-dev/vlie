@@ -169,11 +169,7 @@ impl Vfs {
             }
             _ => self.alloc_id(),
         };
-        let entry = VfsEntry::new(
-            FileContent::Lazy,
-            ContentHash::UNKNOWN,
-            language,
-        );
+        let entry = VfsEntry::new(FileContent::Lazy, ContentHash::UNKNOWN, language);
 
         self.ensure_capacity(id);
         self.entries[id.index() as usize] = Some(entry);

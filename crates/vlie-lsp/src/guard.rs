@@ -24,7 +24,9 @@ mod snapshots;
 
 use std::time::Instant;
 
-pub(crate) use self::snapshots::{Breach, Claim, ClaimSlot, MAX_OUTSTANDING_SNAPSHOTS, SnapshotGuard};
+pub(crate) use self::snapshots::{
+    Breach, Claim, ClaimSlot, MAX_OUTSTANDING_SNAPSHOTS, SnapshotGuard,
+};
 
 use crate::server::ServerState;
 use crate::window;
@@ -157,11 +159,11 @@ pub(crate) mod tests {
 
     use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
     use salsa::Database;
-    use vlie_salsa::VlieDatabase;
     use serde_json::{Value, json};
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
     use tokio::sync::mpsc::{Receiver, Sender, channel};
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+    use vlie_salsa::VlieDatabase;
 
     use super::*;
     use crate::bridge::Client;
