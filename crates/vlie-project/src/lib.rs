@@ -99,17 +99,16 @@ pub use resolve::{
     resolve_classpath,
 };
 pub use sync::{
-    BuildInput, InputChange, hash_build_input,
-    BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
-    CompilationReference, CompilerOutput, DownloadFailure, DownloadFailureKind, EnvironmentError,
-    EnvironmentImport, FailedBuild, Freshness, JavaModulePlacement, MODEL_FEATURES,
-    ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates, ProjectConfig,
-    ProjectConfigError, Proxy, SyncCheckMode, SyncEnvironment, SyncError, SyncOptions, SyncStart,
-    build_file_for, check_model, collect_build_file_hashes, ensure_model_current, folder_holding,
-    is_build_input, load_project_config, model_freshness, needs_first_sync,
-    referenced_build_inputs, selected_jdk_in, settings_file, stale_anchors, sync, sync_bazel,
-    sync_gradle, sync_maven, tool_proxy, trust_grant_remedy, untrusted_refusal, variable_proxy,
-    write_project_config,
+    BuildInput, BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem,
+    CompilationConfig, CompilationReference, CompilerOutput, DownloadFailure, DownloadFailureKind,
+    EnvironmentError, EnvironmentImport, FailedBuild, Freshness, InputChange, JavaModulePlacement,
+    MODEL_FEATURES, ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates,
+    ProjectConfig, ProjectConfigError, Proxy, SyncCheckMode, SyncEnvironment, SyncError,
+    SyncOptions, SyncStart, build_file_for, check_model, collect_build_file_hashes,
+    ensure_model_current, folder_holding, hash_build_input, is_build_input, load_project_config,
+    model_freshness, needs_first_sync, referenced_build_inputs, selected_jdk_in, settings_file,
+    stale_anchors, sync, sync_bazel, sync_gradle, sync_maven, tool_proxy, trust_grant_remedy,
+    untrusted_refusal, variable_proxy, write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

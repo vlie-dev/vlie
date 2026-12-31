@@ -22,6 +22,8 @@ pub(super) struct BuildFiles {
     /// [`collect_build_file_hashes`](hashes::collect_build_file_hashes) keys
     /// them.
     pub(super) hashes: BTreeMap<String, String>,
+    /// Whether an input couldn't be read, so has no digest above.
+    pub(super) unreadable: bool,
     /// The canonical path of each file hashed.
     files: FxHashSet<PathBuf>,
 }
@@ -29,8 +31,12 @@ pub(super) struct BuildFiles {
 impl BuildFiles {
     /// The build files of `root` now, with those the model `config` names.
     pub(super) fn read(root: &Path, config: Option<&ProjectConfig>) -> Self {
-        let (hashes, files) = hashes::hashed_build_files(root, config);
-        Self { hashes, files }
+        let (states, files) = hashes::hashed_build_files(root, config);
+        Self {
+            hashes: hashes::digests(&states),
+            unreadable: hashes::holds_unreadable(&states),
+            files,
+        }
     }
 
     /// Whether every file of `self` that none of `snapshots` holds was last

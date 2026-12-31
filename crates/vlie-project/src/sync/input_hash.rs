@@ -93,12 +93,15 @@ fn digest(mut reader: impl Read) -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::collections::BTreeMap;
     use std::fs;
 
     use super::*;
+    #[cfg(unix)]
     use crate::sync::{
-        Freshness, ProjectConfig, collect_build_file_hashes, model_freshness, referenced_build_inputs,
+        Freshness, ProjectConfig, check_model, collect_build_file_hashes, model_freshness,
+        referenced_build_inputs,
     };
 
     /// The digest of `input`, which is a regular file.
@@ -212,12 +215,10 @@ mod tests {
         let Freshness::Stale { changed } = model_freshness(root, &model) else {
             panic!("a FIFO is not the recorded build file");
         };
-        assert_eq!(
-            changed,
-            [root.join("build.gradle"), root.join("extra.txt")]
-        );
+        assert_eq!(changed, [root.join("build.gradle"), root.join("extra.txt")]);
     }
 
+    #[cfg(unix)]
     fn model_with(build_files: BTreeMap<String, String>) -> ProjectConfig {
         serde_json::from_value(serde_json::json!({
             "version": 1,
@@ -228,6 +229,7 @@ mod tests {
         .unwrap()
     }
 
+    #[cfg(unix)]
     fn stale(root: &Path, names: &[&str]) -> Freshness {
         Freshness::Stale {
             changed: names.iter().map(|name| root.join(name)).collect(),
@@ -293,6 +295,31 @@ mod tests {
         assert!(referenced.is_empty(), "{referenced:?}");
     }
 
+    /// A configuration that discovery passes over above the workspace is an
+    /// input too, and so is its place while nothing is there.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_inherited_configuration_is_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().canonicalize().unwrap();
+        let root = parent.join("project");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("build.gradle"), "// root").unwrap();
+        let model = model_with(collect_build_file_hashes(&root, None));
+        let config = parent.join(".vlie.toml");
+        let (freshness, inputs) = check_model(&root, Some(&model));
+        assert_eq!(freshness, Freshness::Current);
+        assert!(inputs.files().any(|file| file == config), "{inputs:?}");
+
+        std::os::unix::fs::symlink(&config, &config).unwrap();
+        assert_eq!(
+            model_freshness(&root, &model),
+            Freshness::Stale {
+                changed: vec![config]
+            }
+        );
+    }
+
     /// The configuration is read as a build input is, by every loader.
     #[cfg(unix)]
     #[test]
@@ -308,10 +335,7 @@ mod tests {
         make_fifo(&config);
         assert!(crate::config::load(&config).is_err());
         assert!(crate::config::load_sync(&config).is_err());
-        assert_eq!(
-            model_freshness(root, &model),
-            stale(root, &[".vlie.toml"])
-        );
+        assert_eq!(model_freshness(root, &model), stale(root, &[".vlie.toml"]));
     }
 
     /// A device or a pipe is told from a file by its handle.

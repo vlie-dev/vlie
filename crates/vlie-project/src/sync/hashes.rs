@@ -63,6 +63,13 @@ pub(super) fn collect_build_file_states(
 /// Each build input found, by its key.
 pub(super) type BuildStates = BTreeMap<String, BuildInput>;
 
+/// Whether an input is there whose content nobody could read.
+pub(super) fn holds_unreadable(states: &BuildStates) -> bool {
+    states
+        .values()
+        .any(|input| *input == BuildInput::Unreadable)
+}
+
 /// The digests of the inputs that were read.
 pub(super) fn digests(states: &BuildStates) -> BTreeMap<String, String> {
     states
@@ -89,9 +96,9 @@ pub(super) fn build_files_and_inputs(
 pub(super) fn hashed_build_files(
     root: &Path,
     config: Option<&ProjectConfig>,
-) -> (BTreeMap<String, String>, FxHashSet<PathBuf>) {
+) -> (BuildStates, FxHashSet<PathBuf>) {
     let collector = collect_build_files(root, config);
-    (digests(&collector.states), collector.visited_files)
+    (collector.states, collector.visited_files)
 }
 
 fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFileCollector {
@@ -106,14 +113,20 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
     collector.expect_file(&collector.canonical_root.join(PROJECT_CONFIG_PATH));
     let root = collector.canonical_root.clone();
     collector.collect_tree(&root);
-    let own_config = root.join(crate::config::CONFIG_FILE_NAME);
-    collector.expect_file(&own_config);
-    // Discovery passes over what isn't a file, such as a link to itself.
-    if !own_config.is_file() {
-        collector.record_file(&own_config, &root);
+    let mut found = None;
+    let user = crate::config::user_config_path();
+    for candidate in crate::config::config_candidates(&root, user) {
+        // A change to any of these can change which file is found.
+        collector.expect_file(&candidate);
+        if candidate.is_file() {
+            found = Some(candidate);
+            break;
+        }
+        // Discovery passes over what isn't a file, such as a link to
+        // itself, which is an input all the same.
+        collector.record_file(&candidate, &root);
     }
-    if let Some(path) = crate::config::find_config_file(&root) {
-        collector.expect_file(&path);
+    if let Some(path) = found {
         if let Ok(settings) = crate::config::load_sync(&path) {
             if settings != crate::config::SyncSection::default() {
                 collector.record_sync_settings(&path, &settings);
@@ -363,10 +376,7 @@ impl BuildFileCollector {
         let canonical = match path.canonicalize() {
             Ok(canonical) => strip_verbatim_prefix(&canonical),
             Err(error)
-                if matches!(
-                    error.kind(),
-                    ErrorKind::NotFound | ErrorKind::NotADirectory
-                ) =>
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
             {
                 return;
             }

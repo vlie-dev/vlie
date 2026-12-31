@@ -192,6 +192,40 @@ fn ensure_model_current_handles_unsynced_legacy_stale_failed_and_no_sync() {
     assert_eq!(line_count(&runs), 4);
 }
 
+/// REQ-0678: a failure is run again while an input can't be read, and once
+/// more after one that couldn't be read when the failed run began.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_input_keeps_a_failure_from_being_reused() {
+    let workspace = Workspace::trusted();
+    let root = &workspace.root;
+    let runs = root.join("runs.txt");
+    workspace.write("build.gradle.kts", "BROKEN\n");
+    gradle_wrapper(
+        root,
+        &runs,
+        "echo 'broken script' >&2; exit 1",
+        EMPTY_GRADLE_MODEL,
+    );
+    let options = workspace.options();
+    let check =
+        || ensure_model_current(root, &options, SyncCheckMode::AutoSyncIncludingFirst).unwrap();
+    let unreadable = root.join("other.gradle");
+
+    assert!(matches!(check(), ModelSyncOutcome::SyncFailed { .. }));
+    assert!(matches!(check(), ModelSyncOutcome::FailedSyncCached { .. }));
+    std::os::unix::fs::symlink(&unreadable, &unreadable).unwrap();
+    assert!(matches!(check(), ModelSyncOutcome::SyncFailed { .. }));
+    assert!(matches!(check(), ModelSyncOutcome::SyncFailed { .. }));
+    assert_eq!(line_count(&runs), 3);
+
+    // The digests are those of the failed run, which didn't see the file.
+    fs::remove_file(&unreadable).unwrap();
+    assert!(matches!(check(), ModelSyncOutcome::SyncFailed { .. }));
+    assert!(matches!(check(), ModelSyncOutcome::FailedSyncCached { .. }));
+    assert_eq!(line_count(&runs), 4);
+}
+
 /// REQ-0678: a failed first sync is reused until a build input changes.
 #[test]
 fn first_sync_reuses_failure_until_build_files_change() {

@@ -471,18 +471,19 @@ pub fn find_config_file(start_dir: &Path) -> Option<PathBuf> {
 }
 
 fn find_config_file_with_user(start_dir: &Path, user: Option<PathBuf>) -> Option<PathBuf> {
-    let mut dir = Some(start_dir);
-    while let Some(d) = dir {
-        if vlie_common::filesystem::check_workspace(d).is_err() {
-            break;
-        }
-        let candidate = d.join(CONFIG_FILE_NAME);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        dir = d.parent();
-    }
-    user.filter(|path| vlie_common::filesystem::check_workspace(path).is_ok() && path.is_file())
+    config_candidates(start_dir, user).find(|candidate| candidate.is_file())
+}
+
+/// The places discovery looks for a configuration, the preferred one first:
+/// `start_dir` and its accessible ancestors, then the user's file.
+pub(crate) fn config_candidates(
+    start_dir: &Path,
+    user: Option<PathBuf>,
+) -> impl Iterator<Item = PathBuf> {
+    std::iter::successors(Some(start_dir), |dir| dir.parent())
+        .take_while(|dir| vlie_common::filesystem::check_workspace(dir).is_ok())
+        .map(|dir| dir.join(CONFIG_FILE_NAME))
+        .chain(user.filter(|path| vlie_common::filesystem::check_workspace(path).is_ok()))
 }
 
 /// Whether the workspace permits a release lookup. Invalid or inaccessible

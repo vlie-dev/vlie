@@ -99,9 +99,9 @@ check, fmt, doctor, and the language server report a warning
 (`REQ-3316`). The language server shares the notice across root
 configuration loading, per-document formatting and import layout lookup,
 once per configuration file while the table is present. Reading the file
-without the table or observing its removal clears the notice.
-Removal checks preserve a fresh notice installed concurrently for a
-replacement file (SPC-0266).
+without the table or observing its removal clears the notice. Removal
+checks preserve a fresh notice installed concurrently for a replacement
+file (SPC-0266).
 
 ## Boundary
 
@@ -482,9 +482,9 @@ ignored (`REQ-3303`) and recorded in `StarlarkSection::unknown_keys` so
 at least `1`. The maximum applies because an untrusted repository's
 `.vlie.toml` is read too.
 
-Every load of a configuration file, discovered or named explicitly, reads
-it only if it is a regular file (`SPC-0160`). A FIFO, pipe or device
-fails to load with `ConfigError::Io` without blocking.
+Every load of a configuration file, discovered or named explicitly,
+reads it only if it is a regular file (`SPC-0160`). A FIFO, pipe or
+device fails to load with `ConfigError::Io` without blocking.
 
 #### `[refactor.rename]`
 

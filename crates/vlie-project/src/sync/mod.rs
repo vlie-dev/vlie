@@ -383,15 +383,17 @@ pub fn ensure_model_current(
             }
         }
     }
-    if let Some(RunRecord {
-        build_files,
-        request,
-        state: RunState::Failed { error },
-        ..
-    }) = run::load_run(root)
-        && build_files == hashes::digests(&current)
-        && request.same_build(&SyncRequest::of(build_system, &configured))
+    if let Some(last) = run::load_run(root)
+        && let RunState::Failed { error } = &last.state
+        && last.ran_on(
+            &hashes::digests(&current),
+            hashes::holds_unreadable(&current),
+        )
+        && last
+            .request
+            .same_build(&SyncRequest::of(build_system, &configured))
     {
+        let error = error.clone();
         return Ok(ModelSyncOutcome::FailedSyncCached { error, stale });
     }
 
@@ -725,14 +727,15 @@ fn build_model(
                 && raw_output.is_file()
                 && last.state != RunState::Published
                 && last.request == request
-                && last.build_files == inputs.hashes
+                && last.ran_on(&inputs.hashes, inputs.unreadable)
     );
     // The raw model goes before the record names this run's build files, so
     // no record ever vouches for a file another run wrote.
     if !recover && let Some(raw_output) = &raw_output {
         gradle::clear_raw_files(raw_output)?;
     }
-    let record = RunRecord::starting(request, inputs.hashes.clone());
+    let mut record = RunRecord::starting(request, inputs.hashes.clone());
+    record.unreadable_inputs = inputs.unreadable;
     run::write_run(root, &record).map_err(SyncError::RunUnrecorded)?;
     flight.recovered |= recover;
     let is_nested = lock.is_some();

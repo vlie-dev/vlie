@@ -75,11 +75,7 @@ pub fn check_model(root: &Path, model: Option<&ProjectConfig>) -> (Freshness, Bu
 }
 
 /// [`model_freshness`] over the inputs `current`, already read.
-pub(super) fn compare(
-    root: &Path,
-    model: &ProjectConfig,
-    current: &BuildStates,
-) -> Freshness {
+pub(super) fn compare(root: &Path, model: &ProjectConfig, current: &BuildStates) -> Freshness {
     let changed: Vec<PathBuf> = if let Some(recorded) = &model.build_files {
         let keys: BTreeSet<&String> = recorded.keys().chain(current.keys()).collect();
         keys.into_iter()

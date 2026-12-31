@@ -83,11 +83,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                         |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Partially implemented                                                                                                                                                                                                                         |
+| Field                | Value                                                                                                                                                                                                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Partially implemented                                                                                                                                                                                                                                                       |
 | Owning crate         | `vlie-project` (`detector.rs`, `convention.rs`, `resolve.rs`, `repo_group.rs`, `cache_identity.rs`, `trust.rs`, `wrapper.rs`, `sync/{mod,config,options,tool,hashes,input_hash,freshness,build_inputs,inputs,run,gradle,maven,bazel,nested,capture}.rs`, `regular_file.rs`) |
-| Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-def`, `vlie-analysis`                                                                                                                                                                                   |
+| Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-def`, `vlie-analysis`                                                                                                                                                                                                                 |
 
 ## Scope
 
@@ -425,20 +425,20 @@ FIFO, socket, pipe or device, which is never read, or `Unreadable` when
 the path can't be opened or read to its end. The file is opened without
 blocking and its type is checked on the open handle (`regular_file.rs`;
 on Windows the handle must also name a disk file), so a special file
-that replaces a build input after an earlier look is refused. `BuildInput::change_since` compares the result with a recorded
-digest and returns `Unchanged`, `Created`, `Changed`, `Deleted`,
-`Unreadable` or `NotRegular`. The text reads that follow references and
-every read of a `.vlie.toml` open their files the same way.
+that replaces a build input after an earlier look is refused.
+`BuildInput::change_since` compares the result with a recorded digest
+and returns `Unchanged`, `Created`, `Changed`, `Deleted`, `Unreadable`
+or `NotRegular`. The text reads that follow references and every read of
+a `.vlie.toml` open their files the same way.
 
 `collect_build_file_hashes` computes deterministic 64-bit xxHash3 hex
 digests (`{:016x}`). Keys use the canonical file path with `/`
 separators, relative to the workspace for files inside it. Only a
 `Regular` input has a digest. An input that is unreadable or not a
-regular file names no other input. The walk
-follows links to individual build files without descending into linked
-directories. Explicit references resolve through the filesystem, so a
-parent component after a directory link names the parent of the link
-target. The inputs include
+regular file names no other input. The walk follows links to individual
+build files without descending into linked directories. Explicit
+references resolve through the filesystem, so a parent component after a
+directory link names the parent of the link target. The inputs include
 
 - the files that a build tool reads by their names, in one table
   `hashes/names.rs` that the hashes, `is_build_input`, `BuildInputs` and
@@ -481,6 +481,9 @@ target. The inputs include
   lines that start with `#`;
 - the files that a `.bazelrc` imports with `import` or `try-import`,
   transitively;
+- every place configuration discovery looks up to the file it finds:
+  `.vlie.toml` in the root and its ancestors, then the user's file. Each
+  is watched; one that is there but unreadable makes the model stale;
 - the parsed nondefault `[sync]` settings of the discovered `.vlie.toml`
   and the Gradle init scripts they name. The settings digest ignores
   unrelated tables and comments; malformed TOML, an unsupported schema
@@ -547,7 +550,7 @@ path (`run_sync`):
 - **Run record (`sync/run.rs`)**: Each build root a sync reads, the
   outermost and every nested one, has `.vlie/sync-run.json`, written
   atomically through the shared file publication protocol (SPC-0170):
-  `{ run, request: { build_system, build, offline, settings_digest, model_features, environment_digest, resync, capture }, build_files, state }`.
+  `{ run, request: { build_system, build, offline, settings_digest, model_features, environment_digest, resync, capture }, build_files, unreadable_inputs, state }`.
   The request records `model_features`, so a run of a different level
   cannot supply a concurrent result or a cached failure.
   `environment_digest` tells the sync's environment from another one, so
@@ -557,8 +560,12 @@ path (`run_sync`):
   in a record that names none. `build_files` is the snapshot of the
   root's build-file hashes taken before the build tool starts, and
   `state` is `running`, `published`, or `failed` with the error text.
-  The record is written before the tool starts; a sync that can't write
-  it starts no build and fails with `SyncError::RunUnrecorded`.
+  `unreadable_inputs` is written as `true` when a build input couldn't
+  be read for that snapshot. A run's cached failure or interrupted raw
+  model stands for the current build files only when their digests are
+  equal and every input was readable both then and now. The record is
+  written before the tool starts; a sync that can't write it starts no
+  build and fails with `SyncError::RunUnrecorded`.
 - **In-memory build (`build_model`)**: The outer build's model, its
   `buildSrc`, and every nested build are extracted and merged in memory.
   A sync writes nothing to `.vlie/project.json` while it runs, so a
@@ -637,15 +644,15 @@ path (`run_sync`):
   since the sync, judged by `BuildInput::change_since`: a recorded file
   that is now unreadable or not a regular file, and an unreadable file
   that no sync recorded, are changes too. A special file that no sync
-  recorded is not. A model without `build_files` or with `model_features`
-  below the running sync level is stale regardless of its timestamp.
-  When no build file difference is known, `changed` contains the model
-  path itself. `Unknown` means no usable model exists. `check_model`
-  also returns the `BuildInputs` the hashes were read from
-  (`sync/build_inputs.rs`): every file read or declared, found or not,
-  under each path that names it, the published model, and the build
-  trees walked, each with whether its files are inputs by name or, as
-  the sources of the build's own plugins, whatever their names are.
+  recorded is not. A model without `build_files` or with
+  `model_features` below the running sync level is stale regardless of
+  its timestamp. When no build file difference is known, `changed`
+  contains the model path itself. `Unknown` means no usable model
+  exists. `check_model` also returns the `BuildInputs` the hashes were
+  read from (`sync/build_inputs.rs`): every file read or declared, found
+  or not, under each path that names it, the published model, and the
+  build trees walked, each with whether its files are inputs by name or,
+  as the sources of the build's own plugins, whatever their names are.
   `BuildInputs::affected_by` says whether a changed path can alter the
   verdict. `stale_anchors(root, changed)` picks where the diagnostic
   goes: the changed files that exist, or, when every change is a
