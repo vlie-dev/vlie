@@ -489,9 +489,11 @@ mod tests {
 
     #[test]
     fn validate_body_catches_out_of_bounds_constructor_property() {
-        let mut body: Body<'static> = Body::default();
         let bad = Idx::from_raw(RawIdx::from_u32(7));
-        body.constructor_properties = Box::new([bad]);
+        let body: Body<'static> = Body {
+            constructor_properties: Box::new([bad]),
+            ..Body::default()
+        };
 
         let violations = validate_body(&body);
         assert!(
@@ -522,8 +524,10 @@ mod tests {
             "expected unsorted properties violation, got: {prop_violations:?}"
         );
 
-        let mut oob_prop_body: Body<'static> = Body::default();
-        oob_prop_body.properties = Box::new([bad]);
+        let oob_prop_body: Body<'static> = Body {
+            properties: Box::new([bad]),
+            ..Body::default()
+        };
         assert_eq!(oob_prop_body.property_named("anything"), None);
     }
 }

@@ -421,7 +421,7 @@ fn kotlin_compiled_kotlin_internal_and_private_class_imports_respect_metadata_vi
             vlie_salsa::Compilation {
                 archives,
                 kotlinc: Some(Arc::new(vlie_salsa::KotlincOptions {
-                    friend_paths: vec![lib_jar.clone()],
+                    friend_paths: vec![lib_jar],
                     ..Default::default()
                 })),
                 ..Default::default()

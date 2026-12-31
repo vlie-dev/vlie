@@ -1492,7 +1492,7 @@ fun check(x: Any?) {
                     "contract",
                     ClassKind::Class,
                     Modifiers::EMPTY,
-                    vec![make_ctor(vec![one_lambda.clone()])],
+                    vec![make_ctor(vec![one_lambda])],
                 )),
                 MemberItem::Nested(make_class(
                     "Nested",

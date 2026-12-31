@@ -2162,7 +2162,7 @@ mod tests {
             KotlinEffectKind::ReturnsNotNull
         );
 
-        let mut reversed = standard.clone();
+        let mut reversed = standard;
         field_varint(5, 1, &mut reversed); // RETURNS_CONDITION
         assert_eq!(
             ctx.decode_effect(&reversed).unwrap().kind,
