@@ -7,9 +7,77 @@
 Compiler-accurate diagnostics, navigation, formatting, verified
 refactorings, and scripting for Java® and Kotlin® — across your editor,
 CLI, CI, and coding agents, with no JVM at runtime.
-[Install Vlie](#install-and-quick-start) in one command, sync a Maven,
-Gradle, or Bazel project, and run `vlie check` — or follow
-[Getting started](guide/src/getting-started.md).
+[Install the VS Code extension](#visual-studio-code), or use Vlie
+[from the command line](#command-line).
+
+## Install
+
+Vlie learns a project's modules and dependencies from its build, in a
+step called sync. A sync needs a JDK and the project's build tool:
+Maven, Gradle, or Bazel.
+
+### Visual Studio Code
+
+VS Code is the most complete way to use Vlie today. The extension holds
+everything it needs, so there is nothing else to install. It isn't in
+the Visual Studio Marketplace yet:
+
+1. Download the `.vsix` file for your system from the
+   [releases page](https://github.com/vlie-dev/vlie/releases):
+
+   | System              | File ends in                             |
+   | ------------------- | ---------------------------------------- |
+   | macOS               | `darwin-arm64.vsix` or `darwin-x64.vsix` |
+   | Windows             | `win32-x64.vsix` or `win32-arm64.vsix`   |
+   | Linux               | `linux-x64.vsix` or `linux-arm64.vsix`   |
+   | Alpine Linux (musl) | `alpine-x64.vsix` or `alpine-arm64.vsix` |
+
+   `arm64` is for Apple silicon and other ARM processors, `x64` for
+   Intel and AMD.
+
+2. In VS Code 1.91 or later, open the Extensions view, choose **Install
+   from VSIX…** in its **…** menu, and pick the file. Or run
+   `code --install-extension <file>` in a terminal.
+3. Open the folder of your project and trust it. Trust only a project
+   whose build you would run yourself.
+4. When Vlie says that the project has not been synced, choose **Sync**.
+   If it doesn't ask, as in a Bazel project, run **Vlie: Sync** from the
+   Command Palette.
+
+To update, install the `.vsix` file of a newer release the same way. The
+[VS Code guide](guide/src/editors/vscode.md) covers settings and
+troubleshooting.
+
+### Command line
+
+On Linux or macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vlie-dev/vlie/main/install.sh | sh
+```
+
+On Windows, in PowerShell 7 or later:
+
+```powershell
+Invoke-RestMethod https://raw.githubusercontent.com/vlie-dev/vlie/main/install.ps1 | Invoke-Expression
+```
+
+Then sync and check a project whose build you trust, from its root:
+
+```sh
+vlie sync --trust
+vlie check
+```
+
+[Getting started](guide/src/getting-started.md) covers Linux packages,
+other ways to install, and how to verify a release.
+
+### Other editors and coding agents
+
+The integrations for
+[Neovim, Vim, Emacs, Helix, Sublime Text, and Zed](guide/src/editors.md)
+are at an earlier stage and take more setup. `vlie agent setup` connects
+[coding agents](guide/src/coding-agents.md).
 
 ## Why Vlie
 
@@ -31,13 +99,6 @@ Gradle, or Bazel project, and run `vlie check` — or follow
 - **Ready for coding agents:** wires MCP, Agent Skills, and optional
   post-edit hooks into detected coding agents with `vlie agent setup`.
 
-## Example
-
-```console
-$ vlie check
-src/main/java/Broken.java:2:17: error[J08001]: Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.
-```
-
 ## Status: pre-alpha
 
 Vlie is in active pre-alpha development (started May 28, 2026).
@@ -50,33 +111,6 @@ Vlie is in active pre-alpha development (started May 28, 2026).
 | Editors     | LSP navigation, completion, diagnostics, formatting, rename, and selected quick fixes                               | Broader refactoring support and more verified environments |
 | Automation  | Incremental CLI checks, JSON/SARIF/GitHub/GitLab reports, MCP server, and agent setup                               | Broader extension APIs and repository rules in check/LSP   |
 | Extensions  | Bundled Lombok 1.18, custom Starlark scripts and transforms, WebAssembly extension runtime                          | Broader framework modeling                                 |
-
-## Install and quick start
-
-Install `vlie` and `vlied` on Linux or macOS:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/vlie-dev/vlie/main/install.sh | sh
-```
-
-On Windows (PowerShell 7 or later):
-
-```powershell
-Invoke-RestMethod https://raw.githubusercontent.com/vlie-dev/vlie/main/install.ps1 | Invoke-Expression
-```
-
-In the root of a Maven, Gradle, or Bazel project you trust, sync the
-build model and check the project:
-
-```sh
-vlie sync --trust
-vlie check
-```
-
-To connect a coding agent, run `vlie agent setup` (see
-[Coding agents and MCP](guide/src/coding-agents.md)). For Linux
-packages, additional install methods, and release verification, see
-[Getting started](guide/src/getting-started.md).
 
 ## Support
 
