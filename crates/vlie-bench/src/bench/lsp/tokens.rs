@@ -18,7 +18,6 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use super::sources::source_files;
 use super::{REQUEST_TIMEOUT, file_uri, readiness};
 use crate::bench::budgets::Budget as Threshold;
 use crate::bench::record::Bound;
@@ -63,16 +62,15 @@ pub(super) const ROWS: &[(&str, Option<Bound>)] = &[
 /// Each row's latencies in seconds.
 pub(super) type Samples = Vec<(&'static str, f64)>;
 
-/// The source file of `language` under `dir` nearest [`LINES`] lines, within
-/// [`TOLERANCE`] of it, ties broken by path, so two runs measure the same
-/// file. `Ok(None)` when every source was read and none has the size.
-pub(super) fn tokens_file(dir: &Path, language: &str) -> Result<Option<PathBuf>> {
-    Ok(source_files(dir, language)?
-        .into_iter()
+/// The one of `sources` nearest [`LINES`] lines, within [`TOLERANCE`] of it,
+/// ties broken by path, so two runs measure the same file.
+pub(super) fn nearest(sources: &[(usize, PathBuf)]) -> Option<&Path> {
+    sources
+        .iter()
         .map(|(lines, path)| (lines.abs_diff(LINES), path))
         .filter(|(off, _)| *off <= TOLERANCE)
         .min()
-        .map(|(_, path)| path))
+        .map(|(_, path)| path.as_path())
 }
 
 /// Time `rounds` rounds of full, delta and range requests on `file`, which

@@ -15,10 +15,10 @@
 //! [one row per diagnostic, its range as line:column..line:column]
 //! ```
 //!
-//! A layer dump renders through [`layer::run_layer_tree`], the one entry point
-//! every layer crate runs its tree under `tests/layers/<layer>/<lang>/`
-//! through (REQ-9421). The stage builders below still assemble the
-//! full-pipeline gold of the `tests/pipeline/` tree and the project golds:
+//! A layer dump renders through [`layer::layer_trials`], the one entry point
+//! every tree under `tests/layers/<layer>/<lang>/` runs through (REQ-9421).
+//! The stage builders below still assemble the full-pipeline gold of the
+//! `tests/pipeline/` tree and the project golds:
 //!
 //! ```text
 //! ## Lexer            ← from .lex_parse()
@@ -49,9 +49,14 @@
 //! | A check of a type that isn't resolved is withheld. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::a_check_of_an_unresolved_type_is_withheld` |
 //! | A module-dependent error is withheld when a module it compares is unknown. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::a_module_dependent_error_is_withheld_when_a_module_is_unknown` |
 //! | An unresolved name is withheld under an incomplete class path. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_unresolved_name_is_withheld_under_an_incomplete_class_path` |
+//! | An error in a file Vlie doesn't analyze is withheld by no requirement. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_outside_the_analyzed_files_is_not_withheld` |
 //! | An illegal character is withheld where its bytes are undecodable. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_illegal_character_is_withheld_where_it_is_undecodable` |
 //! | A key outside the comparison disagrees with nothing. | a pure data structure or algorithm | REQ-9428 | `agreement::tests::a_key_outside_the_comparison_disagrees_with_nothing` |
 //! | A recorded key no descriptor maps is named. | a pure data structure or algorithm | REQ-9428 | `agreement::tests::an_unmapped_recorded_key_is_named_whatever_its_level` |
+//! | An update writes no gold for a fixture that breaks a rule of its own. | an error path that no source file can reach | REQ-9405 | `layer::tests::an_update_writes_no_gold_for_a_fixture_with_a_problem` |
+//! | Only a gold that holds the rendered text to the byte passes. | an error path that no source file can reach | REQ-9406 | `layer::tests::a_missing_empty_or_malformed_gold_fails` |
+//! | A header key without a value fails. | configuration, project-model or command-line parsing | — | `header::tests::a_key_that_states_nothing_is_rejected` |
+//! | A repeated single-valued header key fails. | configuration, project-model or command-line parsing | — | `header::tests::a_repeated_single_valued_key_is_rejected` |
 //! | A panic fails its trial with its message and place, and a gold mismatch is named as one. | an error path that no source file can reach | REQ-9431 | `worker::tests::a_panic_is_reported_with_its_message_and_place` |
 
 #![expect(
@@ -81,6 +86,9 @@ mod withheld;
 mod worker;
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::OnceLock;
 
 use rowan::TokenAtOffset;
@@ -89,7 +97,7 @@ use vlie_common::{FixtureFile, split_multi_file_fixture};
 use vlie_salsa::{SourceFile, TestDb};
 
 pub use agreement::{Agreement, LocatedDiagnostic, compare_with_verdict};
-pub use annotations::{AnnotationError, Expectation, Mismatch};
+pub use annotations::{AnnotationError, Expectation};
 pub use diag::{FileText, LineCol};
 pub use header::{FixtureHeader, HeaderError};
 pub use worker::fixture_trial;
@@ -175,114 +183,126 @@ fn kotlin_stdlib_jar_entry() -> Option<&'static vlie_salsa::JarEntry> {
 }
 
 /// A fixture with a javac verdict uses that compiler's platform classes
-/// and builds fixture archives with the same JDK. Fixtures without a
-/// javac verdict use the normally detected JDK.
-fn verdict_jdk(header: &FixtureHeader) -> Result<Option<std::path::PathBuf>, HeaderError> {
+/// and builds fixture archives with the same JDK, which this gives with its
+/// feature version. Fixtures without a javac verdict use the normally
+/// detected JDK.
+fn verdict_jdk(
+    header: &FixtureHeader,
+) -> Result<Option<(vlie_common::JavaVersion, PathBuf)>, HeaderError> {
     let Some(verdict) = header.verdict.as_ref().filter(|v| v.compiler == "javac") else {
         return Ok(None);
     };
-    let Some(feature) = verdict
-        .version
+    let error = |message| HeaderError { line: 1, message };
+    let version = &verdict.version;
+    let feature = version
         .split('.')
         .next()
         .and_then(|v| v.parse::<u8>().ok())
-    else {
-        return Ok(None);
-    };
-    let home = reference_jdk_home(&verdict.version, feature).ok_or_else(|| HeaderError {
-        line: 1,
-        message: format!(
-            "fixture requires javac {}; set VLIE_TEST_JDK_{} to that JDK's home",
-            verdict.version, feature
-        ),
+        .ok_or_else(|| {
+            error(format!(
+                "a javac verdict names a version such as 27.0.1, found {version:?}"
+            ))
+        })?;
+    let home = reference_jdk_home(version, feature).ok_or_else(|| {
+        error(format!(
+            "fixture requires javac {version}; set VLIE_TEST_JDK_{feature} to that JDK's home"
+        ))
     })?;
-    Ok(Some(home))
+    Ok(Some((vlie_common::JavaVersion(feature), home)))
+}
+
+/// What each key resolves to, once per process.
+type ResolvedOnce<K, V> = parking_lot::Mutex<BTreeMap<K, Arc<OnceLock<Option<V>>>>>;
+
+/// What `key` resolves to. Only a trial that asks for the same key waits while
+/// `resolve` searches the disk.
+fn resolve_once<K: Ord, V: Clone>(
+    resolved: &ResolvedOnce<K, V>,
+    key: K,
+    resolve: impl FnOnce() -> Option<V>,
+) -> Option<V> {
+    let slot = Arc::clone(resolved.lock().entry(key).or_default());
+    slot.get_or_init(resolve).clone()
 }
 
 /// The exact javac version installed on the host. A release fixture can be
 /// run without changing the process-wide JAVA_HOME (including parallel gold
 /// runs for different compiler releases).
-fn reference_jdk_home(version: &str, feature: u8) -> Option<std::path::PathBuf> {
-    use std::path::{Path, PathBuf};
-    static HOMES: parking_lot::Mutex<BTreeMap<String, Option<PathBuf>>> =
-        parking_lot::Mutex::new(BTreeMap::new());
-    let mut homes = HOMES.lock();
-    homes
-        .entry(version.to_owned())
-        .or_insert_with(|| {
-            let matches = |home: &Path| {
-                let Ok(release) = std::fs::read_to_string(home.join("release")) else {
-                    return false;
-                };
-                release.lines().any(|line| {
-                    line.strip_prefix("JAVA_VERSION=")
-                        .is_some_and(|value| value.trim_matches('"') == version)
-                }) && vlie_stubs::jdk_at(home).is_known()
-                    && home
-                        .join("bin")
-                        .join(format!("javac{}", std::env::consts::EXE_SUFFIX))
-                        .is_file()
-            };
-            let explicit = std::env::var_os(format!("VLIE_TEST_JDK_{feature}")).map(PathBuf::from);
-            let cached = vlie_common::user_cache_dir().join("jdk").join(version);
-            let detected = module_path::jdk_home();
-            let candidates = [explicit, detected, Some(cached)];
-            if let Some(home) = candidates.into_iter().flatten().find(|home| matches(home)) {
-                return Some(home);
-            }
-            let mut roots = vlie_common::jdk::system_install_roots(
-                &vlie_common::jdk::unix_install_roots(),
-                &vlie_common::jdk::program_files(),
-            );
-            let user_home = std::env::var_os("HOME").map(PathBuf::from);
-            let mise = std::env::var_os("MISE_DATA_DIR")
-                .map(PathBuf::from)
-                .or_else(|| {
-                    std::env::var_os("XDG_DATA_HOME").map(|dir| PathBuf::from(dir).join("mise"))
-                })
-                .or_else(|| user_home.as_ref().map(|dir| dir.join(".local/share/mise")));
-            if let Some(mise) = mise {
-                roots.push(mise.join("installs/java"));
-            }
-            if let Some(home) = user_home {
-                roots.push(home.join(".sdkman/candidates/java"));
-            }
-            roots
+fn reference_jdk_home(version: &str, feature: u8) -> Option<PathBuf> {
+    static HOMES: ResolvedOnce<String, PathBuf> = parking_lot::Mutex::new(BTreeMap::new());
+    resolve_once(&HOMES, version.to_owned(), || {
+        find_reference_jdk(version, feature)
+    })
+}
+
+/// The home of an installed JDK whose javac is `version`: the one
+/// `VLIE_TEST_JDK_<feature>` names, the detected one, the one in the user's
+/// cache, or one below a place where JDKs are installed.
+fn find_reference_jdk(version: &str, feature: u8) -> Option<PathBuf> {
+    let matches = |home: &std::path::Path| {
+        let Ok(release) = std::fs::read_to_string(home.join("release")) else {
+            return false;
+        };
+        release.lines().any(|line| {
+            line.strip_prefix("JAVA_VERSION=")
+                .is_some_and(|value| value.trim_matches('"') == version)
+        }) && vlie_stubs::jdk_at(home).is_known()
+            && home
+                .join("bin")
+                .join(format!("javac{}", std::env::consts::EXE_SUFFIX))
+                .is_file()
+    };
+    let explicit = std::env::var_os(format!("VLIE_TEST_JDK_{feature}")).map(PathBuf::from);
+    let cached = vlie_common::user_cache_dir().join("jdk").join(version);
+    let detected = module_path::jdk_home();
+    let candidates = [explicit, detected, Some(cached)];
+    if let Some(home) = candidates.into_iter().flatten().find(|home| matches(home)) {
+        return Some(home);
+    }
+    let mut roots = vlie_common::jdk::system_install_roots(
+        &vlie_common::jdk::unix_install_roots(),
+        &vlie_common::jdk::program_files(),
+    );
+    let user_home = std::env::var_os("HOME").map(PathBuf::from);
+    let mise = std::env::var_os("MISE_DATA_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_DATA_HOME").map(|dir| PathBuf::from(dir).join("mise")))
+        .or_else(|| user_home.as_ref().map(|dir| dir.join(".local/share/mise")));
+    if let Some(mise) = mise {
+        roots.push(mise.join("installs/java"));
+    }
+    if let Some(home) = user_home {
+        roots.push(home.join(".sdkman/candidates/java"));
+    }
+    roots
+        .into_iter()
+        .flat_map(|root| {
+            let entries = std::fs::read_dir(&root)
                 .into_iter()
-                .flat_map(|root| {
-                    let entries = std::fs::read_dir(&root)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Result::ok)
-                        .map(|entry| entry.path());
-                    std::iter::once(root).chain(entries)
-                })
-                .flat_map(|entry| vlie_common::jdk::home_candidates(&entry))
-                .find(|home| matches(home))
+                .flatten()
+                .filter_map(Result::ok)
+                .map(|entry| entry.path());
+            std::iter::once(root).chain(entries)
         })
-        .clone()
+        .flat_map(|entry| vlie_common::jdk::home_candidates(&entry))
+        .find(|home| matches(home))
 }
 
 /// The JDK as `javac --release <release>` reads it, from its `lib/ct.sym`,
 /// resolved once per runtime image and release per process. `None` when
 /// that JDK can't serve the release.
 fn jdk_release_entry(image: &vlie_salsa::JarEntry, release: u16) -> Option<vlie_salsa::JarEntry> {
-    static VIEWS: parking_lot::Mutex<
-        BTreeMap<(std::path::PathBuf, u16), Option<vlie_salsa::JarEntry>>,
-    > = parking_lot::Mutex::new(BTreeMap::new());
-    let mut views = VIEWS.lock();
-    views
-        .entry((image.path.clone(), release))
-        .or_insert_with(|| {
-            let ct_sym = vlie_stubs::jdk_release_view(&image.path, release)?;
-            let fingerprint = vlie_stubs::archive_version_fingerprint(&ct_sym);
-            Some(vlie_salsa::JarEntry::at_release(
-                ct_sym,
-                fingerprint,
-                release,
-            ))
-        })
-        .clone()
+    static VIEWS: ResolvedOnce<(PathBuf, u16), vlie_salsa::JarEntry> =
+        parking_lot::Mutex::new(BTreeMap::new());
+    resolve_once(&VIEWS, (image.path.clone(), release), || {
+        let ct_sym = vlie_stubs::jdk_release_view(&image.path, release)?;
+        let fingerprint = vlie_stubs::archive_version_fingerprint(&ct_sym);
+        Some(vlie_salsa::JarEntry::at_release(
+            ct_sym,
+            fingerprint,
+            release,
+        ))
+    })
 }
 
 /// Set the JDK and Kotlin stdlib as the database classpath.
@@ -334,7 +354,49 @@ fn set_jdk_classpath(
     inner.set_classpath(classpath);
 }
 
-/// The first-level directories of a fixture that hold a `module-info.java`.
+/// Reports why the files a fixture embeds have no one meaning: two have one
+/// name, of which the verdict command's directory holds the last alone, two of
+/// one build module state different dependencies, of which it compiles with the
+/// first, or one states a dependency that is no build module of the fixture,
+/// so the edge it means is lost.
+fn check_embedded_files(files: &[FixtureFile]) -> Result<(), String> {
+    let mut names = BTreeSet::new();
+    let mut dependencies: BTreeMap<&str, &[String]> = BTreeMap::new();
+    for file in files {
+        if let Some(name) = file.name.as_deref()
+            && !names.insert(name)
+        {
+            return Err(format!("the fixture embeds the file {name:?} twice"));
+        }
+        if let (Some(module), Some(deps)) = (&file.module_id, &file.module_deps)
+            && *dependencies.entry(module).or_insert(deps) != deps.as_slice()
+        {
+            return Err(format!(
+                "the files of build module {module:?} state different dependencies"
+            ));
+        }
+    }
+    let modules: BTreeSet<&str> = files
+        .iter()
+        .filter_map(|file| file.module_id.as_deref())
+        .collect();
+    for (module, deps) in dependencies {
+        for dep in deps {
+            let name = ["friend:", "refines:"]
+                .iter()
+                .find_map(|kind| dep.strip_prefix(kind))
+                .unwrap_or(dep);
+            if !modules.contains(name) {
+                return Err(format!(
+                    "build module {module:?} depends on {dep:?}, which no file belongs to; write \
+                     `// MODULE: <id> -> <dep>, friend:<dep>, refines:<dep>`"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The fixture's project files as configuration files, each with the paths
 /// its import lines name among the others, relative to its directory, as
 /// the bootstrap reads them from a project (ADR-0687, ADR-0688).
@@ -409,6 +471,7 @@ fn own_source_paths(
         .collect()
 }
 
+/// The first-level directories of a fixture that hold a `module-info.java`.
 fn descriptor_dirs(files: &[FixtureFile]) -> Vec<&str> {
     files
         .iter()
@@ -531,7 +594,11 @@ impl GoldWriter {
         default_lang: Language,
     ) -> Result<Self, HeaderError> {
         let header = FixtureHeader::parse(source)?;
-        let selected_jdk = verdict_jdk(&header)?;
+        // Only a javac verdict identifies the Java compiler and its implicit
+        // source level. Mixed fixtures can instead record kotlinc's version.
+        let verdict_jdk = verdict_jdk(&header)?;
+        let javac_version = verdict_jdk.as_ref().map(|(version, _)| *version);
+        let selected_jdk = verdict_jdk.as_ref().map(|(_, home)| home.as_path());
         // CST mode metadata is separate from the program under test: a
         // fixture can exercise an empty file or an exact byte offset.
         let body = if header.cst.is_some() {
@@ -544,34 +611,32 @@ impl GoldWriter {
         } else {
             source
         };
+        let mut embedded = split_multi_file_fixture(body, default_lang);
+        check_embedded_files(&embedded).map_err(|message| HeaderError { line: 1, message })?;
+        if header.cst.is_some() {
+            for file in &mut embedded {
+                file.first_line += header.line_count;
+            }
+        }
         // A file under `modulepath/<jar>/` compiles into a JAR on the module
         // path, not into the fixture's own compilation.
         // A file under `classpath/<jar>/` compiles into a JAR on the class
         // path alone, and one under `patcharchive/<module>/` into a JAR the
         // compilation patches into that module.
         let (archive_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
-            split_multi_file_fixture(body, default_lang)
-                .into_iter()
-                .map(|mut file| {
-                    if header.cst.is_some() {
-                        file.first_line += header.line_count;
-                    }
-                    file
-                })
-                .partition(FixtureFile::in_archive);
-        let module_path = module_path::build_jars_with_jdk(&archive_files, selected_jdk.as_deref())
+            embedded.into_iter().partition(FixtureFile::in_archive);
+        let module_path = module_path::build_jars_with_jdk(&archive_files, selected_jdk)
             .map_err(|message| HeaderError { line: 1, message })?;
         let mut class_path =
-            module_path::build_class_path_jars_with_jdk(&archive_files, selected_jdk.as_deref())
+            module_path::build_class_path_jars_with_jdk(&archive_files, selected_jdk)
                 .map_err(|message| HeaderError { line: 1, message })?;
         let patch_archives =
-            module_path::build_patch_archives_with_jdk(&archive_files, selected_jdk.as_deref())
+            module_path::build_patch_archives_with_jdk(&archive_files, selected_jdk)
                 .map_err(|message| HeaderError { line: 1, message })?;
         // A `classfiles/<path>.class` file is a class file put on the class
         // path as its bytes are, which no source of the fixture compiles.
-        let (class_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) = files
-            .into_iter()
-            .partition(|f| f.class_path_class().is_some());
+        let (class_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+            files.into_iter().partition(module_path::is_class_file);
         let class_files = module_path::class_directory(&class_files)
             .map_err(|message| HeaderError { line: 1, message })?;
         // A `classpath/<name>.jar` file is a JAR put on the class path as its
@@ -669,21 +734,6 @@ impl GoldWriter {
         // A `source:` fixture compiles with `-source` and no `--release`, so
         // javac reads the runtime image itself, every package of it.
         let java_only = files.iter().all(|f| f.language == Language::Java);
-        // Only a javac verdict identifies the Java compiler and its implicit
-        // source level. Mixed fixtures can instead record kotlinc's version.
-        let javac_version = header
-            .verdict
-            .as_ref()
-            .filter(|verdict| verdict.compiler == "javac")
-            .and_then(|verdict| {
-                verdict
-                    .version
-                    .split('.')
-                    .next()?
-                    .parse()
-                    .ok()
-                    .map(vlie_common::JavaVersion)
-            });
         let compiler = javac_version.unwrap_or(vlie_common::JavaVersion::LATEST);
         let java_release = (java_only && header.source.is_none())
             .then(|| u16::from(header.release.unwrap_or(compiler).0));
@@ -704,7 +754,7 @@ impl GoldWriter {
                 }
             })
             .collect();
-        set_jdk_classpath(&mut db, java_release, selected_jdk.as_deref(), &archives);
+        set_jdk_classpath(&mut db, java_release, selected_jdk, &archives);
         if let Some(fault) = header.workspace_classpath.as_deref() {
             let inner = db.db_mut();
             let incomplete = if fault == "incomplete" {
@@ -768,7 +818,7 @@ impl GoldWriter {
             header
                 .xlint
                 .iter()
-                .filter(|x| x.starts_with("-XD") || x.starts_with("-Xdoclint"))
+                .filter(|x| x.starts_with('-'))
                 .cloned(),
         );
         args.extend(vlie_common::patch_module_args(&files));
@@ -1181,15 +1231,16 @@ impl GoldWriter {
     /// couldn't map, as reading it from disk does (ADR-0546).
     ///
     /// The sequences' offsets are in the whole fixture's text, so only a
-    /// fixture of one file can carry them.
+    /// fixture that is one unmarked file can carry them.
     pub fn set_undecodable(
         &mut self,
         undecodable: std::sync::Arc<vlie_common::Undecodable>,
     ) -> Result<(), String> {
-        if self.files.len() != 1 {
+        let whole = matches!(&self.files[..], [file] if file.content == self.source);
+        if !whole {
             return Err(
-                "a fixture with bytes its encoding can't map holds one file, because the \
-                 sequences' positions are in the whole fixture"
+                "a fixture with bytes its encoding can't map is one file without a marker, \
+                 because the sequences' positions are in the whole fixture"
                     .into(),
             );
         }
@@ -1315,7 +1366,7 @@ impl GoldWriter {
     fn diagnostics_block(&self, heading: &str, mut diags: Vec<GoldDiag>) -> String {
         let mut out = format!("\n## {heading}\n");
         out.push_str(&format!("  (count: {})\n", diags.len()));
-        diags.sort_by_key(|d| {
+        diags.sort_by_cached_key(|d| {
             self.file_text(d.file)
                 .line_col(u32::from(d.diag.range.start()) as usize)
         });
@@ -1503,6 +1554,64 @@ class B
         let mut jar = vlie_stubs::JarReader::from_path(&archive.path).unwrap();
         let helper = jar.read_class_bytes("Helper.class").unwrap();
         assert_eq!(u16::from_be_bytes([helper[6], helper[7]]), 69);
+    }
+
+    fn rejection(source: &str) -> String {
+        GoldWriter::try_new(source, "A.java", Language::Java)
+            .err()
+            .map(|e| e.message)
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_javac_verdict_without_a_version_is_rejected() {
+        let message = rejection("//! verdict: javac newest accept h=00\nclass A {}\n");
+        assert!(message.contains("\"newest\""), "{message}");
+    }
+
+    /// What a fixture embeds has one meaning, the one the verdict command
+    /// compiles, or the fixture is refused.
+    #[test]
+    fn an_ambiguous_or_unreadable_embedded_file_is_rejected() {
+        for (source, reason) in [
+            (
+                "// ===== file: A.java =====\nclass A {}\n\
+                 // ===== file: A.java =====\nclass A { int x; }\n",
+                "\"A.java\" twice",
+            ),
+            (
+                "// ===== file: A.java =====\n// MODULE: :a -> :b\nclass A {}\n\
+                 // ===== file: B.java =====\n// MODULE: :b ->\nclass B {}\n\
+                 // ===== file: C.java =====\n// MODULE: :a ->\nclass C {}\n",
+                "different dependencies",
+            ),
+            (
+                "// ===== file: A.java =====\n// MODULE: :a -> deps::b\nclass A {}\n\
+                 // ===== file: B.java =====\n// MODULE: :b ->\nclass B {}\n",
+                "\"deps::b\", which no file belongs to",
+            ),
+            (
+                "// ===== file: classfiles/p/B.class =====\ncafebabg\n\
+                 // ===== file: A.java =====\nclass A {}\n",
+                "no hexadecimal bytes",
+            ),
+        ] {
+            let message = rejection(source);
+            assert!(message.contains(reason), "input: {source}\ngot: {message}");
+        }
+    }
+
+    /// The offsets of undecodable bytes count from the start of the fixture,
+    /// so a file that starts after a marker can't take them.
+    #[test]
+    fn only_a_fixture_that_is_one_file_takes_undecodable_bytes() {
+        let bytes = |head: &str| [head.as_bytes(), b"class A { } // \xff\n"].concat();
+        for (head, taken) in [("", true), ("// ===== file: A.java =====\n", false)] {
+            let decoded = decode_fixture(&bytes(head));
+            let mut writer = GoldWriter::try_new(&decoded.text, "A.java", Language::Java).unwrap();
+            let outcome = writer.set_undecodable(decoded.undecodable.unwrap());
+            assert_eq!(outcome.is_ok(), taken, "{head:?}");
+        }
     }
 
     #[test]

@@ -77,7 +77,7 @@ pub fn lexer_section(content: &str, language: Language, label: Option<&str>) -> 
 
 /// The `## CST [label]` section alone: the full-parse tree of `content`, read
 /// as the file at logical `path`.
-pub fn cst_section(path: &str, content: &str, language: Language, label: Option<&str>) -> String {
+fn cst_section(path: &str, content: &str, language: Language, label: Option<&str>) -> String {
     if language != Language::Java && !language.is_kotlin() {
         return format_header("CST", label);
     }

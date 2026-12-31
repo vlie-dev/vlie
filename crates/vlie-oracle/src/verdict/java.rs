@@ -13,7 +13,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use anyhow::{Context, Result, bail};
 use parking_lot::Mutex;
 
-use super::EXPORTS;
+use super::{EXPORTS, helper_failure};
 
 /// Bound the lifetime of a JVM so compiler caches cannot grow indefinitely.
 const MAX_REQUESTS: usize = 128;
@@ -75,9 +75,12 @@ impl<'a> Compilers<'a> {
         let mut args = options.to_vec();
         args.push("--".into());
         args.extend(sources.iter().map(|path| path.as_os_str().to_os_string()));
-        let diagnostics = worker.request(&args)?;
+        let (diagnostics, stderr) = worker.request(&args)?;
+        if let Some(reason) = helper_failure(&diagnostics, &stderr) {
+            bail!(reason);
+        }
         args.insert(0, "--vlie-types-only".into());
-        let types = worker.request(&args)?;
+        let (types, _) = worker.request(&args)?;
         if worker.requests < MAX_REQUESTS {
             self.idle.lock().push(worker);
         }
@@ -93,7 +96,8 @@ struct Worker {
 }
 
 impl Worker {
-    fn request(&mut self, args: &[OsString]) -> Result<String> {
+    /// Runs one task and returns what it printed on stdout and on stderr.
+    fn request(&mut self, args: &[OsString]) -> Result<(String, String)> {
         self.input
             .write_all(&u32::try_from(args.len())?.to_be_bytes())?;
         for arg in args {
@@ -116,7 +120,7 @@ impl Worker {
         if status[0] != 1 {
             bail!("javac worker failed: {}", stderr.trim());
         }
-        Ok(stdout)
+        Ok((stdout, stderr))
     }
 }
 

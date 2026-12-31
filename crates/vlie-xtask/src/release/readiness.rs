@@ -48,7 +48,7 @@ pub(super) fn prepare(_args: &CheckPrepareArgs) -> Result<()> {
     let root = workspace_root()?;
     let release = workspace_version(&root)?;
     let tags = output(&root, "git", &["tag", "--list", "v*"])?;
-    version::check_reuse(&release, &version::tags(&tags).collect::<Vec<_>>())?;
+    version::check_reuse(&release, &version::tagged(&tags))?;
     notes::check(&root, &release)?;
     let commit = head(&root)?;
     require_main(&root, &commit)?;

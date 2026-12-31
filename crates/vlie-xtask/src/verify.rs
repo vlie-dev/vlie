@@ -10,10 +10,11 @@
 //! - `--fast`: inner loop for active edits (changed crates, the gold fixtures
 //!   [`selection`] picks for the change, `VLIE_GOLD_EDITS=stated`,
 //!   `vlie-testsuite` meta checks when analysis/diagnostics changed).
-//! - default (`--commit`): commit gate (`fmt`, `codegen --check`, workspace
-//!   `clippy`, transitive reverse-dependency crate tests, `vlie-testsuite`
-//!   meta + `layers`, affected gold themes with `VLIE_GOLD_EDITS=sample`,
-//!   `cargo deny` when dependencies changed, changed Markdown checks).
+//! - default: commit gate (`fmt`, `codegen --check`, workspace `clippy`, the
+//!   tests of every crate that depends on a changed one or reads a changed
+//!   file ([`inputs`]), `vlie-testsuite` meta + `layers`, affected gold themes
+//!   with `VLIE_GOLD_EDITS=sample`, `cargo deny` when dependencies changed,
+//!   changed Markdown checks).
 //! - `--push`: full local pre-push gate with CI parity (`fmt`, `codegen
 //!   --check`, workspace `clippy`, `alloc-stats` feature check, full workspace
 //!   tests, full `layers`, full `diagnostics` + `pipeline` + `edit::`,
@@ -22,23 +23,28 @@
 //!   and Markdown checks).
 
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
+use tempfile::NamedTempFile;
 
 use self::changes::rust_diff;
 use self::graph::WorkspaceGraph;
 use self::runner::{Runner, tool_on_path};
 use self::scope::{ChangeScope, Editor, Tier};
 use crate::slots::AgentBudget;
+use crate::sweep;
+use crate::sweep::SweepArgs;
 use crate::workspace::workspace_root;
 
 mod archives;
 mod changes;
 pub(crate) mod graph;
+mod inputs;
 pub(crate) mod jobs;
 mod runner;
 pub(crate) mod scope;
@@ -95,29 +101,21 @@ pub(crate) struct VerifyArgs {
     /// Print the resolved verification plan without executing commands.
     #[arg(long)]
     dry_run: bool,
-    /// Automatically sweep stale target variants older than 1 day if `target/`
-    /// exceeds 15 GiB after verification.
+    /// Remove the build variants in `target/` no build has used for a day
+    /// afterwards, as `cargo xtask sweep` does. `VLIE_AUTO_SWEEP=1` does the
+    /// same.
     #[arg(long)]
     auto_sweep: bool,
 }
 
 /// The selected fixtures' paths in a temporary file, for `VLIE_GOLD_ONLY`.
-struct SelectionFile(PathBuf);
-
-impl SelectionFile {
-    fn write(fixtures: &BTreeSet<String>) -> Result<Self> {
-        let path = std::env::temp_dir().join(format!("vlie-gold-only-{}", std::process::id()));
-        let lines: String = fixtures.iter().map(|path| format!("{path}\n")).collect();
-        std::fs::write(&path, lines).with_context(|| format!("writing {}", path.display()))?;
-        Ok(Self(path))
+fn selection_file(fixtures: &BTreeSet<String>) -> Result<NamedTempFile> {
+    let mut file = NamedTempFile::with_prefix("vlie-gold-only-")
+        .context("creating the list of selected fixtures")?;
+    for path in fixtures {
+        writeln!(file, "{path}").context("writing the list of selected fixtures")?;
     }
-}
-
-impl Drop for SelectionFile {
-    fn drop(&mut self) {
-        // A file left behind in the temporary directory harms nothing.
-        std::fs::remove_file(&self.0).ok();
-    }
+    Ok(file)
 }
 
 /// The tools a `tier` run over `scope` applies and `has_tool` cannot find.
@@ -169,10 +167,10 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
 
     let root = workspace_root()?;
     let budget = AgentBudget::acquire(args.jobs)?;
-    let graph = WorkspaceGraph::load(&root)?;
+    let graph = WorkspaceGraph::load(&root)?.with_inputs(&root)?;
     let mut scope = ChangeScope::detect(&root, &graph, args.base.as_deref())?;
     if tier != Tier::Fast {
-        scope.widen_for_dependencies(&graph);
+        scope.widen(&graph);
     }
     scope
         .changed_markdown
@@ -351,20 +349,7 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
                     failed = true;
                 }
             } else {
-                let mut cmd_args = strs(&["test", "--lib", "--tests"]);
-                if scope.run_all_crates {
-                    cmd_args.push("--workspace".to_owned());
-                    cmd_args.push("--exclude".to_owned());
-                    cmd_args.push(TESTSUITE.to_owned());
-                } else {
-                    for pkg in &run_crates {
-                        cmd_args.push("-p".to_owned());
-                        cmd_args.push(pkg.clone());
-                    }
-                }
-                cmd_args.push("--".to_owned());
-                cmd_args.push("--test-threads".to_owned());
-                cmd_args.push(jobs_str.clone());
+                let cmd_args = cargo_test_args(&scope, &run_crates, &jobs_str);
                 if !runner.run_cmd(
                     "crate tests (cargo test)",
                     cargo,
@@ -379,24 +364,11 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
     }
 
     // 5. vlie-testsuite record checks and isolated execution counters.
-    if (tier == Tier::Push || scope.run_meta_testsuite)
-        && !(tier == Tier::Push && runner.has_nextest)
-    {
-        let mut cmd_args = strs(&[
-            "test",
-            "--workspace",
-            "--test",
-            "meta",
-            "--test",
-            "counts",
-            "--test",
-            "disabled_checks",
-            "--test",
-            "folder_diagnostics",
-            "--",
-            "--test-threads",
-        ]);
-        cmd_args.push(jobs_str.clone());
+    let whole_workspace = tier == Tier::Push || scope.run_all_crates;
+    if runner.has_nextest && whole_workspace {
+        runner.skip("testsuite meta", "part of the workspace tests");
+    } else if whole_workspace || scope.run_meta_testsuite {
+        let cmd_args = testsuite_args(&graph, &jobs_str);
         if !runner.run_cmd(
             "testsuite meta (record and execution counters)",
             cargo,
@@ -417,13 +389,10 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
     } else {
         None
     };
-    let selected_file = match &selected {
-        Some(fixtures) => Some(SelectionFile::write(fixtures)?),
-        None => None,
-    };
+    let selected_file = selected.as_ref().map(selection_file).transpose()?;
     let mut gold_env = cargo_env.clone();
     if let Some(file) = &selected_file {
-        gold_env.push(("VLIE_GOLD_ONLY", file.0.to_string_lossy().into_owned()));
+        gold_env.push(("VLIE_GOLD_ONLY", file.path().to_string_lossy().into_owned()));
     }
 
     // 6. Layer gold trees (single combined binary: 0.66s!)
@@ -613,13 +582,41 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
             .ok()
             .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
     if auto_sweep && !args.dry_run {
-        let _ = crate::sweep::run(&crate::sweep::SweepArgs::default_auto());
+        // The checks decide the result, and a sweep only frees space.
+        if let Err(error) = sweep::run(&SweepArgs::default_auto()) {
+            eprintln!("warning: sweeping the build directory failed: {error:#}");
+        }
     }
 
     if failed {
         bail!("one or more verification steps failed");
     }
     Ok(())
+}
+
+/// The arguments of `cargo` that run the tests of `crates` without nextest.
+fn cargo_test_args(scope: &ChangeScope, crates: &BTreeSet<String>, jobs: &str) -> Vec<String> {
+    let mut args = strs(&["test", "--tests"]);
+    if scope.run_all_crates {
+        args.extend(strs(&["--workspace", "--exclude", TESTSUITE]));
+    } else {
+        for krate in crates {
+            args.extend(strs(&["-p", krate]));
+        }
+    }
+    args.extend(strs(&["--", "--test-threads", jobs]));
+    args
+}
+
+/// The arguments of `cargo` that run the tests of [`TESTSUITE`] besides the
+/// gold runners.
+fn testsuite_args(graph: &WorkspaceGraph, jobs: &str) -> Vec<String> {
+    let mut args = strs(&["test", "--workspace"]);
+    for test in &graph.testsuite_tests {
+        args.extend(strs(&["--test", test]));
+    }
+    args.extend(strs(&["--", "--test-threads", jobs]));
+    args
 }
 
 /// The `mise` tasks that check `editors`. The thin clients share one.

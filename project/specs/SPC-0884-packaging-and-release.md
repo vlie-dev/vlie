@@ -234,9 +234,10 @@ rejects has a report too. Without an `xtask` it fails with that reason.
   `stage`, `npm_tag`, `package`, `check-tags`, or `check-milestone`.
   `check-tags` reads version tags from standard input and rejects any
   tag that uses the same numeric version, including the exact same
-  version. `check-milestone` reads paginated GitHub milestones JSON from
-  standard input and requires a unique `v<version>` milestone in the
-  `closed` state with zero open issues.
+  version and a tag whose suffix is no release stage, such as
+  `v0.0.2-rc.1`. `check-milestone` reads paginated GitHub milestones
+  JSON from standard input and requires a unique `v<version>` milestone
+  in the `closed` state with zero open issues.
 
 - **Archive matrix:** Both `release-prepare.yml` (debug builds) and
   `release-build.yml` (optimized `dist` builds) compile a `vlie` and
@@ -321,9 +322,9 @@ deadline. Other error responses fail the probe. It requires each
 expected error, a successful `shutdown` response, and an `exit` that
 terminates the process with status 0. Either phase fails on timeout.
 Both go through the daemon (`SPC-0755`): the probe clears inherited
-opt-outs, gives the daemon a temporary directory of its own and an idle
-time of 0, and requires from the daemon's log that it ran the check and
-the session once each and has left.
+opt-outs, gives the daemon a private directory of its own and an idle
+time of 0, and requires from the daemon's log that it started, ran the
+check and the session once each, and has left.
 
 `verify-macos` and `verify-windows` run
 `mise run release:verify-archive <dir> <version> <platform>` on the
@@ -356,7 +357,11 @@ checks each project for exactly that diagnostic. The same fixtures run
 in the packaged Linux VSIX and in Neovim using the installed CLI, with
 the shared editor harness. The MCP tool list and a read-only `vlie_eval`
 caller query must identify the Java caller of the Kotlin function in
-each project.
+each project. The scenario refuses to run while `VLIE_DAEMON_ADDRESS`,
+`VLIE_DAEMON_ADDR`, `VLIE_DAEMON_ENABLED` or `VLIE_NO_DAEMON` is set. It
+gives the candidate's daemon a private directory and an idle time of 0,
+so the user's daemon never answers for the candidate and none outlives
+the scenario.
 
 Also in `release-prepare.yml`, the `verify-local-installers` matrix runs
 `xtask installer-smoke --assets dist <version>` on all six native
@@ -387,10 +392,12 @@ requires the verified draft and the native draft installer checks
 ### Release preparation
 
 `cargo xtask release-notes prepare` orders version tags by SemVer and
-requires the highest tag to be an ancestor of `HEAD`. With a tag the
-draft incorporates qualifying first-parent commits since that tag.
-Without a tag it uses the Unreleased section and starts version
-selection at `0.0.0`.
+requires the highest tag to be an ancestor of `HEAD`. A tag outside the
+release stages selects no base version, but its numeric version stays
+taken. With a tag the draft incorporates qualifying first-parent commits
+since that tag, except one whose `Refs:` line names an issue that the
+Unreleased section already names. Without a tag it uses the Unreleased
+section and starts version selection at `0.0.0`.
 
 `--next patch` increments the patch by default. `--next minor` and
 `--next major` increment their component and reset lower components to
@@ -406,7 +413,9 @@ entry by default. `--apply` requires a clean working tree, inserts the
 entry below Unreleased, and updates the versions in workspace, editor,
 and grammar manifests, the Neovim plugin's `lua/vlie/version.lua`,
 `vlie-skill-version` in every `skills/*/SKILL.md`, and their release
-lockfiles.
+lockfiles. It fails before it writes anything when the changelog already
+has a section for the version, or when one of these files holds no
+version where the command updates it.
 
 `cargo xtask release-notes notes <version>` prints the body of that
 version's changelog section and fails if the section is absent or empty.
@@ -571,10 +580,13 @@ retried by re-running that job alone.
 job runs
 `mise run release:package-archive <platform> <version> handoff dist` on
 each `binary-<platform>` artifact. A `.tar.gz` holds `vlie` and `vlied`
-with mode `0755`, restored after artifact download. A Windows `.zip`
+with mode `0755`, restored after artifact download, and the license
+files with mode `0644`. Its entries belong to root. A Windows `.zip`
 holds `vlie.exe` and `vlied.exe` as deflated entries at the archive
 root. All archives also hold `LICENSE` and `THIRD-PARTY-NOTICES.txt` at
-the root, and the entries of a `.tar.gz` belong to root. The command
+the root. An archive records a fixed time for every entry and nothing
+else of the machine that writes it, so the same files give the same
+archive. Packaging that fails leaves no part of one. The command
 writes `<platform>.signing` and the server SBOM beside the archive. The
 Alpine musl smoke checks run in an `alpine:3.22` image pinned by its
 digest. The `checksums` job runs `mise run release:checksums`, which
@@ -596,11 +608,12 @@ libraries, and the notices and license texts under `grammars/`. It
 verifies that `about.toml` matches the license policy and crate
 exceptions in `deny.toml`. The CI dependency-policy job runs notice
 generation for all eight release targets. Generation fails if a linked
-dependency lacks a license entry. SPDX fallback text for licenses other
-than Apache-2.0 and BSL-1.0 requires original text or a version-specific
-supplement under `tools/third-party/server-notices/` (`REQ-0965`). The
-generator lists linked workspace crates beside the repository license
-text.
+dependency lacks a license entry, if a target has no linked crate, or if
+the dependency tree names a crate that Cargo's metadata lacks. SPDX
+fallback text for licenses other than Apache-2.0 and BSL-1.0 requires
+original text or a version-specific supplement under
+`tools/third-party/server-notices/` (`REQ-0965`). The generator lists
+linked workspace crates beside the repository license text.
 
 ### Multi-platform packaging (`npm run package`)
 
@@ -750,12 +763,15 @@ dependencies from
 `cargo tree --locked -p vlied -e normal --target <target>`. It takes
 each crate's license expression and `pkg:cargo` identifier from
 `cargo metadata --locked --filter-platform <target>` and its checksum
-from `Cargo.lock`. It decodes both tools' output as UTF-8. The `vsix`
-command combines that server inventory with the packages in
-`editors/vscode/package-lock.json` that are neither dev, `devOptional`,
-nor optional, each with its `integrity` digest. Each inventory has a
-`serialNumber` derived from its content, which the attest action
-requires; equal content gets an equal number.
+from `Cargo.lock`. It decodes both tools' output as UTF-8. It fails when
+the two list different crates, or when a crate outside the workspace has
+no checksum. The `vsix` command combines that server inventory with the
+packages in `editors/vscode/package-lock.json` that are neither dev,
+`devOptional`, nor optional, each with its `integrity` digest. It fails
+when a package has no SHA-512 digest, or when the server inventory
+describes another version. Each inventory has a `serialNumber` derived
+from its content, which the attest action requires; equal content gets
+an equal number.
 
 Each `package` job writes `vlie-<version>-<archive-platform>.cdx.json`
 beside its archive (no archive extension) from the locked dependency

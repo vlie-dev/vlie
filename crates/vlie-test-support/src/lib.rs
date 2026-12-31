@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What the tests of several crates share: a configuration root of its own
-//! for each test process, and writing a program that a test then runs.
+//! for each test process, writing a program that a test then runs, and seeding
+//! a Gradle user home of a test's own.
 //!
 //! An executable that links this crate gets a new empty `XDG_CONFIG_HOME`
 //! before `main` runs, so no test reads the developer's settings. Every test
@@ -20,40 +21,56 @@
 //! | :-- | :-- | :-- | :-- |
 //! | A written program runs while other threads start processes | concurrency or cancellation | — | `tests/it/programs.rs::a_written_program_runs_while_other_threads_start_processes` |
 //! | Writing and copying don't depend on the caller's `PATH` | unit | — | `tests/it/programs.rs::a_program_is_written_and_copied_with_an_empty_path` |
+//! | A copied program replaces one that is still open for writing | concurrency or cancellation | — | `tests/it/programs.rs::a_copy_replaces_a_file_still_open_for_writing` |
 //! | Seeding a Gradle home copies read-only store files as writable without mutating the store | unit | — | `tests::seeding_copies_read_only_store_as_writable_and_preserves_existing_home` |
+//! | A store variable that names no directory fails instead of leaving the home unseeded | error path that no source file can reach | — | `tests::a_variable_that_names_no_directory_fails_and_an_unset_one_seeds_nothing` |
+//! | A seeding that fails, as on a link in the store, leaves no home and no copy behind | error path that no source file can reach | — | `tests::a_failed_seed_leaves_no_home_behind` |
+//! | A caller that finds a home another thread seeds finds all of it | concurrency or cancellation | — | `tests::concurrent_seeds_of_one_home_each_return_a_complete_home` |
 //! | Each test process has an empty configuration root of its own, whatever root its caller has, and removes it at its end | configuration | — | `tests/it/config_home.rs::a_test_process_leaves_the_configuration_root_of_its_caller` |
 //! | A test may give its own executable a configuration root | configuration | — | `tests/it/config_home.rs::a_test_run_again_by_a_test_keeps_the_root_it_is_given` |
 //! | Tools that mise manages keep their versions when the root changes | configuration | — | `config_home::tests::mise_keeps_the_configuration_the_caller_had` |
 
 mod config_home;
 
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub use config_home::TEST_CONFIG_HOME_ENV;
 
-/// Environment variable pointing to a prepared, read-only Gradle store whose
-/// derived caches seed each test's isolated `GRADLE_USER_HOME`.
-pub const VLIE_TEST_GRADLE_STORE_ENV: &str = "VLIE_TEST_GRADLE_STORE";
+/// The variable that names a prepared, read-only Gradle store, whose derived
+/// caches seed each test's own `GRADLE_USER_HOME`.
+const STORE_VAR: &str = "VLIE_TEST_GRADLE_STORE";
 
-/// Seed `dest` from the prepared read-only store named by
-/// [`VLIE_TEST_GRADLE_STORE_ENV`], when that variable names an existing
-/// directory and `dest` does not exist yet.
+/// Seed `dest` from the prepared read-only store that the variable
+/// `VLIE_TEST_GRADLE_STORE` names, when it is set and `dest` does not exist
+/// yet.
 ///
 /// # Errors
 ///
-/// Fails when the store cannot be read or `dest` cannot be written.
+/// Fails when the variable names no directory, and where
+/// [`seed_gradle_user_home_from`] does.
 pub fn seed_gradle_user_home(dest: &Path) -> io::Result<()> {
-    if dest.exists() {
-        return Ok(());
-    }
-    let Some(store) = std::env::var_os(VLIE_TEST_GRADLE_STORE_ENV) else {
+    seed_from_named_store(std::env::var_os(STORE_VAR), dest)
+}
+
+/// [`seed_gradle_user_home`] with the value of its variable.
+fn seed_from_named_store(store: Option<OsString>, dest: &Path) -> io::Result<()> {
+    let Some(store) = store else {
         return Ok(());
     };
     let store = PathBuf::from(store);
     if !store.is_dir() {
-        return Ok(());
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!(
+                "{STORE_VAR} names {}, which is not a directory: prepare it with \
+                 `cargo xtask gradle-test-store`, or unset the variable",
+                store.display()
+            ),
+        ));
     }
     seed_gradle_user_home_from(&store, dest)
 }
@@ -63,30 +80,75 @@ pub fn seed_gradle_user_home(dest: &Path) -> io::Result<()> {
 /// owner-writable so Gradle can lock and extend its own home without touching
 /// `store`.
 ///
+/// `dest` appears only once it is complete, so a caller that finds it, on
+/// another thread or after a failure, finds all of it.
+///
 /// # Errors
 ///
-/// Fails when `store` cannot be read or `dest` cannot be written.
+/// Fails, and leaves no `dest`, when `store` cannot be read or holds an entry
+/// that is neither a file nor a directory, or when `dest` cannot be written.
 pub fn seed_gradle_user_home_from(store: &Path, dest: &Path) -> io::Result<()> {
-    if dest.exists() {
+    static SEEDS: AtomicUsize = AtomicUsize::new(0);
+
+    if dest.try_exists().map_err(|e| at(dest, &e))? {
         return Ok(());
     }
-    let mut stack = vec![(store.to_path_buf(), dest.to_path_buf())];
+    let mut name = dest
+        .file_name()
+        .ok_or_else(|| io::Error::other(format!("{} names no directory", dest.display())))?
+        .to_os_string();
+    name.push(format!(
+        ".seeding-{}-{}",
+        std::process::id(),
+        SEEDS.fetch_add(1, Ordering::Relaxed)
+    ));
+    let staging = dest.with_file_name(name);
+    let seeded = copy_store(store, &staging).and_then(|()| publish(&staging, dest));
+    if seeded.is_err() {
+        // The seeding's own error is the one to report.
+        let _ = fs::remove_dir_all(&staging);
+    }
+    seeded
+}
+
+/// Copy the tree at `store` to the new directory `staging`.
+fn copy_store(store: &Path, staging: &Path) -> io::Result<()> {
+    let mut stack = vec![(store.to_path_buf(), staging.to_path_buf())];
     while let Some((src_dir, dst_dir)) = stack.pop() {
-        fs::create_dir_all(&dst_dir)?;
-        for entry in fs::read_dir(&src_dir)? {
-            let entry = entry?;
-            let file_type = entry.file_type()?;
+        fs::create_dir_all(&dst_dir).map_err(|e| at(&dst_dir, &e))?;
+        for entry in fs::read_dir(&src_dir).map_err(|e| at(&src_dir, &e))? {
+            let entry = entry.map_err(|e| at(&src_dir, &e))?;
             let src_path = entry.path();
+            let file_type = entry.file_type().map_err(|e| at(&src_path, &e))?;
             let dst_path = dst_dir.join(entry.file_name());
             if file_type.is_dir() {
                 stack.push((src_path, dst_path));
             } else if file_type.is_file() {
-                fs::copy(&src_path, &dst_path)?;
-                make_owner_writable(&dst_path)?;
+                fs::copy(&src_path, &dst_path).map_err(|e| at(&src_path, &e))?;
+                make_owner_writable(&dst_path).map_err(|e| at(&dst_path, &e))?;
+            } else {
+                return Err(io::Error::other(format!(
+                    "{} is neither a file nor a directory, and a seeded home would lack it",
+                    src_path.display()
+                )));
             }
         }
     }
     Ok(())
+}
+
+/// Give the complete home at `staging` its name `dest`, or remove it when
+/// another caller has published one meanwhile.
+fn publish(staging: &Path, dest: &Path) -> io::Result<()> {
+    match fs::rename(staging, dest) {
+        Err(_) if dest.is_dir() => fs::remove_dir_all(staging).map_err(|e| at(staging, &e)),
+        renamed => renamed.map_err(|e| at(dest, &e)),
+    }
+}
+
+/// `error` with the path it is about.
+fn at(path: &Path, error: &io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }
 
 #[cfg(unix)]
@@ -249,5 +311,89 @@ mod tests {
             fs::read(home_b.join("caches/9.9.3/groovy-dsl/compiled.class")).expect("home b"),
             b"bytecode"
         );
+    }
+
+    /// Every entry below `dir`, as a path from it.
+    fn entries(dir: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(current) = stack.pop() {
+            for entry in fs::read_dir(&current).expect("a readable directory") {
+                let path = entry.expect("a readable entry").path();
+                if path.is_dir() {
+                    stack.push(path.clone());
+                }
+                found.push(path.strip_prefix(dir).expect("below").to_path_buf());
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn a_variable_that_names_no_directory_fails_and_an_unset_one_seeds_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let home = dir.path().join("home");
+        let missing = dir.path().join("missing-store");
+        let error = seed_from_named_store(Some(missing.clone().into_os_string()), &home)
+            .expect_err("a store that isn't there must not pass as a seeded home")
+            .to_string();
+        assert!(error.contains(STORE_VAR), "{error}");
+        assert!(error.contains(&missing.display().to_string()), "{error}");
+        seed_from_named_store(None, &home).expect("no store is set");
+        assert_eq!(entries(dir.path()), Vec::<PathBuf>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_seed_leaves_no_home_behind() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = dir.path().join("store");
+        fs::create_dir_all(store.join("caches")).expect("store dir");
+        fs::write(store.join("caches/a.bin"), b"a").expect("store file");
+        std::os::unix::fs::symlink("a.bin", store.join("caches/link")).expect("link");
+        let before = entries(dir.path());
+
+        let error = seed_gradle_user_home_from(&store, &dir.path().join("home"))
+            .expect_err("a link the copy leaves out must not pass as a seeded home")
+            .to_string();
+        assert!(error.contains("caches/link"), "{error}");
+        assert_eq!(entries(dir.path()), before);
+    }
+
+    #[test]
+    fn concurrent_seeds_of_one_home_each_return_a_complete_home() {
+        const FILES: usize = 200;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = dir.path().join("store");
+        for file in 0..FILES {
+            let parent = store.join(format!("caches/{}", file % 10));
+            fs::create_dir_all(&parent).expect("store dir");
+            fs::write(parent.join(format!("{file}.bin")), b"cached").expect("store file");
+        }
+        let expected = entries(&store);
+        let home = dir.path().join("homes/home");
+        let ended = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|threads| {
+            for _ in 0..2 {
+                threads.spawn(|| {
+                    let seeded = seed_gradle_user_home_from(&store, &home);
+                    ended.store(true, Ordering::Release);
+                    seeded.expect("seeded");
+                    assert_eq!(entries(&home), expected);
+                });
+            }
+            for _ in 0..4 {
+                threads.spawn(|| {
+                    // This caller finds the home of another one.
+                    while !home.exists() && !ended.load(Ordering::Acquire) {
+                        std::thread::yield_now();
+                    }
+                    seed_gradle_user_home_from(&store, &home).expect("seeded");
+                    assert_eq!(entries(&home), expected);
+                });
+            }
+        });
+        assert_eq!(entries(&dir.path().join("homes")).len(), expected.len() + 1);
     }
 }

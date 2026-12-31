@@ -1482,15 +1482,15 @@ elsewhere, including local statement bodies.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/corpus/mod.rs,
   crates/vlie-corpus/src/corpus/download.rs]
 
-The source corpus download MUST pin the Kotlin compiler test data to an
-immutable release tag or commit, so a repeated download leaves it
-unchanged. A download at a new ref MUST leave the cache of that source
-holding exactly the files of the new ref.
+The source corpus download MUST pin each source to a full commit hash
+and verify what it receives against it, so a repeated download leaves
+the source unchanged. A download at a new commit MUST leave the cache of
+that source holding exactly the files of the new commit.
 
 ## REQ-8122
 

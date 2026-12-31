@@ -15,9 +15,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 use serde_json::{Value, json};
-use url::Url;
 
-use super::{canonical_path, wait_until};
+use super::{canonical_path, file_uri, private_directory, wait_until};
 
 const JAVA_FIXTURE: &str =
     include_str!("../../../../tools/test-fixtures/release-smoke/JavaSmoke.java");
@@ -85,12 +84,11 @@ pub(super) fn check(binary: &Path) -> Result<()> {
 fn create_daemon_dir() -> Result<tempfile::TempDir> {
     #[cfg(not(windows))]
     {
-        if let Ok(dir) = tempfile::Builder::new().prefix("vlie").tempdir_in("/tmp") {
+        if let Ok(dir) = private_directory("vlie").tempdir_in("/tmp") {
             return Ok(dir);
         }
     }
-    tempfile::Builder::new()
-        .prefix("vlie")
+    private_directory("vlie")
         .tempdir()
         .context("creating temporary daemon directory")
 }
@@ -106,11 +104,12 @@ fn daemon_command(binary: &Path, project: &Path, daemon_dir: &Path) -> Command {
     let mut cmd = Command::new(binary);
     cmd.current_dir(project)
         .env_remove("VLIE_NO_DAEMON")
+        .env_remove("VLIE_DAEMON_ENABLED")
         .env_remove("VLIE_DAEMON_ADDRESS")
         .env_remove("VLIE_DAEMON_ADDR")
         // The daemon leaves with its last client, so none outlives the smoke
         // test, and logs each call it runs.
-        .env("VLIE_DAEMON_IDLE_SECS", "0")
+        .env("VLIE_DAEMON_IDLE_TIMEOUT_SECS", "0")
         .env("VLIE_LOG", "warn,vlied::daemon=debug")
         .env("VLIE_DAEMON_DIR", daemon_dir);
     cmd
@@ -397,12 +396,6 @@ impl LspProbe {
     }
 }
 
-fn file_uri(path: &Path) -> Result<String> {
-    Url::from_file_path(path)
-        .map(String::from)
-        .map_err(|()| anyhow!("cannot convert {} to file URI", path.display()))
-}
-
 fn check_lsp(binary: &Path, project: &Path, daemon_dir: &Path) -> Result<()> {
     let mut stderr_file = tempfile::tempfile().context("creating temporary stderr file")?;
     let stderr_stdio = Stdio::from(stderr_file.try_clone()?);
@@ -533,7 +526,11 @@ fn check_daemon(directory: &Path) -> Result<()> {
                 "the daemon ran {{'command': {command_calls}, 'lsp': {lsp_calls}}}, expected one of each\n{log}"
             );
         }
-        if log.matches(" started ").count() == log.matches(" stopped, ").count() {
+        let starts = log.matches(" started ").count();
+        if starts == 0 {
+            bail!("the daemon logged no start\n{log}");
+        }
+        if starts == log.matches(" stopped, ").count() {
             return Ok(());
         }
         if Instant::now() >= deadline {

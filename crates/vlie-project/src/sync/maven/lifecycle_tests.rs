@@ -748,8 +748,6 @@ fn maven_sync_retains_modules_and_relativizes_missing_roots_through_workspace_al
 #[cfg(unix)]
 #[test]
 fn custom_local_repository_preserves_reactor_edges_and_coordinates() {
-    use std::os::unix::fs::PermissionsExt;
-
     let dir = fake_project(true);
     let root = dir.path().canonicalize().unwrap();
     let lib = root.join("lib");
@@ -790,7 +788,7 @@ fn custom_local_repository_preserves_reactor_edges_and_coordinates() {
     )
     .unwrap();
     let wrapper = root.join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\n\
          case \"$*\" in *dependency:list*) mkdir -p lib/.vlie app/.vlie; \
@@ -801,7 +799,6 @@ fn custom_local_repository_preserves_reactor_edges_and_coordinates() {
          help:evaluate) cat \"$here/repository.fixture\";; esac\nexit 0\n",
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let options = SyncOptions::new(root.clone());
     let model = sync_maven(&root, &options).unwrap();

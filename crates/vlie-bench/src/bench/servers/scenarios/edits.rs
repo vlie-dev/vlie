@@ -15,13 +15,15 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 
 use super::super::Plan;
 use super::super::catalog::{self, Spec};
-use super::super::judge::{failure, judge, satisfies};
+use super::super::judge::{failed, failure, judge, judge_from, satisfies};
 use super::super::outcome::Outcome;
 use super::super::session::{REQUEST_TIMEOUT, Session, file_uri, provider_options};
+use super::requests::text::apply_edits;
 use crate::facts::check;
 use crate::facts::positions::{Category, Expected, Site};
 use crate::lsp_client::{Message, Response};
@@ -211,21 +213,24 @@ fn type_at(
         figure,
         cpu_figure,
     } = typing;
-    let Some(mut doc) = Doc::open(session, &site.file, full) else {
-        session.record(spec, figure, round, (Outcome::Error, None));
-        return;
+    let mut doc = match Doc::open(session, &site.file, full) {
+        Ok(doc) => doc,
+        Err(e) => return session.record(spec, figure, round, failed(&e)),
     };
     let Some(mut at) = offset_at(&doc.text, site.position.line(), site.position.character()) else {
-        return;
+        return session.record(spec, figure, round, (Outcome::NoSite, None));
     };
     let started = Instant::now();
     let mut pending = Vec::new();
     for ch in TYPED.chars() {
         let changes = doc.edit(at, at, &ch.to_string());
         at += ch.len_utf8();
-        let Ok(edited) = session.client.change(&doc.uri, changes) else {
-            session.record(spec, figure, round, (Outcome::Crashed, None));
-            return;
+        let edited = match session.client.change(&doc.uri, changes) {
+            Ok(at) => at,
+            Err(e) => {
+                session.record(spec, figure, round, failed(&e));
+                return;
+            }
         };
         let id = session
             .client
@@ -243,15 +248,18 @@ fn type_at(
         {
             last = Some(normalized(answer));
         }
-        samples.push(timed(response, edited, |a| !a.is_null()));
+        samples.push(judge_from(response, edited, |a| check::list_count(a) > 0));
     }
     let ended = Instant::now();
     // The last answer is the sampled one: it must equal a fresh open's.
     if let Some(sample) = samples.last_mut()
         && sample.0 == Outcome::Passed
-        && fresh_answer(session, &mut doc, method) != last
     {
-        *sample = (Outcome::Failed, None);
+        match fresh_answer(session, &mut doc, method) {
+            Ok(fresh) if Some(&fresh) == last.as_ref() => {}
+            Ok(_) => *sample = (Outcome::Failed, None),
+            Err(outcome) => *sample = (outcome, None),
+        }
     }
     let keystrokes = samples.len();
     for sample in samples {
@@ -265,7 +273,7 @@ fn type_at(
             session.record(spec, cpu_figure, round, (Outcome::Passed, Some(per)));
         }
     }
-    doc.restore(session);
+    let _ = doc.restore(session);
 }
 
 // ---- C2: typing with completion ----
@@ -284,21 +292,23 @@ fn typing_with_completion(
         .facts
         .positions(Category::MemberSelect, plan.positions)
     {
-        let Some(mut doc) = Doc::open(session, &site.file, full) else {
-            session.record(spec, spec.title, round, (Outcome::Error, None));
+        let mut doc = match Doc::open(session, &site.file, full) {
+            Ok(doc) => doc,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                continue;
+            }
+        };
+        let named = offset_at(&doc.text, site.position.line(), site.position.character())
+            .map(|start| (start, identifier_at(&doc.text, start).to_string()))
+            .filter(|(_, name)| !name.is_empty());
+        let Some((start, name)) = named else {
+            session.record(spec, spec.title, round, (Outcome::NoSite, None));
             continue;
         };
-        let Some(start) = offset_at(&doc.text, site.position.line(), site.position.character())
-        else {
-            continue;
-        };
-        let name = identifier_at(&doc.text, start).to_string();
-        if name.is_empty() {
-            continue;
-        }
         let changes = doc.edit(start, start + name.len(), "");
-        if session.client.change(&doc.uri, changes).is_err() {
-            session.record(spec, spec.title, round, (Outcome::Crashed, None));
+        if let Err(e) = session.client.change(&doc.uri, changes) {
+            session.record(spec, spec.title, round, failed(&e));
             return;
         }
         let started = Instant::now();
@@ -309,9 +319,12 @@ fn typing_with_completion(
             let changes = doc.edit(at, at, &ch.to_string());
             at += ch.len_utf8();
             character += ch.len_utf16() as u32;
-            let Ok(edited) = session.client.change(&doc.uri, changes) else {
-                session.record(spec, spec.title, round, (Outcome::Crashed, None));
-                return;
+            let edited = match session.client.change(&doc.uri, changes) {
+                Ok(at) => at,
+                Err(e) => {
+                    session.record(spec, spec.title, round, failed(&e));
+                    return;
+                }
             };
             let response = session.request(
                 "textDocument/completion",
@@ -321,7 +334,7 @@ fn typing_with_completion(
                     "context": {"triggerKind": 1},
                 }),
             );
-            let sample = timed(response, edited, |a| {
+            let sample = judge_from(response, edited, |a| {
                 satisfies("textDocument/completion", &site.expected, a)
             });
             session.record(spec, spec.title, round, sample);
@@ -338,7 +351,7 @@ fn typing_with_completion(
                 (Outcome::Passed, Some(per)),
             );
         }
-        doc.restore(session);
+        let _ = doc.restore(session);
     }
 }
 
@@ -362,14 +375,19 @@ fn signature_edit(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, r
             .take(MAX_DEPENDENTS)
             .collect();
         if dependents.is_empty() {
+            session.record(spec, spec.title, round, (Outcome::NoSite, None));
             continue;
         }
         let opened = open_all(session, &dependents);
-        let Some(mut doc) = Doc::open(session, &site.file, full) else {
-            session.record(spec, spec.title, round, (Outcome::Error, None));
-            continue;
+        let mut doc = match Doc::open(session, &site.file, full) {
+            Ok(doc) => doc,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                continue;
+            }
         };
         let Some(insert) = parameter_insertion(&doc.text, site.position) else {
+            session.record(spec, spec.title, round, (Outcome::NoSite, None));
             continue;
         };
         let call_lines = |file: &Path| -> Vec<u32> {
@@ -395,16 +413,19 @@ fn signature_edit(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, r
                 .collect()
         };
         let changes = doc.edit(insert.0, insert.0, &insert.1);
-        let Ok(sent) = session.client.change(&doc.uri, changes) else {
-            session.record(spec, spec.title, round, (Outcome::Crashed, None));
-            return;
+        let sent = match session.client.change(&doc.uri, changes) {
+            Ok(at) => at,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                return;
+            }
         };
         let watches = broken(&doc, session);
         let waited = await_diagnostics(session, mode, &watches, sent);
         record_waited(session, spec, round, "", &waited);
         // Restore, then wait untimed for the calls' errors to clear, so the
         // next sample starts from a clean project.
-        let Some(sent) = doc.restore(session) else {
+        let Ok(Some(sent)) = doc.restore(session) else {
             continue;
         };
         let cleared: Vec<Watch> = dependents
@@ -457,20 +478,28 @@ fn import_removed_and_added(
             .map(|l| l.range.start().line())
             .collect();
         if uses.is_empty() {
+            session.record(spec, spec.title, round, (Outcome::NoSite, None));
             continue;
         }
-        let Some(mut doc) = Doc::open(session, &site.file, full) else {
-            session.record(spec, spec.title, round, (Outcome::Error, None));
-            continue;
+        let mut doc = match Doc::open(session, &site.file, full) {
+            Ok(doc) => doc,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                continue;
+            }
         };
         let Some((start, end)) = line_span(&doc.text, site.position.line()) else {
+            session.record(spec, spec.title, round, (Outcome::NoSite, None));
             continue;
         };
         // The line is emptied, not deleted, so every use keeps its line.
         let changes = doc.edit(start, end, "");
-        let Ok(sent) = session.client.change(&doc.uri, changes) else {
-            session.record(spec, spec.title, round, (Outcome::Crashed, None));
-            return;
+        let sent = match session.client.change(&doc.uri, changes) {
+            Ok(at) => at,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                return;
+            }
         };
         let version = session.client.version(&doc.uri);
         let lines = uses.clone();
@@ -479,8 +508,14 @@ fn import_removed_and_added(
         });
         let waited = await_diagnostics(session, mode, &[watch], sent);
         record_waited(session, spec, round, "import removed, ", &waited);
-        let Some(sent) = doc.restore(session) else {
-            continue;
+        let sent = match doc.restore(session) {
+            Ok(Some(sent)) => sent,
+            Ok(None) => continue,
+            Err(e) => {
+                let added = "import added back, correct diagnostics";
+                session.record(spec, added, round, failed(&e));
+                return;
+            }
         };
         let version = session.client.version(&doc.uri);
         let watch = Watch::new(doc.uri.clone(), version, move |a| {
@@ -510,8 +545,12 @@ fn new_buffer(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round
         let Expected::Target(target) = &site.expected else {
             continue;
         };
-        let Ok(existing) = std::fs::read_to_string(&site.file) else {
-            continue;
+        let existing = match std::fs::read_to_string(&site.file) {
+            Ok(text) => text,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e.into()));
+                continue;
+            }
         };
         let Some(dir) = site.file.parent() else {
             continue;
@@ -519,9 +558,12 @@ fn new_buffer(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round
         let name = format!("VlieBenchNew{round}x{i}");
         let uri = format!("{}/{name}.java", file_uri(dir));
         let text = new_buffer_text(&existing, &name, &target.name);
-        let Ok(opened) = session.client.open(&uri, "java", &text) else {
-            session.record(spec, spec.title, round, (Outcome::Crashed, None));
-            return;
+        let opened = match session.client.open(&uri, "java", &text) {
+            Ok(at) => at,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                return;
+            }
         };
         let watch = Watch::new(uri.clone(), Some(1), |a| {
             check::error_on_line(a, NEW_BUFFER_ERROR_LINE)
@@ -560,12 +602,17 @@ fn paste_and_undo(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, r
     let facts = session.facts;
     let full = change_kind(&session.capabilities) == 1;
     let mode = default_mode(session);
+    let scenarios = [spec, undo];
     for site in facts.positions(Category::OverrideSite, plan.positions) {
-        let Some(mut doc) = Doc::open(session, &site.file, full) else {
-            session.record(spec, spec.title, round, (Outcome::Error, None));
-            continue;
+        let mut doc = match Doc::open(session, &site.file, full) {
+            Ok(doc) => doc,
+            Err(e) => {
+                record_each(session, &scenarios, round, failed(&e));
+                continue;
+            }
         };
         let Some(at) = offset_at(&doc.text, site.position.line(), site.position.character()) else {
+            record_each(session, &scenarios, round, (Outcome::NoSite, None));
             continue;
         };
         let block = paste_source(facts, &site.file);
@@ -575,24 +622,29 @@ fn paste_and_undo(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, r
         // The references: fresh opens of the pasted and of the original text.
         let after_paste = settled_errors(session, mode, &mut doc, &pasted);
         let before = settled_errors(session, mode, &mut doc, &original);
-        let (Some(after_paste), Some(before)) = (after_paste, before) else {
-            session.record(spec, spec.title, round, (Outcome::Timeout, None));
-            session.record(undo, undo.title, round, (Outcome::Timeout, None));
-            continue;
+        let (after_paste, before) = match (after_paste, before) {
+            (Ok(after_paste), Ok(before)) => (after_paste, before),
+            (Err(outcome), _) | (_, Err(outcome)) => {
+                record_each(session, &scenarios, round, (outcome, None));
+                continue;
+            }
         };
-        for (scenario, text, expected) in [(spec, &pasted, after_paste), (undo, &original, before)]
-        {
+        let steps = [(&pasted, after_paste), (&original, before)];
+        for (i, (text, expected)) in steps.into_iter().enumerate() {
             let changes = doc.replace_all(text);
-            let Ok(sent) = session.client.change(&doc.uri, changes) else {
-                session.record(scenario, scenario.title, round, (Outcome::Crashed, None));
-                return;
+            let sent = match session.client.change(&doc.uri, changes) {
+                Ok(at) => at,
+                Err(e) => {
+                    record_each(session, &scenarios[i..], round, failed(&e));
+                    return;
+                }
             };
             let version = session.client.version(&doc.uri);
             let watch = Watch::new(doc.uri.clone(), version, move |a| {
                 error_lines(a) == expected
             });
             let waited = await_diagnostics(session, mode, &[watch], sent);
-            record_waited(session, scenario, round, "", &waited);
+            record_waited(session, scenarios[i], round, "", &waited);
         }
     }
 }
@@ -657,29 +709,30 @@ fn braces(line: &str) -> i64 {
 }
 
 /// Reopen `doc` with `text` and return the error lines its diagnostics
-/// settle on, the reference a fresh open gives.
+/// settle on, the reference a fresh open gives, or the outcome that kept
+/// them from settling.
 fn settled_errors(
     session: &mut Session<'_>,
     mode: Mode,
     doc: &mut Doc,
     text: &str,
-) -> Option<BTreeSet<u32>> {
+) -> Result<BTreeSet<u32>, Outcome> {
     doc.text = text.to_string();
-    let opened = doc.reopen(session)?;
+    let opened = doc.reopen(session).map_err(|e| failure(&e))?;
     match mode {
         Mode::Pull => {
             let deadline = opened + REQUEST_TIMEOUT;
             let mut last = None;
             while Instant::now() < deadline {
-                let answer = pull(session, &doc.uri).ok()?;
-                let lines = answer.as_ref().map(error_lines);
-                if lines.is_some() && lines == last {
-                    return lines;
+                let left = deadline.saturating_duration_since(Instant::now());
+                let lines = pull(session, &doc.uri, left)?.as_ref().map(error_lines);
+                match lines {
+                    Some(lines) if Some(&lines) == last.as_ref() => return Ok(lines),
+                    lines => last = lines,
                 }
-                last = lines;
                 std::thread::sleep(Duration::from_millis(300));
             }
-            None
+            Err(Outcome::Timeout)
         }
         Mode::Push => {
             let deadline = opened + REQUEST_TIMEOUT;
@@ -692,10 +745,11 @@ fn settled_errors(
                 };
                 match next_push(session, &doc.uri, opened, wait) {
                     Ok(params) => last = Some(error_lines(&params)),
-                    Err(_) => return last,
+                    Err(Outcome::Timeout) => return last.ok_or(Outcome::Timeout),
+                    Err(outcome) => return Err(outcome),
                 }
                 if Instant::now() > deadline {
-                    return last;
+                    return last.ok_or(Outcome::Timeout);
                 }
             }
         }
@@ -719,18 +773,25 @@ fn save(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usiz
         .facts
         .positions(Category::UnqualifiedName, plan.positions)
     {
-        let Some(mut doc) = Doc::open(session, &site.file, full) else {
-            session.record(spec, spec.title, round, (Outcome::Error, None));
-            continue;
+        let mut doc = match Doc::open(session, &site.file, full) {
+            Ok(doc) => doc,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                continue;
+            }
         };
         let Some(at) = offset_at(&doc.text, site.position.line(), site.position.character()) else {
+            session.record(spec, spec.title, round, (Outcome::NoSite, None));
             continue;
         };
         let line = site.position.line();
         let changes = doc.edit(at, at, SAVED);
-        let Ok(sent) = session.client.change(&doc.uri, changes) else {
-            session.record(spec, spec.title, round, (Outcome::Crashed, None));
-            return;
+        let sent = match session.client.change(&doc.uri, changes) {
+            Ok(at) => at,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                return;
+            }
         };
         let planted = |uri: &str| {
             Watch::new(uri.to_string(), None, move |a| {
@@ -741,17 +802,20 @@ fn save(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usiz
         if will_save {
             will_save_edits(session, spec, round, &mut doc);
         }
-        let _ = std::fs::write(&doc.path, &doc.text);
-        let Ok(saved) = did_save(session, &doc, include_text) else {
-            session.record(spec, spec.title, round, (Outcome::Crashed, None));
-            return;
-        };
-        let waited = await_diagnostics(session, mode, &[planted(&doc.uri)], saved);
-        record_waited(session, spec, round, "", &waited);
+        let saved = std::fs::write(&doc.path, &doc.text)
+            .map_err(anyhow::Error::from)
+            .and_then(|()| did_save(session, &doc, include_text));
+        match saved {
+            Ok(saved) => {
+                let waited = await_diagnostics(session, mode, &[planted(&doc.uri)], saved);
+                record_waited(session, spec, round, "", &waited);
+            }
+            Err(e) => session.record(spec, spec.title, round, failed(&e)),
+        }
         // Restore the text, on disk and in the server, and wait for the
         // planted error to clear.
         let _ = std::fs::write(&doc.path, &doc.original);
-        if let Some(sent) = doc.restore(session) {
+        if let Ok(Some(sent)) = doc.restore(session) {
             let _ = did_save(session, &doc, include_text);
             let clear = Watch::new(doc.uri.clone(), None, move |a| {
                 !check::error_on_line(a, line)
@@ -777,7 +841,7 @@ fn will_save_edits(session: &mut Session<'_>, spec: &'static Spec, round: usize,
     };
     let sample = judge(response, false, |a| a.is_null() || a.is_array());
     session.record(spec, "willSaveWaitUntil answer", round, sample);
-    if let Some(edited) = edits.and_then(|e| apply_text_edits(&doc.text, &e))
+    if let Some(edited) = edits.and_then(|e| apply_edits(&doc.text, &e))
         && edited != doc.text
     {
         let changes = doc.replace_all(&edited);
@@ -785,7 +849,7 @@ fn will_save_edits(session: &mut Session<'_>, spec: &'static Spec, round: usize,
     }
 }
 
-fn did_save(session: &mut Session<'_>, doc: &Doc, include_text: bool) -> anyhow::Result<Instant> {
+fn did_save(session: &mut Session<'_>, doc: &Doc, include_text: bool) -> Result<Instant> {
     let mut params = json!({"textDocument": {"uri": doc.uri}});
     if include_text {
         params["text"] = json!(doc.text);
@@ -813,21 +877,28 @@ fn burst(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usi
         .facts
         .positions(Category::UnqualifiedName, plan.positions)
     {
-        let Some(mut doc) = Doc::open(session, &site.file, full) else {
-            session.record(spec, spec.title, round, (Outcome::Error, None));
-            continue;
+        let mut doc = match Doc::open(session, &site.file, full) {
+            Ok(doc) => doc,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                continue;
+            }
         };
         let Some(mut at) = offset_at(&doc.text, site.position.line(), site.position.character())
         else {
+            session.record(spec, spec.title, round, (Outcome::NoSite, None));
             continue;
         };
         let mut first = None;
         for (i, ch) in (1u32..).zip(typed.chars()) {
             let changes = doc.edit(at, at, &ch.to_string());
             at += ch.len_utf8();
-            let Ok(edited) = session.client.change(&doc.uri, changes) else {
-                session.record(spec, spec.title, round, (Outcome::Crashed, None));
-                return;
+            let edited = match session.client.change(&doc.uri, changes) {
+                Ok(at) => at,
+                Err(e) => {
+                    session.record(spec, spec.title, round, failed(&e));
+                    return;
+                }
             };
             let first = *first.get_or_insert(edited);
             sleep_until(first + pace * i);
@@ -842,12 +913,16 @@ fn burst(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec, round: usi
             }) => Some(normalized(answer)),
             _ => None,
         };
-        let mut sample = timed(response, first, |a| !a.is_null());
-        if sample.0 == Outcome::Passed && fresh_answer(session, &mut doc, method) != answer {
-            sample = (Outcome::Failed, None);
+        let mut sample = judge_from(response, first, |a| check::list_count(a) > 0);
+        if sample.0 == Outcome::Passed {
+            match fresh_answer(session, &mut doc, method) {
+                Ok(fresh) if Some(&fresh) == answer.as_ref() => {}
+                Ok(_) => sample = (Outcome::Failed, None),
+                Err(outcome) => sample = (outcome, None),
+            }
         }
         session.record(spec, spec.title, round, sample);
-        doc.restore(session);
+        let _ = doc.restore(session);
     }
 }
 
@@ -864,23 +939,30 @@ fn close_and_reopen(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec,
         .facts
         .positions(Category::SourceFile, plan.positions)
     {
-        let Ok(text) = std::fs::read_to_string(&site.file) else {
-            continue;
-        };
-        let Ok(uri) = session.open(&site.file) else {
-            session.record(spec, spec.title, round, (Outcome::Error, None));
-            continue;
+        let opened = session.open(&site.file).and_then(|uri| {
+            let text = std::fs::read_to_string(&site.file)?;
+            Ok((uri, text))
+        });
+        let (uri, text) = match opened {
+            Ok(opened) => opened,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                continue;
+            }
         };
         let _ = session.client.close(&uri);
-        let Ok(opened) = session.client.open(&uri, "java", &text) else {
-            session.record(spec, spec.title, round, (Outcome::Crashed, None));
-            return;
+        let opened = match session.client.open(&uri, "java", &text) {
+            Ok(at) => at,
+            Err(e) => {
+                session.record(spec, spec.title, round, failed(&e));
+                return;
+            }
         };
         let response = session.request(
             "textDocument/documentSymbol",
             json!({"textDocument": {"uri": uri}}),
         );
-        let sample = timed(response, opened, |a| {
+        let sample = judge_from(response, opened, |a| {
             satisfies("textDocument/documentSymbol", &site.expected, a)
         });
         session.record(spec, spec.title, round, sample);
@@ -942,18 +1024,26 @@ fn plant_and_fix(
     prefix: &str,
 ) -> Option<()> {
     let full = change_kind(&session.capabilities) == 1;
-    let Some(mut doc) = Doc::open(session, &site.file, full) else {
-        session.record(spec, spec.title, round, (Outcome::Error, None));
-        return Some(());
+    let scenarios: Vec<&'static Spec> = std::iter::once(spec).chain(fixed).collect();
+    let mut doc = match Doc::open(session, &site.file, full) {
+        Ok(doc) => doc,
+        Err(e) => {
+            record_each(session, &scenarios, round, failed(&e));
+            return Some(());
+        }
     };
     let Some(at) = offset_at(&doc.text, site.position.line(), site.position.character()) else {
+        record_each(session, &scenarios, round, (Outcome::NoSite, None));
         return Some(());
     };
     let line = site.position.line();
     let changes = doc.edit(at, at, PLANTED);
-    let Ok(sent) = session.client.change(&doc.uri, changes) else {
-        session.record(spec, spec.title, round, (Outcome::Crashed, None));
-        return None;
+    let sent = match session.client.change(&doc.uri, changes) {
+        Ok(at) => at,
+        Err(e) => {
+            record_each(session, &scenarios, round, failed(&e));
+            return None;
+        }
     };
     let version = session.client.version(&doc.uri);
     let watch = Watch::new(doc.uri.clone(), version, move |a| {
@@ -961,7 +1051,13 @@ fn plant_and_fix(
     });
     let waited = await_diagnostics(session, mode, &[watch], sent);
     record_waited(session, spec, round, prefix, &waited);
-    let sent = doc.restore(session)?;
+    let sent = match doc.restore(session) {
+        Ok(sent) => sent?,
+        Err(e) => {
+            record_each(session, &scenarios[1..], round, failed(&e));
+            return None;
+        }
+    };
     let version = session.client.version(&doc.uri);
     let javac: BTreeSet<u32> = session.facts.error_lines(&doc.path).into_iter().collect();
     let watch = Watch::new(doc.uri.clone(), version, move |a| error_lines(a) == javac);
@@ -994,7 +1090,7 @@ fn workspace_diagnostics(
                 judge(Ok(response.clone()), false, |a| !a.is_null()),
                 judge(Ok(response), true, planted_reported),
             ),
-            Err(error) => ((failure(&error), None), (failure(&error), None)),
+            Err(error) => (failed(&error), failed(&error)),
         };
     session.record(spec, "first diagnostics message", round, first);
     session.record(spec, "correct diagnostics", round, correct);
@@ -1039,10 +1135,11 @@ struct Doc {
 impl Doc {
     /// Open `path` unless it's open, reading the text the server holds from
     /// disk: every scenario restores what it edits.
-    fn open(session: &mut Session<'_>, path: &Path, full: bool) -> Option<Doc> {
-        let text = std::fs::read_to_string(path).ok()?;
-        let uri = session.open(path).ok()?;
-        Some(Doc {
+    fn open(session: &mut Session<'_>, path: &Path, full: bool) -> Result<Doc> {
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let uri = session.open(path)?;
+        Ok(Doc {
             uri,
             path: path.to_path_buf(),
             original: text.clone(),
@@ -1077,21 +1174,21 @@ impl Doc {
     }
 
     /// Put the original text back through `didChange`, returning when the
-    /// change went out, or `None` when nothing changed or the server is gone.
-    fn restore(&mut self, session: &mut Session<'_>) -> Option<Instant> {
+    /// change went out, or `None` when nothing had changed.
+    fn restore(&mut self, session: &mut Session<'_>) -> Result<Option<Instant>> {
         if self.text == self.original {
-            return None;
+            return Ok(None);
         }
         let original = self.original.clone();
         let changes = self.replace_all(&original);
-        session.client.change(&self.uri, changes).ok()
+        session.client.change(&self.uri, changes).map(Some)
     }
 
     /// Close the document and open it again with its current text, as a
     /// fresh open of that text.
-    fn reopen(&mut self, session: &mut Session<'_>) -> Option<Instant> {
-        let _ = session.client.close(&self.uri);
-        session.client.open(&self.uri, "java", &self.text).ok()
+    fn reopen(&mut self, session: &mut Session<'_>) -> Result<Instant> {
+        session.client.close(&self.uri)?;
+        session.client.open(&self.uri, "java", &self.text)
     }
 }
 
@@ -1170,30 +1267,6 @@ fn identifier_at(text: &str, at: usize) -> &str {
     &rest[..end]
 }
 
-/// `text` with the LSP `TextEdit`s `edits` applied, or `None` when one
-/// doesn't parse or lies outside the text.
-fn apply_text_edits(text: &str, edits: &[Value]) -> Option<String> {
-    let mut spans = Vec::with_capacity(edits.len());
-    for edit in edits {
-        let at = |p: &Value| -> Option<usize> {
-            let line = u32::try_from(p["line"].as_u64()?).ok()?;
-            let character = u32::try_from(p["character"].as_u64()?).ok()?;
-            offset_at(text, line, character)
-        };
-        let start = at(&edit["range"]["start"])?;
-        let end = at(&edit["range"]["end"])?;
-        spans.push((start, end.max(start), edit["newText"].as_str()?.to_string()));
-    }
-    // Edits never overlap, so applying them from the end keeps every
-    // earlier offset valid.
-    spans.sort_by_key(|span| std::cmp::Reverse(span.0));
-    let mut out = text.to_string();
-    for (start, end, new_text) in spans {
-        out.replace_range(start..end, &new_text);
-    }
-    Some(out)
-}
-
 // ---- Capabilities ----
 
 /// The `TextDocumentSyncKind` the server advertises: 0 none, 1 full, 2
@@ -1248,7 +1321,7 @@ fn normalized(answer: &Value) -> Value {
     match answer {
         Value::Array(items) => {
             let mut items = items.clone();
-            items.sort_by_key(Value::to_string);
+            items.sort_by_cached_key(Value::to_string);
             Value::Array(items)
         }
         other => other.clone(),
@@ -1256,12 +1329,19 @@ fn normalized(answer: &Value) -> Value {
 }
 
 /// The answer to `method` after a fresh open of `doc`'s current text.
-fn fresh_answer(session: &mut Session<'_>, doc: &mut Doc, method: &str) -> Option<Value> {
-    doc.reopen(session)?;
+fn fresh_answer(
+    session: &mut Session<'_>,
+    doc: &mut Doc,
+    method: &str,
+) -> Result<Value, Outcome> {
+    doc.reopen(session).map_err(|e| failure(&e))?;
     let response = session
         .request(method, json!({"textDocument": {"uri": doc.uri}}))
-        .ok()?;
-    response.result.ok().as_ref().map(normalized)
+        .map_err(|e| failure(&e))?;
+    match &response.result {
+        Ok(answer) => Ok(normalized(answer)),
+        Err(_) => Err(Outcome::Error),
+    }
 }
 
 // ---- Diagnostics ----
@@ -1366,12 +1446,13 @@ fn pull_until(
             if passed.is_some() {
                 continue;
             }
+            let left = deadline.saturating_duration_since(Instant::now());
             let response = session
                 .client
                 .request(
                     "textDocument/diagnostic",
                     json!({"textDocument": {"uri": watch.uri}}),
-                    REQUEST_TIMEOUT,
+                    left,
                 )
                 .map_err(|e| failure(&e))?;
             match &response.result {
@@ -1459,13 +1540,19 @@ fn next_push(
     }
 }
 
-/// One pull of `uri`'s diagnostics: the report, or `None` when the server
-/// asked to be asked again.
-fn pull(session: &mut Session<'_>, uri: &str) -> Result<Option<Value>, Outcome> {
+/// One pull of `uri`'s diagnostics, answered within `limit`: the report, or
+/// `None` when the server asked to be asked again.
+fn pull(
+    session: &mut Session<'_>,
+    uri: &str,
+    limit: Duration,
+) -> Result<Option<Value>, Outcome> {
     let response = session
+        .client
         .request(
             "textDocument/diagnostic",
             json!({"textDocument": {"uri": uri}}),
+            limit,
         )
         .map_err(|e| failure(&e))?;
     match response.result {
@@ -1497,6 +1584,20 @@ fn error_lines(answer: &Value) -> BTreeSet<u32> {
         .filter(|d| d["severity"].as_u64() == Some(1))
         .filter_map(|d| u32::try_from(d["range"]["start"]["line"].as_u64()?).ok())
         .collect()
+}
+
+/// Record `sample` under the title of each of `scenarios`, the ones one body
+/// measures together: what kept the body from going on kept each of them from
+/// being measured, and a scenario with no record at all reads as `no site`.
+fn record_each(
+    session: &mut Session<'_>,
+    scenarios: &[&'static Spec],
+    round: usize,
+    sample: (Outcome, Option<f64>),
+) {
+    for scenario in scenarios {
+        session.record(scenario, scenario.title, round, sample);
+    }
 }
 
 /// Record a wait's two figures (REQ-3957): the first diagnostics message,
@@ -1534,26 +1635,6 @@ fn record_waited(
 
 // ---- Small helpers ----
 
-/// The outcome of `response` under `check`, timed from `from`, an edit's
-/// first byte, to the answer's first byte.
-fn timed(
-    response: anyhow::Result<Response>,
-    from: Instant,
-    check: impl FnOnce(&Value) -> bool,
-) -> (Outcome, Option<f64>) {
-    match response {
-        Err(error) => (failure(&error), None),
-        Ok(response) => match &response.result {
-            Err(_) => (Outcome::Error, None),
-            Ok(answer) if check(answer) => (
-                Outcome::Passed,
-                Some(response.first.saturating_duration_since(from).as_secs_f64()),
-            ),
-            Ok(_) => (Outcome::Failed, None),
-        },
-    }
-}
-
 /// Open every file in `paths` that isn't open, returning the URIs opened.
 fn open_all(session: &mut Session<'_>, paths: &[PathBuf]) -> Vec<String> {
     let mut opened = Vec::new();
@@ -1583,6 +1664,7 @@ fn sleep_until(at: Instant) {
 mod tests {
     use super::*;
     use crate::bench::servers::session::registration;
+    use crate::bench::servers::session::tests::Fixture;
 
     /// REQ-3990: a server that registers its diagnostic provider after
     /// `initialized`, with `workspaceDiagnostics` in the registration's
@@ -1718,19 +1800,143 @@ mod tests {
         assert_eq!(cut, "  void f() {\n}\n");
     }
 
+    fn class_a() -> (&'static str, &'static str, Vec<Value>) {
+        let decl = json!({"k": "decl", "file": "A.java", "kind": "class", "name": "A",
+            "owner": "p", "sym": "p.A", "name_range": [0, 6, 0, 7], "range": [0, 0, 2, 1],
+            "access": "public", "static": false, "top": true});
+        let scope = json!({"k": "scope", "file": "A.java", "pos": [1, 4], "locals": [],
+            "fields": ["x"]});
+        let supers = json!({"k": "super", "file": "A.java", "sym": "p.A", "name": "A",
+            "kind": "class", "name_range": [0, 6, 0, 7], "supers": [], "body_end": [2, 0],
+            "overridable": ["run"]});
+        ("A.java", "class A {\n    int x;\n}\n", vec![decl, scope, supers])
+    }
+
+    /// REQ-3944: a crash is a crash in every edit scenario, also when the
+    /// scenario finds it as it opens a file or asks for a reference answer.
     #[test]
-    fn text_edits_apply_from_the_end() {
-        let text = "abc\ndef\n";
-        let edits = vec![
-            json!({"range": {"start": {"line": 0, "character": 0},
-                "end": {"line": 0, "character": 1}}, "newText": "A"}),
-            json!({"range": {"start": {"line": 1, "character": 3},
-                "end": {"line": 1, "character": 3}}, "newText": ";"}),
-        ];
-        assert_eq!(
-            apply_text_edits(text, &edits).as_deref(),
-            Some("Abc\ndef;\n")
-        );
+    fn every_edit_scenario_of_a_dead_server_records_a_crash() {
+        let (name, text, facts) = class_a();
+        let fixture = Fixture::new(&[(name, text)], &facts);
+        let capabilities = json!({"textDocumentSync": {"change": 2, "save": true},
+            "foldingRangeProvider": true, "documentSymbolProvider": true,
+            "diagnosticProvider": {}});
+        let mut session = fixture.dead_session(capabilities);
+        let plan = Plan {
+            rounds: 1,
+            positions: 1,
+            ..Plan::default()
+        };
+        run('C', &mut session, &plan);
+        run('D', &mut session, &plan);
+        for id in [
+            "C1", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "D1", "D3", "D4",
+        ] {
+            assert_eq!(session.outcomes(id), [Outcome::Crashed], "{id}");
+        }
+    }
+
+    /// REQ-3944: C7's body records C8 as well, also when the server is gone
+    /// before the file opens.
+    #[test]
+    fn a_paste_into_a_dead_server_is_a_crash_of_its_undo_too() {
+        let (name, text, facts) = class_a();
+        let fixture = Fixture::new(&[(name, text)], &facts);
+        let mut session = fixture.dead_session(json!({"textDocumentSync": 2}));
+        let plan = Plan {
+            positions: 1,
+            ..Plan::default()
+        };
+        paste_and_undo(&mut session, &plan, catalog::find("C7").unwrap(), 0);
+        for id in ["C7", "C8"] {
+            assert_eq!(session.outcomes(id), [Outcome::Crashed], "{id}");
+        }
+    }
+
+    /// REQ-3944: a server that crashes on the planted error never gives the
+    /// diagnostics of its fix, which isn't a project without a site.
+    #[test]
+    fn a_crash_on_the_planted_error_is_a_crash_of_its_fix_too() {
+        let (name, text, facts) = class_a();
+        let fixture = Fixture::new(&[(name, text)], &facts);
+        let capabilities = json!({"textDocumentSync": 2, "diagnosticProvider": {}});
+        let mut session = fixture.session(capabilities, |_| None);
+        let plan = Plan {
+            positions: 1,
+            ..Plan::default()
+        };
+        body_edit(&mut session, &plan, catalog::find("D1").unwrap(), 0);
+        for id in ["D1", "D4"] {
+            assert_eq!(session.outcomes(id), [Outcome::Crashed], "{id}");
+        }
+    }
+
+    /// REQ-3943: a file with a class in it has a fold and a symbol, so an
+    /// empty list is a wrong answer that arrives faster than a right one.
+    #[test]
+    fn an_empty_syntax_answer_is_no_keystroke_time() {
+        let (name, text, facts) = class_a();
+        let fixture = Fixture::new(&[(name, text)], &facts);
+        let capabilities = json!({"textDocumentSync": 2, "foldingRangeProvider": true});
+        let mut session = fixture.session(capabilities, |_| Some(Ok(json!([]))));
+        let plan = Plan {
+            positions: 1,
+            ..Plan::default()
+        };
+        burst(&mut session, &plan, catalog::find("C10").unwrap(), 0);
+        assert_eq!(session.outcomes("C10"), [Outcome::Failed]);
+    }
+
+    /// The protocol applies edits at one position in their array order.
+    #[test]
+    fn inserts_at_one_position_keep_their_order() {
+        let (name, text, facts) = class_a();
+        let fixture = Fixture::new(&[(name, text)], &facts);
+        let at = json!({"line": 0, "character": 0});
+        let insert = |text: &str| json!({"range": {"start": at, "end": at}, "newText": text});
+        let edits = json!([insert("a"), insert("b")]);
+        let mut session = fixture.session(json!({}), move |_| Some(Ok(edits.clone())));
+        let mut doc = Doc::open(&mut session, &fixture.dir.path().join(name), false).unwrap();
+        will_save_edits(&mut session, catalog::find("C9").unwrap(), 0, &mut doc);
+        assert_eq!(doc.text, format!("ab{text}"));
+    }
+
+    /// C9 writes its error to the clone every later scenario and session
+    /// reads, so it takes it out again although the server crashed.
+    #[test]
+    fn a_save_leaves_the_file_as_it_was_when_the_server_crashes() {
+        let text = "class A {\n    int x;\n}\n";
+        let scope = json!({"k": "scope", "file": "A.java", "pos": [1, 4], "locals": [],
+            "fields": ["x"]});
+        let fixture = Fixture::new(&[("A.java", text)], &[scope]);
+        let capabilities = json!({"textDocumentSync": {"change": 2, "save": true},
+            "diagnosticProvider": {}});
+        let mut session = fixture.session(capabilities, |_| None);
+        let plan = Plan {
+            positions: 1,
+            ..Plan::default()
+        };
+        save(&mut session, &plan, catalog::find("C9").unwrap(), 0);
+        assert_eq!(session.outcomes("C9"), [Outcome::Crashed]);
+        let left = std::fs::read_to_string(fixture.dir.path().join("A.java")).unwrap();
+        assert_eq!(left, text);
+    }
+
+    /// A pull that passes after the limit is late, however long one request
+    /// may take.
+    #[test]
+    fn a_pull_answered_after_the_limit_is_a_timeout() {
+        let fixture = Fixture::new(&[], &[]);
+        let mut session = fixture.session(json!({"diagnosticProvider": {}}), |_| {
+            std::thread::sleep(Duration::from_millis(400));
+            Some(Ok(json!({"items": []})))
+        });
+        let watches = [Watch::new("file:///p/A.java".to_string(), None, |_| true)];
+        let deadline = Instant::now() + Duration::from_millis(50);
+        let waited = pull_until(&mut session, &watches, &mut [None], &mut None, deadline);
+        assert_eq!(waited, Err(Outcome::Timeout));
+        let pulled = pull(&mut session, "file:///p/A.java", Duration::from_millis(50));
+        assert_eq!(pulled, Err(Outcome::Timeout));
     }
 
     #[test]

@@ -57,7 +57,7 @@ fn is_enum_node(rule: &Rule) -> bool {
 }
 
 /// Extract the alternation variants from an enum node's rule.
-fn enum_variants(_grammar: &Grammar, rule: &Rule) -> Vec<Node> {
+fn enum_variants(rule: &Rule) -> Vec<Node> {
     match rule {
         Rule::Alt(alts) => alts
             .iter()
@@ -90,7 +90,7 @@ pub(super) fn generate(
         out: &mut Vec<String>,
     ) {
         if enum_set.contains(&node) {
-            let variants = enum_variants(grammar, &grammar[node].rule);
+            let variants = enum_variants(&grammar[node].rule);
             for v in variants {
                 collect_kinds(grammar, v, enum_set, out);
             }
@@ -316,7 +316,7 @@ pub(super) fn generate(
     for &node in &enum_nodes {
         let data = &grammar[node];
         let name = &data.name;
-        let variants = enum_variants(grammar, &data.rule);
+        let variants = enum_variants(&data.rule);
 
         writeln!(buf, "/// `{name}` alternation.")?;
         writeln!(buf, "#[derive(Debug, Clone, PartialEq, Eq, Hash)]")?;

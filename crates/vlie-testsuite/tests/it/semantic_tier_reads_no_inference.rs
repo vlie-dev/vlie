@@ -12,20 +12,9 @@
 //! result, as a call, an import (aliased or on a line of its own), or a
 //! function value.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use vlie_gold::layer::workspace_root;
 
-/// The `.rs` files under `dir`, in no order.
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).expect("a readable source directory") {
-        let path = entry.expect("a readable entry").path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
+use crate::sources;
 
 /// The entry points to an inference result.
 const ENTRY_POINTS: [&str; 4] = [
@@ -82,18 +71,13 @@ fn the_matcher_reads_every_call_path_and_import() {
 
 #[test]
 fn no_semantic_check_reads_an_inference_result() {
-    let analysis = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-analysis/src");
-    let mut files = vec![analysis.join("semantic.rs")];
-    rust_files(&analysis.join("semantic"), &mut files);
-    assert!(
-        files.len() > 1 && files.iter().all(|f| f.is_file()),
-        "the semantic tier's sources were not found under {}",
-        analysis.display()
-    );
+    let analysis = workspace_root().join("crates/vlie-analysis/src");
+    let mut files = sources::rust_files(&analysis.join("semantic"), |_| false);
+    files.push(analysis.join("semantic.rs"));
     let offenders: Vec<String> = files
         .iter()
         .flat_map(|f| {
-            let text = fs::read_to_string(f).expect("a UTF-8 source file");
+            let text = sources::read(f);
             text.lines()
                 .enumerate()
                 .filter(|(_, line)| reads_inference(line))

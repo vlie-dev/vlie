@@ -16,25 +16,16 @@ use anyhow::{Context, Result};
 
 use super::check::javac::{JavacManifest, Rejection};
 use super::check_common::{cache_relative_project_path, collect_files};
-use super::download::revision_record;
-use super::{UpstreamSource, cache_dir, upstream_sources};
+use super::download::ensure_at_pins;
+use super::{cache_dir, upstream_sources};
 
 const TOOL: &str = "tools/javac-parse-manifest/JavacParseManifest.java";
 
 pub(crate) fn dump(out: &Path) -> Result<()> {
     let cache = cache_dir("java");
-    if !cache.try_exists()? {
-        anyhow::bail!(
-            "no Java corpus at {}; run `cargo xtask corpus download java` first",
-            cache.display()
-        );
-    }
     let sources = upstream_sources("java")?;
-    ensure_cache_at_pins(&cache, &sources)?;
+    ensure_at_pins(&cache, "java", &sources)?;
     let mut files = collect_files(&cache, &["java"])?;
-    if files.is_empty() {
-        anyhow::bail!("no Java files under {}", cache.display());
-    }
     files.sort();
     let cache_base = cache.parent().unwrap_or(Path::new("."));
     let java_release = java_release()?;
@@ -67,26 +58,6 @@ pub(crate) fn dump(out: &Path) -> Result<()> {
     json.push('\n');
     std::fs::write(out, json).with_context(|| format!("failed to write {}", out.display()))?;
     println!("Wrote {}", out.display());
-    Ok(())
-}
-
-/// Fails unless every source of `cache` was extracted at its pinned ref, so a
-/// manifest never labels files of another revision, or of a partial download,
-/// with the current pins.
-fn ensure_cache_at_pins(cache: &Path, sources: &[UpstreamSource]) -> Result<()> {
-    for source in sources {
-        let record = cache.join(revision_record(source));
-        let found = std::fs::read_to_string(&record).ok();
-        if found.as_deref().map(str::trim) != Some(source.pin.name()) {
-            anyhow::bail!(
-                "the Java cache holds {} at {}, not the pinned {}; run \
-                 `cargo xtask corpus download java` first",
-                source.repo,
-                found.as_deref().map_or("no revision", str::trim),
-                source.pin.name()
-            );
-        }
-    }
     Ok(())
 }
 
@@ -216,29 +187,6 @@ mod tests {
         assert_eq!(fields[0], "java/Bad.java");
         assert_eq!(fields[1], expected.to_string());
         assert!(fields[2].starts_with("compiler.err."), "{lines:?}");
-    }
-
-    #[test]
-    fn a_cache_at_another_revision_is_refused() {
-        let cache = tempfile::tempdir().unwrap();
-        let sources = upstream_sources("java").unwrap();
-        let err = ensure_cache_at_pins(cache.path(), &sources).unwrap_err();
-        assert!(err.to_string().contains("no revision"), "{err}");
-
-        for source in &sources {
-            std::fs::write(cache.path().join(revision_record(source)), "old\n").unwrap();
-        }
-        let err = ensure_cache_at_pins(cache.path(), &sources).unwrap_err();
-        assert!(err.to_string().contains("not the pinned"), "{err}");
-
-        for source in &sources {
-            std::fs::write(
-                cache.path().join(revision_record(source)),
-                format!("{}\n", source.pin.name()),
-            )
-            .unwrap();
-        }
-        ensure_cache_at_pins(cache.path(), &sources).unwrap();
     }
 
     #[test]

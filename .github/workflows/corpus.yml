@@ -163,7 +163,7 @@ jobs:
         run: tools/attempt.sh "toolchain JDKs" "$VLIE_CORPUS" corpus toolchains
       # The check's own exit status decides the job's, after the artifact is
       # uploaded: 1 when the project regressed or has errors and no baseline,
-      # 2 when `vlie check` crashed.
+      # 2 when the project crashed or couldn't be measured.
       - id: check
         env:
           PROJECT: ${{ matrix.project }}

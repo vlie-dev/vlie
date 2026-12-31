@@ -2,7 +2,7 @@
 id: SPC-1380
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-31
 states:
   [
     REQ-5723,
@@ -166,6 +166,10 @@ again, and a declarator without an initializer is definitely unassigned
 and not definitely assigned before each assignment to it, determined
 from the possibly-assigned dataflow state rather than a per-binding
 write count (REQ-9733).
+
+In a record's compact constructor, the simple name of a component is a
+parameter (JLS 8.10.4.2), not the component's `final` field. An
+assignment to it makes that parameter not effectively final.
 
 ### J21001 VariableMightNotBeInitialized
 
@@ -456,6 +460,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21006` | `pattern-variable-without-final`                              | near miss: a pattern variable without `final` is assigned                                                                                                                                                                              |
 | `J21007` | `reassigned-after-capture`                                    | a lambda reads a local the method assigns again after the lambda                                                                                                                                                                       |
 | `J21007` | `parameter-reassigned-before-capture`                         | a lambda reads a parameter the method assigns before the lambda                                                                                                                                                                        |
+| `J21007` | `compact-constructor-parameter-reassigned-before-capture`     | a lambda and an anonymous class in a record's compact constructor, and a lambda in a local record's, read a component's parameter the constructor assigns                                                                              |
 | `J21007` | `assigned-where-possibly-assigned`                            | a lambda reads a local assigned on one branch and then again after it                                                                                                                                                                  |
 | `J21007` | `assigned-in-loop`                                            | a lambda in a loop body reads a local declared before the loop and assigned in it                                                                                                                                                      |
 | `J21007` | `lambda-assigns-outer-local`                                  | a lambda assigns an enclosing local                                                                                                                                                                                                    |
@@ -487,6 +492,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21008` | `guard-assigns-own-lambda-local`                              | near miss: a lambda in a guard assigns its own local                                                                                                                                                                                   |
 | `J21009` | `resource-assigned-in-body`                                   | a try-with-resources body assigns its resource                                                                                                                                                                                         |
 | `J21010` | `reassigned-resource-variable`                                | `try (ac)` names a local the body reassigns                                                                                                                                                                                            |
+| `J21010` | `compact-constructor-parameter-reassigned`                    | `try (resource)` in a record's compact constructor names the component's parameter, which the constructor assigns                                                                                                                      |
 | `J21010` | `effectively-final-resource-variable`                         | near miss: `try (ac)` names a local nothing reassigns                                                                                                                                                                                  |
 | `J21010` | `field-resource`                                              | `try (field)`, `try (this.field)` and `try (other.field)` name a field that is not `final`                                                                                                                                             |
 | `J21010` | `final-field-resource`                                        | near miss: the field is `final`, an interface constant, or a record component                                                                                                                                                          |

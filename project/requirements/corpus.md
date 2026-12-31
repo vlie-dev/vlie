@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: corpus
-revised: 2026-12-29
+revised: 2026-12-31
 ---
 
 # Corpus requirements
@@ -135,12 +135,11 @@ be recorded in the one file `tests/corpus-allowlist.json`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-31
 - verification: behavioural
-- tests:
-  [crates/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_input_tests.rs,
-  crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_input_tests.rs]
 
 When `vlie sync` fails for a corpus project, `check-corpus` MUST report
 the failure and still check the project with the classpath available.
@@ -152,10 +151,10 @@ retain unresolved-name diagnostics on complete sibling compilations.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/check_corpus/sync.rs,
-  crates/vlie-corpus/src/check_corpus/check.rs,
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlie-corpus/src/check_corpus/sync.rs,
   crates/vlie-corpus/src/check_corpus/projects/mod.rs]
 
 `check-corpus` MUST NOT download or sync two projects at the same time,
@@ -173,10 +172,9 @@ the previous model.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/baseline.rs,
-  crates/vlie-corpus/src/check_corpus/check.rs,
   crates/vlie-corpus/src/check_corpus/check/tests.rs,
   crates/vlie-corpus/src/check_corpus/mod.rs]
 
@@ -188,12 +186,15 @@ prefix's drop count on every run.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/baseline.rs,
+  crates/vlie-corpus/src/check_corpus/check/tests.rs]
 
-When an `excluded_paths` prefix or a `known_false_positives` entry
-matches nothing on a run, `check-corpus` MUST report it as stale without
-failing the run.
+When an `excluded_paths` prefix matches nothing on a run, `check-corpus`
+MUST report it as stale, and when a baseline entry matches no error of a
+run in the baseline's environment, it MUST report the entry as fixed.
+Neither fails the run.
 
 ## REQ-3755
 
@@ -232,12 +233,15 @@ with different cache locations.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/baseline.rs,
+  crates/vlie-corpus/src/check_corpus/check/tests.rs]
 
-When a project reports a diagnostic code absent from its baseline's
-`known_codes`, `check-corpus` MUST treat the run as a regression
-whatever the count tolerance.
+When a project reports an error that its baseline's `entries` don't name
+by file, line and code, `check-corpus` MUST treat the run as a
+regression, whatever the number of errors. An error whose code no entry
+holds is one of these.
 
 ## REQ-3759
 
@@ -271,9 +275,9 @@ baseline does not name.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/download.rs]
 
 `check-corpus` MUST download and check each corpus project's whole
 repository, not a subdirectory of it.
@@ -308,7 +312,7 @@ build, `cant.apply.symbol` at the call against `J11003` at the argument.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/vlie-oracle/src/jdk.rs]
+- tests: [crates/vlie-oracle/src/oracle/project.rs]
 
 The javac run of `cargo xtask oracle --project` at javac's default lints
 MUST pass the build's own `-Xlint` options from the compilation's
@@ -345,17 +349,17 @@ as javac's alone.
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/corpus/compare.rs,
   crates/vlie-corpus/tests/it/cli.rs]
 
 `corpus compare` MUST read two `corpus-report.json` files, print the net
 mismatch delta, and fail when any unit fails in the candidate report
-that did not fail in the baseline when a unit that failed in the
-baseline is missing from the candidate, or when the mismatch count shows
-no net reduction (two reports without any mismatch pass). A file that is
-not a corpus report MUST be rejected.
+that did not fail in the baseline, when a file or unit of the baseline
+is missing from the candidate, or when the mismatch count shows no net
+reduction (two reports without any mismatch pass). A file that is not a
+corpus report MUST be rejected.
 
 ## REQ-7020
 
@@ -409,9 +413,10 @@ time.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlie-corpus/src/check_corpus/mod.rs]
 
 When any project crashes, the harness MUST exit with code 2, and when no
 project crashes but any project regresses, it exits with code 1,
@@ -462,10 +467,10 @@ the same project from another source root SHOULD be analyzed once.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/check_corpus/mod.rs,
-  crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/report/tests.rs,
+  crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The harness report MUST state for each project whether it was checked
 with a synced project model, so that a result on an unsynced project
@@ -490,6 +495,7 @@ A machine with no environment identity MUST NOT reuse a cached result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 Each harness run MUST write one JSON artifact giving, per project, wall
 time split into download, sync and check, peak RSS, diagnostic counts by
@@ -572,8 +578,9 @@ SHA.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs]
 
 When run with `--verify-determinism`, the harness MUST check each
 project twice and report any difference between the two results.
@@ -582,8 +589,9 @@ project twice and report any difference between the two results.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs]
 
 When a project's `vlie check` crashes, the harness MUST record the panic
 message and backtrace for that project in the run artifact.
@@ -626,9 +634,10 @@ recorded duration.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlie-corpus/src/check_corpus/mod.rs]
 
 The harness's default number of concurrent projects MUST be derived from
 measured per-project peak memory as well as from the core count.
@@ -650,9 +659,9 @@ report.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 `check-corpus` MUST give each `vlie check` subprocess the machine's core
 count divided by the number of projects it checks at once, and at least
@@ -664,9 +673,9 @@ sixteen it finishes in 314 seconds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
 
 `check-corpus --prepare` MUST download each selected project at its
 recorded commit, run `vlie sync` on it, one project at a time, and fail
@@ -691,9 +700,10 @@ existing file and a copy of it beside the file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/artifact.rs,
+  crates/vlie-corpus/src/check_corpus/check/tests.rs]
 
 The run history `check-corpus` reads its delta report, scheduling and
 concurrency from MUST hold each project's last measurement, whichever
@@ -891,9 +901,9 @@ Vlie-only).
 
 - class: functional
 - status: approved
-- revised: 2026-12-09
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/projects/mod.rs]
 
 `check-corpus` MUST check the OpenJDK source tree of every long-term
 support release from Java 8 on, each at the commit of a general
@@ -908,10 +918,9 @@ releases exercise the language-level gates on one code base.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs,
-  crates/vlie-corpus/src/check_corpus/openjdk.rs,
+- tests: [crates/vlie-corpus/src/check_corpus/openjdk.rs,
   crates/vlie-corpus/src/check_corpus/openjdk/settings/tests.rs,
   crates/vlie-corpus/src/check_corpus/download.rs]
 
@@ -930,9 +939,9 @@ never encounters.
 
 - class: functional
 - status: approved
-- revised: 2026-12-09
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/openjdk.rs]
 
 `check-corpus` MUST report an OpenJDK corpus tree whose feature version
 no installed JDK has as a project with no model, naming the missing
@@ -968,10 +977,9 @@ giving Java↔Kotlin interoperability its own 100-project suite.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs,
-  crates/vlie-corpus/src/check_corpus/check/tests.rs,
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs,
   crates/vlie-xtask/tests/it/nightly_workflow.rs]
 
 One GitHub Actions workflow (`corpus.yml`) MUST run the `java`,
@@ -990,10 +998,11 @@ run and queue independently.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/main.rs,
-  crates/vlie-corpus/src/check_corpus/check.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlie-corpus/src/check_corpus/report/tests.rs,
+  crates/vlie-corpus/src/check_corpus/sync.rs]
 
 When a corpus project has no project model, `check-corpus` MUST mark its
 result `NOT SYNCED - no classpath`.

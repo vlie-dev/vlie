@@ -255,15 +255,22 @@ same change.
   (`crates/vlie-stubs/tests/it/class_reader_properties.rs`); all of them
   run on CI.
 - The standalone workspace in `fuzz/` contains `java_parser`,
-  `kotlin_parser`, `class_reader`, `extension_manifest`, and
-  `full_pipeline`, which runs one Java or Kotlin file through the whole
-  analysis driver (REQ-9892). Run any of them locally with
+  `kotlin_parser`, `class_reader`, `kotlin_library` (the Kotlin metadata
+  a library holds outside its classes), `archive_reader`,
+  `starlark_source`, `project_files` (`.vlie.toml`, `.editorconfig` and
+  the synced model), `extension_manifest`, and `full_pipeline`, which
+  runs one Java or Kotlin file through the whole analysis driver
+  (REQ-9892). Run any of them locally with
   `cargo +nightly fuzz run <target>`. `fuzz.yml` runs each for an hour
   at night, and no pull request or merge queue run fuzzes.
   [CONTRIBUTING.md](CONTRIBUTING.md#fuzzing) shows how to reproduce a CI
   run with the pinned tools. Land each crash as a property test case or
   a gold fixture before fixing it (#83). A new target gets a matrix
-  entry and seed inputs in `fuzz.yml`.
+  entry in `fuzz.yml` and seed inputs in
+  `crates/vlie-xtask/src/ci/fuzz.rs`, and runs its reader through
+  `vlie_fuzz::on_analysis_stack`. A new reader of input that Vlie didn't
+  write gets a target, or a seeded property test in its own crate when
+  the reader isn't public or a library does the reading.
 - A change that adds or widens a memo comes with a test that mutates a
   Salsa input and queries again, because `vlie check` never mutates an
   input and a batch run can't detect a stale result.

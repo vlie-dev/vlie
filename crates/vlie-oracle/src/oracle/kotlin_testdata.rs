@@ -35,7 +35,7 @@ use runs::{ToolRun, ValidRuns, collect_runs, run_kotlinc_test, run_vlie_test};
 
 use super::keymap::KeyMap;
 use super::test_dependencies::{needs_annotations, test_dependencies};
-use super::{KotlinStdlib, all_lints_toml, kotlin_stdlib, kotlin_version_for_report, report};
+use super::{KotlinStdlib, all_lints_toml, kotlin_stdlib, kotlinc_versions, report};
 
 /// Which subset of Kotlin compiler `testData` tests `--kotlin-testdata` runs.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, ValueEnum)]
@@ -133,6 +133,11 @@ struct StagedModule {
 /// that needs annotation definitions the `kotlinc` install doesn't ship is
 /// an invalid comparison: neither tool runs it, the report lists it, and it
 /// enters no figure, so a run holding only such tests still writes a report.
+///
+/// # Errors
+///
+/// A run whose tests all ended without a verdict measured nothing, which is
+/// an error once the report names each.
 pub(super) fn run(
     paths: &[PathBuf],
     suite: KotlinSuite,
@@ -142,10 +147,7 @@ pub(super) fn run(
     work: &Path,
     out: &Path,
 ) -> Result<()> {
-    if work.exists() {
-        fs::remove_dir_all(work).with_context(|| format!("clearing {}", work.display()))?;
-    }
-    fs::create_dir_all(work)?;
+    let _lock = super::clear_work(work)?;
 
     let stdlib = kotlin_stdlib(kotlinc_home)?;
     run_with(&stdlib, paths, suite, shard, vlie, work, out)
@@ -201,7 +203,6 @@ fn run_with(
         .par_iter()
         .map(|test| run_vlie_test(vlie, test, &stdlib.jar, true))
         .collect();
-    let runs = collect_runs(&tests, compiler_runs, vlie_runs);
     let ValidRuns {
         file_names,
         type_file_names,
@@ -210,13 +211,14 @@ fn run_with(
         compiler_types,
         vlie_types,
         failed,
-    } = runs;
+        unplaced,
+    } = collect_runs(&tests, compiler_runs, vlie_runs);
 
     let mut versions = BTreeMap::new();
     versions.insert("javac".to_string(), javac_version);
     versions.insert(
         "kotlinc".to_string(),
-        kotlin_version_for_report(Some(stdlib)),
+        kotlinc_versions([stdlib.version.as_str()]),
     );
 
     let key_map = KeyMap::from_descriptors();
@@ -228,71 +230,39 @@ fn run_with(
         versions,
     );
     report.inferred_types =
-        report::compare_file_types(&type_file_names, &compiler_types, &vlie_types);
+        report::compare_file_types(&type_file_names, compiler_types, vlie_types);
     report.failed_runs = failed;
-    report.invalid_comparisons.clone_from(&invalid);
-
-    if let Some(parent) = out.parent() {
-        fs::create_dir_all(parent)?;
-    }
+    report.unplaced = unplaced;
+    report.invalid_comparisons = invalid;
+    report.skipped = skipped;
     report::write_json_report(out, &report)?;
 
-    let s = &report.summary;
     println!(
         "oracle (--kotlin-testdata, suite {suite:?}, shard {shard}): {} test(s) ({} Kotlin file(s), {} skipped, {} invalid); kotlinc {}",
         tests.len(),
         file_names.len(),
-        skipped,
-        invalid.len(),
-        report
-            .versions
-            .get("kotlinc")
-            .map_or("unknown", String::as_str)
+        report.skipped.values().sum::<usize>(),
+        report.invalid_comparisons.len(),
+        report.versions["kotlinc"]
     );
-    println!(
-        "failed runs: {} bundle run(s) left out of every figure for lacking a valid tool verdict",
-        report.failed_runs.len()
-    );
-    for run in &report.failed_runs {
-        println!("  {} ({}): {}", run.bundle, run.tool, run.reason);
+    for (reason, tests) in &report.skipped {
+        println!("skipped: {tests} test(s) {reason}");
     }
-    println!(
-        "acceptance: {} agree, {} false positive, {} false negative ({} file(s) the compiler accepts form the false-positive measure)",
-        s.acceptance_agree,
-        s.acceptance_false_positive,
-        s.acceptance_false_negative,
-        s.files_compiler_accepts
-    );
-    println!(
-        "position: {} paired, {} compiler only, {} Vlie only",
-        s.position_paired, s.position_compiler_only, s.position_vlie_only
-    );
-    println!(
-        "code: {} match, {} differ, {} unmapped ({} distinct compiler key(s) no descriptor names)",
-        s.code_match,
-        s.code_differ,
-        s.code_unmapped,
-        report.unmapped_keys.len()
-    );
-    println!(
-        "level: {} agree, {} false positive (compiler warns, Vlie errs), {} false negative (compiler errs, Vlie warns)",
-        s.level_agree, s.level_false_positive, s.level_false_negative
-    );
-    println!(
-        "vlie-only: {} diagnostic(s) with no compiler counterpart, outside every figure",
-        report.vlie_only.len()
-    );
-    for name in &invalid {
+    report::print_summary(&report);
+    for name in &report.invalid_comparisons {
         println!("invalid comparison (annotation definitions unavailable): {name}");
     }
     println!("report: {}", out.display());
+    if !tests.is_empty() && file_names.is_empty() {
+        bail!("no test's runs gave a verdict, so nothing was compared");
+    }
     Ok(())
 }
 
 /// Discovers, parses, filters, and stages every `.kt` compiler test under
 /// `paths` that `shard` takes, writing each test's `.vlie/project.json` and
-/// `.vlie.toml`. The count returned is of the tests no shard runs; a test
-/// another shard takes is neither staged nor counted. A test that needs
+/// `.vlie.toml`. The counts returned are of the tests no shard runs, by the
+/// reason; a test another shard takes is neither staged nor counted. A test that needs
 /// annotation definitions the `kotlinc` install doesn't ship is invalid:
 /// neither tool runs it, and the third value names it, so it takes part in no
 /// figure.
@@ -302,13 +272,15 @@ fn stage_tests(
     shard: Shard,
     work: &Path,
     stdlib: &KotlinStdlib,
-) -> Result<(Vec<StagedTest>, usize, Vec<String>)> {
+) -> Result<(Vec<StagedTest>, BTreeMap<&'static str, usize>, Vec<String>)> {
     let mut staged = Vec::new();
     let mut invalid = Vec::new();
-    let mut skipped = 0usize;
+    let mut skipped = BTreeMap::new();
+    let toml = all_lints_toml();
+    let prefixes = input_prefixes(paths);
     let mut matching = 0usize;
 
-    for (index, input) in paths.iter().enumerate() {
+    for (input, prefix) in paths.iter().zip(&prefixes) {
         let base = if input.is_file() {
             input.parent().unwrap_or(Path::new("."))
         } else {
@@ -327,12 +299,8 @@ fn stage_tests(
                 .and_then(|n| n.to_str())
                 .unwrap_or("Test.kt");
             let bundle = parse_kotlin_testdata(&raw, default_name);
-            if !bundle.directives.is_jvm_compatible()
-                || bundle.has_non_jvm_platform_fragment()
-                || !bundle.has_kotlin()
-                || !suite.includes(&bundle)
-            {
-                skipped += 1;
+            if let Some(reason) = skip_reason(&bundle, suite) {
+                *skipped.entry(reason).or_default() += 1;
                 continue;
             }
             let ordinal = matching;
@@ -342,16 +310,7 @@ fn stage_tests(
             }
 
             let rel = path.strip_prefix(base).unwrap_or(path);
-            let test_rel = if paths.len() > 1 {
-                let prefix = input
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .filter(|n| !n.is_empty())
-                    .map_or_else(|| index.to_string(), str::to_string);
-                format!("{prefix}/{}", rel.to_string_lossy().replace('\\', "/"))
-            } else {
-                rel.to_string_lossy().replace('\\', "/")
-            };
+            let test_rel = format!("{prefix}{}", rel.to_string_lossy().replace('\\', "/"));
 
             if stdlib.annotations.is_none() && needs_annotations(&bundle) {
                 invalid.push(test_rel);
@@ -359,7 +318,7 @@ fn stage_tests(
             }
 
             let project_dir = work.join("projects").join(format!("t{}", staged.len()));
-            let test = stage_one_bundle(&project_dir, &test_rel, bundle, stdlib)?;
+            let test = stage_one_bundle(&project_dir, &test_rel, bundle, stdlib, &toml)?;
             staged.push(test);
         }
     }
@@ -367,11 +326,57 @@ fn stage_tests(
     Ok((staged, skipped, invalid))
 }
 
+/// Why neither tool runs `bundle` in a run of `suite`, or `None` when both do.
+fn skip_reason(bundle: &KotlinTestBundle, suite: KotlinSuite) -> Option<&'static str> {
+    if !bundle.directives.is_jvm_compatible() || bundle.has_non_jvm_platform_fragment() {
+        Some("for another platform than the JVM")
+    } else if !bundle.has_kotlin() {
+        Some("without a Kotlin file")
+    } else if !suite.includes(bundle) {
+        Some("outside the suite")
+    } else {
+        None
+    }
+}
+
+/// What the report's name of a test under each of `paths` starts with: nothing
+/// for one input, and otherwise the input's file name, after its position when
+/// two inputs share one.
+fn input_prefixes(paths: &[PathBuf]) -> Vec<String> {
+    if paths.len() < 2 {
+        return vec![String::new(); paths.len()];
+    }
+    let names: Vec<String> = paths
+        .iter()
+        .map(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+        .collect();
+    let distinct: FxHashSet<&str> = names.iter().map(String::as_str).collect();
+    let apart = distinct.len() == names.len() && !distinct.contains("");
+    names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            if apart {
+                format!("{name}/")
+            } else {
+                format!("{index}/{name}/")
+            }
+        })
+        .collect()
+}
+
+/// Writes one test's sources, project model and `toml` configuration under
+/// `project_dir`.
 fn stage_one_bundle(
     project_dir: &Path,
     test_rel: &str,
     bundle: KotlinTestBundle,
     stdlib: &KotlinStdlib,
+    toml: &str,
 ) -> Result<StagedTest> {
     let multi_file =
         bundle.modules.len() > 1 || bundle.modules.first().is_some_and(|m| m.files.len() > 1);
@@ -412,6 +417,7 @@ fn stage_one_bundle(
         &bundle,
         &modules,
         &test_dependencies(stdlib, annotations.as_deref()),
+        toml,
     )?;
     Ok(StagedTest {
         name: test_rel.to_string(),
@@ -438,6 +444,7 @@ fn write_bundle_project(
     bundle: &KotlinTestBundle,
     modules: &[StagedModule],
     test_deps: &[DependencyConfig],
+    toml: &str,
 ) -> Result<()> {
     let compiler = build_compiler_config(&bundle.directives);
     let uses_compilations = modules
@@ -463,8 +470,8 @@ fn write_bundle_project(
         jar_pool: Vec::new(),
     };
     write_project_config(project_dir, &config).context("writing .vlie/project.json")?;
-    let toml = project_dir.join(".vlie.toml");
-    fs::write(&toml, all_lints_toml()).with_context(|| format!("writing {}", toml.display()))
+    let path = project_dir.join(".vlie.toml");
+    fs::write(&path, toml).with_context(|| format!("writing {}", path.display()))
 }
 
 fn build_compilation_module(

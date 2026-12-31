@@ -72,6 +72,10 @@ impl Fixture {
                 })
                 .to_string(),
                 _ if args.contains(&"first-target") => "vlie v2.0.0\n".to_owned(),
+                _ if args.contains(&"empty-target") => String::new(),
+                _ if args.contains(&"unknown-target") => {
+                    "vlie v2.0.0\nghost v3.0.0\n".to_owned()
+                }
                 _ => "fixture v1.0.0\n".to_owned(),
             })
         })
@@ -210,6 +214,22 @@ fn offline_generation_unions_targets_and_lists_workspace_crates() {
         "workspace license",
     ] {
         assert!(text.contains(expected), "{expected}: {text}");
+    }
+}
+
+#[test]
+fn a_target_whose_crates_are_not_all_known_fails() {
+    // `first-target` has crates, and must not stand in for the other's.
+    for (target, expected) in [
+        ("empty-target", "empty-target"),
+        ("unknown-target", "ghost 3.0.0"),
+    ] {
+        let mut fixture = Fixture::new();
+        let error = fixture
+            .generate(&["first-target", target], true)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{target}: {error}");
     }
 }
 

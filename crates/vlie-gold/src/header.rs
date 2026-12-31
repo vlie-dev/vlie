@@ -45,11 +45,9 @@
 //!   such as `unchecked`: the harness's compiler options and the verdict's
 //!   javac both take `-Xlint:<category>`, so the warnings in them that are
 //!   off by default are reported as a build's options turn them on
-//!   (ADR-0394, ADR-0670). A hidden `-XD` option among them is passed as
-//!   itself, and another option, such as `-Xdoclint`, turns its warnings on
-//!   through the configuration. `options:` takes `-Xlint` and `-Xlint:`
-//!   words for any other setting, such as `-Xlint:none` or
-//!   `-Xlint:-dep-ann`.
+//!   (ADR-0394, ADR-0670). A hidden `-XD` option among them and `-Xdoclint`
+//!   are passed as themselves. `options:` takes `-Xlint` and `-Xlint:` words
+//!   for any other setting, such as `-Xlint:none` or `-Xlint:-dep-ann`.
 //! - `class-output: none` omits the verdict's automatic `-d` and the
 //!   corresponding default output location for `-m` in the harness.
 //! - `module-source-path: none` compiles a fixture that holds a
@@ -89,6 +87,9 @@
 //!   fixture's compilation runs, such as `lombok`: the harness enables each,
 //!   and the verdict's javac runs the processor from the archive
 //!   `tests/oracle/reference.toml` pins (ADR-0686).
+//! - `workspace-classpath:` hides part of the class path from Vlie alone:
+//!   `incomplete` marks it as known to lack entries, `no-jdk` leaves out the
+//!   JDK, and `no-stdlib` the Kotlin standard library.
 //! - `compilation:` lists the codes the fixture's compilation reports as a
 //!   whole, with no position, separated by commas or spaces (ADR-0545).
 //! - `enable:` lists the codes of configurable diagnostics that are off by
@@ -106,9 +107,9 @@
 //!   diagnostic group, and a level is `off`, `hint`, `information`,
 //!   `warning` or `error`, such as `src/test/** unused=off J50002=warning`.
 //!
-//! An unknown key, a malformed entry or a repeated single-valued key fails the
-//! fixture, because a header that silently drops a line states less than its
-//! author meant.
+//! An unknown key, a key without a value, a malformed entry or a repeated
+//! single-valued key fails the fixture, because a header that silently drops a
+//! line states less than its author meant.
 
 use std::fmt;
 use std::str::FromStr;
@@ -313,8 +314,16 @@ impl FixtureHeader {
             };
             let (key, value) = fixture_header_line(line)
                 .ok_or_else(|| error(format!("expected `//! <key>: <value>`, found {line:?}")))?;
+            if value
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .all(str::is_empty)
+            {
+                return Err(error(format!("`{key}:` has no value")));
+            }
             match key {
-                "expect" if value == "none" => header.expect_none = true,
+                "expect" if value == "none" => {
+                    set_flag(&mut header.expect_none, "expect").map_err(error)?;
+                }
                 "expect" => {
                     return Err(error(
                         "`expect:` takes only `none`; annotate each expected diagnostic beside \
@@ -333,7 +342,7 @@ impl FixtureHeader {
                             "expected `tests: <code> <condition>`, found {value:?}"
                         ))
                     })?;
-                    if !DiagnosticKind::ALL.iter().any(|kind| kind.code() == code) {
+                    if DiagnosticKind::from_code(code).is_none() {
                         return Err(error(format!("no diagnostic has the code {code:?}")));
                     }
                     header
@@ -357,7 +366,7 @@ impl FixtureHeader {
                         .map_err(error)?;
                 }
                 "preview" => match value {
-                    "true" => header.preview = true,
+                    "true" => set_flag(&mut header.preview, "preview").map_err(error)?,
                     _ => {
                         return Err(error(format!(
                             "`preview:` takes only `true`, found {value:?}"
@@ -387,9 +396,6 @@ impl FixtureHeader {
                     .map_err(error)?;
                 }
                 "kotlin-module-name" => {
-                    if value.is_empty() {
-                        return Err(error("`kotlin-module-name:` needs a nonempty name".into()));
-                    }
                     set_once(
                         &mut header.kotlin_module_name,
                         value.to_string(),
@@ -402,20 +408,21 @@ impl FixtureHeader {
                     set_once(&mut header.verdict, verdict, "verdict").map_err(error)?;
                 }
                 "types" => {
-                    if value != "recorded" || header.types_recorded {
-                        return Err(error("`types:` takes `recorded` once".into()));
+                    if value != "recorded" {
+                        return Err(error(format!(
+                            "`types:` takes only `recorded`, found {value:?}"
+                        )));
                     }
-                    header.types_recorded = true;
+                    set_flag(&mut header.types_recorded, "types").map_err(error)?;
                 }
                 "from" => set_once(&mut header.from, value.to_string(), "from").map_err(error)?,
                 "varies" => {
-                    if value.is_empty() {
-                        return Err(error("`varies:` needs a nonempty description".into()));
-                    }
                     set_once(&mut header.varies, value.to_string(), "varies").map_err(error)?;
                 }
                 "class-output" => match value {
-                    "none" => header.no_class_output = true,
+                    "none" => {
+                        set_flag(&mut header.no_class_output, "class-output").map_err(error)?;
+                    }
                     _ => {
                         return Err(error(format!(
                             "`class-output:` takes only `none`, found {value:?}"
@@ -423,7 +430,8 @@ impl FixtureHeader {
                     }
                 },
                 "module-source-path" => match value {
-                    "none" => header.no_module_source_path = true,
+                    "none" => set_flag(&mut header.no_module_source_path, "module-source-path")
+                        .map_err(error)?,
                     _ => {
                         return Err(error(format!(
                             "`module-source-path:` takes only `none`, found {value:?}"
@@ -449,7 +457,13 @@ impl FixtureHeader {
                         .map_err(|_| error(format!("invalid Java source level {value:?}")))?;
                     set_once(&mut header.source, JavaVersion(source), "source").map_err(error)?;
                 }
-                "workspace-classpath" if matches!(value, "incomplete" | "no-jdk" | "no-stdlib") => {
+                "workspace-classpath" => {
+                    if !matches!(value, "incomplete" | "no-jdk" | "no-stdlib") {
+                        return Err(error(format!(
+                            "`workspace-classpath:` takes `incomplete`, `no-jdk` or \
+                             `no-stdlib`, found {value:?}"
+                        )));
+                    }
                     set_once(
                         &mut header.workspace_classpath,
                         value.to_string(),
@@ -459,7 +473,7 @@ impl FixtureHeader {
                 }
                 "compilation" => {
                     for code in value.split([',', ' ']).filter(|c| !c.is_empty()) {
-                        if !DiagnosticKind::ALL.iter().any(|kind| kind.code() == code) {
+                        if DiagnosticKind::from_code(code).is_none() {
                             return Err(error(format!("no diagnostic has the code {code:?}")));
                         }
                         header.compilation.push(code.to_string());
@@ -468,10 +482,7 @@ impl FixtureHeader {
                 }
                 "enable" | "disable" => {
                     for code in value.split([',', ' ']).filter(|c| !c.is_empty()) {
-                        let kind = DiagnosticKind::ALL
-                            .iter()
-                            .copied()
-                            .find(|kind| kind.code() == code)
+                        let kind = DiagnosticKind::from_code(code)
                             .ok_or_else(|| error(format!("no diagnostic has the code {code:?}")))?;
                         if key == "disable" {
                             if !kind.configurable() {
@@ -539,6 +550,11 @@ impl FixtureHeader {
                     }
                     let rest = words.collect::<Vec<_>>().join(" ");
                     let words = parse_options("module-options", &rest, None).map_err(error)?;
+                    if words.is_empty() {
+                        return Err(error(format!(
+                            "`module-options:` gives {module:?} no option"
+                        )));
+                    }
                     header.module_options.push((module.to_string(), words));
                 }
                 "test-modules" => {
@@ -553,16 +569,12 @@ impl FixtureHeader {
                     }
                 }
                 "no-stdlib-modules" => {
-                    let mut count = 0;
-                    for module in value.split([',', ' ']).filter(|m| !m.is_empty()) {
-                        header.no_stdlib_modules.push(module.to_string());
-                        count += 1;
-                    }
-                    if count == 0 {
-                        return Err(error(
-                            "`no-stdlib-modules:` needs at least one module name".into(),
-                        ));
-                    }
+                    header.no_stdlib_modules.extend(
+                        value
+                            .split([',', ' '])
+                            .filter(|m| !m.is_empty())
+                            .map(str::to_string),
+                    );
                 }
                 other => return Err(error(format!("unknown header key {other:?}"))),
             }
@@ -681,10 +693,7 @@ fn parse_override(value: &str) -> Result<PathOverride, String> {
             "error" => Some(Severity::Error),
             _ => return Err(format!("no level is named {level:?}")),
         };
-        if DiagnosticKind::ALL
-            .iter()
-            .any(|kind| kind.code() == name && kind.configurable())
-        {
+        if DiagnosticKind::from_code(name).is_some_and(DiagnosticKind::configurable) {
             levels.rules.insert(name.to_string(), level);
         } else if let Some(theme) = Category::from_slug(name) {
             levels.categories.insert(theme, level);
@@ -712,7 +721,7 @@ fn parse_at(entry: &str) -> Result<Expectation, String> {
     if line == 0 || column == 0 {
         return Err(format!("{entry:?}: lines and columns are one-based"));
     }
-    if !DiagnosticKind::ALL.iter().any(|kind| kind.code() == code) {
+    if DiagnosticKind::from_code(code).is_none() {
         return Err(format!("{entry:?}: no diagnostic has the code {code:?}"));
     }
     Ok(Expectation {
@@ -728,6 +737,14 @@ fn set_once<T>(slot: &mut Option<T>, value: T, key: &str) -> Result<(), String> 
         return Err(format!("`{key}:` is given more than once"));
     }
     *slot = Some(value);
+    Ok(())
+}
+
+/// Turns on the `flag` that `key` states, which a header states once.
+fn set_flag(flag: &mut bool, key: &str) -> Result<(), String> {
+    if std::mem::replace(flag, true) {
+        return Err(format!("`{key}:` is given more than once"));
+    }
     Ok(())
 }
 

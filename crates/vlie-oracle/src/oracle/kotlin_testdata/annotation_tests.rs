@@ -48,6 +48,7 @@ fn the_annotation_jar_goes_to_the_tests_that_use_it() {
         "annotated.kt",
         parse_kotlin_testdata(ANNOTATED_GENERIC, "annotated.kt"),
         &stdlib,
+        "",
     )
     .unwrap();
     assert_eq!(annotated.annotations.as_deref(), Some(jar.as_path()));
@@ -61,6 +62,7 @@ fn the_annotation_jar_goes_to_the_tests_that_use_it() {
             "plain.kt",
         ),
         &stdlib,
+        "",
     )
     .unwrap();
     assert!(plain.annotations.is_none());
@@ -86,7 +88,7 @@ fn a_test_needing_unavailable_annotations_is_an_invalid_comparison() {
     )
     .unwrap();
     assert_eq!(tests.len(), 1);
-    assert_eq!(skipped, 0);
+    assert!(skipped.is_empty());
     assert_eq!(invalid, vec!["annotated.kt".to_string()]);
 }
 

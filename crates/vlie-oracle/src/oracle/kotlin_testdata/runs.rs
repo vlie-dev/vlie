@@ -6,7 +6,7 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::super::type_records;
@@ -15,46 +15,30 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::Language;
 use vlie_common::inferred_types::TypeRecord;
 
-use super::super::check_command;
-use super::super::parse::{Level, ToolDiagnostic, parse_kotlinc_line, parse_vlie_line};
-use super::super::report::FailedRun;
+use super::super::check::{abnormal_exit, check_command, check_diagnostics, first_line};
+use super::super::parse::{Level, ToolDiagnostic, parse_kotlinc_line, unplaced_kotlinc_key};
+use super::super::report::{FailedRun, KeyCounts, Unplaced, count};
+use super::super::staged::StagedPaths;
 use super::super::test_dependencies::kotlinc_classpath;
 use super::{StagedModule, StagedTest};
 
 /// What one tool run on one staged test yields: the diagnostics it printed
 /// and, when the run can't stand as that tool's verdict, why.
+#[derive(Default)]
 pub(super) struct ToolRun {
     pub(super) diagnostics: Vec<ToolDiagnostic>,
     pub(super) types: Vec<TypeRecord>,
+    /// The keys of its diagnostics that name no Kotlin file of the test.
+    pub(super) unplaced: KeyCounts,
     pub(super) failure: Option<String>,
 }
 
 impl ToolRun {
     pub(super) fn failed(reason: String) -> Self {
         Self {
-            diagnostics: Vec::new(),
-            types: Vec::new(),
             failure: Some(reason),
+            ..Self::default()
         }
-    }
-}
-
-/// The first line the tool printed, cut to a length a report line can hold.
-fn first_line(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty());
-    line.map_or_else(String::new, |l| {
-        let cut: String = l.chars().take(200).collect();
-        format!(": {cut}")
-    })
-}
-
-/// Names how a child exited when the exit can't produce a verdict, or `None`
-/// when the exit is one of `valid` codes.
-fn abnormal_exit(status: std::process::ExitStatus, valid: &[i32]) -> Option<String> {
-    match status.code() {
-        Some(code) if valid.contains(&code) => None,
-        Some(code) => Some(format!("exited with status {code}")),
-        None => Some("ended without an exit status (killed by a signal)".to_string()),
     }
 }
 
@@ -303,7 +287,9 @@ pub(super) fn run_kotlinc_test(
 ) -> Result<ToolRun> {
     let mut diagnostics = Vec::new();
     let mut types = Vec::new();
+    let mut unplaced = KeyCounts::new();
     let mut prior = PriorOutputs::default();
+    let ran_in = std::env::current_dir().context("reading the working directory")?;
     let units = compilation_units(&test.modules);
 
     for (idx, unit) in units.iter().enumerate() {
@@ -341,21 +327,23 @@ pub(super) fn run_kotlinc_test(
         let output = command
             .args(&args)
             .output()
-            .context("running kotlinc — is it on PATH?")?;
+            .with_context(|| format!("running kotlinc at {}", kotlinc.display()))?;
         let stderr = String::from_utf8_lossy(&output.stderr);
+        let paths = staged_paths(ran_in.clone(), unit.modules.iter().copied());
         let mut source_error = false;
         for line in stderr.lines() {
-            if let Some(mut diagnostic) = parse_kotlinc_line(line)
-                && let Some((report_name, _, lang)) = find_staged_file(
-                    unit.modules.iter().flat_map(|m| m.files.iter()),
-                    &diagnostic.file,
-                )
-            {
-                source_error |= diagnostic.level == Level::Error;
-                if *lang == Language::Kotlin {
-                    diagnostic.file = report_name.clone();
-                    diagnostics.push(diagnostic);
+            if let Some(mut diagnostic) = parse_kotlinc_line(line) {
+                let file = paths.find(&diagnostic.file);
+                source_error |= file.is_some() && diagnostic.level == Level::Error;
+                match file.filter(|(_, _, lang)| *lang == Language::Kotlin) {
+                    Some((report_name, _, _)) => {
+                        diagnostic.file.clone_from(report_name);
+                        diagnostics.push(diagnostic);
+                    }
+                    None => count(&mut unplaced, diagnostic.key),
                 }
+            } else if let Some(key) = unplaced_kotlinc_key(line) {
+                count(&mut unplaced, key);
             }
         }
         if let Some(exit) = abnormal_exit(output.status, &[0, 1]) {
@@ -391,12 +379,23 @@ pub(super) fn run_kotlinc_test(
     Ok(ToolRun {
         diagnostics,
         types,
+        unplaced,
         failure: None,
     })
 }
 
-/// Checks `test` with `vlie check`. Its verdict stands only when it exits `0`
-/// (no error) or `1` (errors reported); any other exit is a failed run.
+/// The staged files of `modules`, by the paths a tool that ran in `ran_in`
+/// prints for them.
+fn staged_paths<'a>(
+    ran_in: PathBuf,
+    modules: impl IntoIterator<Item = &'a StagedModule>,
+) -> StagedPaths<&'a (String, PathBuf, Language)> {
+    let files = modules.into_iter().flat_map(|module| &module.files);
+    StagedPaths::new(ran_in, files.map(|file| (file.1.as_path(), file)))
+}
+
+/// Checks `test` with `vlie check`. A run without a verdict
+/// ([`check_diagnostics`]) is a failed run.
 pub(super) fn run_vlie_test(
     vlie: &Path,
     test: &StagedTest,
@@ -420,48 +419,45 @@ pub(super) fn run_vlie_test(
         .output()
         .with_context(|| format!("running {}", vlie.display()))?;
 
-    if let Some(exit) = abnormal_exit(output.status, &[0, 1]) {
-        return Ok(ToolRun::failed(format!(
-            "vlie check {exit}{}",
-            first_line(&String::from_utf8_lossy(&output.stderr))
-        )));
-    }
-    let mut diagnostics = Vec::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        if let Some(mut diagnostic) = parse_vlie_line(line)
-            && let Some((report_name, _, lang)) = find_staged_file(
-                test.modules.iter().flat_map(|m| m.files.iter()),
-                &diagnostic.file,
-            )
-            && *lang == Language::Kotlin
+    let reported = match check_diagnostics(&output) {
+        Ok(reported) => reported,
+        Err(reason) => return Ok(ToolRun::failed(format!("{reason:#}"))),
+    };
+    let paths = staged_paths(test.project_dir.clone(), &test.modules);
+    let mut run = ToolRun::default();
+    for mut diagnostic in reported {
+        // A related location in another file answers nothing here.
+        diagnostic.related.retain_mut(|related| {
+            let file = paths.find(&related.file);
+            if let Some((report_name, _, _)) = file {
+                related.file.clone_from(report_name);
+            }
+            file.is_some()
+        });
+        match paths
+            .find(&diagnostic.file)
+            .filter(|(_, _, lang)| *lang == Language::Kotlin)
         {
-            diagnostic.file = report_name.clone();
-            diagnostics.push(diagnostic);
+            Some((report_name, _, _)) => {
+                diagnostic.file.clone_from(report_name);
+                run.diagnostics.push(diagnostic);
+            }
+            None => count(&mut run.unplaced, diagnostic.key),
         }
     }
-    let types = if capture_types {
-        type_records::read_vlie(&type_output)?
-            .into_iter()
-            .filter_map(|mut record| {
-                let (name, _, _) = find_staged_file(
-                    test.modules.iter().flat_map(|m| m.files.iter()),
-                    &record.range.file,
-                )?;
-                record.range.file = name.clone();
-                Some(record)
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    Ok(ToolRun {
-        diagnostics,
-        types,
-        failure: None,
-    })
+    if capture_types {
+        for mut record in type_records::read_vlie(&type_output)? {
+            if let Some((name, _, _)) = paths.find(&record.range.file) {
+                record.range.file.clone_from(name);
+                run.types.push(record);
+            }
+        }
+    }
+    Ok(run)
 }
 
 /// The comparisons both tools completed, and the runs that left none.
+#[derive(Default)]
 pub(super) struct ValidRuns {
     /// The Kotlin files of the valid comparisons: the acceptance denominator.
     pub(super) file_names: Vec<String>,
@@ -471,6 +467,8 @@ pub(super) struct ValidRuns {
     pub(super) compiler_types: Vec<TypeRecord>,
     pub(super) vlie_types: Vec<TypeRecord>,
     pub(super) failed: Vec<FailedRun>,
+    /// The keys of the diagnostics that name no compared file.
+    pub(super) unplaced: Unplaced,
 }
 
 /// Pairs each test's `kotlinc` and `vlie` runs. A run that couldn't start or
@@ -483,15 +481,7 @@ pub(super) fn collect_runs(
     compiler_runs: Vec<Result<ToolRun>>,
     vlie_runs: Vec<Result<ToolRun>>,
 ) -> ValidRuns {
-    let mut valid = ValidRuns {
-        file_names: Vec::new(),
-        type_file_names: Vec::new(),
-        compiler: Vec::new(),
-        vlie: Vec::new(),
-        compiler_types: Vec::new(),
-        vlie_types: Vec::new(),
-        failed: Vec::new(),
-    };
+    let mut valid = ValidRuns::default();
     for ((test, compiler), vlie) in tests.iter().zip(compiler_runs).zip(vlie_runs) {
         let compiler = compiler.unwrap_or_else(|e| ToolRun::failed(format!("{e:#}")));
         let vlie = vlie.unwrap_or_else(|e| ToolRun::failed(format!("{e:#}")));
@@ -526,42 +516,14 @@ pub(super) fn collect_runs(
         valid.vlie.extend(vlie.diagnostics);
         valid.compiler_types.extend(compiler.types);
         valid.vlie_types.extend(vlie.types);
-    }
-    valid
-}
-
-/// The one staged file a tool printed `printed` for, or `None` when the path
-/// names no staged file or more than one. The path matches by whole
-/// components, so `a.kt` never names `ba.kt`, and a path two files share
-/// establishes no source identity.
-fn find_staged_file<'a>(
-    files: impl Iterator<Item = &'a (String, PathBuf, Language)>,
-    printed: &str,
-) -> Option<&'a (String, PathBuf, Language)> {
-    let printed = normal_components(Path::new(&printed.replace('\\', "/")));
-    if printed.is_empty() {
-        return None;
-    }
-    let mut found = None;
-    for file in files {
-        let staged = normal_components(Path::new(&file.1.to_string_lossy().replace('\\', "/")));
-        if staged.ends_with(&printed) {
-            if found.is_some() {
-                return None;
-            }
-            found = Some(file);
+        for (key, n) in compiler.unplaced {
+            *valid.unplaced.compiler.entry(key).or_default() += n;
+        }
+        for (key, n) in vlie.unplaced {
+            *valid.unplaced.vlie.entry(key).or_default() += n;
         }
     }
-    found
-}
-
-fn normal_components(path: &Path) -> Vec<String> {
-    path.components()
-        .filter_map(|c| match c {
-            Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
-            _ => None,
-        })
-        .collect()
+    valid
 }
 
 #[cfg(test)]

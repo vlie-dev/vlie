@@ -4,6 +4,7 @@
 //! The verdicts of the gate on records, and the soak against a test server.
 
 use super::*;
+use crate::bench::lsp::sources::source_files;
 use crate::bench::record::{Conditions, ProjectRecord};
 
 fn record(last: f64) -> Record {
@@ -145,7 +146,13 @@ fn nightly_gate_fails_on_a_failed_source_selection() {
     let missing = tmp.path().join("missing");
     let select = |dir: &Path, gate: bool| {
         let mut gaps = Gaps::default();
-        let file = gaps.tokens_file(&project, gate, tokens::tokens_file(dir, "java"));
+        let file = gaps
+            .selected(&project, gate, source_files(dir, "java"))
+            .map(|found| {
+                let sources = found?;
+                gaps.tokens_file(&project, &sources)
+                    .map(Path::to_path_buf)
+            });
         (file, gaps)
     };
 

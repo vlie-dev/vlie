@@ -16,6 +16,11 @@ use super::TESTSUITE;
 use super::changes::changed_files;
 use super::graph::WorkspaceGraph;
 use super::jobs::TestTool;
+use crate::codegen;
+
+/// The crates whose change selects gold themes instead of every fixture,
+/// because one early or late stage is all they decide.
+const STAGE_CRATES: [&str; 3] = ["vlie-cfg", "vlie-parser", "vlie-resolve"];
 
 /// A tier of local verification.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -155,6 +160,48 @@ fn is_tooling(path: &str) -> bool {
         || (name == "Cargo.lock" && path != name)
 }
 
+/// The crates whose tests read `path`, a file of a client, of the guide, or of
+/// the grammars that [`needs_no_rust`] and [`is_tooling`] leave out. They hold
+/// the clients to the names the server sends, and the pages to the clients.
+fn test_readers(path: &str) -> &'static [&'static str] {
+    match path {
+        "editors/emacs/vlie.el" | "editors/neovim/lua/vlie/highlights.lua" => {
+            &["vlie-service", "vlie-xtask"]
+        }
+        "editors/sublime/LSP-vlie.sublime-settings"
+        | "editors/vim/coc-vlie/src/highlights.ts"
+        | "editors/vscode/package.json"
+        | "editors/zed/languages/java/semantic_token_rules.json"
+        | "editors/zed/languages/kotlin/semantic_token_rules.json" => &["vlie-service"],
+        "SECURITY.md"
+        | "editors/helix/languages.toml"
+        | "editors/neovim/doc/vlie.txt"
+        | "editors/neovim/e2e.lua"
+        | "editors/neovim/lua/vlie/pins.lua"
+        | "editors/neovim/lua/vlie/settings.lua"
+        | "editors/neovim/lua/vlie/version.lua"
+        | "editors/neovim/plugin/vlie.lua"
+        | "editors/vim/test/run.sh"
+        | "editors/vscode/schema/settings.schema.json"
+        | "editors/zed/Cargo.toml"
+        | "editors/zed/extension.toml"
+        | "editors/zed/languages/java/tasks.json"
+        | "editors/zed/languages/kotlin/tasks.json"
+        | "grammars/tree-sitter/pins.toml"
+        | "guide/src/SUMMARY.md"
+        | "guide/src/supported-platforms.md" => &["vlie-xtask"],
+        // The guide has one page for each client, and names it.
+        _ if path.starts_with("guide/src/editors/") => &["vlie-xtask"],
+        _ if path.starts_with("editors/")
+            && path.ends_with("/README.md")
+            && path.matches('/').count() == 2 =>
+        {
+            &["vlie-xtask"]
+        }
+        _ => &[],
+    }
+}
+
 /// Whether only the jobs of an editor, of the user guide, or of the policies
 /// read `path`. The record under `project/` is not among them: the `meta` tests
 /// parse it.
@@ -251,6 +298,11 @@ pub(crate) struct ChangeScope {
     pub(crate) git_available: bool,
     pub(super) changed_crates: BTreeSet<String>,
     pub(super) affected_crates: BTreeSet<String>,
+    /// The crates that name a changed file or a directory it is in.
+    readers: BTreeSet<String>,
+    /// Those of [`Self::readers`] that are built from the file, so that the
+    /// crates which depend on them change with it.
+    rebuilt: BTreeSet<String>,
     /// The root manifest or the lock file changed.
     dependencies_changed: bool,
     pub(super) run_all_crates: bool,
@@ -261,7 +313,7 @@ pub(crate) struct ChangeScope {
     pub(super) run_codegen: bool,
     /// The Rust workspace, or a workflow that checks it, changed.
     pub(crate) run_rust: bool,
-    /// Something that only the tests of `vlie-xtask` hold to its rules changed.
+    /// Something outside the workspace that tests in it hold to a rule changed.
     pub(crate) run_tooling: bool,
     pub(crate) run_deny: bool,
     pub(crate) run_grammars: bool,
@@ -271,6 +323,30 @@ pub(crate) struct ChangeScope {
 }
 
 impl ChangeScope {
+    /// Adds what `verify --fast` leaves out, so that no affected test is:
+    /// everything when a dependency may have changed, and otherwise the crates
+    /// that read a directory with a changed file, what depends on those built
+    /// from it, the suite over every crate it links, and every gold for a crate
+    /// that can change any.
+    pub(super) fn widen(&mut self, graph: &WorkspaceGraph) {
+        if self.dependencies_changed {
+            self.widen_for_dependencies(graph);
+            return;
+        }
+        self.affected_crates.extend(self.readers.iter().cloned());
+        self.affected_crates
+            .extend(graph.reverse_closure(&self.rebuilt));
+        self.run_meta_testsuite |= self.affected_crates.contains(TESTSUITE);
+        // `classify` picks the golds of a changed stage crate itself.
+        let changed = self.changed_crates.iter().any(|krate| {
+            graph.gold_crates.contains(krate) && !STAGE_CRATES.contains(&krate.as_str())
+        });
+        if changed || !graph.gold_crates.is_disjoint(&self.rebuilt) {
+            self.run_all_diagnostics = true;
+            self.run_layers = true;
+        }
+    }
+
     /// Check everything when a dependency may have changed: any crate can use
     /// what the lock file moved. `verify --fast` leaves this out, because a
     /// crate that gains a dependency changes its own manifest too.
@@ -364,6 +440,8 @@ impl ChangeScope {
             editors.extend(Editor::ALL);
         }
         let mut changed_markdown = Vec::new();
+        let mut readers = BTreeSet::new();
+        let mut rebuilt = BTreeSet::new();
 
         for path in &files {
             if path.ends_with(".md") {
@@ -386,7 +464,7 @@ impl ChangeScope {
                 changed_crates.insert("vlie".to_owned());
             }
             run_rust |= !needs_no_rust(path) || runs_rust_checks(path);
-            run_tooling |= is_tooling(path);
+            run_tooling |= is_tooling(path) || !test_readers(path).is_empty();
             run_deny |= affects_dependencies(path);
             run_guide |= affects_guide(path);
             run_grammars |= path.starts_with("grammars/")
@@ -398,10 +476,7 @@ impl ChangeScope {
                         | ".github/workflows/grammars.yml"
                 );
             editors.extend(Editor::ALL.into_iter().filter(|editor| editor.reads(path)));
-            if path.ends_with(".ungram")
-                || path.starts_with("crates/vlie-common/src/syntax_kind/")
-                || path.starts_with("crates/vlie-xtask/src/codegen/")
-            {
+            if codegen::depends_on(path) {
                 run_codegen = true;
             }
             if path.starts_with("tests/diagnostics/") {
@@ -437,8 +512,19 @@ impl ChangeScope {
             if is_tooling(path) && graph.all_packages.contains("vlie-xtask") {
                 changed_crates.insert("vlie-xtask".to_owned());
             }
-            if let Some(krate) = graph.crate_for_path(path) {
-                changed_crates.insert(krate.to_owned());
+            for krate in test_readers(path) {
+                if graph.all_packages.contains(*krate) {
+                    changed_crates.insert((*krate).to_owned());
+                }
+            }
+            let owner = graph.crate_for_path(path);
+            changed_crates.extend(owner.map(str::to_owned));
+            changed_crates.extend(graph.inputs.naming(path).cloned());
+            for (reader, built) in graph.inputs.reading(path, owner.is_some()) {
+                readers.insert(reader.clone());
+                if built {
+                    rebuilt.insert(reader.clone());
+                }
             }
         }
 
@@ -508,6 +594,8 @@ impl ChangeScope {
             git_available,
             changed_crates,
             affected_crates,
+            readers,
+            rebuilt,
             dependencies_changed,
             run_all_crates,
             run_all_diagnostics,

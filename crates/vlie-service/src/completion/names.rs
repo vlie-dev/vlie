@@ -297,6 +297,7 @@ pub(super) fn locals<'db>(
         let parameter = matches!(
             node.kind(),
             SyntaxKind::PARAM
+                | SyntaxKind::RECORD_COMPONENT
                 | SyntaxKind::KT_PARAM
                 | SyntaxKind::KT_LAMBDA_PARAM
                 | SyntaxKind::KT_CLASS_PARAM

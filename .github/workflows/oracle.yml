@@ -121,12 +121,14 @@ jobs:
           TAG: ${{ matrix.tag }}
           SUBPATH: ${{ inputs.subpath }}
         run: |
+          # Without it, `tee` hides that the oracle failed.
+          set -o pipefail
           mkdir -p oracle-out
           if [ "$SUITE" = "javac" ]; then
             "$VLIE_ORACLE" oracle --javac-examples \
               tests/.cache/java/test/langtools/tools/javac/diags/examples \
-              --vlie target/release/vlie 2>&1 | tee "oracle-out/oracle-${TAG}.log"
-            cp target/oracle/examples/report.json "oracle-out/report-${TAG}.json"
+              --vlie target/release/vlie \
+              --out "oracle-out/report-${TAG}.json" 2>&1 | tee "oracle-out/oracle-${TAG}.log"
           else
             diag_root="tests/.cache/kotlin/compiler/testData/diagnostics"
             if [ -n "$SUBPATH" ]; then
@@ -148,6 +150,14 @@ jobs:
               --vlie target/release/vlie \
               --out "oracle-out/report-${TAG}.json" 2>&1 | tee "oracle-out/oracle-${TAG}.log"
           fi
+      - name: Summarize the run
+        if: ${{ !cancelled() }}
+        env:
+          SUITE: ${{ matrix.suite }}
+          SHARD: ${{ matrix.shard }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          [ -f "oracle-out/oracle-${TAG}.log" ] || exit 0
           {
             echo "## Oracle ($SUITE, shard $SHARD)"
             echo '```text'

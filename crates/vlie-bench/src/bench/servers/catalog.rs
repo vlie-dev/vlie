@@ -39,6 +39,14 @@ pub(crate) fn find(id: &str) -> Option<&'static Spec> {
     CATALOG.iter().find(|s| s.id == id)
 }
 
+/// Where the catalog lists `id`, after every entry when it doesn't.
+pub(crate) fn order(id: &str) -> usize {
+    CATALOG
+        .iter()
+        .position(|s| s.id == id)
+        .unwrap_or(CATALOG.len())
+}
+
 const SPAWN: &str = "process spawn";
 const REQUEST: &str = "request first byte";
 const RESPONSE: &str = "response first byte";

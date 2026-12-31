@@ -9,39 +9,22 @@
 //! panicked. This test reads every `#[salsa::tracked(...)]` attribute in the
 //! workspace's sources and fails on one that declares both.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use vlie_gold::layer::workspace_root;
 
-/// The `.rs` files under `dir`, in no order.
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).expect("a readable source directory") {
-        let path = entry.expect("a readable entry").path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
+use crate::sources;
 
 #[test]
 fn a_fixpoint_query_declares_no_lru() {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let mut files = Vec::new();
-    for entry in fs::read_dir(&crates).expect("the crates directory") {
-        let src = entry.expect("a readable entry").path().join("src");
-        if src.is_dir() {
-            rust_files(&src, &mut files);
-        }
-    }
     let mut offenders = Vec::new();
-    for file in &files {
-        let text = fs::read_to_string(file).expect("a UTF-8 source file");
+    let mut fixpoints = 0;
+    for file in &sources::crate_sources(|_| false) {
+        let text = sources::read(file);
         for (at, _) in text.match_indices("#[salsa::tracked(") {
             let attribute = &text[at..];
             let end = attribute.find(")]\n").map_or(attribute.len(), |e| e + 2);
             let attribute = &attribute[..end];
             let fixpoint = attribute.contains("cycle_fn") || attribute.contains("cycle_initial");
+            fixpoints += usize::from(fixpoint);
             if fixpoint && attribute.contains("lru") {
                 offenders.push(format!(
                     "{}: {}",
@@ -51,6 +34,7 @@ fn a_fixpoint_query_declares_no_lru() {
             }
         }
     }
+    assert!(fixpoints > 0, "no source declares a fixpoint query");
     assert!(
         offenders.is_empty(),
         "fixpoint queries that declare lru:\n{}",
@@ -106,9 +90,7 @@ fn the_dispatcher_matcher_reads_every_path_and_import() {
 /// that call it, and `tests.rs` holds tests, so neither is read.
 #[test]
 fn the_inference_graph_never_calls_the_dispatcher() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-infer/src");
-    let mut files = Vec::new();
-    rust_files(&src, &mut files);
+    let files = sources::rust_files(&workspace_root().join("crates/vlie-infer/src"), |_| false);
     let offenders: Vec<String> = files
         .iter()
         .filter(|f| {
@@ -116,7 +98,7 @@ fn the_inference_graph_never_calls_the_dispatcher() {
                 .is_some_and(|n| n != "tests.rs" && n != "lib.rs")
         })
         .flat_map(|f| {
-            let text = fs::read_to_string(f).expect("a UTF-8 source file");
+            let text = sources::read(f);
             text.lines()
                 .enumerate()
                 .filter(|(_, line)| names_the_dispatcher(line))

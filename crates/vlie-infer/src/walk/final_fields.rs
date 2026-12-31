@@ -14,14 +14,15 @@
 //! exactly once there is flow analysis's question. Every other assignment
 //! to a `final` field is an error: one in a method or a lambda in a method,
 //! one through another object, one of another class's field, one to a record
-//! component's field in a compact constructor, and one to a constant. An assignment in a lambda in a constructor, one in an
-//! anonymous or local class's body, and one to a field with a non-constant
-//! initializer from an initializing body go unreported, because this check
-//! reports only what it knows.
+//! component's field in a compact constructor, and one to a constant. An
+//! assignment in a lambda in a constructor, one in an anonymous or local
+//! class's body, and one to a field with a non-constant initializer from an
+//! initializing body go unreported, because this check reports only what it
+//! knows.
 
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_def::{ClassKind, MemberItem, Modifiers};
-use vlie_hir::{Expr, ExprId};
+use vlie_hir::{Expr, ExprId, Pat};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 
@@ -53,11 +54,8 @@ fn site(ctx: &InferenceContext<'_>) -> Option<Site> {
     let cls = vlie_def::navigate_class_item(tree, ctx.func.item_loc(ctx.db)?)?;
     match cls.members.get(ctx.func.member(ctx.db)? as usize)? {
         MemberItem::Method(_) => Some(Site::Method),
-        // Only a compact constructor has parameters it doesn't write.
-        MemberItem::Constructor(c)
-            if cls.kind == ClassKind::Record
-                && !c.params.is_empty()
-                && ctx.bwsm.body.params.is_empty() =>
+        MemberItem::Constructor(_)
+            if cls.kind == ClassKind::Record && takes_record_components(ctx) =>
         {
             Some(Site::CompactConstructor)
         }
@@ -68,6 +66,16 @@ fn site(ctx: &InferenceContext<'_>) -> Option<Site> {
         MemberItem::Field(_) => Some(Site::InstanceInit),
         _ => None,
     }
+}
+
+/// Whether the body's parameters are written as a record's components, which
+/// only a compact constructor's are.
+fn takes_record_components(ctx: &InferenceContext<'_>) -> bool {
+    let body = &ctx.bwsm.body;
+    body.params.iter().any(|&pat| match body.pats[pat] {
+        Pat::Bind { binding, .. } => ctx.bwsm.source_map.is_record_component(binding),
+        _ => false,
+    })
 }
 
 /// The field an assignment target names, its owner and index, and whether
@@ -160,9 +168,9 @@ pub(crate) fn check_final_field_assignments(ctx: &mut InferenceContext<'_>) {
         let initializing_site = match site {
             Site::Method => false,
             Site::InstanceInit => !is_static,
-            Site::CompactConstructor => {
-                !is_static && matches!(ctx.bwsm.body.exprs[target], Expr::Path(_))
-            }
+            // A component's simple name is the parameter, so an assignment to
+            // its field names the field through `this`.
+            Site::CompactConstructor => false,
             Site::StaticInit => is_static,
         };
         let may_initialize = !is_const && simple && initializing_site && own_class == Some(owner);

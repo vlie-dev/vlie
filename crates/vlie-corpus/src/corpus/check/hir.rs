@@ -7,7 +7,8 @@ use super::report::{DiagnosticRecord, DiagnosticStage, FilePanic};
 use super::structural::panic_to_string;
 use crate::corpus::check_common::CorpusProject;
 
-type FunctionSpec = (String, u32, u32);
+/// A function to lower: its label, its item and its index among the members.
+type FunctionSpec = (String, vlie_hir::ItemLoc, u32);
 
 pub(crate) struct HirCheckResult {
     pub(crate) panics: Vec<FilePanic>,
@@ -16,15 +17,15 @@ pub(crate) struct HirCheckResult {
     pub(crate) function_count: usize,
     pub(crate) unexpected_missing: usize,
     pub(crate) arena_violations: usize,
-    /// `(func_label, message)` pairs for HIR unexpected-missing failures.
+    /// `(unit_name, message)` pairs for HIR unexpected-missing failures.
     pub(crate) hir_unexpected_missing_failures: Vec<(String, String)>,
-    /// `(func_label, message)` pairs for HIR arena violations.
+    /// `(unit_name, message)` pairs for HIR arena violations.
     pub(crate) hir_arena_violation_failures: Vec<(String, String)>,
 }
 
 /// Run HIR checks for all units in a corpus project using a single shared `TestDb`.
 ///
-/// All Kotlin units are registered first, then Java units, in document order.
+/// Every Java and Kotlin unit is registered first, in document order.
 /// This allows cross-unit name resolution and type inference to work for
 /// multi-file bundles.
 pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
@@ -70,11 +71,9 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
         function_count += specs.len();
         let mut unit_diagnostics = Vec::new();
 
-        for (label, top_idx, member_idx) in &specs {
-            let item_loc = vlie_hir::ItemLoc::top_level(*top_idx);
-            let func_label = format!("{unit_name}/{label}");
+        for (label, item_loc, member_idx) in specs {
             match catch_salsa_panic(|| {
-                let func = vlie_hir::FunctionLoc::of_member(&*db, *file_id, item_loc, *member_idx);
+                let func = vlie_hir::FunctionLoc::of_member(&*db, *file_id, item_loc, member_idx);
                 let result = vlie_hir::function_body(&*db, func);
                 let missing = count_unwrapped_hir_missing(&result.body, &result.source_map);
                 let diags: Vec<Diagnostic> = result
@@ -87,8 +86,10 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
                 Ok((missing, diags, violations)) => {
                     if !violations.is_empty() {
                         arena_violations += violations.len();
-                        hir_arena_violation_failures
-                            .push((func_label.clone(), violations.join("; ")));
+                        hir_arena_violation_failures.push((
+                            unit_name.clone(),
+                            format!("{label}: {}", violations.join("; ")),
+                        ));
                     }
                     unit_diagnostics.extend(diags.iter().map(|diagnostic| {
                         DiagnosticRecord::from_diagnostic(diagnostic, DiagnosticStage::HirLowering)
@@ -96,9 +97,10 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
                     if missing > 0 {
                         unexpected_missing += missing;
                         hir_unexpected_missing_failures.push((
-                            func_label,
+                            unit_name.clone(),
                             format!(
-                                "{missing} Expr::Missing node(s) not mapped to a CST ERROR node"
+                                "{label}: {missing} Expr::Missing node(s) not mapped to a CST \
+                                 ERROR node"
                             ),
                         ));
                     }
@@ -106,7 +108,7 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
                 Err(reason) => {
                     panics.push(FilePanic {
                         path: project.path.clone(),
-                        unit: func_label,
+                        unit: format!("{unit_name}/{label}"),
                         stage: "hir",
                         reason,
                     });
@@ -150,41 +152,48 @@ fn catch_salsa_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     }
 }
 
+/// Every method and constructor of every class of the file, nested ones
+/// included, and every top-level Kotlin function, in document order.
 fn collect_function_specs(
     db: &vlie_salsa::TestDb,
     sf: vlie_salsa::SourceFile,
     language: Language,
 ) -> Vec<FunctionSpec> {
-    let item_tree = vlie_def::queries::item_tree(&**db, sf);
-    let tree = item_tree.as_ref();
     let mut specs = Vec::new();
-
-    for (top_idx, item) in tree.items.iter().enumerate() {
+    for (index, item) in vlie_def::queries::item_tree(&**db, sf).items.iter().enumerate() {
+        let item_loc = vlie_hir::ItemLoc::top_level(index as u32);
         match item {
-            vlie_def::Item::Class(c) => {
-                let class_name = c.name.as_ref().map(|n| n.as_str().to_string());
-                for (member_idx, member) in c.members.iter().enumerate() {
-                    let Some(name) = member.type_param_owner_name() else {
-                        continue;
-                    };
-                    let label = match &class_name {
-                        Some(cn) => format!("{cn}.{name}"),
-                        None => name.to_string(),
-                    };
-                    specs.push((label, top_idx as u32, member_idx as u32));
-                }
+            vlie_def::Item::Class(class) => collect_class_specs(class, "", &item_loc, &mut specs),
+            vlie_def::Item::Function(f) if language == Language::Kotlin => {
+                specs.push((f.name.as_str().to_string(), item_loc, 0));
             }
-            vlie_def::Item::Function(f) => {
-                if matches!(language, Language::Kotlin) {
-                    specs.push((f.name.as_str().to_string(), top_idx as u32, 0));
-                }
-            }
-            vlie_def::Item::Property(_) => {}
             _ => {}
         }
     }
-
     specs
+}
+
+/// Adds the functions of `class`, which `outer` (empty, or ending in `.`)
+/// qualifies in their labels.
+fn collect_class_specs(
+    class: &vlie_def::ClassItem,
+    outer: &str,
+    item_loc: &vlie_hir::ItemLoc,
+    specs: &mut Vec<FunctionSpec>,
+) {
+    let qualifier = match &class.name {
+        Some(name) => format!("{outer}{}.", name.as_str()),
+        None => outer.to_string(),
+    };
+    for (index, member) in class.members.iter().enumerate() {
+        let index = index as u32;
+        if let vlie_def::MemberItem::Nested(nested) = member {
+            let nested_loc = item_loc.clone().nested(index);
+            collect_class_specs(nested, &qualifier, &nested_loc, specs);
+        } else if let Some(name) = member.type_param_owner_name() {
+            specs.push((format!("{qualifier}{name}"), item_loc.clone(), index));
+        }
+    }
 }
 
 fn count_unwrapped_hir_missing(
@@ -273,13 +282,8 @@ mod tests {
         db.seal_workspace();
         let specs = super::collect_function_specs(&db, sf, Language::Java);
         assert_eq!(specs.len(), 1);
-        let (_, top_idx, member_idx) = specs[0];
-        let func = vlie_hir::FunctionLoc::of_member(
-            &*db,
-            file_id,
-            vlie_hir::ItemLoc::top_level(top_idx),
-            member_idx,
-        );
+        let (_, item_loc, member_idx) = specs[0].clone();
+        let func = vlie_hir::FunctionLoc::of_member(&*db, file_id, item_loc, member_idx);
         let result = vlie_hir::function_body(&*db, func);
         let missing_ptrs: Vec<_> = result
             .body
@@ -290,6 +294,34 @@ mod tests {
             .collect();
         assert_eq!(missing_ptrs.len(), 1);
         assert_eq!(missing_ptrs[0].map(|p| p.kind()), Some(SyntaxKind::ERROR));
+    }
+
+    #[test]
+    fn members_of_nested_classes_are_lowered() {
+        for (language, source) in [
+            (
+                Language::Java,
+                "class A { void a() {} class B { B() {} void b() {} interface C { default void c() {} } } }",
+            ),
+            (
+                Language::Kotlin,
+                "class A { fun a() {} class B { fun b() {} companion object { fun c() {} } } }\nfun d() {}",
+            ),
+        ] {
+            let project = CorpusProject {
+                path: "java/A.java".to_string(),
+                language,
+                units: vec![SourceUnit {
+                    name: "A.java".to_string(),
+                    source: source.to_string(),
+                    language,
+                }],
+                skipped_reason: None,
+            };
+            let result = check_hir(&project);
+            assert_eq!(result.function_count, 4, "{language:?}");
+            assert!(result.panics.is_empty(), "{:?}", result.panics);
+        }
     }
 
     #[test]

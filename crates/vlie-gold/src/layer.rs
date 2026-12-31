@@ -5,11 +5,11 @@
 //!
 //! Each layer crate owns one tree, `tests/layers/<layer>/<lang>/`, and renders
 //! only its own dump there (REQ-9407), so a change to one layer's output
-//! rewrites only that layer's golds. The crate passes [`run_layer_tree`] a
-//! render function; this module discovers the fixtures, loads each into a
-//! test database through [`GoldWriter`], and compares the result with its
-//! sidecar, so no layer crate has a source loader or database setup of its own
-//! (REQ-9421).
+//! rewrites only that layer's golds. The `layers` runner passes
+//! [`layer_trials`] a render function for each tree; this module discovers the
+//! fixtures, loads each into a test database through [`GoldWriter`], and
+//! compares the result with its sidecar, so no layer crate has a source loader
+//! or database setup of its own (REQ-9421).
 //!
 //! A fixture `Name.<lang>` has the sidecar `Name.<lang>.<dump>.gold`, which
 //! starts with `## Source` and follows it with the dump. The dump name is part
@@ -20,7 +20,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use libtest_mimic::{Arguments, Failed, Trial};
+use libtest_mimic::Failed;
+use libtest_mimic::Trial;
 use vlie_common::Language;
 
 use crate::{GoldWriter, fixture_trial, unwind};
@@ -368,7 +369,22 @@ impl Selection {
         };
         let text = std::fs::read_to_string(&list)
             .unwrap_or_else(|e| panic!("cannot read VLIE_GOLD_ONLY {list:?}: {e}"));
-        text.lines().map(str::to_owned).collect()
+        text.lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The names listed that aren't in `known`, the [`trial_name`]s of every
+    /// fixture there is. A run that ignored them would pass while a renamed or
+    /// misspelled fixture goes untested.
+    pub fn unknown(&self, known: &BTreeSet<String>) -> Vec<&str> {
+        self.0
+            .iter()
+            .flatten()
+            .filter(|name| !known.contains(*name))
+            .map(String::as_str)
+            .collect()
     }
 
     /// Whether the fixture named `trial_name` runs.
@@ -398,6 +414,11 @@ pub fn sidecar(fixture: &Path, suffix: &str) -> PathBuf {
 /// `tests/layers/<layer>/`, prefixing each trial name with `<dump>::` so a
 /// combined runner can filter one layer dump (such as `items` vs `hir`) even
 /// when two dumps share one fixture directory (ADR-0874).
+///
+/// `render` returns the layer's dump for one loaded fixture, as sections that
+/// each start with `\n## `. Every fixture's gold is `## Source` followed by
+/// that dump, kept in `Name.<lang>.<dump>.gold`, and `UPDATE_EXPECT=1`
+/// rewrites only those sidecars.
 ///
 /// # Panics
 ///
@@ -454,23 +475,6 @@ pub fn layer_trials(layer: &str, dump: &str, render: fn(&GoldWriter) -> String) 
         .collect()
 }
 
-/// Run the gold tree `tests/layers/<layer>/` as one test per fixture and exit.
-///
-/// `render` returns the layer's dump for one loaded fixture, as sections that
-/// each start with `\n## `. Every fixture's gold is `## Source` followed by
-/// that dump, kept in `Name.<lang>.<dump>.gold`, and `UPDATE_EXPECT=1`
-/// rewrites only those sidecars.
-///
-/// # Panics
-///
-/// Panics when the tree holds no fixture, because a misspelled layer would
-/// otherwise pass with nothing tested.
-pub fn run_layer_tree(layer: &str, dump: &str, render: fn(&GoldWriter) -> String) -> ! {
-    let args = Arguments::from_args();
-    let trials = layer_trials(layer, dump, render);
-    libtest_mimic::run(&args, trials).exit()
-}
-
 fn run_one(fixture: &Path, suffix: &str, render: fn(&GoldWriter) -> String) -> Result<(), Failed> {
     let source = std::fs::read_to_string(fixture)
         .map_err(|e| Failed::from(format!("failed to read {fixture:?}: {e}")))?;
@@ -496,38 +500,64 @@ fn run_one(fixture: &Path, suffix: &str, render: fn(&GoldWriter) -> String) -> R
 
 /// Compare a rendered gold with its sidecar, including source line endings.
 ///
-/// `expect_test` normalizes CRLF when reading a sidecar. A gold includes the
-/// fixture's verbatim source, so compare the exact text first and handle a
-/// line-ending-only mismatch before delegating the remaining diffs to it.
+/// `expect_test` normalizes CRLF when reading a sidecar and reads one it can't
+/// open as empty. A gold includes the fixture's verbatim source, so compare
+/// the exact bytes first and name a missing, unreadable or line-ending-only
+/// mismatch before delegating the remaining diffs to it.
 ///
 /// # Panics
 ///
-/// Panics on a mismatch unless `UPDATE_EXPECT` is set, or if writing the
-/// updated sidecar fails.
+/// Panics on a mismatch unless `UPDATE_EXPECT` is set, if writing the updated
+/// sidecar fails, and whenever `actual` is empty: a rendered gold always holds
+/// its headings, so an empty one records nothing.
 pub fn assert_sidecar(path: &Path, actual: &str) {
-    if let Ok(expected) = std::fs::read_to_string(path) {
-        if expected == actual {
-            return;
-        }
-        if expected.replace("\r\n", "\n") == actual {
-            if std::env::var("UPDATE_EXPECT").is_ok() {
-                std::fs::write(path, actual)
-                    .unwrap_or_else(|e| panic!("writing {}: {e}", path.display()));
-                return;
-            }
-            panic!(
-                "gold {} differs in line endings. Run with UPDATE_EXPECT=1 to regenerate it.",
-                path.display()
-            );
-        }
+    const RENEW: &str = "Run with UPDATE_EXPECT=1 to regenerate it.";
+    let gold = path.display();
+    assert!(!actual.is_empty(), "gold {gold} rendered empty");
+    let held = std::fs::read(path);
+    if held.as_ref().is_ok_and(|held| held == actual.as_bytes()) {
+        return;
+    }
+    if updates_golds() {
+        std::fs::write(path, actual).unwrap_or_else(|e| panic!("writing {gold}: {e}"));
+        return;
+    }
+    let held = held.unwrap_or_else(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => panic!("gold {gold} is missing. {RENEW}"),
+        _ => panic!("reading gold {gold}: {e}"),
+    });
+    let held =
+        String::from_utf8(held).unwrap_or_else(|_| panic!("gold {gold} isn't UTF-8. {RENEW}"));
+    if held.replace("\r\n", "\n") == actual.replace("\r\n", "\n") {
+        panic!("gold {gold} differs in line endings. {RENEW}");
     }
     expect_test::expect_file![path].assert_eq(actual);
 }
 
-/// Run `check_gold` (`expect_test`'s sidecar comparison) and combine any
-/// unwind with `problems` reported by the fixture's own checks, as
-/// [`finish_check`] does.
+/// Whether this run writes the golds, as `expect_test` decides it.
+fn updates_golds() -> bool {
+    std::env::var("UPDATE_EXPECT").is_ok()
+}
+
+/// Run `check_gold` ([`assert_sidecar`]) and combine any unwind with
+/// `problems` reported by the fixture's own checks, as [`finish_check`] does.
+///
+/// A run that updates golds doesn't run `check_gold` for a fixture with a
+/// problem, so that no gold records what a fixture that breaks a rule of its
+/// own shows.
 pub fn finish_gold_check(problems: Vec<String>, check_gold: impl FnOnce()) -> Result<(), Failed> {
+    gold_check(problems, updates_golds(), check_gold)
+}
+
+fn gold_check(
+    mut problems: Vec<String>,
+    update: bool,
+    check_gold: impl FnOnce(),
+) -> Result<(), Failed> {
+    if update && !problems.is_empty() {
+        problems.push("the gold file is left as it is; correct the fixture first".into());
+        return Err(Failed::from(problems.join("\n")));
+    }
     finish_check(problems, || {
         check_gold();
         Ok(())
@@ -586,9 +616,10 @@ mod tests {
 
     #[test]
     fn finish_gold_check_reports_a_fixture_problem_alone() {
-        let err = finish_gold_check(vec!["J01001@1:1 is reported but not stated".into()], || {})
+        let problem = "J01001@1:1 is reported but not stated";
+        let err = gold_check(vec![problem.into()], false, || {})
             .expect_err("fixture problem alone must fail");
-        assert_eq!(err.message(), Some("J01001@1:1 is reported but not stated"));
+        assert_eq!(err.message(), Some(problem));
     }
 
     #[test]
@@ -621,8 +652,9 @@ mod tests {
 
     #[test]
     fn finish_gold_check_combines_a_fixture_problem_and_a_gold_mismatch() {
-        let err = finish_gold_check(
+        let err = gold_check(
             vec!["the fixture states no expectation".into()],
+            false,
             simulate_mismatch,
         )
         .expect_err("combined problem and mismatch must fail");
@@ -637,7 +669,7 @@ mod tests {
 
     #[test]
     fn finish_gold_check_preserves_unexpected_panic_details_beside_fixture_problems() {
-        let err = finish_gold_check(vec!["stale verdict".into()], || {
+        let err = gold_check(vec!["stale verdict".into()], false, || {
             panic!("failed to write sidecar: permission denied")
         })
         .expect_err("unexpected panic must fail");
@@ -656,7 +688,7 @@ mod tests {
             "unexpected panic must not be mislabeled a gold mismatch: {msg}"
         );
 
-        let non_string = finish_gold_check(vec!["stale verdict".into()], || {
+        let non_string = gold_check(vec!["stale verdict".into()], false, || {
             std::panic::resume_unwind(Box::new(42_u32));
         })
         .expect_err("non-string panic must fail");
@@ -700,6 +732,67 @@ mod tests {
             message(finish_check(Vec::new(), || Err("J01001@1:1".into()))),
             "J01001@1:1"
         );
+    }
+
+    #[test]
+    fn an_update_writes_no_gold_for_a_fixture_with_a_problem() {
+        let tree = TempTree::new("no-gold-for-a-problem");
+        tree.write("A.java.gold", "old\n");
+        let gold = tree.0.join("A.java.gold");
+        let write = || std::fs::write(&gold, "new\n").unwrap();
+
+        let failed = gold_check(vec!["no expectation".into()], true, write)
+            .expect_err("the problem fails the fixture");
+        assert_eq!(std::fs::read_to_string(&gold).unwrap(), "old\n");
+        let message = failed.message().unwrap_or_default();
+        assert!(message.starts_with("no expectation\n"), "{message}");
+        assert!(message.contains("the gold file is left"), "{message}");
+
+        assert!(gold_check(Vec::new(), true, write).is_ok());
+        assert_eq!(std::fs::read_to_string(&gold).unwrap(), "new\n");
+    }
+
+    /// Only a gold that holds the rendered text to the byte passes, and one
+    /// that can't be read says so instead of comparing as empty.
+    #[test]
+    fn a_missing_empty_or_malformed_gold_fails() {
+        if updates_golds() {
+            return;
+        }
+        let tree = TempTree::new("malformed-golds");
+        let whole = "## Source\nclass A {}\n\n## Diagnostics\n  (count: 0)\n";
+        let failure = |gold: Option<&[u8]>, actual: &str| {
+            let path = tree.0.join("A.java.gold");
+            let _ = std::fs::remove_file(&path);
+            if let Some(gold) = gold {
+                std::fs::write(&path, gold).unwrap();
+            }
+            finish_check(vec!["checked".into()], || {
+                assert_sidecar(&path, actual);
+                Ok(())
+            })
+            .expect_err("`checked` always fails")
+            .message()
+            .unwrap_or_default()
+            .to_owned()
+        };
+        assert_eq!(failure(Some(whole.as_bytes()), whole), "checked");
+        for (gold, actual, reason) in [
+            (None, whole, "is missing"),
+            (None, "", "rendered empty"),
+            (Some(&b""[..]), "", "rendered empty"),
+            (Some(&b""[..]), whole, "the gold file differs"),
+            (Some(&whole.as_bytes()[..20]), whole, "the gold file differs"),
+            (Some(&b"## Source\n\xff"[..]), whole, "isn't UTF-8"),
+        ] {
+            let message = failure(gold, actual);
+            assert!(message.contains(reason), "{gold:?}: {message}");
+        }
+        let trailing = format!("{whole}\nleft over\n");
+        assert!(failure(Some(trailing.as_bytes()), whole).contains("the gold file differs"));
+        let crlf = whole.replace('\n', "\r\n");
+        assert!(failure(Some(crlf.as_bytes()), whole).contains("differs in line endings"));
+        assert!(failure(Some(whole.as_bytes()), &crlf).contains("differs in line endings"));
     }
 
     struct TempTree(PathBuf);

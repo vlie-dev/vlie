@@ -25,7 +25,7 @@ use super::{Home, assert_checked, check, eventually, hold, project};
 pub(super) const TOKEN: &str = "a test token";
 
 /// A TCP address on the loopback interface that nothing listens on.
-pub(super) fn unused_address() -> String {
+pub(crate) fn unused_address() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
     let port = listener.local_addr().expect("its address").port();
     format!("tcp://127.0.0.1:{port}")

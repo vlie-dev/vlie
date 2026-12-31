@@ -60,14 +60,16 @@ pub(crate) fn check_milestone(tag: &str, pages: &[Vec<Milestone>]) -> Result<()>
     Ok(())
 }
 
+/// Whether the release policy allows the stage of `v`.
+pub(super) fn is_release(v: &Version) -> bool {
+    v.build.is_empty() && matches!(v.pre.as_str(), "" | "pre-alpha" | "alpha" | "beta" | "rc")
+}
+
 pub(super) fn parse(text: &str) -> Result<Version> {
-    let version = Version::parse(text).ok();
-    ensure!(
-        version.as_ref().is_some_and(|v| v.build.is_empty()
-            && matches!(v.pre.as_str(), "" | "pre-alpha" | "alpha" | "beta" | "rc")),
-        "Invalid release version: {text}"
-    );
-    version.ok_or_else(|| anyhow::anyhow!("Invalid release version: {text}"))
+    Version::parse(text)
+        .ok()
+        .filter(is_release)
+        .with_context(|| format!("Invalid release version: {text}"))
 }
 
 pub(super) fn numeric(v: &Version) -> String {
@@ -89,13 +91,15 @@ pub(super) fn numbers(v: &Version) -> (u64, u64, u64) {
     (v.major, v.minor, v.patch)
 }
 
-pub(super) fn tags(text: &str) -> impl Iterator<Item = Version> + '_ {
+/// The version of each tag in `text`, one that the policy refuses included.
+pub(super) fn tagged(text: &str) -> Vec<Version> {
     text.lines()
-        .filter_map(|line| parse(line.trim().strip_prefix('v')?).ok())
+        .filter_map(|line| Version::parse(line.trim().strip_prefix('v')?).ok())
+        .collect()
 }
 
-pub(super) fn check_reuse(v: &Version, releases: &[Version]) -> Result<()> {
-    for old in releases {
+pub(super) fn check_reuse(v: &Version, tagged: &[Version]) -> Result<()> {
+    for old in tagged {
         ensure!(
             numbers(v) != numbers(old),
             "Release version {v} reuses numeric version {old}"
@@ -116,7 +120,7 @@ pub(crate) fn run(args: &VersionArgs) -> Result<()> {
         Field::CheckTags => {
             let mut input = String::new();
             io::stdin().read_to_string(&mut input)?;
-            check_reuse(&v, &tags(&input).collect::<Vec<_>>())?;
+            check_reuse(&v, &tagged(&input))?;
         }
         Field::CheckMilestone => {
             let mut input = String::new();

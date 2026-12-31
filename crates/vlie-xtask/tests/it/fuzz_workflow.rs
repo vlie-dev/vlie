@@ -299,13 +299,33 @@ fn the_seed_step_gives_every_target_its_inputs() -> Result<()> {
     write("tests/diagnostics/java/a/Same.java", b"class A {}")?;
     write("tests/diagnostics/java/b/Same.java", b"class B {}")?;
     write("tests/diagnostics/kotlin/a/C.kt", b"class C")?;
+    write("tests/diagnostics/kotlin/a/build.gradle.kts", b"val c = 1")?;
     write("fuzz/seeds/extension_manifest/m.toml", b"id = 1")?;
+    write("fuzz/seeds/project_files/vlie.toml", b"[java]")?;
+    write("fuzz/seeds/project_files/a.editorconfig", b"[*]")?;
+    write("fuzz/seeds/project_files/project.json", b"{}")?;
+    write("extensions/a/a.star", b"A = 1")?;
     let jars = root.join("crates/vlie-stubs/tests/fixtures");
     fs::create_dir_all(&jars)?;
-    for (jar, entry) in [("classes", "p/A.class"), ("resources", "a.txt")] {
-        let mut zip = zip::ZipWriter::new(fs::File::create(jars.join(format!("{jar}.jar")))?);
-        zip.start_file(entry, zip::write::SimpleFileOptions::default())?;
-        zip.write_all(jar.as_bytes())?;
+    let archives: [(&str, &[&str]); 3] = [
+        ("classes.jar", &["p/A.class"]),
+        ("resources.jar", &["a.txt"]),
+        (
+            "library.klib",
+            &[
+                "META-INF/a.kotlin_module",
+                "kotlin/kotlin.kotlin_builtins",
+                "default/linkdata/package_p/0_p.knm",
+                "META-INF/kotlin-project-structure-metadata.json",
+            ],
+        ),
+    ];
+    for (archive, entries) in archives {
+        let mut zip = zip::ZipWriter::new(fs::File::create(jars.join(archive))?);
+        for entry in entries {
+            zip.start_file(*entry, zip::write::SimpleFileOptions::default())?;
+            zip.write_all(entry.as_bytes())?;
+        }
         zip.finish()?;
     }
 
@@ -322,12 +342,36 @@ fn the_seed_step_gives_every_target_its_inputs() -> Result<()> {
         inputs.iter().map(|input| input.to_vec()).collect()
     };
     assert_eq!(seeds("java_parser")?, set(&[b"class A {}", b"class B {}"]));
-    assert_eq!(seeds("kotlin_parser")?, set(&[b"class C"]));
+    assert_eq!(seeds("kotlin_parser")?, set(&[b"class C", b"val c = 1"]));
     assert_eq!(
         seeds("full_pipeline")?,
-        set(&[b"\0class A {}", b"\0class B {}", b"\x01class C"])
+        set(&[
+            b"\0class A {}",
+            b"\0class B {}",
+            b"\x01class C",
+            b"\x02val c = 1"
+        ])
     );
-    assert_eq!(seeds("class_reader")?, set(&[b"classes"]));
+    assert_eq!(seeds("class_reader")?, set(&[b"p/A.class"]));
+    assert_eq!(
+        seeds("kotlin_library")?,
+        set(&[
+            b"\0META-INF/a.kotlin_module",
+            b"\x01kotlin/kotlin.kotlin_builtins",
+            b"\x02default/linkdata/package_p/0_p.knm",
+            b"\x03META-INF/kotlin-project-structure-metadata.json",
+        ])
+    );
+    let archives: BTreeSet<Vec<u8>> = fs::read_dir(&jars)?
+        .map(|entry| Ok(fs::read(entry?.path())?))
+        .collect::<Result<_>>()?;
+    assert_eq!(archives.len(), 3);
+    assert_eq!(seeds("archive_reader")?, archives);
+    assert_eq!(seeds("starlark_source")?, set(&[b"A = 1"]));
+    assert_eq!(
+        seeds("project_files")?,
+        set(&[b"\0[java]", b"\x01[*]", b"\x02{}"])
+    );
     assert_eq!(seeds("extension_manifest")?, set(&[b"id = 1"]));
     assert!(!fuzz(root, "seeds", "unknown")?.status()?.success());
     Ok(())

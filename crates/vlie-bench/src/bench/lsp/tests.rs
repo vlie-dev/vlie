@@ -22,6 +22,48 @@ fn a_measured_file_skips_only_the_projects_own_build_directory() {
     assert_eq!(found, Some(project.join("src/A.java")));
 }
 
+/// A project the command names fails the run when it isn't there, before
+/// anything is measured, also beside one that is. A probe is left out, and the
+/// gate reports the failure in its record.
+#[test]
+fn a_missing_project_the_command_names_fails_the_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let present = tmp.path().join("present");
+    std::fs::create_dir(&present).unwrap();
+    let missing = tmp.path().join("missing");
+    let args = |project: Option<&str>, dir: Vec<PathBuf>, workspace: Option<PathBuf>| LspArgs {
+        project: project.map(str::to_string),
+        corpus: None,
+        workspace,
+        dir,
+        runs: 1,
+        positions: 1,
+        max_unresolved: 0,
+        label: None,
+        gate: false,
+    };
+    let found = |args: LspArgs| targets(&args, tmp.path()).map(|found| found.len());
+
+    assert_eq!(found(args(Some("present"), vec![], None)).unwrap(), 1);
+    for named in [
+        args(Some("missing"), vec![], None),
+        args(None, vec![present.clone(), missing.clone()], None),
+        args(None, vec![present.clone()], Some(missing)),
+    ] {
+        let error = found(named).unwrap_err();
+        assert!(error.to_string().contains("missing"), "{error}");
+    }
+    assert_eq!(
+        found(args(None, vec![], None)).unwrap(),
+        probe::PROBES.len()
+    );
+    let gated = LspArgs {
+        gate: true,
+        ..args(Some("missing"), vec![], None)
+    };
+    assert_eq!(found(gated).unwrap(), 1);
+}
+
 /// The server's configuration request takes one value per item asked.
 #[test]
 fn a_configuration_request_is_answered_per_item() {
@@ -336,8 +378,7 @@ fn a_tokens_file_is_the_one_nearest_a_thousand_lines() {
                 let text = "//\n".repeat(*lines);
                 std::fs::write(project.join(format!("{name}.{language}")), text).unwrap();
             }
-            tokens::tokens_file(&project, language)
-                .unwrap()
+            tokens::nearest(&source_files(&project, language).unwrap())
                 .map(|file| file.file_stem().unwrap().to_string_lossy().into_owned())
         };
 
@@ -407,8 +448,8 @@ fn short_document_selection_enforces_the_thousand_line_limit() {
         std::fs::write(dir.join(name), "// line\n".repeat(lines)).unwrap();
     }
     assert_eq!(
-        measured_file_up_to(dir, "java", SHORT_DOCUMENT_LINES).unwrap(),
-        Some(dir.join("target.java"))
+        largest_up_to(&source_files(dir, "java").unwrap(), SHORT_DOCUMENT_LINES),
+        Some(dir.join("target.java").as_path())
     );
 }
 
@@ -441,7 +482,10 @@ fn a_selection_that_misses_a_source_fails() {
             [(1, dir.join(format!("A.{language}")))]
         );
         assert!(measured_file(&dir.join("missing"), language).is_err());
-        assert_eq!(tokens::tokens_file(dir, language).unwrap(), None);
+        assert_eq!(
+            tokens::nearest(&source_files(dir, language).unwrap()),
+            None
+        );
     }
 }
 

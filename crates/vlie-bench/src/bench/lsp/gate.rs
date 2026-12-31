@@ -109,6 +109,10 @@ struct SoakTarget {
 pub(super) fn kotlin_sites(file: &Path, text: &str) -> Vec<Site> {
     let parse = parse_kotlin(text, ParseMode::Full);
     let root = SyntaxNode::new_root(parse.green().clone());
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(at, _)| at + 1))
+        .collect();
+    let line_of = |offset: usize| starts.partition_point(|&start| start <= offset) - 1;
     root.descendants()
         .filter(|node| {
             matches!(
@@ -130,21 +134,21 @@ pub(super) fn kotlin_sites(file: &Path, text: &str) -> Vec<Site> {
                 .filter_map(|element| element.into_token())
                 .find(|token| token.kind() == SyntaxKind::IDENT)?;
             let offset = usize::from(token.text_range().start());
-            let here = sample::position(text, offset);
-            let line = u32::try_from(here["line"].as_u64()?).ok()?;
+            let line = line_of(offset);
             if !node.ancestors().any(|ancestor| {
                 matches!(
                     ancestor.kind(),
                     SyntaxKind::KT_BLOCK | SyntaxKind::KT_LAMBDA_EXPR
-                ) && sample::position(text, usize::from(ancestor.text_range().start()))["line"]
-                    .as_u64()
-                    .is_some_and(|start| start < u64::from(line))
+                ) && line_of(usize::from(ancestor.text_range().start())) < line
             }) {
                 return None;
             }
             Some(Site {
                 file: file.to_path_buf(),
-                position: Pos(line, u32::try_from(here["character"].as_u64()?).ok()?),
+                position: Pos(
+                    u32::try_from(line).ok()?,
+                    u32::try_from(text[starts[line]..offset].encode_utf16().count()).ok()?,
+                ),
                 expected: Expected::Label(token.text().to_string()),
             })
         })

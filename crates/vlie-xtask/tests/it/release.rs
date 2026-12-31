@@ -198,6 +198,9 @@ fn release_workflow_tag_check_rejects_already_tagged_and_reused_versions() {
     for (tags, status) in [
         ("v0.0.2\n", 1),
         ("v0.0.2-pre-alpha\n", 1),
+        // Tags outside the release policy hold the number as well.
+        ("v0.0.2-rc.1\n", 1),
+        ("v0.0.2+build.7\n", 1),
         ("v0.0.1\nunrelated\n", 0),
     ] {
         let mut child = Command::new(xtask())
@@ -513,6 +516,72 @@ fn apply_leaves_manifests_and_skills_untouched_on_invalid_frontmatter() {
         .output()
         .unwrap();
     assert!(status.stdout.is_empty());
+}
+
+#[test]
+fn apply_fails_before_writing_when_a_manifest_keeps_its_old_version() {
+    for (name, text) in [
+        ("Cargo.toml", "[workspace]\nmembers = []\n"),
+        ("editors/zed/extension.toml", "version = '0.0.1'\n"),
+        (
+            "editors/neovim/lua/vlie/version.lua",
+            "return \"0.0.1\"\n",
+        ),
+        ("grammars/package.json", r#"{"version":"0.0.1"}"#),
+        (
+            "editors/vscode/package.json",
+            r#"{"version": "0.0.1", "description": "Vlie server."}"#,
+        ),
+    ] {
+        let dir = release_repo(true).unwrap();
+        write(dir.path(), name, text).unwrap();
+        git(dir.path(), &["commit", "-qam", "chore(fixture): change"]).unwrap();
+        let result = prepare(dir.path(), &["--apply", "--version", "0.0.2-pre-alpha"]).unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(1), "{name}: {stderr}");
+        assert!(stderr.contains(name), "{name}: {stderr}");
+        let status = Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert!(status.stdout.is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn prepare_refuses_a_version_the_changelog_already_has() {
+    for heading in ["## [0.0.2-pre-alpha]", "## 0.0.2-pre-alpha - 2026-12-01"] {
+        let changelog =
+            format!("## [Unreleased]\n\n### Fixed\n\n- Manual entry.\n\n{heading}\n\nOld.\n");
+        let root = repo(&["v0.0.1"], &[("CHANGELOG.md", &changelog)]).unwrap();
+        let result = prepare(root.path(), &[]).unwrap();
+        assert_eq!(result.status.code(), Some(1), "{heading}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("already has a section"),
+            "{heading}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn acceptance_refuses_to_run_against_another_daemon() {
+    let assets = tempfile::tempdir().unwrap();
+    for (name, value) in [
+        ("VLIE_DAEMON_ADDRESS", "unix:///nonexistent/vlied.sock"),
+        ("VLIE_DAEMON_ENABLED", "false"),
+    ] {
+        let result = Command::new(xtask())
+            .arg("release-acceptance")
+            .arg(assets.path())
+            .arg("1.2.3")
+            .env(name, value)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(name), "{stderr}");
+    }
 }
 
 #[test]

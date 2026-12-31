@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipWriter};
+use zip::{CompressionMethod, DateTime, ZipWriter};
 
 /// Writes the named files of `dir` to a deflated archive.
 pub(super) fn create_zip(archive: &Path, dir: &Path, entries: &[PathBuf]) -> Result<()> {
@@ -21,8 +21,23 @@ pub(super) fn create_zip(archive: &Path, dir: &Path, entries: &[PathBuf]) -> Res
     }
     let file =
         File::create(archive).with_context(|| format!("creating archive {}", archive.display()))?;
+    let written = write_entries(file, dir, entries)
+        .with_context(|| format!("writing archive {}", archive.display()));
+    if written.is_err() {
+        // A cut-off archive must not pass for a finished one.
+        let _ = fs::remove_file(archive);
+    }
+    written
+}
+
+/// Writes `entries` in their order. The same files give the same bytes: no
+/// time and no mode of the build machine is recorded.
+fn write_entries(file: File, dir: &Path, entries: &[PathBuf]) -> Result<()> {
     let mut writer = ZipWriter::new(file);
-    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let options = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .last_modified_time(DateTime::default())
+        .unix_permissions(0o644);
 
     for entry in entries {
         let name = validate_entry_name(entry)?;
@@ -35,9 +50,7 @@ pub(super) fn create_zip(archive: &Path, dir: &Path, entries: &[PathBuf]) -> Res
         io::copy(&mut source, &mut writer).with_context(|| format!("writing zip entry {name}"))?;
     }
 
-    writer
-        .finish()
-        .with_context(|| format!("finalizing archive {}", archive.display()))?;
+    writer.finish().context("finalizing the archive")?;
     Ok(())
 }
 
@@ -84,6 +97,9 @@ mod tests {
         let mut read = BTreeMap::new();
         for idx in 0..archive.len() {
             let mut entry = archive.by_index(idx)?;
+            // No clock of the build machine reaches the archive.
+            assert_eq!(entry.last_modified(), Some(DateTime::default()));
+            assert_eq!(entry.unix_mode().map(|mode| mode & 0o777), Some(0o644));
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes)?;
             read.insert(entry.name()?.into_owned(), bytes);
@@ -105,6 +121,17 @@ mod tests {
         let out = dir.path().join("out.zip");
         assert!(create_zip(&out, dir.path(), &[PathBuf::from("../secret")]).is_err());
         assert!(create_zip(&out, dir.path(), &[PathBuf::from("missing.txt")]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_run_leaves_no_archive() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("LICENSE"), b"Apache-2.0\n")?;
+        let out = dir.path().join("out.zip");
+        let entries = [PathBuf::from("LICENSE"), PathBuf::from("missing.txt")];
+        assert!(create_zip(&out, dir.path(), &entries).is_err());
+        assert!(!out.exists());
         Ok(())
     }
 }

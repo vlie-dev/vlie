@@ -1556,7 +1556,9 @@ fn a_configurable_check_that_is_off_runs_zero_times() {
             );
             Setting::RuleOn
         };
-        let (executions, reported) = run(kind, on);
+        let written = run_placed(kind, on, Placement::Written);
+        let (executions, of_files, of_compilation) = written;
+        let reported = of_files + of_compilation;
         if matches!(
             kind,
             DiagnosticKind::IncompleteClasspath | DiagnosticKind::MissingPlatformLibrary
@@ -1603,13 +1605,18 @@ fn a_configurable_check_that_is_off_runs_zero_times() {
         // A diagnostic of the whole compilation, or of a class file, has no
         // source file to be generated, so its check is the same wherever the
         // fixture lies.
-        let compilation_wide =
-            run_placed(kind, on, Placement::Written).2 > 0 || compilation_wide_check(kind);
-        for placement in [Placement::Generated, Placement::GeneratedOff] {
-            for setting in [on, Setting::Default, Setting::RuleOn] {
-                if compilation_wide {
-                    let (written, file, compilation) =
-                        run_placed(kind, setting, Placement::Written);
+        let compilation_wide = of_compilation > 0 || compilation_wide_check(kind);
+        // `on` is one of the two.
+        for setting in [Setting::Default, Setting::RuleOn] {
+            let as_written = compilation_wide.then(|| {
+                if setting == on {
+                    written
+                } else {
+                    run_placed(kind, setting, Placement::Written)
+                }
+            });
+            for placement in [Placement::Generated, Placement::GeneratedOff] {
+                if let Some((executions, file, compilation)) = as_written {
                     // A code a capture can carry is also checked once in each
                     // file, for the entries positioned in it, which a
                     // generated file turns off.
@@ -1620,7 +1627,7 @@ fn a_configurable_check_that_is_off_runs_zero_times() {
                     };
                     assert_eq!(
                         run_placed(kind, setting, placement),
-                        (written.saturating_sub(in_files), file, compilation),
+                        (executions.saturating_sub(in_files), file, compilation),
                         "{}: {placement:?} under {setting:?} changes a diagnostic with no file",
                         kind.code()
                     );
@@ -1636,10 +1643,9 @@ fn a_configurable_check_that_is_off_runs_zero_times() {
                 );
             }
         }
-        let (executions, file, compilation) = run_placed(kind, on, Placement::Written);
         assert_eq!(
             run_placed(kind, on, Placement::GeneratedOn),
-            (executions, file, compilation),
+            written,
             "{} in generated source with `[lint].generated` on runs as it does in written source",
             kind.code()
         );

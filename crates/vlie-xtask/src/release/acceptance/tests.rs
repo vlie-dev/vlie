@@ -5,6 +5,8 @@
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 #[cfg(unix)]
 use serde_json::{Value, json};
@@ -204,16 +206,30 @@ chmod +x "$HOME/.local/bin/vlie"
     .unwrap();
 
     let original_home = std::env::var("HOME").unwrap_or_default();
+    let mut daemon = None;
     run_scenario_with(
         &assets,
         "1.2.3",
         &root,
         &stub_xtask,
         &orig_path,
-        |_, _, _| Ok(()),
+        |_, project, env| {
+            // A daemon of the scenario's own, which its last client ends.
+            let dir = std::path::PathBuf::from(env.get("VLIE_DAEMON_DIR").unwrap());
+            assert!(dir.starts_with(project.parent().unwrap()));
+            // The daemon refuses a directory below one that others can change.
+            for private in [dir.as_path(), dir.parent().unwrap()] {
+                let mode = fs::metadata(private).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o700, "{}", private.display());
+            }
+            assert_eq!(env.get("VLIE_DAEMON_IDLE_TIMEOUT_SECS").unwrap(), "0");
+            daemon = Some(dir);
+            Ok(())
+        },
         |_, _, _| Ok(()),
     )
     .unwrap();
+    assert!(!daemon.unwrap().exists());
 
     let lines: Vec<String> = fs::read_to_string(&log)
         .unwrap()

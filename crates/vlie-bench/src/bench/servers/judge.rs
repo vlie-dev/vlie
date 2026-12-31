@@ -4,9 +4,12 @@
 //! Turns a server's response into an outcome (SPC-0831, "Outcomes" and
 //! "Expected answers").
 
+use std::time::Instant;
+
 use serde_json::Value;
 
 use super::outcome::Outcome;
+use super::session::seconds;
 use crate::facts::check;
 use crate::facts::positions::Expected;
 use crate::lsp_client::{Response, WaitError};
@@ -16,8 +19,13 @@ pub(crate) fn failure(error: &anyhow::Error) -> Outcome {
     match error.downcast_ref::<WaitError>() {
         Some(WaitError::Timeout) => Outcome::Timeout,
         Some(WaitError::Exited) => Outcome::Crashed,
-        None => Outcome::Error,
+        Some(WaitError::Malformed) | None => Outcome::Error,
     }
+}
+
+/// The sample of a request that `error` kept from being answered.
+pub(crate) fn failed(error: &anyhow::Error) -> (Outcome, Option<f64>) {
+    (failure(error), None)
 }
 
 /// The outcome of `response` under `check`, and the seconds it took when it
@@ -30,7 +38,7 @@ pub(crate) fn judge(
 ) -> (Outcome, Option<f64>) {
     let response = match response {
         Ok(response) => response,
-        Err(error) => return (failure(&error), None),
+        Err(error) => return failed(&error),
     };
     let took = if to_last_byte {
         response.to_last_byte()
@@ -99,10 +107,9 @@ fn check_expected(method: &str, expected: &Expected, answer: &Value) -> bool {
                 .as_ref()
                 .is_some_and(|l| check::location_matches(answer, l))
         }
-        ("textDocument/hover", Expected::Target(target)) => target
-            .type_text
-            .as_ref()
-            .is_none_or(|t| check::hover_contains(answer, t)),
+        ("textDocument/hover", Expected::Target(target)) => {
+            check::hover_contains(answer, target.type_text.as_ref().unwrap_or(&target.name))
+        }
         ("textDocument/references", Expected::Target(target)) => {
             let others: Vec<_> = target
                 .occurrences
@@ -154,18 +161,55 @@ fn check_expected(method: &str, expected: &Expected, answer: &Value) -> bool {
         ("typeHierarchy/supertypes", Expected::Supertypes(names)) => {
             check::supertypes_contain(answer, names).passed
         }
-        // A request whose correctness the site's expectation doesn't decide
-        // passes on any non-null answer; its scenario checks more where it
-        // can.
-        _ => !answer.is_null(),
+        // The site's expectation says nothing about this request, so its
+        // scenario judges the answer by another rule (REQ-3943).
+        _ => false,
     }
+}
+
+/// The outcome of `response` under `check`, timed from `start`, an instant
+/// before its request such as an edit's, to its first byte.
+pub(crate) fn judge_from(
+    response: anyhow::Result<Response>,
+    start: Instant,
+    check: impl FnOnce(&Value) -> bool,
+) -> (Outcome, Option<f64>) {
+    let first = response.as_ref().ok().map(|r| r.first);
+    let (outcome, took) = judge(response, false, check);
+    (outcome, took.and(first.map(|first| seconds(first, start))))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use serde_json::json;
 
     use super::*;
+
+    /// A figure that starts before its request runs to the answer's first
+    /// byte, whatever the check of a large answer takes after it (REQ-3930).
+    #[test]
+    fn a_figure_from_an_edit_ends_at_the_answers_first_byte() {
+        let edited = Instant::now();
+        let at = |ms| edited + Duration::from_millis(ms);
+        let response = Response {
+            result: Ok(json!([])),
+            sent: at(2),
+            first: at(5),
+            last: at(9),
+        };
+        let slow = |_: &Value| {
+            std::thread::sleep(Duration::from_millis(20));
+            true
+        };
+        assert_eq!(
+            judge_from(Ok(response), edited, slow),
+            (Outcome::Passed, Some(0.005))
+        );
+        let gone = judge_from(Err(WaitError::Exited.into()), edited, |_| true);
+        assert_eq!(gone, (Outcome::Crashed, None));
+    }
 
     #[test]
     fn a_completion_passes_only_with_the_expected_label() {
@@ -254,12 +298,42 @@ mod tests {
         ));
     }
 
+    /// A hover passes on what the facts know of the symbol: its type, or its
+    /// name where javac gave no type, and never on no answer at all.
+    #[test]
+    fn a_hover_with_no_known_type_still_has_to_name_the_symbol() {
+        use crate::facts::positions::Target;
+        let expected = Expected::Target(Target {
+            name: "Widget".to_string(),
+            location: None,
+            class_name: None,
+            type_text: None,
+            occurrences: Vec::new(),
+        });
+        let hover = |text: &str| json!({"contents": {"kind": "markdown", "value": text}});
+        let method = "textDocument/hover";
+        assert!(satisfies(method, &expected, &hover("class Widget")));
+        assert!(!satisfies(method, &expected, &hover("class Gadget")));
+        assert!(!satisfies(method, &expected, &Value::Null));
+    }
+
+    /// REQ-3943: a request the expectation says nothing about has no passing
+    /// answer, so a scenario can't time one it didn't check.
+    #[test]
+    fn an_answer_no_expectation_decides_does_not_pass() {
+        let expected = Expected::Empty;
+        for answer in [json!([]), json!([{"startLine": 1, "endLine": 2}])] {
+            assert!(!satisfies("textDocument/foldingRange", &expected, &answer));
+        }
+    }
+
     #[test]
     fn a_wait_error_maps_to_its_outcome() {
         let timeout: anyhow::Error = WaitError::Timeout.into();
         let exited: anyhow::Error = WaitError::Exited.into();
         assert_eq!(failure(&timeout), Outcome::Timeout);
         assert_eq!(failure(&exited), Outcome::Crashed);
+        assert_eq!(failure(&WaitError::Malformed.into()), Outcome::Error);
         assert_eq!(failure(&anyhow::anyhow!("other")), Outcome::Error);
     }
 }

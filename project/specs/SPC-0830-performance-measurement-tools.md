@@ -842,11 +842,12 @@ is, so such a record compares only with one that names the same machine.
   projects. Captures peak RSS via external `time`
   (`crates/vlie-corpus/src/rusage.rs`), memo bytes via `VLIE_MEMORY=1`,
   stub cache disk bytes (`REQ-3914`), and `VLIE_PHASES=1` phase
-  timings/work counts when `--jobs 1`. It requires the `Cold run` line
-  to state whether the classpath prefetch was joined and records it as
-  the `prefetch_joined` figure (`1` joined, `0` not). It rejects a
-  report whose `VLIE_PHASES=1` ` prefetch joined=` record is malformed
-  or contradicts that line. Writes
+  timings/work counts when `--jobs 1`. It requires the `Analyzed` line
+  to state the source and classpath size with at least one file, and the
+  `Cold run` line to state whether the classpath prefetch was joined and
+  records it as the `prefetch_joined` figure (`1` joined, `0` not). It
+  rejects a report whose `VLIE_PHASES=1` ` prefetch joined=` record is
+  malformed or contradicts that line. Writes
   `target/bench/<revision>-<label>.json`.
 - **`bench attach`:** Generates a committed 10,000-file Java repository
   with a `pom.xml` and a linked Git worktree with 10 modified files in a
@@ -856,13 +857,18 @@ is, so such a record compares only with one that names the same machine.
   `--runs` (default 5) sibling attach trials (evicting the sibling
   between trials) measuring time to first diagnostics on a modified
   sibling file against the 200 ms budget alongside the daemon RSS delta,
-  `shared_entries`, and `delta_files`. Writes
-  `target/bench/<revision>-<label>.json` (default label `attach`).
+  `shared_entries`, and `delta_files`, which the daemon must state for
+  the sibling. The daemon stops with the measurement, also when it
+  fails; one that doesn't stop within 10 s fails a measurement that
+  succeeded. No daemon setting of the caller's environment reaches it.
+  Writes `target/bench/<revision>-<label>.json` (default label
+  `attach`).
 - **`bench daemon`:** Runs `disruptor`, `hikaricp`, `vavr`,
   `jackson-databind`, and `pmd` (`REQ-0774`) with workspace persistence
-  disabled (`VLIE_STORE=0`), using one isolated daemon. It chooses the
-  most referenced renamable declaration of a designated public member
-  for each project, then primes and measures one-file check, references,
+  disabled (`VLIE_STORE=0`), using one isolated daemon that starts and
+  stops as the one of `bench attach` does. It chooses the most
+  referenced renamable declaration of a designated public member for
+  each project, then primes and measures one-file check, references,
   rename preview, and broad workspace symbol search. Every operation
   compares at least five fresh `--no-daemon` processes with five calls
   to the retained workspace, checking answer equality and that each warm
@@ -969,13 +975,13 @@ is, so such a record compares only with one that names the same machine.
   test checks that the formatter rewrites every method of both files, so
   a pass that returned its input unchanged would not count as
   formatting. `--file` formats the `.java`, `.kt` or `.kts` files given
-  instead. Each file gets one untimed pass that initializes its
-  frontend, then `--runs` timed passes (default `20`). Each file also
-  reports a `range` figure: parse, whole-file print and trimming to the
-  enclosing statement for a range request at the middle of the file
-  (`REQ-1424`). The report gives the minimum and spread against the 100
-  ms budget and gates nothing. Writes
-  `target/bench/<revision>-<label>.json`.
+  instead, each parsed as the source file or script it is. Each file
+  gets one untimed pass that initializes its frontend, then `--runs`
+  timed passes (default `20`). Each file also reports a `range` figure:
+  parse, whole-file print and trimming to the enclosing statement for a
+  range request at the middle of the file (`REQ-1424`). The report gives
+  the minimum and spread against the 100 ms budget and gates nothing.
+  Writes `target/bench/<revision>-<label>.json`.
 - **`bench workspace` and hidden `vlie bench workspace`:** Assembly
   (`cargo xtask bench workspace` in `vlie-bench`) is split from
   measurement (hidden `vlie bench workspace` in
@@ -1017,14 +1023,15 @@ is, so such a record compares only with one that names the same machine.
 For startup evaluation, use `cargo xtask bench workspace --files 50000`
 with an output workspace of that size. The benchmark reuses the
 assembled sources and model when the output already holds
-`.vlie/project.json`. Before the first timing child it clears the
-isolated XDG cache base under `.vlie/cache/workspace-bench`, which
-contains both the salted workspace store and the library cache. The
-parent holds a workspace benchmark lock through all children, so another
-invocation measuring the same workspace waits before clearing either
-cache. The timing children share that isolated cache base, so the first
-starts with both caches empty and the later children reuse the data it
-writes. Cache reset and index write failures abort the measurement.
+`.vlie/project.json`, and refuses an output directory that holds files
+and no model. Before the first timing child it clears the isolated XDG
+cache base under `.vlie/cache/workspace-bench`, which contains both the
+salted workspace store and the library cache. The parent holds a
+workspace benchmark lock through all children, so another invocation
+measuring the same workspace waits before clearing either cache. The
+timing children share that isolated cache base, so the first starts with
+both caches empty and the later children reuse the data it writes. Cache
+reset and index write failures abort the measurement.
 
 The report counts indexed physical source files once, even when several
 compilations use one file. It gives the first child's time to
@@ -1163,7 +1170,8 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   `--jobs 1` (`REQ-3917`), prints a table of changed `Unit::Count`
   figures, each the highest of all runs (including non-zero counters
   present in `base` that are absent from `change`, reported with a
-  change value of `0`), and prints the exact
+  change value of `0`), lists the timing and memory figures and projects
+  only one record has, and prints the exact
   `cargo flamegraph --profile dist` command for each regressed project
   (`REQ-7413`). Records under `target/bench/` are never committed.
 
@@ -1500,16 +1508,22 @@ execution count when disabled).
 | A change alters work or check counts on `tests/counting/`                             | `counts` test fails until `tests/counting/counts.txt` is regenerated and reviewed                                                                                                                                                |
 | A configurable diagnostic lacks a fixture in `disabled_checks.rs`                     | `disabled_checks` test panics and names the diagnostic code                                                                                                                                                                      |
 | A probe project is absent under `tests/.cache/check-corpus/`                          | Default probe runs (`bench check`, `bench edit`, `bench flow`, `bench infer`, `bench lsp` without `--gate`) skip it with a warning and fail when no targets remain; explicit `--project` and `bench lsp --gate` fail immediately |
+| `bench lsp` lacks a `--project`, `--dir` or `--workspace` it was given                | Without `--gate`, fails before measuring anything when one is absent, and fails when one has no Java or Kotlin file of up to 5,000 lines. With `--gate`, the record keeps the failure and the command fails                      |
 | A local benchmark receives zero `--runs`, `--positions`, `--files`, or `--iterations` | Bails before running with an error naming the invalid flag                                                                                                                                                                       |
 | A saved record's `--label` is empty or contains `/`, `\`, or `..`                     | `Record::save` bails before writing so output cannot escape `target/bench/`                                                                                                                                                      |
 | `bench check --cold` or `bench edit --cold` fails to clear the stub cache             | Non-`NotFound` filesystem errors abort the run before timing and save no benchmark record                                                                                                                                        |
+| `bench check` cannot size the stub cache                                              | The run fails instead of recording a smaller cache. An absent cache is zero bytes                                                                                                                                                |
 | `bench workspace` encounters an absent or unreadable source root                      | An absent configured source root (as `SPC-0160` allows) contributes zero files; any other traversal error aborts assembly                                                                                                        |
+| `bench workspace` output holds files and no `.vlie/project.json`                      | Refuses to assemble over the leftovers of an interrupted run, whose files are hard links to the corpus sources                                                                                                                   |
 | `bench parse` receives a missing, unreadable, or empty corpus dir                     | Bails with an actionable error before timing                                                                                                                                                                                     |
 | `bench keystroke` receives an unsupported extension or > 4 GiB file                   | Rejects extensions outside `.java`/`.kt`/`.kts` and oversized inputs before parsing                                                                                                                                              |
 | External `time` is unavailable or rejects both reporter flags                         | Local benchmarks omit peak RSS. The reference memory check fails.                                                                                                                                                                |
 | `vlie check` timing output cannot be parsed                                           | `bench check` / `bench edit` fails and prints stderr                                                                                                                                                                             |
+| `vlie check` analyzes no file                                                         | `bench check` fails and prints stderr                                                                                                                                                                                            |
 | `bench edit` cannot find `target/<own-profile>/vlie`                                  | Refuses to run and prints the matching `cargo build --profile ...` command (`REQ-9463`)                                                                                                                                          |
+| `bench edit` cannot read a source it chooses the edited file from                     | The run fails instead of editing another file. A source that is not UTF-8 is never chosen                                                                                                                                        |
 | `bench compare` receives different `kind` records                                     | Bails and refuses to compare                                                                                                                                                                                                     |
+| `bench compare` receives records that share no timing or memory figure                | Refuses to compare and names what only one record measured                                                                                                                                                                       |
 | `bench compare` receives records that don't compare                                   | Prints the comparison table with a warning, or refuses for `lsp-gate`                                                                                                                                                            |
 | A report needs an artifact that is missing, or a file of one doesn't parse            | The report names the artifact, writes its files, and exits non-zero                                                                                                                                                              |
 | The previous performance snapshot has another `schema_version`                        | The report warns and shows no changes                                                                                                                                                                                            |

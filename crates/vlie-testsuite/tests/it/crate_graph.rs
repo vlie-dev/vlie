@@ -8,6 +8,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use vlie_gold::layer::workspace_root;
+
+use crate::sources;
+
 /// Each crate's layer, lowest first. A crate's `[dependencies]` and
 /// `[build-dependencies]` name only crates of a lower layer.
 const LAYERS: &[(&str, i8)] = &[
@@ -55,7 +59,7 @@ fn layer_of(name: &str) -> i8 {
 }
 
 fn crates_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    workspace_root().join("crates")
 }
 
 /// Every workspace crate, the root package included, with the workspace crates
@@ -65,7 +69,7 @@ fn dependencies(sections: &[&str]) -> BTreeMap<String, Vec<String>> {
     let members = std::fs::read_dir(crates_dir())
         .expect("the crates directory must be readable")
         .map(|entry| entry.expect("a crates entry must be readable").path());
-    for dir in members.chain([crates_dir().join("..")]) {
+    for dir in members.chain([workspace_root().to_path_buf()]) {
         let manifest = dir.join("Cargo.toml");
         if !manifest.is_file() {
             continue;
@@ -111,6 +115,9 @@ fn dependencies_flow_to_lower_layers_only() {
     let graph = dependencies(&["dependencies", "build-dependencies"]);
     for krate in graph.keys() {
         layer_of(krate);
+    }
+    for (krate, _) in LAYERS {
+        assert!(graph.contains_key(*krate), "LAYERS names no crate {krate}");
     }
     for (krate, named) in &graph {
         for dependency in named {
@@ -159,25 +166,31 @@ fn workspace_bridge_sits_above_both_inputs() {
     }
 }
 
+/// The part of a source file above its test module. Tests write fixtures and
+/// read them back. A `#[cfg(test)]` item before the module, such as a
+/// test-only helper or a test module in a file of its own, doesn't end it.
+fn above_the_tests(text: &str) -> &str {
+    text.split("#[cfg(test)]\nmod tests {")
+        .next()
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_test_module_in_its_own_file_hides_no_code_below_it() {
+    let text = "#[cfg(test)]\nmod tests;\n\nfn read() {}\n\n\
+                #[cfg(test)]\nmod tests {\n    fn fixture() {}\n}\n";
+    let code = above_the_tests(text);
+    assert!(code.contains("fn read()"), "{code}");
+    assert!(!code.contains("fn fixture()"), "{code}");
+}
+
 /// REQ-1008: apart from the extension loader, which reads Starlark
 /// extension files and no source text, `vlie-workspace` reads no file from
 /// the filesystem itself: source text arrives through `vlie_vfs::DiskReader`.
 #[test]
 fn workspace_reads_source_text_through_the_vfs_only() {
-    fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).expect("a source directory must be readable") {
-            let path = entry.expect("a source entry must be readable").path();
-            if path.is_dir() {
-                rust_files(&path, found);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                found.push(path);
-            }
-        }
-    }
     let source = crates_dir().join("vlie-workspace/src");
-    let mut files = Vec::new();
-    rust_files(&source, &mut files);
-    assert!(!files.is_empty(), "vlie-workspace sources must be found");
+    let files = sources::rust_files(&source, |_| false);
     // Each sentinel must be reached by the production-code scan in its
     // source-relative stage, even when a test-only item precedes it.
     let mut stages = [
@@ -192,14 +205,8 @@ fn workspace_reads_source_text_through_the_vfs_only() {
         if relative == Path::new("extensions.rs") {
             continue;
         }
-        let text = std::fs::read_to_string(&file).expect("a source file must be readable");
-        // Tests write fixtures and read them back; the check covers code
-        // above the test module of each file. A `#[cfg(test)]` item before
-        // it, such as a test-only helper, doesn't end the scan.
-        let code = text
-            .split("#[cfg(test)]\nmod tests")
-            .next()
-            .unwrap_or_default();
+        let text = sources::read(&file);
+        let code = above_the_tests(&text);
         for (stage, sentinel, visited) in &mut stages {
             if relative == Path::new(*stage) {
                 assert!(

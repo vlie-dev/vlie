@@ -132,17 +132,28 @@ fn notices(root: &Path, platform: &Platform) -> Result<Vec<u8>> {
 }
 
 /// Writes a `.tar.gz` whose files belong to root. The executables get their
-/// mode here, because an artifact download drops it.
+/// mode here, because an artifact download drops it. The same content gives the
+/// same archive: it records no time, owner, or umask of this machine.
 fn create_tar(archive: &Path, stage: &Path, entries: &[PathBuf]) -> Result<()> {
-    let file = File::create(archive).with_context(|| format!("creating {}", archive.display()))?;
+    let folder = archive.parent().context("the archive has no folder")?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        // Those of any new file, where a temporary one is private.
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    // Moved when it is complete, so a failure leaves no part of an archive.
+    let file = builder
+        .tempfile_in(folder)
+        .with_context(|| format!("creating a file in {}", folder.display()))?;
     let mut tar = tar::Builder::new(GzEncoder::new(file, Compression::default()));
     for entry in entries {
         let mut source = File::open(stage.join(entry))?;
-        let metadata = source.metadata()?;
-        let modified = metadata.modified()?.duration_since(std::time::UNIX_EPOCH)?;
         let mut header = tar::Header::new_gnu();
-        header.set_size(metadata.len());
-        header.set_mtime(modified.as_secs());
+        header.set_size(source.metadata()?.len());
+        header.set_mtime(0);
         header.set_uid(0);
         header.set_gid(0);
         let text = [LICENSE, NOTICES]
@@ -152,7 +163,9 @@ fn create_tar(archive: &Path, stage: &Path, entries: &[PathBuf]) -> Result<()> {
         tar.append_data(&mut header, entry, &mut source)
             .with_context(|| format!("adding {}", entry.display()))?;
     }
-    tar.into_inner()?.finish()?;
+    let file = tar.into_inner()?.finish()?;
+    file.persist(archive)
+        .with_context(|| format!("creating {}", archive.display()))?;
     Ok(())
 }
 
@@ -299,6 +312,8 @@ fn target(out: &Path, name: &str, is_file: bool) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, SystemTime};
+
     use super::*;
 
     fn stage(files: &[&str]) -> tempfile::TempDir {
@@ -357,6 +372,39 @@ mod tests {
             })
             .collect();
         assert_eq!(headers, [(0o755, 0, 0), (0o644, 0, 0)]);
+    }
+
+    #[test]
+    fn an_archive_depends_only_on_the_content_of_its_files() {
+        for (name, file) in [("darwin-x64", "vlie"), ("win32-x64", "vlie.exe")] {
+            let platform = Platform::find(name).unwrap();
+            let [first, second] = [1_000_000_000, 1_500_000_000].map(|seconds| {
+                let from = stage(&[file, LICENSE]);
+                for file in [file, LICENSE] {
+                    let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+                    let file = File::options().write(true).open(from.path().join(file));
+                    file.unwrap().set_modified(modified).unwrap();
+                }
+                let archive = from.path().join(platform.archive("1.2.3"));
+                let entries = entries(&[file, LICENSE]);
+                if platform.is_windows() {
+                    zip_archive::create_zip(&archive, from.path(), &entries).unwrap();
+                } else {
+                    create_tar(&archive, from.path(), &entries).unwrap();
+                }
+                fs::read(archive).unwrap()
+            });
+            assert!(first == second, "{name}");
+        }
+    }
+
+    /// What a failed run leaves behind could be uploaded as the archive.
+    #[test]
+    fn an_interrupted_archive_leaves_no_file() {
+        let (from, to) = (stage(&["vlie"]), stage(&[]));
+        let archive = to.path().join("a.tar.gz");
+        assert!(create_tar(&archive, from.path(), &entries(&["vlie", LICENSE])).is_err());
+        assert_eq!(fs::read_dir(to.path()).unwrap().count(), 0);
     }
 
     #[test]

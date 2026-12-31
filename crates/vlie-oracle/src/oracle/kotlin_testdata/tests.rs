@@ -45,7 +45,10 @@ fn suite_filter_separates_pure_kotlin_from_mixed_tests() {
     )
     .unwrap();
     assert_eq!(all.len(), 2);
-    assert_eq!(skipped_all, 1);
+    assert_eq!(
+        skipped_all,
+        BTreeMap::from([("for another platform than the JVM", 1)])
+    );
 
     let (kotlin, skipped_kt, _) = stage_tests(
         std::slice::from_ref(&src),
@@ -56,7 +59,13 @@ fn suite_filter_separates_pure_kotlin_from_mixed_tests() {
     )
     .unwrap();
     assert_eq!(kotlin.len(), 1);
-    assert_eq!(skipped_kt, 2);
+    assert_eq!(
+        skipped_kt,
+        BTreeMap::from([
+            ("for another platform than the JVM", 1),
+            ("outside the suite", 1)
+        ])
+    );
     assert!(!kotlin[0].bundle.is_mixed());
 
     let (mixed, skipped_mx, _) = stage_tests(
@@ -68,8 +77,39 @@ fn suite_filter_separates_pure_kotlin_from_mixed_tests() {
     )
     .unwrap();
     assert_eq!(mixed.len(), 1);
-    assert_eq!(skipped_mx, 2);
+    assert_eq!(
+        skipped_mx,
+        BTreeMap::from([
+            ("for another platform than the JVM", 1),
+            ("outside the suite", 1)
+        ])
+    );
     assert!(mixed[0].bundle.is_mixed());
+}
+
+/// A file's name in the report is its own, so no two tests add to one
+/// file's figures.
+#[test]
+fn inputs_of_one_name_keep_their_tests_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let inputs = ["x/tests", "y/tests"].map(|input| {
+        let input = dir.path().join(input);
+        fs::create_dir_all(&input).unwrap();
+        fs::write(input.join("a.kt"), "fun f() {}\n").unwrap();
+        input
+    });
+
+    let (tests, _, _) = stage_tests(
+        &inputs,
+        KotlinSuite::All,
+        Shard::ALL,
+        &dir.path().join("w"),
+        &fake_stdlib(dir.path()),
+    )
+    .unwrap();
+
+    assert_eq!(tests.len(), 2);
+    assert_ne!(tests[0].name, tests[1].name);
 }
 
 /// The shards of one suite run every matching test exactly once between
@@ -100,7 +140,7 @@ fn shards_partition_the_matching_tests() {
             &stdlib,
         )
         .unwrap();
-        assert_eq!(skipped, 1, "shard {shard}");
+        assert_eq!(skipped.values().sum::<usize>(), 1, "shard {shard}");
         seen.extend(tests.into_iter().map(|t| t.modules[0].files[0].0.clone()));
     }
     seen.sort();
@@ -136,6 +176,7 @@ fun use(l: Lib) = l
         "multi.kt",
         bundle,
         &fake_stdlib(dir.path()),
+        "",
     )
     .unwrap();
     let config = vlie_project::load_project_config(&staged.project_dir)
@@ -174,6 +215,7 @@ actual class Foo
         "kmp.kt",
         bundle,
         &fake_stdlib(dir.path()),
+        "",
     )
     .unwrap();
 
@@ -248,7 +290,7 @@ fn staged_friend_bundle_records_friend_compilations_and_skips_non_jvm_kmp() {
     )
     .unwrap();
     assert_eq!(staged.len(), 1);
-    assert_eq!(skipped, 1);
+    assert_eq!(skipped.values().sum::<usize>(), 1);
 
     let config = vlie_project::load_project_config(&staged[0].project_dir)
         .unwrap()

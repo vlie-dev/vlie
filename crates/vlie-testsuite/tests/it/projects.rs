@@ -17,7 +17,7 @@
 use std::path::Path;
 
 use vlie_common::Language;
-use vlie_gold::layer::{discover_projects, fixture_language, workspace_root};
+use vlie_gold::layer::{assert_sidecar, discover_projects, fixture_language, workspace_root};
 
 fn check_project(dir: &Path) {
     let mut paths: Vec<_> = std::fs::read_dir(dir)
@@ -55,7 +55,7 @@ fn check_project(dir: &Path) {
         .hir()
         .infer()
         .finish();
-    expect_test::expect_file![dir.join("project.gold")].assert_eq(&output);
+    assert_sidecar(&dir.join("project.gold"), &output);
 }
 
 #[test]

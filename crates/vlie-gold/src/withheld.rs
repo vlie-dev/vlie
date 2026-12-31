@@ -73,14 +73,15 @@ impl GoldWriter {
     ) -> Option<&'static str> {
         let all_in = |known: &[&str]| codes.iter().all(|code| known.contains(&code.as_str()));
         let follow_on = codes.iter().all(|code| follows_a_parse(code));
-        let Some((index, at)) = self.recorded_position(diagnostic) else {
+        if diagnostic.line == 0 {
             // javac gives no position to an error about a module it can't
             // complete, for which a descriptor without its declaration is
             // already reported.
             let incomplete =
                 (0..self.files().len()).any(|i| self.reports_a_missing_module(i, reported));
             return (follow_on && incomplete).then_some(FOLLOW_ON);
-        };
+        }
+        let (index, at) = self.recorded_position(diagnostic)?;
         let file = self.source_file(index);
         let errors: Vec<&Diagnostic> = reported
             .get(index)?
@@ -313,7 +314,8 @@ impl GoldWriter {
     }
 
     /// The index of the Java file and the offset in it of a recorded
-    /// position, or `None` for one of the compilation, which no file holds.
+    /// position, or `None` for one outside the files Vlie analyzes, such as in
+    /// a `sourcepath/` file.
     fn recorded_position(&self, diagnostic: &VerdictDiagnostic) -> Option<(usize, TextSize)> {
         let index = self
             .files()
@@ -323,15 +325,16 @@ impl GoldWriter {
         if file.language != Language::Java {
             return None;
         }
+        // The end of the file is on the line after its last one.
+        let mut lines = file.content.split_inclusive('\n');
         let mut start = 0;
-        for line in file
-            .content
-            .split_inclusive('\n')
-            .take(diagnostic.line - file.first_line - 1)
-        {
-            start += line.len();
+        for _ in 0..diagnostic.line - file.first_line - 1 {
+            start += lines.next()?.len();
         }
-        let line = file.content[start..].lines().next().unwrap_or_default();
+        let line = lines
+            .next()
+            .and_then(|line| line.lines().next())
+            .unwrap_or_default();
         let offset = start + javac_column_offset(line, diagnostic.column);
         let offset = TextSize::from(u32::try_from(offset).ok()?);
         Some((index, offset))
@@ -391,6 +394,9 @@ impl GoldWriter {
                         .is_some_and(|t| t.text_range().start() == at);
                 return bounds_the_body && node.parent().is_some_and(|d| reported_whole(&d));
             }
+            if !holds_operands(node.kind()) {
+                return false;
+            }
             let starts_here = written_range(&node).start() == at
                 || node
                     .children_with_tokens()
@@ -407,7 +413,6 @@ impl GoldWriter {
                         && node.text_range().contains_range(error.range)
                 });
             starts_here
-                && holds_operands(node.kind())
                 && (missing_qualified_name || node.children().any(|c| names_an_error(&c)))
         })
     }
@@ -902,6 +907,17 @@ mod tests {
         );
         assert_eq!(withheld(&incomplete, (2, 11), "J08001", None), None);
         assert_eq!(withheld(body, (1, 11), "J06007", None), None);
+    }
+
+    /// Vlie reports nothing in a file it doesn't analyze, so no requirement
+    /// withholds an error recorded there.
+    #[test]
+    fn an_error_outside_the_analyzed_files_is_not_withheld() {
+        let source = "//! workspace-classpath: incomplete\n// ===== file: A.java =====\n\
+                      class A { Missing a; }\n// ===== file: sourcepath/B.java =====\n\
+                      class B { Missing b; }\n";
+        assert_eq!(withheld(source, (3, 11), "J06007", None), Some("REQ-1113"));
+        assert_eq!(withheld(source, (5, 11), "J06007", None), None);
     }
 
     #[test]

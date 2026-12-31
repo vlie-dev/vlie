@@ -60,7 +60,7 @@ pub(crate) struct JavacManifest {
 }
 
 /// Where Vlie and `javac` differ on a file, or that they do not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum JavacOutcome {
     /// Both accept, or both reject with error positions within the tolerance.
@@ -104,6 +104,8 @@ pub(crate) struct VlieVerdict {
 /// A loaded manifest, indexed by path.
 #[derive(Debug, Default)]
 pub(crate) struct JavacVerdicts {
+    /// Number of Java files `javac` judged.
+    files: usize,
     rejected: FxHashMap<String, Rejection>,
 }
 
@@ -162,6 +164,7 @@ impl JavacManifest {
 
     fn into_verdicts(self) -> JavacVerdicts {
         JavacVerdicts {
+            files: self.files,
             rejected: self
                 .rejected
                 .into_iter()
@@ -176,12 +179,26 @@ fn manifest_sources(current: &[UpstreamSource]) -> Vec<ManifestSource> {
         .iter()
         .map(|source| ManifestSource {
             repo: source.repo.to_string(),
-            git_ref: source.pin.name().to_string(),
+            git_ref: source.git_ref.to_string(),
         })
         .collect()
 }
 
 impl JavacVerdicts {
+    /// What to tell the user when a scan of the whole Java cache found
+    /// another number of files than `javac` judged. A file the manifest never
+    /// saw counts as accepted, so its rejection by `javac` goes unnoticed.
+    pub(crate) fn coverage_warning(&self, scanned: usize) -> Option<String> {
+        (scanned != self.files).then(|| {
+            format!(
+                "the javac manifest judges {} Java file(s), but the cache holds {scanned}; \
+                 a file it does not judge counts as accepted. Run `cargo xtask corpus dump` \
+                 to regenerate it",
+                self.files
+            )
+        })
+    }
+
     /// Compares `vlie` with the manifest for the project at `path`, or `None`
     /// for a project the manifest does not judge.
     pub(crate) fn compare(&self, path: &str, vlie: VlieVerdict) -> Option<JavacComparison> {
@@ -217,6 +234,7 @@ mod tests {
 
     fn verdicts(rejected: &[(&str, Option<u32>)]) -> JavacVerdicts {
         JavacVerdicts {
+            files: 0,
             rejected: rejected
                 .iter()
                 .map(|(path, position)| {
@@ -317,13 +335,23 @@ mod tests {
     }
 
     #[test]
+    fn a_manifest_of_another_number_of_files_is_reported() {
+        let current = upstream_sources("java").unwrap();
+        let verdicts = JavacManifest::new(25, 3, &current, vec![]).into_verdicts();
+        assert_eq!(verdicts.coverage_warning(3), None);
+        let warning = verdicts.coverage_warning(5).unwrap();
+        assert!(warning.contains("judges 3 Java file(s)"), "{warning}");
+        assert!(warning.contains("holds 5"), "{warning}");
+    }
+
+    #[test]
     fn parse_rejects_a_manifest_from_other_sources() {
         let current = upstream_sources("java").unwrap();
         let ok = JavacManifest::new(25, 3, &current, vec![]);
         let raw = serde_json::to_string(&ok).unwrap();
         assert!(JavacManifest::parse(&raw, &current).is_ok());
 
-        let stale = raw.replace(current[0].pin.name(), "0000000");
+        let stale = raw.replace(current[0].git_ref, "0000000");
         let err = JavacManifest::parse(&stale, &current).unwrap_err();
         assert!(
             err.to_string().contains("different upstream sources"),

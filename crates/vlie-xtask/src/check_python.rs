@@ -5,13 +5,14 @@
 //! documented allowlist and corpus/test-data trees, and calls of Python in the
 //! workflows, the local actions, and `tools/`.
 
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::sync::LazyLock;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use regex::Regex;
+
+use crate::workspace::git;
 
 /// Every tracked `.py` file permitted outside corpus and test-data trees,
 /// paired with the reason it remains in Python.
@@ -189,23 +190,6 @@ fn git_ls_files(root: &Path) -> Result<Vec<String>> {
         .filter(|entry| !entry.is_empty())
         .map(|entry| String::from_utf8_lossy(entry).into_owned())
         .collect())
-}
-
-fn git<I, S>(cwd: &Path, args: I) -> Result<Vec<u8>>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<OsStr>,
-{
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .stderr(std::process::Stdio::inherit())
-        .output()
-        .context("running git")?;
-    if !output.status.success() {
-        bail!("git failed: {}", output.status);
-    }
-    Ok(output.stdout)
 }
 
 #[cfg(test)]

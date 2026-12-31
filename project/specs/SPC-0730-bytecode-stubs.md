@@ -2,7 +2,7 @@
 id: SPC-0730
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-1175,
@@ -196,7 +196,9 @@ parses raw class bytes with `cafebabe`:
   entries that name each other. It leaves method code undecoded, as
   javac's `ClassReader` does, so a switch's stated size allocates
   nothing and faulty code does not reject a class. The readers that need
-  a method's string constants walk its instructions themselves.
+  a method's string constants walk its instructions themselves. It
+  refuses a class whose annotation values or attributes nest more than
+  64 deep, because `cafebabe` reads them by recursion.
 - `MethodParameters` supplies optional names in signature order. The
   reader drops synthetic and mandated slots if doing so aligns the list
   with a shorter signature. It discards an unalignable list.
@@ -249,7 +251,8 @@ parses raw class bytes with `cafebabe`:
   clauses (overriding erased `Exceptions`), and enclosing class type
   arguments on inner-class suffixes (`Lp/Outer<TT;>.Inner<TU;>;`).
   Descriptors serve as the fallback when no `Signature` attribute is
-  present.
+  present or it is malformed, which one with types nested more than 128
+  deep or an array of over 255 dimensions (JVMS 4.3.2) is.
 - **Member filtering and access:** `ACC_SYNTHETIC` fields and methods,
   `ACC_BRIDGE` methods, and `<clinit>` initializers are dropped during
   parsing. `ACC_ENUM` fields become `MemberKind::EnumConstant`.
@@ -618,6 +621,10 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   total, with a 64 MiB limit on each entry. Built-ins and module
   mappings in a JAR share the budget. A klib manifest and its fragments
   share one budget.
+- **Unpacked size of an entry:** a class file, a module descriptor and a
+  JAR manifest are read at most 64 MiB, whatever size the archive
+  states. A larger class file is an error, and a larger descriptor or
+  manifest counts as absent.
 
 ## Failure paths
 

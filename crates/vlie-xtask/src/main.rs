@@ -47,7 +47,7 @@ mod verify;
 mod workspace;
 mod worktree;
 
-use std::process::{Command as Process, ExitCode};
+use std::process::{Command as Process, ExitCode, ExitStatus};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -212,7 +212,7 @@ fn main() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::WorktreeSeed(args) => {
-            worktree::run(args)?;
+            worktree::run(&args)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Corpus(f) => forward("vlie-corpus", "corpus", f),
@@ -235,11 +235,18 @@ fn forward(package: &str, job: &str, forwarded: Forwarded) -> Result<ExitCode> {
     let status = command
         .status()
         .with_context(|| format!("running `cargo run -p {package}`"))?;
-    Ok(match status.code() {
-        Some(0) => ExitCode::SUCCESS,
-        Some(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
-        None => ExitCode::FAILURE,
-    })
+    Ok(exit_code(status))
+}
+
+/// The status a child ended with, as this process's own.
+fn exit_code(status: ExitStatus) -> ExitCode {
+    #[cfg(unix)]
+    let signal = std::os::unix::process::ExitStatusExt::signal(&status);
+    #[cfg(not(unix))]
+    let signal = None::<i32>;
+    // A shell reports a child that a signal ended as 128 and the signal.
+    let code = status.code().or(signal.map(|signal| 128 + signal));
+    ExitCode::from(code.and_then(|code| u8::try_from(code).ok()).unwrap_or(1))
 }
 
 fn release_result(result: Result<()>) -> Result<ExitCode> {
@@ -249,5 +256,25 @@ fn release_result(result: Result<()>) -> Result<ExitCode> {
             eprintln!("release: {error:#}");
             Ok(ExitCode::FAILURE)
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn run(script: &str) -> ExitCode {
+        let status = Process::new("sh").args(["-c", script]).status();
+        exit_code(status.expect("a shell"))
+    }
+
+    /// The caller of a forwarded job sees the job's own status, and of a job
+    /// that a signal ended, 128 and the signal, as from a shell.
+    #[test]
+    fn a_forwarded_job_keeps_its_exit_status() {
+        for code in [0, 1, 2, 101, 255] {
+            assert_eq!(run(&format!("exit {code}")), ExitCode::from(code));
+        }
+        assert_eq!(run("kill -TERM $$"), ExitCode::from(143));
     }
 }

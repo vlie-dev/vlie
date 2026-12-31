@@ -44,7 +44,8 @@ pub(crate) use kind::is_java_type;
 
 // ── Entry points ──────────────────────────────────────────────────────────────
 
-/// Lower function/constructor parameters to HIR PatId list.
+/// Lower function/constructor parameters to HIR PatId list. A compact
+/// constructor's are its record's components (JLS 8.10.4.2).
 pub(crate) fn lower_params<'db>(
     ctx: &mut LoweringCtx<'db>,
     func_node: &SyntaxNode,
@@ -52,7 +53,9 @@ pub(crate) fn lower_params<'db>(
     let Some(param_list) =
         child_node(func_node, SyntaxKind::PARAM_LIST).and_then(java::ParamList::cast)
     else {
-        return Box::new([]);
+        return compact_constructor_components(func_node)
+            .map(|component| lower_param(ctx, &component))
+            .collect();
     };
     param_list
         .params()
@@ -60,6 +63,19 @@ pub(crate) fn lower_params<'db>(
         .map(|p| lower_param(ctx, p.syntax()))
         .collect::<Vec<_>>()
         .into_boxed_slice()
+}
+
+/// The components of the record whose compact constructor `node` is, or none
+/// for another declaration.
+fn compact_constructor_components(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+    Some(node)
+        .filter(|node| {
+            node.kind() == SyntaxKind::CONSTRUCTOR_DECL
+                && child_node(node, SyntaxKind::PARAM_LIST).is_none()
+        })
+        .and_then(|node| java::RecordDecl::cast(node.parent()?.parent()?))
+        .into_iter()
+        .flat_map(|record| record.components().collect::<Vec<_>>())
 }
 
 fn lower_param<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> PatId<'db> {

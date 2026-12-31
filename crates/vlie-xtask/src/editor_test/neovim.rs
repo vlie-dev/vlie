@@ -14,7 +14,7 @@ use std::process::{Command, ExitCode};
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -29,6 +29,9 @@ const LSP_TOKEN_TYPES: &str = "namespace type class enum interface struct typePa
     string number regexp operator decorator";
 const LSP_TOKEN_MODIFIERS: &str = "declaration definition readonly static deprecated abstract \
     async modification documentation defaultLibrary";
+
+/// What `editors/neovim/e2e.lua` prints once every step of it passed.
+const E2E_DONE: &str = "Vlie dependency navigation and the deliberate diagnostic arrived";
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a constant pattern compiles")
@@ -458,26 +461,46 @@ pub(super) fn run_e2e(root: &Path) -> Result<()> {
         None => root.join("target/release"),
     };
     for name in ["maven", "gradle"] {
-        let directory = tempfile::Builder::new()
-            .prefix(&format!("vlie-nvim-{name}-"))
-            .tempdir()?;
-        let workspace = directory.path().join("workspace");
-        copy_tree(&fixtures.join(name), &workspace)?;
-        let mut command = Command::new("nvim");
-        command
-            .args(["--headless", "-u", "NONE", "-i", "NONE", "-l"])
-            .arg(client.join("e2e.lua"))
-            .current_dir(&workspace)
-            .env("VLIE_NVIM_CLIENT", &client)
-            .env("XDG_DATA_HOME", directory.path().join("data"))
-            .env("XDG_STATE_HOME", directory.path().join("state"))
-            .env("VLIE_E2E_PROJECT", &workspace)
-            .env("PATH", path_with_first(&binaries)?);
-        let finished = run_within(&mut command, Duration::from_secs(360), false)?;
-        if !finished.status.success() {
-            bail!("the {name} end-to-end run exited {}", finished.status);
-        }
+        run_e2e_project(Path::new("nvim"), &client, &fixtures.join(name), &binaries)?;
     }
+    Ok(())
+}
+
+/// Runs the end-to-end script of `client` in `nvim` on a fresh copy of
+/// `fixture`, with the `vlie` of the directory `binaries`.
+fn run_e2e_project(nvim: &Path, client: &Path, fixture: &Path, binaries: &Path) -> Result<()> {
+    let name = fixture
+        .file_name()
+        .context("a fixture has a name")?
+        .to_string_lossy();
+    let directory = tempfile::Builder::new()
+        .prefix(&format!("vlie-nvim-{name}-"))
+        .tempdir()?;
+    let workspace = directory.path().join("workspace");
+    copy_tree(fixture, &workspace)?;
+    let mut command = Command::new(nvim);
+    command
+        .args(["--headless", "-u", "NONE", "-i", "NONE", "-l"])
+        .arg(client.join("e2e.lua"))
+        .current_dir(&workspace)
+        .env("VLIE_NVIM_CLIENT", client)
+        .env("XDG_DATA_HOME", directory.path().join("data"))
+        .env("XDG_STATE_HOME", directory.path().join("state"))
+        .env("VLIE_E2E_PROJECT", &workspace)
+        .env("PATH", path_with_first(binaries)?);
+    let finished = run_within(&mut command, Duration::from_secs(360), true)?;
+    let output = format!("{}{}", finished.stdout, finished.stderr);
+    println!("{}", output.trim_end());
+    ensure!(
+        finished.status.success() && output.contains(E2E_DONE),
+        "the {name} end-to-end run ended with {} and {} its end",
+        finished.status,
+        if output.contains(E2E_DONE) {
+            "reached"
+        } else {
+            "didn't reach"
+        }
+    );
     Ok(())
 }
 
@@ -529,7 +552,7 @@ mod tests {
             nvim: Some(PathBuf::from("nvim")),
             server: None,
         };
-        let failing = || -> Result<Option<OsString>> { bail!("java didn't answer") };
+        let failing = || -> Result<Option<OsString>> { Err(anyhow::anyhow!("java didn't answer")) };
         let error = run_spec(
             &repository_root(),
             false,
@@ -541,6 +564,34 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.to_string(), "java didn't answer");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_end_to_end_run_passes_only_when_its_script_reached_the_end() {
+        let directory = tempfile::tempdir().unwrap();
+        let fixture = directory.path().join("maven");
+        std::fs::create_dir(&fixture).unwrap();
+        // What the script the job runs prints last.
+        let script =
+            std::fs::read_to_string(repository_root().join("editors/neovim/e2e.lua")).unwrap();
+        let last = script
+            .lines()
+            .rev()
+            .find_map(|line| line.trim().strip_prefix("print('")?.strip_suffix("')"))
+            .expect("the script prints its result");
+        for (body, passes) in [
+            (format!("echo '{last}' >&2"), true),
+            (format!("echo '{last}'"), true),
+            ("echo 'Vlie project sync completed'".to_owned(), false),
+            ("exit 0".to_owned(), false),
+            (format!("echo '{last}'; exit 1"), false),
+        ] {
+            let nvim = directory.path().join("nvim");
+            vlie_test_support::write_executable(&nvim, format!("#!/bin/sh\n{body}\n")).unwrap();
+            let result = run_e2e_project(&nvim, directory.path(), &fixture, directory.path());
+            assert_eq!(result.is_ok(), passes, "{body}: {result:?}");
+        }
     }
 
     #[test]

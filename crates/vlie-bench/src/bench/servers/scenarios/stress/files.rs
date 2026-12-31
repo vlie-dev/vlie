@@ -49,10 +49,26 @@ const REGISTRATION_WAIT: Duration = Duration::from_secs(5);
 const UNNOTIFIED_FIGURE: &str = "written file to symbol, no notification";
 
 pub(super) fn run(session: &mut Session<'_>) {
-    created(session, "Q1", true);
-    deleted(session);
+    if offered(session, "Q1", "workspaceSymbolProvider") {
+        created(session, "Q1", true);
+    }
+    if offered(session, "Q2", "referencesProvider") {
+        deleted(session);
+    }
     renamed(session);
-    mass_change(session);
+    if offered(session, "Q4", "workspaceSymbolProvider") {
+        mass_change(session);
+    }
+}
+
+/// Whether the server offers `capability`, which scenario `id` reads its
+/// figure from; `not offered` is recorded when it doesn't (REQ-3945).
+fn offered(session: &mut Session<'_>, id: &str, capability: &str) -> bool {
+    let offered = session.offers(capability);
+    if let (Some(spec), false) = (catalog::find(id), offered) {
+        session.record(spec, spec.title, ONCE, (Outcome::NotOffered, None));
+    }
+    offered
 }
 
 /// Q5: a session of its own, started after the main one has finished on the
@@ -74,16 +90,20 @@ pub(crate) fn unwatched_discovery(
     let log = log.with_extension("q5.log");
     let mut session = Session::start_with(desc, ctx, facts, (&log, "warm"), &capabilities)
         .map_err(|e| judge::failure(&e))?;
-    if !session.offers_within("workspaceSymbolProvider", REGISTRATION_WAIT) {
-        session.record(spec, UNNOTIFIED_FIGURE, ONCE, (Outcome::NotOffered, None));
-    } else {
-        match ready(&mut session) {
-            Ok(()) => created(&mut session, "Q5", false),
-            Err(outcome) => session.record(spec, UNNOTIFIED_FIGURE, ONCE, (outcome, None)),
-        }
+    match discoverable(&mut session) {
+        Ok(()) => created(&mut session, "Q5", false),
+        Err(outcome) => session.record(spec, UNNOTIFIED_FIGURE, ONCE, (outcome, None)),
     }
-    let (results, _) = session.finish();
-    Ok(results.into_iter().filter(|r| r.id == "Q5").collect())
+    Ok(session.finish().into_iter().filter(|r| r.id == "Q5").collect())
+}
+
+/// Wait until the server offers workspace symbol and has read the project,
+/// or return the outcome Q5 has instead of a time.
+fn discoverable(session: &mut Session<'_>) -> Result<(), Outcome> {
+    if !session.offers_within("workspaceSymbolProvider", REGISTRATION_WAIT)? {
+        return Err(Outcome::NotOffered);
+    }
+    ready(session)
 }
 
 /// Wait until workspace symbol finds the public type of the first file Q5
@@ -197,26 +217,24 @@ fn symbol_found(
 /// none sent, from the write (Q5). Q5's figure names whether the server
 /// registered a watcher of its own.
 fn created(session: &mut Session<'_>, id: &str, notify: bool) {
+    let figure = if notify {
+        "created file to symbol"
+    } else {
+        UNNOTIFIED_FIGURE
+    };
     let Some(anchor) = closed_sources(session, 1).into_iter().next() else {
-        return;
+        return record(session, id, figure, (Outcome::NoSite, None));
     };
     let name = format!("VlieBenchCreated{id}");
     let path = anchor.file.with_file_name(format!("{name}.java"));
     let package = std::fs::read_to_string(&anchor.file)
         .map(|t| package_line(&t))
         .unwrap_or_default();
-    let figure = if notify {
-        "created file to symbol"
-    } else {
-        UNNOTIFIED_FIGURE
-    };
     if !notify && let Some(outcome) = unwatched_precondition(session.client.notifications()) {
         return record(session, id, figure, (outcome, None));
     }
-    // A write the harness can't make is its own failure, not the server's
-    // answer, so it records nothing.
-    if std::fs::write(&path, format!("{package}public class {name} {{\n}}\n")).is_err() {
-        return;
+    if let Err(e) = std::fs::write(&path, format!("{package}public class {name} {{\n}}\n")) {
+        return record(session, id, figure, judge::failed(&e.into()));
     }
     let written = Instant::now();
     let since = if notify {
@@ -234,7 +252,7 @@ fn created(session: &mut Session<'_>, id: &str, notify: bool) {
             Ok(at) => (Outcome::Passed, Some(seconds(at, since))),
             Err(outcome) => (outcome, None),
         },
-        Err(e) => (judge::failure(&e), None),
+        Err(e) => judge::failed(&e),
     };
     record(session, id, figure, sample);
     let _ = std::fs::remove_file(&path);
@@ -307,7 +325,7 @@ fn deleted(session: &mut Session<'_>) {
     };
     let uri = match session.open(&site.file) {
         Ok(uri) => uri,
-        Err(e) => return record(session, "Q2", FIGURE, (judge::failure(&e), None)),
+        Err(e) => return record(session, "Q2", FIGURE, judge::failed(&e)),
     };
     let Ok(text) = std::fs::read_to_string(&doomed) else {
         return;
@@ -335,7 +353,7 @@ fn deleted(session: &mut Session<'_>) {
                 Err(outcome) => (outcome, None),
             }
         }
-        Err(e) => (judge::failure(&e), None),
+        Err(e) => judge::failed(&e),
     };
     record(session, "Q2", FIGURE, sample);
     let _ = std::fs::write(&doomed, text);
@@ -494,7 +512,7 @@ fn mass_change(session: &mut Session<'_>) {
             Ok(at) => (Outcome::Passed, Some(seconds(at, since))),
             Err(outcome) => (outcome, None),
         },
-        Err(e) => (judge::failure(&e), None),
+        Err(e) => judge::failed(&e),
     };
     record(session, "Q4", FIGURE, sample);
     for (path, text) in &files {
@@ -507,6 +525,7 @@ fn mass_change(session: &mut Session<'_>) {
 mod tests {
     use super::*;
     use crate::bench::servers::session::registration;
+    use crate::bench::servers::session::tests::Fixture;
 
     /// REQ-3996: a server that registers a watcher although the client
     /// declared no watched-file registration waits for events Q5 withholds,
@@ -522,6 +541,41 @@ mod tests {
         let other = [registration("textDocument/completion", json!({}))];
         assert_eq!(unwatched_precondition(&other), None);
         assert_eq!(unwatched_precondition(&[]), None);
+    }
+
+    /// REQ-3945: nothing is sent to a server that doesn't offer the request
+    /// a figure is read from.
+    #[test]
+    fn a_file_change_nobody_can_ask_about_is_not_offered() {
+        let source = ("A.java", "class A {}\n");
+        let fixture = Fixture::new(&[source], &[]);
+        let mut session = fixture.session(json!({}), |_| None);
+        run(&mut session);
+        for id in ["Q1", "Q2", "Q3", "Q4"] {
+            assert_eq!(session.outcomes(id), [Outcome::NotOffered], "{id}");
+        }
+    }
+
+    /// REQ-3944: a server that exits before it registers workspace symbol
+    /// didn't decline to offer it.
+    #[test]
+    fn a_crash_before_a_registration_is_q5_s_outcome() {
+        let fixture = Fixture::new(&[], &[]);
+        let mut dead = fixture.dead_session(json!({}));
+        assert_eq!(discoverable(&mut dead), Err(Outcome::Crashed));
+        let mut broken = fixture.broken_session();
+        assert_eq!(discoverable(&mut broken), Err(Outcome::Error));
+    }
+
+    /// REQ-4012: Q5 runs in a session of its own, where nothing else gives
+    /// it a row when the project has no file to write beside.
+    #[test]
+    fn a_project_without_a_closed_source_gives_q5_no_site() {
+        let fixture = Fixture::new(&[], &[]);
+        let offered = json!({"workspaceSymbolProvider": true});
+        let mut session = fixture.session(offered, |_| Some(Ok(json!([]))));
+        created(&mut session, "Q5", false);
+        assert_eq!(session.outcomes("Q5"), [Outcome::NoSite]);
     }
 
     #[test]

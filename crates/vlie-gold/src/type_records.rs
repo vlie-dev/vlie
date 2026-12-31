@@ -19,7 +19,7 @@ use vlie_common::{FixtureCompiler, Language, ReferencePins};
 mod corpus;
 
 /// The types inferred under the fixture's actual compilation configuration.
-pub fn collect(writer: &GoldWriter) -> Vec<TypeRecord> {
+pub(crate) fn collect(writer: &GoldWriter) -> Vec<TypeRecord> {
     let db = writer.test_db().db();
     let mut records = Vec::new();
     for (index, file) in writer.files().iter().enumerate() {
@@ -43,7 +43,10 @@ pub fn collect(writer: &GoldWriter) -> Vec<TypeRecord> {
 }
 
 /// Versions selected by the fixture's actual compiler options.
-pub fn compiler_versions(writer: &GoldWriter, pins: &ReferencePins) -> BTreeMap<String, String> {
+pub(crate) fn compiler_versions(
+    writer: &GoldWriter,
+    pins: &ReferencePins,
+) -> BTreeMap<String, String> {
     let mut compilers = BTreeMap::new();
     let header = writer.header();
     if writer
@@ -70,7 +73,7 @@ pub fn compiler_versions(writer: &GoldWriter, pins: &ReferencePins) -> BTreeMap<
 
 /// Read and validate a required sidecar. Missing, malformed and stale
 /// records all name the command that captures them again.
-pub fn read_snapshot(
+pub(crate) fn read_snapshot(
     fixture: &Path,
     whole: &[u8],
     compilers: &BTreeMap<String, String>,
@@ -110,7 +113,11 @@ pub fn check_fixture(fixture: &Path, whole: &[u8], writer: &GoldWriter) -> Vec<S
 }
 
 /// Check the compiler observations required for every types-layer fixture.
-pub fn check_required_fixture(fixture: &Path, whole: &[u8], writer: &GoldWriter) -> Vec<String> {
+pub(crate) fn check_required_fixture(
+    fixture: &Path,
+    whole: &[u8],
+    writer: &GoldWriter,
+) -> Vec<String> {
     let pins = reference_pins();
     let snapshot = match read_snapshot(fixture, whole, &compiler_versions(writer, pins)) {
         Ok(snapshot) => snapshot,

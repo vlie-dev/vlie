@@ -23,88 +23,224 @@ const PRELUDE: &str = include_str!("prelude.star");
 /// The deepest call stack an evaluation may build, which bounds recursion.
 const MAX_CALL_STACK: usize = 200;
 
-/// The most tokens one expression may chain, summed over the brackets it
-/// sits in. The parser and the compiler recurse on an expression's shape, so
-/// an unbounded chain (`1 + 1 + ...`, `[[[...]]]`) overflows the native stack
+/// The deepest a source may nest: the tokens of an expression, summed over the
+/// brackets and the lambdas it sits in, and the blocks and `elif` branches
+/// around it. The parser and the compiler recurse on a source's shape, so an
+/// unbounded chain (`1 + 1 + ...`, `[[[...]]]`) overflows the native stack
 /// and aborts the process, which no budget or `catch_unwind` contains.
 pub const MAX_EXPRESSION_DEPTH: usize = 500;
 
-/// Whether `source` holds an expression deeper than `limit`: the tokens since
-/// the last separator (`,`, `:`, `;`, or a line end outside brackets) at each
-/// open bracket level, summed. Strings and comments count as one token or
-/// none.
-fn expression_deeper_than(source: &str, limit: usize) -> bool {
+/// Refuses a `source` that nests deeper than [`MAX_EXPRESSION_DEPTH`], and an
+/// f-string, whose expressions the parser reads before it finds that
+/// [`dialect`] has none. It walks the tokens as the parser's lexer splits
+/// them, so what looks nested inside a string or a comment isn't.
+fn check_nesting(name: &str, source: &str) -> Result<(), LoadError> {
     let bytes = source.as_bytes();
-    let (mut stack, mut run, mut outer, mut i) = (Vec::<usize>::new(), 0usize, 0usize, 0usize);
-    while i < bytes.len() {
-        let byte = bytes[i];
+    let mut nesting = Nesting::default();
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
         match byte {
-            b'#' => {
-                while i < bytes.len() && bytes[i] != b'\n' {
-                    i += 1;
-                }
-                continue;
+            b' ' | b'\t' | b'\r' => i += 1,
+            b'\n' => {
+                nesting.end_line(bytes, i + 1);
+                i += 1;
             }
-            quote @ (b'"' | b'\'') => {
-                let triple = bytes[i..].starts_with(&[quote; 3]);
-                i += if triple { 3 } else { 1 };
-                while i < bytes.len() {
-                    if bytes[i] == b'\\' {
-                        i += 2;
-                        continue;
-                    }
-                    if triple && bytes[i..].starts_with(&[quote; 3]) {
-                        i += 3;
-                        break;
-                    }
-                    if !triple && (bytes[i] == quote || bytes[i] == b'\n') {
-                        i += 1;
-                        break;
-                    }
-                    i += 1;
-                }
-                run += 1;
+            b'#' => i += line_length(&bytes[i..]),
+            // The line goes on after the line end.
+            b'\\' if bytes[i + 1..].starts_with(b"\n") => i += 2,
+            b'\\' if bytes[i + 1..].starts_with(b"\r\n") => i += 3,
+            b'"' | b'\'' => {
+                i += string_length(&bytes[i..]);
+                nesting.token();
             }
             b'(' | b'[' | b'{' => {
-                stack.push(run + 1);
-                outer += run + 1;
-                run = 0;
+                nesting.open();
                 i += 1;
             }
             b')' | b']' | b'}' => {
-                if let Some(opened) = stack.pop() {
-                    outer -= opened;
-                    run = opened;
-                }
+                nesting.close();
                 i += 1;
             }
             b',' | b';' | b':' => {
-                run = 0;
+                nesting.separator(byte);
                 i += 1;
             }
-            b'\n' => {
-                if stack.is_empty() {
-                    run = 0;
+            c if is_word(c) => {
+                let start = i;
+                i += bytes[i..].iter().take_while(|&&c| is_word(c)).count();
+                let word = &bytes[start..i];
+                if matches!(word, b"f" | b"fr") && matches!(bytes.get(i), Some(b'"' | b'\'')) {
+                    let line = 1 + source[..start].matches('\n').count();
+                    return Err(LoadError::Starlark(format!(
+                        "{name}:{line}: a string can't be an f-string; use `format()`"
+                    )));
                 }
-                i += 1;
-            }
-            b' ' | b'\t' | b'\r' => i += 1,
-            c if c.is_ascii_alphanumeric() || c == b'_' => {
-                run += 1;
-                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
-                    i += 1;
-                }
+                nesting.word(word);
             }
             _ => {
-                run += 1;
+                nesting.token();
                 i += 1;
             }
         }
-        if outer + run > limit {
-            return true;
+        if nesting.depth() > MAX_EXPRESSION_DEPTH {
+            return Err(LoadError::TooDeep);
         }
     }
-    false
+    Ok(())
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// The length of `text` up to its first line end.
+fn line_length(text: &[u8]) -> usize {
+    text.iter()
+        .position(|byte| *byte == b'\n')
+        .unwrap_or(text.len())
+}
+
+/// The length of the string literal `text` starts with, up to the line end or
+/// the end of the source when nothing closes it.
+fn string_length(text: &[u8]) -> usize {
+    let quote = text[0];
+    let triple = text.starts_with(&[quote; 3]);
+    let mut i = if triple { 3 } else { 1 };
+    while i < text.len() {
+        if text[i] == b'\\' {
+            // An escaped line end continues the string, also one of two bytes.
+            i += if text[i + 1..].starts_with(b"\r\n") {
+                3
+            } else {
+                2
+            };
+        } else if triple && text[i..].starts_with(&[quote; 3]) {
+            return i + 3;
+        } else if !triple && (text[i] == quote || text[i] == b'\n') {
+            return i + 1;
+        } else {
+            i += 1;
+        }
+    }
+    text.len()
+}
+
+/// How deep the parser is in a source, counted token by token.
+#[derive(Default)]
+struct Nesting {
+    /// The indented blocks around the statement.
+    blocks: Vec<Block>,
+    /// The `elif` branches of the statements around the statement, each of
+    /// which the parser reads inside the one before it.
+    branches: usize,
+    /// Whether the next word starts a statement.
+    at_statement: bool,
+    /// The levels of the open brackets.
+    brackets: Vec<Level>,
+    /// The depth of the levels in `brackets`, each with its bracket.
+    outer: usize,
+    level: Level,
+}
+
+/// An indented block, or the top level, whose indentation is 0.
+struct Block {
+    indentation: usize,
+    /// The `elif` branches so far of the block's current statement.
+    branches: usize,
+}
+
+/// The depth within one pair of brackets, or outside all.
+#[derive(Default)]
+struct Level {
+    /// The tokens since the last separator.
+    run: usize,
+    /// The depth of the lambdas whose body is being read.
+    held: usize,
+    /// The lambdas whose parameters are being read, each up to its `:`.
+    parameters: usize,
+}
+
+impl Nesting {
+    fn depth(&self) -> usize {
+        self.blocks.len() + self.branches + self.outer + self.level.held + self.level.run
+    }
+
+    fn token(&mut self) {
+        self.at_statement = false;
+        self.level.run += 1;
+    }
+
+    fn word(&mut self, word: &[u8]) {
+        if self.at_statement
+            && let Some(block) = self.blocks.last_mut()
+        {
+            if word == b"elif" {
+                block.branches += 1;
+                self.branches += 1;
+            } else if word != b"else" {
+                self.branches -= std::mem::take(&mut block.branches);
+            }
+        }
+        self.token();
+        if word == b"lambda" {
+            self.level.held += std::mem::take(&mut self.level.run);
+            self.level.parameters += 1;
+        }
+    }
+
+    fn separator(&mut self, separator: u8) {
+        self.level.run = 0;
+        if self.level.parameters == 0 {
+            self.level.held = 0;
+        } else if separator == b':' {
+            self.level.parameters -= 1;
+        }
+    }
+
+    fn open(&mut self) {
+        self.token();
+        let level = std::mem::take(&mut self.level);
+        self.outer += level.run + level.held;
+        self.brackets.push(level);
+    }
+
+    fn close(&mut self) {
+        if let Some(level) = self.brackets.pop() {
+            self.outer -= level.run + level.held;
+            self.level = level;
+        }
+    }
+
+    /// Ends the statement at a line end outside brackets. `bytes` continue at
+    /// `next` with the next line, whose indentation says which blocks end.
+    fn end_line(&mut self, bytes: &[u8], next: usize) {
+        if !self.brackets.is_empty() {
+            return;
+        }
+        self.level = Level::default();
+        let rest = &bytes[next..];
+        let indentation = rest
+            .iter()
+            .take_while(|byte| matches!(byte, b' ' | b'\t' | b'\r'))
+            .count();
+        if matches!(rest.get(indentation), None | Some(b'\n' | b'#')) {
+            return;
+        }
+        self.at_statement = true;
+        while let Some(ended) = self.blocks.pop_if(|block| block.indentation > indentation) {
+            self.branches -= ended.branches;
+        }
+        if self
+            .blocks
+            .last()
+            .is_none_or(|block| block.indentation < indentation)
+        {
+            self.blocks.push(Block {
+                indentation,
+                branches: 0,
+            });
+        }
+    }
 }
 
 /// How much a plugin may do in one call: ticks, one per function call and
@@ -147,7 +283,7 @@ pub enum LoadError {
     NotPlugin,
     #[error("the entry file is larger than {MAX_SOURCE_BYTES} bytes")]
     TooLarge,
-    #[error("the entry file holds an expression more than {MAX_EXPRESSION_DEPTH} tokens deep")]
+    #[error("the entry file nests more than {MAX_EXPRESSION_DEPTH} tokens deep")]
     TooDeep,
 }
 
@@ -302,9 +438,7 @@ pub fn parse(name: &str, source: &str) -> Result<AstModule, LoadError> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(LoadError::TooLarge);
     }
-    if expression_deeper_than(source, MAX_EXPRESSION_DEPTH) {
-        return Err(LoadError::TooDeep);
-    }
+    check_nesting(name, source)?;
     AstModule::parse(name, source.to_owned(), &dialect())
         .map_err(|e| LoadError::Starlark(e.to_string()))
 }

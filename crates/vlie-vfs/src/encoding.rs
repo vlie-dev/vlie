@@ -851,6 +851,45 @@ mod tests {
         assert_eq!(decode(&SourceEncoding::utf8(), &bytes).0.len(), 8193);
     }
 
+    /// A source file holds any bytes at all, so each encoding decodes every
+    /// byte string and puts a U+FFFD where it reports a sequence.
+    #[test]
+    fn any_bytes_decode_with_each_sequence_at_a_replacement_character() {
+        // A linear congruential generator, seeded so that a failure repeats.
+        let mut state = 4075_u64;
+        let mut random = |below: usize| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(state >> 33).unwrap() % below
+        };
+        // Lead and trail bytes of multi-byte encodings, escapes and surrogates.
+        let edges = b"\x00\x1B$(B\x80\xA0\xC0\xC3\xD8\xDC\xE0\xED\xEF\xBB\xBF\xF0\xF4\xFF";
+        let own = ["UTF-8", "US-ASCII", "ISO-8859-1", "windows-1252", "none"];
+        let utf16 = ["UTF-16", "UTF-16BE", "UTF-16LE"];
+        let names = WHATWG.iter().map(|(name, _)| *name);
+        for name in names.chain(own).chain(utf16) {
+            let encoding = SourceEncoding::javac(Some(name));
+            for _ in 0..500 {
+                let bytes: Vec<u8> = (0..random(24))
+                    .map(|_| match random(3) {
+                        0 => u8::try_from(random(256)).unwrap(),
+                        _ => edges[random(edges.len())],
+                    })
+                    .collect();
+                let decoded = encoding.decode(&bytes);
+                for sequence in decoded.undecodable.iter().flat_map(|u| &u.sequences) {
+                    let at = sequence.offset as usize;
+                    let rest = decoded.text.get(at..);
+                    assert!(
+                        rest.is_some_and(|rest| rest.starts_with(REPLACEMENT)),
+                        "{name}: {bytes:02X?} has no replacement at {at}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn an_empty_file_decodes_to_nothing() {
         assert_eq!(SourceEncoding::utf8().decode(b""), Decoded::default());

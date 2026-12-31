@@ -77,20 +77,27 @@ pub(crate) fn pinned_version(root: &Path) -> Result<String> {
     Ok(pins(root)?.javac.version)
 }
 
-/// The home of a JDK whose javac is `version`: `given`, `JAVA_HOME`, the JDK
-/// on `PATH`, or the cached download, whichever is first to match, and a
-/// fresh download into the cache when none does.
-pub(crate) fn reference_jdk(given: Option<&Path>, version: &str) -> Result<PathBuf> {
+/// The home of a JDK whose javac is `version` and which the machine has:
+/// `given`, `JAVA_HOME`, the JDK on `PATH`, or the cached download, whichever
+/// is first to match.
+pub(crate) fn installed_jdk(given: Option<&Path>, version: &str) -> Option<PathBuf> {
     let candidates = [
         given.map(Path::to_path_buf),
         env::var_os("JAVA_HOME").map(PathBuf::from),
         home_on_path(),
         Some(cached_home(version)),
     ];
-    for home in candidates.into_iter().flatten() {
-        if javac_version(&home).as_deref() == Some(version) {
-            return Ok(home);
-        }
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|home| javac_version(home).as_deref() == Some(version))
+}
+
+/// The home of a JDK whose javac is `version`: the [`installed_jdk`], or a
+/// fresh download into the cache when there is none.
+pub(crate) fn reference_jdk(given: Option<&Path>, version: &str) -> Result<PathBuf> {
+    if let Some(home) = installed_jdk(given, version) {
+        return Ok(home);
     }
     if let Some(home) = given {
         bail!(
@@ -213,6 +220,12 @@ fn platform() -> Result<(&'static str, &'static str)> {
     Ok((os, arch))
 }
 
+/// The directory beside `target` that a download of `version` unpacks into,
+/// one per release: `with_extension` would drop the last number.
+pub(crate) fn staging_of(target: &Path, version: &str) -> PathBuf {
+    target.with_file_name(format!("{version}.partial"))
+}
+
 /// Download the Temurin JDK `version` into the cache and return its home.
 fn download(version: &str) -> Result<PathBuf> {
     let (os, arch) = platform()?;
@@ -232,7 +245,7 @@ fn download(version: &str) -> Result<PathBuf> {
     let target = cached_home(version);
     // Unpack beside the target and move it into place whole, so a run
     // stopped part-way never leaves a JDK the version check would accept.
-    let staging = target.with_extension("partial");
+    let staging = staging_of(&target, version);
     if staging.exists() {
         fs::remove_dir_all(&staging).with_context(|| format!("removing {}", staging.display()))?;
     }

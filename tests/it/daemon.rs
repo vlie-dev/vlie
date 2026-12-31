@@ -15,7 +15,7 @@ use vlie_testsuite::RuntimeDir;
 
 use self::process::{is_running, kill};
 
-mod address;
+pub(crate) mod address;
 mod ends;
 mod log;
 mod management;
@@ -1349,8 +1349,6 @@ fn agent_hook_git_baseline_keeps_other_working_tree_edits() {
 #[cfg(unix)]
 #[test]
 fn a_sync_runs_with_its_clients_allowed_environment() {
-    use std::os::unix::fs::PermissionsExt as _;
-
     let home = Home::new();
     let project = tempfile::tempdir().unwrap();
     let root = project.path().canonicalize().unwrap();
@@ -1360,16 +1358,14 @@ fn a_sync_runs_with_its_clients_allowed_environment() {
         "[sync]\nenvironment = ['REPO_TOKEN']\n",
     )
     .unwrap();
-    let wrapper = root.join("gradlew");
-    std::fs::write(
-        &wrapper,
+    vlie_test_support::write_executable(
+        root.join("gradlew"),
         "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
          env > env.log\nmkdir -p .vlie\n\
          printf '{\"version\":2,\"build_system\":\"gradle\",\"modules\":[]}' \
          > .vlie/sync-output.json\n",
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     for client in ["terminal", "editor"] {
         let output = home
             .vlie()

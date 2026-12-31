@@ -36,6 +36,21 @@ fn a_member_inside_a_body_is_not_an_expected_symbol() {
     assert_eq!(facts.declared_names("A.java"), ["A", "count", "run"]);
 }
 
+/// javac starts each declaration of `int a, b;` at the shared type, so `b`'s
+/// range holds `a`'s, and an outline still lists both.
+#[test]
+fn fields_declared_together_are_all_expected_symbols() {
+    let field = |name: &str, column: u32, end: u32| {
+        format!(
+            r#"{{"k":"decl","file":"A.java","kind":"field","name":"{name}","owner":"p.A","sym":"p.A#{name}","name_range":[1,{column},1,{0}],"range":[1,4,1,{end}],"access":"public","static":false,"top":false}}"#,
+            column + 1
+        )
+    };
+    let text = [field("a", 8, 9), field("b", 11, 13), SUMMARY.to_string()].join("\n");
+    let facts = Facts::parse(std::path::Path::new("/p"), &text).unwrap();
+    assert_eq!(facts.declared_names("A.java"), ["a", "b"]);
+}
+
 /// Servers differ on whether they list `Object` among a class's
 /// supertypes, so the expectation names the others and a class with no
 /// other supertype is no site.

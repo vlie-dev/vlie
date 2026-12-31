@@ -176,12 +176,7 @@ fn measure_server(client: &mut Client, root: &Path, figures: &mut Vec<Figure>) -
     )?;
     client.notify("initialized", json!({}))?;
     let indexed = client
-        .wait_notification(CHECKPOINT_TIMEOUT, |event| {
-            event["method"] == "$/logTrace"
-                && event["params"]["message"]
-                    .as_str()
-                    .is_some_and(|text| text.starts_with("indexed "))
-        })
+        .wait_notification(CHECKPOINT_TIMEOUT, lsp::indexed_event)
         .context("waiting for the LSP index")?;
     let indexed = &indexed.value["params"]["message"];
     ensure!(

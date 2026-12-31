@@ -95,26 +95,87 @@ pub(crate) struct Description {
     pub diagnostics_delay: String,
 }
 
-/// Where a server comes from, how it is built and what starts it. Serde
-/// can't deny unknown fields through `flatten`, so a misspelled install
-/// field is ignored rather than refused.
+/// Where a server comes from, how it is built and what starts it.
 #[derive(Clone, Debug, Deserialize)]
+#[serde(try_from = "InstallTable")]
 pub(crate) struct Install {
     /// The download, or the checkout for a server built in place.
-    #[serde(flatten)]
     pub source: Source,
     /// Commands run in the installation after unpacking, each an argument
     /// list, with the shared JDK as `JAVA_HOME`.
-    #[serde(default)]
     pub build: Vec<Vec<String>>,
     /// The file that starts the server, relative to the installation; its
     /// last component may hold `*`, which must match one file.
     pub entry: String,
 }
 
+/// The `[install]` table as written, with the keys of every kind.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstallTable {
+    kind: Kind,
+    commit: Option<String>,
+    url: Option<String>,
+    sha256: Option<String>,
+    strip: Option<u32>,
+    #[serde(default)]
+    build: Vec<Vec<String>>,
+    entry: String,
+}
+
+/// The `kind` of an `[install]` table.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Kind {
+    Archive,
+    Vsix,
+    Git,
+    Workspace,
+}
+
+impl TryFrom<InstallTable> for Install {
+    type Error = String;
+
+    /// Refuse a key the table's kind has no use for: one that is ignored
+    /// leaves a reader believing it holds.
+    fn try_from(table: InstallTable) -> Result<Self, String> {
+        let kind = table.kind;
+        let given = [
+            ("commit", table.commit.is_some(), kind == Kind::Git),
+            ("url", table.url.is_some(), kind != Kind::Workspace),
+            ("sha256", table.sha256.is_some(), kind != Kind::Workspace),
+            ("strip", table.strip.is_some(), kind != Kind::Workspace),
+        ];
+        if let Some((key, ..)) = given.iter().find(|(_, given, taken)| *given && !taken) {
+            return Err(format!("an install of kind {kind:?} takes no `{key}`"));
+        }
+        let missing = |key: &str| format!("an install of kind {kind:?} needs `{key}`");
+        let download = || {
+            Ok::<_, String>(Download {
+                url: table.url.ok_or_else(|| missing("url"))?,
+                sha256: table.sha256,
+                strip: table.strip.unwrap_or_default(),
+            })
+        };
+        let source = match kind {
+            Kind::Archive => Source::Archive(download()?),
+            Kind::Vsix => Source::Vsix(download()?),
+            Kind::Git => Source::Git {
+                commit: table.commit.ok_or_else(|| missing("commit"))?,
+                download: download()?,
+            },
+            Kind::Workspace => Source::Workspace,
+        };
+        Ok(Self {
+            source,
+            build: table.build,
+            entry: table.entry,
+        })
+    }
+}
+
 /// Where an installation's files come from.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
     /// A `.tar.gz` or `.zip` release archive.
     Archive(Download),
@@ -124,7 +185,6 @@ pub(crate) enum Source {
     Git {
         /// The full commit hash the archive holds.
         commit: String,
-        #[serde(flatten)]
         download: Download,
     },
     /// The Vlie checkout itself, built by `build` and never downloaded.
@@ -132,14 +192,13 @@ pub(crate) enum Source {
 }
 
 /// A file to download and unpack.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Download {
     pub url: String,
     /// The SHA-256 of the file, in lowercase hex. A download without one is
     /// refused by [`Description::validate`].
     pub sha256: Option<String>,
     /// How many leading directories to drop when unpacking.
-    #[serde(default)]
     pub strip: u32,
 }
 
@@ -312,11 +371,15 @@ impl Description {
     /// Refuse a description the comparison mustn't run: a license off the
     /// Open Source Initiative's list (REQ-3975), a download with no
     /// SHA-256 or a malformed one (REQ-3972), or a JVM server whose launch
-    /// ignores the shared JDK or heap (REQ-3940, REQ-3974).
+    /// ignores the shared JDK, heap or collector (REQ-3940, REQ-3974).
     pub(crate) fn validate(&self) -> Result<()> {
         let id = &self.id;
         if self.name.trim().is_empty() || self.version.trim().is_empty() {
             bail!("{id}: a description names its server and pinned version");
+        }
+        // It names the directory the installation is unpacked in.
+        if self.version.bytes().all(|b| b == b'.') {
+            bail!("{id}: version `{}` can't name a directory", self.version);
         }
         if !OSI_LICENSES.contains(&self.license.as_str()) {
             bail!(
@@ -329,10 +392,16 @@ impl Description {
         if let Some(download) = self.install.source.download() {
             validate_download(id, download)?;
         }
-        if let Source::Git { commit, .. } = &self.install.source
-            && !is_hex(commit, 40)
-        {
-            bail!("{id}: a Git install names its full 40-character commit, not `{commit}`");
+        if let Source::Git { commit, download } = &self.install.source {
+            if !is_hex(commit, 40) {
+                bail!("{id}: a Git install names its full 40-character commit, not `{commit}`");
+            }
+            if !download.url.contains(commit.as_str()) {
+                bail!(
+                    "{id}: the install downloads {}, which doesn't name its commit {commit}",
+                    download.url
+                );
+            }
         }
         if self.install.entry.trim().is_empty() {
             bail!("{id}: the install names the entry point inside the installation");
@@ -342,11 +411,11 @@ impl Description {
         }
         if self.jvm {
             let line = self.launch.args.join(" ");
-            for needed in ["{jdk}", "{heap}"] {
+            for needed in ["{jdk}", "{heap}", "{collector}"] {
                 if !line.contains(needed) {
                     bail!(
                         "{id}: a JVM server's launch must use {needed}, so it runs on the \
-                         shared JDK and heap"
+                         shared JDK, heap and collector"
                     );
                 }
             }
@@ -376,12 +445,7 @@ impl Description {
         // State anywhere else, such as a cache in the user's home, is shared
         // with every other process on the machine: a cold run would delete it
         // under them, and they would warm it during a cold run (REQ-3986).
-        if let Some(path) = self
-            .state
-            .paths
-            .iter()
-            .find(|p| !p.starts_with("{state}") && !p.starts_with("{project}"))
-        {
+        if let Some(path) = self.state.paths.iter().find(|p| !in_the_run(p)) {
             bail!(
                 "{id}: state path `{path}` lies outside the run's `{{state}}` and the \
                  project's `{{project}}`, so other processes share it"
@@ -492,6 +556,9 @@ impl Description {
             .and_then(|name| name.to_str())
             .with_context(|| format!("{}: the entry has no file name", self.id))?;
         if !name.contains('*') {
+            if !pattern.is_file() {
+                bail!("{}: there is no {}", self.id, pattern.display());
+            }
             return Ok(pattern);
         }
         let dir = pattern.parent().unwrap_or(install);
@@ -512,6 +579,17 @@ impl Description {
             ),
         }
     }
+}
+
+/// Whether the state path `path` stays under the run's `{state}` or the
+/// project's `{project}`, whichever it starts with.
+fn in_the_run(path: &str) -> bool {
+    let below = ["{state}", "{project}"]
+        .iter()
+        .find_map(|dir| path.strip_prefix(dir));
+    below.is_some_and(|below| {
+        (below.is_empty() || below.starts_with('/')) && !below.split('/').any(|part| part == "..")
+    })
 }
 
 /// The value at `section` in `configuration`: the key itself, or the path
@@ -569,7 +647,6 @@ fn is_hex(text: &str, len: usize) -> bool {
     text.len() == len && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// `crates/vlie-bench/servers` under the repository `root`.
 /// Every file or directory named `name` under `dir`, not descending into
 /// one it found.
 fn named_under(dir: &Path, name: &str) -> Vec<PathBuf> {
@@ -587,6 +664,7 @@ fn named_under(dir: &Path, name: &str) -> Vec<PathBuf> {
     found
 }
 
+/// `crates/vlie-bench/servers` under the repository `root`.
 pub(crate) fn servers_dir(root: &Path) -> PathBuf {
     root.join("crates/vlie-bench/servers")
 }
@@ -617,7 +695,7 @@ pub(crate) fn load_all(dir: &Path) -> Result<Vec<Description>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use serde_json::json;
 
     use super::*;
@@ -658,7 +736,7 @@ mod tests {
         indexed = [{ method = "language/status", pointer = "/type", equals = "ProjectStatus" }]
     "#;
 
-    fn minimal() -> Description {
+    pub(crate) fn minimal() -> Description {
         Description::parse("example", MINIMAL).unwrap()
     }
 
@@ -722,6 +800,86 @@ mod tests {
         let description = Description::parse("example", &text).unwrap();
         assert_eq!(description.install.source, Source::Workspace);
         description.validate().unwrap();
+    }
+
+    /// A misspelled key in the install table, or one another kind takes, is
+    /// refused as it is in every other table.
+    #[test]
+    fn an_install_key_its_kind_does_not_take_is_refused() {
+        for (key, line) in [
+            ("sha265", "sha265 = \"00\""),
+            (
+                "commit",
+                "commit = \"58daaa29a0e2fe22764283607da6801cf8b493b9\"",
+            ),
+        ] {
+            let text = MINIMAL.replace("[install]\n", &format!("[install]\n{line}\n"));
+            let error = format!("{:#}", Description::parse("example", &text).unwrap_err());
+            assert!(error.contains(key), "{error}");
+        }
+        let workspace = MINIMAL.replace("kind = \"archive\"", "kind = \"workspace\"");
+        let error = format!(
+            "{:#}",
+            Description::parse("example", &workspace).unwrap_err()
+        );
+        assert!(error.contains("url"), "{error}");
+    }
+
+    /// The archive of another commit has a checksum of its own, so only the
+    /// URL shows that the description names the wrong one.
+    #[test]
+    fn a_git_install_downloads_the_commit_it_names() {
+        let commit = "58daaa29a0e2fe22764283607da6801cf8b493b9";
+        let text = MINIMAL.replace(
+            "kind = \"archive\"",
+            &format!("kind = \"git\"\ncommit = \"{commit}\""),
+        );
+        let other = Description::parse("example", &text).unwrap();
+        let error = other.validate().unwrap_err().to_string();
+        assert!(error.contains(commit), "{error}");
+        let named = text.replace("example-1.0.0", commit);
+        Description::parse("example", &named)
+            .unwrap()
+            .validate()
+            .unwrap();
+    }
+
+    /// The version names the directory an installation is unpacked in and
+    /// removed from.
+    #[test]
+    fn a_version_that_names_a_parent_directory_is_refused() {
+        for version in [".", ".."] {
+            let mut description = minimal();
+            description.version = version.to_string();
+            let error = description.validate().unwrap_err().to_string();
+            assert!(error.contains("version"), "{error}");
+        }
+    }
+
+    /// A path that leaves the placeholder's directory is outside the run,
+    /// whatever it starts with.
+    #[test]
+    fn state_that_climbs_out_of_the_run_is_refused() {
+        for path in [
+            "{state}/../other",
+            "{project}/sub/../../other",
+            "{state}cache",
+            "{project}.bak",
+        ] {
+            let mut description = minimal();
+            description.state.paths = vec![path.to_string()];
+            let error = description.validate().unwrap_err().to_string();
+            assert!(error.contains(path), "{error}");
+        }
+    }
+
+    /// REQ-3940: a server left on its own collector isn't comparable.
+    #[test]
+    fn a_jvm_launch_must_use_the_shared_collector() {
+        let mut description = minimal();
+        description.launch.args.retain(|arg| arg != "{collector}");
+        let error = description.validate().unwrap_err().to_string();
+        assert!(error.contains("{collector}"), "{error}");
     }
 
     /// REQ-3986: persisted state outside the run's state directory and the
@@ -852,6 +1010,23 @@ mod tests {
         assert!(description.entry(dir.path()).is_err());
         assert!(wildcard("a*b*c", "aXbYc"));
         assert!(!wildcard("a*b", "aXc"));
+    }
+
+    /// Installing verifies the entry, so a name without a wildcard has to
+    /// exist as one with it does.
+    #[test]
+    fn a_named_entry_that_is_not_there_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut description = minimal();
+        description.install.entry = "bin/server".to_string();
+        let error = description.entry(dir.path()).unwrap_err().to_string();
+        assert!(error.contains("bin/server"), "{error}");
+        std::fs::create_dir(dir.path().join("bin")).unwrap();
+        std::fs::write(dir.path().join("bin/server"), "").unwrap();
+        assert_eq!(
+            description.entry(dir.path()).unwrap(),
+            dir.path().join("bin/server")
+        );
     }
 
     #[test]

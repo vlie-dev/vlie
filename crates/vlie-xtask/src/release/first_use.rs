@@ -20,11 +20,11 @@ use clap::Args;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open};
 use serde_json::{Value, json};
-use url::Url;
 
 use super::server::{Framing, JsonRpcServer};
-use super::{canonical_path, copy_dir_all, signal_group};
+use super::{canonical_path, file_uri, private_directory, signal_group};
 use crate::actions;
+use crate::editor_test::copy_tree;
 use crate::workspace::workspace_root;
 
 #[cfg(test)]
@@ -162,12 +162,6 @@ fn validate(report: &Value) -> Result<()> {
     Ok(())
 }
 
-fn uri(path: &Path) -> Result<String> {
-    Url::from_file_path(path)
-        .map(|url| url.to_string())
-        .map_err(|()| anyhow::anyhow!("invalid file path: {}", path.display()))
-}
-
 fn sync_reason(project: &Path, status: Option<&str>, report: &Value) -> Option<String> {
     let non_empty = |key: &str| {
         report[key]
@@ -246,9 +240,9 @@ fn session(
 ) -> Result<()> {
     let app = project.join("src/main/java/example/App.java");
     let probe = project.join("src/main/java/example/Syntax.java");
-    let app_uri = uri(&app)?;
-    let probe_uri = uri(&probe)?;
-    let root = uri(project)?;
+    let app_uri = file_uri(&app)?;
+    let probe_uri = file_uri(&probe)?;
+    let root = file_uri(project)?;
     send(
         server,
         json!({"id": 1, "method": "initialize", "params": {
@@ -480,7 +474,7 @@ fn trial(input: &Trial<'_>, report: &mut Value) -> Result<()> {
     let daemon = input.base.join("daemon");
     fs::DirBuilder::new().mode(0o700).create(&daemon)?;
     let project = input.base.join(input.name);
-    copy_dir_all(&input.fixtures.join(input.name), &project)?;
+    copy_tree(&input.fixtures.join(input.name), &project)?;
     let mut environment = trial_environment(&home, &daemon, input.caches)?;
     if input.mode == "cached" {
         if input.name == "maven" {
@@ -575,15 +569,13 @@ fn measure_rows(
 ) -> Result<()> {
     let assets = canonical_path(&args.assets)?;
     for name in PROJECTS {
-        let temporary = tempfile::Builder::new()
-            .prefix("vlie-first-use-")
-            .tempdir()?;
+        let temporary = private_directory("vlie-first-use-").tempdir()?;
         let directory = canonical_path(temporary.path())?;
         let caches = directory.join("build-tool-cache");
         fs::create_dir(&caches)?;
         for mode in ["cold", "cached"] {
             let base = directory.join(mode);
-            fs::create_dir(&base)?;
+            fs::DirBuilder::new().mode(0o700).create(&base)?;
             let load = fs::read_to_string("/proc/loadavg").unwrap_or_default();
             let load: Vec<_> = load
                 .split_whitespace()

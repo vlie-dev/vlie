@@ -39,7 +39,7 @@
 //!
 //! `UPDATE_EXPECT=1` rewrites only the `.gold` sidecar and never the fixture,
 //! so the header a person wrote is never blessed by a regeneration, and a
-//! regenerated gold that contradicts it still fails (REQ-9405).
+//! fixture that contradicts it fails and keeps its gold (REQ-9405).
 //!
 //! Each fixture runs as its own [`libtest_mimic::Trial`] — a custom harness
 //! (`harness = false` in `Cargo.toml`) — so one broken fixture reports its own
@@ -220,9 +220,9 @@ struct Findings {
     output: String,
 }
 
-/// Check one diagnostics fixture: its gold, its ranges, its header and, with
-/// the agreement of its control-flow stages and, with `reachability`, the
-/// JLS completion projection.
+/// Check one diagnostics fixture: its gold, its ranges, its header and the
+/// agreement of its control-flow stages, with `reachability` the JLS
+/// completion projection too.
 fn check_diagnostics_fixture(path: &Path, reachability: bool) -> Result<(), Failed> {
     let mut fixture = DiagnosticsFixture::open(path)?;
     // The agreement check reads the database the diagnostics filled and runs
@@ -503,10 +503,10 @@ fn check_pipeline_fixture(fixture: &Path) -> Result<(), Failed> {
         .visible_names()
         .with_diagnostics(all.iter().cloned())
         .finish();
-    assert_sidecar(&sidecar(fixture, ".gold"), &output);
     // The tree holds valid programs, so an Error in a Java one is either an
     // invalid fixture or a false positive (REQ-9416). Kotlin fixtures join
     // with Kotlin conformance.
+    let mut problems = Vec::new();
     if language == Language::Java {
         let errors: Vec<&str> = all
             .iter()
@@ -514,13 +514,15 @@ fn check_pipeline_fixture(fixture: &Path) -> Result<(), Failed> {
             .map(|d| d.code())
             .collect();
         if !errors.is_empty() {
-            return Err(Failed::from(format!(
+            problems.push(format!(
                 "a valid-program fixture received {}; make the fixture a program javac accepts, or move it to a layer tree",
                 errors.join(", ")
-            )));
+            ));
         }
     }
-    Ok(())
+    finish_gold_check(problems, || {
+        assert_sidecar(&sidecar(fixture, ".gold"), &output);
+    })
 }
 
 /// The harness fails a Kotlin verdict of another compiler than the pins give

@@ -3,12 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use vlie_common::{
     KotlinTestSectionKind, Language, split_kotlin_testdata_sections, split_multi_file_fixture,
     strip_kotlin_diagnostic_markers,
 };
 use walkdir::WalkDir;
+
+use super::check::report::READ_ERROR;
 
 pub(crate) const CACHE_BASE: &str = "tests/.cache";
 
@@ -200,7 +202,7 @@ pub(crate) fn extract_project(path: &Path, cache_base: &Path) -> CorpusProject {
                 path: project_path,
                 language: bundle_language,
                 units: Vec::new(),
-                skipped_reason: Some(format!("read error: {err}")),
+                skipped_reason: Some(format!("{READ_ERROR} {err}")),
             };
         }
     };
@@ -373,13 +375,16 @@ pub(crate) fn resolve_scan_dir(cache_base: &Path, subpath: Option<&Path>) -> Pat
 pub(crate) fn collect_files(dir: &Path, extensions: &[&str]) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for entry in WalkDir::new(dir) {
-        let entry = entry?;
+        let entry = entry.with_context(|| format!("failed to scan {}", dir.display()))?;
         let path = entry.path();
         if path
             .extension()
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| extensions.contains(&ext))
-            && path.metadata()?.is_file()
+            && path
+                .metadata()
+                .with_context(|| format!("failed to read {}", path.display()))?
+                .is_file()
         {
             files.push(entry.into_path());
         }

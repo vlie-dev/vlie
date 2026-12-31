@@ -187,7 +187,12 @@ pub(super) fn sample(
     private: &[Pos],
     short_uri: Option<&str>,
 ) -> Result<Sampled> {
-    let at = identifiers(text, positions);
+    // Each identifier's byte offset, for the request that names a word, and
+    // its protocol position.
+    let at: Vec<(usize, Value)> = identifiers(text, positions)
+        .into_iter()
+        .map(|offset| (offset, position(text, offset)))
+        .collect();
     let whole = json!({"start": {"line": 0, "character": 0}, "end": position(text, text.len())});
     let mut sampled = Sampled::default();
     for &(name, class, shape) in METHODS {
@@ -197,16 +202,11 @@ pub(super) fn sample(
         } else {
             uri
         };
-        // Each point's byte offset, for the request that names a word, and
-        // its protocol position.
         let points: Vec<(usize, Value)> = match shape {
             Shape::Document | Shape::WholeRange => {
                 vec![(0, position(text, 0)); positions.clamp(1, 5)]
             }
-            Shape::Position | Shape::Range => at
-                .iter()
-                .map(|&offset| (offset, position(text, offset)))
-                .collect(),
+            Shape::Position | Shape::Range => at.clone(),
             Shape::PrivateSymbol => private
                 .iter()
                 .map(|at| {

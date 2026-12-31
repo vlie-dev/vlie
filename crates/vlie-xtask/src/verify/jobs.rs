@@ -303,7 +303,7 @@ pub(crate) fn run(args: &TestJobsArgs) -> Result<()> {
 /// archives that `args` names.
 pub(crate) fn plan(args: &TestJobsArgs) -> Result<String> {
     let root = workspace_root()?;
-    let graph = WorkspaceGraph::load(&root)?;
+    let graph = WorkspaceGraph::load(&root)?.with_inputs(&root)?;
     let text = std::fs::read_to_string(&args.tests)
         .with_context(|| format!("reading {}", args.tests.display()))?;
     let list: TestList =
@@ -483,7 +483,7 @@ pub(super) mod tests {
             selected(&[".github/actions/upload-files/upload.mjs"]),
             ["vlie-xtask"]
         );
-        assert!(selected(&["guide/src/SUMMARY.md"]).is_empty());
+        assert!(selected(&["guide/src/index.md"]).is_empty());
         // The crates that use an analysis crate, and the suite over its
         // diagnostics, but not those whose tests run builds.
         let def = selected(&["crates/vlie-def/src/lib.rs"]);
@@ -514,7 +514,7 @@ pub(super) mod tests {
             );
             assert!(!selected.fixtures.is_empty() && selected.layers, "{file}");
         }
-        assert!(select("guide/src/SUMMARY.md").crates.is_empty());
+        assert!(select("guide/src/index.md").crates.is_empty());
     }
 
     /// The suite's own tests use these crates, though no fixture depends on them.

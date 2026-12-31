@@ -657,6 +657,86 @@ fn frame_limit_preserves_framing_and_uses_a_custom_error() {
     assert_eq!(reply(&output, 1)["result"]["tools"][0]["name"], "vlie_eval");
 }
 
+/// A client writes any bytes at all, so a session answers each line or
+/// ignores it, and serves the next one: a line never ends the session.
+#[test]
+fn any_line_leaves_the_session_serving() {
+    // A linear congruential generator, seeded so that a failure repeats.
+    let mut state = 9441_u64;
+    let mut random = |below: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 33).unwrap() % below
+    };
+    let methods = [
+        "server/discover",
+        "initialize",
+        "ping",
+        "tools/list",
+        "tools/call",
+        "resources/list",
+        "resources/read",
+        "resources/templates/list",
+        "logging/setLevel",
+        "subscriptions/listen",
+        "notifications/initialized",
+        "notifications/cancelled",
+    ];
+    let values = [
+        "null",
+        "true",
+        "-1",
+        "1e400",
+        "18446744073709551616",
+        "\"\"",
+        "\"\\ud800\"",
+        "[]",
+        "{}",
+        "[[[[]]]]",
+    ];
+    let mut input = Vec::new();
+    for n in 2..2000_u32 {
+        let method = methods[random(methods.len())];
+        let params = json!({
+            "name":"vlie_eval", "uri":"vlie://api", "level":"info", "notifications":{},
+            "requestId":n - 1, "protocolVersion":LEGACY, "capabilities":{},
+            "clientInfo":{"name":"fixture","version":"1"},
+            "arguments":{"script":"1","args":{},"max_steps":5,"max_output_bytes":300}
+        });
+        let mut line = request(n, method, params, [LEGACY, MODERN][random(2)])
+            .to_string()
+            .into_bytes();
+        for _ in 0..random(3) {
+            let at = random(line.len());
+            match random(3) {
+                // Any byte but the line end, which would start another line.
+                0 => line[at] = u8::try_from(random(245)).unwrap() + 11,
+                1 => line.truncate(at + 1),
+                _ => {
+                    // Put another value in place of what follows a colon.
+                    let colon = line[at..].iter().position(|byte| *byte == b':');
+                    let start = colon.map_or(line.len(), |colon| at + colon + 1);
+                    let end = line[start..]
+                        .iter()
+                        .position(|byte| b",}".contains(byte))
+                        .map_or(line.len(), |end| start + end);
+                    line.splice(start..end, values[random(values.len())].bytes());
+                }
+            }
+        }
+        input.extend(line);
+        input.push(b'\n');
+    }
+    input.extend(frames(&[request(9999, "tools/list", json!({}), MODERN)]));
+    let (_replies, result) = session(&Fixture::default(), |send, replies| {
+        send.send(input).expect("server reads the request frames");
+        while receive(&replies)["id"] != 9999 {}
+        replies
+    });
+    result.expect("session exits at EOF");
+}
+
 #[test]
 fn a_full_queue_still_accepts_cancellation_and_discovery() {
     let (started, ready) = mpsc::sync_channel(0);

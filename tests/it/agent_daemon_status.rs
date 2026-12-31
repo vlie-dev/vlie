@@ -5,11 +5,7 @@
 //! addressed, local, and disabled MCP entries (`REQ-6225`).
 
 use crate::agent_daemon::AgentFixture;
-
-fn closed_tcp_addr() -> String {
-    let sock = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    format!("tcp://127.0.0.1:{}", sock.local_addr().unwrap().port())
-}
+use crate::daemon::address::unused_address;
 
 #[test]
 fn status_checks_each_entries_own_addressed_daemon_and_error_paths() {
@@ -32,7 +28,7 @@ fn status_checks_each_entries_own_addressed_daemon_and_error_paths() {
         .block_on(vlie_ipc::Listener::bind_at(&bind_addr, Some(token)))
         .unwrap();
     let live_addr = format!("tcp://127.0.0.1:{}", listener.port().unwrap());
-    let dead_addr = closed_tcp_addr();
+    let dead_addr = unused_address();
 
     let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
     let server = std::thread::spawn(move || {
@@ -215,7 +211,7 @@ fn status_checks_each_entries_own_addressed_daemon_and_error_paths() {
 #[test]
 fn status_handles_disabled_and_local_entries_isolated_from_caller_daemon_dir() {
     let fixture = AgentFixture::new();
-    let dead_addr = closed_tcp_addr();
+    let dead_addr = unused_address();
 
     // Disabled entries (--no-daemon, VLIE_NO_DAEMON=1, VLIE_DAEMON_ENABLED=false)
     // report `daemon: disabled` without probing even when a dead address is present.

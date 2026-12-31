@@ -52,6 +52,7 @@ supported files. Those are the manifests and lock files of each location
 in `.github/dependabot.yml`, which the check reads, the workflows, and
 the local actions. Also supported is
 `editors/vscode/test/e2e/maven/pom.xml`, which receives security updates
+only. A refused pull request gets an error annotation with every cause.
 only. Generated squash text includes a reference to the pull request.
 
 Dependabot pushes an update and edits the text of its pull request right

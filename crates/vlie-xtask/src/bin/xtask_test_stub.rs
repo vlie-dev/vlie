@@ -144,6 +144,22 @@ fn run_smoke() -> Result<ExitCode> {
         env::var_os("VLIE_NO_DAEMON").is_none() && env::var_os("VLIE_DAEMON_ADDR").is_none(),
         "VLIE_NO_DAEMON and VLIE_DAEMON_ADDR must be cleared"
     );
+    #[cfg(unix)]
+    if mode == "caller-environment" {
+        use std::os::unix::fs::PermissionsExt;
+
+        ensure!(
+            env::var_os("VLIE_DAEMON_ENABLED").is_none(),
+            "VLIE_DAEMON_ENABLED must be cleared"
+        );
+        ensure!(
+            env::var("VLIE_DAEMON_IDLE_TIMEOUT_SECS").is_ok_and(|limit| limit == "0"),
+            "the daemon must leave with its last client"
+        );
+        let daemon_dir = env::var_os("VLIE_DAEMON_DIR").context("VLIE_DAEMON_DIR")?;
+        let mode = fs::metadata(daemon_dir)?.permissions().mode() & 0o777;
+        ensure!(mode == 0o700, "the daemon directory has mode {mode:o}");
+    }
     let subcommand = args
         .get(1)
         .map(String::as_str)
@@ -160,10 +176,14 @@ fn run_smoke() -> Result<ExitCode> {
             fs::create_dir_all(parent)?;
         }
         let mut file = OpenOptions::new().create(true).append(true).open(&log)?;
-        writeln!(
-            file,
-            "vlied: started process=1\nvlied: a worker runs a {method} call\nvlied: stopped, as no client is connected"
-        )?;
+        if mode == "daemon-lifetime-unlogged" {
+            writeln!(file, "vlied: a worker runs a {method} call")?;
+        } else {
+            writeln!(
+                file,
+                "vlied: started process=1\nvlied: a worker runs a {method} call\nvlied: stopped, as no client is connected"
+            )?;
+        }
     }
 
     if subcommand == "check" {
@@ -391,8 +411,14 @@ fn run_pgo_engine() -> Result<ExitCode> {
     }
 
     let answer = |msg: &Value| -> Value {
+        // `<tool method>:<mode>` refuses only the calls in that mode.
+        let mode = msg["params"]["arguments"]["mode"].as_str();
+        let (refused, refused_mode) = refuses
+            .split_once(':')
+            .map_or((refuses.as_str(), None), |(method, mode)| (method, Some(mode)));
         if !refuses.is_empty()
-            && msg.get("method").and_then(Value::as_str) == Some(refuses.as_str())
+            && msg.get("method").and_then(Value::as_str) == Some(refused)
+            && (refused_mode.is_none() || refused_mode == mode)
         {
             json!({"error": {"code": -32603, "message": "no"}})
         } else {

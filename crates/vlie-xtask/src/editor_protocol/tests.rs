@@ -4,7 +4,7 @@
 //! Exercises the guard against changes to the live surface.
 
 use super::ranges::{LSP, RANGES, SERVICE};
-use super::{Sources, VERSION, check, files_now, production, version};
+use super::{Sources, VERSION, check, files_now, production, range, version};
 use crate::workspace::workspace_root;
 
 fn live() -> Sources {
@@ -241,4 +241,72 @@ fn listed_service_files_exist() {
         assert!(base.contains_key(*path), "{path}");
     }
     assert!(base.keys().any(|path| path.starts_with(SERVICE)));
+}
+
+#[test]
+fn a_method_after_a_test_only_item_requires_a_bump() {
+    let base = live();
+    for item in [
+        "mod tests;",
+        "use crate::testing::Probe;",
+        "use crate::testing::{Probe, run};",
+        "enum Probe { Early }",
+        "impl Probe {\n    fn new() -> Self {\n        Self\n    }\n}",
+        "#[expect(clippy::unwrap_used)]\npub(crate) fn probe() {\n    run();\n}",
+    ] {
+        let mut changed = base.clone();
+        changed.insert(
+            format!("{LSP}late.rs"),
+            format!(
+                "mod early;\n#[cfg(test)]\n{item}\n\nfn live() {{\n    \
+                 LspRequestMethod::Custom(\"vlie/late\");\n}}\n"
+            ),
+        );
+        let error = check(&base, &changed).err().map(|error| error.to_string());
+        assert!(error.is_some_and(|error| error.contains("late.rs")), "{item}");
+    }
+    let mut tested = base.clone();
+    tested.insert(
+        format!("{LSP}late.rs"),
+        "fn live() {}\n\n#[cfg(test)]\nmod tests {\n    const TEXT: &str = \"\n}\n\";\n    \
+         LspRequestMethod::Custom(\"test/late\");\n}\n"
+            .to_owned(),
+    );
+    check(&base, &tested).unwrap();
+}
+
+#[test]
+fn a_declaration_that_opens_its_file_is_compared_whole() {
+    let found = range("pub struct Late {\n    id: u32,\n}\n", "pub struct Late", "\n}");
+    assert_eq!(found.as_deref(), Some("pubstructLate{id:u32,"));
+}
+
+#[test]
+fn a_tree_without_the_sources_is_an_error_not_an_empty_surface() {
+    let empty = tempfile::tempdir().unwrap();
+    assert!(files_now(empty.path()).is_err());
+}
+
+/// A brace in a literal or a comment opens no block, so the code after a test
+/// item stays.
+#[test]
+fn a_brace_in_a_literal_or_comment_hides_no_production_code() {
+    for item in [
+        "const OPEN: &str = \"{\";",
+        "const OPEN: char = '{';",
+        "const OPEN: u8 = b'{';",
+        "const OPEN: &str = r#\"a \"{\" b\"#;",
+        "const OPEN: &str = \"\\\"{\";",
+        "const OPEN: u8 = 1; // {",
+        "const OPEN: u8 = /* { */ 1;",
+        "fn open<'a>(text: &'a str) -> bool {\n    text == \"{\"\n}",
+        "/// Opens a `{`.\nfn open() {}",
+    ] {
+        let kept = production(&format!(
+            "fn before() {{}}\n#[cfg(test)]\n{item}\n\nfn after() {{}}\n"
+        ));
+        assert_eq!(kept, "fn before() {}\n\nfn after() {}\n", "{item}");
+    }
+    let text = "const TEXT: &str = r\"\n#[cfg(test)]\n\";\nfn after() {}\n";
+    assert_eq!(production(text), text);
 }

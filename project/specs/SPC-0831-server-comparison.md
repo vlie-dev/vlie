@@ -77,11 +77,11 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                |
-| Owning crates / modules | `crates/vlie-bench/src/lsp_client.rs`, `crates/vlie-bench/src/lsp_client/process.rs`, and `crates/vlie-bench/src/lsp_client/in_flight.rs`, `crates/vlie-bench/src/servers.rs`, `crates/vlie-bench/src/install.rs`, `crates/vlie-bench/src/facts/`, `crates/vlie-bench/src/bench/servers/`, `crates/vlie-bench/servers/`, `tools/javac-oracle/JavacOracle.java` |
-| Governing ADRs          | —                                                                                                                                                                                                                                                                                                                                                              |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                      |
+| Owning crates / modules | `crates/vlie-bench/src/lsp_client.rs`, `crates/vlie-bench/src/lsp_client/` (`framing.rs`, `in_flight.rs`, `outbox.rs`, `process.rs`, `tree.rs`), `crates/vlie-bench/src/servers.rs`, `crates/vlie-bench/src/install.rs`, `crates/vlie-bench/src/facts/`, `crates/vlie-bench/src/bench/servers/`, `crates/vlie-bench/servers/`, `tools/javac-oracle/JavacOracle.java` |
+| Governing ADRs          | —                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Scope
 
@@ -113,31 +113,31 @@ through code review.
 
 ### Surface and file layout
 
-| Surface / path                                       | Role                                                                                                                                                                |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cargo xtask bench servers`                          | Entry point in `vlie-bench` (forwarded by `vlie-xtask`)                                                                                                             |
-| `--server <id>,...`                                  | Comma-separated server description IDs; default: all descriptions in `crates/vlie-bench/servers/`                                                                   |
-| `--project <name>`                                   | Single corpus project overriding the default five (`jackson-databind`, `rxjava`, `spoon`, `guava`, `checkstyle`)                                                    |
-| `--group <A-Q>,...`                                  | Comma-separated scenario groups (`A`–`Q`); default: all                                                                                                             |
-| `--runs <n>`                                         | Runs per project and server; default `3`                                                                                                                            |
-| `--rounds <n>`                                       | Rounds per per-request scenario per session (round 0 reported separately, rounds `1..` pooled warm); default `3`                                                    |
-| `--positions <n>`                                    | Positions sampled per per-request scenario per round; default `20`                                                                                                  |
-| `--heap <size>`                                      | Maximum JVM heap (`-Xmx`) for every JVM-hosted server; default `8g`                                                                                                 |
-| `--milestone-timeout <minutes>`                      | Timeout per startup milestone before `timeout`; default `30`                                                                                                        |
-| `--max-unresolved <n>`                               | Maximum unresolved-symbol errors `javac` may report before refusing facts; default `0`                                                                              |
-| `--corpus <dir>`                                     | Corpus root overriding `tests/.cache/check-corpus`                                                                                                                  |
-| `--label <name>`                                     | Suffix for the saved record; default `servers`                                                                                                                      |
-| `--prune`                                            | Remove installations not pinned by any server description or `jdk.toml`, then exit                                                                                  |
-| `VLIE_BENCH_TRACE=<dir>`                             | Optional environment variable writing raw timestamped LSP message traces (`<server>-<session>-<state>.jsonl`) and failed-check diagnostics (`failures.jsonl`)       |
-| `crates/vlie-bench/servers/<id>.toml`                | Committed declarative server descriptions (`vlie`, `jdtls`, `nbcode`, `java-language-server`)                                                                       |
-| `crates/vlie-bench/servers/jdk.toml`                 | Pinned shared Eclipse Temurin JDK 25 release and per-platform SHA-256 digests                                                                                       |
-| `crates/vlie-bench/servers/client-capabilities.json` | Standard LSP `ClientCapabilities` sent to every server in `initialize`                                                                                              |
-| `tools/javac-oracle/JavacOracle.java`                | Single-file `javac` compiler API program that extracts project facts                                                                                                |
-| `~/.cache/vlie/bench/install/`                       | Downloaded/built server installations and the pinned JDK, keyed by pinned version                                                                                   |
-| `~/.cache/vlie/bench/facts/`                         | Cached facts JSONL files (`<project>-<xxh3-128>.jsonl`), keyed by sources, classpath, JDK, and oracle program                                                       |
-| `target/bench/<revision>-servers-<label>.json`       | Saved comparison record (git-ignored, never committed)                                                                                                              |
-| `target/bench/servers/<server>-<project>/logs/`      | Per-session stderr logs (`priming.log`, `run<n>-cold.log`, `run<n>-warm.log`, `run<n>-first-files.log`) and live `progress.jsonl` (`REQ-3985`)                      |
-| Exit status                                          | `0` when the run completes (regardless of per-sample outcomes); `1` on runtime failure (e.g., no server installed or no project measurable); `2` on CLI usage error |
+| Surface / path                                       | Role                                                                                                                                                                                                                                    |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo xtask bench servers`                          | Entry point in `vlie-bench` (forwarded by `vlie-xtask`)                                                                                                                                                                                 |
+| `--server <id>,...`                                  | Comma-separated server description IDs; default: all descriptions in `crates/vlie-bench/servers/`; an ID no description has is an error                                                                                                 |
+| `--project <name>`                                   | Single corpus project overriding the default five (`jackson-databind`, `rxjava`, `spoon`, `guava`, `checkstyle`)                                                                                                                        |
+| `--group <A-Q>,...`                                  | Comma-separated scenario groups (`A`–`Q`, either case); default: all; another letter is a usage error                                                                                                                                   |
+| `--runs <n>`                                         | Runs per project and server, at least `1`; default `3`                                                                                                                                                                                  |
+| `--rounds <n>`                                       | Rounds per per-request scenario per session (round 0 reported separately, rounds `1..` pooled warm), at least `1`; default `3`                                                                                                          |
+| `--positions <n>`                                    | Positions sampled per per-request scenario per round, at least `1`; default `20`                                                                                                                                                        |
+| `--heap <size>`                                      | Maximum JVM heap (`-Xmx`) for every JVM-hosted server; default `8g`                                                                                                                                                                     |
+| `--milestone-timeout <minutes>`                      | Timeout per startup milestone before `timeout`, from `1` to `10080`; default `30`                                                                                                                                                       |
+| `--max-unresolved <n>`                               | Maximum unresolved-symbol errors `javac` may report before refusing facts; default `0`                                                                                                                                                  |
+| `--corpus <dir>`                                     | Corpus root overriding `tests/.cache/check-corpus`                                                                                                                                                                                      |
+| `--label <name>`                                     | Suffix for the saved record, without `/`, `\` or `..`; default `servers`                                                                                                                                                                |
+| `--prune`                                            | Remove installations not pinned by any server description or `jdk.toml`, then exit                                                                                                                                                      |
+| `VLIE_BENCH_TRACE=<dir>`                             | Optional environment variable writing raw timestamped LSP message traces (`<server>-<session>-<state>.jsonl`) and failed-check diagnostics (`failures.jsonl`)                                                                           |
+| `crates/vlie-bench/servers/<id>.toml`                | Committed declarative server descriptions (`vlie`, `jdtls`, `nbcode`, `java-language-server`)                                                                                                                                           |
+| `crates/vlie-bench/servers/jdk.toml`                 | Pinned shared Eclipse Temurin JDK 25 release and per-platform SHA-256 digests                                                                                                                                                           |
+| `crates/vlie-bench/servers/client-capabilities.json` | Standard LSP `ClientCapabilities` sent to every server in `initialize`                                                                                                                                                                  |
+| `tools/javac-oracle/JavacOracle.java`                | Single-file `javac` compiler API program that extracts project facts                                                                                                                                                                    |
+| `~/.cache/vlie/bench/install/`                       | Downloaded/built server installations and the pinned JDK, keyed by pinned version                                                                                                                                                       |
+| `~/.cache/vlie/bench/facts/`                         | Cached facts JSONL files (`<project>-<xxh3-128>.jsonl`), keyed by sources, model, classpath contents, JDK, and oracle program                                                                                                           |
+| `target/bench/<revision>-servers-<label>.json`       | Saved comparison record (git-ignored, never committed)                                                                                                                                                                                  |
+| `target/bench/servers/<server>-<project>/logs/`      | Stderr logs of the model import (`import.log`) and of each session (`priming.log`, `run<n>-cold.log`, `run<n>-cold.m3.log`, `run<n>-cold.q5.log`, `run<n>-warm.log`, `run<n>-first-<kind>.log`), and live `progress.jsonl` (`REQ-3985`) |
+| Exit status                                          | `0` when everything asked for was measured, whatever the outcome of its samples; `1` when a server or a project was skipped, after the record of the rest is saved, and when nothing could be measured; `2` on CLI usage error          |
 
 ```mermaid
 flowchart LR
@@ -154,10 +154,9 @@ flowchart LR
 
 ### The LSP client
 
-`crates/vlie-bench/src/lsp_client.rs`,
-`crates/vlie-bench/src/lsp_client/process.rs`, and
-`crates/vlie-bench/src/lsp_client/in_flight.rs` form the sole LSP client
-in `vlie-bench`, shared by `bench servers` and `bench lsp`:
+`crates/vlie-bench/src/lsp_client.rs` and the modules under
+`crates/vlie-bench/src/lsp_client/` form the sole LSP client in
+`vlie-bench`, shared by `bench servers` and `bench lsp`:
 
 - **Byte-level clocks (`REQ-3930`, `REQ-3932`, `REQ-3977`):** Using a
   custom byte-clocked client rather than a third-party LSP library
@@ -165,18 +164,42 @@ in `vlie-bench`, shared by `bench servers` and `bench lsp`:
   deserialization. The writer stamps `Instant::now` before writing the
   first byte of a framed message; the dedicated reader thread stamps
   each `read` return and records both the first-byte and last-byte
-  instants of every framed message before JSON deserialization. Standard
-  latency is `first - sent`; list-shaped responses also measure
-  `last - sent`. Both `stdio` and TCP `socket` transports run through
-  the same reader (`Client::over`). Client and clock overhead must stay
-  under 1 ms at p50 on an echo server so it remains finer than the
-  syntax latency budget.
+  instants of every framed message. A second thread deserializes the
+  messages, so the time a large answer takes to parse delays the clock
+  of no message behind it. Standard latency is `first - sent`;
+  list-shaped responses also measure `last - sent`. Both `stdio` and TCP
+  `socket` transports run through the same reader (`Client::over`).
+  Client and clock overhead must stay under 1 ms at p50 on an echo
+  server so it remains finer than the syntax latency budget.
 - **Concurrency and protocol handling:** Tracks arbitrarily many
   in-flight requests by JSON-RPC `id`, supports `$/cancelRequest`,
   replies to server-initiated requests (including
   `workspace/configuration`) via a closure backed by the server's
   description, buffers out-of-band notifications, and maintains
   monotonic document versions per open URI.
+- **Framing (`framing.rs`):** A header block needs one usable
+  `Content-Length` of at most 1 GiB: a missing length, one that is no
+  number, two that disagree, or 16 KiB of output without the end of a
+  header block ends the stream. The messages before the break are
+  delivered, and every wait after it ends with `WaitError::Malformed`,
+  which counts as `error`.
+- **Bounded writes (`outbox.rs`):** A writer thread owns the transport.
+  A message a server doesn't read within 60 s ends the send with a
+  timeout, and a message to a server that has ended ends it with
+  `WaitError::Exited`, which counts as `crashed`.
+- **Ending a server (`process.rs`, `tree.rs`):** The server's stderr
+  goes to a file, so no pipe fills. A server that doesn't connect to its
+  socket within the limit, one that doesn't exit after `shutdown`, and
+  one whose client is dropped are ended with every process below them.
+  The descendants are collected before the server is signalled, first
+  with a stop signal, then with a kill, and the tree is read again for a
+  bounded number of rounds for children started meanwhile. A process is
+  signalled only while its start time is the one in the snapshot, so a
+  reused PID isn't touched. The server itself is reaped last. Two kinds
+  are left running, because nothing ties them to the server any more: a
+  process whose parent had already exited, and what a server that exited
+  by itself had started. Where the platform has no stop signal, as on
+  Windows, the tree is killed at once.
 
 ### Server descriptions and installation
 
@@ -191,19 +214,19 @@ shared code. Review pinned server versions in
 `crates/vlie-bench/servers/*.toml` at each Vlie release so comparisons
 do not run against stale reference servers.
 
-| Field               | Content                                                                                                                                                                                                                          |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`, `version`   | Display name and pinned version                                                                                                                                                                                                  |
-| `license`           | SPDX identifier validated against an OSI-approved allowlist (`REQ-3975`)                                                                                                                                                         |
-| `jvm`               | Whether the server runs on the shared JDK, heap, and collector (`REQ-3940`, `REQ-3974`)                                                                                                                                          |
-| `install`           | `kind` (`archive`, `vsix`, `git` with 40-char commit, or `workspace`), `url`, required lowercase hex `sha256` (`REQ-3972`), `strip`, `build` commands, and `entry` path (last component supports `*` wildcard matching one file) |
-| `launch`            | `args` and `env` with placeholders (`{install}`, `{entry}`, `{jdk}`, `{heap}`, `{collector}`, `{state}`, `{project}`, `{home}`, `{os}`, `{port}`)                                                                                |
-| `transport`         | `stdio` or `socket` (`port_arg` containing `{port}`)                                                                                                                                                                             |
-| `settings`          | `initialization_options` and `configuration` (section-keyed answers to `workspace/configuration` and `workspace/didChangeConfiguration`), with telemetry and auto-updates disabled                                               |
-| `state`             | `persists` (`bool`) and `paths` deleted before cold runs; `validate` requires every path to start with `{state}` or `{project}` so no machine-global cache is shared (`REQ-3986`)                                                |
-| `import`            | `self` (imports at startup) or `model` with a preparation `command` (e.g., `vlie sync`)                                                                                                                                          |
-| `readiness`         | Per-milestone (`initialize`, `syntax`, `semantic`, `diagnostics`, `indexed`, `settled`) JSON-RPC notification matchers (`method`, optional JSON `pointer`, optional `equals`)                                                    |
-| `diagnostics_delay` | Quoted upstream diagnostic debounce/scheduling behavior with source reference                                                                                                                                                    |
+| Field               | Content                                                                                                                                                                                                                                                                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `version`   | Display name and pinned version, which names the installation's directory and so can't consist of dots                                                                                                                                                                                                                              |
+| `license`           | SPDX identifier validated against an OSI-approved allowlist (`REQ-3975`)                                                                                                                                                                                                                                                            |
+| `jvm`               | Whether the server runs on the shared JDK, heap, and collector; its `launch` must then use `{jdk}`, `{heap}` and `{collector}` (`REQ-3940`, `REQ-3974`)                                                                                                                                                                             |
+| `install`           | `kind` (`archive`, `vsix`, `git` with a 40-char commit its `url` contains, or `workspace`), `url`, required lowercase hex `sha256` (`REQ-3972`), `strip`, `build` commands, and `entry` path to an existing file (last component supports `*` wildcard matching one file); a key the kind doesn't take, or doesn't know, is refused |
+| `launch`            | `args` and `env` with placeholders (`{install}`, `{entry}`, `{jdk}`, `{heap}`, `{collector}`, `{state}`, `{project}`, `{home}`, `{os}`, `{port}`)                                                                                                                                                                                   |
+| `transport`         | `stdio` or `socket` (`port_arg` containing `{port}`)                                                                                                                                                                                                                                                                                |
+| `settings`          | `initialization_options` and `configuration` (section-keyed answers to `workspace/configuration` and `workspace/didChangeConfiguration`), with telemetry and auto-updates disabled                                                                                                                                                  |
+| `state`             | `persists` (`bool`) and `paths` deleted before cold runs; `validate` requires every path to lie under `{state}` or `{project}`, without a `..`, so no machine-global cache is shared (`REQ-3986`)                                                                                                                                   |
+| `import`            | `self` (imports at startup) or `model` with a preparation `command` (e.g., `vlie sync`)                                                                                                                                                                                                                                             |
+| `readiness`         | Per-milestone (`initialize`, `syntax`, `semantic`, `diagnostics`, `indexed`, `settled`) JSON-RPC notification matchers (`method`, optional JSON `pointer`, optional `equals`)                                                                                                                                                       |
+| `diagnostics_delay` | Quoted upstream diagnostic debounce/scheduling behavior with source reference                                                                                                                                                                                                                                                       |
 
 Committed server descriptions (`crates/vlie-bench/servers/`):
 
@@ -231,10 +254,14 @@ measurement clock starts (`REQ-3971`, `REQ-3973`):
   verification, verifies SHA-256 (deleting and skipping the server on
   mismatch, `REQ-3972`), unpacks via `tar` or `unzip`, runs any `build`
   commands with `JAVA_HOME` set to the pinned JDK, verifies `entry`, and
-  writes a `.vlie-bench-installed` fingerprint marker.
+  writes a `.vlie-bench-installed` fingerprint marker. An installation
+  whose marker or entry (`bin/java` for the JDK) is missing is installed
+  again.
+- A download fails when its host doesn't connect, or sends nothing, for
+  60 s. It has no limit on its whole length.
 - `--prune` removes any cached server or JDK version not pinned by the
-  current descriptions. When the install cache exceeds 10 GB, a notice
-  is printed once.
+  current descriptions, and fails when the cache exists and can't be
+  read. When the install cache exceeds 10 GB, a notice is printed once.
 
 ### Run lifecycle and milestones
 
@@ -255,20 +282,22 @@ Before any server runs on a project (once per project, untimed):
    clone and records `A7` (plus `of which the Maven build phase` parsed
    from `Maven build phase:` on stderr, `REQ-3983`).
 4. **Priming:** Deletes all `state.paths` and runs one untimed priming
-   session of group `B`, dropping its results.
+   session of group `B`, dropping its results. A path that can't be
+   deleted skips the server on that project.
 
 For each of `--runs` iterations per server:
 
-1. **Cold session (`REQ-3935`, `REQ-3936`):** Deletes all `state.paths`,
-   reads every file under the clone, installation, and JDK to warm the
-   OS page cache, records `N4` state size before spawn, spawns the
-   server with `client-capabilities.json` and `trace: "off"`
-   (`REQ-3941`), runs the six startup milestones (`B1`–`B6`, plus
-   `A1`–`A4`), runs `A5` and all selected scenario groups (`C`–`Q`, with
-   round 0 reported separately under `REQ-3978` and excluded from warm
-   pools under `REQ-3938`), closes all documents to settle memory
-   (`N3`), shuts down (`A6`, `N1`), and records `N4` state size after
-   exit.
+1. **Cold session (`REQ-3935`, `REQ-3936`):** Deletes all `state.paths`
+   (a run whose state can't be deleted records `B1` as `error` and
+   starts no session), reads every file under the clone, installation,
+   and JDK to warm the OS page cache, records `N4` state size before
+   spawn, spawns the server with `client-capabilities.json` and
+   `trace: "off"` (`REQ-3941`), runs the six startup milestones
+   (`B1`–`B6`, plus `A1`–`A4`), runs `A5` and all selected scenario
+   groups (`C`–`Q`, with round 0 reported separately under `REQ-3978`
+   and excluded from warm pools under `REQ-3938`), closes all documents
+   to settle memory (`N3`), shuts down (`A6`, `N1`), and records `N4`
+   state size after exit.
 2. **Standalone sessions:** When groups `M` or `Q` are enabled, spawns
    separate sessions on the post-run state for `M3` (requests before
    indexed, `REQ-3962`) and `Q5` (disk discovery with
@@ -315,12 +344,12 @@ scenario (`passed K/N, ...`):
 | `passed`      | Response passed its check against `javac` facts (`REQ-3943`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `failed`      | Response failed its check (`REQ-3943`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `stale`       | Response was computed for an older document version than current when sent (`REQ-3946`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `timeout`     | No response within 60 s (`REQUEST_TIMEOUT`), or milestone not reached within `--milestone-timeout` (`REQ-3944`)                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `error`       | Server returned a JSON-RPC error (`REQ-3944`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `timeout`     | No response within 60 s (`REQUEST_TIMEOUT`), a message the server didn't read in that time, or milestone not reached within `--milestone-timeout` (`REQ-3944`)                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `error`       | Server returned a JSON-RPC error or output that isn't framed as LSP requires, or the harness couldn't read or write a file the sample needs (`REQ-3944`)                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `crashed`     | Server process exited (`WaitError::Exited`) (`REQ-3944`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `not offered` | Capability advertised neither in `initialize` nor via `client/registerCapability`, or missing required sub-kind (`D5` reads `diagnosticProvider.workspaceDiagnostics` and `J3` reads `documentOnTypeFormattingProvider` trigger characters from either source; `I5` requires `codeActionKinds` to advertise `refactor.extract`, a sub-kind of it, or `refactor`; `Q5` records `not offered` if the server still calls `client/registerCapability` for `workspace/didChangeWatchedFiles` with dynamic registration disabled) (`REQ-3945`, `REQ-3990`, `REQ-3996`, `REQ-4004`) |
 | `cached`      | Whole-document request resent with no intervening edit (`REQ-3952`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `no site`     | Project contains no position of the category the scenario requires (or per-site in `E17` when a member-select statement has no trailing `;` to remove); scenario still emits a row (`REQ-4012`)                                                                                                                                                                                                                                                                                                                                                                              |
+| `no site`     | Project contains no position of the category the scenario requires (or per-site in `E17` when a member-select statement has no trailing `;` to remove, in `P1` when a copy can't be broken, in `H4` when a name has at most 3 letters, and in `J1`–`J3` when a file has no place to change); scenario still emits a row (`REQ-4012`)                                                                                                                                                                                                                                         |
 
 `Session::provider_options` (`session.rs`, `REQ-3990`) computes
 effective provider options (such as `completionProvider`
@@ -344,9 +373,12 @@ JDK's `javac` compiler API with source roots and classpath from
 `Comment`, `Ref`, `Select`, `Scope`, `Super`, `Call`, `Import`, `Lit`,
 `Tag`, `Label`, `Diag`, `Summary`) cached under
 `~/.cache/vlie/bench/facts/` using a 128-bit `Xxh3` key covering the
-format version, `JavacOracle.java` bytes, `java -version`, classpath
-archive paths, and source paths/bytes. Because `JavacOracle.java` reads
-`.vlie/project.json`, derivation fails if `javac` reports more
+format version, `JavacOracle.java` bytes, `java -version`, the model's
+modules and jar pool, the path and bytes of each classpath archive and
+class-directory file (or that it is absent), and source paths/bytes. A
+damaged cached file is derived again. Derivation fails when `javac`
+compiles no file or the scan of a file stops. Because `JavacOracle.java`
+reads `.vlie/project.json`, derivation fails if `javac` reports more
 unresolved symbols than `--max-unresolved`, guarding against grading all
 servers against a broken `vlie sync` classpath (if `--max-unresolved`
 fires persistently, reading each build tool's classpath directly is the
@@ -374,6 +406,9 @@ construction rather than a second `javac` compile:
   symbol lists pass if all expected names appear; diagnostics pass when
   an error covers the expected line (a missing brace passes on an error
   ending at or after the previous token's line).
+- **Empty answers:** An answer that carries nothing where the facts
+  expect something is `failed`: a syntax answer after an edit needs an
+  entry, and `H6` needs at least one symbol for its broad query.
 - **Completions (`REQ-3992`, `REQ-4008`):** A completion passes when an
   item's label starts with the expected label; an empty expectation
   passes only on an empty list (comment sites exclude Javadoc comments).
@@ -397,27 +432,31 @@ construction rather than a second `javac` compile:
   `G8`/`J2` keeps overriding and overloaded methods; if a compared
   project has fewer than 20 qualifying `SignatureEdit` sites, switch
   site validation for that project to compiling each candidate edit with
-  `javac`). Removed imports expect errors on uses; formatting expects a
-  second pass to produce zero edits; `J3` judges on-type formatting
-  after a newline by indentation; `L5` stops on a line and checks names
-  referenced up to it; `I2` rename avoids methods overriding library
-  methods, verifies the full override family plus type imports and
-  constructors by applying the returned edits to scratch copies under
-  temp storage (without mutating the watched clone), and passes only
-  when every `javac`-resolved occurrence is renamed and every other
-  character stays unchanged independent of how edits are chunked,
-  verified from cached facts without recompiling per sample (following
-  `SPC-0360`'s rename scope; a compared server whose own specification
-  defines a different rename scope requires per-server expected-edit
-  rules); `I3` passes if any code action inserts the expected import;
-  `K3` targets statement labels and matching `break`/`continue`;
-  supertypes ignore `java.lang.Object`.
+  `javac`). Removed imports expect errors on uses; `J1` and `J2` plant a
+  line that needs formatting, and pass when the answer changes the text
+  and a second pass over the result changes nothing; `J3` judges on-type
+  formatting after a newline by indentation; `L5` stops on a line and
+  checks names referenced up to it; `I2` rename avoids methods
+  overriding library methods, verifies the full override family plus
+  type imports and constructors by applying the returned edits to
+  scratch copies under temp storage (without mutating the watched
+  clone), and passes only when every `javac`-resolved occurrence is
+  renamed and every other character stays unchanged independent of how
+  edits are chunked, verified from cached facts without recompiling per
+  sample (following `SPC-0360`'s rename scope; a compared server whose
+  own specification defines a different rename scope requires per-server
+  expected-edit rules); `I3` passes if any code action inserts the
+  expected import; `K3` targets statement labels and matching
+  `break`/`continue`; supertypes ignore `java.lang.Object`.
 - **Concurrency and file discovery (`REQ-3946`, `REQ-3996`):** `M2`
   cancels each superseded completion and counts `stale` only when an
   answer belongs to an older text than current when sent (ignoring older
-  completions unanswered 2 s after the newest); `Q5` runs in a session
-  with `didChangeWatchedFiles.dynamicRegistration = false`, uses a 15 s
-  timeout, and records `not offered` if the server still attempts
+  completions unanswered 2 s after the newest, one limit for all of
+  them); `M1` counts an error that arrives before the cancellation as
+  `error`; `M4` judges each answer of the storm by its own request's
+  rule, folding ranges by the blocks of the facts; `Q5` runs in a
+  session with `didChangeWatchedFiles.dynamicRegistration = false`, uses
+  a 15 s timeout, and records `not offered` if the server still attempts
   `client/registerCapability` for `workspace/didChangeWatchedFiles`.
 
 ### Scenarios
@@ -464,14 +503,24 @@ one compared server (`REQ-3960`), and all edits flow through
 ### Resources
 
 `crates/vlie-bench/src/bench/servers/sampler.rs` spawns a background
-thread that refreshes process memory and accumulated CPU time every 100
-ms via `sysinfo`, walking the full descendant tree rooted at the server
-PID (capturing child Maven/Gradle processes):
+thread that reads memory and accumulated CPU time every 100 ms via
+`sysinfo`, for the server and every process below it (capturing child
+Maven/Gradle processes). A figure is the resident memory summed over the
+processes: a thread shares its process's memory and isn't counted again,
+and a page two processes share counts in each. A process is counted
+while its start time is the one it was first seen with, so a reused PID
+joins no tree, and it stays counted when its parent exits first. A
+reading after the server exited is no sample, and the CPU time of a
+child that exited stays in the sum.
 
 - Reports peak process-tree RSS (`N1`) and RSS at each milestone
   (`REQ-3967`).
-- After closing all open documents, polls until RSS stays within 2% for
-  5 s, or takes the last reading after 60 s (`N3`, `REQ-3968`).
+- After closing all open documents, takes the first reading that every
+  later one stays within 2% of for 5 s, or the last reading after 60 s
+  (`N3`, `REQ-3968`). An `N1` or `N3` without a reading is still a
+  figure in bytes. It records `crashed` when the server exited, `error`
+  when its output can't be read any more, and `failed` when it still
+  runs.
 - Computes user + system CPU seconds per scenario group (`N2`,
   `REQ-3969`) and disk bytes of `state.paths` before spawn and after
   exit (`N4`).
@@ -492,8 +541,12 @@ and serialize every run:
   explicit `start` and `stop` protocol events. `ComparisonRecord` stores
   `conditions` (revision, profile, machine, runner class, CPU model,
   jobs, cache, load), `comparison` (JDK release, heap, collector,
-  page-cache state, network state, position rule, runs), and per-server
-  `id`, `name`, `version`, `settings`, and `import` mode. Saved to
+  page-cache state, network state, position rule, runs), per-server
+  `id`, `name`, `version`, `settings`, `import` mode and
+  `persisted_state` (whether the server keeps state between sessions,
+  and that cold runs start without it), and `skipped`: each server or
+  project that was asked for and not measured, with the reason. The
+  report lists scenarios in catalog order. Saved to
   `target/bench/<revision>-servers-<label>.json`.
 - **Unit tests:** `vlie-bench` tests verify client byte-level
   timestamping within 1 ms at p50 over TCP sockets, split first-byte vs.
@@ -503,24 +556,26 @@ and serialize every run:
   `{state}`/`{project}` confinement, committed TOML validation),
   catalog-to-spec parity (`the_catalog_matches_the_specification`),
   facts cache hashing, position-rule determinism, progress JSONL output,
-  sampler settling/CPU math, and record serialization. The nightly
-  Vlie-only LSP budget gate is specified in SPC-0830. Its Java and
-  Kotlin sessions share the comparison soak schedule, process-tree
-  sampler, and RSS growth threshold. The gate tests verify that 20%
-  injected RSS growth fails the budget.
+  sampler settling/CPU math, one count of a multi-threaded process's
+  memory, malformed framing, the end of a server's process tree, and
+  record serialization. The nightly Vlie-only LSP budget gate is
+  specified in SPC-0830. Its Java and Kotlin sessions share the
+  comparison soak schedule, process-tree sampler, and RSS growth
+  threshold. The gate tests verify that 20% injected RSS growth fails
+  the budget.
 
 ## Failure paths
 
-| Condition                                                        | Current behavior                                                                                                                                                                            |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Download fails SHA-256 check                                     | Download is deleted, server is skipped with a message, other servers still run                                                                                                              |
-| Server fails to install or start                                 | Server is skipped (`B1` recorded on start failure); run exits `1` only if no server installs                                                                                                |
-| Project lacks `.vlie/project.json` or exceeds `--max-unresolved` | No facts are written, project is skipped with diagnostic count; run exits `1` only if no project runs                                                                                       |
-| Project build tool (`mvn`/`gradlew`) fails in `prepare_build`    | Error is printed and measurement proceeds with whatever is on disk                                                                                                                          |
-| Model import command (`A7`) fails                                | `A7` records `error`, `A8` is omitted for that server, and sessions run against whatever clone state exists                                                                                 |
-| Request receives no response within 60 s (`Q5`: 15 s)            | Sample records `timeout` and the scenario continues                                                                                                                                         |
-| Older `M2` completion unanswered 2 s after newest                | Dropped without counting `stale`                                                                                                                                                            |
-| `M3` request not in `initialize` capabilities                    | Waits up to 5 s for `client/registerCapability` before recording `not offered`                                                                                                              |
-| Milestone notifications/probe fail within `--milestone-timeout`  | Missing matchers/methods are printed, milestone records `timeout`, and remaining groups still run because `REQ-3962` measures pre-readiness behavior and outcome tallies expose the failure |
-| Server exits mid-session                                         | Failing sample records `crashed` with stderr saved in `logs/`, and subsequent groups in the same session fail with `crashed` until the next session starts                                  |
-| Install cache exceeds 10 GB                                      | One-line notice printed to stderr and run continues                                                                                                                                         |
+| Condition                                                                             | Current behavior                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Download fails SHA-256 check, or stands still for 60 s                                | Download is deleted, server is skipped with a message, other servers still run, and the run exits `1` after saving                                                                          |
+| Server fails to install or start                                                      | A server that fails to install is skipped and the run exits `1` after saving the rest; one that fails to start records `B1`                                                                 |
+| Project lacks `.vlie/project.json`, has no Java source, or exceeds `--max-unresolved` | No facts are written, project is skipped with diagnostic count, and the run exits `1` after saving the rest                                                                                 |
+| Project build tool (`mvn`/`gradlew`) fails in `prepare_build`                         | Error is printed and measurement proceeds with whatever is on disk                                                                                                                          |
+| Model import command (`A7`) fails                                                     | `A7` records `error`, `A8` is omitted for that server, and sessions run against whatever clone state exists                                                                                 |
+| Request receives no response within 60 s (`Q5`: 15 s)                                 | Sample records `timeout` and the scenario continues                                                                                                                                         |
+| Older `M2` completion unanswered 2 s after newest                                     | Dropped without counting `stale`                                                                                                                                                            |
+| `M3` or `Q5` request not in `initialize` capabilities                                 | Waits up to 5 s for `client/registerCapability` before recording `not offered`; a server that ends meanwhile records `crashed` or `error`                                                   |
+| Milestone notifications/probe fail within `--milestone-timeout`                       | Missing matchers/methods are printed, milestone records `timeout`, and remaining groups still run because `REQ-3962` measures pre-readiness behavior and outcome tallies expose the failure |
+| Server exits mid-session, or its output stops being framed                            | Failing sample records `crashed` (`error` for the framing) with stderr saved in `logs/`, and subsequent groups in the same session fail the same way until the next session starts          |
+| Install cache exceeds 10 GB                                                           | One-line notice printed to stderr and run continues                                                                                                                                         |

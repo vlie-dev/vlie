@@ -25,7 +25,7 @@
 //! `vlie sync` is not measured: it shells out to Maven or Gradle, takes
 //! minutes and runs once per project, and the corpus projects are synced.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -210,7 +210,7 @@ fn measure_project(
     measure_open: impl FnOnce(&Path) -> Result<Vec<Figure>>,
     measure_edit: impl FnOnce(&Path) -> Result<Vec<Figure>>,
 ) -> Result<Option<(String, ProjectRecord)>> {
-    let Some(file) = representative_file(&project.dir) else {
+    let Some(file) = representative_file(&project.dir)? else {
         return Ok(None);
     };
     let mut figures = measure_open(&file)?;
@@ -236,33 +236,57 @@ fn measure_project(
 /// same file. Uses [`vlie_workspace::discover_workspace`] without opening an
 /// analysis session, so classpath prefetch and stub-cache writes cannot overlap
 /// with the timed fresh-process open runs (REQ-7061).
-fn representative_file(project: &Path) -> Option<std::path::PathBuf> {
+///
+/// # Errors
+///
+/// Returns `Err` when a source can't be read, because a choice from the others
+/// edits another file, and its figures don't compare with an earlier run's.
+fn representative_file(project: &Path) -> Result<Option<PathBuf>> {
     let vfs = vlie_vfs::Vfs::new();
     let root = vlie_vfs::Vfs::canonical_path(project);
     let discovered = vlie_workspace::discover_workspace(&root, &vfs.disk_reader());
-    let mut sources: Vec<(u64, std::path::PathBuf)> = discovered
-        .source_files()
-        .filter(|path| path.extension().is_some_and(|e| e == "java" || e == "kt"))
-        .filter_map(|path| Some((std::fs::metadata(path).ok()?.len(), path.to_path_buf())))
-        .collect();
-    sources.sort();
+    median_with_a_body(
+        discovered
+            .source_files()
+            .filter(|path| path.extension().is_some_and(|e| e == "java" || e == "kt")),
+    )
+}
+
+/// The one of `paths` nearest the median size that has a block body to edit.
+/// A file that isn't UTF-8 has none, as a session can't edit it.
+fn median_with_a_body<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<Option<PathBuf>> {
+    let mut sources = paths
+        .map(|path| {
+            let size = std::fs::metadata(path)
+                .with_context(|| format!("reading {}", path.display()))?
+                .len();
+            Ok((size, path))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    sources.sort_unstable();
     // Walk outward from the median until a file has a method body to edit.
     let mid = sources.len() / 2;
-    (0..sources.len())
-        .map(|step| {
-            if step % 2 == 0 {
-                mid + step / 2
-            } else {
-                mid.wrapping_sub(step / 2 + 1)
+    for step in 0..sources.len() {
+        let index = if step % 2 == 0 {
+            mid + step / 2
+        } else {
+            mid.wrapping_sub(step / 2 + 1)
+        };
+        let Some(&(_, path)) = sources.get(index) else {
+            continue;
+        };
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => continue,
+            Err(error) => {
+                return Err(error).with_context(|| format!("reading {}", path.display()));
             }
-        })
-        .filter_map(|i| sources.get(i))
-        .find(|(_, path)| {
-            std::fs::read_to_string(path)
-                .ok()
-                .is_some_and(|text| edit(path, &text, EditKind::Body).is_some())
-        })
-        .map(|(_, path)| path.clone())
+        };
+        if edit(path, &text, EditKind::Body).is_some() {
+            return Ok(Some(path.to_path_buf()));
+        }
+    }
+    Ok(None)
 }
 
 /// `text` with one edit of `kind` applied to its first method: a local

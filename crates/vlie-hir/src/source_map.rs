@@ -828,6 +828,15 @@ impl<'db> BodySourceMap<'db> {
             .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_FUN_DECL)
     }
 
+    /// Whether `binding` is a parameter a record's compact constructor takes
+    /// from the record's header (JLS 8.10.4.2).
+    pub fn is_record_component(&self, binding: BindingId<'db>) -> bool {
+        self.binding_map_back
+            .get(binding)
+            .and_then(|ptr| ptr.as_ref())
+            .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::RECORD_COMPONENT)
+    }
+
     /// Expressions written in parentheses and their outermost ranges.
     pub fn parenthesized_expressions_in_body(
         &self,

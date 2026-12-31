@@ -8,23 +8,27 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-/// The largest source file of `language` under `dir` with at most 5,000
-/// lines, ties broken by path, so two runs measure the same file. `Ok(None)`
-/// when every source was read and none is that short.
+use super::tokens;
+
+/// The most lines of a document the requests are measured on.
+pub(super) const LARGEST_DOCUMENT_LINES: usize = 5000;
+
+/// The largest source file of `language` under `dir` with at most
+/// [`LARGEST_DOCUMENT_LINES`] lines. `Ok(None)` when every source was read and
+/// none is that short.
 pub(crate) fn measured_file(dir: &Path, language: &str) -> Result<Option<PathBuf>> {
-    measured_file_up_to(dir, language, 5000)
+    let sources = source_files(dir, language)?;
+    Ok(largest_up_to(&sources, LARGEST_DOCUMENT_LINES).map(Path::to_path_buf))
 }
 
-pub(super) fn measured_file_up_to(
-    dir: &Path,
-    language: &str,
-    max_lines: usize,
-) -> Result<Option<PathBuf>> {
-    Ok(source_files(dir, language)?
-        .into_iter()
+/// The largest of `sources` with at most `max_lines` lines, ties broken by
+/// path, so two runs measure the same file.
+pub(super) fn largest_up_to(sources: &[(usize, PathBuf)], max_lines: usize) -> Option<&Path> {
+    sources
+        .iter()
         .filter(|(lines, _)| *lines <= max_lines)
         .max()
-        .map(|(_, path)| path))
+        .map(|(_, path)| path.as_path())
 }
 
 /// Each source file of `language` under `dir`, outside its `build`
@@ -100,19 +104,18 @@ impl Gaps {
         }
     }
 
-    /// The file `project`'s semantic-tokens rows are measured on, from its
-    /// selection `found`. Only a complete selection that found none exempts
-    /// the project from the rows.
-    pub(super) fn tokens_file(
+    /// The file `project`'s semantic-tokens rows are measured on. `sources` is
+    /// every source file of the project, so finding none exempts it from the
+    /// rows.
+    pub(super) fn tokens_file<'a>(
         &mut self,
         project: &str,
-        gate: bool,
-        found: Result<Option<PathBuf>>,
-    ) -> Result<Option<PathBuf>> {
-        let selected = self.selected(project, gate, found)?;
-        if selected == Some(None) {
+        sources: &'a [(usize, PathBuf)],
+    ) -> Option<&'a Path> {
+        let file = tokens::nearest(sources);
+        if file.is_none() {
             self.without_tokens.push(project.to_owned());
         }
-        Ok(selected.flatten())
+        file
     }
 }

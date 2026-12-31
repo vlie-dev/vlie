@@ -2,17 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Fuzzes the Kotlin lexer and parser: any UTF-8 input must parse without a
-//! panic, into a tree that holds exactly the input text.
+//! panic, into a tree that holds exactly the input text. Each input is parsed
+//! as a source file and as a script, in full and without its bodies.
 
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use vlie_parser::{AstNode, ParseMode, parse_kotlin};
+use vlie_common::Language;
+use vlie_fuzz::on_analysis_stack;
+use vlie_parser::{ParseMode, parse_text};
 
 fuzz_target!(|data: &[u8]| {
-    let Ok(text) = std::str::from_utf8(data) else {
-        return;
-    };
-    let parse = parse_kotlin(text, ParseMode::Full);
-    assert_eq!(parse.tree().syntax().text().to_string(), text);
+    on_analysis_stack(data, |bytes| {
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return;
+        };
+        for (path, language) in [("A.kt", Language::Kotlin), ("a.kts", Language::KotlinScript)] {
+            for mode in [ParseMode::Full, ParseMode::Diet] {
+                let parse = parse_text(path, text, language, mode);
+                assert_eq!(parse.cst().text().to_string(), text);
+            }
+        }
+    });
 });

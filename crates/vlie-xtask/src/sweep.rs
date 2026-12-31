@@ -30,12 +30,13 @@
 //! count a file once per link, so a hard-linked binary is counted twice.
 
 use std::collections::BTreeMap;
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 use clap::Args;
+
+use crate::workspace::{lock_profile, workspace_root};
 
 /// Arguments for `cargo xtask sweep`.
 #[derive(Args)]
@@ -58,7 +59,7 @@ impl SweepArgs {
     }
 }
 
-/// One build variant or incremental cache, when it was last used and its size.
+/// One build variant or incremental cache and when it was last used.
 struct Unit {
     path: PathBuf,
     /// The kind of unit of one crate in one profile whose newest member is
@@ -66,14 +67,22 @@ struct Unit {
     /// alone.
     group: Option<String>,
     last_used: SystemTime,
-    bytes: u64,
 }
 
-/// Remove, or list under `--dry-run`, every stale unit in the target
-/// directory. A profile a running build holds is skipped, because a unit
-/// removed during a build fails that build.
+/// Sweep `CARGO_TARGET_DIR` when set, the active worktree's `target/`
+/// otherwise.
 pub(crate) fn run(args: &SweepArgs) -> Result<()> {
-    let target = target_dir();
+    let target = match std::env::var_os("CARGO_TARGET_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => workspace_root()?.join("target"),
+    };
+    sweep(&target, args)
+}
+
+/// Remove, or list under `--dry-run`, every stale unit in the profiles of
+/// `target`. A profile a running build holds is skipped, because a unit
+/// removed during a build fails that build.
+fn sweep(target: &Path, args: &SweepArgs) -> Result<()> {
     let age = Duration::from_secs(args.days.saturating_mul(24 * 60 * 60));
     let cutoff = SystemTime::now()
         .checked_sub(age)
@@ -81,27 +90,29 @@ pub(crate) fn run(args: &SweepArgs) -> Result<()> {
 
     let (mut considered, mut removed, mut freed) = (0, 0, 0);
     let mut failures = Vec::new();
-    for profile in subdirectories(&target) {
+    for profile in subdirectories(target) {
         // Held for the whole profile, so no build starts while its units go.
-        let Some(_locks) = lock_profile(&profile) else {
+        let Some(locks) = lock_profile(&profile, false)? else {
             println!("skipped {}: a build holds it", profile.display());
             continue;
         };
+        // Cargo leaves its lock in each profile it builds, so a directory
+        // without one isn't Cargo's to sweep.
+        if locks.is_empty() {
+            continue;
+        }
         let units = units(&profile);
         considered += units.len();
-        let mut stale = stale(&units, cutoff);
-        stale.sort_by_key(|u| std::cmp::Reverse(u.bytes));
-        for unit in stale {
+        for unit in stale(&units, cutoff) {
+            let bytes = size(&unit.path);
             if args.dry_run {
-                if removed < 20 {
-                    println!("{:>9}  {}", gib(unit.bytes), unit.path.display());
-                }
+                println!("{:>9}  {}", gib(bytes), unit.path.display());
             } else if let Err(e) = remove(&unit.path) {
                 failures.push(format!("{}: {e}", unit.path.display()));
                 continue;
             }
             removed += 1;
-            freed += unit.bytes;
+            freed += bytes;
         }
     }
 
@@ -124,37 +135,6 @@ pub(crate) fn run(args: &SweepArgs) -> Result<()> {
         }
         anyhow::bail!("{} unit(s) could not be removed", failures.len())
     }
-}
-
-/// `CARGO_TARGET_DIR` when set, the active worktree's `target/` otherwise.
-fn target_dir() -> PathBuf {
-    std::env::var_os("CARGO_TARGET_DIR").map_or_else(
-        || {
-            crate::workspace::workspace_root()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join("target")
-        },
-        PathBuf::from,
-    )
-}
-
-/// Cargo's lock files in `profile`, held, or `None` when a build holds one.
-fn lock_profile(profile: &Path) -> Option<Vec<File>> {
-    let mut held = Vec::new();
-    for name in [".cargo-lock", ".cargo-build-lock"] {
-        let Ok(file) = File::options()
-            .read(true)
-            .write(true)
-            .open(profile.join(name))
-        else {
-            continue;
-        };
-        if file.try_lock().is_err() {
-            return None;
-        }
-        held.push(file);
-    }
-    Some(held)
 }
 
 /// Remove a unit's fingerprint before its outputs, so a removal cut short
@@ -201,7 +181,6 @@ fn units(profile: &Path) -> Vec<Unit> {
                 .unwrap_or(SystemTime::UNIX_EPOCH);
             let group = format!("{}/{}", krate.display(), kind(&variant));
             units.push(Unit {
-                bytes: size(&variant),
                 path: variant,
                 group: Some(group),
                 last_used,
@@ -211,7 +190,6 @@ fn units(profile: &Path) -> Vec<Unit> {
     for cache in subdirectories(&profile.join("incremental")) {
         let last_used = newest(&cache, |m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
         units.push(Unit {
-            bytes: size(&cache),
             path: cache,
             group: None,
             last_used,
@@ -297,7 +275,7 @@ fn gib(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::FileTimes;
+    use std::fs::{File, FileTimes};
 
     use super::*;
 
@@ -364,7 +342,7 @@ mod tests {
         assert_eq!(units.len(), 1);
         assert_eq!(units[0].path, used);
         assert!(units[0].last_used > days_ago(1));
-        assert!(units[0].bytes >= 64);
+        assert!(size(&used) >= 64);
     }
 
     /// Of a crate's old variants of one kind the newest stays, and each kind
@@ -429,17 +407,39 @@ mod tests {
         assert!(!bare.exists());
     }
 
-    /// A profile whose lock a build holds isn't swept.
+    /// Two old variants of one kind, of which a sweep removes the first.
+    fn two_old_variants(profile: &Path) -> [PathBuf; 2] {
+        [("1", 40), ("2", 20)]
+            .map(|(hash, age)| variant(profile, "a", hash, "lib-a", "liba.rlib", days_ago(age)))
+    }
+
+    /// A build in progress reads the variants a sweep would remove.
     #[test]
-    fn a_locked_profile_is_skipped() {
+    fn only_a_profile_without_a_running_build_is_swept() {
         let target = scratch("lock");
         let debug = target.0.join("debug");
-        std::fs::create_dir_all(&debug).unwrap();
-        let held = File::create(debug.join(".cargo-lock")).unwrap();
-        held.lock().unwrap();
-        assert!(lock_profile(&debug).is_none());
-        held.unlock().unwrap();
-        assert!(lock_profile(&debug).is_some());
+        let [old, new] = two_old_variants(&debug);
+        let lock = File::create(debug.join(".cargo-lock")).unwrap();
+        lock.lock().unwrap();
+        let args = SweepArgs::default_auto();
+        sweep(&target.0, &args).unwrap();
+        assert!(old.exists());
+        lock.unlock().unwrap();
+        sweep(&target.0, &args).unwrap();
+        assert!(!old.exists());
+        assert!(new.exists());
+    }
+
+    /// `CARGO_TARGET_DIR` can name any directory, and a project in it can have
+    /// a `build/` of its own. Cargo leaves its lock in each profile.
+    #[test]
+    fn a_directory_cargo_never_built_in_is_left_alone() {
+        let target = scratch("foreign");
+        let foreign = two_old_variants(&target.0.join("project"));
+        sweep(&target.0, &SweepArgs::default_auto()).unwrap();
+        for kept in foreign {
+            assert!(kept.exists(), "{} was removed", kept.display());
+        }
     }
 
     /// A target directory with nothing built yet has nothing to sweep.

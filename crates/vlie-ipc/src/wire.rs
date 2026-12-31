@@ -342,4 +342,75 @@ mod tests {
             }
         }
     }
+
+    /// Any local process may connect, so any bytes at all are messages, then
+    /// the end or an error: never a panic, before the handshake or after it.
+    #[tokio::test]
+    async fn any_bytes_are_messages_or_an_error() {
+        // A linear congruential generator, seeded so that a failure repeats.
+        let mut state = 9441_u64;
+        let mut random = |below: usize| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(state >> 33).unwrap() % below
+        };
+        let versions = VersionRange { min: 1, max: 3 };
+        let expected = Expected {
+            build_id: Some("build"),
+            token: None,
+            versions,
+        };
+        let messages = [
+            Message::Request {
+                id: 1,
+                method: "check".into(),
+                payload: vec![1, 2, 3],
+            },
+            Message::Stream {
+                id: 1,
+                kind: StreamKind::Stdin,
+                bytes: b"class A {}".to_vec(),
+            },
+            Message::StreamEnd {
+                id: 1,
+                kind: StreamKind::Stdin,
+            },
+        ];
+        let frame = |body: Vec<u8>| {
+            let length = u32::try_from(body.len()).unwrap().to_be_bytes();
+            [&length[..], &body].concat()
+        };
+        let hello = frame(postcard::to_allocvec(&Hello::new("build", versions, "")).unwrap());
+        let stream: Vec<u8> = messages
+            .iter()
+            .flat_map(|message| frame(postcard::to_allocvec(message).unwrap()))
+            .collect();
+        for _ in 0..2000 {
+            let mut bytes = if random(2) == 0 {
+                [&hello[..], &stream].concat()
+            } else {
+                stream.clone()
+            };
+            for _ in 0..random(4) {
+                let at = random(bytes.len());
+                match random(3) {
+                    0 => bytes[at] = u8::try_from(random(256)).unwrap(),
+                    1 => bytes[at] = [0, 0x7F, 0x80, 0xFF][random(4)],
+                    _ => bytes.truncate(at + 1),
+                }
+            }
+            for admitted in [false, true] {
+                let (local, mut peer) = duplex(1024);
+                peer.write_all(&bytes).await.unwrap();
+                drop(peer);
+                if admitted {
+                    let mut frames = framed(local);
+                    while let Ok(Some(_)) = receive::<Message, _>(&mut frames).await {}
+                } else if let Ok(mut channel) = Channel::accept(Box::new(local), &expected).await {
+                    while let Ok(Some(_)) = channel.receive().await {}
+                }
+            }
+        }
+    }
 }

@@ -8,9 +8,9 @@
 //! `vlie_formatter::format_source` in process, and a `format_range` request
 //! at a statement that needs formatting (the `range` figure, REQ-1424). By
 //! default it formats a generated 1,000-line Java file and a Kotlin one,
-//! where every method needs an edit. With `--file` it formats the files given instead. Wall time on a
-//! shared machine isn't deterministic, so the figure is reported against the
-//! budget and gates nothing.
+//! where every method needs an edit. With `--file` it formats the files given
+//! instead. Wall time on a shared machine isn't deterministic, so the figure
+//! is reported against the budget and gates nothing.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,7 @@ use vlie_common::Language;
 use vlie_formatter::{FormatOptions, format_range, format_source};
 use vlie_parser::{ParseMode, SyntaxNode};
 
+use super::keystroke::{language_for_path, name_of};
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
 /// The budget for formatting a 1,000-line file, in seconds (REQ-3902).
@@ -113,21 +114,12 @@ pub(crate) fn run(args: FormatArgs) -> Result<()> {
 
 /// The file at `path`, in the language its extension names.
 fn load(path: &Path) -> Result<Workload> {
-    let language = match path.extension().and_then(|e| e.to_str()) {
-        Some("java") => Language::Java,
-        Some("kt") => Language::Kotlin,
-        Some("kts") => Language::KotlinScript,
-        _ => bail!("{} is not a .java, .kt or .kts file", path.display()),
-    };
+    let language = language_for_path(path)?;
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let name = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    );
     let target = text.floor_char_boundary(text.len() / 2);
     Ok(Workload {
-        name,
+        name: name_of(path),
         text,
         language,
         target,
@@ -175,6 +167,13 @@ fn generated(language: Language) -> (String, String) {
     (formatted.replace("a + b", "a  +  b"), formatted)
 }
 
+/// The tree of `text` in `language`, as a range request parses it: a script's
+/// is a script's, not a source file's with errors.
+fn tree(text: &str, language: Language) -> SyntaxNode {
+    let parsed = vlie_parser::parse_text("", text, language, ParseMode::Full);
+    SyntaxNode::new_root(parsed.green().clone())
+}
+
 /// The time each of `runs` formatting passes over `text` takes, after one
 /// untimed pass that initializes the frontend, the time of a range request
 /// at the workload's target (parse, whole-file print and trimming to the
@@ -195,14 +194,7 @@ fn measure(workload: &Workload, runs: usize) -> Result<Vec<Figure>> {
     let mut range_samples = Vec::with_capacity(runs);
     for _ in 0..runs {
         let started = Instant::now();
-        let root = SyntaxNode::new_root(match language {
-            Language::Java => vlie_parser::parse_java(text, ParseMode::Full)
-                .green()
-                .clone(),
-            _ => vlie_parser::parse_kotlin(text, ParseMode::Full)
-                .green()
-                .clone(),
-        });
+        let root = tree(text, language);
         let edit = format_range(
             &root,
             std::hint::black_box(text),
@@ -273,14 +265,7 @@ mod tests {
         for language in [Language::Java, Language::Kotlin] {
             let workload = generated_workload("generated", language);
             let target = TextSize::try_from(workload.target).unwrap();
-            let root = SyntaxNode::new_root(match language {
-                Language::Java => vlie_parser::parse_java(&workload.text, ParseMode::Full)
-                    .green()
-                    .clone(),
-                _ => vlie_parser::parse_kotlin(&workload.text, ParseMode::Full)
-                    .green()
-                    .clone(),
-            });
+            let root = tree(&workload.text, language);
             let edit = format_range(
                 &root,
                 &workload.text,
@@ -292,6 +277,23 @@ mod tests {
             .expect("the target statement needs formatting");
             assert!(edit.new_text.contains("a + b"), "{language:?}");
         }
+    }
+
+    /// A range request in a script edits the script's statement, which a
+    /// source file has none of at its top level.
+    #[test]
+    fn a_range_request_in_a_script_edits_its_top_level_statement() {
+        let text = "println(1  +  2)\n";
+        let edit = format_range(
+            &tree(text, Language::KotlinScript),
+            text,
+            TextRange::empty(TextSize::new(11)),
+            Language::KotlinScript,
+            &FormatOptions::default(),
+        )
+        .unwrap()
+        .expect("the statement needs formatting");
+        assert!(edit.new_text.contains("1 + 2"), "{}", edit.new_text);
     }
 
     #[test]

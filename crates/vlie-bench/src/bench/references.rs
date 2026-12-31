@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::lsp_client::Client;
 
 use super::budgets::Budget;
-use super::lsp::{file_uri, percentile, reply_to};
+use super::lsp::{file_uri, indexed_event, percentile, reply_to};
 use super::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
 use super::summary;
 
@@ -250,13 +250,6 @@ fn request(client: &mut Client, fixture: &Fixture, token: usize) -> Result<Timin
     }
 }
 
-fn indexed_event(event: &Value) -> bool {
-    event["method"] == "$/logTrace"
-        && event["params"]["message"]
-            .as_str()
-            .is_some_and(|text| text.starts_with("indexed "))
-}
-
 fn session(
     binary: &Path,
     project: Project,
@@ -398,7 +391,7 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
     );
     let root = super::probe::workspace_root()?;
     let (binary, profile) = if args.gate {
-        (root.join("target/release/vlie").canonicalize()?, "release")
+        (super::probe::release_binary(&root)?, "release")
     } else {
         super::probe::benchmark_binary(&root)?
     };

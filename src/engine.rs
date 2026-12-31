@@ -228,8 +228,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn check_build_reports_missing_unrunnable_empty_mismatched_and_matching_engines() {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let dir = tempfile::tempdir().unwrap();
         let absent = dir.path().join("no-such-vlied");
         assert!(matches!(check_build(&absent), Err(Broken::Missing(_))));
@@ -242,8 +240,7 @@ mod tests {
 
         let write_script = |name: &str, body: &str| {
             let path = dir.path().join(name);
-            std::fs::write(&path, body).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            vlie_test_support::write_executable(&path, body).unwrap();
             path
         };
 

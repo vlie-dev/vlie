@@ -720,9 +720,10 @@ case, named `Class.test_name`, and exits non-zero on a failure. It takes
 the names of the cases to run (a case, its class or its test name; all
 when none is named) and `-q`, `-v` and `-f` (stop at the first failure).
 A case whose tool is missing skips, unless `VLIE_TEST_REQUIRE` is set,
-as in CI, and then fails. A tool counts as found when an executable file
-of its name is on `PATH`, and Neovim's specs look up the JDK only when a
-spec is about to run.
+as in CI, and then fails. A client process that exceeds its time limit
+is stopped, and the failure shows what it had printed. A tool counts as
+found when an executable file of its name is on `PATH`, and Neovim's
+specs look up the JDK only when a spec is about to run.
 
 | Subcommand       | Runs                                                        |
 | ---------------- | ----------------------------------------------------------- |
@@ -742,8 +743,10 @@ to the file `GITHUB_ENV` names, so the server's own Maven runs stay
 offline. With `--model-project` it prepares a copy of that
 mixed-language project instead: it always warms the sync goals, runs
 them offline, and exports nothing. `neovim-e2e` reads `VLIE_E2E_BINARY`
-and `VLIE_E2E_FIXTURES`. The release acceptance job downloads the
-`xtask` of its run before it isolates `HOME` and runs that binary.
+and `VLIE_E2E_FIXTURES`, and passes only when Neovim exits 0 and
+`e2e.lua` has printed its last line. The release acceptance job
+downloads the `xtask` of its run before it isolates `HOME` and runs that
+binary.
 
 The Sublime Text test stays a Python script, because Sublime Text runs
 the package's `plugin.py` in the interpreter it brings, and the test

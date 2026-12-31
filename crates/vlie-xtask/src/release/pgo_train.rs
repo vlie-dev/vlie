@@ -159,7 +159,8 @@ pub(crate) struct RunArgs {
     #[arg(long)]
     pub(crate) parallel: bool,
     /// Fixed profile path written by a static BOLT-instrumented binary.
-    #[arg(long)]
+    /// Each run overwrites it, so projects train one at a time.
+    #[arg(long, conflicts_with_all = ["parallel", "profiles"])]
     pub(crate) static_profile: Option<PathBuf>,
     /// Path to `merge-fdata` used to validate static BOLT profiles.
     #[arg(long)]

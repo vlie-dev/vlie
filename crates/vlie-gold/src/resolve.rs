@@ -20,7 +20,7 @@ use vlie_resolve::types::{
 use vlie_resolve::{
     FileImportMap, file_import_map, resolve_name_in_body, resolve_path, visible_names_at,
 };
-use vlie_salsa::{SourceFile, TestDb};
+use vlie_salsa::{SourceFile, TestDb, TypeId};
 use vlie_types::Nullability;
 
 // ── Import map ───────────────────────────────────────────────────────────────
@@ -80,19 +80,32 @@ fn format_target(db: &dyn vlie_salsa::Db, target: &ImportTarget<'_>) -> String {
             owner,
             member_index,
         } => {
-            // A classpath (bytecode) owner's member ordering is JDK-build-specific
-            // — the same import resolves to a different `member_index` under a
-            // different JDK — so redact it to keep the gold portable. A source
-            // owner's index is a stable item-tree ordinal, so keep it.
-            if matches!(owner.origin(db), vlie_salsa::DeclOrigin::Source(_)) {
-                format!("Member(<owner>, member_index: {member_index})")
-            } else {
-                "Member(<owner>, member_index: <classpath>)".to_string()
-            }
+            let index = shown_index(db, *owner, *member_index);
+            format!("Member(<owner>, member_index: {index})")
         }
         ImportTarget::TypeAlias(_) => "TypeAlias(<resolved>)".to_string(),
         ImportTarget::Unresolved => "Unresolved".to_string(),
     }
+}
+
+/// A member's index in its owner, or `<classpath>` for a library's: the order
+/// of a class file's members is that of the JDK or library build the machine
+/// has, while a source owner's is that of the fixture's text.
+fn shown_index(db: &dyn vlie_salsa::Db, owner: TypeId<'_>, member_index: u32) -> String {
+    if is_library_type(db, owner) {
+        "<classpath>".to_string()
+    } else {
+        member_index.to_string()
+    }
+}
+
+/// Whether `owner` is declared outside the workspace: in a class file, or as a
+/// modeled Kotlin builtin.
+fn is_library_type(db: &dyn vlie_salsa::Db, owner: TypeId<'_>) -> bool {
+    matches!(
+        owner.origin(db),
+        vlie_salsa::DeclOrigin::Bytecode | vlie_salsa::DeclOrigin::Error
+    )
 }
 
 fn format_star_source(source: &StarImportSource<'_>) -> String {
@@ -157,7 +170,8 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                     Namespace::Both,
                     &vlie_infer::InferredFacts,
                 );
-                writeln!(s, "{} -> {}", p.segments[0], format_resolved_list(&result)).unwrap();
+                let found = format_resolved_list(db.db(), &result);
+                writeln!(s, "{} -> {found}", p.segments[0]).unwrap();
             }
             vlie_hir::Expr::FieldAccess { receiver, name } => {
                 if let Some(mut segments) = flatten_path(&bws.body, *receiver) {
@@ -179,7 +193,8 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                         &path,
                         &vlie_infer::InferredFacts,
                     );
-                    writeln!(s, "{joined} -> {}", format_path_resolution(&result)).unwrap();
+                    let found = format_path_resolution(db.db(), &result);
+                    writeln!(s, "{joined} -> {found}").unwrap();
                 }
             }
             _ => {}
@@ -243,10 +258,7 @@ fn from_library(db: &dyn vlie_salsa::Db, kind: &CompletionCandidateKind<'_>) -> 
         CompletionCandidateKind::Extension { receiver, .. } => receiver,
         _ => return false,
     };
-    matches!(
-        owner.origin(db),
-        vlie_salsa::DeclOrigin::Bytecode | vlie_salsa::DeclOrigin::Error
-    )
+    is_library_type(db, owner)
 }
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
@@ -280,24 +292,30 @@ fn flatten_path(
     }
 }
 
-fn format_resolved_list(results: &[ResolvedName<'_>]) -> String {
+fn format_resolved_list(db: &dyn vlie_salsa::Db, results: &[ResolvedName<'_>]) -> String {
     if results.is_empty() {
         return "<unresolved>".to_string();
     }
     results
         .iter()
-        .map(format_resolved_name)
+        .map(|name| format_resolved_name(db, name))
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-fn format_resolved_name(name: &ResolvedName<'_>) -> String {
+fn format_resolved_name(db: &dyn vlie_salsa::Db, name: &ResolvedName<'_>) -> String {
     match name {
         ResolvedName::Local(_) => "Local".to_string(),
         ResolvedName::Captured { .. } => "Captured".to_string(),
         ResolvedName::Type(_) => "Type".to_string(),
-        ResolvedName::Member { member_index, .. } => format!("Member(#{member_index})"),
-        ResolvedName::Extension { member_index, .. } => format!("Extension(#{member_index})"),
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => format!("Member(#{})", shown_index(db, *owner, *member_index)),
+        ResolvedName::Extension {
+            receiver,
+            member_index,
+        } => format!("Extension(#{})", shown_index(db, *receiver, *member_index)),
         ResolvedName::ScriptProperty { item_index, .. } => format!("ScriptProperty(#{item_index})"),
         ResolvedName::TopLevelFn { item_index, .. } => format!("TopLevelFn(#{item_index})"),
         ResolvedName::Package(pkg) => {
@@ -313,9 +331,9 @@ fn format_resolved_name(name: &ResolvedName<'_>) -> String {
     }
 }
 
-fn format_path_resolution(res: &PathResolution<'_>) -> String {
+fn format_path_resolution(db: &dyn vlie_salsa::Db, res: &PathResolution<'_>) -> String {
     match res {
-        PathResolution::Resolved(candidates) => format_resolved_list(candidates),
+        PathResolution::Resolved(candidates) => format_resolved_list(db, candidates),
         PathResolution::NeedsInference {
             resolved_prefix,
             remaining,
@@ -327,7 +345,7 @@ fn format_path_resolution(res: &PathResolution<'_>) -> String {
                 .join(".");
             format!(
                 "NeedsInference(prefix: {}, remaining: {remaining_str})",
-                format_resolved_name(resolved_prefix)
+                format_resolved_name(db, resolved_prefix)
             )
         }
         PathResolution::Unresolved => "<unresolved>".to_string(),
@@ -437,15 +455,15 @@ fn collect_class_aliases<'db>(
     db: &'db dyn vlie_salsa::Db,
     view: ClassViewKey<'db>,
     file_id: vlie_salsa::FileId,
-    owner: vlie_salsa::TypeId<'db>,
+    owner: TypeId<'db>,
     class: &ClassItem,
     prefix: &str,
     out: &mut Vec<String>,
 ) {
-    let mut stack: Vec<(vlie_salsa::TypeId<'db>, &ClassItem, String)> =
+    let mut stack: Vec<(TypeId<'db>, &ClassItem, String)> =
         vec![(owner, class, prefix.to_string())];
     while let Some((cur_owner, cur_class, cur_prefix)) = stack.pop() {
-        let mut nested: Vec<(vlie_salsa::TypeId<'db>, &ClassItem, String)> = Vec::new();
+        let mut nested: Vec<(TypeId<'db>, &ClassItem, String)> = Vec::new();
         for (member_index, member) in cur_class.members.iter().enumerate() {
             match member {
                 MemberItem::TypeAlias(alias) => {

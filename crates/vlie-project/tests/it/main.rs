@@ -22,6 +22,7 @@ mod nested_builds;
 mod path_map;
 #[cfg(unix)]
 mod private_network;
+mod readers;
 mod repo_group;
 #[cfg(unix)]
 mod run_record;

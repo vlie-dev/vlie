@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-2600,
@@ -454,6 +454,13 @@ Defined in `crates/vlie-hir/src/expr.rs`:
 Java lambda parameter types retain array dimensions after the parameter
 name (JLS 10.2) as well as variable-arity dimensions (JLS 15.27.1).
 
+The body of a record's compact constructor has the record's components
+as its parameters (JLS 8.10.4.2). `BodySourceMap::is_record_component`
+tells such a binding, whose name is in the header, from another
+parameter. `navigation::class_property` in `vlie-analysis` gives editor
+requests the component's field in place of the binding, so a component
+is one symbol in every body.
+
 `BinaryOp` variants are `Add`, `Sub`, `Mul`, `Div`, `Mod`, `And`, `Or`,
 `BitAnd`, `BitOr`, `Xor`, `Shl`, `Shr`, `UShr`, `Eq`, `Ne`, `RefEq`,
 `RefNe`, `Lt`, `Gt`, `Le`, `Ge`, `In`, and `NotIn`. `RefEq` and `RefNe`
@@ -539,9 +546,11 @@ current CST. A file-level declaration is indexed by its `FileAstId`
 through the file's `declaration_starts` query. The per-body offset
 projection is tracked independently, so a change to another declaration
 can backdate it. The class declaration anchors class initialization and
-Kotlin member property values, which can read constructor parameters. An
-accessor uses its property's start, since a getter can supply the type
-at the property name. Nested bodies read their declaration pointers from
+Kotlin member property values, which can read constructor parameters. A
+record anchors its constructors, because the parameters of a compact one
+are the components in the record's header (JLS 8.10.4.2). An accessor
+uses its property's start, since a getter can supply the type at the
+property name. Nested bodies read their declaration pointers from
 their declaring body. A script or missing declaration uses zero.
 
 The forward and back maps are writable within `vlie-hir`. Consumers read

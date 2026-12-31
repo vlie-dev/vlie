@@ -38,6 +38,8 @@ fn smoke(failure: &str) -> Result<Output> {
         .env("SMOKE_FAILURE", failure)
         .env("VLIE_NO_DAEMON", "1")
         .env("VLIE_DAEMON_ADDR", "elsewhere")
+        .env("VLIE_DAEMON_ENABLED", "false")
+        .env("VLIE_DAEMON_IDLE_TIMEOUT_SECS", "600")
         .output()?)
 }
 
@@ -71,6 +73,23 @@ fn release_smoke_fails_when_the_daemon_did_not_run_a_call() -> Result<()> {
         let stderr = String::from_utf8_lossy(&result.stderr);
         assert!(stderr.contains(counts), "call={call}: {stderr}");
     }
+    Ok(())
+}
+
+#[test]
+fn release_smoke_fails_when_no_daemon_start_was_logged() -> Result<()> {
+    let result = smoke("daemon-lifetime-unlogged")?;
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("logged no start"), "{stderr}");
+    Ok(())
+}
+
+#[test]
+fn release_smoke_daemon_is_private_whatever_the_caller_sets() -> Result<()> {
+    let result = smoke("caller-environment")?;
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(0), "{stderr}");
     Ok(())
 }
 

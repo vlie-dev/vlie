@@ -215,11 +215,12 @@ fn merge(existing: Option<&str>, jdks: &[Jdk], exists: impl Fn(&Path) -> bool) -
         }
         for toolchain in root.children().filter(|n| n.has_tag_name("toolchain")) {
             let child_text = |parent: roxmltree::Node<'_, '_>, name: &str| {
-                parent
-                    .children()
-                    .find(|n| n.has_tag_name(name))
-                    .and_then(|n| n.text())
-                    .map(|t| t.trim().to_string())
+                // Every text child, because a comment splits a value.
+                let element = parent.children().find(|n| n.has_tag_name(name))?;
+                let texts = element.children().filter(|n| n.is_text());
+                let value: String = texts.filter_map(|n| n.text()).collect();
+                let value = value.trim();
+                (!value.is_empty()).then(|| value.to_string())
             };
             if child_text(toolchain, "type").as_deref() != Some("jdk") {
                 continue;
@@ -276,21 +277,38 @@ fn insert_first(text: &str, entries: &str) -> Result<String> {
     let root = doc.root_element();
     let range = root.range();
     let element = &text[range.clone()];
-    let open_end = element
-        .find('>')
-        .context("the <toolchains> start tag never closes")?;
-    if element[..open_end].ends_with('/') {
+    let open_end = start_tag_end(element).context("the <toolchains> start tag never closes")?;
+    let merged = if let Some(open) = element[..open_end].strip_suffix('/') {
         // `<toolchains/>`: no children to put the entries before.
-        let open = &element[..open_end - 1];
-        return Ok(format!(
-            "{}{}>\n{entries}</toolchains>{}",
+        let name = open[1..].split(char::is_whitespace).next().unwrap_or("toolchains");
+        format!(
+            "{}{}>\n{entries}</{name}>{}",
             &text[..range.start],
             open.trim_end(),
             &text[range.end..]
-        ));
+        )
+    } else {
+        let at = range.start + open_end + 1;
+        format!("{}\n{entries}{}", &text[..at], &text[at..])
+    };
+    // The file is the user's, so nothing is written that isn't XML any more.
+    roxmltree::Document::parse(&merged).context("adding the entries breaks the file")?;
+    Ok(merged)
+}
+
+/// The offset of the `>` that ends the start tag `element` begins with. An
+/// attribute's value can hold a `>` too.
+fn start_tag_end(element: &str) -> Option<usize> {
+    let mut quote = None;
+    for (offset, c) in element.char_indices() {
+        match (quote, c) {
+            (None, '>') => return Some(offset),
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(open), _) if open == c => quote = None,
+            _ => {}
+        }
     }
-    let at = range.start + open_end + 1;
-    Ok(format!("{}\n{entries}{}", &text[..at], &text[at..]))
+    None
 }
 
 fn escape(text: &str) -> String {
@@ -426,6 +444,38 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    /// The start tag ends at its own `>`, not at one inside an attribute, and
+    /// an empty element closes with the name it opened with.
+    #[test]
+    fn entries_go_after_the_whole_start_tag() {
+        for user in [
+            "<toolchains note=\"a>b\">\r\n</toolchains>\r\n",
+            "<toolchains note='a>b'/>",
+            "<t:toolchains xmlns:t=\"urn:t\"/>",
+            "<!-- <toolchains> -->\n<toolchains\n  a=\"/\" ></toolchains>",
+        ] {
+            let merged = merge(Some(user), &jdks(), |_| true).unwrap();
+            let doc = roxmltree::Document::parse(&merged.text)
+                .unwrap_or_else(|e| panic!("{user}: {e}\n{}", merged.text));
+            let root = doc.root_element();
+            let added = root.children().filter(|n| n.has_tag_name("toolchain"));
+            assert_eq!(added.count(), 2, "{}", merged.text);
+            let before = roxmltree::Document::parse(user).unwrap();
+            let attributes = |node: roxmltree::Node<'_, '_>| -> Vec<String> {
+                node.attributes().map(|a| a.value().to_string()).collect()
+            };
+            assert_eq!(attributes(root), attributes(before.root_element()));
+        }
+    }
+
+    /// A comment inside a value doesn't hide the entry that holds it.
+    #[test]
+    fn a_commented_entry_still_provides_its_version() {
+        let user = "<toolchains><toolchain><type><!-- t -->jdk</type><provides><version><!-- LTS --> 17 </version></provides><configuration><jdkHome><!-- h -->/opt/17</jdkHome></configuration></toolchain></toolchains>";
+        let merged = merge(Some(user), &jdks(), |_| true).unwrap();
+        assert_eq!(versions(&merged), [21]);
     }
 
     #[test]

@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 
 use vlie_gold::layer::workspace_root;
 
+use crate::sources;
+
 const REQUIRED_DENIED_LINTS: &[&str] = &[
     "allow_attributes",
     "allow_attributes_without_reason",
@@ -229,9 +231,7 @@ fn print_lint_expectations_stay_in_the_cli_roots() {
 
     let expecting: BTreeSet<String> = files
         .iter()
-        .filter(|path| {
-            std::fs::read_to_string(path).is_ok_and(|text| scan::has_print_lint_attribute(&text))
-        })
+        .filter(|path| scan::has_print_lint_attribute(&sources::read(path)))
         .map(|path| {
             path.strip_prefix(root)
                 .expect("a scanned file lies under the workspace root")
@@ -255,22 +255,23 @@ fn process_exit_stays_in_cli_root_fn_main() {
     let files = scan::workspace_rust_files(root, &member_dirs(&root_manifest));
 
     let mut violations = Vec::new();
+    let mut scanned_roots = 0;
     for path in &files {
         let rel = path
             .strip_prefix(root)
             .expect("a scanned file lies under the workspace root")
             .to_string_lossy()
             .replace('\\', "/");
-        let Ok(source) = std::fs::read_to_string(path) else {
-            continue;
-        };
+        let source = sources::read(path);
         let is_binary_root = cli_roots.contains(rel.as_str());
+        scanned_roots += usize::from(is_binary_root);
         for line in scan::non_main_process_exits(&source, is_binary_root) {
             violations.push(format!(
                 "{rel}:{line}: `std::process::exit` is permitted only directly inside `fn main` of a CLI binary root"
             ));
         }
     }
+    assert_eq!(scanned_roots, cli_roots.len(), "a CLI root was not scanned");
     assert!(
         violations.is_empty(),
         "forbidden `std::process::exit` calls outside CLI `fn main`:\n{}",
@@ -453,7 +454,7 @@ fn log_dependency_check_catches_target_tables_and_renamed_packages() {
 }
 
 #[test]
-fn print_lint_scanner_matches_attributes_and_ignores_comments_strings_and_caches() {
+fn print_lint_scanner_matches_attributes_and_ignores_comments_and_literals() {
     // Comments and string literals must never match.
     assert!(!scan::has_print_lint_attribute(
         "// #[expect(clippy::print_stdout, reason = \"comment\")]\nfn f() {}\n"
@@ -476,29 +477,53 @@ fn print_lint_scanner_matches_attributes_and_ignores_comments_strings_and_caches
         "#[cfg_attr(test, allow(clippy::print_stdout))]\nfn t() {}\n"
     ));
 
-    // Directory walker skips `.cache` and `target` directories.
-    let tmp = std::env::temp_dir().join(format!("vlie-ws-lint-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(tmp.join(".cache/third_party")).unwrap();
-    std::fs::create_dir_all(tmp.join("target/debug")).unwrap();
-    std::fs::create_dir_all(tmp.join("it")).unwrap();
-    std::fs::write(
-        tmp.join(".cache/third_party/cached.rs"),
-        "#![expect(clippy::print_stdout, reason = \"cached\")]\n",
-    )
-    .unwrap();
-    std::fs::write(
-        tmp.join("target/debug/gen.rs"),
-        "#![expect(clippy::print_stderr, reason = \"gen\")]\n",
-    )
-    .unwrap();
-    let kept = tmp.join("it/real.rs");
-    std::fs::write(&kept, "fn ok() {}\n").unwrap();
+    // A character literal of several bytes ends where it ends: what follows
+    // is code again, so the attribute in the string after it isn't one.
+    for quoted in ["'é'", "'—'", "'😀'", "'\\''", "'\\u{e9}'", "'\"'"] {
+        assert!(
+            !scan::has_print_lint_attribute(&format!(
+                "const C: char = {quoted};\nconst S: &str = \"#[expect(clippy::print_stdout)]\";\n"
+            )),
+            "{quoted}"
+        );
+        assert!(
+            scan::has_print_lint_attribute(&format!(
+                "const C: char = {quoted};\n#[expect(clippy::print_stdout)]\nfn f<'a>(_: &'a str) {{}}\n"
+            )),
+            "{quoted}"
+        );
+    }
+}
 
-    let mut scanned = Vec::new();
-    scan::collect_rust_files(&tmp, scan::ROOT_TEST_FIXTURE_DIRS, &mut scanned);
-    let _ = std::fs::remove_dir_all(&tmp);
-    assert_eq!(scanned, vec![kept]);
+#[test]
+fn the_source_scan_skips_caches_build_output_and_fixtures() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let write = |path: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "fn ok() {}\n").unwrap();
+        path
+    };
+    for skipped in [
+        "tests/.cache/third_party/cached.rs",
+        "tests/target/debug/gen.rs",
+        "tests/projects/a/fixture.rs",
+    ] {
+        write(skipped);
+    }
+    // A directory with the name of a fixture tree elsewhere holds sources.
+    let kept = [
+        "src/main.rs",
+        "tests/it/projects/real.rs",
+        "crates/a/build.rs",
+        "crates/a/src/lib.rs",
+    ]
+    .map(write);
+    assert_eq!(
+        scan::workspace_rust_files(root, &["crates/a".to_owned()]),
+        kept
+    );
 }
 
 #[test]

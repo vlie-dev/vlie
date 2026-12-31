@@ -24,11 +24,19 @@ use settings::{BuildSettings, read_build_settings};
 /// is `feature`, into its `.vlie/project.json`, compiled on the JDK of that
 /// version mise installed. It is written on every run, because it costs one
 /// walk of the tree and a model that outlived its JDK would name a home that
-/// no longer exists.
+/// no longer exists. The earlier model goes first, so a failure leaves the
+/// tree without one.
 pub(crate) fn ensure_model(tree: &Path, feature: u8) -> Result<()> {
     let tree = tree
         .canonicalize()
         .with_context(|| format!("resolving {}", tree.display()))?;
+    let earlier = tree.join(".vlie/project.json");
+    match std::fs::remove_file(&earlier) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(e).with_context(|| format!("removing {}", earlier.display()));
+        }
+        _ => {}
+    }
     let home = std::env::var_os("HOME").context("HOME isn't set, so mise's JDKs can't be found")?;
     let installs = Path::new(&home).join(".local/share/mise/installs/java");
     let Some(jdk) = installed_jdk(&installs, feature) else {
@@ -73,16 +81,9 @@ impl Os {
         }
     }
 
-    /// The name the build's make files give the operating system.
-    fn make_name(self) -> &'static str {
-        match self {
-            Os::Linux => "linux",
-            Os::Macos => "macosx",
-        }
-    }
-
-    /// The directory of the operating system's own sources in a tree.
-    fn dir(self) -> &'static str {
+    /// The name the tree gives the operating system, in its make files and as
+    /// the directory of its own sources.
+    fn name(self) -> &'static str {
         match self {
             Os::Linux => "linux",
             Os::Macos => "macosx",
@@ -162,7 +163,7 @@ fn units(tree: &Path, feature: u8, os: Os, image: &[String]) -> Vec<Unit> {
                 roots: existing(
                     roots
                         .iter()
-                        .map(|r| tree.join(r.replace("{os}", os.dir())))
+                        .map(|r| tree.join(r.replace("{os}", os.name())))
                         .collect(),
                 ),
                 patched: false,
@@ -179,7 +180,7 @@ fn units(tree: &Path, feature: u8, os: Os, image: &[String]) -> Vec<Unit> {
         .map(|module| Unit {
             name: module.clone(),
             roots: existing(
-                [os.dir(), "unix", "share"]
+                [os.name(), "unix", "share"]
                     .iter()
                     .map(|dir| src.join(module).join(dir).join("classes"))
                     .collect(),
@@ -193,24 +194,25 @@ fn units(tree: &Path, feature: u8, os: Os, image: &[String]) -> Vec<Unit> {
 
 /// The Java files under `root`, as paths relative to it with `/` between
 /// their segments, sorted.
-fn java_files(root: &Path) -> Vec<String> {
-    let mut files: Vec<String> = walkdir::WalkDir::new(root)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file() && e.path().extension().is_some_and(|x| x == "java"))
-        .filter_map(|e| {
-            let relative = e.path().strip_prefix(root).ok()?;
-            Some(
-                relative
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/"),
-            )
-        })
-        .collect();
+fn java_files(root: &Path) -> Result<Vec<String>> {
+    let mut files = Vec::new();
+    for entry in walkdir::WalkDir::new(root) {
+        let entry = entry.with_context(|| format!("listing {}", root.display()))?;
+        if !entry.file_type().is_file() || entry.path().extension().is_none_or(|x| x != "java") {
+            continue;
+        }
+        let relative = entry
+            .path()
+            .strip_prefix(root)
+            .with_context(|| format!("{} isn't under its root", entry.path().display()))?;
+        let segments: Vec<_> = relative
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect();
+        files.push(segments.join("/"));
+    }
     files.sort();
-    files
+    Ok(files)
 }
 
 /// The model of `units`, compiled at `feature` on the JDK at `jdk`. Each
@@ -263,13 +265,13 @@ fn model(
 
     let modules: Vec<serde_json::Value> = units
         .iter()
-        .map(|unit| {
+        .map(|unit| -> Result<serde_json::Value> {
             let mut hidden: Vec<String> = Vec::new();
             let roots: Vec<serde_json::Value> = unit
                 .roots
                 .iter()
-                .map(|root| {
-                    let files = java_files(root);
+                .map(|root| -> Result<serde_json::Value> {
+                    let files = java_files(root)?;
                     let mut excludes: Vec<String> = if unit.patched {
                         MODULE_SKIPS.iter().map(|s| (*s).to_string()).collect()
                     } else {
@@ -302,14 +304,14 @@ fn model(
                     hidden.extend(files);
                     hidden.sort();
                     hidden.dedup();
-                    serde_json::json!({
+                    Ok(serde_json::json!({
                         "path": root.display().to_string(),
                         "kind": "source",
                         "language": "java",
                         "excludes": excludes,
-                    })
+                    }))
                 })
-                .collect();
+                .collect::<Result<_>>()?;
             let paths: Vec<String> = unit.roots.iter().map(|r| r.display().to_string()).collect();
             let mut args: Vec<String> = if unit.patched {
                 vec![
@@ -328,7 +330,7 @@ fn model(
             {
                 args.push("--enable-preview".to_string());
             }
-            serde_json::json!({
+            Ok(serde_json::json!({
                 "id": unit.name,
                 "source_roots": roots,
                 "dependency_refs": jdk8_dep_refs,
@@ -341,9 +343,9 @@ fn model(
                     "java_home": jdk.display().to_string(),
                     "classpath": jdk8_classpath,
                 }],
-            })
+            }))
         })
-        .collect();
+        .collect::<Result<_>>()?;
     let config = serde_json::json!({
         "version": vlie_project::sync::PROJECT_CONFIG_VERSION,
         "build_system": "openjdk",
@@ -595,5 +597,29 @@ mod tests {
             "JDK 21 jdk.incubator.vector must pass --enable-preview: {:?}",
             config21.modules[0].compilations[0].java_compiler_args
         );
+    }
+
+    /// REQ-7077: a tree without a JDK of its version has no model, and an
+    /// earlier run's doesn't stand in for one.
+    #[test]
+    fn a_tree_without_its_jdk_loses_an_earlier_model() {
+        let tree = tempfile::tempdir().unwrap();
+        let earlier = tree.path().join(".vlie/project.json");
+        write(&earlier);
+        let error = ensure_model(tree.path(), 99).unwrap_err().to_string();
+        assert!(error.contains("JDK 99"), "{error}");
+        assert!(!earlier.exists());
+    }
+
+    /// REQ-7076: a root that can't be walked is an error, because the files
+    /// it hides from later roots are unknown.
+    #[test]
+    fn a_root_that_cannot_be_read_is_an_error() {
+        let tree = tempfile::tempdir().unwrap();
+        let root = tree.path().join("src/java.base/share/classes");
+        write(&root.join("A.java"));
+        let units = units(tree.path(), 25, Os::Linux, &["java.base".to_string()]);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(model(&units, tree.path(), 25, &tree.path().join("jdk")).is_err());
     }
 }

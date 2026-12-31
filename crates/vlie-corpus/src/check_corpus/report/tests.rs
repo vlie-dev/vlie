@@ -380,3 +380,57 @@ fn an_unknown_project_name_is_refused() {
         projects::all().count()
     );
 }
+
+/// A determinism check compares two runs with each other and nothing with the
+/// baseline, so it is no result, and never hides a measurement.
+#[test]
+fn a_determinism_check_is_no_result() {
+    let mut check = run("bbb", &[("hikaricp", 0), ("jimfs", 0)]);
+    check.started_unix = 2;
+    for project in &mut check.projects {
+        project.determinism = true;
+    }
+    let measured = run("aaa", &[("jimfs", 4)]);
+    let merged = merge(&[measured, check]);
+    let rows = rows(&[project("hikaricp"), project("jimfs")], &merged.projects);
+    assert_eq!(
+        statuses(&rows),
+        [("hikaricp", Status::NoResult), ("jimfs", Status::Clean)]
+    );
+    assert_eq!(merged.projects[0].counted, 4);
+}
+
+/// REQ-7030: a model with an incomplete compilation is partly synced in the
+/// report too, with no failed build to name.
+#[test]
+fn an_incomplete_model_is_partly_synced() {
+    let mut measured = run("aaa", &[("hikaricp", 0)]).projects;
+    measured[0].model_incomplete = true;
+    let rows = rows(&[project("hikaricp")], &measured);
+    assert_eq!(statuses(&rows), [("hikaricp", Status::PartialSync)]);
+    let page = render(&[("aaa", 1)], &rows, None, usize::MAX);
+    assert!(!page.contains("| synced |"), "{page}");
+}
+
+/// A file that isn't UTF-8 is skipped like any other that isn't a run, and a
+/// run that left no artifact directory has every project without a result.
+#[test]
+fn an_unreadable_artifact_or_directory_leaves_its_projects_without_a_result() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("aaa.json"), [0xff, 0xfe, 0x00]).unwrap();
+    std::fs::write(dir.path().join("bbb.json"), "").unwrap();
+    assert!(read_runs(dir.path()).unwrap().is_empty());
+    assert!(read_runs(&dir.path().join("absent")).unwrap().is_empty());
+}
+
+/// A crash counted nothing, so its row holds no zero that would read as a
+/// project without errors.
+#[test]
+fn a_crashed_project_has_no_counts() {
+    let mut measured = run("aaa", &[("hikaricp", 0)]).projects;
+    measured[0].crashed = true;
+    let rows = rows(&[project("hikaricp")], &measured);
+    let mut md = String::new();
+    table(&mut md, &rows.iter().collect::<Vec<_>>());
+    assert!(md.contains("| hikaricp | crashed | | | | synced |"), "{md}");
+}

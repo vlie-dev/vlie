@@ -36,7 +36,6 @@ serde_json = { workspace = true }
 sha2 = "0.10"
 tar = "0.4"
 tempfile = "3"
-toml = "1"
 ureq = "3"
 walkdir = "2"
 zip = { workspace = true }

@@ -71,14 +71,8 @@ impl AgentBudget {
         let total_cpus = std::thread::available_parallelism()
             .map(std::num::NonZeroUsize::get)
             .unwrap_or(4);
-        let max_builds_override = std::env::var("VLIE_MAX_CONCURRENT_BUILDS")
-            .ok()
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .filter(|&v| v >= 1);
-        let jobs_env = std::env::var("VLIE_VERIFY_JOBS")
-            .ok()
-            .and_then(|v| v.trim().parse::<usize>().ok())
-            .filter(|&v| v >= 1);
+        let max_builds_override = count_variable("VLIE_MAX_CONCURRENT_BUILDS")?;
+        let jobs_env = count_variable("VLIE_VERIFY_JOBS")?;
         Self::acquire_in(
             &dir,
             total_cpus,
@@ -99,16 +93,15 @@ impl AgentBudget {
 
         let lease_id = unique_lease_id();
         let lease_path = dir.join(format!("agent-{lease_id}.lock"));
-        let lease_file = File::options()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(&lease_path)
-            .with_context(|| format!("opening agent lease {}", lease_path.display()))?;
+        // Another run removes a lease it finds unlocked, so the file gets the
+        // name of a lease only once it is locked.
+        let unlocked = dir.join(format!("new-{lease_id}.lock"));
+        let lease_file = open_lock(&unlocked)?;
         lease_file
             .lock()
-            .with_context(|| format!("locking agent lease {}", lease_path.display()))?;
+            .with_context(|| format!("locking agent lease {}", unlocked.display()))?;
+        fs::rename(&unlocked, &lease_path)
+            .with_context(|| format!("creating agent lease {}", lease_path.display()))?;
 
         let active_agents = count_active_agents(dir, &lease_path);
         let jobs = compute_jobs(total_cpus, active_agents, jobs_override);
@@ -166,7 +159,7 @@ impl AgentBudget {
     /// excludes other callers in this process.
     fn try_claim_slot(&self, slot: usize) -> Result<Option<File>> {
         let path = self.dir.join(format!("build-slot-{slot}.lock"));
-        let file = open_slot(&path)?;
+        let file = open_lock(&path)?;
         match file.try_lock() {
             Ok(()) => Ok(Some(file)),
             Err(TryLockError::WouldBlock) => Ok(None),
@@ -230,14 +223,14 @@ fn hashed_start_slot(lease_path: &Path, slots: usize) -> usize {
     (hasher.finish() as usize) % slots
 }
 
-fn open_slot(path: &Path) -> Result<File> {
+fn open_lock(path: &Path) -> Result<File> {
     File::options()
         .create(true)
         .read(true)
         .write(true)
         .truncate(false)
         .open(path)
-        .with_context(|| format!("opening build slot {}", path.display()))
+        .with_context(|| format!("opening {}", path.display()))
 }
 
 /// Count currently locked `agent-*.lock` files (including `own_lease`),
@@ -300,6 +293,23 @@ fn unique_lease_id() -> String {
         .map_or(0, |d| d.as_nanos());
     let seq = LEASE_SEQ.fetch_add(1, Ordering::Relaxed);
     format!("{host_part}-{pid}-{nanos}-{seq}")
+}
+
+/// The count the environment variable `name` sets, if any.
+fn count_variable(name: &str) -> Result<Option<usize>> {
+    std::env::var_os(name)
+        .map(|value| parse_count(name, &value.to_string_lossy()))
+        .transpose()
+}
+
+/// The count `value` of the environment variable `name`.
+fn parse_count(name: &str, value: &str) -> Result<usize> {
+    value
+        .trim()
+        .parse()
+        .ok()
+        .filter(|&count| count >= 1)
+        .with_context(|| format!("{name} is `{value}`, not a whole number above zero"))
 }
 
 fn default_slots_dir() -> PathBuf {
@@ -377,6 +387,39 @@ mod tests {
         drop(budget);
         drop(peer);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A lease that another run takes for a dead one is unlinked, and later
+    /// runs then count too few agents.
+    #[test]
+    fn a_lease_taken_during_a_count_stays_visible() {
+        const AGENTS: usize = 16;
+        let dir = tempfile::tempdir().unwrap();
+        for _ in 0..20 {
+            let start = std::sync::Barrier::new(AGENTS);
+            std::thread::scope(|scope| {
+                let agents: Vec<_> = (0..AGENTS)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            start.wait();
+                            AgentBudget::acquire_in(dir.path(), 16, None, None).unwrap()
+                        })
+                    })
+                    .collect();
+                let held: Vec<_> = agents.into_iter().map(|a| a.join().unwrap()).collect();
+                let next = AgentBudget::acquire_in(dir.path(), 16, None, None).unwrap();
+                assert_eq!(next.active_agents, held.len() + 1);
+            });
+        }
+    }
+
+    #[test]
+    fn a_count_that_is_no_positive_number_is_an_error() {
+        assert_eq!(parse_count("VLIE_VERIFY_JOBS", " 6 ").unwrap(), 6);
+        for value in ["", "0", "-1", "four", "4 jobs"] {
+            let error = parse_count("VLIE_VERIFY_JOBS", value).unwrap_err();
+            assert!(error.to_string().contains("VLIE_VERIFY_JOBS"), "{error}");
+        }
     }
 
     #[test]

@@ -49,6 +49,7 @@
 //! | A key about javac's own start is outside the comparison, not unmapped. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::a_key_outside_the_comparison_is_not_unmapped` |
 //! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `version::tests::primitive_patterns_preview_window` |
 //! | A comment in a fixture's file declares no module | pure algorithm | REQ-9424 | `fixture::tests::a_comment_names_no_module` |
+//! | A file behind a marker keeps the line endings of the fixture. | a pure data structure or algorithm | REQ-9424 | `fixture::tests::a_marked_file_keeps_its_line_endings` |
 
 #[cfg(test)]
 use vlie_test_support as _;

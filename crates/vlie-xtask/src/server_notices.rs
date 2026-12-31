@@ -17,6 +17,7 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 
+use crate::release::universal_newlines;
 use crate::workspace::workspace_root;
 
 const SUPPLEMENTS: &str = "tools/third-party/server-notices";
@@ -103,10 +104,6 @@ fn run_cargo(root: &Path, offline: bool, args: &[&str]) -> Result<String> {
     }
     let text = String::from_utf8(output.stdout).context("cargo printed non-UTF-8 text")?;
     Ok(universal_newlines(&text))
-}
-
-fn universal_newlines(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 fn read(path: &Path) -> Result<String> {
@@ -237,6 +234,9 @@ fn dependency_notices(
             "tree", "--locked", "-p", "vlied", "--target", target, "-e", "normal", "--prefix",
             "none", "--format", "{p}",
         ])?;
+        if !LINKED.is_match(&tree) {
+            bail!("cargo tree lists no crate for {target}");
+        }
         in_tree.extend(
             LINKED
                 .captures_iter(&tree)
@@ -295,6 +295,14 @@ fn dependency_notices(
             found.notices.push((heading, path));
         }
         found.linked.insert(name);
+    }
+    let unknown: Vec<String> = in_tree
+        .iter()
+        .filter(|&name| !found.linked.contains(name) && !found.workspace.contains(name))
+        .map(|(name, version)| format!("{name} {version}"))
+        .collect();
+    if !unknown.is_empty() {
+        bail!("cargo metadata doesn't list {}", unknown.join(", "));
     }
     found.notices.sort();
     Ok(found)

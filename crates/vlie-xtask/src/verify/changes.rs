@@ -68,28 +68,44 @@ pub(super) fn changed_files(root: &Path, base: Option<&str>) -> Result<(Vec<Stri
 }
 
 /// The diff of the Rust files the branch and the worktree change since `base`,
-/// or since the main line, without context lines. Empty when git can't tell.
+/// or since the main line, without context lines. A file Git doesn't track yet
+/// counts as added. Empty when git can't tell.
 pub(super) fn rust_diff(root: &Path, base: Option<&str>) -> String {
     let since = match base {
         Some(base) => git_output(root, &["merge-base", base, "HEAD"]),
         None => main_line_base(root),
     };
-    since
-        .and_then(|rev| {
-            git_output(
-                root,
-                &[
-                    "diff",
-                    "--unified=0",
-                    "--no-ext-diff",
-                    "--no-color",
-                    &rev,
-                    "--",
-                    "*.rs",
-                ],
-            )
-        })
-        .unwrap_or_default()
+    let Some(rev) = since else {
+        return String::new();
+    };
+    let tracked = [
+        "diff",
+        "--unified=0",
+        "--no-ext-diff",
+        "--no-color",
+        &rev,
+        "--",
+        "*.rs",
+    ];
+    let mut diff = git_output(root, &tracked).unwrap_or_default();
+    let untracked = [
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        "*.rs",
+    ];
+    let untracked = git_output(root, &untracked).unwrap_or_default();
+    for path in untracked.split_terminator('\0') {
+        // A file that is gone by now has no lines.
+        let text = std::fs::read(root.join(path)).unwrap_or_default();
+        for line in String::from_utf8_lossy(&text).lines() {
+            diff.push_str("\n+");
+            diff.push_str(line);
+        }
+    }
+    diff
 }
 
 /// The newest main-line commit `HEAD` contains: of `HEAD`'s merge bases with
@@ -270,6 +286,21 @@ mod tests {
             out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
             "fixture test with inherited signing configuration: {out:?}"
         );
+    }
+
+    /// The words of the diff pick the fixtures of the diagnostics it names,
+    /// and new code is the likeliest to name one.
+    #[test]
+    fn the_diff_holds_the_lines_of_a_new_untracked_file() {
+        let repo = Repo::new("untracked", "main");
+        let base = repo.commit("lib.rs");
+        std::fs::write(repo.path.join("new rule.rs"), "a\nArrayRequired\n").unwrap();
+        std::fs::write(repo.path.join("notes.txt"), "K17001\n").unwrap();
+        for since in [None, Some(base.as_str())] {
+            let diff = rust_diff(&repo.path, since);
+            assert!(diff.lines().any(|line| line == "+ArrayRequired"), "{diff}");
+            assert!(!diff.contains("K17001"), "{diff}");
+        }
     }
 
     #[test]

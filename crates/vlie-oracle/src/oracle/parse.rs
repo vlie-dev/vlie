@@ -8,6 +8,7 @@
 //! that Vlie reports as an error as a false positive (ADR-0395). Notes, hints
 //! and summary lines are dropped.
 
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 /// The level of one diagnostic, on the scale both compilers share.
@@ -174,17 +175,9 @@ fn javac_kind(args: &str) -> Option<String> {
 /// The line reads `src/C.kt:2:14: error: [INITIALIZER_TYPE_MISMATCH] ...` or
 /// `src/C.kt:4:4: warning: [UNNECESSARY_NOT_NULL_ASSERTION] ...`.
 pub(crate) fn parse_kotlinc_line(line: &str) -> Option<ToolDiagnostic> {
-    let (location, level, rest) = if let Some((location, rest)) = line.split_once(": error: [") {
-        (location, Level::Error, rest)
-    } else {
-        let (location, rest) = line.split_once(": warning: [")?;
-        (location, Level::Warning, rest)
-    };
-    let (key, _) = rest.split_once(']')?;
-    let mut location = location.rsplitn(3, ':');
-    let column = location.next()?.trim().parse().ok()?;
-    let line_no = location.next()?.trim().parse().ok()?;
-    let file = location.next()?;
+    let (location, level, message) = split_kotlinc_line(line)?;
+    let (key, _) = message.strip_prefix('[')?.split_once(']')?;
+    let (file, line_no, column) = kotlinc_position(location)?;
     Some(ToolDiagnostic::new(
         file.to_string(),
         line_no,
@@ -192,6 +185,50 @@ pub(crate) fn parse_kotlinc_line(line: &str) -> Option<ToolDiagnostic> {
         key.to_string(),
         level,
     ))
+}
+
+/// The key that a kotlinc error or warning at no position counts by, or
+/// `None` for a line that is no such diagnostic: the name in brackets, or for
+/// a message without one, as `warning: language version 2.1 is deprecated`,
+/// its level.
+pub(crate) fn unplaced_kotlinc_key(line: &str) -> Option<String> {
+    let (location, level, message) = split_kotlinc_line(line)?;
+    // Another line quotes source text, which may read as anything.
+    if !location.is_empty() && kotlinc_position(location).is_none() {
+        return None;
+    }
+    let name = message
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .map(|(name, _)| name);
+    let unnamed = match level {
+        Level::Error => "error",
+        Level::Warning => "warning",
+    };
+    Some(name.unwrap_or(unnamed).to_string())
+}
+
+/// `line` cut at its level, the first one in it: a message may quote another.
+fn split_kotlinc_line(line: &str) -> Option<(&str, Level, &str)> {
+    [("error: ", Level::Error), ("warning: ", Level::Warning)]
+        .into_iter()
+        .filter_map(|(word, level)| {
+            let at = line
+                .match_indices(word)
+                .map(|(at, _)| at)
+                .find(|&at| at == 0 || line[..at].ends_with(": "))?;
+            let location = line[..at].strip_suffix(": ").unwrap_or_default();
+            Some((location, level, &line[at + word.len()..]))
+        })
+        .min_by_key(|(location, _, _)| location.len())
+}
+
+/// The file, line and column of `C:\src\A.kt:2:14`.
+fn kotlinc_position(location: &str) -> Option<(&str, u32, u32)> {
+    let mut parts = location.rsplitn(3, ':');
+    let column = parts.next()?.trim().parse().ok()?;
+    let line = parts.next()?.trim().parse().ok()?;
+    Some((parts.next()?, line, column))
 }
 
 #[derive(Deserialize)]
@@ -228,26 +265,45 @@ struct VliePosition {
     character: u32,
 }
 
+/// The fields that tell the records `vlie check --format json` prints beside
+/// its diagnostics: a file whose text isn't on disk, and the workspace's own
+/// extensions that it didn't load because nobody trusted them.
+const VLIE_RECORDS: [&str; 2] = ["text_source", "skipped_extensions"];
+
 /// Parses one line of `vlie check --format json` output.
 ///
 /// Vlie numbers lines and columns from 0; the result numbers them from 1, as
 /// the compilers do, and gives a diagnostic of a compilation as a whole line
 /// 0. An information or hint diagnostic has no compiler level to compare
-/// with and is dropped.
-pub(crate) fn parse_vlie_line(line: &str) -> Option<ToolDiagnostic> {
-    let diagnostic: VlieDiagnostic = serde_json::from_str(line).ok()?;
+/// with and gives `None`, as does a record that is no diagnostic.
+///
+/// # Errors
+///
+/// A line that is neither is one the comparison would lose.
+pub(crate) fn parse_vlie_line(line: &str) -> Result<Option<ToolDiagnostic>> {
+    let diagnostic: VlieDiagnostic = match serde_json::from_str(line) {
+        Ok(diagnostic) => diagnostic,
+        Err(error) => {
+            let record: serde_json::Value = serde_json::from_str(line).unwrap_or_default();
+            if VLIE_RECORDS.iter().any(|field| record.get(field).is_some()) {
+                return Ok(None);
+            }
+            return Err(error.into());
+        }
+    };
     let level = match diagnostic.severity.as_str() {
         "error" => Level::Error,
         "warning" => Level::Warning,
-        _ => return None,
+        "information" | "hint" => return Ok(None),
+        other => bail!("unknown severity {other:?}"),
     };
     // A compilation-level diagnostic has no position, which line 0 stands
     // for, as it does for javac's (REQ-9998).
     if let Some(module) = diagnostic.module {
-        return Some(ToolDiagnostic {
+        return Ok(Some(ToolDiagnostic {
             module: Some(module),
             ..ToolDiagnostic::new(diagnostic.file, 0, 0, diagnostic.code, level)
-        });
+        }));
     }
     let one_based = |p: &VliePosition| (p.line + 1, p.character + 1);
     let mut parsed = ToolDiagnostic::new(
@@ -270,7 +326,7 @@ pub(crate) fn parse_vlie_line(line: &str) -> Option<ToolDiagnostic> {
             end: one_based(&r.range.end),
         })
         .collect();
-    Some(parsed)
+    Ok(Some(parsed))
 }
 
 #[cfg(test)]
@@ -389,6 +445,18 @@ mod tests {
         );
     }
 
+    /// The level is the one before the diagnostic's name, not one the
+    /// message quotes.
+    #[test]
+    fn a_kotlinc_message_quoting_a_level_keeps_its_own() {
+        let line = "W.kt:4:4: warning: [DEPRECATION] 'f' is deprecated. Prints: error: [X] y";
+        let parsed = parse_kotlinc_line(line).unwrap();
+        assert_eq!(
+            (parsed.file.as_str(), parsed.key.as_str(), parsed.level),
+            ("W.kt", "DEPRECATION", Level::Warning)
+        );
+    }
+
     #[test]
     fn kotlinc_source_and_caret_lines_are_ignored() {
         assert_eq!(parse_kotlinc_line("  z!!.length"), None);
@@ -409,13 +477,13 @@ mod tests {
             end: (2, 25),
             reported: None,
         });
-        assert_eq!(parse_vlie_line(line), Some(expected));
+        assert_eq!(parse_vlie_line(line).unwrap(), Some(expected));
     }
 
     #[test]
     fn vlie_related_locations_are_kept_one_based() {
         let line = r#"{"code":"J24011","file":"A.java","fixes":[],"message":"m","range":{"end":{"character":19,"line":7},"start":{"character":8,"line":7}},"relatedInformation":[{"file":"A.java","message":"via","range":{"end":{"character":23,"line":11},"start":{"character":8,"line":11}}}],"rule":null,"severity":"warning"}"#;
-        let parsed = parse_vlie_line(line).unwrap();
+        let parsed = parse_vlie_line(line).unwrap().unwrap();
         assert_eq!(
             parsed.related,
             [Related {
@@ -432,7 +500,7 @@ mod tests {
     #[test]
     fn vlie_range_marks_what_it_holds_and_what_it_records() {
         let line = r#"{"code":"J02009","file":"A.java","fixes":[],"message":"m","range":{"end":{"character":24,"line":1},"start":{"character":20,"line":1}},"reportedAt":{"character":31,"line":1},"rule":null,"severity":"error"}"#;
-        let parsed = parse_vlie_line(line).unwrap();
+        let parsed = parse_vlie_line(line).unwrap().unwrap();
         assert!(parsed.marks((2, 21)));
         assert!(parsed.marks((2, 24)));
         assert!(!parsed.marks((2, 25)), "the end is exclusive");
@@ -443,12 +511,42 @@ mod tests {
     #[test]
     fn vlie_warning_is_kept_at_warning_level() {
         let line = r#"{"code":"K46001","file":"A.kt","fixes":[],"message":"m","range":{"end":{"character":2,"line":0},"start":{"character":1,"line":0}},"rule":null,"severity":"warning"}"#;
-        assert_eq!(parse_vlie_line(line).map(|d| d.level), Some(Level::Warning));
+        let parsed = parse_vlie_line(line).unwrap();
+        assert_eq!(parsed.map(|d| d.level), Some(Level::Warning));
     }
 
     #[test]
     fn vlie_hint_is_ignored() {
         let line = r#"{"code":"K46001","file":"A.kt","fixes":[],"message":"m","range":{"end":{"character":2,"line":0},"start":{"character":1,"line":0}},"rule":null,"severity":"hint"}"#;
-        assert_eq!(parse_vlie_line(line), None);
+        assert_eq!(parse_vlie_line(line).unwrap(), None);
+    }
+
+    /// A line that is neither a diagnostic nor a record the report knows is
+    /// one the comparison would lose.
+    #[test]
+    fn a_vlie_line_that_is_no_diagnostic_is_an_error_unless_a_known_record() {
+        for record in [
+            r#"{"file":"A.java","text_source":"class file"}"#,
+            r#"{"skipped_extensions":[".vlie/extensions/own"],"message":"not trusted"}"#,
+        ] {
+            assert_eq!(parse_vlie_line(record).unwrap(), None, "{record}");
+        }
+        let unknown = r#"{"file":"A.java","severity":"fatal","code":"J05014","range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}}}"#;
+        for line in [r#"{"file":"A.java","seve"#, "{}", "panicked", unknown] {
+            assert!(parse_vlie_line(line).is_err(), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_kotlinc_message_at_no_position_is_counted_by_its_name_or_level() {
+        for (line, key) in [
+            ("warning: language version 2.1 is deprecated", Some("warning")),
+            ("error: [NO_MAIN] no main", Some("NO_MAIN")),
+            ("A.kt:1:2: warning: unnamed", Some("warning")),
+            ("    println(\"x: error: y\")", None),
+            ("exception: java.lang.Error", None),
+        ] {
+            assert_eq!(unplaced_kotlinc_key(line).as_deref(), key, "{line}");
+        }
     }
 }

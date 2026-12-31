@@ -85,9 +85,8 @@ pub fn open_archive(path: &Path) -> Result<ZipArchive<JarBytes>, JarReadError> {
 /// (`\r\n `, `\n `, `\r `) at the byte level before UTF-8 decoding (so multi-byte
 /// UTF-8 code points split across a continuation boundary survive, matching
 /// `java.util.jar.Manifest`), and decode lossily to a `String`.
-fn read_manifest_unwrapped<R: Read>(mut reader: R) -> Option<String> {
-    let mut raw = Vec::new();
-    reader.read_to_end(&mut raw).ok()?;
+fn read_manifest_unwrapped<R: Read>(reader: R) -> Option<String> {
+    let raw = read_entry(reader, MAX_ENTRY_BYTES).ok()?;
     let mut unwrapped = Vec::with_capacity(raw.len());
     let mut i = 0;
     while i < raw.len() {
@@ -210,6 +209,10 @@ fn retag_unicode_extra_fields(bytes: &mut [u8]) -> bool {
     found
 }
 
+/// The most bytes one archive entry may unpack to. Class files, manifests and
+/// Kotlin metadata are far smaller.
+pub(crate) const MAX_ENTRY_BYTES: u64 = 64 << 20;
+
 /// Archive-wide bounds on the number and decompressed size of Kotlin metadata entries.
 pub(crate) struct MetadataBudget {
     entries: usize,
@@ -231,7 +234,7 @@ impl MetadataBudget {
             .entries
             .checked_sub(1)
             .ok_or_else(|| JarReadError::ParseFailed("too many metadata entries".into()))?;
-        let bytes = read_metadata(reader, self.bytes.min(64 << 20))?;
+        let bytes = read_entry(reader, self.bytes.min(MAX_ENTRY_BYTES))?;
         self.bytes -= bytes.len() as u64;
         Ok(bytes)
     }
@@ -252,13 +255,11 @@ impl<R: Read + Seek> JarReader<R> {
     }
 
     pub fn read_class_bytes(&mut self, class_path: &str) -> Result<Vec<u8>, JarReadError> {
-        let mut file = self
+        let file = self
             .archive
             .by_name(class_path)
             .map_err(|_| JarReadError::EntryNotFound(class_path.to_string()))?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        Ok(bytes)
+        read_entry(file, MAX_ENTRY_BYTES)
     }
 
     pub fn list_classes(&mut self) -> Result<Vec<String>, JarReadError> {
@@ -334,14 +335,14 @@ impl<R: Read + Seek> JarReader<R> {
 }
 
 /// Bound the decompressed bytes even if a ZIP entry understates its size.
-pub(crate) fn read_metadata(reader: impl Read, limit: u64) -> Result<Vec<u8>, JarReadError> {
+pub(crate) fn read_entry(reader: impl Read, limit: u64) -> Result<Vec<u8>, JarReadError> {
     let mut bytes = Vec::new();
     reader
         .take(limit.saturating_add(1))
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
         return Err(JarReadError::ParseFailed(
-            "metadata exceeds size limit".into(),
+            "an archive entry exceeds the size limit".into(),
         ));
     }
     Ok(bytes)
@@ -968,8 +969,32 @@ mod tests {
         };
         budget.read(&b"a"[..]).unwrap();
         assert!(budget.read(&b"b"[..]).is_err());
-        assert_eq!(read_metadata(&b"abc"[..], 3).unwrap(), b"abc");
-        assert!(read_metadata(std::io::repeat(0), 3).is_err());
+        assert_eq!(read_entry(&b"abc"[..], 3).unwrap(), b"abc");
+        assert!(read_entry(std::io::repeat(0), 3).is_err());
+    }
+
+    /// A small archive can hold an entry that unpacks to any size, so no
+    /// entry is read past the limit.
+    #[test]
+    fn an_entry_that_unpacks_past_the_limit_is_refused() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        let block = vec![0; 1 << 20];
+        for name in ["Huge.class", "META-INF/MANIFEST.MF"] {
+            zip.start_file(name, options).unwrap();
+            for _ in 0..=MAX_ENTRY_BYTES >> 20 {
+                std::io::Write::write_all(&mut zip, &block).unwrap();
+            }
+        }
+        let jar = zip.finish().unwrap().into_inner();
+        assert!((jar.len() as u64) < MAX_ENTRY_BYTES / 100);
+        let mut reader = JarReader::from_reader(Cursor::new(jar.as_slice())).unwrap();
+        let read = reader.read_class_bytes("Huge.class");
+        let error = read.map(|bytes| bytes.len()).unwrap_err();
+        assert!(error.to_string().contains("size limit"), "{error}");
+        let mut archive = ZipArchive::new(Cursor::new(jar.as_slice())).unwrap();
+        let manifest = archive.by_name("META-INF/MANIFEST.MF").unwrap();
+        assert!(read_manifest_unwrapped(manifest).is_none());
     }
 
     #[test]

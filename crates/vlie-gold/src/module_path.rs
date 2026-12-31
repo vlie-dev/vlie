@@ -60,23 +60,42 @@ pub(super) fn build_jars_with_jdk(
     Ok(built)
 }
 
-/// The class directory a fixture's `classfiles/<path>.class` files form,
-/// kept in one directory per content under the system temporary directory, or
-/// `None` when the fixture has none. Each call checks every class file and
-/// writes the missing or differing ones.
-pub fn class_directory(files: &[FixtureFile]) -> Result<Option<vlie_salsa::JarEntry>, String> {
-    let classes: Vec<(&str, Vec<u8>)> = files.iter().filter_map(|f| f.class_path_class()).collect();
-    if classes.is_empty() {
+/// Whether `file` is a class file or a Kotlin module file the fixture puts on
+/// the class path as its bytes are, which no source of the fixture compiles.
+pub(super) fn is_class_file(file: &FixtureFile) -> bool {
+    file.name.as_deref().is_some_and(|name| {
+        name.starts_with("classfiles/")
+            && (name.ends_with(".class") || name.ends_with(".kotlin_module"))
+    })
+}
+
+/// The class directory the class files `files` form, kept in one directory
+/// per content under the system temporary directory, or `None` when there is
+/// none. Each call checks every class file and writes the missing or
+/// differing ones. Fails on a file whose content isn't hexadecimal pairs.
+pub(super) fn class_directory(
+    files: &[FixtureFile],
+) -> Result<Option<vlie_salsa::JarEntry>, String> {
+    if files.is_empty() {
         return Ok(None);
     }
-    let mut content = String::new();
+    let classes = files
+        .iter()
+        .map(|file| {
+            file.class_path_class().ok_or_else(|| {
+                let name = file.name.as_deref().unwrap_or_default();
+                format!("{name} spells no hexadecimal bytes")
+            })
+        })
+        .collect::<Result<Vec<(&str, Vec<u8>)>, String>>()?;
+    let mut content = Vec::new();
     for (path, bytes) in &classes {
-        content.push_str(path);
-        content.push('\0');
-        content.extend(bytes.iter().map(|b| format!("{b:02x}")));
-        content.push('\0');
+        content.extend_from_slice(path.as_bytes());
+        content.push(0);
+        content.extend_from_slice(&bytes.len().to_le_bytes());
+        content.extend_from_slice(bytes);
     }
-    let hash = ContentHash::of(&content);
+    let hash = ContentHash::of_bytes(&content);
     let root = std::env::temp_dir().join("vlie-gold-class-path");
     let dir = root.join(hash.to_string());
     if !dir.is_dir() {
@@ -117,14 +136,13 @@ pub fn class_directory(files: &[FixtureFile]) -> Result<Option<vlie_salsa::JarEn
 /// each kept in one directory per content under the system temporary
 /// directory. Each call writes a JAR that is missing or differs. Fails on a
 /// file whose content isn't hexadecimal pairs.
-pub fn prebuilt_jars(files: &[FixtureFile]) -> Result<Vec<vlie_salsa::JarEntry>, String> {
+pub(super) fn prebuilt_jars(files: &[FixtureFile]) -> Result<Vec<vlie_salsa::JarEntry>, String> {
     files
         .iter()
         .filter_map(FixtureFile::prebuilt_jar)
         .map(|(name, bytes)| {
             let bytes = bytes.ok_or_else(|| format!("{name} spells no hexadecimal bytes"))?;
-            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-            let hash = ContentHash::of(&hex);
+            let hash = ContentHash::of_bytes(&bytes);
             let jar = std::env::temp_dir()
                 .join("vlie-gold-class-path")
                 .join(hash.to_string())
@@ -160,13 +178,9 @@ fn repair_class_file(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// The JARs a fixture's `classpath/<jar>/` files compile into, in JAR name
-/// order, which the harness puts on the classpath and leaves off the module
-/// path, as the verdict command puts them on javac's class path.
-pub fn build_class_path_jars(files: &[FixtureFile]) -> Result<Vec<vlie_salsa::JarEntry>, String> {
-    build_class_path_jars_with_jdk(files, None)
-}
-
-/// Compile classpath fixtures with the selected JDK, if any.
+/// order, built by the selected JDK, if any. The harness puts them on the
+/// classpath and leaves them off the module path, as the verdict command puts
+/// them on javac's class path.
 pub(super) fn build_class_path_jars_with_jdk(
     files: &[FixtureFile],
     selected: Option<&Path>,
@@ -185,16 +199,9 @@ pub(super) fn build_class_path_jars_with_jdk(
 }
 
 /// The JARs a fixture's `patcharchive/<module>/` files compile into, each
-/// with the module it patches, in module name order. The harness passes
-/// each to the fixture's compilation as `--patch-module <module>=<jar>`, as
-/// the verdict command passes it to javac.
-pub fn build_patch_archives(
-    files: &[FixtureFile],
-) -> Result<Vec<(String, vlie_salsa::JarEntry)>, String> {
-    build_patch_archives_with_jdk(files, None)
-}
-
-/// Compile patch archives with the selected JDK, if any.
+/// with the module it patches, in module name order, built by the selected
+/// JDK, if any. The harness passes each to the fixture's compilation as
+/// `--patch-module <module>=<jar>`, as the verdict command passes it to javac.
 pub(super) fn build_patch_archives_with_jdk(
     files: &[FixtureFile],
     selected: Option<&Path>,

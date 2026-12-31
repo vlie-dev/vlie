@@ -15,7 +15,7 @@ use std::{env, fs};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
-use crate::jdk::{fetch, hex, unpack};
+use crate::jdk::{fetch, hex, staging_of, unpack};
 
 /// The home of a kotlinc whose version is `version`: `KOTLIN_HOME`, the
 /// compiler on `PATH`, or the cached download, whichever is first to match,
@@ -75,12 +75,6 @@ fn cached_home(version: &str) -> PathBuf {
     vlie_common::user_cache_dir().join("kotlinc").join(version)
 }
 
-/// The directory beside `target` that a download of `version` unpacks into,
-/// one per release: `with_extension` would drop the patch number.
-fn staging_of(target: &Path, version: &str) -> PathBuf {
-    target.with_file_name(format!("{version}.partial"))
-}
-
 /// Download the Kotlin compiler `version` into the cache and return its home.
 fn download(version: &str) -> Result<PathBuf> {
     let name = format!("kotlin-compiler-{version}.zip");
@@ -131,6 +125,8 @@ mod tests {
             cached_home("2.4.21").with_file_name("2.4.21.partial")
         );
         assert_ne!(staging("2.4.21"), staging("2.4.20"));
+        let jdk = |version| staging_of(&Path::new("/jdk").join(version), version);
+        assert_eq!(jdk("27.0.1.1"), Path::new("/jdk/27.0.1.1.partial"));
     }
 
     #[test]

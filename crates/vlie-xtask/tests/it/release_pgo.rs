@@ -341,9 +341,17 @@ fn training_fails_on_a_crash_or_a_missing_project_or_an_empty_profile() -> Resul
         String::from_utf8_lossy(&result.stderr)
     );
 
-    for (method, scenario) in [("textDocument/diagnostic", "lsp"), ("tools/call", "mcp")] {
+    for (method, scenario) in [
+        ("textDocument/diagnostic", "lsp"),
+        ("textDocument/hover", "lsp"),
+        ("textDocument/completion", "lsp"),
+        ("shutdown", "lsp"),
+        ("tools/call", "mcp"),
+        // A rename may be refused, but only by a script that ran.
+        ("tools/call:dry_run", "mcp"),
+    ] {
         let result = fx.train(&fx.engine(1, "", method)?, "jsoup")?;
-        assert_eq!(result.status.code(), Some(1));
+        assert_eq!(result.status.code(), Some(1), "{method}");
         assert!(
             String::from_utf8_lossy(&result.stderr).contains(&format!("jsoup, cold {scenario}: ")),
             "{}",
@@ -659,6 +667,34 @@ fn pgo_train_rejects_unknown_project_and_missing_merge_fdata() -> Result<()> {
         String::from_utf8_lossy(&bad_static.stderr)
             .contains("::error::pgo: --static-profile requires --merge-fdata")
     );
+    Ok(())
+}
+
+#[test]
+fn a_static_profile_is_trained_one_project_at_a_time() -> Result<()> {
+    let fx = PgoFixture::new()?;
+    let engine = fx.engine(1, "", "")?;
+    let profiles = fx.dir.join("raw");
+    for conflict in [
+        vec!["--parallel".to_owned()],
+        vec![
+            "--profiles".to_owned(),
+            profiles.to_string_lossy().into_owned(),
+        ],
+    ] {
+        let result = Command::new(xtask())
+            .args(["pgo-train", "run"])
+            .arg(&engine)
+            .args(["--project", "jsoup", "--merge-fdata", "true"])
+            .arg("--static-profile")
+            .arg(fx.dir.join("profile.fdata"))
+            .args(&conflict)
+            .env("VLIE_PGO_CORPUS", &fx.corpus)
+            .output()?;
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(2), "{conflict:?}: {stderr}");
+        assert!(stderr.contains("cannot be used with"), "{stderr}");
+    }
     Ok(())
 }
 

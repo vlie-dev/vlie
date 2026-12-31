@@ -36,6 +36,15 @@
 //! | Typed condition tables report missing owed kinds, unknown kinds and missing exemption reasons | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::typed_conditions_require_owed_kinds_and_reasons` |
 //! | Header-required conditions need header targets while legacy tables keep condition coverage | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::header_conditions_require_header_targets_and_legacy_tables_remain_valid` |
 //! | A complete typed condition table accepts explicit exemptions and fixture targets | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::complete_typed_list_accepts_named_and_exempt_conditions` |
+//! | A table row whose code or condition isn't quoted is reported, not left out | error path that no source file can reach | REQ-9433 | `tests/it/coverage.rs::a_row_without_a_quoted_code_or_condition_is_reported` |
+//! | A gold row whose message holds quotation marks keeps its range | pure data structure or algorithm | REQ-5353 | `tests/it/counterparts.rs::a_row_keeps_the_range_after_a_message_with_quotation_marks` |
+//! | An edit is chosen in a fixture of any encoding | pure data structure or algorithm | REQ-9444 | `tests/it/gold_trials_checks.rs::an_edit_stated_in_any_encoding_is_chosen` |
+//! | A selection that holds no fixture fails instead of passing with nothing tested | error path that no source file can reach | — | `tests/it/gold_trials_checks.rs::a_selection_that_holds_no_fixture_is_refused` |
+//! | A name in a selection that is no fixture fails the run, which names it | error path that no source file can reach | — | `tests/it/gold_trials_checks.rs::a_listed_name_that_is_no_fixture_is_refused_beside_one_that_is` |
+//! | A source check that finds no file to read fails | error path that no source file can reach | — | `tests/it/sources.rs::a_directory_without_sources_fails` |
+//! | A test module in a file of its own hides no code below it from the file-reading check | pure data structure or algorithm | REQ-1008 | `tests/it/crate_graph.rs::a_test_module_in_its_own_file_hides_no_code_below_it` |
+//! | A parenthesis in a literal doesn't end the emitter call it is passed in | pure data structure or algorithm | REQ-9205 | `tests/it/template_arguments.rs::a_parenthesis_in_a_literal_does_not_end_the_call` |
+//! | A finding two stages can see is reported once | pure data structure or algorithm | REQ-1252 | `tests/it/single_emitter.rs::no_fixture_reports_a_finding_twice` |
 //! | A common delegated override is compatible in each refining compilation view. | configuration, project-model or command-line parsing | REQ-9716 | `tests/it/compilation_views.rs::delegated_generic_override_returns_match_in_refining_views` |
 
 #[cfg(test)]

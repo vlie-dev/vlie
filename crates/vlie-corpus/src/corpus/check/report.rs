@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -66,7 +68,7 @@ impl AllowMatch {
 /// One unified allowlist entry.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AllowEntry {
+pub(crate) struct AllowEntry {
     #[serde(rename = "match")]
     match_: AllowMatch,
     unit: Option<String>,
@@ -80,6 +82,22 @@ struct AllowEntry {
 struct AllowlistFile {
     schema_version: u32,
     entries: Vec<AllowEntry>,
+}
+
+impl AllowEntry {
+    /// Whether the entry withholds a diagnostic of `code`, or, without a code,
+    /// every diagnostic.
+    pub(crate) fn suppresses(&self, code: Option<&str>) -> bool {
+        self.suppress.iter().any(|suppression| {
+            suppression == "diagnostics"
+                || code.is_some_and(|code| suppression.strip_prefix("diagnostics:") == Some(code))
+        })
+    }
+
+    /// The entry's `match`, as an exact path or `prefix:<prefix>`.
+    pub(crate) fn describe(&self) -> String {
+        self.match_.describe()
+    }
 }
 
 fn is_valid_suppression(s: &str) -> bool {
@@ -208,24 +226,19 @@ impl Allowlist {
             .collect()
     }
 
-    /// The `match` of the entry that withholds diagnostics of this project and
-    /// unit, as an exact path or `prefix:<prefix>`.
-    pub(crate) fn matching_entry(
+    /// The entry that applies to this project and unit. An exact entry takes
+    /// precedence over a prefix entry.
+    pub(crate) fn find_entry(
         &self,
         project_path: &str,
         unit_name: Option<&str>,
-    ) -> Option<String> {
-        self.find_entry(project_path, unit_name)
-            .map(|entry| entry.match_.describe())
-    }
-
-    fn find_entry(&self, project_path: &str, unit_name: Option<&str>) -> Option<&AllowEntry> {
-        let norm = project_path.replace('\\', "/");
-        // Exact entries take precedence over prefix entries.
+    ) -> Option<&AllowEntry> {
         for entry in self.exact.iter().chain(self.prefix.iter()) {
             let path_matches = match &entry.match_ {
-                AllowMatch::Exact(p) => p == &norm,
-                AllowMatch::Prefix(AllowPrefix { prefix }) => norm.starts_with(prefix.as_str()),
+                AllowMatch::Exact(path) => path == project_path,
+                AllowMatch::Prefix(AllowPrefix { prefix }) => {
+                    project_path.starts_with(prefix.as_str())
+                }
             };
             if !path_matches {
                 continue;
@@ -241,23 +254,10 @@ impl Allowlist {
         }
         None
     }
-
-    /// Returns true if diagnostics for this project/unit should be suppressed.
-    pub(crate) fn suppresses_diagnostics(
-        &self,
-        project_path: &str,
-        unit_name: Option<&str>,
-        code: Option<&str>,
-    ) -> bool {
-        let Some(entry) = self.find_entry(project_path, unit_name) else {
-            return false;
-        };
-        entry
-            .suppress
-            .iter()
-            .any(|s| s == "diagnostics" || code.is_some_and(|c| s == &format!("diagnostics:{c}")))
-    }
 }
+
+/// What `skipped_reason` starts with for a file that could not be read.
+pub(crate) const READ_ERROR: &str = "read error:";
 
 // ── Report types (schema v4) ──────────────────────────────────────────────────
 
@@ -421,184 +421,276 @@ pub(crate) fn write_json_report(path: &Path, report: &CorpusReport) -> Result<()
 
 // ── Report printing ────────────────────────────────────────────────────────────
 
-pub(crate) fn print_report(report: &CorpusReport) {
-    println!("\n=== Corpus Check Results ===\n");
-    let t = &report.totals;
-    println!("Projects:                {}", t.projects);
-    println!("Projects skipped:        {}", t.projects_skipped);
-    println!("Units:                   {}", t.units);
-    println!("Units skipped:           {}", t.units_skipped);
-    println!("Read errors:             {}", t.read_errors);
-    println!("Panics:                  {}", t.panics);
-    println!("Failed units:            {}", t.failed_units);
-    println!("Diagnostics:             {}", t.diagnostics);
-    println!("Diagnostic files:        {}", t.diagnostic_files);
+/// How many entries of each failure list the text report prints.
+const LISTED: usize = 25;
+
+/// The text report `corpus check` prints. A list it cuts short ends with the
+/// number of entries it leaves out; the JSON report holds them all.
+pub(crate) fn render_report(report: &CorpusReport) -> Result<String, fmt::Error> {
+    let mut out = String::new();
+    writeln!(out, "\n=== Corpus Check Results ===\n")?;
+    render_totals(&mut out, &report.totals)?;
+    render_failures(&mut out, report)?;
+    render_diagnostics(&mut out, report)?;
+    Ok(out)
+}
+
+fn render_totals(out: &mut String, t: &ReportTotals) -> fmt::Result {
+    writeln!(out, "Projects:                {}", t.projects)?;
+    writeln!(out, "Projects skipped:        {}", t.projects_skipped)?;
+    writeln!(out, "Units:                   {}", t.units)?;
+    writeln!(out, "Units skipped:           {}", t.units_skipped)?;
+    writeln!(out, "Read errors:             {}", t.read_errors)?;
+    writeln!(out, "Panics:                  {}", t.panics)?;
+    writeln!(out, "Failed units:            {}", t.failed_units)?;
+    writeln!(out, "Diagnostics:             {}", t.diagnostics)?;
+    writeln!(out, "Diagnostic files:        {}", t.diagnostic_files)?;
     if t.diagnostic_error_files > 0 {
-        println!("Diagnostic error files:  {}", t.diagnostic_error_files);
+        writeln!(out, "Diagnostic error files:  {}", t.diagnostic_error_files)?;
     }
     if t.opt_in_diagnostics > 0 {
-        println!(
+        writeln!(
+            out,
             "Opt-in diagnostics:      {} in {} files",
             t.opt_in_diagnostics, t.opt_in_diagnostic_files
-        );
+        )?;
     }
     if t.diagnostics_suppressed > 0 {
-        println!("Diagnostics suppressed:  {}", t.diagnostics_suppressed);
+        writeln!(out, "Diagnostics suppressed:  {}", t.diagnostics_suppressed)?;
     }
-    println!("HIR functions lowered:   {}", t.hir_functions);
-    println!("HIR panics:              {}", t.hir_panics);
-    println!("HIR unexpected Missing:  {}", t.hir_unexpected_missing);
-    println!("HIR arena violations:    {}", t.hir_arena_violations);
-    println!("javac files compared:    {}", t.javac_compared);
-    println!("javac false positives:   {}", t.javac_false_positives);
-    println!("javac false negatives:   {}", t.javac_false_negatives);
-    println!(
-        "javac position mismatches (> {} bytes): {}",
-        POSITION_TOLERANCE, t.javac_position_mismatches
-    );
+    writeln!(out, "HIR functions lowered:   {}", t.hir_functions)?;
+    writeln!(out, "HIR panics:              {}", t.hir_panics)?;
+    writeln!(out, "HIR unexpected Missing:  {}", t.hir_unexpected_missing)?;
+    writeln!(out, "HIR arena violations:    {}", t.hir_arena_violations)?;
+    writeln!(out, "javac files compared:    {}", t.javac_compared)?;
+    writeln!(out, "javac false positives:   {}", t.javac_false_positives)?;
+    writeln!(out, "javac false negatives:   {}", t.javac_false_negatives)?;
+    writeln!(
+        out,
+        "javac position mismatches (> {POSITION_TOLERANCE} bytes): {}",
+        t.javac_position_mismatches
+    )?;
     if t.javac_allowlisted > 0 {
-        println!("javac allowlisted:       {}", t.javac_allowlisted);
+        writeln!(out, "javac allowlisted:       {}", t.javac_allowlisted)?;
     }
-    // Print first 25 panics
+    Ok(())
+}
+
+fn render_failures(out: &mut String, report: &CorpusReport) -> fmt::Result {
     let panics: Vec<_> = report
         .projects
         .iter()
         .flat_map(|p| p.unit_panics.iter().chain(&p.hir_panics))
         .collect();
-    if !panics.is_empty() {
-        println!("\nPanics:");
-        for panic in panics.iter().take(25) {
-            println!(
-                "  {} [{}] {}: {}",
-                panic.path, panic.unit, panic.stage, panic.reason
-            );
-        }
-        if panics.len() > 25 {
-            println!("  ... and {} more", panics.len() - 25);
-        }
+    render_list(out, "Panics", &panics, LISTED, |panic| {
+        format!(
+            "{} [{}] {}: {}",
+            panic.path, panic.unit, panic.stage, panic.reason
+        )
+    })?;
+
+    for (outcome, title) in [
+        (JavacOutcome::FalsePositive, "javac false positives"),
+        (
+            JavacOutcome::AllowlistedFalsePositive,
+            "javac false positives listed in the allowlist",
+        ),
+    ] {
+        let hits: Vec<_> = report
+            .projects
+            .iter()
+            .filter_map(|p| Some((p, p.javac.as_ref()?)))
+            .filter(|(_, javac)| javac.outcome == outcome)
+            .collect();
+        render_list(out, title, &hits, LISTED, |(project, javac)| {
+            format!(
+                "{} vlie@{:?} javac@{:?} {}{}",
+                project.path,
+                javac.vlie_position,
+                javac.javac_position,
+                javac.javac_key.as_deref().unwrap_or("-"),
+                javac
+                    .allowlist_entry
+                    .as_deref()
+                    .map_or_else(String::new, |entry| format!(" [allowlist: {entry}]"))
+            )
+        })?;
     }
 
-    print_javac_outcomes(report, JavacOutcome::FalsePositive, "javac false positives");
-    print_javac_outcomes(
-        report,
-        JavacOutcome::AllowlistedFalsePositive,
-        "javac false positives listed in the allowlist",
-    );
-
-    // Print first 25 failed units
-    let mut shown_failures = 0;
-    let mut total_failures = 0;
-    'outer: for project in &report.projects {
-        for unit in &project.units {
-            if let Some(msg) = &unit.roundtrip_failure {
-                total_failures += 1;
-                if shown_failures < 25 {
-                    println!("  {} [{}] roundtrip: {msg}", project.path, unit.name);
-                    shown_failures += 1;
-                } else if total_failures == 25 {
-                    break 'outer;
-                }
-            }
-            for msg in &unit.structural_failures {
-                total_failures += 1;
-                if shown_failures < 25 {
-                    println!("  {} [{}] structural: {msg}", project.path, unit.name);
-                    shown_failures += 1;
-                } else if total_failures == 25 {
-                    break 'outer;
-                }
-            }
-        }
-    }
-
-    // Diagnostic summary by code across all projects
-    let mut code_counts: BTreeMap<String, usize> = BTreeMap::new();
-    for project in &report.projects {
-        for unit in &project.units {
-            for d in &unit.diagnostics {
-                let label = if d.enabled_by_default {
-                    d.code.clone()
-                } else {
-                    format!("{} (opt-in)", d.code)
-                };
-                *code_counts.entry(label).or_default() += 1;
-            }
-        }
-    }
-    if !code_counts.is_empty() {
-        println!("\nDiagnostic distribution (top 25):");
-        let mut by_count: Vec<_> = code_counts.iter().map(|(c, n)| (c.as_str(), *n)).collect();
-        by_count.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-        for (code, count) in by_count.iter().take(25) {
-            println!("  {code:<10} {count}");
-        }
-    }
-
-    // Projects with diagnostics (top 50)
-    let diag_projects: Vec<_> = report
+    let unread: Vec<_> = report
         .projects
         .iter()
-        .filter(|p| {
-            p.units
-                .iter()
-                .flat_map(|u| &u.diagnostics)
-                .any(|d| d.enabled_by_default)
+        .filter_map(|p| Some((p, p.skipped_reason.as_deref()?)))
+        .filter(|(_, reason)| reason.starts_with(READ_ERROR))
+        .collect();
+    render_list(out, "Read errors", &unread, LISTED, |(project, reason)| {
+        format!("{}: {reason}", project.path)
+    })?;
+
+    let failures: Vec<_> = report
+        .projects
+        .iter()
+        .flat_map(|p| p.units.iter().map(move |unit| (p, unit)))
+        .flat_map(|(p, unit)| {
+            let roundtrip = unit.roundtrip_failure.iter().map(|m| ("roundtrip", m));
+            let structural = unit.structural_failures.iter().map(|m| ("structural", m));
+            roundtrip
+                .chain(structural)
+                .map(move |(kind, message)| (p, unit, kind, message))
         })
         .collect();
-    if !diag_projects.is_empty() {
-        println!("\nProjects with diagnostics (first 50):");
-        for project in diag_projects.iter().take(50) {
-            let total = project
-                .units
-                .iter()
-                .flat_map(|u| &u.diagnostics)
-                .filter(|d| d.enabled_by_default)
-                .count();
-            println!("  {} ({})", project.path, total);
-        }
-        if diag_projects.len() > 50 {
-            println!("  ... and {} more", diag_projects.len() - 50);
-        }
-    }
+    render_list(
+        out,
+        "Unit failures",
+        &failures,
+        LISTED,
+        |(project, unit, kind, message)| {
+            format!("{} [{}] {kind}: {message}", project.path, unit.name)
+        },
+    )
 }
 
-/// Lists the first 25 projects with `outcome` against `javac`.
-fn print_javac_outcomes(report: &CorpusReport, outcome: JavacOutcome, label: &str) {
-    let hits: Vec<_> = report
+fn render_diagnostics(out: &mut String, report: &CorpusReport) -> fmt::Result {
+    let mut code_counts: BTreeMap<(&str, bool), usize> = BTreeMap::new();
+    for diagnostic in report
         .projects
         .iter()
-        .filter_map(|p| {
-            p.javac
-                .as_ref()
-                .filter(|j| j.outcome == outcome)
-                .map(|j| (p, j))
+        .flat_map(|p| &p.units)
+        .flat_map(|u| &u.diagnostics)
+    {
+        let key = (diagnostic.code.as_str(), diagnostic.enabled_by_default);
+        *code_counts.entry(key).or_default() += 1;
+    }
+    let mut by_count: Vec<_> = code_counts.into_iter().collect();
+    by_count.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    render_list(
+        out,
+        "Diagnostic distribution",
+        &by_count,
+        LISTED,
+        |((code, default), count)| {
+            let opt_in = if *default { "" } else { " (opt-in)" };
+            format!("{:<10} {count}", format!("{code}{opt_in}"))
+        },
+    )?;
+
+    let files: Vec<_> = report
+        .projects
+        .iter()
+        .map(|p| {
+            let diagnostics = p.units.iter().flat_map(|u| &u.diagnostics);
+            (p, diagnostics.filter(|d| d.enabled_by_default).count())
         })
+        .filter(|(_, count)| *count > 0)
         .collect();
-    if hits.is_empty() {
-        return;
+    render_list(
+        out,
+        "Projects with diagnostics",
+        &files,
+        2 * LISTED,
+        |(project, count)| format!("{} ({count})", project.path),
+    )
+}
+
+/// Appends `title` with its total and the first `limit` of `items`, then how
+/// many are left out. Appends nothing for an empty list.
+fn render_list<T>(
+    out: &mut String,
+    title: &str,
+    items: &[T],
+    limit: usize,
+    line: impl Fn(&T) -> String,
+) -> fmt::Result {
+    if items.is_empty() {
+        return Ok(());
     }
-    println!("\n{label}:");
-    for (project, javac) in hits.iter().take(25) {
-        println!(
-            "  {} vlie@{:?} javac@{:?} {}{}",
-            project.path,
-            javac.vlie_position,
-            javac.javac_position,
-            javac.javac_key.as_deref().unwrap_or("-"),
-            javac
-                .allowlist_entry
-                .as_deref()
-                .map_or_else(String::new, |entry| format!(" [allowlist: {entry}]"))
-        );
+    writeln!(out, "\n{title} ({}):", items.len())?;
+    for item in items.iter().take(limit) {
+        writeln!(out, "  {}", line(item))?;
     }
-    if hits.len() > 25 {
-        println!("  ... and {} more", hits.len() - 25);
+    if items.len() > limit {
+        writeln!(out, "  ... and {} more", items.len() - limit)?;
     }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn project(path: &str, units: Vec<UnitReport>, skipped: Option<&str>) -> ProjectReport {
+        ProjectReport {
+            path: path.to_string(),
+            language: "java",
+            units,
+            unit_panics: Vec::new(),
+            hir_panics: Vec::new(),
+            hir_functions: 0,
+            hir_unexpected_missing: 0,
+            hir_arena_violations: 0,
+            javac: None,
+            skipped_reason: skipped.map(str::to_string),
+        }
+    }
+
+    fn failing_unit(name: &str) -> UnitReport {
+        UnitReport {
+            name: name.to_string(),
+            language: "java",
+            diagnostics: Vec::new(),
+            diagnostics_suppressed: 0,
+            first_parse_error: None,
+            parse_errors_allowlisted: false,
+            error_nodes: 0,
+            roundtrip_failure: Some("first diff at byte 3".to_string()),
+            structural_failures: vec!["gap".to_string()],
+            skipped_reason: None,
+        }
+    }
+
+    fn rendered(projects: Vec<ProjectReport>) -> String {
+        render_report(&CorpusReport {
+            schema_version: 4,
+            totals: ReportTotals::default(),
+            projects,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn a_shortened_failure_list_says_how_many_it_leaves_out() {
+        let failures = |count: usize| {
+            let projects = (0..count)
+                .map(|i| project(&format!("java/{i}.java"), vec![failing_unit("u")], None))
+                .collect();
+            rendered(projects)
+        };
+        // Two failures a unit: 20 units hold 40, of which 25 are listed.
+        let text = failures(20);
+        assert_eq!(text.lines().filter(|l| l.contains("java/")).count(), 25);
+        assert!(text.contains("... and 15 more"), "{text}");
+        assert!(!failures(12).contains("more"));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_named() {
+        let text = rendered(vec![
+            project("java/A.java", Vec::new(), Some("read error: denied")),
+            project("java/B.java", Vec::new(), Some("kts-only-bundle")),
+        ]);
+        assert!(text.contains("java/A.java: read error: denied"), "{text}");
+        assert!(!text.contains("java/B.java"), "{text}");
+    }
+
+    fn suppresses(
+        allowlist: &Allowlist,
+        path: &str,
+        unit: Option<&str>,
+        code: Option<&str>,
+    ) -> bool {
+        let entry = allowlist.find_entry(path, unit);
+        entry.is_some_and(|entry| entry.suppresses(code))
+    }
 
     fn allowlist_from_json(json: &str) -> Allowlist {
         Allowlist::parse(json).unwrap()
@@ -620,7 +712,7 @@ mod tests {
             ]}"#,
         );
         let al = Allowlist::load(&path).unwrap();
-        assert!(al.suppresses_diagnostics("kotlin/foo.kt", None, None));
+        assert!(suppresses(&al, "kotlin/foo.kt", None, None));
     }
 
     #[test]
@@ -780,8 +872,8 @@ mod tests {
             "entries": [{"match": "kotlin/foo.kt", "suppress": ["diagnostics"], "reason": "test"}]
         }"#,
         );
-        assert!(al.suppresses_diagnostics("kotlin/foo.kt", None, None));
-        assert!(!al.suppresses_diagnostics("kotlin/bar.kt", None, None));
+        assert!(suppresses(&al, "kotlin/foo.kt", None, None));
+        assert!(!suppresses(&al, "kotlin/bar.kt", None, None));
     }
 
     #[test]
@@ -792,8 +884,8 @@ mod tests {
             "entries": [{"match": {"prefix": "kotlin/compiler/testData/"}, "suppress": ["diagnostics"], "reason": "test"}]
         }"#,
         );
-        assert!(al.suppresses_diagnostics("kotlin/compiler/testData/foo.kt", None, None));
-        assert!(!al.suppresses_diagnostics("kotlin/other/foo.kt", None, None));
+        assert!(suppresses(&al, "kotlin/compiler/testData/foo.kt", None, None));
+        assert!(!suppresses(&al, "kotlin/other/foo.kt", None, None));
     }
 
     #[test]
@@ -808,8 +900,8 @@ mod tests {
         }"#,
         );
         // The exact match narrows suppression to one diagnostic code.
-        assert!(al.suppresses_diagnostics("kotlin/foo.kt", None, Some("K00001")));
-        assert!(!al.suppresses_diagnostics("kotlin/foo.kt", None, None));
+        assert!(suppresses(&al, "kotlin/foo.kt", None, Some("K00001")));
+        assert!(!suppresses(&al, "kotlin/foo.kt", None, None));
     }
 
     #[test]
@@ -820,9 +912,9 @@ mod tests {
             "entries": [{"match": "kotlin/foo.kt", "unit": "bar.kt", "suppress": ["diagnostics"], "reason": "test"}]
         }"#,
         );
-        assert!(al.suppresses_diagnostics("kotlin/foo.kt", Some("bar.kt"), None));
-        assert!(!al.suppresses_diagnostics("kotlin/foo.kt", Some("other.kt"), None));
-        assert!(!al.suppresses_diagnostics("kotlin/foo.kt", None, None));
+        assert!(suppresses(&al, "kotlin/foo.kt", Some("bar.kt"), None));
+        assert!(!suppresses(&al, "kotlin/foo.kt", Some("other.kt"), None));
+        assert!(!suppresses(&al, "kotlin/foo.kt", None, None));
     }
 
     #[test]
@@ -833,9 +925,9 @@ mod tests {
             "entries": [{"match": "kotlin/foo.kt", "suppress": ["diagnostics:K01020"], "reason": "test"}]
         }"#,
         );
-        assert!(al.suppresses_diagnostics("kotlin/foo.kt", None, Some("K01020")));
-        assert!(!al.suppresses_diagnostics("kotlin/foo.kt", None, Some("K01021")));
-        assert!(!al.suppresses_diagnostics("kotlin/foo.kt", None, None));
+        assert!(suppresses(&al, "kotlin/foo.kt", None, Some("K01020")));
+        assert!(!suppresses(&al, "kotlin/foo.kt", None, Some("K01021")));
+        assert!(!suppresses(&al, "kotlin/foo.kt", None, None));
     }
 
     #[test]
@@ -934,6 +1026,6 @@ mod tests {
         )
         .unwrap();
         let loaded = Allowlist::load(&path).expect("valid allowlist must load");
-        assert!(loaded.suppresses_diagnostics("java/A.java", None, Some("K00001")));
+        assert!(suppresses(&loaded, "java/A.java", None, Some("K00001")));
     }
 }

@@ -28,6 +28,7 @@ mod edit;
 mod flow;
 mod format;
 mod infer;
+mod isolated_daemon;
 mod keystroke;
 mod lsp;
 mod memory;
@@ -39,6 +40,7 @@ mod servers;
 mod soak;
 mod summary;
 mod workspace;
+mod worktree_pair;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};

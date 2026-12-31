@@ -410,3 +410,34 @@ fn trainer_retries_and_exhausts_unusable_static_bolt_profiles() -> Result<()> {
     assert!(!static_profile.exists());
     Ok(())
 }
+
+/// A server that refuses anything but a rename trains nothing, for instance
+/// one that isn't indexed yet.
+#[cfg(unix)]
+#[test]
+fn only_a_rename_may_be_refused() -> Result<()> {
+    use crate::release::server::{Framing, JsonRpcServer};
+
+    let script = r#"while read -r request; do
+  id=${request#*\"id\":}
+  printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32803,"message":"no"}}\n' "${id%%[,\}]*}"
+done"#;
+    let mut server = JsonRpcServer::spawn(
+        std::ffi::OsStr::new("/bin/sh"),
+        ["-c", script],
+        &[],
+        Framing::NewlineDelimited,
+        TIMEOUT,
+    )?;
+    for (method, accepted) in [
+        ("textDocument/prepareRename", true),
+        ("textDocument/rename", true),
+        ("textDocument/references", false),
+        ("textDocument/hover", false),
+        ("shutdown", false),
+    ] {
+        let answer = scenarios::ask(&mut server, method, &serde_json::json!({}));
+        assert_eq!(answer.is_ok(), accepted, "{method}: {answer:?}");
+    }
+    Ok(())
+}

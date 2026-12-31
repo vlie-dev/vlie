@@ -849,8 +849,9 @@ the floor is serialized or written.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs,
-  tests/it/trust_cli.rs, crates/vlie-corpus/src/check_corpus/check.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlied/src/output/tests.rs, tests/it/smoke.rs,
+  tests/it/trust_cli.rs]
 
 The `json` output format MUST keep its diagnostic object schema
 unchanged across minor versions, with one diagnostic object per line.

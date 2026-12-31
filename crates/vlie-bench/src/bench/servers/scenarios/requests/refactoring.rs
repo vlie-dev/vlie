@@ -4,6 +4,7 @@
 //! Group I: `prepareRename`, rename, the unresolved-import quick fix,
 //! organize imports, extract and `codeAction/resolve`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -11,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::bench::servers::Plan;
 use crate::bench::servers::catalog::{self, Spec};
-use crate::bench::servers::judge::{self, satisfies};
+use crate::bench::servers::judge::{self, failed, satisfies};
 use crate::bench::servers::outcome::Outcome;
 use crate::bench::servers::session::Session;
 use crate::facts::check;
@@ -19,9 +20,12 @@ use crate::facts::positions::{Category, Expected, Location, Site};
 use crate::facts::schema::Pos;
 
 use super::text::{
-    apply_edits, apply_workspace_edit, edits_for, lsp_range, offset, position, same_file,
+    apply_edits, apply_workspace_edit, canonical, edits_for, lsp_range, offset, position,
 };
-use super::{Doc, at, file_text, not_offered, offered, offers_option, to_last_byte, unsent};
+use super::{
+    Doc, at, file_text, not_offered, nothing_to_resolve, offered, offers_option, to_last_byte,
+    unsent,
+};
 
 /// How long a quick fix waits for the error its edit causes.
 const DIAGNOSTICS_WAIT: Duration = Duration::from_secs(30);
@@ -105,8 +109,9 @@ fn rename_at(
     let Expected::Target(target) = &site.expected else {
         return unsent();
     };
-    let Ok(uri) = session.open(&site.file) else {
-        return unsent();
+    let uri = match session.open(&site.file) {
+        Ok(uri) => uri,
+        Err(e) => return failed(&e),
     };
     let new_name = format!("{}Renamed", target.name);
     let mut params = at(&uri, site);
@@ -136,28 +141,23 @@ fn renames_exactly(
     read: impl Fn(&Path) -> Option<String>,
 ) -> Option<Vec<(PathBuf, String)>> {
     let applied = apply_workspace_edit(edit, &read)?;
-    let mut files: Vec<&Path> = Vec::new();
-    for occurrence in occurrences {
-        if !files.iter().any(|f| same_file(f, &occurrence.file)) {
-            files.push(&occurrence.file);
-        }
+    let mut ideal: BTreeMap<PathBuf, Vec<Value>> = BTreeMap::new();
+    for o in occurrences {
+        let range = lsp_range(o.range.start(), o.range.end());
+        ideal
+            .entry(canonical(&o.file))
+            .or_default()
+            .push(json!({"range": range, "newText": new_name}));
     }
-    for file in &files {
-        let ideal: Vec<Value> = occurrences
-            .iter()
-            .filter(|o| same_file(&o.file, file))
-            .map(|o| json!({"range": lsp_range(o.range.start(), o.range.end()), "newText": new_name}))
-            .collect();
-        let expected = apply_edits(&read(file)?, &ideal)?;
-        let (_, text) = applied.iter().find(|(p, _)| same_file(p, file))?;
-        if *text != expected {
-            return None;
-        }
-    }
+    // What is left in `ideal` at the end is a file the edit misses.
     for (path, text) in &applied {
-        if !files.iter().any(|f| same_file(f, path)) && read(path)? != *text {
+        let edits = ideal.remove(&canonical(path)).unwrap_or_default();
+        if apply_edits(&read(path)?, &edits)? != *text {
             return None;
         }
+    }
+    if !ideal.is_empty() {
+        return None;
     }
     Some(applied)
 }
@@ -221,11 +221,7 @@ impl Resolver {
     /// resolve, when no sample was taken.
     fn finish(self, session: &mut Session<'_>) {
         if let (Some(spec), false) = (self.spec, self.recorded) {
-            not_offered(
-                session,
-                spec,
-                &format!("{}, no action came without its edit", spec.title),
-            );
+            nothing_to_resolve(session, spec, "no action came without its edit");
         }
     }
 }
@@ -316,15 +312,22 @@ fn quick_fix_at(
         return unsent();
     };
     let import = format!("import {}", class.replace('$', "."));
-    let Ok(mut doc) = Doc::open(session, &site.file) else {
-        return unsent();
+    let mut doc = match Doc::open(session, &site.file) {
+        Ok(doc) => doc,
+        Err(e) => return failed(&e),
     };
     let Some(removed) = blank_line(&doc.text, site.position.line()) else {
-        return unsent();
+        return (Outcome::NoSite, None);
     };
     let outcome = match doc.replace(session, removed) {
-        Err(_) => unsent(),
-        Ok(edited) => match wait_error(session, &doc.uri, first.range.0, edited) {
+        Err(e) => failed(&e),
+        Ok(edited) => match wait_error(
+            session,
+            &doc.uri,
+            first.range.0,
+            edited,
+            DIAGNOSTICS_WAIT,
+        ) {
             Err(outcome) => (outcome, None),
             Ok(diagnostic) => {
                 let range = diagnostic["range"].clone();
@@ -382,21 +385,25 @@ fn blank_line(text: &str, line: u32) -> Option<String> {
     Some(format!("{}{}", &text[..start], &text[end..]))
 }
 
-/// The first error on `line` of `uri` reported after `since`: pulled where
-/// the server offers it, else pushed.
+/// The first error on `line` of `uri` reported after `since` and within
+/// `limit` from now: pulled where the server offers it, else pushed.
 fn wait_error(
     session: &mut Session<'_>,
     uri: &str,
     line: u32,
     since: Instant,
+    limit: Duration,
 ) -> Result<Value, Outcome> {
-    let deadline = Instant::now() + DIAGNOSTICS_WAIT;
+    let deadline = Instant::now() + limit;
     if session.offers("diagnosticProvider") {
         loop {
+            let left = deadline.saturating_duration_since(Instant::now());
             let response = session
+                .client
                 .request(
                     "textDocument/diagnostic",
                     json!({"textDocument": {"uri": uri}}),
+                    left,
                 )
                 .map_err(|e| judge::failure(&e))?;
             if let Some(found) = response.result.ok().and_then(|a| error_on(&a, line)) {
@@ -467,14 +474,15 @@ fn organize_at(
     file: &Path,
     resolver: &mut Resolver,
 ) -> (Outcome, Option<f64>) {
-    let Ok(mut doc) = Doc::open(session, file) else {
-        return unsent();
+    let mut doc = match Doc::open(session, file) {
+        Ok(doc) => doc,
+        Err(e) => return failed(&e),
     };
     let Some(line) = doc.text.lines().position(|l| l.starts_with("import ")) else {
-        return unsent();
+        return (Outcome::NoSite, None);
     };
     let Some(start) = offset(&doc.text, Pos(line as u32, 0)) else {
-        return unsent();
+        return (Outcome::NoSite, None);
     };
     let planted = format!(
         "{}{UNUSED_IMPORT}\n{}",
@@ -482,7 +490,7 @@ fn organize_at(
         &doc.text[start..]
     );
     let outcome = match doc.replace(session, planted) {
-        Err(_) => unsent(),
+        Err(e) => failed(&e),
         Ok(_) => {
             let line = line as u32;
             let range = lsp_range(Pos(line, 0), Pos(line, UNUSED_IMPORT.len() as u32));
@@ -541,7 +549,7 @@ fn extract(session: &mut Session<'_>, plan: &Plan, resolver: &mut Resolver) {
     for round in 0..plan.rounds {
         for (site, range) in &calls {
             let outcome = match session.open(&site.file) {
-                Err(_) => unsent(),
+                Err(e) => failed(&e),
                 Ok(uri) => {
                     let params =
                         action_params(&uri, range.clone(), Vec::new(), Some("refactor.extract"));
@@ -601,6 +609,33 @@ fn call_range(text: &str, at: Pos) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bench::servers::session::tests::Fixture;
+
+    /// An error pulled after the limit is late, however long one request may
+    /// take.
+    #[test]
+    fn an_error_answered_after_the_limit_is_a_timeout() {
+        let fixture = Fixture::new(&[], &[]);
+        let error = json!({"severity": 1, "range": lsp_range(Pos(0, 0), Pos(0, 1))});
+        let mut session = fixture.session(json!({"diagnosticProvider": {}}), move |_| {
+            std::thread::sleep(Duration::from_millis(400));
+            Some(Ok(json!({"items": [error]})))
+        });
+        let limit = Duration::from_millis(50);
+        let waited = wait_error(&mut session, "file:///p/A.java", 0, Instant::now(), limit);
+        assert_eq!(waited, Err(Outcome::Timeout));
+    }
+
+    /// REQ-3944: no action came without its edit because the server crashed,
+    /// so there is no telling what it offers.
+    #[test]
+    fn a_dead_server_s_action_resolve_is_a_crash() {
+        let fixture = Fixture::new(&[], &[]);
+        let offered = json!({"codeActionProvider": {"resolveProvider": true}});
+        let mut session = fixture.dead_session(offered);
+        run(&mut session, &Plan::default());
+        assert_eq!(session.outcomes("I6"), [Outcome::Crashed]);
+    }
 
     /// JDT LS answers a rename of two neighbouring occurrences with one edit
     /// across both; the text it leaves is the rename's, so it passes.

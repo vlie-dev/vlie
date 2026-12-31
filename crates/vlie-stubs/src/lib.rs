@@ -22,6 +22,15 @@
 //! | A malformed class entry retains its binary name and parse failure while its healthy sibling loads. | bytecode decoding | REQ-6042 | `tests/it/jar_integration.rs::corrupt_class_entry_retains_its_name_and_healthy_sibling` |
 //! | Class entry paths retain the binary name across archive formats. | bytecode decoding | REQ-6040 | `queries::tests::archive_entry_binary_names_preserve_class_identity` |
 //! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::unreadable_class_stubs_round_trip` |
+//! | A class file whose annotation values or attributes nest too deep is refused before the class reader recurses. | error path that no source file can reach | REQ-9442 | `tests/it/class_reader_properties.rs::a_deeply_nested_attribute_is_refused` |
+//! | A mutated real class file is read or refused without a panic. | error path that no source file can reach | REQ-9441 | `tests/it/class_reader_properties.rs::reader_never_panics_on_a_mutated_real_class` |
+//! | A mutated Kotlin module file is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/it/kotlin_reader_properties.rs::a_mutated_module_file_never_panics` |
+//! | A mutated Kotlin builtins resource is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/it/kotlin_reader_properties.rs::a_mutated_builtins_resource_never_panics` |
+//! | A mutated klib fragment is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/it/kotlin_reader_properties.rs::a_mutated_klib_fragment_never_panics` |
+//! | A mutated Kotlin source structure document is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/it/kotlin_reader_properties.rs::a_mutated_structure_document_never_panics` |
+//! | A mutated archive is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/it/kotlin_reader_properties.rs::a_mutated_archive_never_panics` |
+//! | A damaged runtime image reads or fails without a panic. | error path that no source file can reach | REQ-9470 | `tests/it/jimage.rs::a_damaged_image_reads_or_fails` |
+//! | A signature nested deeper than the limit, or with over 255 array dimensions, is malformed. | error path that no source file can reach | REQ-9442 | `signature::tests::a_deeply_nested_signature_is_malformed` |
 
 #[cfg(test)]
 use vlie_test_support as _;

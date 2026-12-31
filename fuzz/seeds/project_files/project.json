@@ -1,0 +1,25 @@
+{
+  "version": 4,
+  "synced_at": "2026-01-01T00:00:00Z",
+  "jar_pool": [
+    { "id": "a", "group": "g", "artifact": "a", "version": "1", "path": "a.jar" }
+  ],
+  "modules": [
+    {
+      "id": ":app",
+      "path": "app",
+      "source_roots": [{ "path": "src", "language": "java", "kind": "main" }],
+      "dependency_refs": [{ "ref": 0 }],
+      "compiler": { "java_release": 17, "java_compiler_args": ["--release", "17"] },
+      "compilations": [
+        { "name": "main", "source_roots": ["src"], "scopes": ["compile"] },
+        {
+          "name": "test",
+          "source_roots": ["test"],
+          "scopes": ["test"],
+          "depends_on": ["main"]
+        }
+      ]
+    }
+  ]
+}

@@ -127,13 +127,20 @@ impl JsonRpcServer {
         self.send(fields)
     }
 
-    /// Receive the next JSON-RPC message, replying to server-to-client requests.
-    pub(super) fn receive(&mut self, awaited: &str) -> Result<Value> {
-        let received = match self.messages.recv_timeout(self.timeout) {
-            Ok(Ok((_, value))) => Ok(value),
-            Ok(Err(error)) => Err(error),
-            Err(RecvTimeoutError::Timeout) => Err("None".to_owned()),
-            Err(RecvTimeoutError::Disconnected) => Err("None".to_owned()),
+    /// Receive the next JSON-RPC message before `deadline`, replying to
+    /// server-to-client requests.
+    fn receive(&mut self, awaited: &str, deadline: Instant) -> Result<Value> {
+        let timed_out = || format!("timed out after {:?}", self.timeout);
+        let received = match deadline.checked_duration_since(Instant::now()) {
+            None => Err(timed_out()),
+            Some(remaining) => match self.messages.recv_timeout(remaining) {
+                Ok(Ok((_, value))) => Ok(value),
+                Ok(Err(error)) => Err(error),
+                Err(RecvTimeoutError::Timeout) => Err(timed_out()),
+                Err(RecvTimeoutError::Disconnected) => {
+                    Err("the server closed its output".to_owned())
+                }
+            },
         };
 
         let message = match received {
@@ -213,8 +220,11 @@ impl JsonRpcServer {
         drop(self.stdin.take());
     }
 
-    /// Send a request and retry while the server responds with a retryable error.
+    /// Send a request and retry while the server responds with a retryable
+    /// error. The time limit covers every attempt and whatever else the server
+    /// sends meanwhile.
     pub(super) fn request(&mut self, method: &str, params: &Value) -> Result<Value> {
+        let deadline = Instant::now() + self.timeout;
         for _ in 0..MAX_REQUEST_ATTEMPTS {
             self.last_id += 1;
             let request_id = self.last_id;
@@ -225,7 +235,7 @@ impl JsonRpcServer {
             self.send(fields)?;
 
             let reply = loop {
-                let msg = self.receive(method)?;
+                let msg = self.receive(method, deadline)?;
                 let matches_id = msg.get("id").and_then(Value::as_u64) == Some(request_id);
                 if matches_id && msg.get("method").is_none() {
                     break msg;
@@ -245,8 +255,9 @@ impl JsonRpcServer {
 
     /// Wait until a `$/logTrace` notification starts with `prefix`.
     pub(super) fn wait_for(&mut self, prefix: &str) -> Result<()> {
+        let deadline = Instant::now() + self.timeout;
         loop {
-            let message = self.receive(prefix)?;
+            let message = self.receive(prefix, deadline)?;
             let is_trace = message.get("method").and_then(Value::as_str) == Some("$/logTrace");
             let matches = message
                 .get("params")
@@ -472,12 +483,13 @@ mod tests {
 
     #[test]
     fn malformed_frames_and_timeout_fail_receive() -> Result<()> {
+        let in_five_seconds = || Instant::now() + Duration::from_secs(5);
         let mut s1 = spawn_sh(
             "printf 'not-a-header\\r\\n\\r\\n'",
             Framing::ContentLength,
             Duration::from_secs(5),
         )?;
-        let err1 = s1.receive("bad-header").unwrap_err();
+        let err1 = s1.receive("bad-header", in_five_seconds()).unwrap_err();
         assert!(err1.to_string().contains("invalid header"), "{err1:#}");
 
         let mut s2 = spawn_sh(
@@ -485,7 +497,7 @@ mod tests {
             Framing::NewlineDelimited,
             Duration::from_secs(5),
         )?;
-        let err2 = s2.receive("bad-json").unwrap_err();
+        let err2 = s2.receive("bad-json", in_five_seconds()).unwrap_err();
         assert!(
             err2.to_string().contains("no answer to bad-json"),
             "{err2:#}"
@@ -496,8 +508,28 @@ mod tests {
             Framing::NewlineDelimited,
             Duration::from_millis(100),
         )?;
-        let err3 = s3.receive("silent").unwrap_err();
+        let err3 = s3.receive("silent", Instant::now() + Duration::from_millis(100)).unwrap_err();
         assert!(err3.to_string().contains("no answer to silent"), "{err3:#}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_server_that_talks_without_answering_times_out() -> Result<()> {
+        // Three seconds of notifications, each well within the limit.
+        let chatter = "i=0; while [ $i -lt 60 ]; do printf '{\"method\":\"note\"}\\n'; \
+                       sleep 0.05; i=$((i+1)); done";
+        let limit = Duration::from_millis(300);
+        for wait in [
+            (|server| server.request("silent", &json!({})).map(drop))
+                as fn(&mut JsonRpcServer) -> Result<()>,
+            |server| server.wait_for("silent"),
+        ] {
+            let mut server = spawn_sh(chatter, Framing::NewlineDelimited, limit)?;
+            let started = Instant::now();
+            let error = wait(&mut server).unwrap_err().to_string();
+            assert!(error.contains("no answer to silent"), "{error}");
+            assert!(started.elapsed() < Duration::from_secs(2), "{error}");
+        }
         Ok(())
     }
 

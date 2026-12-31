@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::graph::tests::sample_graph;
+use super::graph::tests::{package, sample_graph};
 use super::*;
 
 #[test]
@@ -46,5 +46,40 @@ fn the_thin_clients_share_one_task() {
     assert_eq!(
         editor_tasks(&editors).into_iter().collect::<Vec<_>>(),
         ["ci:clients", "ci:zed"]
+    );
+}
+
+#[test]
+fn the_suite_step_runs_each_test_of_the_suite_but_the_gold_runners() {
+    let mut suite = package(TESTSUITE, &[]);
+    suite.test_targets = ["counts", "diagnostics", "layers", "library_call_fixes", "meta"]
+        .map(str::to_owned)
+        .into();
+    let graph = WorkspaceGraph::new(vec![suite]);
+    let args = testsuite_args(&graph, "2");
+    let tests: Vec<_> = args
+        .windows(2)
+        .filter(|pair| pair[0] == "--test")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(tests, ["counts", "library_call_fixes", "meta"]);
+}
+
+/// Cargo refuses `--lib` for a package without a library, such as this one.
+#[test]
+fn a_run_without_nextest_asks_for_no_library() {
+    let scope = ChangeScope::classify(&sample_graph(), vec![], true);
+    let args = cargo_test_args(&scope, &BTreeSet::from(["vlie-xtask".to_owned()]), "2");
+    assert_eq!(
+        args,
+        [
+            "test",
+            "--tests",
+            "-p",
+            "vlie-xtask",
+            "--",
+            "--test-threads",
+            "2"
+        ]
     );
 }

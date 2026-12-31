@@ -13,8 +13,16 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use toml::{Table, Value};
 
+use super::TESTSUITE;
+use super::inputs::Inputs;
 use super::jobs::TestTool;
 use super::jobs::split::{TestGroup, TestSplit};
+
+/// The crates that turn a fixture into its gold.
+const GOLD_RENDERERS: [&str; 2] = ["vlie-analysis", "vlie-gold"];
+
+/// The tests of [`TESTSUITE`] that run the gold fixtures.
+const GOLD_RUNNERS: [&str; 2] = ["diagnostics", "layers"];
 
 /// What the graph needs of one package.
 pub(super) struct Package {
@@ -24,6 +32,10 @@ pub(super) struct Package {
     /// Every package it depends on, in a normal, test, or build dependency of
     /// any platform.
     pub(super) dependencies: Vec<String>,
+    /// Those of [`Self::dependencies`] that not only its tests use.
+    pub(super) library_dependencies: Vec<String>,
+    /// The names of its integration tests.
+    pub(super) test_targets: Vec<String>,
     pub(super) tests: TestNeeds,
 }
 
@@ -79,7 +91,32 @@ impl Package {
         let path = root.join(dir).join("Cargo.toml");
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
-        Self::parse(dir, &text).with_context(|| format!("parsing {}", path.display()))
+        let mut package =
+            Self::parse(dir, &text).with_context(|| format!("parsing {}", path.display()))?;
+        package.find_tests(&root.join(dir))?;
+        Ok(package)
+    }
+
+    /// Adds the tests that Cargo finds in `tests/` without an entry in the
+    /// manifest.
+    fn find_tests(&mut self, dir: &Path) -> Result<()> {
+        let tests = dir.join("tests");
+        if !tests.is_dir() {
+            return Ok(());
+        }
+        let entries =
+            std::fs::read_dir(&tests).with_context(|| format!("listing {}", tests.display()))?;
+        for entry in entries {
+            let path = entry?.path();
+            if path.extension().is_some_and(|extension| extension == "rs")
+                && let Some(name) = path.file_stem().and_then(|name| name.to_str())
+                && self.test_targets.iter().all(|known| known != name)
+            {
+                self.test_targets.push(name.to_owned());
+            }
+        }
+        self.test_targets.sort_unstable();
+        Ok(())
     }
 
     fn parse(dir: &str, manifest: &str) -> Result<Self> {
@@ -98,23 +135,35 @@ impl Package {
             .and_then(Value::as_table)
             .into_iter()
             .flat_map(|targets| targets.values().filter_map(Value::as_table));
-        let dependencies = std::iter::once(&manifest)
-            .chain(platforms)
-            .flat_map(|table| {
-                ["dependencies", "dev-dependencies", "build-dependencies"]
-                    .into_iter()
-                    .filter_map(|kind| table.get(kind)?.as_table())
-            })
+        let tables: Vec<&Table> = std::iter::once(&manifest).chain(platforms).collect();
+        let dependencies = |kind: &str| -> Vec<String> {
+            tables
+                .iter()
+                .filter_map(|table| table.get(kind)?.as_table())
+                .flatten()
+                .map(|(key, value)| {
+                    let renamed = value.get("package").and_then(Value::as_str);
+                    renamed.unwrap_or(key).to_owned()
+                })
+                .collect()
+        };
+        let mut library_dependencies = dependencies("dependencies");
+        library_dependencies.extend(dependencies("build-dependencies"));
+        let mut all_dependencies = library_dependencies.clone();
+        all_dependencies.extend(dependencies("dev-dependencies"));
+        let test_targets = manifest
+            .get("test")
+            .and_then(Value::as_array)
+            .into_iter()
             .flatten()
-            .map(|(key, value)| {
-                let renamed = value.get("package").and_then(Value::as_str);
-                renamed.unwrap_or(key).to_owned()
-            })
+            .filter_map(|test| Some(test.get("name")?.as_str()?.to_owned()))
             .collect();
         Ok(Self {
             name: name.context("the package has no name")?.to_owned(),
             dir: dir.to_owned(),
-            dependencies,
+            dependencies: all_dependencies,
+            library_dependencies,
+            test_targets,
             tests,
         })
     }
@@ -137,9 +186,17 @@ pub(crate) struct WorkspaceGraph {
     /// How the tests of a package are spread over several jobs, for those whose
     /// tests are.
     pub(super) test_splits: BTreeMap<String, TestSplit>,
+    /// The packages whose code the gold runners render a fixture with.
+    pub(super) gold_crates: BTreeSet<String>,
+    /// The integration tests of [`TESTSUITE`] besides [`GOLD_RUNNERS`].
+    pub(super) testsuite_tests: Vec<String>,
+    /// What each package reads outside its own directory. Empty until
+    /// [`Self::with_inputs`].
+    pub(super) inputs: Inputs,
 }
 
 impl WorkspaceGraph {
+    /// Reads the manifests alone.
     pub(crate) fn load(root: &Path) -> Result<Self> {
         let path = root.join("Cargo.toml");
         let text = std::fs::read_to_string(&path)
@@ -153,6 +210,12 @@ impl WorkspaceGraph {
         Ok(Self::new(packages))
     }
 
+    /// Adds the files that each package's sources name.
+    pub(super) fn with_inputs(mut self, root: &Path) -> Result<Self> {
+        self.inputs = Inputs::scan(root, &self.crate_dirs)?;
+        Ok(self)
+    }
+
     pub(super) fn new(packages: Vec<Package>) -> Self {
         let all_packages: BTreeSet<String> = packages.iter().map(|p| p.name.clone()).collect();
         let mut crate_dirs = Vec::new();
@@ -160,8 +223,15 @@ impl WorkspaceGraph {
         let mut test_tools = BTreeMap::new();
         let mut test_binaries = BTreeMap::new();
         let mut test_splits = BTreeMap::new();
+        let mut testsuite_tests = Vec::new();
+        let mut library_dependencies = BTreeMap::new();
 
         for package in packages {
+            if package.name == TESTSUITE {
+                testsuite_tests = package.test_targets;
+                testsuite_tests.retain(|name| !GOLD_RUNNERS.contains(&name.as_str()));
+            }
+            library_dependencies.insert(package.name.clone(), package.library_dependencies);
             let tools = package.tests.all_tools();
             if !tools.is_empty() {
                 test_tools.insert(package.name.clone(), tools);
@@ -180,6 +250,14 @@ impl WorkspaceGraph {
             }
             crate_dirs.push((package.dir, package.name));
         }
+        let mut gold_crates = BTreeSet::new();
+        let mut pending: Vec<String> = GOLD_RENDERERS.map(str::to_owned).into();
+        while let Some(krate) = pending.pop() {
+            if all_packages.contains(&krate) && gold_crates.insert(krate.clone()) {
+                let dependencies = library_dependencies.get(&krate).into_iter().flatten();
+                pending.extend(dependencies.cloned());
+            }
+        }
         // Match nested `crates/<name>` before the root crate `""`.
         crate_dirs.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
         Self {
@@ -189,14 +267,18 @@ impl WorkspaceGraph {
             test_tools,
             test_splits,
             test_binaries,
+            gold_crates,
+            testsuite_tests,
+            inputs: Inputs::default(),
         }
     }
 
     /// Map a workspace-relative path to its owning crate, if it belongs to one.
     pub(super) fn crate_for_path(&self, rel_path: &str) -> Option<&str> {
-        if ["src/", "tests/it/", "skills/", "tests/fixtures/skills/"]
-            .iter()
-            .any(|prefix| rel_path.starts_with(prefix))
+        if rel_path == "build.rs"
+            || ["src/", "tests/it/", "skills/", "tests/fixtures/skills/"]
+                .iter()
+                .any(|prefix| rel_path.starts_with(prefix))
         {
             return self.all_packages.contains("vlie").then_some("vlie");
         }
@@ -246,17 +328,24 @@ impl WorkspaceGraph {
 pub(super) mod tests {
     use super::*;
 
-    /// A small workspace with the dependencies `scope`'s tests need.
-    pub(in super::super) fn sample_graph() -> WorkspaceGraph {
-        let package = |name: &str, dependencies: &[&str]| Package {
+    /// The package `name`, which depends on `dependencies`.
+    pub(in super::super) fn package(name: &str, dependencies: &[&str]) -> Package {
+        let dependencies: Vec<_> = dependencies.iter().map(|d| (*d).to_owned()).collect();
+        Package {
             name: name.to_owned(),
             dir: match name {
                 "vlie" => String::new(),
                 _ => format!("crates/{name}"),
             },
-            dependencies: dependencies.iter().map(|d| (*d).to_owned()).collect(),
+            library_dependencies: dependencies.clone(),
+            dependencies,
+            test_targets: Vec::new(),
             tests: TestNeeds::default(),
-        };
+        }
+    }
+
+    /// A small workspace with the dependencies `scope`'s tests need.
+    pub(in super::super) fn sample_graph() -> WorkspaceGraph {
         WorkspaceGraph::new(vec![
             package("vlie", &[]),
             package("vlie-script", &[]),
@@ -325,6 +414,9 @@ windows = "1"
             dependencies,
             ["build", "dev", "normal", "renamed", "unix", "windows"]
         );
+        let mut library = package.library_dependencies;
+        library.sort_unstable();
+        assert_eq!(library, ["build", "normal", "renamed", "unix"]);
         assert_eq!(
             package.tests.test_tools,
             [TestTool::Gradle, TestTool::Jdk11]
@@ -333,6 +425,29 @@ windows = "1"
         assert_eq!(package.tests.split(), None);
         let unknown = "[package]\nname = \"a\"\n[package.metadata.vlie]\ntools = []\n";
         assert!(Package::parse("", unknown).is_err());
+    }
+
+    #[test]
+    fn the_tests_of_a_package_are_named_or_found() {
+        let root = tempfile::tempdir().expect("a scratch directory");
+        let tests = root.path().join("tests");
+        std::fs::create_dir_all(tests.join("it")).expect("a directory");
+        for file in ["counts.rs", "layers.rs", "it/main.rs", "notes.txt"] {
+            std::fs::write(tests.join(file), "").expect("a file");
+        }
+        let manifest = r#"
+[package]
+name = "a"
+[[test]]
+name = "layers"
+harness = false
+[[test]]
+name = "meta"
+path = "tests/it/main.rs"
+"#;
+        std::fs::write(root.path().join("Cargo.toml"), manifest).expect("a manifest");
+        let package = Package::read(root.path(), "").expect("a package");
+        assert_eq!(package.test_targets, ["counts", "layers", "meta"]);
     }
 
     #[test]

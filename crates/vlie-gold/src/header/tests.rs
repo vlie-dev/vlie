@@ -250,6 +250,73 @@ fn a_header_ends_at_the_first_other_line() {
     assert!(!FixtureHeader::parse(source).unwrap().expect_none);
 }
 
+/// A key without a value states nothing, so its line is a mistake, whatever
+/// the key takes.
+#[test]
+fn a_key_that_states_nothing_is_rejected() {
+    for key in [
+        "expect",
+        "at",
+        "tests",
+        "cst",
+        "release",
+        "source",
+        "preview",
+        "language-version",
+        "api-version",
+        "kotlin-compiler",
+        "kotlin-module-name",
+        "verdict",
+        "types",
+        "from",
+        "varies",
+        "class-output",
+        "module-source-path",
+        "xlint",
+        "workspace-classpath",
+        "compilation",
+        "enable",
+        "disable",
+        "lint-exclude",
+        "lint-override",
+        "processors",
+        "options",
+        "module-options",
+        "test-modules",
+        "no-stdlib-modules",
+    ] {
+        for value in ["", " ", " , ,"] {
+            let source = format!("//! {key}:{value}\nclass A {{}}\n");
+            assert!(FixtureHeader::parse(&source).is_err(), "{source:?}");
+        }
+    }
+    assert!(FixtureHeader::parse("//! module-options: :app\n").is_err());
+}
+
+#[test]
+fn a_repeated_single_valued_key_is_rejected() {
+    for line in [
+        "expect: none",
+        "preview: true",
+        "class-output: none",
+        "module-source-path: none",
+        "types: recorded",
+        "workspace-classpath: no-jdk",
+        "from: upstream/T.java",
+    ] {
+        let once = format!("//! {line}\n");
+        assert!(FixtureHeader::parse(&once).is_ok(), "{once:?}");
+        let error = FixtureHeader::parse(&once.repeat(2)).unwrap_err();
+        assert_eq!(error.line, 2, "{line}: {error}");
+    }
+}
+
+#[test]
+fn an_unknown_classpath_fault_names_the_known_ones() {
+    let error = FixtureHeader::parse("//! workspace-classpath: missing\n").unwrap_err();
+    assert!(error.message.contains("`no-stdlib`"), "{error}");
+}
+
 #[test]
 fn malformed_lines_are_rejected_with_their_line() {
     for (source, line) in [

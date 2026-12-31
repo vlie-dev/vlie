@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+#
+# Stands in for a JDK's `java`: prints a version, or, asked to run the oracle
+# as `--add-exports <export> <program> <project> <out> ...`, copies the
+# project's `oracle-output.jsonl` to <out> and records the run.
+if [ "$1" = -version ]; then
+  echo 'openjdk version "25"' >&2
+  exit 0
+fi
+echo run >>"$4/oracle-runs"
+cp "$4/oracle-output.jsonl" "$5"

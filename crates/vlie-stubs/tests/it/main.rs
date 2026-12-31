@@ -9,4 +9,6 @@ use vlie_test_support as _;
 mod class_reader_properties;
 mod jar_integration;
 mod jimage;
+mod kotlin_reader_properties;
 mod library_symbols;
+mod mutation;

@@ -14,12 +14,16 @@ use std::path::{Path, PathBuf};
 
 /// The files and directories whose code shapes the model `vlie_project::sync`
 /// writes, relative to the workspace root: the sync itself, the `vlie-common`
-/// code it calls to parse javac options, read versions and hash captured
-/// files, and the javac plugin source it embeds.
+/// code it calls to parse javac options, read versions, find JDKs, name
+/// Kotlin platforms, join paths and hash captured files, and the javac plugin
+/// source it embeds.
 const SYNC_SOURCES: &[&str] = &[
     "crates/vlie-project/Cargo.toml",
     "crates/vlie-project/src",
     "crates/vlie-common/src/javac_args.rs",
+    "crates/vlie-common/src/jdk.rs",
+    "crates/vlie-common/src/kmp.rs",
+    "crates/vlie-common/src/path.rs",
     "crates/vlie-common/src/version.rs",
     "crates/vlie-common/src/file_id",
     "tools/vlie-capture",

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::bench::record::Unit;
 use crate::bench::servers::catalog::Spec;
-use crate::bench::servers::judge::{self, failure};
+use crate::bench::servers::judge::{self, failed};
 use crate::bench::servers::outcome::Outcome;
 use crate::bench::servers::session::{REQUEST_TIMEOUT, Session};
 use crate::facts::check;
@@ -29,7 +29,7 @@ pub(super) fn run(session: &mut Session<'_>) {
     };
     let mut doc = match Doc::open(session, &site.file) {
         Ok(doc) => doc,
-        Err(e) => return session.record(spec, &window_figure(0), ONCE, (failure(&e), None)),
+        Err(e) => return session.record(spec, &window_figure(0), ONCE, failed(&e)),
     };
     let window_ends = type_for_a_working_day(session, spec, &mut doc, &site, &label);
     let _ = doc.restore(session);
@@ -116,7 +116,7 @@ fn type_for_a_working_day(
                 spec,
                 &window_figure(window_of(n)),
                 ONCE,
-                (failure(&e), None),
+                failed(&e),
             );
             break;
         }
@@ -133,7 +133,7 @@ fn type_for_a_working_day(
                     spec,
                     &window_figure(window_of(n)),
                     ONCE,
-                    (failure(&e), None),
+                    failed(&e),
                 );
                 break;
             }

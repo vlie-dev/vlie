@@ -2,7 +2,7 @@
 id: SPC-0330
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-5869,
@@ -363,7 +363,7 @@ heap per call:
 | Tick budget          | `Budget::default.ticks = 82_430`; one tick is one function call or one loop or comprehension iteration (`set_max_tick_count`) |
 | Heap budget          | `Budget::default.heap_bytes = 10 MiB` of peak heap plus frozen heap (`set_max_heap_size`)                                     |
 | Cancellation         | `members_within` takes a probe that the evaluator asks (`set_check_cancelled`)                                                |
-| Entry source         | `MAX_SOURCE_BYTES` (1 MiB) and `MAX_EXPRESSION_DEPTH` (500 tokens of expression depth), checked before parsing                |
+| Entry source         | `MAX_SOURCE_BYTES` (1 MiB) and `MAX_EXPRESSION_DEPTH` (500 tokens of nesting); f-strings are refused; checked before parsing  |
 | Result size          | `MAX_OUTPUT_ITEMS = 10_000` members and facts per call                                                                        |
 | Call stack depth     | `MAX_CALL_STACK = 200`                                                                                                        |
 | Output nesting depth | `MAX_DEPTH = 32` for types, annotations, and nested classes (`convert.rs`)                                                    |

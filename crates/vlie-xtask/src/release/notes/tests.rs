@@ -162,3 +162,12 @@ fn rejects_invalid_and_noncanonical_frontmatter() {
         assert!(result.unwrap_err().to_string().contains(error), "{text}");
     }
 }
+
+#[test]
+fn only_an_entry_that_names_the_same_issue_replaces_a_commit() {
+    let log = "fix(cli): new fix\0Refs: #12\x1e";
+    let other = draft(log, "### Fixed\n\n- Old fix (#123).").unwrap();
+    assert!(other.contains("- New fix (#12)"), "{other}");
+    let same = draft(log, "### Fixed\n\n- Old fix (#12).").unwrap();
+    assert!(!same.contains("New fix"), "{same}");
+}
