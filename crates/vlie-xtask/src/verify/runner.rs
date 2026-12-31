@@ -156,15 +156,15 @@ impl<'a> Runner<'a> {
 
 /// The process of one step.
 fn step_command(root: &Path, program: &str, args: &[String], envs: &[(&str, String)]) -> Command {
-    let mut command = Command::new(program);
-    command.args(args).current_dir(root);
+    let mut cmd = Command::new(program);
+    cmd.args(args).current_dir(root);
     for name in GOLD_OVERRIDES {
-        command.env_remove(name);
+        cmd.env_remove(name);
     }
-    for (name, value) in envs {
-        command.env(name, value);
+    for (k, v) in envs {
+        cmd.env(k, v);
     }
-    command
+    cmd
 }
 
 pub(super) fn tool_on_path(binary: &str) -> bool {

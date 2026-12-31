@@ -69,7 +69,11 @@ impl StandIn<'_> {
         tool("jdk/bin/java", &jdk);
         let vlie = tool(
             "vlie",
-            &format!("printf '[]\\n' > \"$VLIE_ORACLE_TYPE_RECORDS\"\n{}", self.vlie),
+            &format!(
+                "if [ -n \"$VLIE_ORACLE_TYPE_RECORDS\" ]; then \
+                 printf '[]\\n' > \"$VLIE_ORACLE_TYPE_RECORDS\"; fi\n{}",
+                self.vlie
+            ),
         );
         Command::new(oracle_bin())
             .arg("oracle")

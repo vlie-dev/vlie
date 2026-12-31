@@ -666,6 +666,8 @@ fn the_commit_tier_runs_the_suite_over_every_crate_it_links() {
 fn a_change_to_generated_code_checks_it() {
     for path in [
         "crates/vlie-parser/src/grammar/java.ungram",
+        // One that no target names yet.
+        "crates/vlie-parser/src/grammar/groovy.ungram",
         "crates/vlie-parser/src/ast/kotlin/generated.rs",
         "crates/vlie-common/src/syntax_kind/mod.rs",
         "crates/vlie-xtask/src/codegen/emit.rs",

@@ -167,11 +167,10 @@ pub(crate) fn run(mode: Mode) -> Result<()> {
 /// Whether a change to `path`, relative to the workspace root, can make a
 /// committed file differ from a fresh run.
 pub(crate) fn depends_on(path: &str) -> bool {
-    path.starts_with("crates/vlie-common/src/syntax_kind/")
+    path.ends_with(".ungram")
+        || path.starts_with("crates/vlie-common/src/syntax_kind/")
         || path.starts_with("crates/vlie-xtask/src/codegen/")
-        || TARGETS
-            .iter()
-            .any(|&(_, grammar, output)| path == grammar || path == output)
+        || TARGETS.iter().any(|&(_, _, output)| path == output)
 }
 
 fn read_grammar(workspace_root: &Path, language: &str, ungram_rel: &str) -> Result<Grammar> {
