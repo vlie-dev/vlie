@@ -68,7 +68,7 @@ fn steps(job: &Value) -> impl Iterator<Item = &Value> {
     job["steps"].as_array().into_iter().flatten()
 }
 
-fn uses<'a>(step: &'a Value) -> &'a str {
+fn uses(step: &Value) -> &str {
     step["uses"].as_str().unwrap_or_default()
 }
 
