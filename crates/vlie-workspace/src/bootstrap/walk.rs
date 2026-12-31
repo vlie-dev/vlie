@@ -73,12 +73,12 @@ fn walk_source_files_inner(
         .into_iter()
         .filter_entry(|entry| {
             vlie_common::cancellation::checkpoint();
-            if entry.depth() > 0 && entry.file_type().is_dir() {
-                if let Some(reader) = prune_reader
-                    && reader.prunes(entry.path())
-                {
-                    return false;
-                }
+            if entry.depth() > 0
+                && entry.file_type().is_dir()
+                && let Some(reader) = prune_reader
+                && reader.prunes(entry.path())
+            {
+                return false;
             }
             // Only a `src/main` or `src/test` the walk reaches below its
             // own root counts: the root is a directory the build or the
