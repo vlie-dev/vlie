@@ -159,7 +159,7 @@ fn declared_place_name<'db>(
             matches!(
                 member.kind,
                 vlie_def::MemberDeclKind::Property { .. }
-                    | vlie_def::MemberDeclKind::EnumConstant { .. }
+                    | vlie_def::MemberDeclKind::EnumConstant
             )
         })
         .map_or_else(

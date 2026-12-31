@@ -312,7 +312,7 @@ pub(super) fn members(
                 continue;
             }
             let is_static = member.modifiers.contains(Modifiers::STATIC)
-                || matches!(member.kind, MemberDeclKind::EnumConstant { .. });
+                || matches!(member.kind, MemberDeclKind::EnumConstant);
             if let Some(want_static) = statics
                 && (want_static && !singleton) != is_static
             {

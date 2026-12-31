@@ -173,7 +173,7 @@ pub(super) fn collect_java_exprs(
             }
             Work::ElementValue(node) => match node.kind() {
                 SyntaxKind::ANNOTATION => stack.push(Work::Annotation(node)),
-                SyntaxKind::BLOCK | SyntaxKind::IF_STMT | SyntaxKind::ERROR => {}
+                SyntaxKind::BLOCK | SyntaxKind::IF_STMT => {}
                 _ => exprs.push(node),
             },
         }

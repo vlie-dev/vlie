@@ -13,6 +13,8 @@ mod kind;
 pub(crate) mod sites;
 mod stmt;
 mod switch;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use expr::lower_enum_constant;
 pub use field_init::FieldInit;
@@ -37,10 +39,7 @@ use expr::lower_expr;
 use introduction::{introduced_when, record_conflicts};
 use kind::*;
 
-// Re-exported for `ast_id::count_java_field_names`, which must mirror the def
-// collector's field-name scan and therefore needs the same type-kind predicate.
 use crate::lower::util::pattern_is_final;
-pub(crate) use kind::is_java_type;
 
 // ── Entry points ──────────────────────────────────────────────────────────────
 
@@ -568,13 +567,13 @@ pub(super) fn lower_pattern_node<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxN
                         ));
                     }
                     SyntaxKind::RECORD_PATTERN => {
-                        let mut children = cur.children();
-                        let type_ref = children
-                            .next()
-                            .filter(|c| is_java_type(c.kind()))
+                        let type_ref = cur
+                            .children()
+                            .find(|c| is_java_type(c.kind()))
                             .map(|t| java_type_ref(&t))
                             .unwrap_or(TypeRef::Error);
-                        let field_nodes: Vec<SyntaxNode> = children
+                        let field_nodes: Vec<SyntaxNode> = cur
+                            .children()
                             .filter(|c| {
                                 matches!(
                                     c.kind(),
@@ -598,7 +597,7 @@ pub(super) fn lower_pattern_node<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxN
                         results.push(ctx.alloc_pat_with_ptr(Pat::Wild, &cur));
                     }
                     _ => {
-                        results.push(ctx.alloc_pat_with_ptr(Pat::Wild, &cur));
+                        results.push(ctx.alloc_pat_with_ptr(Pat::Missing, &cur));
                     }
                 }
             }

@@ -16,7 +16,7 @@ use super::{
     KtTryState, KtWhenEntryState, KtWhenState,
 };
 use crate::lower::lower_kotlin::kind::{is_kt_type, kt_type_ref};
-use crate::lower::lower_kotlin::stmt::{break_unless, empty_block};
+use crate::lower::lower_kotlin::stmt::empty_block;
 use crate::lower::lower_kotlin::when::{is_used_as_expression, subject_true};
 use crate::lower::{child_node, node_ident_range, node_ident_text, ptr_of};
 use crate::{Binding, CatchClause, Expr, ExprId, MatchArm, Pat};
@@ -24,10 +24,28 @@ use crate::{Binding, CatchClause, Expr, ExprId, MatchArm, Pat};
 impl<'db> KtLowerDriver<'_, 'db> {
     pub(super) fn start_do_while_stmt(&mut self, node: SyntaxNode) {
         let loop_label = self.ctx.pending_label.take();
-        let mut children: Vec<SyntaxNode> = node.children().collect();
-        let cond_node = children.pop();
-        self.ctx.loop_depth += 1;
-        match children.into_iter().next() {
+        let mut body_node: Option<SyntaxNode> = None;
+        let mut cond_node: Option<SyntaxNode> = None;
+        let mut after_while = false;
+        for item in node.children_with_tokens() {
+            match item {
+                rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::KT_WHILE_KW => {
+                    after_while = true;
+                }
+                rowan::NodeOrToken::Node(n) if after_while => {
+                    if cond_node.is_none() {
+                        cond_node = Some(n);
+                    }
+                }
+                rowan::NodeOrToken::Node(n) => {
+                    if body_node.is_none() {
+                        body_node = Some(n);
+                    }
+                }
+                _ => {}
+            }
+        }
+        match body_node {
             Some(block) if block.kind() == SyntaxKind::KT_BLOCK => {
                 self.start_block(
                     block,
@@ -65,7 +83,6 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     pub(super) fn step_do_while_after_body(&mut self, mut state: Box<KtDoWhileState<'db>>) {
         state.body_inner = Some(self.pop_expr());
-        self.ctx.loop_depth -= 1;
         let cond = state.cond_node.take();
         let node = state.node.clone();
         self.tasks.push(KtLowerTask::DoWhileAfterCond(state));
@@ -77,7 +94,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         let body_inner = state
             .body_inner
             .expect("invariant: body_inner set in DoWhileAfterBody");
-        let test = break_unless(self.ctx, cond);
+        let test = self.ctx.break_unless(cond);
         let loop_expr = self.ctx.alloc_expr_with_ptr(
             Expr::Loop {
                 body: body_inner,
@@ -541,10 +558,12 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 .statement_keywords
                 .insert(match_expr, keyword.text_range());
         }
+        if state.declares_subject {
+            self.ctx.pop_scope(); // Subject declaration's own scope
+        }
         let result = if let_stmts.is_empty() {
             match_expr
         } else {
-            self.ctx.pop_scope(); // Subject declaration's own scope
             self.ctx.alloc_expr_reported_at(
                 Expr::Block {
                     stmts: let_stmts.into_boxed_slice(),
@@ -630,7 +649,17 @@ impl<'db> KtLowerDriver<'_, 'db> {
         }
 
         let pat = match state.cond_pats.as_slice() {
-            [] => self.ctx.alloc_pat(Pat::Wild, None),
+            [] => {
+                let is_else = state
+                    .node
+                    .children_with_tokens()
+                    .any(|e| e.kind() == SyntaxKind::KT_ELSE_KW);
+                if is_else {
+                    self.ctx.alloc_pat(Pat::Wild, None)
+                } else {
+                    self.ctx.absent_pat(&state.node)
+                }
+            }
             [only] => *only,
             _ => {
                 let pats = std::mem::take(&mut state.cond_pats);

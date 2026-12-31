@@ -56,7 +56,6 @@ impl WildcardPolicy {
 
 /// Lexical naming scope passed through JVM type projection.
 pub(super) struct MappingScope<'a> {
-    pub(super) package: &'a [Name],
     pub(super) class_scope: &'a [Name],
     pub(super) type_params: &'a [Name],
 }

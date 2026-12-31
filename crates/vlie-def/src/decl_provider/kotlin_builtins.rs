@@ -8,8 +8,8 @@
 //! their variance, and their supertypes with the type arguments they pass
 //! them, so type compatibility and inheritance are decided the same way with
 //! and without the library. `kotlin.Any` also declares its three universal
-//! methods (`equals`, `hashCode`, `toString`); other stand-ins declare no
-//! members.
+//! methods (`equals`, `hashCode`, `toString`) and `kotlin.Unit` declares its
+//! static `INSTANCE` field; other stand-ins declare no members.
 
 use std::sync::Arc;
 
@@ -472,6 +472,9 @@ impl DeclProvider for KotlinBuiltinDecl {
         FqName::from_segments(self.package, &[self.builtin.name])
     }
     fn with_compilation(&self, compilation: crate::CompilationView) -> Option<super::TypeDeclKind> {
+        if self.compilation.as_ref() == Some(&compilation) {
+            return None;
+        }
         Some(super::TypeDeclKind::KotlinBuiltin(KotlinBuiltinDecl {
             package: self.package,
             builtin: self.builtin,
@@ -533,12 +536,11 @@ impl DeclProvider for KotlinBuiltinDecl {
         supertype: TypeId<'db>,
     ) -> Arc<[SupertypeTypeArg<'db>]> {
         let supertype = supertype.fqn(db);
-        let Some((_, arguments)) = self
-            .builtin
-            .interfaces
-            .iter()
-            .find(|(name, _)| supertype.class_path.last().is_some_and(|last| last == name))
-        else {
+        let Some((_, arguments)) = self.builtin.interfaces.iter().find(|(name, _)| {
+            supertype.class_path.len() == 1
+                && supertype.class_path[0].as_str() == *name
+                && builtin_named(name).is_some_and(|(pkg, _)| supertype.package.as_str() == pkg)
+        }) else {
             return Arc::from([]);
         };
         arguments
@@ -580,9 +582,6 @@ impl DeclProvider for KotlinBuiltinDecl {
         } else {
             CompanionFact::Absent
         }
-    }
-    fn underlying_type(&self, _db: &dyn Db) -> Option<u32> {
-        None
     }
     fn annotations(&self, _db: &dyn Db) -> Arc<[crate::Annotation]> {
         Arc::from([])

@@ -202,7 +202,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
             let members = decl.members(self.db);
             let mut constants = members
                 .iter()
-                .filter(|m| matches!(m.kind, MemberDeclKind::EnumConstant { .. }));
+                .filter(|m| matches!(m.kind, MemberDeclKind::EnumConstant));
             if let Some(first) = constants.next()
                 && matched.contains(&first.member_index)
                 && constants.all(|m| matched.contains(&m.member_index))
@@ -282,7 +282,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
             let decl = vlie_def::type_decl_in(self.db, self.view, owner);
             return decl
                 .member(self.db, member.index)
-                .filter(|m| matches!(m.kind, MemberDeclKind::EnumConstant { .. }))
+                .filter(|m| matches!(m.kind, MemberDeclKind::EnumConstant))
                 .map(|_| MemberId::new(owner, member.index));
         }
         // Java attributes a bare enum label in the selector's type without
@@ -299,7 +299,7 @@ impl<'a, 'db> Coverage<'a, 'db> {
         decl.members(self.db)
             .iter()
             .find(|m| {
-                matches!(m.kind, MemberDeclKind::EnumConstant { .. })
+                matches!(m.kind, MemberDeclKind::EnumConstant)
                     && m.name.as_str() == name.as_str()
             })
             .map(|m| MemberId::new(owner, m.member_index))

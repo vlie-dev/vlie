@@ -32,7 +32,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     }
 
     pub(super) fn step_switch_after_selector(&mut self, node: SyntaxNode, is_expression: bool) {
-        self.ctx.switch_depth += 1;
         let switch_scope = self.ctx.push_scope(ScopeKind::Block);
         self.arms.push(Vec::new());
 
@@ -77,6 +76,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             raw_cases: Vec::new(),
             label_pats: Vec::new(),
             pending_bindings: SmallVec::new(),
+            pending_label_scopes: SmallVec::new(),
             first_keyword: None,
             after_empty_case: false,
             guard_index: 0,
@@ -104,7 +104,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             return;
         }
         self.ctx.pop_scope(); // switch_scope
-        self.ctx.switch_depth -= 1;
         let arms = self
             .arms
             .pop()
@@ -168,7 +167,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         &mut self,
         mut state: Box<SwitchRuleOneState<'db>>,
     ) {
-        let (pat, label_bindings) = self
+        let (pat, label_bindings, _) = self
             .last_case_labels
             .take()
             .expect("invariant: CaseLabelsStep populates last_case_labels");
@@ -238,6 +237,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         let (labels, default) = case_labels(case_node);
         let scope_idx = self.ctx.push_scope(ScopeKind::Pattern);
         let state = Box::new(CaseLabelsState {
+            case_node: case_node.clone(),
             labels,
             index: 0,
             default,
@@ -265,8 +265,10 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 }
             }
         }
-        if state.default || state.pats.is_empty() {
+        if state.default {
             state.pats.push(self.ctx.alloc_pat(Pat::Wild, None));
+        } else if state.pats.is_empty() {
+            state.pats.push(self.ctx.absent_pat(&state.case_node));
         }
         let pat = if state.pats.len() == 1 {
             state.pats[0]
@@ -276,7 +278,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         };
         let bindings = self.ctx.scope_bindings(state.scope_idx);
         self.ctx.pop_scope();
-        self.last_case_labels = Some((pat, bindings));
+        self.last_case_labels = Some((pat, bindings, state.scope_idx));
     }
 
     pub(super) fn step_case_labels_after_const(&mut self, mut state: Box<CaseLabelsState<'db>>) {
@@ -297,6 +299,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 SyntaxKind::SWITCH_RULE => {
                     state.label_pats.clear();
                     state.pending_bindings.clear();
+                    state.pending_label_scopes.clear();
                     state.first_keyword = None;
                 }
                 SyntaxKind::SWITCH_CASE => {
@@ -322,6 +325,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 guard: None,
                 statements: Vec::new(),
                 bindings: std::mem::take(&mut state.pending_bindings),
+                label_scopes: std::mem::take(&mut state.pending_label_scopes),
                 keyword: state.first_keyword.take(),
                 pattern_head: None,
             });
@@ -335,11 +339,14 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         mut state: Box<SwitchColonState<'db>>,
         case_node: &SyntaxNode,
     ) {
-        let (case_pat, bindings) = self
+        let (case_pat, bindings, label_scope) = self
             .last_case_labels
             .take()
             .expect("invariant: CaseLabelsStep populates last_case_labels");
-        state.pending_bindings.extend(bindings);
+        if !bindings.is_empty() {
+            state.pending_bindings.extend(bindings);
+            state.pending_label_scopes.push(label_scope);
+        }
         state.first_keyword = state.first_keyword.or_else(|| case_keyword(case_node));
         let guard_node = extract_case_guard(case_node);
         let body_nodes = collect_case_body_nodes(case_node);
@@ -363,6 +370,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 guard: guard_node,
                 statements: body_nodes,
                 bindings: std::mem::take(&mut state.pending_bindings),
+                label_scopes: std::mem::take(&mut state.pending_label_scopes),
                 keyword: state.first_keyword.take(),
                 pattern_head,
             });
@@ -406,7 +414,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         let i = state.group_index;
         if state.carried > 0 {
             self.ctx
-                .nest_under_current(&state.raw_cases[i].bindings, state.switch_scope);
+                .nest_under_current(&state.raw_cases[i].label_scopes, state.switch_scope);
         }
         let when_true = state.guards[i]
             .map(|g| introduced_when(self.ctx, g, true))
@@ -434,8 +442,10 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             } else {
                 state.decl_scope_idx = None;
             }
-            self.tasks
-                .push(JavaLowerTask::SwitchColonAfterGroupStmt(state));
+            self.tasks.push(JavaLowerTask::SwitchColonAfterGroupStmt {
+                state,
+                child: c.clone(),
+            });
             self.tasks.push(JavaLowerTask::StmtOrExpr(c));
             return;
         }
@@ -483,13 +493,14 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn step_switch_colon_after_group_stmt(
         &mut self,
         mut state: Box<SwitchColonState<'db>>,
+        child: &SyntaxNode,
     ) {
         let e = self.pop_expr();
         if let Some((scope_idx, before)) = state.decl_scope_idx.take() {
             let locals = self.ctx.scope_bindings_since(scope_idx, before);
             state.declared.extend(locals);
         }
-        let stmt = self.ctx.alloc_stmt(Stmt::Expr(e), None);
+        let stmt = self.ctx.alloc_stmt_with_ptr(Stmt::Expr(e), child);
         self.stmts
             .last_mut()
             .expect("invariant: SwitchColonGroup has active stmt buffer")
@@ -515,7 +526,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             self.ctx.pop_scope();
         }
         self.ctx.pop_scope(); // switch_scope
-        self.ctx.switch_depth -= 1;
         let arms = self
             .arms
             .pop()

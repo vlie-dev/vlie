@@ -108,11 +108,29 @@ fn lower_supertype_initializer<'db>(
         .find(|c| kind::is_kt_type(c.kind()))
         .map(|supertype| kind::kt_type_ref(&supertype));
     let Some(args) = child_node(specifier, SyntaxKind::KT_VALUE_ARG_LIST) else {
+        let has_by = specifier.children_with_tokens().any(|c| {
+            matches!(
+                c,
+                rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT && t.text() == "by"
+            )
+        });
+        if !has_by {
+            return None;
+        }
         let delegate = specifier
             .children_with_tokens()
-            .skip_while(|c| c.kind() != SyntaxKind::IDENT)
-            .find_map(|c| c.into_node())?;
-        let initializer = Some(expr::lower_expr(ctx, &delegate));
+            .skip_while(|c| {
+                !matches!(
+                    c,
+                    rowan::NodeOrToken::Token(t)
+                        if t.kind() == SyntaxKind::IDENT && t.text() == "by"
+                )
+            })
+            .find_map(|c| c.into_node());
+        let initializer = Some(match delegate {
+            Some(delegate) => expr::lower_expr(ctx, &delegate),
+            None => ctx.absent_expr(specifier),
+        });
         let pat = ctx.alloc_pat(Pat::Wild, None);
         let store = Stmt::Let {
             pat,

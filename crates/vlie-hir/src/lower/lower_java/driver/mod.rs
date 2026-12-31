@@ -133,8 +133,7 @@ pub(super) struct ForLowerState<'db> {
     pub(super) condition: Option<ExprId<'db>>,
     pub(super) update_nodes: Vec<SyntaxNode>,
     pub(super) update_index: usize,
-    pub(super) update_first_expr: u32,
-    pub(super) body_node: SyntaxNode,
+    pub(super) body_node: Option<SyntaxNode>,
     pub(super) pushed: bool,
 }
 
@@ -198,6 +197,7 @@ pub(super) struct SwitchRuleOneState<'db> {
 }
 
 pub(super) struct CaseLabelsState<'db> {
+    pub(super) case_node: SyntaxNode,
     pub(super) labels: Vec<SyntaxNode>,
     pub(super) index: usize,
     pub(super) default: bool,
@@ -217,6 +217,7 @@ pub(super) struct SwitchColonState<'db> {
     pub(super) raw_cases: Vec<RawGroup<'db>>,
     pub(super) label_pats: Vec<PatId<'db>>,
     pub(super) pending_bindings: SmallVec<[BindingId<'db>; 4]>,
+    pub(super) pending_label_scopes: SmallVec<[Idx<ScopeData<'db>>; 2]>,
     pub(super) first_keyword: Option<TextRange>,
     pub(super) after_empty_case: bool,
     // Phase 2a guards
@@ -379,7 +380,6 @@ pub(super) enum JavaLowerTask<'db> {
     TryResourcesAfterDeclInit {
         state: Box<TryResourcesState<'db>>,
         decl: SyntaxNode,
-        flat: bool,
     },
     TryResourcesAfterBody(Box<TryResourcesState<'db>>),
     TryClausesStep(Box<TryClausesState>),
@@ -404,7 +404,10 @@ pub(super) enum JavaLowerTask<'db> {
         case_node: SyntaxNode,
     },
     SwitchColonAfterGuard(Box<SwitchColonState<'db>>),
-    SwitchColonAfterGroupStmt(Box<SwitchColonState<'db>>),
+    SwitchColonAfterGroupStmt {
+        state: Box<SwitchColonState<'db>>,
+        child: SyntaxNode,
+    },
     SwitchColonTrailingRulesStep(Box<SwitchColonState<'db>>),
 }
 
@@ -417,7 +420,8 @@ pub(super) struct JavaLowerDriver<'a, 'db> {
     pub(super) stmts: Vec<Vec<StmtId<'db>>>,
     pub(super) catches: Vec<Vec<CatchClause<'db>>>,
     pub(super) arms: Vec<Vec<MatchArm<'db>>>,
-    pub(super) last_case_labels: Option<(PatId<'db>, SmallVec<[BindingId<'db>; 4]>)>,
+    pub(super) last_case_labels:
+        Option<(PatId<'db>, SmallVec<[BindingId<'db>; 4]>, Idx<ScopeData<'db>>)>,
 }
 
 impl<'a, 'db> JavaLowerDriver<'a, 'db> {
@@ -617,8 +621,8 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                 JavaLowerTask::TryResourcesAfterExpr { state, resource } => {
                     self.step_try_resources_after_expr(state, resource);
                 }
-                JavaLowerTask::TryResourcesAfterDeclInit { state, decl, flat } => {
-                    self.step_try_resources_after_decl_init(state, &decl, flat);
+                JavaLowerTask::TryResourcesAfterDeclInit { state, decl } => {
+                    self.step_try_resources_after_decl_init(state, &decl);
                 }
                 JavaLowerTask::TryResourcesAfterBody(state) => {
                     self.step_try_resources_after_body(*state);
@@ -652,8 +656,8 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                 JavaLowerTask::SwitchColonAfterGuard(state) => {
                     self.step_switch_colon_after_guard(state);
                 }
-                JavaLowerTask::SwitchColonAfterGroupStmt(state) => {
-                    self.step_switch_colon_after_group_stmt(state);
+                JavaLowerTask::SwitchColonAfterGroupStmt { state, child } => {
+                    self.step_switch_colon_after_group_stmt(state, &child);
                 }
                 JavaLowerTask::SwitchColonTrailingRulesStep(state) => {
                     self.step_switch_colon_trailing_rules(state);

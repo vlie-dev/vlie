@@ -1771,3 +1771,21 @@ fn kotlin_sites_of_an_expression_body_ignore_text_before_the_body() {
     };
     assert_eq!(lower(&shorter), lower(&longer));
 }
+
+#[test]
+fn with_match_flow_clears_existing_tables_when_empty() {
+    let expr: ExprId<'static> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0));
+    let populated = InferenceResult::empty().with_match_flow(
+        vec![(expr, crate::flow::WhenCoverage::Exhaustive)],
+        vec![expr],
+    );
+    assert_eq!(
+        populated.when_coverage(),
+        &[(expr, crate::flow::WhenCoverage::Exhaustive)]
+    );
+    assert_eq!(populated.java_exhaustive_switches(), &[expr]);
+
+    let cleared = populated.with_match_flow(Vec::new(), Vec::new());
+    assert!(cleared.when_coverage().is_empty());
+    assert!(cleared.java_exhaustive_switches().is_empty());
+}

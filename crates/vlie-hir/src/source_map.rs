@@ -527,27 +527,9 @@ impl<'db> BodySourceMap<'db> {
         self.selection_sites.get(id)
     }
 
-    /// This source site in the file containing the body.
-    pub fn selection_site_at(&self, id: &ExprId<'db>, body_base: TextSize) -> Option<TextRange> {
-        self.selection_sites
-            .get(id)
-            .map(|&range| to_file_range(range, body_base))
-    }
-
     /// The dot of the selected call.
     pub fn method_selection_site_in_body(&self, id: &ExprId<'db>) -> Option<&TextRange> {
         self.method_selection_sites.get(id)
-    }
-
-    /// This source site in the file containing the body.
-    pub fn method_selection_site_at(
-        &self,
-        id: &ExprId<'db>,
-        body_base: TextSize,
-    ) -> Option<TextRange> {
-        self.method_selection_sites
-            .get(id)
-            .map(|&range| to_file_range(range, body_base))
     }
 
     /// The range of the outermost parentheses around the expression.
@@ -589,11 +571,6 @@ impl<'db> BodySourceMap<'db> {
     /// The source sites of implicit convention calls, in lowering order.
     pub fn convention_sites(&self) -> &[ConventionSite<'db>] {
         &self.convention_sites
-    }
-
-    /// The sites and names of conflicting Java pattern variables.
-    pub fn conflicting_pattern_variables_in_body(&self) -> &[(TextRange, SmolStr)] {
-        &self.conflicting_pattern_variables
     }
 
     /// Conflicting pattern declarations with their file ranges.
@@ -859,7 +836,7 @@ impl<'db> BodySourceMap<'db> {
 
     /// Within the body, the range of the node that declares `binding`, or an empty range for
     /// a synthetic binding.
-    pub fn binding_range_in_body(&self, binding: BindingId<'db>) -> TextRange {
+    fn binding_range_in_body(&self, binding: BindingId<'db>) -> TextRange {
         self.binding_map_back
             .get(binding)
             .and_then(|ptr| ptr.as_ref())

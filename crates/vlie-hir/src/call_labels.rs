@@ -37,16 +37,26 @@ impl<'db> BodyWithSourceMap<'db> {
     /// Whether the Kotlin function literal `literal` is written as a local
     /// `fun` or a `fun` expression, not as a lambda.
     pub fn is_function_expression(&self, literal: ExprId<'db>) -> bool {
-        self.source_map
-            .expr_map_back
-            .get(literal)
-            .and_then(|ptr| ptr.as_ref())
-            .is_some_and(|ptr| {
-                matches!(
-                    ptr.kind,
-                    SyntaxKind::KT_ANONYMOUS_FUN_EXPR | SyntaxKind::KT_FUN_DECL
-                )
-            })
+        self.source_map.is_local_fun(&literal)
+            || ((literal.into_raw().into_u32() as usize) < self.body.exprs.len()
+                && matches!(
+                    self.body.exprs[literal],
+                    Expr::Lambda {
+                        signature: Some(_),
+                        ..
+                    }
+                ))
+            || self
+                .source_map
+                .expr_map_back
+                .get(literal)
+                .and_then(|ptr| ptr.as_ref())
+                .is_some_and(|ptr| {
+                    matches!(
+                        ptr.kind,
+                        SyntaxKind::KT_ANONYMOUS_FUN_EXPR | SyntaxKind::KT_FUN_DECL
+                    )
+                })
     }
 
     /// How a `return` leaves the Kotlin function literal `literal`, an

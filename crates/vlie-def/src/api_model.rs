@@ -7,7 +7,8 @@
 //! here, so the two describe one declaration alike. [`crate::extensions`]
 //! converts what a plugin returns the other way.
 
-use smol_str::SmolStr;
+use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::{SmolStr, format_smolstr};
 use vlie_ext_abi as api;
 use vlie_salsa::Db;
 
@@ -27,7 +28,8 @@ pub(crate) struct FileContext<'a> {
     package: SmolStr,
     tree: &'a ItemTree,
     imports: Vec<api::ImportDecl>,
-    config: &'a [(SmolStr, api::ConfigFile)],
+    top_level_classes: FxHashSet<&'a str>,
+    single_imports: FxHashMap<&'a str, SmolStr>,
 }
 
 fn joined(names: &[Name]) -> String {
@@ -76,6 +78,24 @@ impl<'a> FileContext<'a> {
                 ImportItem::Module { .. } => None,
             })
             .collect();
+        let mut top_level_classes = FxHashSet::default();
+        for item in tree.items.iter() {
+            if let Item::Class(c) = item
+                && let Some(name) = &c.name
+            {
+                top_level_classes.insert(name.as_str());
+            }
+        }
+        let mut single_imports = FxHashMap::default();
+        for import in tree.imports.iter() {
+            if let ImportItem::Named { path, alias } = import
+                && let Some(bound) = alias.as_ref().or_else(|| path.last())
+            {
+                single_imports
+                    .entry(bound.as_str())
+                    .or_insert_with(|| joined(path).into());
+            }
+        }
         FileContext {
             language,
             db,
@@ -83,70 +103,53 @@ impl<'a> FileContext<'a> {
             package,
             tree,
             imports,
-            config: &[],
+            top_level_classes,
+            single_imports,
         }
-    }
-
-    /// This context with the configuration files a plugin may read.
-    pub(crate) fn with_config(self, config: &'a [(SmolStr, api::ConfigFile)]) -> Self {
-        FileContext { config, ..self }
-    }
-
-    /// The configuration files `extension`'s manifest names, nearest first.
-    pub(crate) fn config_for(&self, extension: &api::ExtensionInfo) -> Vec<api::ConfigFile> {
-        self.config
-            .iter()
-            .filter(|(name, _)| extension.config_files.contains(name))
-            .map(|(_, file)| file.clone())
-            .collect()
     }
 
     /// Whether a class `package.name` exists in the workspace or on the
     /// class path the file reads.
     fn class_exists(&self, package: &str, name: &str) -> bool {
-        !workspace_type_index(self.db)
+        if !workspace_type_index(self.db)
             .lookup(package, name)
             .is_empty()
-            || class_copy_named(self.db, self.key, &format!("{package}.{name}")).is_some()
+        {
+            return true;
+        }
+        if package.is_empty() {
+            class_copy_named(self.db, self.key, name).is_some()
+        } else {
+            class_copy_named(self.db, self.key, &format_smolstr!("{package}.{name}")).is_some()
+        }
     }
 
     /// The qualified name a written annotation name means, as the file's
     /// declarations and imports give it, or `None` when none does.
     pub(crate) fn qualify(&self, written: &[&str]) -> Option<SmolStr> {
         let (first, rest) = written.split_first()?;
-        let declared_here = self.tree.items.iter().any(
-            |item| matches!(item, Item::Class(c) if c.name.as_ref().is_some_and(|n| n.as_str() == *first)),
-        );
-        let single = self.tree.imports.iter().find_map(|import| match import {
-            ImportItem::Named { path, alias }
-                if alias.as_ref().or_else(|| path.last()).map(Name::as_str) == Some(*first) =>
-            {
-                Some(joined(path))
-            }
-            _ => None,
-        });
-        let base: Option<String> = if let Some(import) = single {
-            Some(import)
-        } else if declared_here
+        let base: Option<SmolStr> = if let Some(import) = self.single_imports.get(first) {
+            Some(import.clone())
+        } else if self.top_level_classes.contains(first)
             || (self.language != vlie_salsa::Language::Java
                 && self.class_exists(&self.package, first))
         {
             Some(if self.package.is_empty() {
-                (*first).to_string()
+                SmolStr::new(first)
             } else {
-                format!("{}.{first}", self.package)
+                format_smolstr!("{}.{first}", self.package)
             })
         } else {
             self.imports
                 .iter()
                 .filter(|i| i.star && !i.is_static)
                 .find(|i| self.class_exists(&i.path, first))
-                .map(|i| format!("{}.{first}", i.path))
+                .map(|i| format_smolstr!("{}.{first}", i.path))
         };
         match base {
-            Some(base) if rest.is_empty() => Some(base.into()),
-            Some(base) => Some(format!("{base}.{}", rest.join(".")).into()),
-            None if !rest.is_empty() => Some(written.join(".").into()),
+            Some(base) if rest.is_empty() => Some(base),
+            Some(base) => Some(format_smolstr!("{base}.{}", rest.join("."))),
+            None if !rest.is_empty() => Some(SmolStr::from(written.join("."))),
             None => None,
         }
     }
@@ -504,7 +507,7 @@ fn constructor_decl(
 
 /// The name a class is reached by: its own, or `Companion` for a companion
 /// object without one.
-pub(crate) fn class_name(class: &ClassItem) -> Option<&str> {
+fn class_name(class: &ClassItem) -> Option<&str> {
     class
         .name
         .as_ref()
@@ -647,4 +650,42 @@ pub(crate) fn item_declaration(slot: u32, file: &FileContext<'_>) -> Option<api:
         }
         Item::Class(_) | Item::Module(_) => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    #[test]
+    fn default_package_class_exists_and_qualify_uses_preindexed_scope() {
+        let mut db = TestDb::new();
+        db.add_kotlin("annotation class DefaultPkgAnn");
+        let (file, file_id) = db.add_kotlin(
+            "import pkg.ImportedAnn as Aliased\n\
+             annotation class LocalAnn\n\
+             @DefaultPkgAnn @LocalAnn @Aliased class Sample",
+        );
+        db.seal_workspace();
+        let tree = crate::queries::item_tree(db.db(), file);
+        let key = ClassViewKey::of_file(db.db(), file_id);
+        let ctx = FileContext::of_tree(db.db(), key, vlie_salsa::Language::Kotlin, tree);
+
+        assert!(ctx.class_exists("", "DefaultPkgAnn"));
+        assert!(!ctx.class_exists("", "MissingAnn"));
+        assert_eq!(
+            ctx.qualify(&["DefaultPkgAnn"]).as_deref(),
+            Some("DefaultPkgAnn")
+        );
+        assert_eq!(ctx.qualify(&["LocalAnn"]).as_deref(), Some("LocalAnn"));
+        assert_eq!(
+            ctx.qualify(&["Aliased"]).as_deref(),
+            Some("pkg.ImportedAnn")
+        );
+        assert_eq!(
+            ctx.qualify(&["Aliased", "Nested"]).as_deref(),
+            Some("pkg.ImportedAnn.Nested")
+        );
+    }
 }

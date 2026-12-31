@@ -328,7 +328,7 @@ fn resolve_static_field<'db>(
         .find(|m| {
             matches!(
                 m.kind,
-                MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant { .. }
+                MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant
             )
         })
         .ok_or_else(|| {
@@ -338,7 +338,7 @@ fn resolve_static_field<'db>(
             ))
         })?;
     let field_ty = match member.kind {
-        MemberDeclKind::EnumConstant { .. } => Some(owner_ty),
+        MemberDeclKind::EnumConstant => Some(owner_ty),
         MemberDeclKind::Field { .. } => {
             let fim = vlie_resolve::file_import_map(db, primary.file);
             vlie_infer::member_field_type(db, &fim, owner_ty, owner_tid, member.member_index)

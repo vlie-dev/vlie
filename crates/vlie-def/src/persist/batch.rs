@@ -45,6 +45,9 @@ pub struct Batch {
     files: Vec<(FileId, StoreEntry)>,
     /// The tables the store holds a value in, per file, once probed.
     masks: Vec<u16>,
+    /// Whether each entry still matched the database when encoded and should
+    /// be recorded as held by this checkout on write.
+    retained: Vec<bool>,
 }
 
 impl Batch {
@@ -61,12 +64,24 @@ impl Batch {
     /// `files`, as their entries name them, less those of unknown content.
     pub fn new(mut files: Vec<(FileId, StoreEntry)>) -> Self {
         files.retain(|(_, entry)| !entry.content_hash.is_unknown());
-        let masks = vec![0; files.len()];
-        Self { files, masks }
+        let len = files.len();
+        Self {
+            files,
+            masks: vec![0; len],
+            retained: vec![true; len],
+        }
     }
 
     fn entries(&self) -> Vec<StoreEntry> {
         self.files.iter().map(|(_, entry)| entry.clone()).collect()
+    }
+
+    fn held_entries(&self) -> Vec<StoreEntry> {
+        self.files
+            .iter()
+            .zip(&self.retained)
+            .filter_map(|((_, entry), &keep)| keep.then(|| entry.clone()))
+            .collect()
     }
 
     /// Ask `store` which values of `indexes` it holds already, and say
@@ -88,7 +103,7 @@ impl Batch {
     ///
     /// Returns `Err` when a value has no encoding.
     pub fn encode<'i>(
-        &self,
+        &mut self,
         db: &dyn Db,
         store: &CheckoutStore,
         indexes: &[&'i dyn StoredIndex],
@@ -99,7 +114,7 @@ impl Batch {
     /// Encode files resolved in this read. Direct `persist` calls can
     /// supply inputs that are not registered in the database's file table.
     fn encode_with<'i>(
-        &self,
+        &mut self,
         db: &dyn Db,
         store: &CheckoutStore,
         indexes: &[&'i dyn StoredIndex],
@@ -108,14 +123,22 @@ impl Batch {
         let own = store.checkout().id();
         let mut fresh = Vec::new();
         let mut keyed: FxHashSet<(Table, Vec<u8>)> = FxHashSet::default();
-        for ((id, entry), &mask) in self.files.iter().zip(&self.masks) {
-            if !indexes.iter().any(|&index| wants(mask, index)) {
-                continue;
-            }
+        for (((id, entry), &mask), retained) in self
+            .files
+            .iter()
+            .zip(&self.masks)
+            .zip(&mut self.retained)
+        {
             let Some(file) = resolve(*id) else {
+                *retained = false;
                 continue;
             };
             if StoreEntry::of(db, file) != *entry {
+                *retained = false;
+                continue;
+            }
+            *retained = true;
+            if !indexes.iter().any(|&index| wants(mask, index)) {
                 continue;
             }
             for &index in indexes.iter().filter(|&&index| wants(mask, index)) {
@@ -152,7 +175,7 @@ impl Batch {
     pub fn write(&self, store: &CheckoutStore, fresh: &[Fresh<'_>]) -> Result<usize, StoreError> {
         let checkout = store.checkout();
         let own = checkout.id();
-        let held = store.references(&self.entries());
+        let held = store.references(&self.held_entries());
         if fresh.is_empty() && store.holds_all(checkout, &held)? {
             return Ok(0);
         }

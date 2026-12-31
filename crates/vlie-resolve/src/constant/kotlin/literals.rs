@@ -14,23 +14,33 @@ pub(super) fn is_of_integer_literals<'db>(
     expr: ExprId<'db>,
     binary: bool,
 ) -> bool {
-    match &bwsm.body.exprs[expr] {
-        Expr::Literal(literal) => matches!(literal.kind, LiteralKind::Int(_)),
-        Expr::UnaryOp {
-            expr,
-            op: UnaryOp::Neg | UnaryOp::Plus,
-        } => is_of_integer_literals(bwsm, *expr, binary),
-        Expr::BinaryOp {
-            lhs,
-            rhs,
-            op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod,
-        } => {
-            binary
-                && is_of_integer_literals(bwsm, *lhs, true)
-                && is_of_integer_literals(bwsm, *rhs, true)
+    let mut pending = vec![(expr, binary)];
+    while let Some((current, allow_binary)) = pending.pop() {
+        match &bwsm.body.exprs[current] {
+            Expr::Literal(literal) => {
+                if !matches!(literal.kind, LiteralKind::Int(_)) {
+                    return false;
+                }
+            }
+            Expr::UnaryOp {
+                expr,
+                op: UnaryOp::Neg | UnaryOp::Plus,
+            } => pending.push((*expr, allow_binary)),
+            Expr::BinaryOp {
+                lhs,
+                rhs,
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod,
+            } => {
+                if !allow_binary {
+                    return false;
+                }
+                pending.push((*rhs, true));
+                pending.push((*lhs, true));
+            }
+            _ => return false,
         }
-        _ => false,
     }
+    true
 }
 
 /// A literal with a `u` suffix can take an unsigned type from context.

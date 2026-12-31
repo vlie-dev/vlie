@@ -6,11 +6,13 @@
 //! Recursive switch lowering runs on the explicit heap stack in
 //! `super::driver::switch`.
 
+use la_arena::Idx;
 use smallvec::SmallVec;
 use vlie_common::SyntaxKind;
 use vlie_parser::ast::java;
 use vlie_parser::{AstNode, SyntaxNode};
 
+use crate::scopes::ScopeData;
 use crate::{BindingId, PatId};
 
 /// The switch scrutinee: the first child that is not a switch-structural node.
@@ -38,6 +40,7 @@ pub(super) struct RawGroup<'db> {
     pub(super) guard: Option<SyntaxNode>,
     pub(super) statements: Vec<SyntaxNode>,
     pub(super) bindings: SmallVec<[BindingId<'db>; 4]>,
+    pub(super) label_scopes: SmallVec<[Idx<ScopeData<'db>>; 2]>,
     pub(super) keyword: Option<rowan::TextRange>,
     /// See [`crate::BodySourceMap::binding_pattern_heads`].
     pub(super) pattern_head: Option<(rowan::TextRange, bool)>,
@@ -52,7 +55,7 @@ pub(super) fn extract_case_guard(case_node: &SyntaxNode) -> Option<SyntaxNode> {
             NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT && t.text() == "when" => {
                 after_when = true;
             }
-            NodeOrToken::Token(t) if after_when && t.kind() == SyntaxKind::COLON => {
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::COLON => {
                 break;
             }
             NodeOrToken::Node(n) if after_when => {

@@ -17,18 +17,88 @@ use super::intrinsics::{
 use super::{Evaluator, KotlinConstType, declared_type};
 use crate::types::{PathResolution, ResolvedName};
 
+/// Result of resolving an `Enum.name` or `KCallable.name` intrinsic before
+/// evaluating any bound receiver expression.
+pub(super) enum NamedIntrinsic<'db> {
+    /// Already resolved without evaluating a receiver expression.
+    Value(Constant),
+    /// Evaluate `bound` to a built-in constant, then verify the callable on
+    /// that built-in type.
+    BoundRef {
+        bound: ExprId<'db>,
+        method_ref: ExprId<'db>,
+    },
+}
+
+struct StdlibCandidate<'a> {
+    package: &'a [&'a str],
+    default_imported: bool,
+    names: &'a [&'a str],
+}
+
+const KOTLIN_TEXT_UNARY: &[StdlibCandidate<'static>] = &[StdlibCandidate {
+    package: &["kotlin", "text"],
+    default_imported: true,
+    names: &[
+        "uppercase",
+        "lowercase",
+        "trim",
+        "trimStart",
+        "trimEnd",
+        "trimIndent",
+        "trimMargin",
+    ],
+}];
+
+const KOTLIN_EXPERIMENTAL_UNARY: &[StdlibCandidate<'static>] = &[StdlibCandidate {
+    package: &["kotlin", "experimental"],
+    default_imported: false,
+    names: &["inv"],
+}];
+
+const KOTLIN_TEXT_TRIM_MARGIN: &[StdlibCandidate<'static>] = &[StdlibCandidate {
+    package: &["kotlin", "text"],
+    default_imported: true,
+    names: &["trimMargin"],
+}];
+
+const KOTLIN_MOD_ONLY: &[StdlibCandidate<'static>] = &[StdlibCandidate {
+    package: &["kotlin"],
+    default_imported: true,
+    names: &["mod"],
+}];
+
+const KOTLIN_INT_BINARY: &[StdlibCandidate<'static>] = &[StdlibCandidate {
+    package: &["kotlin"],
+    default_imported: true,
+    names: &["floorDiv", "mod"],
+}];
+
+const KOTLIN_BYTE_SHORT_BINARY: &[StdlibCandidate<'static>] = &[
+    StdlibCandidate {
+        package: &["kotlin"],
+        default_imported: true,
+        names: &["floorDiv", "mod"],
+    },
+    StdlibCandidate {
+        package: &["kotlin", "experimental"],
+        default_imported: false,
+        names: &["and", "or", "xor"],
+    },
+];
+
 impl<'a, 'db> Evaluator<'a, 'db> {
-    /// Evaluates a receiver-less or package-qualified `kotlin.Char(code)` call
-    /// (including import aliases such as `import kotlin.Char as MyChar`) when
-    /// `IntrinsicConstEvaluation` is enabled and no non-stdlib callable shadows
-    /// it.
-    pub(super) fn eval_char_ctor(
-        &mut self,
+    /// Returns the single code argument of a receiver-less or package-qualified
+    /// `kotlin.Char(code)` call (including import aliases such as
+    /// `import kotlin.Char as MyChar`) when `IntrinsicConstEvaluation` is
+    /// enabled and no non-stdlib callable shadows it.
+    pub(super) fn char_ctor_arg(
+        &self,
         at: ExprId<'db>,
         receiver: Option<ExprId<'db>>,
         method_name: &str,
         args: &[ExprId<'db>],
-    ) -> Option<Constant> {
+    ) -> Option<ExprId<'db>> {
         if !self.intrinsic_const_eval() {
             return None;
         }
@@ -68,10 +138,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 }
             }
         }
-        let Constant::Int(code) = self.eval(*arg)? else {
-            return None;
-        };
-        u16::try_from(code).ok().map(Constant::Char)
+        Some(*arg)
     }
 
     /// Evaluates a unary stdlib extension intrinsic whose identity is verified
@@ -85,24 +152,26 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         if !self.intrinsic_const_eval() {
             return None;
         }
-        if matches!(receiver, Constant::String(_))
-            && let Some(canonical) =
-                self.resolve_stdlib_extension(at, written_name, &["kotlin", "text"], true)
-        {
-            return string_intrinsic_unary(&canonical, receiver);
+        match receiver {
+            Constant::String(_) => {
+                let (_, canonical) =
+                    self.resolve_stdlib_extension(at, written_name, KOTLIN_TEXT_UNARY)?;
+                string_intrinsic_unary(&canonical, receiver)
+            }
+            Constant::Byte(_) | Constant::Short(_) => {
+                let (_, canonical) =
+                    self.resolve_stdlib_extension(at, written_name, KOTLIN_EXPERIMENTAL_UNARY)?;
+                (canonical == "inv")
+                    .then(|| byte_short_inv(receiver))
+                    .flatten()
+            }
+            _ => None,
         }
-        if matches!(receiver, Constant::Byte(_) | Constant::Short(_))
-            && let Some(canonical) =
-                self.resolve_stdlib_extension(at, written_name, &["kotlin", "experimental"], false)
-            && canonical == "inv"
-        {
-            return byte_short_inv(receiver);
-        }
-        None
     }
 
     /// Evaluates a binary stdlib extension intrinsic whose identity is verified
-    /// against written scopes and file imports.
+    /// against written scopes and file imports. Gates on the receiver/argument
+    /// variants before running scope resolution so each call resolves at most once.
     pub(super) fn eval_binary_extension(
         &self,
         at: ExprId<'db>,
@@ -110,47 +179,151 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         receiver: &Constant,
         argument: &Constant,
     ) -> Option<Constant> {
-        if let Some(canonical) = self.resolve_stdlib_extension(at, written_name, &["kotlin"], true)
-        {
-            match canonical.as_str() {
-                "floorDiv" => return floor_div(receiver, argument),
-                "mod" => return kotlin_mod(receiver, argument),
-                _ => {}
+        match receiver {
+            Constant::String(text) => {
+                if !self.intrinsic_const_eval() {
+                    return None;
+                }
+                let Constant::String(prefix) = argument else {
+                    return None;
+                };
+                let (_, canonical) =
+                    self.resolve_stdlib_extension(at, written_name, KOTLIN_TEXT_TRIM_MARGIN)?;
+                (canonical == "trimMargin")
+                    .then(|| trim_margin(text, prefix))
+                    .flatten()
             }
+            Constant::Float(_) | Constant::Double(_) => {
+                if !matches!(argument, Constant::Float(_) | Constant::Double(_)) {
+                    return None;
+                }
+                let (_, canonical) =
+                    self.resolve_stdlib_extension(at, written_name, KOTLIN_MOD_ONLY)?;
+                (canonical == "mod")
+                    .then(|| kotlin_mod(receiver, argument))
+                    .flatten()
+            }
+            Constant::Int(_) | Constant::Long(_) => {
+                if !matches!(
+                    argument,
+                    Constant::Byte(_) | Constant::Short(_) | Constant::Int(_) | Constant::Long(_)
+                ) {
+                    return None;
+                }
+                let (_, canonical) =
+                    self.resolve_stdlib_extension(at, written_name, KOTLIN_INT_BINARY)?;
+                match canonical.as_str() {
+                    "floorDiv" => floor_div(receiver, argument),
+                    "mod" => kotlin_mod(receiver, argument),
+                    _ => None,
+                }
+            }
+            Constant::Byte(_) | Constant::Short(_) => {
+                let same_small = matches!(
+                    (receiver, argument),
+                    (Constant::Byte(_), Constant::Byte(_))
+                        | (Constant::Short(_), Constant::Short(_))
+                );
+                let candidates = if self.intrinsic_const_eval() && same_small {
+                    KOTLIN_BYTE_SHORT_BINARY
+                } else if matches!(
+                    argument,
+                    Constant::Byte(_) | Constant::Short(_) | Constant::Int(_) | Constant::Long(_)
+                ) {
+                    KOTLIN_INT_BINARY
+                } else {
+                    return None;
+                };
+                let (pkg_idx, canonical) =
+                    self.resolve_stdlib_extension(at, written_name, candidates)?;
+                if pkg_idx == 0 {
+                    match canonical.as_str() {
+                        "floorDiv" => floor_div(receiver, argument),
+                        "mod" => kotlin_mod(receiver, argument),
+                        _ => None,
+                    }
+                } else {
+                    byte_short_bitwise(&canonical, receiver, argument)
+                }
+            }
+            _ => None,
         }
-        if !self.intrinsic_const_eval() {
-            return None;
-        }
-        if let (Constant::String(text), Constant::String(prefix)) = (receiver, argument)
-            && let Some(canonical) =
-                self.resolve_stdlib_extension(at, written_name, &["kotlin", "text"], true)
-            && canonical == "trimMargin"
-        {
-            return trim_margin(text, prefix);
-        }
-        if matches!(receiver, Constant::Byte(_) | Constant::Short(_))
-            && let Some(canonical) =
-                self.resolve_stdlib_extension(at, written_name, &["kotlin", "experimental"], false)
-        {
-            return byte_short_bitwise(&canonical, receiver, argument);
-        }
-        None
     }
 
-    /// Resolves `written_name` to the canonical stdlib function name in
-    /// `expected_pkg` if and only if:
-    /// 1. No non-`expected_pkg` declaration shadows it in written scopes.
-    /// 2. Either an explicit import (with or without alias) targets
-    ///    `expected_pkg.<canonical>`, or `expected_pkg` is in scope via
-    ///    default imports, current package, or a star import (and no explicit
-    ///    import from another package binds `written_name`).
+    /// Resolves `written_name` against one or more stdlib packages in a single
+    /// pass over the file's imports, invoking written-scope shadowing checks
+    /// only when a candidate matches.
     fn resolve_stdlib_extension(
         &self,
         at: ExprId<'db>,
         written_name: &str,
-        expected_pkg: &[&str],
-        default_imported: bool,
-    ) -> Option<SmolStr> {
+        candidates: &[StdlibCandidate<'_>],
+    ) -> Option<(usize, SmolStr)> {
+        let source = self.db.lookup_file(self.fim.file)?;
+        let tree = item_tree(self.db, source);
+        let mut explicit_match: Option<(usize, SmolStr)> = None;
+        let mut explicit_other = false;
+        let mut star_matches: u8 = 0;
+
+        for import in &tree.imports {
+            match import {
+                ImportItem::Named { path, alias } => {
+                    let bound = alias
+                        .as_ref()
+                        .map(|a| a.as_str())
+                        .or_else(|| path.last().map(|n| n.as_str()));
+                    if bound == Some(written_name) {
+                        for (idx, cand) in candidates.iter().enumerate() {
+                            let pkg_len = cand.package.len();
+                            if path.len() == pkg_len + 1
+                                && package_segments_match(&path[..pkg_len], cand.package)
+                                && cand.names.contains(&path[pkg_len].as_str())
+                            {
+                                explicit_match = Some((idx, SmolStr::new(path[pkg_len].as_str())));
+                                break;
+                            }
+                        }
+                        if explicit_match.is_none() {
+                            explicit_other = true;
+                        }
+                        break;
+                    }
+                }
+                ImportItem::Star { path } => {
+                    for (idx, cand) in candidates.iter().enumerate() {
+                        if package_segments_match(path, cand.package) {
+                            star_matches |= 1u8 << idx;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let (matched_idx, canonical) = if let Some(found) = explicit_match {
+            found
+        } else if explicit_other {
+            return None;
+        } else {
+            let mut found = None;
+            for (idx, cand) in candidates.iter().enumerate() {
+                if !cand.names.contains(&written_name) {
+                    continue;
+                }
+                let same_package = self
+                    .fim
+                    .package
+                    .as_ref()
+                    .is_some_and(|pkg| package_segments_match(pkg.segments(), cand.package));
+                if cand.default_imported || (star_matches & (1u8 << idx)) != 0 || same_package {
+                    found = Some((idx, SmolStr::new(written_name)));
+                    break;
+                }
+            }
+            found?
+        };
+
+        let expected_pkg = candidates[matched_idx].package;
         let site = self.use_site(at);
         let written = crate::resolve_extension_in_written_scopes(
             self.db,
@@ -162,47 +335,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         if written.iter().any(|r| !self.is_in_package(r, expected_pkg)) {
             return None;
         }
-        let source = self.db.lookup_file(self.fim.file)?;
-        let tree = item_tree(self.db, source);
-        let mut star_imported = false;
-        for import in &tree.imports {
-            match import {
-                ImportItem::Named { path, alias } => {
-                    let bound = alias
-                        .as_ref()
-                        .map(|a| a.as_str())
-                        .or_else(|| path.last().map(|n| n.as_str()));
-                    if bound == Some(written_name) {
-                        let pkg_len = expected_pkg.len();
-                        if path.len() == pkg_len + 1
-                            && path[..pkg_len]
-                                .iter()
-                                .zip(expected_pkg.iter())
-                                .all(|(seg, exp)| seg.as_str() == *exp)
-                        {
-                            return Some(SmolStr::new(path[pkg_len].as_str()));
-                        }
-                        // Explicit import from another package shadows the
-                        // default-imported stdlib extension.
-                        return None;
-                    }
-                }
-                ImportItem::Star { path } if package_segments_match(path, expected_pkg) => {
-                    star_imported = true;
-                }
-                _ => {}
-            }
-        }
-        let same_package = self
-            .fim
-            .package
-            .as_ref()
-            .is_some_and(|pkg| package_segments_match(pkg.segments(), expected_pkg));
-        if default_imported || star_imported || same_package {
-            Some(SmolStr::new(written_name))
-        } else {
-            None
-        }
+        Some((matched_idx, canonical))
     }
 
     fn explicit_import_target(
@@ -246,8 +379,12 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     }
 
     /// Evaluates `Enum.name` and `KCallable.name` when
-    /// `IntrinsicConstEvaluation` is enabled.
-    pub(super) fn named_intrinsic(&mut self, receiver: ExprId<'db>) -> Option<Constant> {
+    /// `IntrinsicConstEvaluation` is enabled, returning a deferred step when a
+    /// bound callable reference needs its receiver expression evaluated.
+    pub(super) fn named_intrinsic_step(
+        &self,
+        receiver: ExprId<'db>,
+    ) -> Option<NamedIntrinsic<'db>> {
         if let Expr::MethodRef {
             receiver: bound,
             type_ref,
@@ -255,7 +392,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             ..
         } = &self.bwsm.body.exprs[receiver]
         {
-            return self.callable_ref_name(receiver, *bound, type_ref.as_ref(), method_name);
+            return self.callable_ref_step(receiver, *bound, type_ref.as_ref(), method_name);
         }
         let (at, segments) = self.collect_path(receiver)?;
         let ResolvedName::Member {
@@ -268,7 +405,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         let decl = vlie_def::type_decl_from(self.db, self.fim.file, owner);
         let members = decl.members(self.db);
         let member = members.iter().find(|m| m.member_index == member_index)?;
-        if !matches!(member.kind, MemberDeclKind::EnumConstant { .. }) {
+        if !matches!(member.kind, MemberDeclKind::EnumConstant) {
             return None;
         }
         // A Java enum can declare its own `name` field that shadows
@@ -282,33 +419,34 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         }) {
             return None;
         }
-        Some(Constant::String(member.name.as_str().into()))
+        Some(NamedIntrinsic::Value(Constant::String(
+            member.name.as_str().into(),
+        )))
     }
 
-    fn callable_ref_name(
-        &mut self,
+    fn callable_ref_step(
+        &self,
         at: ExprId<'db>,
         bound: Option<ExprId<'db>>,
         type_ref: Option<&TypeRef>,
         method_name: &SmolStr,
-    ) -> Option<Constant> {
+    ) -> Option<NamedIntrinsic<'db>> {
         if let Some(ty) = type_ref {
-            let tid = crate::resolve_type_ref_to_id(self.db, self.fim, ty)?;
+            let tid = self.resolve_type_ref_in_scope(ty)?;
             return self
                 .has_callable_on_type(at, tid, method_name)
-                .then(|| Constant::String(method_name.clone().into()));
+                .then(|| NamedIntrinsic::Value(Constant::String(method_name.clone().into())));
         }
         if let Some(bound) = bound {
             if let Some(tid) = self.resolve_type_path(bound) {
                 return self
                     .has_callable_on_type(at, tid, method_name)
-                    .then(|| Constant::String(method_name.clone().into()));
+                    .then(|| NamedIntrinsic::Value(Constant::String(method_name.clone().into())));
             }
-            let val = self.eval(bound)?;
-            let tid = self.builtin_type_id(&val)?;
-            return self
-                .has_callable_on_type(at, tid, method_name)
-                .then(|| Constant::String(method_name.clone().into()));
+            return Some(NamedIntrinsic::BoundRef {
+                bound,
+                method_ref: at,
+            });
         }
         let segments = [method_name.clone()];
         let names = self.resolve_segments_all(at, &segments)?;
@@ -316,13 +454,38 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             return None;
         };
         match single {
-            ResolvedName::Type(_) => Some(Constant::String("<init>".into())),
+            ResolvedName::Type(_) => Some(NamedIntrinsic::Value(Constant::String("<init>".into()))),
             ResolvedName::Member { .. }
             | ResolvedName::TopLevelFn { .. }
-            | ResolvedName::ScriptProperty { .. } => {
-                Some(Constant::String(method_name.clone().into()))
-            }
+            | ResolvedName::ScriptProperty { .. } => Some(NamedIntrinsic::Value(Constant::String(
+                method_name.clone().into(),
+            ))),
             _ => None,
+        }
+    }
+
+    /// Completes a `BoundRef` step once `bound` has evaluated to `value`.
+    pub(super) fn resolve_bound_callable_ref(
+        &self,
+        method_ref: ExprId<'db>,
+        value: &Constant,
+    ) -> Option<Constant> {
+        let Expr::MethodRef { method_name, .. } = &self.bwsm.body.exprs[method_ref] else {
+            return None;
+        };
+        let tid = self.builtin_type_id(value)?;
+        self.has_callable_on_type(method_ref, tid, method_name)
+            .then(|| Constant::String(method_name.clone().into()))
+    }
+
+    fn resolve_type_ref_in_scope(&self, ty: &TypeRef) -> Option<TypeId<'db>> {
+        let enclosing = crate::enclosing_type_ids(self.db, self.func);
+        match enclosing.first() {
+            Some(&innermost) => {
+                let class_path = &innermost.fqn(self.db).class_path;
+                crate::resolve_type_ref_to_id_in_class_scope(self.db, self.fim, ty, class_path)
+            }
+            None => crate::resolve_type_ref_to_id(self.db, self.fim, ty),
         }
     }
 
@@ -381,17 +544,17 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         }
     }
 
-    pub(super) fn resolve_segments_all(
+    pub(super) fn resolve_segments_raw(
         &self,
         at: ExprId<'db>,
         segments: &[SmolStr],
-    ) -> Option<smallvec::SmallVec<[ResolvedName<'db>; 1]>> {
+    ) -> PathResolution<'db> {
         let scopes = &self.bwsm.scopes;
         let scope = scopes.expr_scopes.get(&at).copied().unwrap_or(scopes.root);
         let path = vlie_hir::Path {
             segments: segments.into(),
         };
-        let PathResolution::Resolved(names) = crate::resolve_path(
+        crate::resolve_path(
             self.db,
             self.fim,
             self.func,
@@ -399,7 +562,15 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             scope,
             &path,
             &crate::WrittenFacts,
-        ) else {
+        )
+    }
+
+    pub(super) fn resolve_segments_all(
+        &self,
+        at: ExprId<'db>,
+        segments: &[SmolStr],
+    ) -> Option<smallvec::SmallVec<[ResolvedName<'db>; 1]>> {
+        let PathResolution::Resolved(names) = self.resolve_segments_raw(at, segments) else {
             return None;
         };
         Some(names)

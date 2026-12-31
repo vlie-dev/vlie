@@ -396,8 +396,13 @@ fn declaration_links(db: &dyn Db, file: SourceFile) -> DeclarationLinks {
             Item::Property(property) => callables.push(NameKey::of(property.name.as_str())),
         }
     }
-    let facade = vlie_def::persist::TypeIndexPersist::current(db, file);
-    types.extend(facade.kotlin_facade.as_deref().map(NameKey::of));
+    if language == vlie_salsa::Language::Kotlin {
+        types.extend(
+            vlie_def::source_facade_name(db, file)
+                .as_deref()
+                .map(NameKey::of),
+        );
+    }
 
     let mut uses = Vec::new();
     crate::for_each_declaration_token(db, file, |kind, text| {

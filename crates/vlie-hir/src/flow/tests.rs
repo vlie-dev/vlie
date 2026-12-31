@@ -529,3 +529,186 @@ fn java_selected_label_group_has_only_its_guard_as_a_failure_path() {
         }]
     );
 }
+
+#[test]
+fn flow_skeleton_of_body_includes_local_class_points() {
+    let (mut fixture, file) = vlie_salsa::TestDb::single_java(
+        "class A { void f() { class Local {} Object o = new Object() {}; } }",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let tree = vlie_def::queries::item_tree(db, file);
+    let func = crate::file_functions(db, file)
+        .into_iter()
+        .find(|f| {
+            f.function_item(db, tree)
+                .is_some_and(|item| item.name.as_str() == "f")
+        })
+        .unwrap();
+    let source = crate::function_body(db, func);
+    let cached = flow_skeleton(db, func);
+    let synthetic = FlowSkeleton::of_body(&source, false);
+    assert_eq!(synthetic, *cached);
+    let local_point = FlowPoint::Class(InnerClass::Local(0));
+    let anon_point = FlowPoint::Class(InnerClass::Anonymous(0));
+    assert!(
+        synthetic
+            .edges()
+            .any(|(from, edge)| from == local_point || edge.target == local_point),
+        "expected FlowPoint::Class(Local(0)) in synthetic skeleton"
+    );
+    assert!(
+        synthetic
+            .edges()
+            .any(|(from, edge)| from == anon_point || edge.target == anon_point),
+        "expected FlowPoint::Class(Anonymous(0)) in synthetic skeleton"
+    );
+}
+
+#[test]
+fn flow_plan_blocks_jumps_across_plain_kotlin_local_function() {
+    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+        "fun f(flag: Boolean) { \
+         outer@ while (flag) { \
+             fun local() { if (flag) return; break@outer }; \
+             val anon = fun() { if (flag) return; continue@outer }; \
+             local(); anon() \
+         } }",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let func = crate::file_functions(db, file)[0];
+    let source = crate::function_body(db, func);
+    let graph = flow_skeleton(db, func);
+
+    let lambdas: Vec<_> = source
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| match expr {
+            Expr::Lambda { signature, .. } => {
+                assert!(
+                    signature.is_none(),
+                    "expected plain signatureless local/anonymous function"
+                );
+                Some(id)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lambdas.len(), 2);
+
+    for (id, expr) in source.body.exprs.iter() {
+        match expr {
+            Expr::Break { .. } | Expr::Continue { .. }
+                if source
+                    .source_map
+                    .expr_source(id)
+                    .is_some_and(Option::is_some) =>
+            {
+                assert_eq!(graph.jump_targets().owner(id), None);
+            }
+            Expr::Return { target: None, .. } => {
+                let reached = graph.reachable(enter(id), |kind| kind != FlowEdgeKind::Dead);
+                assert!(
+                    lambdas
+                        .iter()
+                        .any(|&lam| reached.contains(&FlowPoint::LambdaReturn(lam))),
+                    "unlabeled return inside plain local/anon fun must target LambdaReturn"
+                );
+                assert!(!reached.contains(&FlowPoint::ReturnExit));
+            }
+            _ => {}
+        }
+    }
+
+    // Synthetic BodyWithSourceMap marking local_funs without CST pointers.
+    let mut bwsm = BodyWithSourceMap {
+        body: Body::default(),
+        source_map: crate::BodySourceMap::default(),
+        scopes: crate::BodyScopes::empty(),
+    };
+    let ret = bwsm.body.exprs.alloc(Expr::Return {
+        value: None,
+        target: None,
+    });
+    let brk = bwsm.body.exprs.alloc(Expr::Break {
+        label: None,
+        value: None,
+    });
+    let s1 = bwsm.body.stmts.alloc(crate::Stmt::Expr(ret));
+    let s2 = bwsm.body.stmts.alloc(crate::Stmt::Expr(brk));
+    let fn_body = bwsm.body.exprs.alloc(Expr::Block {
+        stmts: Box::new([s1, s2]),
+        tail: None,
+        label: None,
+    });
+    let local_fn = bwsm.body.exprs.alloc(Expr::Lambda {
+        params: Box::new([]),
+        param_types: Box::new([]),
+        return_type: None,
+        body: fn_body,
+        label: None,
+        signature: None,
+    });
+    bwsm.source_map.local_funs.insert(local_fn);
+    let lp = bwsm.body.exprs.alloc(Expr::Loop {
+        body: local_fn,
+        step: None,
+        label: None,
+    });
+    bwsm.body.body_expr = Some(lp);
+    let synth_graph = FlowSkeleton::of_body(&bwsm, true);
+    assert_eq!(synth_graph.jump_targets().owner(brk), None);
+    let reached = synth_graph.reachable(enter(ret), |kind| kind != FlowEdgeKind::Dead);
+    assert!(reached.contains(&FlowPoint::LambdaReturn(local_fn)));
+    assert!(!reached.contains(&FlowPoint::ReturnExit));
+}
+
+#[test]
+fn cyclic_pattern_is_irrefutable_and_each_pat_expr_terminate() {
+    let mut body: Body<'static> = Body::default();
+    let binding = body.bindings.alloc(crate::Binding {
+        name: smol_str::SmolStr::new_inline("x"),
+        is_mutable: false,
+        annotations: Box::new([]),
+    });
+    let p_or = body.pats.alloc(Pat::Missing);
+    body.pats[p_or] = Pat::Or(Box::new([p_or]));
+
+    let p_bind = body.pats.alloc(Pat::Missing);
+    body.pats[p_bind] = Pat::Bind {
+        binding,
+        subpat: Some(p_bind),
+    };
+
+    let p_destr = body.pats.alloc(Pat::Missing);
+    body.pats[p_destr] = Pat::Destructure {
+        type_ref: None,
+        fields: Box::new([p_destr]),
+    };
+
+    assert!(!body.pattern_is_irrefutable(p_or));
+
+    let mut exprs = Vec::new();
+    each_pat_expr(&body, p_or, |e| exprs.push(e));
+    each_pat_expr(&body, p_bind, |e| exprs.push(e));
+    each_pat_expr(&body, p_destr, |e| exprs.push(e));
+    assert!(exprs.is_empty());
+
+    let scrutinee = body.exprs.alloc(Expr::Missing);
+    let arm_body = body.exprs.alloc(Expr::Missing);
+    let match_expr = body.exprs.alloc(Expr::Match {
+        scrutinee,
+        arms: Box::new([crate::MatchArm {
+            pat: p_or,
+            guard: None,
+            body: arm_body,
+            falls_through: false,
+        }]),
+        is_expression: false,
+    });
+    body.body_expr = Some(match_expr);
+    let graph = FlowSkeleton::of_raw_body(&body, true);
+    assert!(graph.control(HirNode::Expr(match_expr)).is_some());
+}

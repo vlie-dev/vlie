@@ -1306,10 +1306,9 @@ fn check_method_ref_declaration<'db>(
                 member_index,
             } => {
                 !crate::supertypes::is_generic_class(ctx.db, ctx.view, *owner)
-                    && ctx
+                    && !ctx
                         .type_decl(*owner)
-                        .member_generic_signature(ctx.db, *member_index)
-                        .is_none()
+                        .member_declares_type_params(ctx.db, *member_index)
                     && !source_method_is_generic(ctx, *owner, *member_index)
             }
             _ => false,
@@ -1417,9 +1416,7 @@ fn check_method_ref_result<'db>(
     // qualifier gives it, as `Object.getClass`'s `Class<? extends |Q|>` is.
     let generic_class_file_member = matches!(owner.origin(ctx.db), DeclOrigin::Bytecode)
         && (!decl.type_params(ctx.db).is_empty()
-            || decl
-                .member_generic_signature(ctx.db, member_index)
-                .is_some());
+            || decl.member_declares_type_params(ctx.db, member_index));
     let InferTy::Resolved(signature) =
         super::resolve::member_type_from_index(ctx, owner, member_index)
     else {

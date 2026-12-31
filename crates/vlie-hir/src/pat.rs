@@ -3,7 +3,6 @@
 
 //! HIR pattern enum.
 
-use crate::expr::Path;
 use crate::{BindingId, ExprId, PatId};
 use vlie_def::TypeRef;
 
@@ -28,5 +27,4 @@ pub enum Pat<'db> {
         fields: Box<[PatId<'db>]>,
     },
     Or(Box<[PatId<'db>]>),
-    Path(Path),
 }

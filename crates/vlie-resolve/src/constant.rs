@@ -90,7 +90,7 @@ fn has_conditional_patterns(bwsm: &BodyWithSourceMap<'_>) -> bool {
 
 /// The constant expressions of a Java body, with positions relative to
 /// the declaration that `func` names.
-pub fn constants_of_body<'db>(
+fn constants_of_body<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
@@ -102,9 +102,9 @@ pub fn constants_of_body<'db>(
     Evaluator::new(db, func, bwsm, &fim).all()
 }
 
-/// Like [`constants_of_body`], resolving names under `facts` so pattern
-/// variables introduced after selector-enhanced switches shadow constant fields
-/// of the same name (JLS 6.3.2, 14.11.2, 15.29).
+/// The constant expressions of a Java body, resolving names under `facts` so
+/// pattern variables introduced after selector-enhanced switches shadow
+/// constant fields of the same name (JLS 6.3.2, 14.11.2, 15.29).
 pub fn constants_of_body_with<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -261,19 +261,10 @@ pub fn kotlin_default_value<'db>(
     kotlin::default_value(db, func, body, expected)
 }
 
-/// Whether a switch case's guard restricts the case: a case with a guard
-/// that is not the constant expression `true` (JLS 14.11.1). A guard that is
-/// a compile-time `true` leaves the case unguarded for coverage and
-/// dominance, so every such check shares this classification.
-pub fn is_restricting_guard<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-    guard: Option<ExprId<'db>>,
-) -> bool {
-    guard.is_some_and(|g| constant_value(db, func, g) != Some(Constant::Boolean(true)))
-}
-
-/// Like [`is_restricting_guard`], evaluating `guard` under `facts`.
+/// Whether a switch case's guard restricts the case under `facts`: a case
+/// with a guard that is not the constant expression `true` (JLS 14.11.1). A
+/// guard that is a compile-time `true` leaves the case unguarded for coverage
+/// and dominance, so every such check shares this classification.
 pub fn is_restricting_guard_with<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -418,7 +409,14 @@ fn source_field_constant<'db>(
             if sf.language(db) != Language::Java {
                 return None;
             }
-            let field = vlie_hir::local_or_anon_member_field(db, owner, member_index)?;
+            let members = vlie_hir::local_or_anon_members(db, owner)?;
+            let MemberItem::Field(field) = members.get(member_index as usize)? else {
+                return None;
+            };
+            let ordinal = members[..member_index as usize]
+                .iter()
+                .filter(|member| matches!(member, MemberItem::Field(f) if f.name == field.name))
+                .count();
             let is_interface = matches!(owner.origin(db), DeclOrigin::Local { .. })
                 && vlie_hir::local_class_item(db, owner).is_some_and(|c| {
                     matches!(
@@ -456,7 +454,13 @@ fn source_field_constant<'db>(
             };
             let field_idx = fields
                 .iter()
-                .position(|f| f.name.as_str() == field.name.as_str())?;
+                .enumerate()
+                .filter(|(_, f)| {
+                    f.cst_ptr.kind() != vlie_common::SyntaxKind::ENUM_CONSTANT
+                        && f.name.as_str() == field.name.as_str()
+                })
+                .nth(ordinal)?
+                .0;
             let func = declaring_func.child(
                 db,
                 vlie_hir::InnerStep {
@@ -812,5 +816,87 @@ class C {
         let class = vlie_def::resolve_type_id(db, "", "D").unwrap();
         assert_eq!(source_field_constant(db, class, 0), None);
         assert_eq!(source_field_constant(db, class, 1), None);
+    }
+
+    #[test]
+    fn java_type_name_constant_respects_local_shadowing_and_static_modifier() {
+        const JAVA_SRC: &str = r#"
+class Holder {
+    static final int STAT = 7;
+    final int INST = 9;
+    interface Iface {
+        int IFACE_CONST = 11;
+    }
+    static final int OK_STATIC = Holder.STAT;
+    static final int OK_IFACE = Iface.IFACE_CONST;
+    static final int BAD_INSTANCE = Holder.INST;
+    void m() {
+        int unshadowed = Holder.STAT;
+        Holder Holder = new Holder();
+        int shadowed = Holder.STAT;
+        int instAccess = Holder.INST;
+    }
+}
+"#;
+        let (mut db, sf) = TestDb::single_java(JAVA_SRC);
+        db.seal_workspace();
+        let db = db.db();
+        let class = vlie_def::resolve_type_id(db, "", "Holder").unwrap();
+        let field = |name: &str| {
+            let decl = vlie_def::type_decl(db, class);
+            let index = decl
+                .members(db)
+                .iter()
+                .find(|m| m.name.as_str() == name)
+                .unwrap()
+                .member_index;
+            source_field_constant(db, class, index)
+        };
+        assert_eq!(field("OK_STATIC"), Some(Constant::Int(7)));
+        assert_eq!(field("OK_IFACE"), Some(Constant::Int(11)));
+        assert_eq!(
+            field("BAD_INSTANCE"),
+            None,
+            "TypeName.Identifier must not fold a non-static field"
+        );
+
+        let method_index = vlie_def::type_decl(db, class)
+            .members(db)
+            .iter()
+            .find(|m| m.name.as_str() == "m")
+            .unwrap()
+            .member_index;
+        let func = FunctionLoc::of_member(
+            db,
+            sf.file_id(db),
+            vlie_def::ItemLoc::top_level(0),
+            method_index,
+        );
+        let bwsm = function_body(db, func);
+        let consts = body_constants(db, func);
+        let init_of = |name: &str| {
+            bwsm.body.stmts.iter().find_map(|(_, stmt)| match stmt {
+                Stmt::Let {
+                    pat,
+                    initializer: Some(init),
+                    ..
+                } => match &bwsm.body.pats[*pat] {
+                    Pat::Bind { binding, .. }
+                        if bwsm.body.bindings[*binding].name.as_str() == name =>
+                    {
+                        Some(consts.get(*init).cloned())
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+        };
+        assert_eq!(init_of("unshadowed"), Some(Some(Constant::Int(7))));
+        assert_eq!(
+            init_of("shadowed"),
+            Some(None),
+            "a local variable named `Holder` shadows `TypeName` in `Holder.STAT` (JLS 6.5.2)"
+        );
+        assert_eq!(init_of("instAccess"), Some(None));
     }
 }

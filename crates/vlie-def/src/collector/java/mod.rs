@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use rowan::NodeOrToken;
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_parser::ast::java::{HasNameRefs, ImportDecl, ImportModuleDecl};
@@ -78,12 +79,39 @@ pub(super) fn collect_java(col: &mut ItemTreeCollector, root: &SyntaxNode) {
 /// each permitted class is listed by its path from the top-level class, which
 /// resolves from anywhere in the file.
 pub(crate) fn fill_implicit_permits(items: &mut [Item]) {
-    let classes = classes_with_supertypes(items);
+    if !needs_implicit_permits(items) {
+        return;
+    }
+    let subtypes = SubtypeIndex::build(items);
     for item in items.iter_mut() {
-        if let Item::Class(class) = item {
-            fill_class_permits(Arc::make_mut(class), &mut Vec::new(), &classes);
+        if let Item::Class(class) = item
+            && class_needs_implicit_permits(class)
+        {
+            fill_class_permits(Arc::make_mut(class), &mut Vec::new(), &subtypes);
         }
     }
+}
+
+fn needs_implicit_permits(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Class(class) => class_needs_implicit_permits(class),
+        _ => false,
+    })
+}
+
+fn class_needs_implicit_permits(class: &crate::ClassItem) -> bool {
+    if class.name.is_none() {
+        return false;
+    }
+    if (class.modifiers.is_sealed() || class.is_implicitly_sealed_enum())
+        && class.permits.is_empty()
+    {
+        return true;
+    }
+    class.members.iter().any(|member| match member {
+        crate::MemberItem::Nested(nested) => class_needs_implicit_permits(nested),
+        _ => false,
+    })
 }
 
 /// The classes of `tree`'s compilation unit that name the class or interface
@@ -91,65 +119,118 @@ pub(crate) fn fill_implicit_permits(items: &mut [Item]) {
 /// when it writes no `permits` clause, or none that its release reads.
 pub fn implied_permits(tree: &crate::ItemTree, class_path: &[SmolStr]) -> Box<[crate::TypeRef]> {
     let path: Vec<Name> = class_path.iter().cloned().map(Name::new).collect();
-    direct_subtypes(&path, &classes_with_supertypes(&tree.items))
-}
-
-/// Each class of `items`, nested ones included, by its path from the
-/// top-level class, with the supertypes it names.
-fn classes_with_supertypes(items: &[Item]) -> Vec<(Vec<Name>, Vec<crate::TypeRef>)> {
-    let mut classes = Vec::new();
-    for item in items {
+    let mut out = Vec::new();
+    for item in &tree.items {
         if let Item::Class(class) = item {
-            gather_classes(class, &mut Vec::new(), &mut classes);
+            collect_direct_subtypes(class, &mut Vec::new(), &path, &mut out);
         }
     }
-    classes
+    out.into_boxed_slice()
 }
 
-/// The paths of those of `classes` that name the class at `path` as a
-/// direct supertype.
-fn direct_subtypes(
-    path: &[Name],
-    classes: &[(Vec<Name>, Vec<crate::TypeRef>)],
-) -> Box<[crate::TypeRef]> {
-    classes
-        .iter()
-        .filter(|(_, supertypes)| supertypes.iter().any(|s| names_class(s, path)))
-        .map(|(sub_path, _)| {
-            let (simple, enclosing) = sub_path.split_last().expect("a class path is non-empty");
-            crate::TypeRef::named(enclosing, simple.clone())
-        })
-        .collect()
-}
-
-fn gather_classes(
+fn collect_direct_subtypes(
     class: &crate::ClassItem,
-    path: &mut Vec<Name>,
-    out: &mut Vec<(Vec<Name>, Vec<crate::TypeRef>)>,
+    current_path: &mut Vec<Name>,
+    target: &[Name],
+    out: &mut Vec<crate::TypeRef>,
 ) {
     let Some(name) = &class.name else {
         return;
     };
-    path.push(name.clone());
-    let supertypes = class
+    current_path.push(name.clone());
+    let matches = class
         .superclass
         .iter()
         .chain(class.interfaces.iter())
-        .cloned()
-        .collect();
-    out.push((path.clone(), supertypes));
+        .any(|s| names_class(s, target));
+    if matches {
+        let (simple, enclosing) = current_path.split_last().expect("a class path is non-empty");
+        out.push(crate::TypeRef::named(enclosing, simple.clone()));
+    }
     for member in class.members.iter() {
         if let crate::MemberItem::Nested(nested) = member {
-            gather_classes(nested, path, out);
+            collect_direct_subtypes(nested, current_path, target, out);
         }
     }
-    path.pop();
+    current_path.pop();
+}
+
+/// Compilation-unit classes indexed by each direct supertype's simple name,
+/// keeping declaration order so implicit `permits` resolution is `O(C + S)`.
+struct SubtypeIndex {
+    classes: Vec<Vec<Name>>,
+    by_super: FxHashMap<Name, Vec<(usize, Box<[Name]>)>>,
+}
+
+impl SubtypeIndex {
+    fn build(items: &[Item]) -> Self {
+        let mut index = Self {
+            classes: Vec::new(),
+            by_super: FxHashMap::default(),
+        };
+        for item in items {
+            if let Item::Class(class) = item {
+                index.gather(class, &mut Vec::new());
+            }
+        }
+        index
+    }
+
+    fn gather(&mut self, class: &crate::ClassItem, path: &mut Vec<Name>) {
+        let Some(name) = &class.name else {
+            return;
+        };
+        path.push(name.clone());
+        let idx = self.classes.len();
+        self.classes.push(path.clone());
+        for supertype in class.superclass.iter().chain(class.interfaces.iter()) {
+            if let crate::TypeRef::Named {
+                qualifier, name, ..
+            } = supertype.unannotated()
+            {
+                self.by_super
+                    .entry(name.clone())
+                    .or_default()
+                    .push((idx, qualifier.clone()));
+            }
+        }
+        for member in class.members.iter() {
+            if let crate::MemberItem::Nested(nested) = member {
+                self.gather(nested, path);
+            }
+        }
+        path.pop();
+    }
+
+    fn direct_subtypes(&self, path: &[Name]) -> Box<[crate::TypeRef]> {
+        let Some((simple, enclosing)) = path.split_last() else {
+            return Box::default();
+        };
+        let Some(candidates) = self.by_super.get(simple) else {
+            return Box::default();
+        };
+        let mut out = Vec::new();
+        let mut last_idx = None;
+        for (idx, qualifier) in candidates {
+            if last_idx == Some(*idx) {
+                continue;
+            }
+            if enclosing.ends_with(qualifier) {
+                last_idx = Some(*idx);
+                let sub_path = &self.classes[*idx];
+                let (sub_simple, sub_enclosing) =
+                    sub_path.split_last().expect("a class path is non-empty");
+                out.push(crate::TypeRef::named(sub_enclosing, sub_simple.clone()));
+            }
+        }
+        out.into_boxed_slice()
+    }
 }
 
 fn fill_class_permits(
     class: &mut crate::ClassItem,
     path: &mut Vec<Name>,
-    classes: &[(Vec<Name>, Vec<crate::TypeRef>)],
+    subtypes: &SubtypeIndex,
 ) {
     let Some(name) = class.name.clone() else {
         return;
@@ -161,11 +242,13 @@ fn fill_class_permits(
     if (class.modifiers.is_sealed() || class.is_implicitly_sealed_enum())
         && class.permits.is_empty()
     {
-        class.permits = direct_subtypes(path, classes);
+        class.permits = subtypes.direct_subtypes(path);
     }
     for member in class.members.iter_mut() {
-        if let crate::MemberItem::Nested(nested) = member {
-            fill_class_permits(Arc::make_mut(nested), path, classes);
+        if let crate::MemberItem::Nested(nested) = member
+            && class_needs_implicit_permits(nested)
+        {
+            fill_class_permits(Arc::make_mut(nested), path, subtypes);
         }
     }
     path.pop();
@@ -381,4 +464,82 @@ pub(super) fn java_name_at(node: &SyntaxNode, n: usize) -> Option<Name> {
 
 pub(super) fn java_name_or_error(node: &SyntaxNode) -> Name {
     java_name(node).unwrap_or_else(|| Name::new(""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    fn permit_names(class: &crate::ClassItem) -> Vec<String> {
+        class
+            .permits
+            .iter()
+            .map(|ty| match ty {
+                crate::TypeRef::Named {
+                    qualifier, name, ..
+                } => {
+                    if qualifier.is_empty() {
+                        name.as_str().to_owned()
+                    } else {
+                        let prefix = qualifier
+                            .iter()
+                            .map(Name::as_str)
+                            .collect::<Vec<_>>()
+                            .join(".");
+                        format!("{prefix}.{name}")
+                    }
+                }
+                other => panic!("expected named permit, got {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fill_implicit_permits_handles_sealed_and_enum_and_skips_plain_classes() {
+        let mut db = TestDb::new();
+        let (plain_sf, _) = db.add_java("class Base {} class Child extends Base {} enum Plain { A }");
+        let (sealed_sf, _) = db.add_java(
+            "sealed interface Shape {} \
+             final class Circle implements Shape {} \
+             class Outer { sealed class Inner {} final class Sub extends Outer.Inner {} } \
+             enum WithBody { A { void f() {} }; } \
+             class EnumSub extends WithBody {}",
+        );
+        db.seal_workspace();
+
+        // Plain classes are skipped without cloning their Arc<ClassItem>.
+        let plain_tree = crate::queries::item_tree(db.db(), plain_sf);
+        let mut plain_items = plain_tree.items.clone();
+        let Item::Class(before_ptr) = &plain_items[0] else {
+            panic!("expected Base");
+        };
+        let saved = Arc::clone(before_ptr);
+        fill_implicit_permits(&mut plain_items);
+        let Item::Class(after_ptr) = &plain_items[0] else {
+            panic!("expected Base");
+        };
+        assert!(Arc::ptr_eq(&saved, after_ptr));
+
+        // Sealed interface, nested sealed class, and enum with constant body all
+        // receive their direct subtypes in declaration order.
+        let sealed_tree = crate::queries::item_tree(db.db(), sealed_sf);
+        let Item::Class(shape) = &sealed_tree.items[0] else {
+            panic!("expected Shape");
+        };
+        assert_eq!(permit_names(shape), vec!["Circle"]);
+
+        let Item::Class(outer) = &sealed_tree.items[2] else {
+            panic!("expected Outer");
+        };
+        let crate::MemberItem::Nested(inner) = &outer.members[0] else {
+            panic!("expected Inner");
+        };
+        assert_eq!(permit_names(inner), vec!["Outer.Sub"]);
+
+        let Item::Class(with_body) = &sealed_tree.items[3] else {
+            panic!("expected WithBody");
+        };
+        assert_eq!(permit_names(with_body), vec!["EnumSub"]);
+    }
 }

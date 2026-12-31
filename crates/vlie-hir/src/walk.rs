@@ -14,6 +14,8 @@
 //! HIR analyses walk it read-only, and a Layer-1 model builder can drive the same
 //! worklist with its own interleaved tasks.
 
+use rustc_hash::FxHashSet;
+
 use crate::{Body, ClassRefTarget, Expr, ExprId, Pat, PatId, Stmt, StmtId};
 
 /// A visitable node in a [`Body`]: an expression or a statement.
@@ -34,14 +36,6 @@ impl<'db> HirNode<'db> {
         match self {
             HirNode::Expr(id) => Some(id),
             HirNode::Stmt(_) => None,
-        }
-    }
-
-    /// The statement id, if this node is a statement.
-    pub fn as_stmt(self) -> Option<StmtId<'db>> {
-        match self {
-            HirNode::Stmt(id) => Some(id),
-            HirNode::Expr(_) => None,
         }
     }
 }
@@ -77,16 +71,15 @@ pub fn each_child<'db>(body: &Body<'db>, node: HirNode<'db>, mut f: impl FnMut(H
 /// Invoke `f` for each expression embedded inside `pat` (such as
 /// [`Pat::Literal`] arm conditions), in source order without call recursion.
 pub fn each_pat_expr<'db>(body: &Body<'db>, pat: PatId<'db>, mut f: impl FnMut(ExprId<'db>)) {
+    if (pat.into_raw().into_u32() as usize) >= body.pats.len() {
+        return;
+    }
     match &body.pats[pat] {
         Pat::Literal(expr) => {
             f(*expr);
             return;
         }
-        Pat::Missing
-        | Pat::Wild
-        | Pat::Bind { subpat: None, .. }
-        | Pat::TypeTest { .. }
-        | Pat::Path(_) => return,
+        Pat::Missing | Pat::Wild | Pat::Bind { subpat: None, .. } | Pat::TypeTest { .. } => return,
         Pat::Bind {
             subpat: Some(_), ..
         }
@@ -94,7 +87,11 @@ pub fn each_pat_expr<'db>(body: &Body<'db>, pat: PatId<'db>, mut f: impl FnMut(E
         | Pat::Or(_) => {}
     }
     let mut stack = vec![pat];
+    let mut visited = FxHashSet::default();
     while let Some(id) = stack.pop() {
+        if (id.into_raw().into_u32() as usize) >= body.pats.len() || !visited.insert(id) {
+            continue;
+        }
         match &body.pats[id] {
             Pat::Literal(expr) => f(*expr),
             Pat::Bind {
@@ -106,11 +103,7 @@ pub fn each_pat_expr<'db>(body: &Body<'db>, pat: PatId<'db>, mut f: impl FnMut(E
             Pat::Or(pats) => {
                 stack.extend(pats.iter().rev().copied());
             }
-            Pat::Missing
-            | Pat::Wild
-            | Pat::Bind { subpat: None, .. }
-            | Pat::TypeTest { .. }
-            | Pat::Path(_) => {}
+            Pat::Missing | Pat::Wild | Pat::Bind { subpat: None, .. } | Pat::TypeTest { .. } => {}
         }
     }
 }
@@ -127,7 +120,6 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
         | Expr::Super { .. }
         | Expr::ClassLiteral(_)
         | Expr::ClassRef(ClassRefTarget::Type(_))
-        | Expr::Foreign(_)
         | Expr::Continue { .. } => {}
 
         Expr::Call {
@@ -204,11 +196,7 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
             }
         }
         Expr::Yield { value } => e(*value),
-        Expr::Throw(inner)
-        | Expr::NotNullAssert(inner)
-        | Expr::SuspendPoint(inner)
-        | Expr::Dynamic(inner)
-        | Expr::Spread(inner) => e(*inner),
+        Expr::Throw(inner) | Expr::NotNullAssert(inner) | Expr::Spread(inner) => e(*inner),
         Expr::Block { stmts, tail, .. } => {
             for s in stmts.iter() {
                 f(HirNode::Stmt(*s));
@@ -294,7 +282,7 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
             e(*lock);
             e(*b);
         }
-        Expr::Opaque { expr, .. } | Expr::ClassRef(ClassRefTarget::Expr(expr)) => e(*expr),
+        Expr::ClassRef(ClassRefTarget::Expr(expr)) => e(*expr),
         Expr::StringConcat(parts) => {
             for p in parts.iter() {
                 e(*p);

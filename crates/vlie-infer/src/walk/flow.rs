@@ -3531,7 +3531,6 @@ pub(super) fn infer_pat<'db>(
                 infer_pat(ctx, p, ty.clone());
             }
         }
-        Pat::Path(_) => {}
     }
 }
 

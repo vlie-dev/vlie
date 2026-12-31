@@ -10,7 +10,7 @@ use vlie_parser::SyntaxNode;
 
 use super::{ForEachLowerState, ForLowerState, JavaLowerDriver, JavaLowerTask};
 use crate::lower::annotations;
-use crate::lower::lower_java::stmt::{break_unless, record_loop_introductions};
+use crate::lower::lower_java::stmt::record_loop_introductions;
 use crate::lower::lower_java::{
     introduced_when, is_java_type, node_ident_range, node_ident_text, ptr_of,
 };
@@ -20,36 +20,38 @@ use crate::{Binding, Expr, ExprId, ForEachOp, LabelId, Pat, Stmt, StmtId};
 impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn start_for_stmt(&mut self, node: SyntaxNode) {
         let loop_label = self.ctx.pending_label.take();
-        let all: Vec<_> = node.children_with_tokens().collect();
-        let last_node_index = all
-            .iter()
-            .rposition(|item| matches!(item, rowan::NodeOrToken::Node(_)));
-
         let mut init_nodes: Vec<SyntaxNode> = Vec::new();
         let mut cond_node: Option<SyntaxNode> = None;
         let mut update_nodes: Vec<SyntaxNode> = Vec::new();
         let mut body_node: Option<SyntaxNode> = None;
         let mut semicolons_seen: u8 = 0;
+        let mut after_rparen = false;
 
-        for (i, item) in all.iter().enumerate() {
+        for item in node.children_with_tokens() {
             match item {
-                rowan::NodeOrToken::Token(t) => {
-                    if t.kind() == SyntaxKind::SEMICOLON {
+                rowan::NodeOrToken::Token(t) => match t.kind() {
+                    SyntaxKind::SEMICOLON if !after_rparen => {
                         semicolons_seen = semicolons_seen.saturating_add(1);
                     }
-                }
+                    SyntaxKind::R_PAREN => {
+                        after_rparen = true;
+                    }
+                    _ => {}
+                },
                 rowan::NodeOrToken::Node(n) => {
-                    if Some(i) == last_node_index {
-                        body_node = Some(n.clone());
+                    if after_rparen {
+                        if body_node.is_none() {
+                            body_node = Some(n);
+                        }
                     } else {
                         match semicolons_seen {
-                            0 => init_nodes.push(n.clone()),
+                            0 => init_nodes.push(n),
                             1 => {
                                 if cond_node.is_none() {
-                                    cond_node = Some(n.clone());
+                                    cond_node = Some(n);
                                 }
                             }
-                            2 => update_nodes.push(n.clone()),
+                            2 => update_nodes.push(n),
                             _ => {}
                         }
                     }
@@ -57,11 +59,15 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             }
         }
 
-        let Some(body_node) = body_node else {
+        if body_node.is_none()
+            && init_nodes.is_empty()
+            && cond_node.is_none()
+            && update_nodes.is_empty()
+        {
             let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, &node);
             self.exprs.push(id);
             return;
-        };
+        }
 
         self.ctx.push_scope(ScopeKind::For);
         self.stmts.push(Vec::new()); // init_stmts
@@ -74,7 +80,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             condition: None,
             update_nodes,
             update_index: 0,
-            update_first_expr: 0,
             body_node,
             pushed: false,
         });
@@ -145,7 +150,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         if state.update_index < state.update_nodes.len() {
             let u = state.update_nodes[state.update_index].clone();
             state.update_index += 1;
-            state.update_first_expr = self.ctx.exprs.len() as u32;
             self.tasks.push(JavaLowerTask::ForUpdateAfterExpr {
                 state,
                 update_node: u.clone(),
@@ -153,10 +157,14 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             self.tasks.push(JavaLowerTask::Expr(u));
             return;
         }
-        self.ctx.loop_depth += 1;
-        let body = state.body_node.clone();
-        self.tasks.push(JavaLowerTask::ForAfterBody(state));
-        self.tasks.push(JavaLowerTask::StmtOrBlock(body));
+        if let Some(body) = state.body_node.take() {
+            self.tasks.push(JavaLowerTask::ForAfterBody(state));
+            self.tasks.push(JavaLowerTask::StmtOrBlock(body));
+        } else {
+            let absent = self.ctx.absent_expr(&state.node);
+            self.exprs.push(absent);
+            self.step_for_after_body(&state);
+        }
     }
 
     pub(super) fn step_for_update_after_expr(
@@ -165,10 +173,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         update_node: &SyntaxNode,
     ) {
         let expr = self.pop_expr();
-        self.ctx.for_update_exprs.extend(
-            (state.update_first_expr..self.ctx.exprs.len() as u32)
-                .map(|raw| ExprId::from_raw(la_arena::RawIdx::from(raw))),
-        );
+        self.ctx.for_update_exprs.push(expr);
         self.ctx.statement_exprs.push(expr);
         let stmt = self
             .ctx
@@ -182,7 +187,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
 
     pub(super) fn step_for_after_body(&mut self, state: &ForLowerState<'db>) {
         let body_inner = self.pop_expr();
-        self.ctx.loop_depth -= 1;
         self.ctx.pop_pattern_scope(state.pushed);
         let update_stmts = self
             .stmts
@@ -195,7 +199,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
 
         let mut loop_stmts: Vec<StmtId<'db>> = Vec::new();
         if let Some(cond) = state.condition {
-            let if_break = break_unless(self.ctx, cond);
+            let if_break = self.ctx.break_unless(cond);
             loop_stmts.push(self.ctx.alloc_stmt(Stmt::Expr(if_break), None));
         }
         loop_stmts.push(self.ctx.alloc_stmt(Stmt::Expr(body_inner), None));
@@ -330,7 +334,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             None,
         );
         state.binding_pat = Some(binding_pat);
-        self.ctx.loop_depth += 1;
         if let Some(body) = state.body_node.take() {
             self.tasks.push(JavaLowerTask::ForEachAfterBody(state));
             self.tasks.push(JavaLowerTask::StmtOrBlock(body));
@@ -343,11 +346,13 @@ impl<'db> JavaLowerDriver<'_, 'db> {
 
     pub(super) fn step_for_each_after_body(&mut self, state: &ForEachLowerState<'db>) {
         let body_expr = self.pop_expr();
-        self.ctx.loop_depth -= 1;
-        self.ctx.pop_scope();
         let binding_pat = state
             .binding_pat
             .expect("invariant: binding_pat set in enter_for_each_body");
+        let is_mutable = match self.ctx.pats[binding_pat] {
+            Pat::Bind { binding, .. } => self.ctx.bindings[binding].is_mutable,
+            _ => false,
+        };
         let start = if let Some(source) = state.iterable_expr {
             self.ctx.alloc_expr(
                 Expr::ForEach {
@@ -372,7 +377,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             },
             None,
         );
-        let if_break = break_unless(self.ctx, has_next);
+        let if_break = self.ctx.break_unless(has_next);
         let if_break_stmt = self.ctx.alloc_stmt(Stmt::Expr(if_break), None);
 
         let next = Expr::ForEach {
@@ -408,7 +413,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 type_ref: declared_type,
                 initializer: Some(next),
                 delegate: None,
-                is_mutable: false,
+                is_mutable,
             },
             None,
         );
@@ -429,6 +434,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             },
             None,
         );
+        self.ctx.pop_scope();
         let iter_binding_pat = self.ctx.alloc_pat(
             Pat::Bind {
                 binding: iter_binding,

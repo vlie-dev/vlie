@@ -15,10 +15,17 @@ use smallvec::SmallVec;
 use vlie_salsa::Db;
 
 use crate::{
-    Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InnerClass, Pat, PatId, WalkStep,
+    Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InnerClass, Pat, PatId,
 };
 use plan::FlowPlan;
 pub use plan::{FlowArm, FlowControl, FlowJumpKind, FlowTransfer, PatternTest};
+
+/// Cap on distinct `(point, context)` states explored by
+/// [`FlowSkeleton::reachable_using`]. Deeply nested `try`/`finally` blocks can
+/// multiply pending continuation routes (`O(R^d)`), so once the
+/// context-sensitive walk reaches this budget it falls back to a context-free
+/// point walk (`O(V + E)`), keeping reachability sound and bounded (`REQ-9889`).
+const MAX_REACHABLE_STATES: usize = 65_536;
 
 /// The entry or exit of a HIR expression, statement, or class declaration.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -127,89 +134,32 @@ pub struct JumpTargets<'db> {
 }
 
 impl<'db> JumpTargets<'db> {
-    /// Resolve jump targets where a caller only has the raw HIR body. The
-    /// cached skeleton supplies the same relation to normal body queries.
-    pub fn of_body(body: &crate::Body<'db>, kotlin: bool) -> Self {
-        let mut targets = Self::default();
-        let mut ancestors = Vec::new();
-        crate::walk_body(body, |step| match step {
-            WalkStep::Enter(node) => {
-                if let Some(expr) = node.as_expr()
-                    && let Some(owner) =
-                        structural_jump_owner(body, &ancestors, expr, kotlin, |id| {
-                            matches!(
-                                body.exprs[id],
-                                Expr::Lambda {
-                                    signature: Some(_),
-                                    ..
-                                }
-                            )
-                        })
-                {
-                    targets.owners.insert(expr, owner);
-                }
-                ancestors.push(node);
-            }
-            WalkStep::Exit(_) => {
-                ancestors.pop();
-            }
-        });
-        targets
-    }
-
     /// The loop, labeled block, or switch the jump leaves or continues.
     pub fn owner(&self, jump: ExprId<'db>) -> Option<ExprId<'db>> {
         self.owners.get(&jump).copied()
     }
 }
 
-fn structural_jump_owner<'db>(
-    body: &Body<'db>,
-    ancestors: &[HirNode<'db>],
-    jump: ExprId<'db>,
-    kotlin: bool,
-    is_function_expression: impl Fn(ExprId<'db>) -> bool,
-) -> Option<ExprId<'db>> {
-    let (label, continues) = match body.exprs[jump] {
-        Expr::Break { label, .. } => (label, false),
-        Expr::Continue { label } => (label, true),
-        _ => return None,
-    };
-    // javac Attr.findJumpTargetNoError reports crossing a switch expression
-    // but still resolves an enclosing jump target for its subsequent flow
-    // analysis. Syntax analysis owns that error; flow retains the target.
-    for id in ancestors.iter().rev().filter_map(|node| node.as_expr()) {
-        match &body.exprs[id] {
-            // JLS 14.15-16 and Kotlin local/anonymous functions form lexical
-            // boundaries. A Kotlin lambda is a candidate for a non-local
-            // jump until inference resolves the inline call.
-            Expr::Lambda { .. } if !kotlin || is_function_expression(id) => return None,
-            Expr::Loop { label: target, .. } if label.is_none() || label == *target => {
-                return Some(id);
-            }
-            Expr::Block { label: target, .. }
-                if !continues && label.is_some() && label == *target =>
-            {
-                return Some(id);
-            }
-            Expr::Match {
-                is_expression: false,
-                ..
-            } if !continues && !kotlin && label.is_none() => return Some(id),
-            _ => {}
-        }
-    }
-    None
-}
-
 impl<'db> Body<'db> {
     /// Whether a switch or when pattern covers its selector without a type
     /// decision. A default merged into an `Or` of case labels is irrefutable.
-    pub fn pattern_is_irrefutable(&self, pat: PatId<'db>) -> bool {
+    pub(crate) fn pattern_is_irrefutable(&self, pat: PatId<'db>) -> bool {
+        if (pat.into_raw().into_u32() as usize) >= self.pats.len() {
+            return false;
+        }
+        match &self.pats[pat] {
+            Pat::Wild | Pat::Bind { subpat: None, .. } => return true,
+            Pat::Or(_) => {}
+            _ => return false,
+        }
         let mut pending = vec![pat];
+        let mut visited = FxHashSet::default();
         while let Some(pat) = pending.pop() {
+            if (pat.into_raw().into_u32() as usize) >= self.pats.len() || !visited.insert(pat) {
+                continue;
+            }
             match &self.pats[pat] {
-                Pat::Wild | Pat::Bind { subpat: None, .. } | Pat::Path(_) => return true,
+                Pat::Wild | Pat::Bind { subpat: None, .. } => return true,
                 Pat::Or(parts) => pending.extend(parts.iter().copied()),
                 _ => {}
             }
@@ -236,7 +186,7 @@ pub enum WhenCoverage {
 /// The pending continuations of shared finally clauses on a control path.
 /// A materializer can use this in a block key to keep routes distinct.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct FlowContext<'db> {
+struct FlowContext<'db> {
     routes: SmallVec<[(ExprId<'db>, usize); 2]>,
 }
 
@@ -256,11 +206,10 @@ impl<'db> FlowSkeleton<'db> {
     /// Build the same structural graph for an owned synthetic body, whose
     /// arena does not correspond to a cached function-body query.
     pub fn of_body(source: &BodyWithSourceMap<'db>, kotlin: bool) -> Self {
+        let classes = local_classes_by_block(source);
+        let anonymous = anonymous_classes_in_body(source);
         build::build_skeleton(&Arc::new(plan::project(
-            source,
-            &FxHashMap::default(),
-            &FxHashMap::default(),
-            kotlin,
+            source, &classes, &anonymous, kotlin,
         )))
     }
 
@@ -371,7 +320,7 @@ impl<'db> FlowSkeleton<'db> {
 
     /// Advance an edge with its pending finally continuations. Only the
     /// matching invocation of a finally may resume its pending path.
-    pub fn successor_context(
+    fn successor_context(
         &self,
         from: FlowPoint<'db>,
         edge: FlowEdge<'db>,
@@ -451,6 +400,25 @@ impl<'db> FlowSkeleton<'db> {
         let mut seen = FxHashSet::default();
         let mut points = FxHashSet::default();
         while let Some((point, context)) = pending.pop() {
+            if seen.len() >= MAX_REACHABLE_STATES {
+                let mut fallback = vec![point];
+                fallback.extend(pending.into_iter().map(|(p, _)| p));
+                let mut fallback_seen = FxHashSet::default();
+                while let Some(point) = fallback.pop() {
+                    if fallback_seen.insert(point) {
+                        points.insert(point);
+                        fallback.extend(
+                            self.successors(point)
+                                .iter()
+                                .copied()
+                                .chain(extra(point))
+                                .filter(|edge| follows(edge.kind))
+                                .map(|edge| edge.target),
+                        );
+                    }
+                }
+                break;
+            }
             if seen.insert((point, context.clone())) {
                 points.insert(point);
                 pending.extend(
@@ -490,6 +458,102 @@ fn exit<'db>(expr: ExprId<'db>) -> FlowPoint<'db> {
 
 fn outcome<'db>(expr: ExprId<'db>, value: bool) -> FlowPoint<'db> {
     FlowPoint::Outcome { expr, value }
+}
+
+fn local_classes_by_block<'db>(
+    source: &BodyWithSourceMap<'db>,
+) -> FxHashMap<rowan::TextRange, Vec<(rowan::TextSize, InnerClass)>> {
+    let mut classes: FxHashMap<rowan::TextRange, Vec<(rowan::TextSize, InnerClass)>> =
+        FxHashMap::default();
+    if source.body.local_classes.is_empty() {
+        return classes;
+    }
+    let blocks: Vec<rowan::TextRange> = source
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| {
+            matches!(expr, Expr::Block { .. })
+                .then(|| source.source_map.expr_range_in_body(id))
+                .filter(|range| !range.is_empty())
+        })
+        .collect();
+    for (index, info) in source.body.local_classes.iter().enumerate() {
+        if info.parent_local_index.is_some() || info.parent_anonymous_index.is_some() {
+            continue;
+        }
+        let declared = info.declaration_site.range_in_body();
+        if declared.is_empty() {
+            continue;
+        }
+        if let Ok(index) = u32::try_from(index)
+            && let Some(block) = blocks
+                .iter()
+                .copied()
+                .filter(|block| *block != declared && block.contains_range(declared))
+                .min_by_key(|block| block.len())
+        {
+            classes
+                .entry(block)
+                .or_default()
+                .push((declared.start(), InnerClass::Local(index)));
+        }
+    }
+    for declarations in classes.values_mut() {
+        declarations.sort_by_key(|(start, _)| *start);
+    }
+    classes
+}
+
+fn anonymous_classes_in_body<'db>(
+    source: &BodyWithSourceMap<'db>,
+) -> FxHashMap<vlie_salsa::TypeId<'db>, InnerClass> {
+    let mut anonymous = FxHashMap::default();
+    if source.body.anonymous_classes.is_empty() {
+        return anonymous;
+    }
+    let mut unmatched = Vec::new();
+    for (index, info) in source.body.anonymous_classes.iter().enumerate() {
+        let Ok(index) = u32::try_from(index) else {
+            continue;
+        };
+        let Some(ptr) = info.declaration_site.as_ref() else {
+            continue;
+        };
+        if let Some(&expr_id) = source.source_map.expr_for_source(ptr)
+            && let Expr::NewAnonymous {
+                anonymous_type_id, ..
+            } = source.body.exprs[expr_id]
+        {
+            anonymous.insert(anonymous_type_id, InnerClass::Anonymous(index));
+        } else {
+            unmatched.push((index, ptr.range_in_body()));
+        }
+    }
+    if !unmatched.is_empty() {
+        for (index, decl_range) in unmatched {
+            if decl_range.is_empty() {
+                continue;
+            }
+            if let Some(tid) = source.body.exprs.iter().find_map(|(id, expr)| {
+                let Expr::NewAnonymous {
+                    anonymous_type_id, ..
+                } = *expr
+                else {
+                    return None;
+                };
+                if anonymous.contains_key(&anonymous_type_id) {
+                    return None;
+                }
+                let expr_range = source.source_map.expr_range_in_body(id);
+                (!expr_range.is_empty() && decl_range.contains_range(expr_range))
+                    .then_some(anonymous_type_id)
+            }) {
+                anonymous.insert(tid, InnerClass::Anonymous(index));
+            }
+        }
+    }
+    anonymous
 }
 
 // SAFETY: `la_arena::Idx<T>` is an integer key with a phantom marker. The

@@ -90,7 +90,7 @@ pub fn member_symbol<'db>(owner: TypeId<'db>, found: &vlie_def::MemberDecl) -> D
         vlie_def::MemberDeclKind::Method { .. } => DefKind::Function(id),
         vlie_def::MemberDeclKind::Constructor { .. } => DefKind::Constructor(id),
         vlie_def::MemberDeclKind::Property { .. } => DefKind::Property(id),
-        vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::EnumConstant { .. } => {
+        vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::EnumConstant => {
             DefKind::Field(id)
         }
     }

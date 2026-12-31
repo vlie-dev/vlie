@@ -7,6 +7,8 @@ mod candidates;
 
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::Nullability;
 use vlie_types::mapping::{
@@ -86,6 +88,26 @@ fn nested_names(members: &[MemberItem]) -> impl Iterator<Item = Name> + '_ {
     })
 }
 
+/// Classification cached per distinct written annotation spelling in a file.
+#[derive(Copy, Clone)]
+struct ResolvedNullability {
+    nullability: Nullability,
+    family: Option<NullabilityAnnotationFamily>,
+}
+
+fn classify_resolved(fqn: &str) -> Option<ResolvedNullability> {
+    Some(ResolvedNullability {
+        nullability: classify_nullability_annotation(fqn)?,
+        family: nullability_annotation_family(fqn),
+    })
+}
+
+enum PackageMatch<'db> {
+    None,
+    One(TypeId<'db>),
+    Ambiguous,
+}
+
 /// All recognized annotation families name top-level types. Resolve their
 /// names using the file header and the raw source index (JLS 6.4.1, 6.5.5,
 /// 7.5); reading normalized declarations during lookup would form a cycle.
@@ -93,6 +115,7 @@ struct AnnotationScope<'db> {
     db: &'db dyn Db,
     tree: &'db ItemTree,
     package: String,
+    cache: FxHashMap<SmolStr, Option<ResolvedNullability>>,
 }
 
 impl<'db> AnnotationScope<'db> {
@@ -105,6 +128,7 @@ impl<'db> AnnotationScope<'db> {
                 .as_ref()
                 .map(|p| dotted(p.segments()))
                 .unwrap_or_default(),
+            cache: FxHashMap::default(),
         }
     }
 
@@ -159,8 +183,32 @@ impl<'db> AnnotationScope<'db> {
         Some((!paths.any(|path| path != first)).then_some(first))
     }
 
+    fn match_in_packages<'a>(
+        &self,
+        name: &str,
+        packages: impl Iterator<Item = &'a str>,
+    ) -> PackageMatch<'db> {
+        let mut found = None;
+        for package in packages {
+            let Some(tid) = self
+                .lookup(package, name)
+                .filter(|&tid| self.accessible(tid))
+            else {
+                continue;
+            };
+            if found.is_some_and(|other| other != tid) {
+                return PackageMatch::Ambiguous;
+            }
+            found = Some(tid);
+        }
+        match found {
+            Some(tid) => PackageMatch::One(tid),
+            None => PackageMatch::None,
+        }
+    }
+
     fn on_demand(&self, name: &str) -> Option<String> {
-        let packages = self
+        let star_packages: Vec<String> = self
             .tree
             .imports
             .iter()
@@ -168,69 +216,118 @@ impl<'db> AnnotationScope<'db> {
                 ImportItem::Star { path } => Some(dotted(path)),
                 _ => None,
             })
-            .chain(["java.lang".to_owned()]);
+            .collect();
+        match self.match_in_packages(
+            name,
+            star_packages
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::once("java.lang")),
+        ) {
+            PackageMatch::One(tid) => return Some(tid.fqn_ref(self.db).display()),
+            PackageMatch::Ambiguous => return None,
+            PackageMatch::None => {}
+        }
         let mut found = None;
-        for package in packages {
-            let Some(tid) = self
-                .lookup(&package, name)
-                .filter(|&tid| self.accessible(tid))
+        for import in &self.tree.imports {
+            let ImportItem::Module { name: module_name } = import else {
+                continue;
+            };
+            let Some(packages) =
+                crate::module_import_packages(self.db, self.tree.file, &dotted(module_name))
             else {
                 continue;
             };
-            if found.is_some_and(|other| other != tid) {
-                return None;
+            match self.match_in_packages(name, packages.iter().map(SmolStr::as_str)) {
+                PackageMatch::Ambiguous => return None,
+                PackageMatch::One(tid) => {
+                    if found.is_some_and(|other| other != tid) {
+                        return None;
+                    }
+                    found = Some(tid);
+                }
+                PackageMatch::None => {}
             }
-            found = Some(tid);
         }
         found.map(|tid| tid.fqn_ref(self.db).display())
     }
 
-    fn resolve(&self, annotation: &Annotation, shadowed: &[Name]) -> Option<String> {
+    fn resolve_unshadowed_qualified(
+        &self,
+        package: &str,
+        first: &str,
+        name: &str,
+        fqn: &str,
+    ) -> Option<ResolvedNullability> {
+        let resolved = classify_resolved(fqn)?;
+        // Every recognized family is a package, never a member type.
+        if self.single_import(first).is_some()
+            || self.lookup(&self.package, first).is_some()
+            || self.on_demand(first).is_some()
+        {
+            return None;
+        }
+        self.lookup(package, name)
+            .filter(|&tid| self.accessible(tid))
+            .map(|_| resolved)
+    }
+
+    fn resolve_unshadowed_simple(&self, name: &str) -> Option<ResolvedNullability> {
+        if let Some(import) = self.single_import(name) {
+            let fqn = import?;
+            let resolved = classify_resolved(&fqn)?;
+            let (package, name) = fqn.rsplit_once('.')?;
+            return self
+                .lookup(package, name)
+                .filter(|&tid| self.accessible(tid))
+                .map(|_| resolved);
+        }
+        if let Some(tid) = self.lookup(&self.package, name) {
+            return classify_resolved(&tid.fqn_ref(self.db).display());
+        }
+        let fqn = self.on_demand(name)?;
+        classify_resolved(&fqn)
+    }
+
+    fn resolve(
+        &mut self,
+        annotation: &Annotation,
+        shadowed: &[Name],
+    ) -> Option<ResolvedNullability> {
         let name = annotation.name.as_str();
         if !is_nullability_annotation_name(name) {
             return None;
         }
         if let Some(qualifier) = &annotation.qualifier {
-            let package = dotted(qualifier);
-            let fqn = format!("{package}.{name}");
-            classify_nullability_annotation(&fqn)?;
             let first = qualifier.first()?.as_str();
-            // Every recognized family is a package, never a member type.
-            if shadowed.iter().any(|n| n.as_str() == first)
-                || self.single_import(first).is_some()
-                || self.lookup(&self.package, first).is_some()
-                || self.on_demand(first).is_some()
-            {
+            if shadowed.iter().any(|n| n.as_str() == first) {
                 return None;
             }
-            return self
-                .lookup(&package, name)
-                .filter(|&tid| self.accessible(tid))
-                .map(|_| fqn);
+            let package = dotted(qualifier);
+            let fqn = format_smolstr!("{package}.{name}");
+            if let Some(&cached) = self.cache.get(&fqn) {
+                return cached;
+            }
+            let resolved = self.resolve_unshadowed_qualified(&package, first, name, &fqn);
+            self.cache.insert(fqn, resolved);
+            return resolved;
         }
         if shadowed.iter().any(|n| n.as_str() == name) {
             return None;
         }
-        if let Some(import) = self.single_import(name) {
-            let fqn = import?;
-            classify_nullability_annotation(&fqn)?;
-            let (package, name) = fqn.rsplit_once('.')?;
-            return self
-                .lookup(package, name)
-                .filter(|&tid| self.accessible(tid))
-                .map(|_| fqn);
+        if let Some(&cached) = self.cache.get(name) {
+            return cached;
         }
-        if let Some(tid) = self.lookup(&self.package, name) {
-            return Some(tid.fqn_ref(self.db).display());
-        }
-        self.on_demand(name)
+        let resolved = self.resolve_unshadowed_simple(name);
+        self.cache.insert(SmolStr::new(name), resolved);
+        resolved
     }
 
-    fn normalize_class(&self, root: &mut ClassItem) {
+    fn normalize_class(&mut self, root: &mut ClassItem) {
         self.normalize_scopes(DeclarationScope::Class(root));
     }
 
-    fn normalize_scopes(&self, root: DeclarationScope<'_>) {
+    fn normalize_scopes(&mut self, root: DeclarationScope<'_>) {
         let mut pending = vec![(root, Vec::<Name>::new())];
         while let Some((scope, mut shadowed)) = pending.pop() {
             let members = match scope {
@@ -262,7 +359,7 @@ impl<'db> AnnotationScope<'db> {
         }
     }
 
-    fn normalize_class_contents(&self, class: &mut ClassItem, shadowed: &[Name]) {
+    fn normalize_class_contents(&mut self, class: &mut ClassItem, shadowed: &[Name]) {
         for ty in class
             .superclass
             .iter_mut()
@@ -300,28 +397,27 @@ impl<'db> AnnotationScope<'db> {
         }
     }
 
-    fn normalize_members(&self, members: &mut [MemberItem], shadowed: &[Name]) {
-        let read = |ty: &mut TypeRef, annotations: &[Annotation]| {
-            self.normalize_type(ty, annotations, shadowed);
-        };
+    fn normalize_members(&mut self, members: &mut [MemberItem], shadowed: &[Name]) {
         for member in members {
             match member {
-                MemberItem::Field(field) => read(&mut field.type_ref, &field.annotations),
+                MemberItem::Field(field) => {
+                    self.normalize_type(&mut field.type_ref, &field.annotations, shadowed);
+                }
                 MemberItem::Method(method) => {
                     if let Some(ty) = &mut method.return_type {
-                        read(ty, &method.annotations);
+                        self.normalize_type(ty, &method.annotations, shadowed);
                     }
                     self.normalize_params(&mut method.params, shadowed);
                     self.normalize_bounds(&mut method.type_params, shadowed);
                     for ty in &mut method.throws {
-                        read(ty, &[]);
+                        self.normalize_type(ty, &[], shadowed);
                     }
                 }
                 MemberItem::Constructor(constructor) => {
                     self.normalize_params(&mut constructor.params, shadowed);
                     self.normalize_bounds(&mut constructor.type_params, shadowed);
                     for ty in &mut constructor.throws {
-                        read(ty, &[]);
+                        self.normalize_type(ty, &[], shadowed);
                     }
                 }
                 _ => {}
@@ -329,7 +425,7 @@ impl<'db> AnnotationScope<'db> {
         }
     }
 
-    fn normalize_bounds(&self, params: &mut [TypeParam], shadowed: &[Name]) {
+    fn normalize_bounds(&mut self, params: &mut [TypeParam], shadowed: &[Name]) {
         for param in params {
             for bound in &mut param.bounds {
                 self.normalize_type(bound, &[], shadowed);
@@ -337,14 +433,14 @@ impl<'db> AnnotationScope<'db> {
         }
     }
 
-    fn normalize_params(&self, params: &mut [ParamItem], shadowed: &[Name]) {
+    fn normalize_params(&mut self, params: &mut [ParamItem], shadowed: &[Name]) {
         for param in params {
             self.normalize_type(&mut param.type_ref, &param.annotations, shadowed);
         }
     }
 
     fn normalize_type(
-        &self,
+        &mut self,
         ty: &mut TypeRef,
         declaration_annotations: &[Annotation],
         shadowed: &[Name],
@@ -358,12 +454,11 @@ impl<'db> AnnotationScope<'db> {
                     inner,
                 } => {
                     if *outward == 0
-                        && let Some(value) = annotations
+                        && let Some(resolved) = annotations
                             .iter()
-                            .filter_map(|ann| self.resolve(ann, shadowed))
-                            .find_map(|fqn| classify_nullability_annotation(&fqn))
+                            .find_map(|ann| self.resolve(ann, shadowed))
                     {
-                        set_nullability(inner, value);
+                        set_nullability(inner, resolved.nullability);
                     }
                     pending.push(inner);
                 }
@@ -397,12 +492,11 @@ impl<'db> AnnotationScope<'db> {
                 _ => {}
             }
         }
-        apply_declaration_nullability(
-            ty,
-            declaration_annotations
-                .iter()
-                .filter_map(|ann| self.resolve(ann, shadowed)),
-        );
+        for ann in declaration_annotations {
+            if let Some(resolved) = self.resolve(ann, shadowed) {
+                apply_declaration_nullability(ty, resolved);
+            }
+        }
     }
 }
 
@@ -422,32 +516,28 @@ fn set_nullability(ty: &mut TypeRef, value: Nullability) {
 
 /// Leading declaration annotations use the families' existing array
 /// conventions. A type-use annotation on a dimension takes precedence.
-fn apply_declaration_nullability(ty: &mut TypeRef, fqns: impl Iterator<Item = String>) {
-    for fqn in fqns {
-        let Some(value) = classify_nullability_annotation(&fqn) else {
-            continue;
-        };
-        if let TypeRef::Array { element, nullable } = ty.unannotated_mut() {
-            use NullabilityAnnotationFamily::{JSpecify, Jsr305, OrgAnnotations};
-            match nullability_annotation_family(&fqn) {
-                Some(Jsr305) if *nullable == Nullability::Unknown => *nullable = value,
-                Some(JSpecify | OrgAnnotations) => {
-                    // JLS 9.7.4 and 10.1: leading type-use annotations
-                    // qualify the element; bracket annotations qualify arrays.
-                    let mut base = element.as_mut();
-                    let base = loop {
-                        match base.unannotated_mut() {
-                            TypeRef::Array { element, .. } => base = element,
-                            base => break base,
-                        }
-                    };
-                    set_nullability(base, value);
-                }
-                _ => {}
+fn apply_declaration_nullability(ty: &mut TypeRef, resolved: ResolvedNullability) {
+    let value = resolved.nullability;
+    if let TypeRef::Array { element, nullable } = ty.unannotated_mut() {
+        use NullabilityAnnotationFamily::{JSpecify, Jsr305, OrgAnnotations};
+        match resolved.family {
+            Some(Jsr305) if *nullable == Nullability::Unknown => *nullable = value,
+            Some(JSpecify | OrgAnnotations) => {
+                // JLS 9.7.4 and 10.1: leading type-use annotations
+                // qualify the element; bracket annotations qualify arrays.
+                let mut base = element.as_mut();
+                let base = loop {
+                    match base.unannotated_mut() {
+                        TypeRef::Array { element, .. } => base = element,
+                        base => break base,
+                    }
+                };
+                set_nullability(base, value);
             }
-        } else {
-            set_nullability(ty, value);
+            _ => {}
         }
+    } else {
+        set_nullability(ty, value);
     }
 }
 

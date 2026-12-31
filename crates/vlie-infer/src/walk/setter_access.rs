@@ -207,7 +207,7 @@ pub(super) fn is_read_only(member: &MemberDecl) -> bool {
             !is_var && !member.modifiers.contains(Modifiers::LATEINIT)
         }
         MemberDeclKind::Field { .. } => member.modifiers.contains(Modifiers::FINAL),
-        MemberDeclKind::EnumConstant { .. } => true,
+        MemberDeclKind::EnumConstant => true,
         _ => false,
     }
 }

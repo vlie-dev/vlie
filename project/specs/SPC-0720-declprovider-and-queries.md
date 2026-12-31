@@ -2,7 +2,7 @@
 id: SPC-0720
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-5721,
@@ -29,7 +29,7 @@ states:
 | Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `declaration_resolver.rs`, `decl_queries.rs`, `decl_queries/{archive_views.rs, file_types.rs, source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs}`, `canonical.rs`, `type_aliases.rs`, `serialization.rs`, `jvm_projection.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `source_nullability.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`, `declared_bounds.rs`) |
+| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `decl_provider/{types,item_nav,source,source_supertypes,source_facade,method_type_params,mapped_types,bytecode,bytecode_supertypes,bytecode_mapping,type_decl,member_index,kotlin_api,kotlin_builtins,kotlin_builtins_members,kotlin_types,schema}.rs`, `declaration_resolver.rs`, `decl_queries.rs`, `decl_queries/{archive_views.rs, file_types.rs, source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs}`, `canonical.rs`, `type_aliases.rs`, `serialization.rs`, `jvm_projection.rs`, `jvm_projection/{class,members,types,value_classes,wildcards}.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `extensions/{host,config,convert,apply}.rs`, `source_nullability.rs`, `override_visibility.rs`, `override_visibility/signature.rs`, `api_model.rs`, `api_declarations.rs`, `expect_actual.rs`, `actuals.rs`, `compilation_scope.rs`, `contracts.rs`, `expanded_type.rs`, `kotlin_internal_annotations.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`, `declared_bounds.rs`) |
 
 ## Scope
 
@@ -49,7 +49,7 @@ model is specified in `SPC-0700`.
 `Send + Sync + Debug + 'static` trait. `TypeDecl` delegates to the
 provider in `TypeDeclKind` and shares a lazily initialized
 `Arc<OnceLock<MemberIndex>>` (`all`, `by_index`, `by_name`,
-`by_kotlin_name`).
+`by_kotlin_name`, `by_java_name`, `kotlin_entries`).
 
 Core declaration methods:
 
@@ -65,22 +65,31 @@ Core declaration methods:
   partial list.
 - **Members:** `members`, `member`, `members_by_name`,
   `members_named_in`, `member_type_ref`, `member_param_type_refs`,
+  `java_member_nullability_info`, `member_param_names`,
   `member_param_count`, `member_declares_type_params`,
-  `member_generic_signature`, `member_throws`, `member_constant`,
-  `member_is_kotlin_property`, `member_kotlin_param_shape`,
-  `member_kotlin_value_params`, `member_contract`,
-  `member_inline_param_kind`, `member_param_allows_non_local_return`,
-  `member_deprecation`, `member_kotlin_api_availability`,
-  `member_preview_api`, `member_restricted`, `member_safe_varargs`,
-  `member_polymorphic_signature`, `member_param_requires_identity`.
+  `member_generic_signature` (returning `Option<Box<[TypeParamDecl]>>`,
+  the member's own declared type parameters without re-converting
+  parameter types), `member_throws`, `member_constant`,
+  `member_is_kotlin_property`,
+  `member_is_kotlin_synthetic_or_property_part`,
+  `member_kotlin_param_shape`, `member_kotlin_value_params`,
+  `member_contract`, `member_inline_param_kind`,
+  `member_param_allows_non_local_return`, `member_deprecation`,
+  `member_kotlin_api_availability`, `member_preview_api`,
+  `member_restricted`, `member_safe_varargs`,
+  `member_polymorphic_signature`, `member_param_requires_identity`,
+  `jvm_member_descriptor`, `kotlin_declaration`,
+  `kotlin_value_parameter_names`, `source_block_function_address`.
 - **Language and class-file metadata:** `is_inner_class`,
   `is_anonymous_class`, `is_value_based`,
   `type_param_requires_identity`, `profile`, `is_documented`,
-  `class_file_targets`, `deprecation`, `deprecated_by_doc`,
-  `kotlin_api_availability`, `preview_api`, `rejected_at`, `read_notes`,
-  `companion_object_name`, `companion_fact`, `is_kotlin_file_facade`,
+  `class_file_targets`, `class_file_annotations`, `deprecation`,
+  `deprecated_by_doc`, `kotlin_api_availability`, `preview_api`,
+  `rejected_at`, `read_notes`, `companion_object_name`,
+  `companion_fact`, `is_kotlin_file_facade`,
   `is_kotlin_multifile_facade`, `is_kotlin_class`,
-  `record_component_type_refs`, `underlying_type`.
+  `is_kotlin_value_class`, `is_source_facade`,
+  `record_component_type_refs`.
 
 Notes on specific methods:
 
@@ -94,7 +103,8 @@ Notes on specific methods:
 - `members_named_in(db, language, name)` returns the members code of
   `language` calls `name` without altering the raw member list exposed
   by `members`, `member`, and `members_by_name`. For Java callers, it
-  delegates to `members_by_name` and returns the class file's raw names
+  reads `by_java_name` (excluding `MemberStub::kotlin_only` members) and
+  falls back to `members_by_name`, returning the class file's raw names
   and `Field` entries. For Kotlin callers, it consults `by_kotlin_name`
   before falling back to `members_by_name`: functions renamed by
   `@JvmName` or value-class mangling are indexed under their Kotlin
@@ -216,12 +226,15 @@ Notes on specific methods:
 - `member_kotlin_value_params` reads parameter names, default flags, and
   vararg flags from Kotlin function and constructor metadata. It
   excludes extension receivers.
-- `KotlinApiAvailability::hidden_since` holds the first API version that
-  hides a source or binary callable for every use site:
+- Callable availability uses `KotlinApiAvailability::hidden_since`,
+  which holds the first API version that hides a source or binary
+  callable for every use site:
   `@Deprecated(level = DeprecationLevel.HIDDEN)` hides it at every
   version, and with `@DeprecatedSinceKotlin` it is hidden starting at
   `hiddenSince`, while the warning and error stages remain candidates.
-  Classes and type aliases take no such bound. An annotation written in
+  Classifier shadowing checks `@Deprecated(HIDDEN)` and
+  `@DeprecatedSinceKotlin` on classes and type aliases via
+  `class_gives_way` and `type_alias_gives_way`. An annotation written in
   source counts when its name resolves to the `kotlin` package's class
   through the file's imports, so an alias import counts and a class of
   the same name that the file sees first doesn't. Package, member, and
@@ -244,14 +257,16 @@ Notes on specific methods:
   `java.lang.invoke.VarHandle`, `native`, with a sole
   `java.lang.Object[]` parameter, without checking
   `@PolymorphicSignature` or `VARARGS`). Other providers return false.
-- `TypeDecl::members_named_in` returns `members_by_name` (class-file JVM
-  names) for Java callers and uses `MemberIndex::by_kotlin_name` for
-  Kotlin callers. For a compiled Kotlin class, Kotlin lookup resolves
-  functions and properties by their metadata names and excludes JVM-only
-  property getters, setters, and backing fields (`PropertyPart`),
-  `$default` bridges (`DefaultBridge`), and JVM-only names of renamed
-  functions (`@JvmName`, value-class mangling, internal `$module`
-  suffixes).
+- `TypeDecl::members_named_in` reads `MemberIndex::by_java_name`
+  (excluding `MemberStub::kotlin_only` members) and falls back to
+  `members_by_name` (class-file JVM names) for Java callers, and uses
+  `MemberIndex::by_kotlin_name` (and `kotlin_entries` for Java enum
+  synthetic `entries`) for Kotlin callers. For a compiled Kotlin class,
+  Kotlin lookup resolves functions and properties by their metadata
+  names and excludes JVM-only property getters, setters, and backing
+  fields (`PropertyPart`), `$default` bridges (`DefaultBridge`), and
+  JVM-only names of renamed functions (`@JvmName`, value-class mangling,
+  internal `$module` suffixes).
 - `TypeDecl::eq` compares `type_index` and the declaration kind
   structurally, leaving out only the member cache the kind determines,
   so Salsa never backdates `type_decl` past a real declaration edit
@@ -261,42 +276,51 @@ Notes on specific methods:
 
 The Java source declaration view classifies written declaration and
 type-use nullability annotations against the declaring file's imports
-and visible types (`SPC-0500`). `normalized_java_declarations` reads the
-raw ItemTree, source type index and classpath before plugin
-augmentation; `SourceTypeDecl` and direct member readers share the
-resulting types, including class and method type-parameter bounds. The
-view scans each raw class for candidate annotations before copying it,
-and normalizes enum constant bodies in their own member scope. The
-normalized component type supplies a record's implicit field, accessor
-and canonical constructor parameter. The raw ItemTree remains
-independent of the annotation declarations it names.
+and visible types (`SPC-0500`), including Java 25 `ImportItem::Module`
+(`import module M;`) imports consulted after star imports and
+`java.lang`. `normalized_java_declarations` reads the raw ItemTree,
+source type index and classpath before plugin augmentation;
+`SourceTypeDecl` and direct member readers share the resulting types,
+including class and method type-parameter bounds. The view scans each
+raw class for candidate annotations before copying it, and normalizes
+enum constant bodies in their own member scope. The normalized component
+type supplies a record's implicit field, accessor and canonical
+constructor parameter. The raw ItemTree remains independent of the
+annotation declarations it names.
 
-`TypeRef::Annotated` preserves type-use annotations through JVM
-projection. In parameter, setter, and contravariant positions, JVM
-projection emits declaration-site variance wildcards matching kotlinc:
-covariant (`out`) type parameters on built-in collections (`List`,
-`Set`, `Collection`, `Iterable`, `Iterator`, `ListIterator`, `Sequence`,
-`Map` value, and both `Map.Entry` key and value) and user-defined Kotlin
-declarations project to `? extends T` unless the argument is a
-primitive, array, or final class (enums, interfaces, open, abstract,
-sealed classes, and type parameters keep `? extends`), while
-contravariant (`in`) type parameters (such as `Comparable<T>` and
-user-defined `in` parameters) project to `? super T` even for final
-classes. Function types project parameter positions contravariantly and
-the return type covariantly. Return types, getters, fields, supertypes,
-type parameter bounds, and arguments nested inside invariant type
-parameters (such as `MutableList<List<T>>` and `Array<T>`) suppress
-wildcards by default. `@JvmWildcard` forces a wildcard on a variant type
-argument, and `@JvmSuppressWildcards` carries an explicit three-state
-policy (`Default`, `Suppress`, `Enable`) across files, classes, members,
-parameters, and annotated type arguments so an explicit
-`@JvmSuppressWildcards(false)` on an enclosing scope enables wildcards
-in nested return, getter, and field positions unless overridden by an
-inner `@JvmSuppressWildcards(true)`. Explicit Kotlin use-site variance
-remains part of the type.
+`TypeRef::Annotated` carries type-use annotations into JVM projection
+for `@JvmWildcard` and `@JvmSuppressWildcards` policy evaluation; those
+annotations are consumed and stripped from the projected Java types. In
+parameter, setter, and contravariant positions, JVM projection emits
+declaration-site variance wildcards matching kotlinc: covariant (`out`)
+type parameters on built-in collections (`List`, `Set`, `Collection`,
+`Iterable`, `Iterator`, `ListIterator`, `Sequence`, `Map` value, and
+both `Map.Entry` key and value) and user-defined Kotlin declarations
+project to `? extends T` unless the argument is a primitive, array, or
+final class (enums, interfaces, open, abstract, sealed classes, and type
+parameters keep `? extends`), while contravariant (`in`) type parameters
+(such as `Comparable<T>` and user-defined `in` parameters) project to
+`? super T` even for final classes. Function types project parameter
+positions contravariantly and the return type covariantly. Return types,
+getters, fields, supertypes, type parameter bounds, and arguments nested
+inside invariant type parameters (such as `MutableList<List<T>>` and
+`Array<T>`) suppress wildcards by default. `@JvmWildcard` forces a
+wildcard on a variant type argument, and `@JvmSuppressWildcards` carries
+an explicit three-state policy (`Default`, `Suppress`, `Enable`) across
+files, classes, members, parameters, and annotated type arguments so an
+explicit `@JvmSuppressWildcards(false)` on an enclosing scope enables
+wildcards in nested return, getter, and field positions unless
+overridden by an inner `@JvmSuppressWildcards(true)`. Explicit Kotlin
+use-site variance remains part of the type.
 
 Only files marked `@file:JvmMultifileClass` share a source facade in the
-same package and compilation. Parameters of resolved value classes,
+same package and compilation, and facade filenames starting with an
+ASCII digit prefix `_`. Plain Kotlin `class` declarations (not `open`,
+`abstract`, or `sealed`) and non-interface class methods (unless `open`,
+`abstract`, or non-`final` `override`) carry `Modifiers::FINAL`, and
+`final override` properties keep `Modifiers::FINAL`. Top-level `private`
+classes (not top-level `private` functions or properties) project to
+package-private JVM visibility. Parameters of resolved value classes,
 including nested, imported and library classes, project to their
 underlying JVM types in unboxed positions. A source representation
 resolves in its declaring file. A type parameter erases to its first
@@ -307,15 +331,27 @@ descriptor, including `Result`, for its suffix. The Kotlin ABI suffix
 uses the first five MD5 digest bytes of the Kotlin signature encoded in
 URL-safe Base64 without padding. Methods and property accessors use the
 signature before erasure, including the receiver, context parameters and
-any setter value. An internal member's module suffix follows the
-value-class hash. An explicit `@JvmName` fixes the name without either
-suffix. `@JvmRecord` exposes primary constructor properties as Java
-record components with same-name accessors.
+any setter value. `@JvmOverloads` recomputes value-class ABI hashes per
+generated overload. An internal member's module suffix follows the
+value-class hash; an empty Kotlin module name produces no `$` suffix. An
+explicit `@JvmName` fixes the name without either suffix. `@Throws` and
+`@JvmSynthetic` apply to constructors and property accessors as well as
+functions. Companion `lateinit var` fields lift onto the enclosing class
+as static fields. `@JvmRecord` primary constructor components use the
+return/field wildcard policy and retain their component accessor names
+alongside data-class `componentN` names.
 
-Class checks include value classes and interface checks include fun
-interfaces. Kotlin annotation classes implement `kotlin.Annotation` as
-an interface. The JVM projection supplies Java roots Object, Enum and
-Record for the corresponding Kotlin declarations.
+Type projection maps `suspend` function types to a trailing
+`kotlin.coroutines.Continuation<...>` parameter and a `java.lang.Object`
+return type, maps function arities >= 23 to
+`kotlin.jvm.functions.FunctionN`, retains `kotlin.Unit` for nullable
+`Unit?` return types rather than `void`, erases `Array<*>` and
+`Array<in T>` to `java.lang.Object[]`, and projects `qualifier_args` on
+nested named types. Class checks include value classes and interface
+checks include fun interfaces. Kotlin annotation classes implement
+`kotlin.Annotation` as an interface. `jvm_projection` supplies
+`java.lang.Object` for Kotlin classes, while `SourceTypeDecl` supplies
+`java.lang.Enum` and `java.lang.Record`.
 
 `TypeDecl::kotlin_member` exposes the Kotlin record associated with a
 bytecode member, and `TypeDecl::kotlin_class_info` exposes class-level
@@ -603,6 +639,11 @@ Key query invariants and contracts:
   stays true for `{2, 4, 5}`, so ordinary Java `public static` methods
   in star-imported or implicitly imported packages never answer
   unqualified Kotlin calls (`REQ-2516`).
+  `is_shadowed_by_own_source_facade` in `decl_queries/facades.rs`
+  shadows a compilation's own compiled single-file facades and multifile
+  parts (`k = 5`, matched via `multifile_facade`) in its output
+  directory so workspace source declarations take precedence over stale
+  compiled outputs.
 - The facade index retains overloads in classpath order within each
   name. `classpath_package_member` returns the first match.
   `classpath_package_members` returns the whole range, whatever the API
@@ -631,8 +672,9 @@ names back to Kotlin property names (`kotlin_property_of_java_getter`,
 - **Invariants:** `jvm_names` normalizes the owning compilation's Kotlin
   module name and applies its `$module` suffix to eligible internal
   member functions and property accessors in `jvm_projection`. Missing
-  module names leave the suffix absent and are recorded as unknown in
-  the projection. Top-level Kotlin `private` declarations project to
+  or empty module names leave the suffix absent and are recorded as
+  unknown in the projection. Top-level Kotlin `private` classes (not
+  top-level `private` functions or properties) project to
   package-private JVM visibility so same-package Java callers access
   them while cross-package callers and nested `private` classes remain
   inaccessible. `JvmProjection` records the computed member names for
@@ -696,10 +738,10 @@ instead of falling back to the pool.
   `CompanionFact::Unknown`. A source declaration (item tree) and a
   bytecode declaration with Kotlin metadata answer `Declared` or
   `Absent`; a builtin answers from its table (`Byte`, `Short`, `Int`,
-  `Long`, `Float`, `Double`, `Char`, `Boolean`, `String`, and `Enum`
-  have a `Companion`). A readable class file with no `@Metadata` is a
-  Java class and answers `Absent`; a class file javac cannot read, a
-  class whose `@Metadata` failed to decode
+  `Long`, `UByte`, `UShort`, `UInt`, `ULong`, `Float`, `Double`, `Char`,
+  `Boolean`, `String`, and `Enum` have a `Companion`). A readable class
+  file with no `@Metadata` is a Java class and answers `Absent`; a class
+  file javac cannot read, a class whose `@Metadata` failed to decode
   (`KotlinClassInfo::metadata_undecoded`), and every declaration that
   cannot carry Kotlin facts answer `Unknown`, so a caller concludes a
   missing companion only from `Absent` (`REQ-9947`).
@@ -708,6 +750,69 @@ instead of falling back to the pool.
   stored link, and bytecode companion lookup depends on `@Metadata`
   carrying `ProtoBuf.Class.companion_object_name` matching the compiled
   nested class name.
+
+### Supporting declaration modules
+
+- **Kotlin argument mapping (`kotlin_args.rs`):** `map_kotlin_arguments`
+  maps call arguments to `MappedParam` (`Regular` or `Vararg`) across
+  positional, named, defaulted, and `vararg` parameters, enforcing
+  Kotlin 1.4+ mixed positional-and-named rules (positional arguments may
+  follow named arguments that remain in their own parameter positions),
+  trailing-lambda or indexed-assignment binding via
+  `LastArgument::ToLastParameter`, and `vararg` absorption, returning
+  structured `ArgumentMappingError` variants on shape violations.
+  `map_kotlin_call_args` wraps it and collapses `Vararg` slots to `None`
+  for single-parameter consumers such as contract analysis.
+- **Inherited override visibility (`override_visibility.rs`,
+  `override_visibility/signature.rs`):** Resolves the visibility of a
+  Kotlin override that writes no visibility modifier via an acyclic
+  `Declared`-view supertype walk (so one file's JVM projection never
+  depends on another's). Diamond overrides merge to the widest
+  visibility; property getters and setters inherit visibility
+  independently; candidate matching compares erased parameter signatures
+  and `suspend` flags while ignoring `private` and `static` members.
+  `OverrideVisibilityIndex` maps CST declaration nodes to their owning
+  `ItemLoc` and member slot once per CST consumer without storing syntax
+  nodes in Salsa.
+- **Extension and script declaration model (`api_model.rs`,
+  `api_declarations.rs`):** Converts `ItemTree` and library declarations
+  into owned `vlie-ext-abi` records shared by annotation-processor
+  plugins and Starlark scripts. `FileContext::qualify` resolves written
+  annotation names against file imports and visible types.
+  `class_declaration`, `declared_member_declaration`, and
+  `alias_declaration` produce owned `ClassDecl`, `Declaration`, and
+  `TypeAliasDecl` values in the caller's `ClassViewKey`, with library
+  `nested_classes` enumerated in view-scoped sorted name order (omitting
+  digit-leading anonymous/local binary names).
+- **Multiplatform `expect`/`actual` index (`expect_actual.rs`,
+  `actuals.rs`):** `workspace_expect_actual_index` collects workspace
+  `expect` and `actual` declarations with normalized signatures and
+  refinement ancestors; `ExpectActualDecl::fulfills` matches an `actual`
+  against an `expect` by `(package, name, kind)`, enclosing owners,
+  refinement ancestry, and signature compatibility.
+  `expected_constructor_defaults` supplies primary constructor default
+  flags from the matching `expect` class for an `actual` class.
+- **Compilation scope (`compilation_scope.rs`):** `CompilationScope`
+  classifies a file into `Compilation(CompilationId)`,
+  `BuildModule(SmolStr)`, or `Workspace` from the project model, and
+  `same_compilation` tests whether two files share the same scope.
+- **Unified Kotlin contracts (`contracts.rs`):** Defines
+  `ContractEffect` (`CallsInPlace`, `ReturnsImplies`), `ContractCond`
+  (`IsNull`, `IsType`, `BoolParam`, `Not`, `And`, `Or`), `ContractParam`,
+  and `ContractReturn` shared by decoded `@kotlin.Metadata` contracts
+  and source `contract { ... }` blocks, capping recursive condition
+  decoding at `MAX_CONTRACT_DEPTH = 64`.
+- **Typealias expansion for `Unit`/`Nothing` (`expanded_type.rs`):**
+  `expand_kotlin_type` expands a written Kotlin `TypeRef` through source
+  and classpath typealiases in its enclosing class scope (respecting
+  type-parameter shadowing) and classifies non-null results into
+  `ExpandedType::{Unit, Nothing, Other}`.
+- **Internal overload annotations (`kotlin_internal_annotations.rs`):**
+  Recognizes `@kotlin.internal.LowPriorityInOverloadResolution`,
+  `@kotlin.internal.OnlyInputTypes`, and
+  `@kotlin.OverloadResolutionByLambdaReturnType` by qualified bytecode
+  name or by resolving source annotations through file imports, aliases,
+  and package shadowing.
 
 ### Local and anonymous classes
 

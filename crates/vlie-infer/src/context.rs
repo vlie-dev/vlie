@@ -233,7 +233,7 @@ pub(crate) fn member_def_id<'db>(
             MemberDeclKind::Method { .. } => DefKind::Function(id),
             MemberDeclKind::Constructor { .. } => DefKind::Constructor(id),
             MemberDeclKind::Property { .. } => DefKind::Property(id),
-            MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant { .. } => {
+            MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant => {
                 DefKind::Field(id)
             }
         },
@@ -3704,8 +3704,7 @@ fn branch_result_expressions<'db>(body: &vlie_hir::Body<'db>) -> FxHashSet<ExprI
         if let Expr::Block {
             tail: Some(inner), ..
         }
-        | Expr::Annotated { expr: inner, .. }
-        | Expr::Opaque { expr: inner, .. } = &body.exprs[result]
+        | Expr::Annotated { expr: inner, .. } = &body.exprs[result]
         {
             work.push(*inner);
         }
@@ -3725,8 +3724,7 @@ pub(crate) fn branch_result_is_postponed<'db>(
             Expr::Block {
                 tail: Some(inner), ..
             }
-            | Expr::Annotated { expr: inner, .. }
-            | Expr::Opaque { expr: inner, .. } => expr = inner,
+            | Expr::Annotated { expr: inner, .. } => expr = inner,
             _ => return postponed.contains(&expr),
         }
     }

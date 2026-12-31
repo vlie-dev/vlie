@@ -585,7 +585,7 @@ pub fn member_field_type<'db>(
         _ => {
             let decl = vlie_def::type_decl_in(db, view, owner);
             match decl.member(db, member_index)?.kind {
-                MemberDeclKind::EnumConstant { .. } => return Some(enum_type(db, owner)),
+                MemberDeclKind::EnumConstant => return Some(enum_type(db, owner)),
                 MemberDeclKind::Field { .. } | MemberDeclKind::Property { .. } => {
                     decl.member_type_ref(db, member_index)?
                 }
@@ -828,7 +828,7 @@ pub(crate) fn declared_signature<'db>(
                 type_params: source_bounds
                     .or_else(|| {
                         decl.member_generic_signature(db, member_index)
-                            .map(|(tps, _)| tps.into_vec())
+                            .map(|tps| tps.into_vec())
                     })
                     .map(|tps| {
                         tps.iter()

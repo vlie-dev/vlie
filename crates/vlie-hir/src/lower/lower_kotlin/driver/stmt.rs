@@ -15,10 +15,11 @@ use super::{
 };
 use crate::lower::annotations;
 use crate::lower::lower_kotlin::kind::{is_kt_type, kt_type_after_colon, kt_type_ref};
-use crate::lower::lower_kotlin::stmt::{break_unless, empty_block};
+use crate::lower::lower_kotlin::stmt::empty_block;
 use crate::lower::lower_kotlin::{
-    Destructured, delegate_expr_node, is_lateinit, lower_kt_destructuring_component, members,
-    property_initializer_node, record_brace, significant_range,
+    Destructured, alloc_param_binding_pat, delegate_expr_node, is_lateinit,
+    lower_kt_destructuring_component, members, property_initializer_node, record_brace,
+    significant_range,
 };
 use crate::lower::{child_node, node_ident_range, node_ident_text, ptr_of};
 use crate::{Binding, BindingId, ConventionSiteKind, Expr, ExprId, Pat, Stmt, StmtId};
@@ -112,7 +113,6 @@ impl<'db> KtLowerDriver<'_, 'db> {
         }
 
         if let Some(tail) = state.do_while.take() {
-            self.ctx.loop_depth -= 1;
             let cond = tail.cond_node.clone();
             let loop_node = tail.loop_node.clone();
             self.tasks.push(KtLowerTask::BlockDoWhileAfterCond {
@@ -275,7 +275,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             &state.node,
         );
         record_brace(self.ctx, body_inner, &state.node);
-        let test = break_unless(self.ctx, cond);
+        let test = self.ctx.break_unless(cond);
         let loop_expr = self.ctx.alloc_expr_with_ptr(
             Expr::Loop {
                 body: body_inner,
@@ -402,14 +402,18 @@ impl<'db> KtLowerDriver<'_, 'db> {
         self.last_binding = Some(binding);
     }
 
-    fn start_destructuring_decl(&mut self, node: SyntaxNode) {
+    pub(super) fn start_destructuring_decl(&mut self, node: SyntaxNode) {
         let is_var = node.children_with_tokens().any(
             |it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::KT_VAR_KW),
         );
         let value_node = node.children().find(|c| {
             !matches!(
                 c.kind(),
-                SyntaxKind::KT_MODIFIER_LIST | SyntaxKind::KT_DESTRUCTURING_COMPONENT
+                SyntaxKind::KT_MODIFIER_LIST
+                    | SyntaxKind::KT_DESTRUCTURING_COMPONENT
+                    | SyntaxKind::KT_ANNOTATION
+                    | SyntaxKind::KT_TYPE_PARAM_LIST
+                    | SyntaxKind::KT_CONTEXT_RECEIVER_LIST
             ) && !is_kt_type(c.kind())
         });
         if let Some(val) = value_node {
@@ -435,6 +439,9 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 SyntaxKind::KT_MODIFIER_LIST
                     | SyntaxKind::KT_DESTRUCTURING_DECL
                     | SyntaxKind::KT_PROPERTY_DELEGATE
+                    | SyntaxKind::KT_ANNOTATION
+                    | SyntaxKind::KT_TYPE_PARAM_LIST
+                    | SyntaxKind::KT_CONTEXT_RECEIVER_LIST
             ) && !is_kt_type(c.kind())
         });
         if let Some(val) = value_node {
@@ -509,13 +516,30 @@ impl<'db> KtLowerDriver<'_, 'db> {
         let destr_node = param_node
             .as_ref()
             .and_then(|p| child_node(p, SyntaxKind::KT_DESTRUCTURING_DECL));
-        let iterable_node = node
-            .children()
-            .find(|c| !matches!(c.kind(), SyntaxKind::KT_PARAM | SyntaxKind::KT_BLOCK));
-        let body_node = node
-            .children()
-            .filter(|c| c.kind() != SyntaxKind::KT_PARAM)
-            .nth(1);
+        let mut iterable_node: Option<SyntaxNode> = None;
+        let mut body_node: Option<SyntaxNode> = None;
+        let mut after_rparen = false;
+        for item in node.children_with_tokens() {
+            match item {
+                rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::R_PAREN => {
+                    after_rparen = true;
+                }
+                rowan::NodeOrToken::Node(n) if after_rparen => {
+                    if body_node.is_none() {
+                        body_node = Some(n);
+                    }
+                }
+                rowan::NodeOrToken::Node(n)
+                    if !after_rparen
+                        && !matches!(n.kind(), SyntaxKind::KT_PARAM | SyntaxKind::KT_BLOCK) =>
+                {
+                    if iterable_node.is_none() {
+                        iterable_node = Some(n);
+                    }
+                }
+                _ => {}
+            }
+        }
 
         let state = Box::new(KtForState {
             node: node.clone(),
@@ -525,8 +549,6 @@ impl<'db> KtLowerDriver<'_, 'db> {
             destr_node,
             body_node,
             let_iter: None,
-            next_call: None,
-            param_type_ref: None,
         });
         self.tasks.push(KtLowerTask::ForAfterIterable(state));
         self.push_expr_or_absent(iterable_node, node);
@@ -534,17 +556,18 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     pub(super) fn step_for_after_iterable(&mut self, mut state: Box<KtForState<'db>>) {
         let iterable = self.pop_expr();
-        let iter_call = self.ctx.alloc_expr(
-            Expr::Call {
-                receiver: Some(iterable),
-                method_name: SmolStr::new_inline("iterator"),
-                args: Box::new([]),
-                arg_names: Box::new([]),
-                type_args: Box::new([]),
-                outer: None,
-            },
-            None,
-        );
+        let iter_expr = Expr::Call {
+            receiver: Some(iterable),
+            method_name: SmolStr::new_inline("iterator"),
+            args: Box::new([]),
+            arg_names: Box::new([]),
+            type_args: Box::new([]),
+            outer: None,
+        };
+        let iter_call = match state.iterable_node.as_ref() {
+            Some(site) => self.ctx.alloc_expr_reported_at(iter_expr, site),
+            None => self.ctx.alloc_expr(iter_expr, None),
+        };
         let iterable_range = state.iterable_node.as_ref().and_then(significant_range);
         if let Some(range) = iterable_range {
             self.ctx
@@ -573,10 +596,9 @@ impl<'db> KtLowerDriver<'_, 'db> {
             call
         };
         let has_next_call = step_call(self.ctx, "hasNext");
-        let test = break_unless(self.ctx, has_next_call);
+        let test = self.ctx.break_unless(has_next_call);
         let mut loop_stmts: Vec<StmtId<'db>> = vec![self.ctx.alloc_stmt(Stmt::Expr(test), None)];
         let next_call = step_call(self.ctx, "next");
-        state.next_call = Some(next_call);
 
         self.ctx.push_scope(crate::scopes::ScopeKind::For);
         if let Some(destr_syn) = state.destr_node.take()
@@ -602,57 +624,33 @@ impl<'db> KtLowerDriver<'_, 'db> {
             self.enter_for_body(state);
             return;
         }
-        self.stmts.push(loop_stmts);
         let type_ref = state
             .param_node
             .as_ref()
             .and_then(|p| p.children().find(|c| is_kt_type(c.kind())))
             .map(|t| kt_type_ref(&t));
-        state.param_type_ref = type_ref;
-        if let Some(param_node) = state.param_node.take() {
-            let (pat, default_node) = self.alloc_param_binding(&param_node);
-            self.last_pat = Some(pat);
-            if let Some(default) = default_node {
-                self.tasks.push(KtLowerTask::ForAfterParam(state));
-                self.tasks.push(KtLowerTask::FinishParamDefault { pat });
-                self.tasks.push(KtLowerTask::Expr(default));
-                return;
-            }
-            self.step_for_after_param(state);
-        } else {
-            let absent_pat = self.ctx.absent_pat(&state.node);
-            self.last_pat = Some(absent_pat);
-            self.step_for_after_param(state);
-        }
-    }
-
-    pub(super) fn step_for_after_param(&mut self, state: Box<KtForState<'db>>) {
-        let param = self
-            .last_pat
-            .take()
-            .expect("invariant: ForAfterParam has param pat");
-        let next_call = state
-            .next_call
-            .expect("invariant: next_call set in ForAfterIterable");
+        // Loop parameters cannot declare default values; do not lower any
+        // malformed `= expr` into the enclosing function's `param_defaults`.
+        let param = match state.param_node.take() {
+            Some(param_node) => alloc_param_binding_pat(self.ctx, &param_node),
+            None => self.ctx.absent_pat(&state.node),
+        };
         let stmt = self.ctx.alloc_stmt(
             Stmt::Let {
                 pat: param,
-                type_ref: state.param_type_ref.clone(),
+                type_ref,
                 initializer: Some(next_call),
                 delegate: None,
                 is_mutable: false,
             },
             None,
         );
-        self.stmts
-            .last_mut()
-            .expect("invariant: For has loop_stmts buffer")
-            .push(stmt);
+        loop_stmts.push(stmt);
+        self.stmts.push(loop_stmts);
         self.enter_for_body(state);
     }
 
     fn enter_for_body(&mut self, mut state: Box<KtForState<'db>>) {
-        self.ctx.loop_depth += 1;
         if let Some(body) = state.body_node.take() {
             self.tasks.push(KtLowerTask::ForAfterBody(state));
             self.tasks.push(KtLowerTask::StmtOrBlock(body));
@@ -665,7 +663,6 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     pub(super) fn step_for_after_body(&mut self, state: &KtForState<'db>) {
         let body = self.pop_expr();
-        self.ctx.loop_depth -= 1;
         let mut loop_stmts = self
             .stmts
             .pop()
@@ -720,7 +717,6 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     pub(super) fn step_while_after_cond(&mut self, mut state: Box<KtWhileState<'db>>) {
         state.cond = Some(self.pop_expr());
-        self.ctx.loop_depth += 1;
         if let Some(body) = state.body_node.take() {
             self.tasks.push(KtLowerTask::WhileAfterBody(state));
             self.tasks.push(KtLowerTask::StmtOrBlock(body));
@@ -733,9 +729,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     pub(super) fn step_while_after_body(&mut self, state: &KtWhileState<'db>) {
         let body_inner = self.pop_expr();
-        self.ctx.loop_depth -= 1;
         let cond = state.cond.expect("invariant: cond set in WhileAfterCond");
-        let test = break_unless(self.ctx, cond);
+        let test = self.ctx.break_unless(cond);
         let if_stmt = self.ctx.alloc_stmt(Stmt::Expr(test), None);
         let body_stmt = self.ctx.alloc_stmt(Stmt::Expr(body_inner), None);
         let loop_block = self.ctx.alloc_expr(

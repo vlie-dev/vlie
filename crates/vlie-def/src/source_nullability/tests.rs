@@ -425,3 +425,65 @@ fn candidate_scan_finds_type_use_only_and_shares_unmodified_classes() {
     };
     assert_eq!(nullability(&type_args[0]), Nullable);
 }
+
+#[test]
+fn import_module_nullability_annotation_is_recognized() {
+    use vlie_common::Language;
+
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "/w/nullmod/module-info.java",
+        "module nullness.api { exports org.jspecify.annotations; }",
+        Language::Java,
+    );
+    db.add_file_at(
+        "/w/nullmod/org/jspecify/annotations/Nullable.java",
+        "package org.jspecify.annotations; public @interface Nullable {}",
+        Language::Java,
+    );
+    db.add_file_at(
+        "/w/other/other/Nullable.java",
+        "package other; public @interface Nullable {}",
+        Language::Java,
+    );
+    let (file, _) = db.add_file_at(
+        "/w/app/Use.java",
+        "import module nullness.api; \
+         class Use { \
+             @Nullable String field; \
+             @Nullable String method(@Nullable String p) { return p; } \
+         }",
+        Language::Java,
+    );
+    let (shadowed_by_star, _) = db.add_file_at(
+        "/w/app/Shadowed.java",
+        "import module nullness.api; \
+         import other.*; \
+         class Shadowed { @Nullable String field; }",
+        Language::Java,
+    );
+    db.seal_workspace();
+
+    let tree = source_declarations(db.db(), file);
+    let Item::Class(class) = &tree.items[0] else {
+        panic!("expected Use class");
+    };
+    let MemberItem::Field(field) = &class.members[0] else {
+        panic!("expected field");
+    };
+    let MemberItem::Method(method) = &class.members[1] else {
+        panic!("expected method");
+    };
+    assert_eq!(nullability(&field.type_ref), Nullable);
+    assert_eq!(nullability(method.return_type.as_ref().unwrap()), Nullable);
+    assert_eq!(nullability(&method.params[0].type_ref), Nullable);
+
+    let shadowed_tree = source_declarations(db.db(), shadowed_by_star);
+    let Item::Class(shadowed_class) = &shadowed_tree.items[0] else {
+        panic!("expected Shadowed class");
+    };
+    let MemberItem::Field(shadowed_field) = &shadowed_class.members[0] else {
+        panic!("expected field");
+    };
+    assert_eq!(nullability(&shadowed_field.type_ref), Unknown);
+}

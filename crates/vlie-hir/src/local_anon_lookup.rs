@@ -44,11 +44,11 @@ pub fn anonymous_class_type_id<'db>(
 /// the class's index in that body's `local_classes` or `anonymous_classes`.
 /// `None` for any other origin.
 pub fn declaring_body<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<(FunctionLoc<'db>, u32)> {
-    declaring_body_of(db, tid.origin(db))
+    declaring_body_of(db, tid.origin_ref(db))
 }
 
 /// [`declaring_body`] for a class known by its origin.
-fn declaring_body_of(db: &dyn Db, origin: DeclOrigin) -> Option<(FunctionLoc<'_>, u32)> {
+fn declaring_body_of<'db>(db: &'db dyn Db, origin: &DeclOrigin) -> Option<(FunctionLoc<'db>, u32)> {
     let (file, top_level, nesting, owner, inner, index) = match origin {
         DeclOrigin::Local {
             file,
@@ -57,7 +57,7 @@ fn declaring_body_of(db: &dyn Db, origin: DeclOrigin) -> Option<(FunctionLoc<'_>
             owner,
             inner,
             local_index,
-        } => (file, top_level, nesting, owner, inner, local_index),
+        } => (*file, *top_level, nesting, *owner, inner, *local_index),
         DeclOrigin::Anonymous {
             file,
             top_level,
@@ -65,15 +65,18 @@ fn declaring_body_of(db: &dyn Db, origin: DeclOrigin) -> Option<(FunctionLoc<'_>
             owner,
             inner,
             anon_index,
-        } => (file, top_level, nesting, owner, inner, anon_index),
+        } => (*file, *top_level, nesting, *owner, inner, *anon_index),
         _ => return None,
     };
     let func = FunctionLoc::new(
         db,
         file,
-        top_level.map(|top_level| ItemLoc { top_level, nesting }),
+        top_level.map(|top_level| ItemLoc {
+            top_level,
+            nesting: nesting.clone(),
+        }),
         owner,
-        (!inner.is_empty()).then_some(inner),
+        (!inner.is_empty()).then(|| inner.clone()),
     );
     Some((func, index))
 }
@@ -81,13 +84,13 @@ fn declaring_body_of(db: &dyn Db, origin: DeclOrigin) -> Option<(FunctionLoc<'_>
 /// The canonical `TypeId` of the local or anonymous class whose origin is
 /// `origin`, the one [`local_class_type_id`] or [`anonymous_class_type_id`]
 /// mints for it. `None` for any other origin.
-pub fn body_class_type_id<'db>(db: &'db dyn Db, origin: &DeclOrigin) -> Option<TypeId<'db>> {
+fn body_class_type_id<'db>(db: &'db dyn Db, origin: &DeclOrigin) -> Option<TypeId<'db>> {
     match origin {
         DeclOrigin::Anonymous { .. } => {
             Some(TypeId::new(db, origin.clone(), vlie_salsa::FqName::empty()))
         }
         DeclOrigin::Local { .. } => {
-            let (func, index) = declaring_body_of(db, origin.clone())?;
+            let (func, index) = declaring_body_of(db, origin)?;
             local_class_type_id(db, &crate::function_body(db, func).body, func, index)
         }
         _ => None,
@@ -117,11 +120,11 @@ pub fn inner_method_owner_class<'db>(
     let DeclOrigin::InnerMethodTypeParams {
         class_origin,
         member_index,
-    } = owner.origin(db)
+    } = owner.origin_ref(db)
     else {
         return None;
     };
-    Some((body_class_type_id(db, &class_origin)?, member_index))
+    Some((body_class_type_id(db, class_origin)?, *member_index))
 }
 
 /// The validated owner of the type parameters of the method, constructor, or
@@ -153,7 +156,7 @@ pub fn method_type_param_owner_in_view<'db>(
     member_index: u32,
 ) -> Option<TypeId<'db>> {
     if matches!(
-        class.origin(db),
+        class.origin_ref(db),
         DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
     ) {
         let members = local_or_anon_members(db, class)?;
@@ -268,7 +271,7 @@ pub fn inner_method_member<'db>(
 /// local class declares ahead of its body properties, using the collector's
 /// own typed-AST and normalized-name extraction.
 fn primary_constructor_property_count<'db>(db: &'db dyn Db, tid: TypeId<'db>, name: &str) -> usize {
-    let DeclOrigin::Local { .. } = tid.origin(db) else {
+    let DeclOrigin::Local { .. } = tid.origin_ref(db) else {
         return 0;
     };
     let Some((func, index)) = declaring_body(db, tid) else {
@@ -304,7 +307,7 @@ pub fn inner_member_function<'db>(
     member_index: u32,
 ) -> Option<FunctionLoc<'db>> {
     let (creator, index) = declaring_body(db, class)?;
-    let inner = match class.origin(db) {
+    let inner = match class.origin_ref(db) {
         DeclOrigin::Local { .. } => crate::InnerClass::Local(index),
         DeclOrigin::Anonymous { .. } => crate::InnerClass::Anonymous(index),
         _ => return None,
@@ -362,7 +365,7 @@ pub fn local_or_anon_members<'db>(
     db: &'db dyn Db,
     tid: TypeId<'db>,
 ) -> Option<Box<[vlie_def::MemberItem]>> {
-    match tid.origin(db) {
+    match tid.origin_ref(db) {
         DeclOrigin::Local { .. } => Some(local_class_item(db, tid)?.members),
         DeclOrigin::Anonymous { .. } => anonymous_class_members(db, tid),
         _ => None,
@@ -464,7 +467,7 @@ pub fn local_or_anon_declared_methods<'db>(
     db: &'db dyn Db,
     tid: TypeId<'db>,
 ) -> Option<Vec<(u32, vlie_def::FunctionItem)>> {
-    let (members, implicit_ast_id) = match tid.origin(db) {
+    let (members, implicit_ast_id) = match tid.origin_ref(db) {
         DeclOrigin::Local { .. } => {
             let item = local_class_item(db, tid)?;
             (item.members, Some(item.ast_id))
@@ -491,7 +494,7 @@ pub fn local_or_anon_declared_methods<'db>(
 /// carries synthesized members (record accessors, enum `values()`) and real
 /// parameter types, not just what has a `METHOD_DECL` node.
 pub fn local_class_item<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<vlie_def::ClassItem> {
-    if !matches!(tid.origin(db), DeclOrigin::Local { .. }) {
+    if !matches!(tid.origin_ref(db), DeclOrigin::Local { .. }) {
         return None;
     }
     let (func, local_index) = declaring_body(db, tid)?;
@@ -586,7 +589,7 @@ pub fn local_or_anon_member_type<'db>(
 ) -> Option<TypeId<'db>> {
     let (func, index) = declaring_body(db, owner)?;
     let body = &crate::function_body(db, func).body;
-    let member = match owner.origin(db) {
+    let member = match owner.origin_ref(db) {
         DeclOrigin::Local { .. } => local_member_type_index(body, index, name)?,
         DeclOrigin::Anonymous { .. } => anonymous_member_type_index(body, index, name)?,
         _ => return None,
@@ -606,63 +609,47 @@ pub fn class_type_params<'db>(
     view: vlie_def::ClassViewKey<'db>,
     tid: TypeId<'db>,
 ) -> Arc<[vlie_def::TypeParamDecl]> {
-    if matches!(tid.origin(db), DeclOrigin::InnerMethodTypeParams { .. }) {
-        let source = match tid.origin(db) {
-            DeclOrigin::InnerMethodTypeParams { class_origin, .. } => match *class_origin {
+    match tid.origin_ref(db) {
+        DeclOrigin::InnerMethodTypeParams { class_origin, .. } => {
+            let source = match class_origin.as_ref() {
                 DeclOrigin::Local { file, .. }
                 | DeclOrigin::Anonymous { file, .. }
-                | DeclOrigin::Source(file) => Some(file),
+                | DeclOrigin::Source(file) => Some(*file),
                 _ => None,
-            },
-            _ => None,
-        };
-        return inner_method_type_params(db, tid)
-            .map(|tps| {
-                tps.iter()
-                    .map(|tp| vlie_def::TypeParamDecl {
-                        name: tp.name.clone(),
-                        bounds: tp.bounds.clone(),
-                        variance: tp.variance,
-                        is_reified: tp.is_reified,
-                        is_only_input_types: vlie_def::has_only_input_types(
-                            db,
-                            source,
-                            &tp.annotations,
-                        ),
-                    })
-                    .collect()
-            })
-            .unwrap_or_else(|| Arc::from([]));
+            };
+            inner_method_type_params(db, tid)
+                .map(|tps| type_param_decls(db, source, &tps))
+                .unwrap_or_else(|| Arc::from([]))
+        }
+        DeclOrigin::Local { file, .. } => {
+            let source = Some(*file);
+            declaring_body(db, tid)
+                .and_then(|(func, index)| {
+                    let body = &crate::function_body(db, func).body;
+                    let info = body.local_classes.get(index as usize)?;
+                    Some(type_param_decls(db, source, &info.type_params))
+                })
+                .unwrap_or_else(|| Arc::from([]))
+        }
+        _ => vlie_def::type_decl_in(db, view, tid).type_params(db),
     }
-    if !matches!(tid.origin(db), DeclOrigin::Local { .. }) {
-        return vlie_def::type_decl_in(db, view, tid).type_params(db);
-    }
-    let source = match tid.origin(db) {
-        DeclOrigin::Local { file, .. } => Some(file),
-        _ => None,
-    };
-    declaring_body(db, tid)
-        .and_then(|(func, index)| {
-            let body = &crate::function_body(db, func).body;
-            let info = body.local_classes.get(index as usize)?;
-            Some(
-                info.type_params
-                    .iter()
-                    .map(|tp| vlie_def::TypeParamDecl {
-                        name: tp.name.clone(),
-                        bounds: tp.bounds.clone(),
-                        variance: tp.variance,
-                        is_reified: tp.is_reified,
-                        is_only_input_types: vlie_def::has_only_input_types(
-                            db,
-                            source,
-                            &tp.annotations,
-                        ),
-                    })
-                    .collect(),
-            )
+}
+
+fn type_param_decls(
+    db: &dyn Db,
+    source: Option<FileId>,
+    type_params: &[vlie_def::TypeParam],
+) -> Arc<[vlie_def::TypeParamDecl]> {
+    type_params
+        .iter()
+        .map(|tp| vlie_def::TypeParamDecl {
+            name: tp.name.clone(),
+            bounds: tp.bounds.clone(),
+            variance: tp.variance,
+            is_reified: tp.is_reified,
+            is_only_input_types: vlie_def::has_only_input_types(db, source, &tp.annotations),
         })
-        .unwrap_or_else(|| Arc::from([]))
+        .collect()
 }
 
 /// Whether `tid` is a `DeclOrigin::Local`/`Anonymous` type at all — used to
@@ -682,35 +669,35 @@ pub fn is_local_or_anonymous<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
 /// one unless it is declared `static` or is a member of an interface; an
 /// interface, enum or record is never one. `false` for any other origin.
 pub fn is_inner_body_class<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
-    match tid.origin(db) {
+    match tid.origin_ref(db) {
         DeclOrigin::Anonymous { .. } => true,
         DeclOrigin::Local { .. } => {
-            let Some(item) = local_class_item(db, tid) else {
-                return false;
-            };
-            if item.kind != vlie_def::ClassKind::Class
-                || item.modifiers.contains(vlie_def::Modifiers::STATIC)
-            {
-                return false;
-            }
             let Some((func, index)) = declaring_body(db, tid) else {
                 return false;
             };
             let bwsm = crate::function_body(db, func);
-            let parent = bwsm
-                .body
-                .local_classes
-                .get(index as usize)
-                .and_then(|info| info.parent_local_index);
-            !parent
-                .and_then(|p| local_class_type_id(db, &bwsm.body, func, p))
-                .and_then(|p| local_class_item(db, p))
+            let Some(info) = bwsm.body.local_classes.get(index as usize) else {
+                return false;
+            };
+            if info.kind != vlie_def::ClassKind::Class {
+                return false;
+            }
+            if info
+                .parent_local_index
+                .and_then(|p| bwsm.body.local_classes.get(p as usize))
                 .is_some_and(|p| {
                     matches!(
                         p.kind,
                         vlie_def::ClassKind::Interface | vlie_def::ClassKind::AnnotationDecl
                     )
                 })
+            {
+                return false;
+            }
+            let Some(item) = local_class_item(db, tid) else {
+                return false;
+            };
+            !item.modifiers.contains(vlie_def::Modifiers::STATIC)
         }
         _ => false,
     }

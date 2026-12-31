@@ -36,6 +36,13 @@ pub fn class_init_parts(class_node: &SyntaxNode) -> Vec<SyntaxNode> {
                 !is_literal
             } else {
                 specifier.children().nth(1).is_some()
+                    || specifier.children_with_tokens().any(|c| {
+                        matches!(
+                            c,
+                            rowan::NodeOrToken::Token(t)
+                                if t.kind() == SyntaxKind::IDENT && t.text() == "by"
+                        )
+                    })
             }
         });
     let members = within(child_node(class_node, SyntaxKind::KT_CLASS_BODY)).filter(|member| {

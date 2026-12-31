@@ -63,6 +63,11 @@ class C {
     void afterReturn() { return; n++; }
     void loopAfterDead() { return; while (n > 0) { } }
     void elseAfterDead() { return; if (n > 0) n++; else return; }
+    void ifReturnElseNormalAfterDead() { return; if (n > 0) return; else n++; }
+    void ifReturnNoElseAfterDead() { return; if (n > 0) return; }
+    void switchValueInDoCondAfterDead() {
+        return; do { n++; } while ((switch (n) { default -> true; }));
+    }
     void deadBranches() { if (n > 0) { return; n++; } else { return; } }
     void doAfterDead() { return; do { n++; } while (n > 0); }
     void ruleAfterDead() { switch (n) { default -> { return; n++; } } }
@@ -314,4 +319,19 @@ fn the_end_is_reached_past_dead_code_only_by_a_new_path() {
         assert_eq!(method_body_reachability(name), (false, false, 1), "{name}");
     }
     assert_eq!(method_body_reachability("exprStmt"), (true, true, 0));
+}
+
+#[test]
+fn dead_code_if_preserves_recovery_liveness_symmetrically() {
+    for name in [
+        "elseAfterDead",
+        "ifReturnElseNormalAfterDead",
+        "ifReturnNoElseAfterDead",
+    ] {
+        assert_eq!(method_body_reachability(name), (false, false, 1), "{name}");
+    }
+    assert_eq!(
+        method_body_reachability("switchValueInDoCondAfterDead"),
+        (false, true, 1)
+    );
 }

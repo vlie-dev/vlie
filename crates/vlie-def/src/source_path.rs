@@ -30,10 +30,12 @@ const OTHER_MODULE: u32 = u32::MAX;
 /// The index of the first of `entries` that `path` lies under.
 fn entry_of(entries: &[SmolStr], path: &str) -> Option<usize> {
     entries.iter().position(|entry| {
-        entry.is_empty()
-            || path
-                .strip_prefix(entry.as_str())
-                .is_some_and(|rest| rest.starts_with('/'))
+        let trimmed = entry.trim_end_matches('/');
+        if trimmed.is_empty() {
+            return entry.is_empty() || path.starts_with('/');
+        }
+        path.strip_prefix(trimmed)
+            .is_some_and(|rest| rest.starts_with('/'))
     })
 }
 
@@ -64,9 +66,8 @@ pub(crate) fn distance(
     let table = compilations.compilations(db);
     let module = db.module_assignments()?.module_of(db, file)?;
     if module == from.module {
-        return own_module_closure(table, from)
-            .into_iter()
-            .any(|(id, _)| entry_in(db, id, file).is_some())
+        return own_module_closure(db, compilations, from)
+            .any(|id| entry_in(db, id, file).is_some())
             .then_some(THROUGH_OUTPUT);
     }
     let mut readers = compilations_of(table, &module).peekable();
@@ -139,5 +140,17 @@ mod tests {
         assert_eq!(first(&["src"], "src2/p/C.java"), None);
         assert_eq!(first(&[""], "p/C.java"), Some(0));
         assert_eq!(first(&[], "p/C.java"), None);
+    }
+
+    #[test]
+    fn entry_of_handles_trailing_slash() {
+        let entries = |list: &[&str]| -> Vec<SmolStr> { list.iter().map(SmolStr::new).collect() };
+        let first = |list: &[&str], path: &str| entry_of(&entries(list), path);
+        assert_eq!(first(&["src/"], "src/p/C.java"), Some(0));
+        assert_eq!(first(&["src/"], "src2/p/C.java"), None);
+        assert_eq!(first(&["/"], "/p/C.java"), Some(0));
+        assert_eq!(first(&["/"], "p/C.java"), None);
+        assert_eq!(first(&["a/", "b/"], "b/p/C.java"), Some(1));
+        assert_eq!(first(&["/w/src///"], "/w/src/A.java"), Some(0));
     }
 }

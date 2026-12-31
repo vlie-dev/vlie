@@ -12,6 +12,7 @@ use crate::source_map::{ConventionSite, ConventionSiteKind, CstPtr};
 use crate::{
     AnonMethodInfo, AnonymousClassInfo, Binding, BindingId, Body, BodySourceMap, BodyWithSourceMap,
     Expr, ExprId, FunctionLoc, Label, LabelId, LocalClassInfo, Pat, PatId, Stmt, StmtId, TypeRef,
+    UnaryOp,
 };
 
 /// Mutable lowering state threaded through the entire CST walk.
@@ -23,10 +24,6 @@ pub(crate) struct LoweringCtx<'db> {
     pub(crate) bindings: Arena<Binding<'db>>,
     pub(crate) labels: Arena<Label>,
     pub(crate) source_map: BodySourceMap<'db>,
-    /// Nesting depth of loops (for, while, do-while). Used to validate break/continue.
-    pub(crate) loop_depth: u32,
-    /// Nesting depth of switch expressions (for Java yield validation).
-    pub(crate) switch_depth: u32,
     /// Named label stack: (name, LabelId). Pushed when entering a labeled statement.
     pub(crate) named_labels: Vec<(SmolStr, LabelId)>,
     /// Label of an enclosing Java `LABELED_STMT` or Kotlin `label@` expression
@@ -127,8 +124,6 @@ impl<'db> LoweringCtx<'db> {
             bindings: Arena::new(),
             labels: Arena::new(),
             source_map: BodySourceMap::default(),
-            loop_depth: 0,
-            switch_depth: 0,
             named_labels: Vec::new(),
             pending_label: None,
             func,
@@ -212,26 +207,18 @@ impl<'db> LoweringCtx<'db> {
         self.scopes[idx].bindings.extend(bindings.iter().copied());
     }
 
-    /// Moves the scopes that declare `bindings`, at the level just inside
-    /// `outer`, under the current scope, so the names the current scope sees
-    /// are in scope where those bindings are declared. A switch's case labels
-    /// are lowered before its groups' statements, and a later label is in the
+    /// Moves each scope in `scopes`, at the level just inside `outer`, under
+    /// the current scope, so the names the current scope sees are in scope
+    /// where those scopes' bindings are declared. A switch's case labels are
+    /// lowered before its groups' statements, and a later label is in the
     /// scope of an earlier group's locals (JLS 6.3).
     pub(crate) fn nest_under_current(
         &mut self,
-        bindings: &[BindingId<'db>],
+        scopes: &[la_arena::Idx<ScopeData<'db>>],
         outer: la_arena::Idx<ScopeData<'db>>,
     ) {
         let current = self.current_scope();
-        for &binding in bindings {
-            let Some(mut idx) = self
-                .scopes
-                .iter()
-                .find(|(_, s)| s.bindings.contains(&binding))
-                .map(|(idx, _)| idx)
-            else {
-                continue;
-            };
+        for &(mut idx) in scopes {
             while let Some(parent) = self.scopes[idx].parent {
                 if parent == outer {
                     if idx != current {
@@ -246,6 +233,10 @@ impl<'db> LoweringCtx<'db> {
 
     /// Pop the current scope. Panics in debug builds if the stack would go empty.
     pub(crate) fn pop_scope(&mut self) {
+        debug_assert!(
+            self.scope_stack.len() > 1,
+            "cannot pop the root Function scope"
+        );
         if self.scope_stack.len() > 1 {
             self.scope_stack.pop();
         }
@@ -286,7 +277,7 @@ impl<'db> LoweringCtx<'db> {
     }
 
     /// Record the enclosing scope for the given statement id.
-    pub(crate) fn record_stmt_scope(&mut self, id: StmtId<'db>) {
+    fn record_stmt_scope(&mut self, id: StmtId<'db>) {
         let scope = self.current_scope();
         self.stmt_scopes.insert(id, scope);
     }
@@ -579,6 +570,35 @@ impl<'db> LoweringCtx<'db> {
             None,
         );
         (binding, stmt)
+    }
+
+    /// The loop's own exit test `if (!cond) break`, recorded in
+    /// `Body::loop_condition_tests`.
+    pub(crate) fn break_unless(&mut self, cond: ExprId<'db>) -> ExprId<'db> {
+        let break_expr = self.alloc_expr(
+            Expr::Break {
+                label: None,
+                value: None,
+            },
+            None,
+        );
+        let not_cond = self.alloc_expr(
+            Expr::UnaryOp {
+                expr: cond,
+                op: UnaryOp::Not,
+            },
+            None,
+        );
+        let if_break = self.alloc_expr(
+            Expr::If {
+                condition: not_cond,
+                then_branch: break_expr,
+                else_branch: None,
+            },
+            None,
+        );
+        self.loop_condition_tests.push(if_break);
+        if_break
     }
 
     pub(crate) fn alloc_label(&mut self, name: SmolStr) -> LabelId {

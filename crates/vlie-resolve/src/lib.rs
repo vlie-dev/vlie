@@ -86,9 +86,9 @@ pub mod word_filter;
 pub use convention::{ConventionName, is_component_name, operator_functions, operator_tokens};
 pub use declaration_tokens::{DeclarationPart, for_each_declaration_token, walk_declarations};
 pub use hierarchy::{
-    direct_supertypes_in, inherited_nested_types_in, inherited_nested_types_through, kotlin_side,
-    mapped_kotlin_class, resolve_nested_type_in, resolved_interfaces, resolved_interfaces_in,
-    resolved_nested_type, resolved_nested_types, resolved_superclass, resolved_superclass_in,
+    direct_supertypes_in, inherited_nested_types_in, kotlin_side, mapped_kotlin_class,
+    resolve_nested_type_in, resolved_interfaces, resolved_interfaces_in, resolved_nested_type,
+    resolved_nested_types, resolved_superclass, resolved_superclass_in,
     resolved_supertypes_complete,
 };
 pub use import_map::{
@@ -96,11 +96,10 @@ pub use import_map::{
     set_memo_capacity, uncompletable_prefix,
 };
 pub use receivers::{
-    MemberUse, bound_offers_member, class_inherits_member_type, class_on_path,
-    compute_static_receivers, dsl_markers_of, enclosing_member_type_is_ambiguous,
-    resolve_supertype_ref, resolve_supertype_ref_in, resolve_type_ref_in_class,
-    resolve_type_ref_in_class_in, resolve_type_ref_to_id_in_class_scope, type_var_member_type,
-    type_var_offers_member,
+    MemberUse, bound_offers_member, class_inherits_member_type, class_on_path, dsl_markers_of,
+    enclosing_member_type_is_ambiguous, resolve_supertype_ref, resolve_supertype_ref_in,
+    resolve_type_ref_in_class, resolve_type_ref_in_class_in,
+    resolve_type_ref_to_id_in_class_scope, type_var_member_type, type_var_offers_member,
 };
 pub use resolve::{
     CaptureSite, CapturedLocal, ResolutionFacts, SwitchFacts, UseSite, WrittenFacts, capture_scope,

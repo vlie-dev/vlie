@@ -443,7 +443,7 @@ fn when_cases<'db>(db: &'db dyn Db, from: vlie_salsa::FileId, ty: Type<'db>) -> 
             vlie_def::DeclKind::Error => return WhenDomain::Unreadable,
             vlie_def::DeclKind::Enum => {
                 cases.extend(decl.members(db).iter().filter_map(|member| {
-                    matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant { .. })
+                    matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant)
                         .then_some(WhenCase::Enum(MemberId::new(id, member.member_index)))
                 }));
             }

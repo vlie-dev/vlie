@@ -484,8 +484,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         if let Some(record) = right.filter(|r| r.kind() == SyntaxKind::RECORD_PATTERN) {
             let target_type = record
                 .children()
-                .next()
-                .filter(|c| is_java_type(c.kind()))
+                .find(|c| is_java_type(c.kind()))
                 .map(|t| java_type_ref(&t))
                 .unwrap_or(TypeRef::Error);
             self.ctx.push_scope(ScopeKind::Pattern);

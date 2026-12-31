@@ -213,12 +213,11 @@ impl<'db> Lookup<'_, 'db> {
         crate::counters::NAMES_RESOLVED.incr();
         // Constant evaluation and temporary scope views may supply their
         // own arenas. A numeric scope alone cannot identify its owner.
-        let cached = db
-            .lookup_file(self.func.file(db))
+        let cached = (self.accepts.is_none() && self.default_imports)
+            .then(|| db.lookup_file(self.func.file(db)))
+            .flatten()
             .filter(|&file| {
-                self.accepts.is_none()
-                    && self.default_imports
-                    && std::ptr::eq(self.imports, file_import_map(db, file).as_ref())
+                std::ptr::eq(self.imports, file_import_map(db, file).as_ref())
                     && std::ptr::eq(self.body, vlie_hir::function_body(db, self.func).as_ref())
             })
             .and_then(|_| {

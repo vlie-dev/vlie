@@ -161,8 +161,6 @@ pub enum CompletionCandidateKind<'db> {
     },
     /// A type declaration (class, interface, enum, object, …).
     Type(TypeId<'db>),
-    /// A package prefix.
-    Package(PackageName),
     /// A Kotlin extension member whose receiver type is known.
     Extension {
         receiver: TypeId<'db>,

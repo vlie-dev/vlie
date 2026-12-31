@@ -9,16 +9,15 @@ use std::sync::Arc;
 use vlie_salsa::{Db, FileId, TypeId};
 use vlie_stubs::MemberKind;
 use vlie_stubs::kotlin_model::{
-    KotlinClassifier, KotlinMemberInfo, KotlinProperty, KotlinPropertyRole, KotlinType,
-    KotlinTypeParameter, KotlinTypeProjection, KotlinVariance,
+    KotlinAnnotationValue, KotlinClassifier, KotlinMemberInfo, KotlinModality, KotlinProperty,
+    KotlinPropertyRole, KotlinType, KotlinTypeParameter, KotlinTypeProjection, KotlinVariance,
 };
-
-use vlie_stubs::kotlin_model::KotlinModality;
 use vlie_types::constant::{Constant, UnsignedType};
 
 use crate::item_tree::{Name, Nullability, TypeRef, WildcardBound};
 
-use super::{SupertypeTypeArg, TypeDecl, TypeDeclKind, TypeParamDecl, map_kotlin_variance};
+use super::bytecode_mapping::map_kotlin_variance;
+use super::{SupertypeTypeArg, TypeDecl, TypeDeclKind, TypeParamDecl};
 
 /// What Kotlin metadata declares a class-file member to be.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -344,7 +343,7 @@ fn kotlin_constant_value(property: &KotlinProperty, value: Constant) -> Option<C
     Some(Constant::Unsigned(ty.from_bits(bits)))
 }
 
-pub(super) fn parameter(p: &KotlinTypeParameter) -> TypeParamDecl {
+fn parameter(p: &KotlinTypeParameter) -> TypeParamDecl {
     TypeParamDecl {
         name: Name::new(p.name.clone()),
         bounds: p.upper_bounds.iter().map(declared).collect(),
@@ -372,14 +371,25 @@ fn argument(arg: &KotlinTypeProjection) -> TypeRef {
     }
 }
 
+fn context_param_count(ty: &KotlinType) -> usize {
+    ty.annotations
+        .iter()
+        .find(|ann| ann.class == "kotlin.ContextFunctionTypeParams")
+        .and_then(|ann| {
+            ann.arguments
+                .iter()
+                .find(|(name, _)| name == "count")
+                .or_else(|| ann.arguments.first())
+        })
+        .and_then(|(_, val)| match val {
+            KotlinAnnotationValue::Int(n) => usize::try_from(*n).ok(),
+            _ => None,
+        })
+        .unwrap_or(0)
+}
+
 /// Converts a decoded Kotlin metadata type to its source-level declaration type.
 pub fn declared(ty: &KotlinType) -> TypeRef {
-    let path = match &ty.classifier {
-        KotlinClassifier::Class(name)
-        | KotlinClassifier::TypeAlias(name)
-        | KotlinClassifier::TypeParameter { name, .. } => name.as_str(),
-        KotlinClassifier::Unresolved => return TypeRef::Error,
-    };
     let nullable = if ty.flexible_upper_bound.is_some() {
         Nullability::Unknown
     } else if ty.nullable {
@@ -387,11 +397,25 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
     } else {
         Nullability::NotNull
     };
-    let mut segments = path.split(['.', '$']);
-    let Some(simple) = segments.next_back() else {
-        return TypeRef::Error;
+    let (qualifier, simple): (Box<[Name]>, &str) = match &ty.classifier {
+        KotlinClassifier::TypeParameter { name, .. } => (Box::default(), name.as_str()),
+        KotlinClassifier::Class(path) | KotlinClassifier::TypeAlias(path) => {
+            let (pkg, class_part) = super::split_stub_fqn(path);
+            let mut segments = super::binary_class_segments(class_part);
+            let simple = segments.pop().unwrap_or(class_part);
+            let qualifier: Box<[Name]> = pkg
+                .split('.')
+                .filter(|s| !s.is_empty())
+                .chain(segments)
+                .map(Name::new)
+                .collect();
+            (qualifier, simple)
+        }
+        KotlinClassifier::Unresolved => return TypeRef::Error,
     };
-    let qualifier: Box<[_]> = segments.map(Name::new).collect();
+    if simple.is_empty() {
+        return TypeRef::Error;
+    }
     let mut qualifier_args = Vec::new();
     if ty.outer.is_some() {
         qualifier_args.resize_with(qualifier.len(), Box::default);
@@ -406,6 +430,8 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
         let mut values: Vec<_> = ty.function_arguments().into_iter().map(argument).collect();
         // There is one argument at least, the result.
         let result = values.pop().unwrap_or(TypeRef::Error);
+        let ctx_count = context_param_count(ty).min(values.len());
+        let context: Box<[TypeRef]> = values.drain(..ctx_count).collect();
         let mut values = values.into_iter();
         let receiver = if ty.is_extension_function_type() {
             values.next().map(Box::new)
@@ -413,7 +439,7 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
             None
         };
         return TypeRef::Function {
-            context: Box::default(),
+            context,
             receiver,
             params: values.collect(),
             ret: Box::new(result),
@@ -663,15 +689,18 @@ fn supertype_function_arg<'db>(
         .map(|(arg, written)| state_nullness(db, arg, written))
         .collect();
     let ret = Arc::new(values.pop()?);
+    let ctx_count = context_param_count(ty).min(values.len());
+    let context: Vec<SupertypeTypeArg<'db>> = values.drain(..ctx_count).collect();
     let mut values = values.into_iter();
     let receiver = if ty.is_extension_function_type() {
         values.next().map(Arc::new)
     } else {
         None
     };
+    let params: Arc<[SupertypeTypeArg<'db>]> = context.into_iter().chain(values).collect();
     Some(SupertypeTypeArg::Function {
         receiver,
-        params: values.collect(),
+        params,
         ret,
         suspend,
     })

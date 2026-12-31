@@ -24,6 +24,8 @@ mod kind;
 pub(crate) mod members;
 pub(crate) mod sites;
 mod stmt;
+#[cfg(test)]
+mod tests;
 mod when;
 
 // ── Entry points ──────────────────────────────────────────────────────────────
@@ -77,7 +79,7 @@ pub(crate) fn lower_context_params<'db>(
             let pat = if anonymous {
                 ctx.alloc_pat_with_ptr(Pat::Wild, &param)
             } else {
-                lower_param(ctx, &param)
+                alloc_param_binding_pat(ctx, &param)
             };
             Some((pat, kind::kt_type_ref(&ty)))
         })
@@ -102,11 +104,12 @@ pub(crate) fn lower_param_types(func_node: &SyntaxNode) -> Box<[Option<vlie_def:
         .into_boxed_slice()
 }
 
-/// Lower the parameter `node`, and its default value, which may read it and
-/// the parameters before it, to [`LoweringCtx::param_defaults`]. A
-/// constructor's `var` can be assigned in the class's initializers, which
-/// name the property it declares.
-pub(super) fn lower_param<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> PatId<'db> {
+/// Allocate the binding and `Pat::Bind` for parameter `node` without
+/// lowering any default-value expression.
+pub(super) fn alloc_param_binding_pat<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+) -> PatId<'db> {
     let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"));
     let is_mutable = node
         .children_with_tokens()
@@ -120,13 +123,21 @@ pub(super) fn lower_param<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) ->
         Some(ptr_of(node)),
         node_ident_range(node),
     );
-    let pat = ctx.alloc_pat_with_ptr(
+    ctx.alloc_pat_with_ptr(
         Pat::Bind {
             binding,
             subpat: None,
         },
         node,
-    );
+    )
+}
+
+/// Lower the parameter `node`, and its default value, which may read it and
+/// the parameters before it, to [`LoweringCtx::param_defaults`]. A
+/// constructor's `var` can be assigned in the class's initializers, which
+/// name the property it declares.
+pub(super) fn lower_param<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> PatId<'db> {
+    let pat = alloc_param_binding_pat(ctx, node);
     if let Some(default) = param_default_node(node) {
         let default = expr::lower_expr(ctx, &default);
         ctx.param_defaults.push((pat, default));
@@ -209,18 +220,35 @@ pub(super) fn lower_script_statements<'db>(
     root: &SyntaxNode,
 ) -> ExprId<'db> {
     let mut stmts = Vec::new();
-    for child in root.children().filter(|node| {
-        vlie_parser::ast::kotlin::KtExpr::cast(node.clone()).is_some()
-            || matches!(
-                node.kind(),
-                SyntaxKind::KT_ASSIGNMENT_STMT
-                    | SyntaxKind::KT_FOR_STMT
-                    | SyntaxKind::KT_WHILE_STMT
-                    | SyntaxKind::KT_DO_WHILE_STMT
-            )
-    }) {
-        let expr = lower_stmt_or_expr(ctx, &child);
-        stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
+    let mut opened = 0usize;
+    for child in root.children() {
+        match child.kind() {
+            SyntaxKind::KT_DESTRUCTURING_DECL => {
+                driver::run_destructuring_decl(ctx, &child, &mut stmts);
+                opened += 1;
+            }
+            SyntaxKind::KT_PROPERTY_DECL
+                if child_node(&child, SyntaxKind::KT_DESTRUCTURING_DECL).is_some() =>
+            {
+                driver::run_destructuring_decl(ctx, &child, &mut stmts);
+                opened += 1;
+            }
+            SyntaxKind::KT_ASSIGNMENT_STMT
+            | SyntaxKind::KT_FOR_STMT
+            | SyntaxKind::KT_WHILE_STMT
+            | SyntaxKind::KT_DO_WHILE_STMT => {
+                let expr = lower_stmt_or_expr(ctx, &child);
+                stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
+            }
+            _ if vlie_parser::ast::kotlin::KtExpr::cast(child.clone()).is_some() => {
+                let expr = lower_stmt_or_expr(ctx, &child);
+                stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
+            }
+            _ => {}
+        }
+    }
+    for _ in 0..opened {
+        ctx.pop_scope();
     }
     ctx.alloc_expr_with_ptr(
         Expr::Block {
@@ -431,7 +459,10 @@ pub(super) fn destructured_component<'db>(
             outer: None,
         },
     };
-    ctx.alloc_expr(access, None)
+    match &value.site {
+        Some(site) => ctx.alloc_expr_reported_at(access, site),
+        None => ctx.alloc_expr(access, None),
+    }
 }
 
 pub(super) fn lower_kt_destructuring_component<'db>(

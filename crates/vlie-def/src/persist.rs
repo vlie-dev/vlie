@@ -28,7 +28,7 @@
 
 use std::marker::PhantomData;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
 use rkyv::rancor::Error;
@@ -54,32 +54,6 @@ pub use handles::{Presence, attach, load, present_masks, probe, probe_paths};
 pub use workspace::{
     workspace_store_dir, workspace_store_dir_for_toolchain, workspace_store_dir_in,
 };
-
-/// Inspect the workspace index store for this project.
-///
-/// # Errors
-/// Returns a store error when inspection fails.
-pub fn workspace_cache_status(project_root: &Path) -> Result<vlie_store::StoreStatus, StoreError> {
-    vlie_store::inspect(&workspace_store_dir(project_root))
-}
-
-/// Clear the workspace index store for this project.
-///
-/// # Errors
-/// Returns a store error when maintenance fails.
-pub fn clear_workspace_cache(project_root: &Path) -> Result<(), StoreError> {
-    vlie_store::clear(&workspace_store_dir(project_root))
-}
-
-/// Physically compact the workspace index store for this project.
-///
-/// # Errors
-/// Returns a store error when maintenance fails.
-pub fn compact_workspace_cache(
-    project_root: &Path,
-) -> Result<vlie_store::CompactReport, StoreError> {
-    vlie_store::compact(&workspace_store_dir(project_root))
-}
 
 /// One index computed from one file and stored under its content hash, with
 /// the file's place in the worktree where its table is keyed by path.
@@ -290,9 +264,7 @@ fn encoded<I: PerFileIndex>(value: &I::Value) -> Result<Vec<u8>, StoreError> {
 }
 
 fn decoded<I: PerFileIndex>(bytes: &[u8]) -> Result<I::Value, Error> {
-    let mut aligned = AlignedVec::<16>::with_capacity(bytes.len());
-    aligned.extend_from_slice(bytes);
-    rkyv::from_bytes::<I::Value, Error>(&aligned)
+    rkyv::from_bytes::<I::Value, Error>(bytes)
 }
 
 /// Decode a value read from the store, where an invalid archive means the
@@ -438,25 +410,33 @@ pub fn open_workspace_store_for_model_in(
     }
 }
 
+/// The running executable's size and modification time, read once per process.
+fn current_exe_fingerprint() -> (u64, u128) {
+    static FINGERPRINT: OnceLock<(u64, u128)> = OnceLock::new();
+    *FINGERPRINT.get_or_init(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .map(|meta| {
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos());
+                (meta.len(), mtime)
+            })
+            .unwrap_or_default()
+    })
+}
+
 /// `format` combined with the running executable's size and modification
 /// time, so any rebuild invalidates the stored values.
 fn build_version(format: u32) -> u32 {
-    let exe = std::env::current_exe()
-        .ok()
-        .and_then(|path| std::fs::metadata(path).ok())
-        .map(|meta| {
-            let mtime = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_nanos());
-            (meta.len(), mtime)
-        })
-        .unwrap_or_default();
-    let mut bytes = Vec::with_capacity(28);
-    bytes.extend_from_slice(&format.to_le_bytes());
-    bytes.extend_from_slice(&exe.0.to_le_bytes());
-    bytes.extend_from_slice(&exe.1.to_le_bytes());
+    let (exe_len, exe_mtime) = current_exe_fingerprint();
+    let mut bytes = [0u8; 28];
+    bytes[..4].copy_from_slice(&format.to_le_bytes());
+    bytes[4..12].copy_from_slice(&exe_len.to_le_bytes());
+    bytes[12..28].copy_from_slice(&exe_mtime.to_le_bytes());
     // The low 32 bits of a 64-bit hash are enough to tell builds apart.
     xxhash_rust::xxh3::xxh3_64(&bytes) as u32
 }
@@ -492,28 +472,40 @@ impl PersistedReader for MemoryReader {
 pub fn carry_item_trees(db: &mut dyn Db, store: Option<&Arc<CheckoutStore>>, files: &[SourceFile]) {
     let index = erased::<ItemTreeIndex>();
     if let Some(store) = store {
-        match persist(db, store, files, &[index]) {
-            Ok(_) if load(db, store, files, &[index]) == files.len() => return,
-            Ok(_) => {}
-            Err(error) => tracing::warn!(%error, "keeping item trees in memory"),
+        if let Err(error) = persist(db, store, files, &[index]) {
+            tracing::warn!(%error, "keeping item trees in memory");
         }
+        load(db, store, files, &[index]);
     }
 
     let mut trees = FxHashMap::default();
     let mut handles = Vec::new();
     for &file in files {
-        let bytes = match index.encode(db, file) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                tracing::warn!(%error, "an item tree is extracted again after a rebuild");
-                continue;
-            }
-        };
         let hash = file.content_hash(db);
+        if hash.is_unknown() {
+            continue;
+        }
+        if file.persisted(db).is_some_and(|handle| {
+            handle.content_hash == hash && handle.has_table(ItemTreeIndex::TABLE.bit())
+        }) {
+            continue;
+        }
         let reading = reading(file.language(db), file.path(db));
-        let key = entry_key(index.table(), &hash, reading, || [0; 16]);
-        trees.insert(key.into_boxed_slice(), bytes.into_boxed_slice());
+        let key = entry_key(index.table(), &hash, reading, || [0; 16]).into_boxed_slice();
+        if !trees.contains_key(&key) {
+            let bytes = match index.encode(db, file) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    tracing::warn!(%error, "an item tree is extracted again after a rebuild");
+                    continue;
+                }
+            };
+            trees.insert(key, bytes.into_boxed_slice());
+        }
         handles.push((file, hash));
+    }
+    if handles.is_empty() {
+        return;
     }
     let reader: Arc<dyn PersistedReader> = Arc::new(MemoryReader { trees });
     for (file, content_hash) in handles {

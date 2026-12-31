@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use smol_str::SmolStr;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile};
 
 use crate::api_model::FileContext;
@@ -16,9 +16,9 @@ use crate::item_tree::{
     Nullability, ParamItem, TypeRef, Variance, Visibility,
 };
 use crate::{
-    ClassViewKey, DeclKind, ItemLoc, classpath_type_id_from, declared_nested_type_id_in,
-    locate_class_path, navigate_class_item, queries::item_tree, type_decl_in, visible_types,
-    workspace_type_index,
+    ClassViewKey, DeclKind, ItemLoc, class_copy_named, classpath_type_id_from,
+    declared_nested_type_id_in, locate_class_path, navigate_class_item, queries::item_tree,
+    type_decl_in, visible_types, workspace_type_index,
 };
 
 const SERIALIZABLE: &str = "kotlinx.serialization.Serializable";
@@ -29,8 +29,12 @@ const SERIALIZER: &str = "kotlinx.serialization.KSerializer";
 #[salsa::tracked(returns(ref))]
 pub(crate) fn kotlin_declarations(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
     let base = item_tree(db, file);
+    if !has_any_annotated_class(&base.items) {
+        return base.clone();
+    }
     let file_id = file.file_id(db);
     let view = ClassViewKey::of_file(db, file_id);
+    let check_meta = serialization_runtime_present(db, view);
     let context = FileContext::of_tree(db, view, file.language(db), base);
     let package: Vec<Name> = base
         .package
@@ -46,35 +50,41 @@ pub(crate) fn kotlin_declarations(db: &dyn Db, file: SourceFile) -> Arc<ItemTree
                 class.as_ref(),
                 ItemLoc::top_level(index as u32),
                 package.clone(),
+                None,
             )),
             _ => None,
         })
         .collect();
     let mut targets = Vec::new();
-    while let Some((class, loc, mut path)) = pending.pop() {
+    while let Some((class, loc, mut path, precomputed)) = pending.pop() {
         db.unwind_if_revision_cancelled();
         let Some(name) = &class.name else { continue };
         path.push(name.clone());
-        if should_generate(db, file_id, &context, class) {
+        let generate = precomputed
+            .unwrap_or_else(|| should_generate(db, file_id, &context, class, check_meta));
+        let mut companion_serializable = false;
+        for (index, member) in class.members.iter().enumerate() {
+            let MemberItem::Nested(nested) = member else {
+                continue;
+            };
             // A companion that is itself serializable owns its serializer,
             // even when its enclosing class is also serializable.
-            let companion_serializable = class.members.iter().any(|member| {
-                matches!(member, MemberItem::Nested(nested)
-                    if nested.kind == ClassKind::CompanionObject
-                        && should_generate(db, file_id, &context, nested))
-            });
-            if !companion_serializable {
-                targets.push((loc.clone(), path.clone()));
-            }
+            let nested_precomputed = if generate && nested.kind == ClassKind::CompanionObject {
+                let nested_gen = should_generate(db, file_id, &context, nested, check_meta);
+                companion_serializable |= nested_gen;
+                Some(nested_gen)
+            } else {
+                None
+            };
+            pending.push((
+                nested.as_ref(),
+                loc.clone().nested(index as u32),
+                path.clone(),
+                nested_precomputed,
+            ));
         }
-        for (index, member) in class.members.iter().enumerate() {
-            if let MemberItem::Nested(nested) = member {
-                pending.push((
-                    nested.as_ref(),
-                    loc.clone().nested(index as u32),
-                    path.clone(),
-                ));
-            }
+        if generate && !companion_serializable && !already_declares_serializer(class) {
+            targets.push((loc, path));
         }
     }
     // Only copy the paths of classes which receive generated declarations.
@@ -86,6 +96,70 @@ pub(crate) fn kotlin_declarations(db: &dyn Db, file: SourceFile) -> Arc<ItemTree
         append_serializer(class, &path);
     }
     tree
+}
+
+fn has_any_annotated_class(items: &[Item]) -> bool {
+    let mut pending = Vec::new();
+    for item in items {
+        let Item::Class(class) = item else { continue };
+        if !class.annotations.is_empty() {
+            return true;
+        }
+        for member in &class.members {
+            if let MemberItem::Nested(nested) = member {
+                pending.push(nested.as_ref());
+            }
+        }
+    }
+    while let Some(class) = pending.pop() {
+        if !class.annotations.is_empty() {
+            return true;
+        }
+        for member in &class.members {
+            if let MemberItem::Nested(nested) = member {
+                pending.push(nested.as_ref());
+            }
+        }
+    }
+    false
+}
+
+fn serialization_runtime_present(db: &dyn Db, view: ClassViewKey<'_>) -> bool {
+    let index = workspace_type_index(db);
+    if !index
+        .lookup("kotlinx.serialization", "Serializable")
+        .is_empty()
+        || !index
+            .lookup("kotlinx.serialization", "MetaSerializable")
+            .is_empty()
+    {
+        return true;
+    }
+    class_copy_named(db, view, SERIALIZABLE).is_some()
+        || class_copy_named(db, view, META_SERIALIZABLE).is_some()
+}
+
+fn has_serializer_method(class: &ClassItem) -> bool {
+    class.members.iter().any(|member| {
+        matches!(member, MemberItem::Method(method) if method.name.as_str() == "serializer")
+    })
+}
+
+fn already_declares_serializer(class: &ClassItem) -> bool {
+    if matches!(class.kind, ClassKind::Object | ClassKind::CompanionObject) {
+        has_serializer_method(class)
+    } else {
+        class
+            .members
+            .iter()
+            .find_map(|member| match member {
+                MemberItem::Nested(nested) if nested.kind == ClassKind::CompanionObject => {
+                    Some(nested.as_ref())
+                }
+                _ => None,
+            })
+            .is_some_and(has_serializer_method)
+    }
 }
 
 fn class_at_mut<'a>(tree: &'a mut ItemTree, loc: &ItemLoc) -> Option<&'a mut ClassItem> {
@@ -119,7 +193,11 @@ fn should_generate(
     file: FileId,
     context: &FileContext<'_>,
     class: &ClassItem,
+    check_meta: bool,
 ) -> bool {
+    if class.modifiers.contains(Modifiers::INNER) {
+        return false;
+    }
     let ordinary = matches!(
         class.kind,
         ClassKind::Class | ClassKind::Enum | ClassKind::Object | ClassKind::CompanionObject
@@ -135,7 +213,7 @@ fn should_generate(
         if name == SERIALIZABLE {
             ordinary || !annotation.arguments.is_empty()
         } else {
-            ordinary && has_meta_serializable(db, file, &name)
+            ordinary && check_meta && has_meta_serializable(db, file, &name)
         }
     })
 }
@@ -240,7 +318,7 @@ fn append_serializer(class: &mut ClassItem, path: &[Name]) {
         .iter()
         .enumerate()
         .map(|(index, arg)| ParamItem {
-            name: Name::new(format!("typeSerial{index}")),
+            name: Name::new(format_smolstr!("typeSerial{index}")),
             type_ref: serializer_type(arg.clone()),
             has_default: false,
             annotations: Box::default(),
@@ -295,4 +373,111 @@ fn append_member(class: &mut ClassItem, member: MemberItem) {
     let mut members = std::mem::take(&mut class.members).into_vec();
     members.push(member);
     class.members = members.into_boxed_slice();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    fn add_serialization_runtime(db: &mut TestDb) {
+        db.add_kotlin(
+            "package kotlinx.serialization\n\
+             annotation class Serializable\n\
+             annotation class MetaSerializable\n\
+             interface KSerializer<T>\n",
+        );
+    }
+
+    fn nested_class<'a>(class: &'a ClassItem, name: &str) -> Option<&'a ClassItem> {
+        class.members.iter().find_map(|member| match member {
+            MemberItem::Nested(nested)
+                if nested.name.as_ref().is_some_and(|n| n.as_str() == name) =>
+            {
+                Some(nested.as_ref())
+            }
+            _ => None,
+        })
+    }
+
+    fn serializer_count(class: &ClassItem) -> usize {
+        class
+            .members
+            .iter()
+            .filter(|member| {
+                matches!(member, MemberItem::Method(m) if m.name.as_str() == "serializer")
+            })
+            .count()
+    }
+
+    #[test]
+    fn inner_class_does_not_get_generated_serializer() {
+        let mut db = TestDb::new();
+        add_serialization_runtime(&mut db);
+        let (file, _) = db.add_kotlin(
+            "import kotlinx.serialization.Serializable\n\
+             class Outer {\n\
+                 @Serializable inner class Inner\n\
+                 @Serializable class Nested\n\
+             }\n",
+        );
+        db.seal_workspace();
+
+        let tree = kotlin_declarations(db.db(), file);
+        let Item::Class(outer) = &tree.items[0] else {
+            panic!("expected Outer");
+        };
+        let inner = nested_class(outer, "Inner").expect("Inner");
+        assert!(nested_class(inner, "Companion").is_none());
+        assert_eq!(serializer_count(inner), 0);
+
+        let nested = nested_class(outer, "Nested").expect("Nested");
+        let companion = nested_class(nested, "Companion").expect("generated Companion");
+        assert_eq!(serializer_count(companion), 1);
+    }
+
+    #[test]
+    fn existing_serializer_is_not_duplicated() {
+        let mut db = TestDb::new();
+        add_serialization_runtime(&mut db);
+        let (file, _) = db.add_kotlin(
+            "import kotlinx.serialization.Serializable\n\
+             import kotlinx.serialization.KSerializer\n\
+             @Serializable class WithCompanion {\n\
+                 companion object {\n\
+                     fun serializer(): KSerializer<WithCompanion> = TODO()\n\
+                 }\n\
+             }\n\
+             @Serializable object Singleton {\n\
+                 fun serializer(): KSerializer<Singleton> = TODO()\n\
+             }\n",
+        );
+        db.seal_workspace();
+
+        let raw = item_tree(db.db(), file);
+        let tree = kotlin_declarations(db.db(), file);
+        assert!(Arc::ptr_eq(raw, tree));
+
+        let Item::Class(with_companion) = &tree.items[0] else {
+            panic!("expected WithCompanion");
+        };
+        let companion = nested_class(with_companion, "Companion").expect("Companion");
+        assert_eq!(serializer_count(companion), 1);
+
+        let Item::Class(singleton) = &tree.items[1] else {
+            panic!("expected Singleton");
+        };
+        assert_eq!(serializer_count(singleton), 1);
+    }
+
+    #[test]
+    fn unannotated_kotlin_file_shares_raw_tree() {
+        let mut db = TestDb::new();
+        let (file, _) = db.add_kotlin("class Plain { class Nested; fun f() {} }");
+        db.seal_workspace();
+
+        let raw = item_tree(db.db(), file);
+        let tree = kotlin_declarations(db.db(), file);
+        assert!(Arc::ptr_eq(raw, tree));
+    }
 }

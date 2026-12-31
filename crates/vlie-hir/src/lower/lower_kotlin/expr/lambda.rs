@@ -11,9 +11,9 @@ use vlie_parser::SyntaxNode;
 
 use super::super::super::{LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of};
 use super::super::kind::{is_kt_type, kt_type_after_colon, kt_type_args, kt_type_ref};
-use super::super::{Destructured, destructured_component};
+use super::super::{Destructured, destructured_component, lower_kt_destructuring_component};
 use crate::source_map::CstPtr;
-use crate::{Binding, Expr, ExprId, Pat, PatId, Stmt, StmtId};
+use crate::{Binding, ConventionSiteKind, Expr, ExprId, Pat, PatId, Stmt, StmtId};
 
 /// Lower one `KT_LAMBDA_PARAM`. A destructuring lambda parameter (`(a, b)`,
 /// `[a, b]`, or name-based forms) binds a synthetic anonymous parameter and
@@ -83,14 +83,14 @@ fn lower_kt_lambda_destructuring_components<'db>(
         let tokens: Vec<_> = destr
             .children_with_tokens()
             .filter(|element| {
-                !matches!(
-                    element.kind(),
-                    SyntaxKind::WHITESPACE
-                        | SyntaxKind::L_PAREN
-                        | SyntaxKind::L_BRACKET
-                        | SyntaxKind::R_PAREN
-                        | SyntaxKind::R_BRACKET
-                )
+                !element.kind().is_trivia()
+                    && !matches!(
+                        element.kind(),
+                        SyntaxKind::L_PAREN
+                            | SyntaxKind::L_BRACKET
+                            | SyntaxKind::R_PAREN
+                            | SyntaxKind::R_BRACKET
+                    )
             })
             .collect();
         for (index, group) in tokens
@@ -103,11 +103,7 @@ fn lower_kt_lambda_destructuring_components<'db>(
         return;
     }
     for (index, component) in components.enumerate() {
-        let group: Vec<_> = component
-            .children_with_tokens()
-            .filter(|c| c.kind() != SyntaxKind::WHITESPACE)
-            .collect();
-        lower_lambda_destructuring_component(ctx, &group, index, value, stmts);
+        lower_kt_destructuring_component(ctx, &component, Some(value), index, false, stmts);
     }
 }
 
@@ -182,6 +178,9 @@ fn lower_lambda_destructuring_component<'db>(
     };
     let pat = ctx.alloc_pat(pattern, Some(binding_ptr.clone()));
     let access = destructured_component(ctx, value, index, selected_name);
+    if matches!(ctx.exprs[access], Expr::Call { .. }) {
+        ctx.record_convention_site(access, binding_range, ConventionSiteKind::Unnamed);
+    }
     stmts.push(ctx.alloc_stmt(
         Stmt::Let {
             pat,

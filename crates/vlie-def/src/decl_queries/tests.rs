@@ -858,3 +858,99 @@ fn a_files_declared_view_is_its_compilations() {
         ClassViewKey::of_file(db, kotlin).declared() == ClassViewKey::of_kotlin_compilation(db, id)
     );
 }
+
+#[test]
+fn multifile_part_in_own_output_is_shadowed_by_source_facade() {
+    use std::collections::BTreeMap;
+
+    let jar_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-stubs/tests/fixtures/kotlin-multifile-assertions.jar");
+    let hash = *vlie_common::ContentHash::of_archive(&jar_path)
+        .expect("fixture jar hash")
+        .as_bytes();
+    let mut fixture = TestDb::new();
+    let (_, src_file) = fixture.add_file_at(
+        "src/lib/multifile/Assertions.kt",
+        "@file:JvmName(\"AssertionsKt\")\n\
+         @file:JvmMultifileClass\n\
+         package lib.multifile\n\
+         fun fromSource(): Int = 1\n",
+        vlie_salsa::Language::Kotlin,
+    );
+    let (_, other_file) = fixture.add_file_at(
+        "other/Use.kt",
+        "package other\nfun use() {}\n",
+        vlie_salsa::Language::Kotlin,
+    );
+    fixture.seal_workspace();
+
+    let classpath = vlie_salsa::ClasspathInput::new(
+        fixture.db(),
+        Arc::from([vlie_salsa::JarEntry::new(jar_path.clone(), hash)]),
+    );
+    fixture.db_mut().set_classpath(classpath);
+
+    let app_comp = vlie_salsa::CompilationId {
+        module: SmolStr::new("app"),
+        name: SmolStr::new("main"),
+    };
+    let other_comp = vlie_salsa::CompilationId {
+        module: SmolStr::new("other"),
+        name: SmolStr::new("main"),
+    };
+    let kotlinc = Arc::new(vlie_salsa::KotlincOptions {
+        raw_args: vec![
+            "-d".to_owned(),
+            format!("{}/./", jar_path.display()),
+        ],
+        ..Default::default()
+    });
+    let assignments = vlie_salsa::ModuleAssignments::new(
+        fixture.db(),
+        BTreeMap::from([
+            (src_file, SmolStr::new("app")),
+            (other_file, SmolStr::new("other")),
+        ]),
+        BTreeMap::from([
+            (SmolStr::new("app"), Vec::new()),
+            (SmolStr::new("other"), Vec::new()),
+        ]),
+    );
+    fixture.db_mut().set_module_assignments(assignments);
+
+    let compilations = vlie_salsa::FileCompilations::new(
+        fixture.db(),
+        BTreeMap::from([
+            (src_file, app_comp.clone()),
+            (other_file, other_comp.clone()),
+        ]),
+        BTreeMap::from([
+            (
+                app_comp,
+                vlie_salsa::Compilation {
+                    kotlinc: Some(kotlinc),
+                    ..Default::default()
+                },
+            ),
+            (other_comp, vlie_salsa::Compilation::default()),
+        ]),
+    );
+    fixture.db_mut().set_file_compilations(compilations);
+
+    let db = fixture.db();
+    let app_view = ClassViewKey::of_file(db, src_file);
+    assert!(
+        classpath_package_members(db, app_view, "lib.multifile", "assertNull")
+            .next()
+            .is_none(),
+        "multifile part in own compilation output must be shadowed by source facade"
+    );
+
+    let other_view = ClassViewKey::of_file(db, other_file);
+    assert!(
+        classpath_package_members(db, other_view, "lib.multifile", "assertNull")
+            .next()
+            .is_some(),
+        "unrelated compilation without visibility to app must still see classpath part"
+    );
+}

@@ -108,7 +108,7 @@ fn is_val<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bool {
         ctx.type_decl(owner)
             .member(ctx.db, member_index)
             .is_some_and(|member| {
-                !matches!(member.kind, MemberDeclKind::EnumConstant { .. })
+                !matches!(member.kind, MemberDeclKind::EnumConstant)
                     && setter_access::is_read_only(&member)
             })
     })

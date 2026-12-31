@@ -10,6 +10,7 @@
 
 mod call;
 mod expr;
+mod expr_primary;
 mod stmt;
 mod stmt_control;
 
@@ -50,7 +51,6 @@ pub(super) struct KtCallState<'db> {
     pub(super) method_name: SmolStr,
     pub(super) site: Option<(TextRange, ConventionSiteKind)>,
     pub(super) type_args: Box<[TypeRef]>,
-    pub(super) receiver_mode: CallReceiverMode,
     pub(super) dot_function: Option<SyntaxNode>,
     pub(super) is_safe: bool,
     pub(super) receiver: Option<ExprId<'db>>,
@@ -62,7 +62,6 @@ pub(super) struct KtCallState<'db> {
 }
 
 pub(super) enum CallReceiverMode {
-    None,
     SimpleExpr,
     DotOrSafe,
 }
@@ -154,8 +153,6 @@ pub(super) struct KtForState<'db> {
     pub(super) destr_node: Option<SyntaxNode>,
     pub(super) body_node: Option<SyntaxNode>,
     pub(super) let_iter: Option<StmtId<'db>>,
-    pub(super) next_call: Option<ExprId<'db>>,
-    pub(super) param_type_ref: Option<TypeRef>,
 }
 
 pub(super) struct KtWhileState<'db> {
@@ -289,7 +286,10 @@ pub(super) enum KtLowerTask<'db> {
     },
 
     // ── Calls, lambdas, functions, objects, params ────────────────────────
-    CallAfterReceiver(Box<KtCallState<'db>>),
+    CallAfterReceiver {
+        state: Box<KtCallState<'db>>,
+        mode: CallReceiverMode,
+    },
     CallAfterDotFn(Box<KtCallState<'db>>),
     FinishCall(Box<KtCallState<'db>>),
     FinishLambda(Box<KtLambdaState<'db>>),
@@ -299,9 +299,6 @@ pub(super) enum KtLowerTask<'db> {
         pat: PatId<'db>,
     },
     FinishFun(Box<KtFunState<'db>>),
-    FinishParamDefault {
-        pat: PatId<'db>,
-    },
     FinishObjectLiteral(Box<KtObjectLiteralState>),
 
     // ── Statements, blocks, control flow ──────────────────────────────────
@@ -339,7 +336,6 @@ pub(super) enum KtLowerTask<'db> {
         wrapped_in_prop: bool,
     },
     ForAfterIterable(Box<KtForState<'db>>),
-    ForAfterParam(Box<KtForState<'db>>),
     ForAfterBody(Box<KtForState<'db>>),
     WhileAfterCond(Box<KtWhileState<'db>>),
     WhileAfterBody(Box<KtWhileState<'db>>),
@@ -388,7 +384,6 @@ pub(super) struct KtLowerDriver<'a, 'db> {
     pub(super) arms: Vec<Vec<MatchArm<'db>>>,
     pub(super) last_tail: Option<Option<ExprId<'db>>>,
     pub(super) last_binding: Option<BindingId<'db>>,
-    pub(super) last_pat: Option<PatId<'db>>,
 }
 
 impl<'a, 'db> KtLowerDriver<'a, 'db> {
@@ -402,7 +397,6 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
             arms: Vec::new(),
             last_tail: None,
             last_binding: None,
-            last_pat: None,
         }
     }
 
@@ -535,7 +529,9 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     arg_count,
                 } => self.step_annotated_after_entry(state, name, arg_count),
 
-                KtLowerTask::CallAfterReceiver(state) => self.step_call_after_receiver(state),
+                KtLowerTask::CallAfterReceiver { state, mode } => {
+                    self.step_call_after_receiver(state, mode);
+                }
                 KtLowerTask::CallAfterDotFn(state) => self.step_call_after_dot_fn(state),
                 KtLowerTask::FinishCall(state) => self.step_finish_call(*state),
                 KtLowerTask::FinishLambda(state) => self.step_finish_lambda(*state),
@@ -546,10 +542,6 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     self.step_fun_after_param_default(state, pat);
                 }
                 KtLowerTask::FinishFun(state) => self.step_finish_fun(*state),
-                KtLowerTask::FinishParamDefault { pat } => {
-                    let default = self.pop_expr();
-                    self.ctx.param_defaults.push((pat, default));
-                }
                 KtLowerTask::FinishObjectLiteral(state) => self.step_finish_object_literal(*state),
 
                 KtLowerTask::StmtOrExpr(node) => self.step_stmt_or_expr(node),
@@ -597,7 +589,6 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     self.step_destructuring_after_value(&node, value_node, is_var, wrapped_in_prop);
                 }
                 KtLowerTask::ForAfterIterable(state) => self.step_for_after_iterable(state),
-                KtLowerTask::ForAfterParam(state) => self.step_for_after_param(state),
                 KtLowerTask::ForAfterBody(state) => self.step_for_after_body(&state),
                 KtLowerTask::WhileAfterCond(state) => self.step_while_after_cond(state),
                 KtLowerTask::WhileAfterBody(state) => self.step_while_after_body(&state),
@@ -708,6 +699,24 @@ pub(crate) fn run_property_decl<'db>(
     }
     d.last_binding
         .expect("invariant: PropertyDecl records binding")
+}
+
+pub(crate) fn run_destructuring_decl<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+    stmts: &mut Vec<StmtId<'db>>,
+) {
+    let mut d = KtLowerDriver::new(ctx);
+    d.stmts.push(Vec::new());
+    if node.kind() == SyntaxKind::KT_PROPERTY_DECL {
+        d.start_property_destructuring(node.clone());
+    } else {
+        d.start_destructuring_decl(node.clone());
+    }
+    d.run();
+    if let Some(mut produced) = d.stmts.pop() {
+        stmts.append(&mut produced);
+    }
 }
 
 pub(crate) fn run_annotation_args<'db>(

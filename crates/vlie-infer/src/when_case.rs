@@ -31,7 +31,7 @@ pub fn when_case<'db>(
         let decl = vlie_def::type_decl_from(db, from, owner);
         return decl
             .member(db, index)
-            .filter(|m| matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. }))
+            .filter(|m| matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant))
             .map(|_| WhenCase::Enum(MemberId::new(owner, index)));
     }
     let id = vlie_def::canonical_in_view(db, view, referenced?);

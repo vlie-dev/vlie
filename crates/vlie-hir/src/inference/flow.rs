@@ -75,7 +75,12 @@ impl<'db> InferenceResult<'db> {
         when_coverage: Vec<(ExprId<'db>, WhenCoverage)>,
         java_exhaustive_switches: Vec<ExprId<'db>>,
     ) -> Self {
-        if !when_coverage.is_empty() || !java_exhaustive_switches.is_empty() {
+        if when_coverage.is_empty() && java_exhaustive_switches.is_empty() {
+            if let Some(extras) = self.extras.as_mut() {
+                extras.when_coverage = SparseMap::empty();
+                extras.java_exhaustive_switches = SparseSet::empty();
+            }
+        } else {
             let extras = self.extras.get_or_insert_with(Default::default);
             extras.when_coverage = SparseMap::from_entries(when_coverage);
             extras.java_exhaustive_switches = SparseSet::from_keys(java_exhaustive_switches);

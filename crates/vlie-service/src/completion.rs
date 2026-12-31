@@ -1331,7 +1331,7 @@ fn member_item<'db>(
             field_type(db, view, member).map(|t| type_ref_text(&t, kotlin)),
             None,
         ),
-        MemberDeclKind::EnumConstant { .. } => (CompletionKind::EnumMember, None, None),
+        MemberDeclKind::EnumConstant => (CompletionKind::EnumMember, None, None),
         MemberDeclKind::Constructor { .. } => return None,
     };
     // The item leads to the declaration the member stands for, a Kotlin

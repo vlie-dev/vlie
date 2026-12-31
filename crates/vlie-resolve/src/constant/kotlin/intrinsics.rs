@@ -283,7 +283,7 @@ fn jvm_compare_f64(a: f64, b: f64) -> i32 {
 }
 
 /// Evaluates `receiver.compareTo(argument)` for `String`, `Boolean`, `Char`,
-/// and signed numeric primitives.
+/// unsigned integers, and signed numeric primitives.
 pub(super) fn compare_to(receiver: &Constant, argument: &Constant) -> Option<Constant> {
     match (receiver, argument) {
         (Constant::String(a), Constant::String(b)) => {
@@ -294,11 +294,16 @@ pub(super) fn compare_to(receiver: &Constant, argument: &Constant) -> Option<Con
                     return Some(Constant::Int(i32::from(*x) - i32::from(*y)));
                 }
             }
-            Some(Constant::Int(au.len() as i32 - bu.len() as i32))
+            let a_len = i32::try_from(au.len()).ok()?;
+            let b_len = i32::try_from(bu.len()).ok()?;
+            Some(Constant::Int(a_len.checked_sub(b_len)?))
         }
         (Constant::Boolean(a), Constant::Boolean(b)) => Some(Constant::Int(ord_to_int(a.cmp(b)))),
         (Constant::Char(a), Constant::Char(b)) => {
             Some(Constant::Int(i32::from(*a) - i32::from(*b)))
+        }
+        (Constant::Unsigned(a), Constant::Unsigned(b)) => {
+            Some(Constant::Int(ord_to_int(a.magnitude().cmp(&b.magnitude()))))
         }
         _ => {
             if matches!(

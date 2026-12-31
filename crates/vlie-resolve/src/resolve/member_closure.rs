@@ -18,7 +18,7 @@ use super::is_kotlin_callable_available;
 pub(super) use super::member_shape::supertypes_of;
 use super::member_shape::{
     MemberShape, ParamKeys, Shape, Substitution, closure_member_flags, is_interface_type,
-    member_arity, member_signature, reaches_supertype, supertype_edges_of,
+    member_signature, member_signature_by_index, reaches_supertype, supertype_edges_of,
 };
 use super::shared::{self, is_visible};
 use super::visibility::{decl_source_file, visible_by_origin};
@@ -241,7 +241,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
         keys => keys,
     };
     let root_subst = Substitution::default();
-    let own = visible_members_of(
+    let (own, owner_declares_field) = visible_members_of(
         db,
         owner,
         name,
@@ -269,8 +269,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
     };
     let mut visited: FxHashMap<TypeId<'db>, bool> = FxHashMap::default();
     visited.insert(owner, false);
-    let owner_hides =
-        enforce_visibility && declares_field_named(db, from_file, owner, name, field_scope);
+    let owner_hides = enforce_visibility && owner_declares_field;
     let mut frontier: Vec<(TypeId<'db>, Substitution, bool)> =
         supertype_edges_of(db, from_file, owner, keys, &root_subst)
             .into_iter()
@@ -287,7 +286,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                 Some(_) => continue,
             };
             visited.insert(tid, fields_hidden);
-            state.collect_supertype_members(
+            let tid_declares_field = state.collect_supertype_members(
                 &ctx,
                 tid,
                 name,
@@ -296,9 +295,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                 fields_only,
                 &mut level_new,
             );
-            let hides_supertypes = fields_hidden
-                || (enforce_visibility
-                    && declares_field_named(db, from_file, tid, name, field_scope));
+            let hides_supertypes = fields_hidden || (enforce_visibility && tid_declares_field);
             next.extend(
                 supertype_edges_of(db, from_file, tid, keys, &subst)
                     .into_iter()
@@ -379,11 +376,11 @@ impl<'db> ClosureState<'db> {
         fields_hidden: bool,
         fields_only: bool,
         level_new: &mut Vec<LevelEntry<'db>>,
-    ) {
+    ) -> bool {
         let db = ctx.db;
         let tid_is_interface = is_interface_type(db, tid);
         let hiding = ctx.enforce_visibility;
-        for (ns, sig, r) in visible_members_of(
+        let (members, declares_field) = visible_members_of(
             db,
             tid,
             name,
@@ -393,7 +390,8 @@ impl<'db> ClosureState<'db> {
             ctx.keys,
             ctx.field_scope,
             subst,
-        ) {
+        );
+        for (ns, sig, r) in members {
             let walked = match ns {
                 MemberNamespace::Value => {
                     !fields_hidden
@@ -489,6 +487,7 @@ impl<'db> ClosureState<'db> {
                 }
             }
         }
+        declares_field
     }
 
     fn commit_level_claims(&mut self, level: usize, level_new: Vec<LevelEntry<'db>>) {
@@ -556,43 +555,6 @@ struct ShapeClaim<'db> {
     interface_entries: Vec<(usize, TypeId<'db>)>,
 }
 
-/// Whether `tid` declares a field named `name`, whatever its access.
-fn declares_field_named<'db>(
-    db: &'db dyn Db,
-    from_file: FileId,
-    tid: TypeId<'db>,
-    name: &str,
-    field_scope: ClosureFieldScope,
-) -> bool {
-    if matches!(
-        tid.origin(db),
-        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
-    ) {
-        return vlie_hir::local_or_anon_members(db, tid).is_some_and(|members| {
-            members.iter().any(|m| match m {
-                vlie_def::MemberItem::Field(f) => {
-                    f.name.as_str() == name && field_scope.allows_field(f.modifiers)
-                }
-                _ => false,
-            })
-        });
-    }
-    let language = db
-        .lookup_file(from_file)
-        .map_or(Language::Java, |file| file.language(db));
-    vlie_def::source_facade_parts(db, tid)
-        .into_iter()
-        .any(|part| {
-            vlie_def::type_decl_from(db, from_file, part)
-                .members_named_in(db, language, &Name::new(name))
-                .iter()
-                .any(|m| {
-                    matches!(m.kind, vlie_def::MemberDeclKind::Field { .. })
-                        && field_scope.allows_field(m.modifiers)
-                })
-        })
-}
-
 /// Whether `member_index` of `owner` is a Kotlin property (as opposed to a
 /// Java field or enum constant).
 fn is_kotlin_property_member<'db>(
@@ -637,7 +599,8 @@ impl MemberNamespace {
 }
 
 /// Visible member candidates declared directly on `owner`, paired with their
-/// [`MemberShape`].
+/// [`MemberShape`], plus whether `owner` declares any field named `name`
+/// allowed by `field_scope` (regardless of visibility, for JLS 8.3 hiding).
 #[expect(
     clippy::too_many_arguments,
     reason = "internal closure helper threading lookup context"
@@ -652,8 +615,12 @@ fn visible_members_of<'db>(
     keys: ParamKeys,
     field_scope: ClosureFieldScope,
     subst: &Substitution,
-) -> SmallVec<[(MemberNamespace, MemberShape, ClosureMember<'db>); 1]> {
+) -> (
+    SmallVec<[(MemberNamespace, MemberShape, ClosureMember<'db>); 1]>,
+    bool,
+) {
     let mut found = SmallVec::new();
+    let mut declares_field = false;
     if matches!(
         owner.origin(db),
         DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
@@ -662,6 +629,11 @@ fn visible_members_of<'db>(
             for (i, m) in members.iter().enumerate() {
                 if member_name(m) != Some(name) {
                     continue;
+                }
+                if let vlie_def::MemberItem::Field(f) = m
+                    && field_scope.allows_field(f.modifiers)
+                {
+                    declares_field = true;
                 }
                 let in_scope = match m {
                     vlie_def::MemberItem::Field(f) => field_scope.allows_field(f.modifiers),
@@ -688,7 +660,7 @@ fn visible_members_of<'db>(
                 };
                 let shape = match ns {
                     MemberNamespace::Method | MemberNamespace::ExtensionProperty => {
-                        member_arity(db, from_file, owner, member_index, keys, subst)
+                        member_signature_by_index(db, from_file, owner, member_index, keys, subst)
                     }
                     MemberNamespace::Value => None,
                 };
@@ -702,7 +674,7 @@ fn visible_members_of<'db>(
                 ));
             }
         }
-        return found;
+        return (found, declares_field);
     }
     let language = db
         .lookup_file(from_file)
@@ -711,47 +683,48 @@ fn visible_members_of<'db>(
         let decl = vlie_def::type_decl_from(db, from_file, part);
         let part_fqn = part.fqn(db);
         let part_file = decl_source_file(db, part);
-        found.extend(
-            decl.members_named_in(db, language, &Name::new(name))
-                .iter()
-                .filter(|m| {
-                    if !field_scope.allows_member(decl.kind(db), m) {
-                        return false;
-                    }
-                    !enforce_visibility
-                        || match part_file {
-                            Some(of) => is_visible(
-                                db,
-                                m.visibility,
-                                of,
-                                &part_fqn.package,
-                                from_file,
-                                from_package,
-                            ),
-                            None => {
-                                visible_by_origin(db, part, m.visibility, from_file, from_package)
-                            }
-                        }
-                })
-                .map(|m| {
-                    let ns = match m.kind {
-                        vlie_def::MemberDeclKind::Method { .. } => MemberNamespace::Method,
-                        vlie_def::MemberDeclKind::Property {
-                            receiver_type_index: Some(_),
-                            ..
-                        } => MemberNamespace::ExtensionProperty,
-                        _ => MemberNamespace::Value,
-                    };
-                    (
-                        ns,
-                        member_signature(db, from_file, part, m, keys, subst),
-                        ClosureMember {
-                            owner: part,
-                            member_index: m.member_index,
-                        },
-                    )
-                }),
-        );
+        let decl_kind = decl.kind(db);
+        for m in decl.members_named_in(db, language, &Name::new(name)).iter() {
+            if matches!(m.kind, vlie_def::MemberDeclKind::Field { .. })
+                && field_scope.allows_field(m.modifiers)
+            {
+                declares_field = true;
+            }
+            if !field_scope.allows_member(decl_kind, m) {
+                continue;
+            }
+            let visible = !enforce_visibility
+                || match part_file {
+                    Some(of) => is_visible(
+                        db,
+                        m.visibility,
+                        of,
+                        &part_fqn.package,
+                        from_file,
+                        from_package,
+                    ),
+                    None => visible_by_origin(db, part, m.visibility, from_file, from_package),
+                };
+            if !visible {
+                continue;
+            }
+            let ns = match m.kind {
+                vlie_def::MemberDeclKind::Method { .. } => MemberNamespace::Method,
+                vlie_def::MemberDeclKind::Property {
+                    receiver_type_index: Some(_),
+                    ..
+                } => MemberNamespace::ExtensionProperty,
+                _ => MemberNamespace::Value,
+            };
+            found.push((
+                ns,
+                member_signature(db, from_file, part, m, keys, subst),
+                ClosureMember {
+                    owner: part,
+                    member_index: m.member_index,
+                },
+            ));
+        }
     }
-    found
+    (found, declares_field)
 }

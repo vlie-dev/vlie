@@ -1419,7 +1419,7 @@ fn member_signature_refs<'db>(
         let decl = ctx.type_decl(owner);
         let own = decl
             .member_generic_signature(ctx.db, index)
-            .map(|(type_params, _)| type_params.iter().map(|p| p.name.clone()).collect())
+            .map(|type_params| type_params.iter().map(|p| p.name.clone()).collect())
             .unwrap_or_default();
         return (decl.member_param_type_refs(ctx.db, index), own);
     };
@@ -1499,7 +1499,7 @@ fn static_through_instance<'db>(
     // An enum constant is a static field (JLS 8.9.1).
     ctx.type_decl(owner).member(ctx.db, index).is_some_and(|m| {
         m.modifiers.contains(vlie_def::Modifiers::STATIC)
-            || matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. })
+            || matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant)
     })
 }
 

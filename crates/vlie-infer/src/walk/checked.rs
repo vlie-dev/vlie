@@ -300,7 +300,7 @@ fn declared_method_throws<'db>(
             };
             let params = decl
                 .member_generic_signature(db, member_index)
-                .map(|(params, _)| {
+                .map(|params| {
                     params
                         .iter()
                         .map(|tp| SmolStr::new(tp.name.as_str()))

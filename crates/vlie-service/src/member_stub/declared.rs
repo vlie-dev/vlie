@@ -157,7 +157,7 @@ impl Declared {
             modifiers: found.modifiers,
             type_params: decl
                 .member_generic_signature(db, member.index)
-                .map(|(params, _)| {
+                .map(|params| {
                     params
                         .iter()
                         .map(|p| (p.name.as_str().into(), p.bounds.clone()))

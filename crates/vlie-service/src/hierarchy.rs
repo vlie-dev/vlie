@@ -152,7 +152,6 @@ pub fn type_item(db: &dyn Db, tid: TypeId<'_>) -> Option<HierarchyItem> {
         DeclKind::Record => SymbolKind::Record,
         DeclKind::AnnotationDecl => SymbolKind::Annotation,
         DeclKind::Object | DeclKind::CompanionObject => SymbolKind::Object,
-        DeclKind::TypeAlias => SymbolKind::TypeAlias,
         DeclKind::Class | DeclKind::ValueClass | DeclKind::Error => SymbolKind::Class,
     };
     let (name, outer) = fqn.class_path.split_last()?;
@@ -259,7 +258,7 @@ pub fn callable_item_in<'db>(
             MemberDeclKind::Constructor { .. } => SymbolKind::Constructor,
             MemberDeclKind::Field { .. } => SymbolKind::Field,
             MemberDeclKind::Property { .. } => SymbolKind::Property,
-            MemberDeclKind::EnumConstant { .. } => SymbolKind::EnumConstant,
+            MemberDeclKind::EnumConstant => SymbolKind::EnumConstant,
         }
     };
     let fqn = member.owner.fqn(db);

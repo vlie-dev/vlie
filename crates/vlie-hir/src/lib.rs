@@ -43,8 +43,8 @@ pub use java_body_class_signature::{
     BodyClassSignaturePlace, BodyClassSignatureType, java_body_class_signatures,
 };
 pub use local_anon_lookup::{
-    anonymous_class_type_id, body_class_type_id, class_type_params, declaring_body,
-    inner_class_type_id, inner_member_function, inner_method_member, inner_method_owner_class,
+    anonymous_class_type_id, class_type_params, declaring_body, inner_class_type_id,
+    inner_member_function, inner_method_member, inner_method_owner_class,
     inner_method_type_params, is_inner_body_class, is_local_or_anonymous, local_class_item,
     local_class_type_id, local_or_anon_declared_methods, local_or_anon_member_field,
     local_or_anon_member_method, local_or_anon_member_type, local_or_anon_members,
@@ -342,10 +342,15 @@ impl<'db> Body<'db> {
     /// The binding of the member property `name` this body initializes, the
     /// first one when several have the name.
     pub fn property_named(&self, name: &str) -> Option<BindingId<'db>> {
-        let name_of = |binding: BindingId<'db>| self.bindings[binding].name.as_str();
-        let at = self.properties.partition_point(|&b| name_of(b) < name);
+        let name_of = |binding: BindingId<'db>| {
+            let in_range = (binding.into_raw().into_u32() as usize) < self.bindings.len();
+            in_range.then(|| self.bindings[binding].name.as_str())
+        };
+        let at = self
+            .properties
+            .partition_point(|&b| name_of(b).is_some_and(|n| n < name));
         let &binding = self.properties.get(at)?;
-        (name_of(binding) == name).then_some(binding)
+        (name_of(binding) == Some(name)).then_some(binding)
     }
 
     /// Whether `binding` is one of the member properties this body
@@ -354,10 +359,15 @@ impl<'db> Body<'db> {
         if (binding.into_raw().into_u32() as usize) >= self.bindings.len() {
             return false;
         }
-        let key = |b: BindingId<'db>| (self.bindings[b].name.as_str(), b);
-        let wanted = key(binding);
+        let key = |b: BindingId<'db>| {
+            let in_range = (b.into_raw().into_u32() as usize) < self.bindings.len();
+            in_range.then(|| (self.bindings[b].name.as_str(), b))
+        };
+        let Some(wanted) = key(binding) else {
+            return false;
+        };
         self.properties
-            .binary_search_by(|&b| key(b).cmp(&wanted))
+            .binary_search_by(|&b| key(b).cmp(&Some(wanted)))
             .is_ok()
     }
 }
@@ -621,11 +631,6 @@ impl BodyWithSourceMap<'_> {
             return;
         }
         self.source_map.make_relative(base);
-        for (_, expr) in self.body.exprs.iter_mut() {
-            if let Expr::Foreign(ptr) = expr {
-                ptr.make_relative(base);
-            }
-        }
         for class in &mut self.body.local_classes {
             class.declaration_site.make_relative(base);
             for method in &mut class.methods {

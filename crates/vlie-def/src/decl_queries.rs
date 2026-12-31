@@ -516,7 +516,7 @@ pub fn class_copy_decl_of<'db>(
         return Arc::new(TypeDecl::error(0));
     };
     let path = vlie_salsa::InternedPath::new(db, copy.class_path.clone());
-    class_copy_decl(db, tid, jar, path)
+    class_copy_decl(db, tid, jar, copy.jar_index, path)
 }
 
 /// The declaration of the copy of `tid` in archive `jar` at `path`, memoized
@@ -526,24 +526,15 @@ fn class_copy_decl<'db>(
     db: &'db dyn Db,
     tid: TypeId<'db>,
     jar: JarId<'db>,
+    jar_index: u32,
     path: vlie_salsa::InternedPath<'db>,
 ) -> Arc<TypeDecl> {
-    let Some(classpath) = db.classpath() else {
-        return Arc::new(TypeDecl::error(0));
-    };
-    let Some(jar_index) = classpath
-        .jars(db)
-        .iter()
-        .position(|entry| entry.jar_id(db) == jar)
-    else {
-        return Arc::new(TypeDecl::error(0));
-    };
     match vlie_stubs::lookup_class_stub(db, jar, path).filter(|stub| !stub.parse_failed()) {
         Some(stub) => Arc::new(TypeDecl::bytecode(
             stub,
             tid.origin(db),
             ClassCopy {
-                jar_index: jar_index as u32,
+                jar_index,
                 class_path: path.path(db),
             },
         )),

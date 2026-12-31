@@ -66,7 +66,7 @@ impl<'db> Access<'db> {
             return false;
         }
         let instance = !member.modifiers.contains(Modifiers::STATIC)
-            && !matches!(member.kind, MemberDeclKind::EnumConstant { .. });
+            && !matches!(member.kind, MemberDeclKind::EnumConstant);
         self.visible(owner, member.visibility, instance.then_some(receiver))
     }
 

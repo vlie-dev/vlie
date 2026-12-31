@@ -9,8 +9,7 @@
 //! and name resolution: body edits leave the ItemTree unchanged, preventing
 //! unnecessary downstream re-computation.
 //!
-//! Also provides the `item_tree` Salsa tracked query and the `DefDb` trait
-//! for ergonomic access.
+//! Also provides the `item_tree` Salsa tracked query.
 //!
 //! # Testing
 //!

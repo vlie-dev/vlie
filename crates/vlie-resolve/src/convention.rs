@@ -113,7 +113,7 @@ pub fn operator_functions(kind: SyntaxKind) -> &'static [ConventionName] {
         SyntaxKind::MINUS => &[C::Minus, C::UnaryMinus],
         SyntaxKind::STAR => &[C::Times],
         SyntaxKind::SLASH => &[C::Div],
-        SyntaxKind::PERCENT => &[C::Rem],
+        SyntaxKind::PERCENT => &[C::Rem, C::Mod],
         SyntaxKind::BANG => &[C::Not],
         SyntaxKind::PLUS_PLUS => &[C::Inc],
         SyntaxKind::MINUS_MINUS => &[C::Dec],
@@ -126,7 +126,7 @@ pub fn operator_functions(kind: SyntaxKind) -> &'static [ConventionName] {
         SyntaxKind::MINUS_EQ => &[C::MinusAssign, C::Minus],
         SyntaxKind::STAR_EQ => &[C::TimesAssign, C::Times],
         SyntaxKind::SLASH_EQ => &[C::DivAssign, C::Div],
-        SyntaxKind::PERCENT_EQ => &[C::RemAssign, C::Rem],
+        SyntaxKind::PERCENT_EQ => &[C::RemAssign, C::ModAssign, C::Rem, C::Mod],
         _ => &[],
     }
 }
@@ -157,8 +157,9 @@ pub fn operator_tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
 /// Whether `name` is a `componentN` that a destructuring declaration calls.
 /// These names follow a pattern, so [`ConventionName`] holds none of them.
 pub fn is_component_name(name: &str) -> bool {
-    name.strip_prefix("component")
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    name.strip_prefix("component").is_some_and(|rest| {
+        !rest.is_empty() && !rest.starts_with('0') && rest.bytes().all(|b| b.is_ascii_digit())
+    })
 }
 
 #[cfg(test)]
@@ -175,5 +176,19 @@ mod tests {
         }
         assert_eq!(ConventionName::from_name("component1"), None);
         assert_eq!(ConventionName::from_name("Plus"), None);
+    }
+
+    #[test]
+    fn is_component_name_rejects_zero_and_leading_zeros() {
+        assert!(is_component_name("component1"));
+        assert!(is_component_name("component2"));
+        assert!(is_component_name("component10"));
+        assert!(!is_component_name("component0"));
+        assert!(!is_component_name("component01"));
+        assert!(!is_component_name("component00"));
+        assert!(!is_component_name("component"));
+        assert!(!is_component_name("component1a"));
+        assert!(operator_functions(SyntaxKind::PERCENT).contains(&ConventionName::Mod));
+        assert!(operator_functions(SyntaxKind::PERCENT_EQ).contains(&ConventionName::ModAssign));
     }
 }

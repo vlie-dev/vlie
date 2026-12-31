@@ -344,10 +344,10 @@ fn unshadowed_compilation_distance(
         return Some(0);
     }
     let compiled = if from.module == declaring.module {
-        own_module_closure(compilations.compilations(db), from)
-            .into_iter()
-            .find(|(id, _)| **id == declaring)
-            .map(|(_, depth)| depth)
+        compilation_closures(db, compilations)
+            .own_module
+            .get(from)
+            .and_then(|closure| closure.get(&declaring).copied())
     } else {
         sees_other_module(db, compilations, from, &declaring).then_some(u32::MAX)
     };
@@ -385,34 +385,93 @@ fn shared_view_rank(
     (distance, edge_distance, module_rank)
 }
 
-/// The compilations of `from`'s own module that `from` reads, itself at
-/// depth 0 and each other at its BFS depth along `depends_on`, as javac
-/// reads `main` from `test` directly and never through another module.
-pub(crate) fn own_module_closure<'t>(
-    table: &'t std::collections::BTreeMap<vlie_salsa::CompilationId, vlie_salsa::Compilation>,
-    from: &'t vlie_salsa::CompilationId,
-) -> Vec<(&'t vlie_salsa::CompilationId, u32)> {
-    let mut seen = FxHashSet::default();
-    seen.insert(from);
-    let mut ordered = Vec::new();
-    let mut queue = std::collections::VecDeque::from([(from, 0)]);
-    while let Some((next, depth)) = queue.pop_front() {
-        ordered.push((next, depth));
-        if let Some(compilation) = table.get(next) {
-            for dep in compilation
-                .depends_on
-                .iter()
-                .chain(&compilation.kmp_depends_on)
-                .chain(&compilation.friend_compilations)
-                .filter(|d| d.module == from.module)
-            {
-                if seen.insert(dep) {
-                    queue.push_back((dep, depth + 1));
+/// Precomputed same-module transitive closures and outgoing cross-module
+/// edges per compilation, memoized per [`vlie_salsa::FileCompilations`]
+/// revision so visibility lookups probe hash maps instead of running BFS.
+#[derive(PartialEq, Eq)]
+struct CompilationClosures {
+    own_module: FxHashMap<vlie_salsa::CompilationId, FxHashMap<vlie_salsa::CompilationId, u32>>,
+    other_module_edges: FxHashMap<
+        vlie_salsa::CompilationId,
+        FxHashMap<SmolStr, Vec<(vlie_salsa::CompilationId, vlie_salsa::CompilationId, u32)>>,
+    >,
+}
+
+/// Each compilation's same-module transitive closure and outgoing cross-module
+/// edges, memoized per [`vlie_salsa::FileCompilations`] revision.
+#[salsa::tracked(returns(ref))]
+fn compilation_closures(
+    db: &dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+) -> CompilationClosures {
+    let table = compilations.compilations(db);
+    let mut own_module = FxHashMap::with_capacity_and_hasher(table.len(), Default::default());
+    let mut other_module_edges =
+        FxHashMap::with_capacity_and_hasher(table.len(), Default::default());
+    let mut queue = std::collections::VecDeque::new();
+
+    for from in table.keys() {
+        let mut closure: FxHashMap<vlie_salsa::CompilationId, u32> = FxHashMap::default();
+        let mut ordered: Vec<(&vlie_salsa::CompilationId, u32)> = Vec::new();
+        closure.insert(from.clone(), 0);
+        queue.push_back((from, 0u32));
+        while let Some((next, depth)) = queue.pop_front() {
+            ordered.push((next, depth));
+            if let Some(compilation) = table.get(next) {
+                for dep in compilation
+                    .depends_on
+                    .iter()
+                    .chain(&compilation.kmp_depends_on)
+                    .chain(&compilation.friend_compilations)
+                    .filter(|d| d.module == from.module)
+                {
+                    if !closure.contains_key(dep) {
+                        closure.insert(dep.clone(), depth + 1);
+                        queue.push_back((dep, depth + 1));
+                    }
                 }
             }
         }
+        let mut by_target: FxHashMap<
+            SmolStr,
+            Vec<(vlie_salsa::CompilationId, vlie_salsa::CompilationId, u32)>,
+        > = FxHashMap::default();
+        for (reader, depth) in ordered {
+            if let Some(compilation) = table.get(reader) {
+                for edge in &compilation.depends_on {
+                    if edge.module != from.module {
+                        by_target.entry(edge.module.clone()).or_default().push((
+                            reader.clone(),
+                            edge.clone(),
+                            depth,
+                        ));
+                    }
+                }
+            }
+        }
+        own_module.insert(from.clone(), closure);
+        if !by_target.is_empty() {
+            other_module_edges.insert(from.clone(), by_target);
+        }
     }
-    ordered
+
+    CompilationClosures {
+        own_module,
+        other_module_edges,
+    }
+}
+
+/// The compilations of `from`'s own module that `from` reads, itself included.
+pub(crate) fn own_module_closure<'db>(
+    db: &'db dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &vlie_salsa::CompilationId,
+) -> impl Iterator<Item = &'db vlie_salsa::CompilationId> + use<'db> {
+    compilation_closures(db, compilations)
+        .own_module
+        .get(from)
+        .into_iter()
+        .flat_map(FxHashMap::keys)
 }
 
 /// Whether `from` sees `declaring`, a compilation of another module.
@@ -457,14 +516,15 @@ fn other_module_distance(
     let Some(edges) = visible_other_module_edges(db, compilations, from, declaring) else {
         return Some(u32::MAX);
     };
-    let table = compilations.compilations(db);
+    let closures = compilation_closures(db, compilations);
     let refinement = compilations.refinement(db);
     edges
         .map(|(edge, depth)| {
             let refinement_depth = if refinement.refines(edge, declaring) {
-                own_module_closure(table, edge)
-                    .into_iter()
-                    .find_map(|(id, depth)| (id == declaring).then_some(depth))
+                closures
+                    .own_module
+                    .get(edge)
+                    .and_then(|closure| closure.get(declaring).copied())
                     .unwrap_or(1)
             } else {
                 u32::from(edge != declaring)
@@ -476,12 +536,12 @@ fn other_module_distance(
 
 /// Visible classpath edges and the depth of the compilation reading them.
 /// Unknown module edges give no iterator: visibility is unrestricted.
-fn visible_other_module_edges<'db>(
+fn visible_other_module_edges<'a, 'db>(
     db: &'db dyn Db,
     compilations: vlie_salsa::FileCompilations,
-    from: &'db vlie_salsa::CompilationId,
-    declaring: &'db vlie_salsa::CompilationId,
-) -> Option<impl Iterator<Item = (&'db vlie_salsa::CompilationId, u32)> + 'db> {
+    from: &vlie_salsa::CompilationId,
+    declaring: &'a vlie_salsa::CompilationId,
+) -> Option<impl Iterator<Item = (&'db vlie_salsa::CompilationId, u32)> + use<'a, 'db>> {
     let table = compilations.compilations(db);
     let stated = |module: &SmolStr| {
         db.module_assignments()
@@ -492,36 +552,28 @@ fn visible_other_module_edges<'db>(
     }
     let tests = compilations.tests(db);
     let refinement = compilations.refinement(db);
-    let reads = move |reader: &vlie_salsa::CompilationId,
-                      platform: vlie_common::TargetPlatform,
-                      edge: &vlie_salsa::CompilationId| {
-        if edge == declaring || !table.contains_key(edge) || refinement.refines(edge, declaring) {
-            return true;
-        }
-        if tests.contains(edge) != tests.contains(declaring) {
-            return false;
-        }
-        if !refinement.contains(edge) || !refinement.contains(declaring) {
-            return true;
-        }
-        refinement.is_shared(edge)
-            && refinement.is_shared(declaring)
-            && refinement.covers((reader, platform), declaring)
-    };
-    Some(
-        own_module_closure(table, from)
-            .into_iter()
-            .flat_map(move |(id, depth)| {
-                table.get(id).into_iter().flat_map(move |compilation| {
-                    compilation
-                        .depends_on
-                        .iter()
-                        .filter(move |edge| {
-                            edge.module == declaring.module
-                                && reads(id, compilation.target_platform, edge)
-                        })
-                        .map(move |edge| (edge, depth))
-                })
-            }),
-    )
+    let edges = compilation_closures(db, compilations)
+        .other_module_edges
+        .get(from)
+        .and_then(|by_target| by_target.get(&declaring.module))
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    Some(edges.iter().filter_map(move |(reader, edge, depth)| {
+        let readable = if edge == declaring
+            || !table.contains_key(edge)
+            || refinement.refines(edge, declaring)
+        {
+            true
+        } else if tests.contains(edge) != tests.contains(declaring) {
+            false
+        } else if !refinement.contains(edge) || !refinement.contains(declaring) {
+            true
+        } else {
+            let platform = table.get(reader).map_or_default(|c| c.target_platform);
+            refinement.is_shared(edge)
+                && refinement.is_shared(declaring)
+                && refinement.covers((reader, platform), declaring)
+        };
+        readable.then_some((edge, *depth))
+    }))
 }

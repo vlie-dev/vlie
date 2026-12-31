@@ -756,3 +756,186 @@ fn annotation_gold_fixture_verdict_hash_matches_source() {
     assert!(verdict.accepts);
     assert_eq!(verdict.source_hash, expected_hash);
 }
+
+#[test]
+fn kotlin_float_equality_follows_ieee754_for_nan_and_signed_zero() {
+    use Constant as C;
+    for (written, expected) in [
+        (" = Float.NaN == Float.NaN", C::Boolean(false)),
+        (" = Float.NaN != Float.NaN", C::Boolean(true)),
+        (" = Double.NaN == Double.NaN", C::Boolean(false)),
+        (" = Double.NaN != Double.NaN", C::Boolean(true)),
+        (" = -0.0f == 0.0f", C::Boolean(true)),
+        (" = -0.0f != 0.0f", C::Boolean(false)),
+        (" = -0.0 == 0.0", C::Boolean(true)),
+        (" = -0.0 != 0.0", C::Boolean(false)),
+    ] {
+        assert_eq!(top_level(written), Some(expected), "{written}");
+    }
+}
+
+#[test]
+fn kotlin_int_min_value_literal_folds_to_int() {
+    use Constant as C;
+    assert_eq!(top_level(" = -2147483648"), Some(C::Int(i32::MIN)));
+    assert_eq!(top_level(": Int = -2147483648"), Some(C::Int(i32::MIN)));
+    assert_eq!(
+        top_level(": Long = -2147483648"),
+        Some(C::Long(i64::from(i32::MIN)))
+    );
+    assert_eq!(
+        top_level(": Long = -2147483648L"),
+        Some(C::Long(i64::from(i32::MIN)))
+    );
+    assert_eq!(
+        top_level(" = -2147483648 + 1"),
+        Some(C::Int(i32::MIN + 1))
+    );
+}
+
+#[test]
+fn kotlin_deeply_nested_addition_does_not_overflow_stack() {
+    let mut db = TestDb::new();
+    db.add_kotlin(BUILTINS);
+    let (sf, _) = db.add_kotlin("const val X = 1\n");
+    db.seal_workspace();
+    let db = db.db();
+    let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
+    let mut bwsm = (*vlie_hir::function_body(db, func)).clone();
+    let one = bwsm.body.body_expr.unwrap();
+    let mut root = one;
+    for _ in 1..10_000 {
+        let rhs = bwsm.body.exprs.alloc(bwsm.body.exprs[one].clone());
+        root = bwsm.body.exprs.alloc(Expr::BinaryOp {
+            lhs: root,
+            rhs,
+            op: BinaryOp::Add,
+        });
+    }
+    let fim = file_import_map(db, sf);
+    assert_eq!(value_in(db, func, &bwsm, &fim, root), Some(Constant::Int(10_000)));
+    assert!(is_of_integer_literals(&bwsm, root, true));
+}
+
+#[test]
+fn kotlin_unsigned_compare_to_and_script_const_and_qualified_limit() {
+    use Constant as C;
+
+    // Unsigned.compareTo across all unsigned widths.
+    for (written, expected) in [
+        (" = 1u.compareTo(2u)", C::Int(-1)),
+        (" = 2u.compareTo(2u)", C::Int(0)),
+        (" = 3u.compareTo(2u)", C::Int(1)),
+        (" = 1u.toUByte().compareTo(2u.toUShort())", C::Int(-1)),
+        (" = ULong.MAX_VALUE.compareTo(1u)", C::Int(1)),
+        (" = kotlin.Int.MAX_VALUE", C::Int(i32::MAX)),
+        (" = kotlin.Long.MIN_VALUE", C::Long(i64::MIN)),
+        (" = kotlin.UInt.MAX_VALUE", C::Unsigned(UnsignedConstant::Int(u32::MAX))),
+    ] {
+        assert_eq!(top_level(written), Some(expected), "{written}");
+    }
+    assert_eq!(top_level(" = 1u.compareTo(1)"), None);
+
+    // Shadowing `object Int { val MAX_VALUE = 99 }` must not fall back to `kotlin.Int.MAX_VALUE`.
+    let shadowed = "object Int { val MAX_VALUE = 99 }\nconst val X = Int.MAX_VALUE\n";
+    assert_eq!(constant(shadowed, None, "X"), None);
+
+    // Enclosing-class scope for `Inner::f.name` and `GenericInner<Int>::g.name` inside `Outer`.
+    let v25 = versions_for(KotlinVersion::V2_5, &[]);
+    let nested_ref = "\
+class Outer {
+    class Inner {
+        fun f() {}
+    }
+    class GenericInner<T> {
+        fun g() {}
+    }
+    companion object {
+        const val NAME = Inner::f.name
+        const val GENERIC_NAME = GenericInner<Int>::g.name
+    }
+}
+";
+    assert_eq!(
+        constant_with(nested_ref, None, Some("Outer.Companion"), "NAME", v25),
+        Some(C::String("f".into()))
+    );
+    assert_eq!(
+        constant_with(
+            nested_ref,
+            None,
+            Some("Outer.Companion"),
+            "GENERIC_NAME",
+            v25,
+        ),
+        Some(C::String("g".into()))
+    );
+
+    // Kotlin script `const val` folding via `ResolvedName::ScriptProperty`.
+    let mut db = TestDb::new();
+    db.add_kotlin(BUILTINS);
+    let (script, script_id) = db.add_file_at(
+        "/w/script.kts",
+        "const val A = 40\nconst val B = A + 2\n",
+        vlie_common::Language::KotlinScript,
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+    let tree = item_tree(db_ref, script);
+    let b_idx = tree
+        .items
+        .iter()
+        .position(|item| matches!(item, Item::Property(p) if p.name.as_str() == "B"))
+        .unwrap() as u32;
+    let b_func = FunctionLoc::of_member(db_ref, script_id, vlie_def::ItemLoc::top_level(b_idx), 0);
+    let b_init = vlie_hir::function_body(db_ref, b_func)
+        .body
+        .body_expr
+        .unwrap();
+    assert_eq!(value(db_ref, b_func, b_init), Some(C::Int(42)));
+
+    // Nullable parameter default narrows integer literal (`fun f(x: Byte? = 1)`).
+    let mut db = TestDb::new();
+    db.add_kotlin(BUILTINS);
+    let (_, sf_id) = db.add_kotlin("fun f(x: Byte? = 1) {}\n");
+    db.seal_workspace();
+    let db_ref = db.db();
+    let func = FunctionLoc::of_member(db_ref, sf_id, vlie_def::ItemLoc::top_level(0), 0);
+    let bwsm = vlie_hir::function_body(db_ref, func);
+    let default_expr = bwsm.body.param_defaults[0].1;
+    let mut detached = (*bwsm).clone();
+    detached.body.body_expr = Some(default_expr);
+    let expected = TypeRef::Named {
+        qualifier: Box::default(),
+        name: vlie_def::Name::new("Byte"),
+        type_args: Box::default(),
+        qualifier_args: Box::default(),
+        nullable: Nullability::Nullable,
+    };
+    assert_eq!(
+        default_value(db_ref, func, &detached, &expected),
+        Some(C::Byte(1))
+    );
+    assert_eq!(constant("const val N: Byte? = 1\n", None, "N"), None);
+}
+
+#[test]
+fn kotlin_string_concat_folds_many_parts_linearly() {
+    let mut db = TestDb::new();
+    db.add_kotlin(BUILTINS);
+    let (sf, _) = db.add_kotlin("const val X = \"a\"\n");
+    db.seal_workspace();
+    let db = db.db();
+    let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
+    let mut bwsm = (*vlie_hir::function_body(db, func)).clone();
+    let lit = bwsm.body.body_expr.unwrap();
+    let parts: Box<[ExprId<'_>]> = (0..5_000)
+        .map(|_| bwsm.body.exprs.alloc(bwsm.body.exprs[lit].clone()))
+        .collect();
+    let root = bwsm.body.exprs.alloc(Expr::StringConcat(parts));
+    let fim = file_import_map(db, sf);
+    assert_eq!(
+        value_in(db, func, &bwsm, &fim, root),
+        Some(Constant::String("a".repeat(5_000).into()))
+    );
+}

@@ -35,7 +35,7 @@ pub(crate) fn is_static_imported_member<'db>(
                     | vlie_def::DeclKind::AnnotationDecl
             );
             decl.member(db, member_index).is_some_and(|m| match m.kind {
-                vlie_def::MemberDeclKind::EnumConstant { .. } => true,
+                vlie_def::MemberDeclKind::EnumConstant => true,
                 // Interface fields are implicitly `public static final` (JLS 9.3).
                 vlie_def::MemberDeclKind::Field { .. } if owner_is_interface => true,
                 _ => m.modifiers.contains(vlie_def::Modifiers::STATIC),
@@ -61,19 +61,29 @@ pub(crate) fn is_java_static_importable<'db>(
     package: &str,
     candidate: &ResolvedName<'db>,
 ) -> bool {
-    if !is_static_imported_member(db, from, candidate) {
-        return false;
+    match *candidate {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => {
+            let decl = vlie_def::type_decl_from(db, from, owner);
+            let owner_is_interface = matches!(
+                decl.kind(db),
+                vlie_def::DeclKind::Interface
+                    | vlie_def::DeclKind::FunInterface
+                    | vlie_def::DeclKind::AnnotationDecl
+            );
+            decl.member(db, member_index).is_some_and(|member| {
+                let is_static = match member.kind {
+                    vlie_def::MemberDeclKind::EnumConstant => true,
+                    vlie_def::MemberDeclKind::Field { .. } if owner_is_interface => true,
+                    _ => member.modifiers.contains(vlie_def::Modifiers::STATIC),
+                };
+                is_static && java_import_reaches(db, owner, member.visibility, package)
+            })
+        }
+        _ => is_static_imported_member(db, from, candidate),
     }
-    let ResolvedName::Member {
-        owner,
-        member_index,
-    } = *candidate
-    else {
-        return true;
-    };
-    vlie_def::type_decl_from(db, from, owner)
-        .member(db, member_index)
-        .is_none_or(|member| java_import_reaches(db, owner, member.visibility, package))
 }
 
 /// Whether a declaration with `visibility` in the package of `class` is
@@ -109,7 +119,7 @@ pub(super) fn is_enum_constant_member<'db>(
     };
     vlie_def::type_decl_from(db, from, owner)
         .member(db, member_index)
-        .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. }))
+        .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant))
 }
 
 /// Whether `candidate` is a method member, so Java's single-static and

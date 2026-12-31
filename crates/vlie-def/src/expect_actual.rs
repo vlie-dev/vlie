@@ -6,27 +6,30 @@
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
-
 use smol_str::SmolStr;
 use vlie_common::FileId;
-use vlie_common::kmp::{SourceSet, SourceSetKind, classify_source_set};
 use vlie_salsa::{CompilationId, Db};
 
-use crate::item_tree::{ImportItem, Item, MemberItem, Modifiers, Name, TypeRef};
+use crate::item_tree::{
+    ClassItem, FunctionItem, ImportItem, Item, MemberItem, Modifiers, Name, PropertyItem,
+    TypeAliasItem, TypeRef,
+};
 use crate::queries::item_tree;
 
 /// The declaration kind of an `expect`/`actual` entry — a match requires the
 /// kinds to agree (an `expect fun` is not satisfied by an `actual class`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ExpectActualKind {
+    /// A class, interface, object, enum, or `actual typealias`.
     Class,
+    /// A function or method.
     Function,
+    /// A property.
     Property,
 }
 
-/// One `expect` or `actual` top-level declaration found in the workspace.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One `expect` or `actual` declaration found in the workspace.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExpectActualDecl {
     /// Compilation that owns the declaration.
     pub compilation: Option<CompilationId>,
@@ -35,21 +38,18 @@ pub struct ExpectActualDecl {
     /// Enclosing classes, from outermost to innermost.
     pub owners: Vec<SmolStr>,
     signature: Signature,
-    is_alias: bool,
     /// Dotted package (empty for the default package).
     pub package: SmolStr,
     /// Simple declaration name.
     pub name: SmolStr,
+    /// Whether this entry is a class, function, or property.
     pub kind: ExpectActualKind,
+    /// Declaring file containing this declaration.
     pub file: FileId,
     /// The declaration node's id in `file`.
     pub ast_id: crate::FileAstId,
     /// `true` for an `expect` declaration, `false` for an `actual`.
     pub is_expect: bool,
-    /// The KMP source set this declaration's file belongs to, read off its
-    /// logical path by directory convention. `None` when the path follows no
-    /// `src/<sourceSet>/…` layout (a flat, non-KMP project).
-    pub source_set: Option<SourceSet>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -176,21 +176,6 @@ impl ExpectActualDecl {
     pub fn match_key(&self) -> (&str, &str, ExpectActualKind) {
         (self.package.as_str(), self.name.as_str(), self.kind)
     }
-
-    /// Whether this declaration sits in a source set of the wrong kind for its
-    /// role: an `expect` belongs in a *common* source set and an `actual` in a
-    /// *platform* one. `false` when the source set is unknown (no KMP layout) —
-    /// the misplacement fact is only sound where the layout is present.
-    pub fn is_misplaced(&self) -> bool {
-        if self.compilation.is_some() {
-            return !self.is_expect && self.ancestors.is_empty();
-        }
-        match &self.source_set {
-            Some(s) if self.is_expect => s.kind == SourceSetKind::Platform,
-            Some(s) => s.kind == SourceSetKind::Common,
-            None => false,
-        }
-    }
 }
 
 /// Which primary constructor parameters of the `actual` class `class` of
@@ -208,7 +193,7 @@ pub(crate) fn expected_constructor_defaults(
         .find(|d| !d.is_expect && d.file == file && d.ast_id == class)?;
     let expect = index.iter().find(|d| actual.fulfills(d))?;
     let tree = item_tree(db, db.lookup_file(expect.file)?);
-    let mut pending: Vec<&crate::item_tree::ClassItem> = tree
+    let mut pending: Vec<&ClassItem> = tree
         .items
         .iter()
         .filter_map(|item| match item {
@@ -234,6 +219,63 @@ pub(crate) fn expected_constructor_defaults(
     None
 }
 
+/// Borrowed worklist item for walking declarations without cloning AST items.
+enum PendingItem<'a> {
+    Class(&'a ClassItem),
+    Function(&'a FunctionItem),
+    Property(&'a PropertyItem),
+    TypeAlias(&'a TypeAliasItem),
+}
+
+impl<'a> PendingItem<'a> {
+    fn from_item(item: &'a Item) -> Option<Self> {
+        match item {
+            Item::Class(c) => Some(Self::Class(c)),
+            Item::Function(f) => Some(Self::Function(f)),
+            Item::Property(p) => Some(Self::Property(p)),
+            Item::TypeAlias(a) => Some(Self::TypeAlias(a)),
+            Item::Module(_) => None,
+        }
+    }
+
+    fn from_member(member: &'a MemberItem) -> Option<Self> {
+        match member {
+            MemberItem::Nested(n) => Some(Self::Class(n)),
+            MemberItem::Method(f) => Some(Self::Function(f)),
+            MemberItem::Property(p) => Some(Self::Property(p)),
+            MemberItem::TypeAlias(a) => Some(Self::TypeAlias(a)),
+            _ => None,
+        }
+    }
+
+    fn shape(&self) -> Option<(&'a str, Modifiers, ExpectActualKind, crate::FileAstId)> {
+        match self {
+            Self::TypeAlias(a) => Some((
+                a.name.as_str(),
+                a.modifiers,
+                ExpectActualKind::Class,
+                a.ast_id,
+            )),
+            Self::Class(c) => c
+                .name
+                .as_ref()
+                .map(|n| (n.as_str(), c.modifiers, ExpectActualKind::Class, c.ast_id)),
+            Self::Function(f) => Some((
+                f.name.as_str(),
+                f.modifiers,
+                ExpectActualKind::Function,
+                f.ast_id,
+            )),
+            Self::Property(p) => Some((
+                p.name.as_str(),
+                p.modifiers,
+                ExpectActualKind::Property,
+                p.ast_id,
+            )),
+        }
+    }
+}
+
 /// Index declarations once per declaring file
 /// ([`vlie_salsa::declaring_file`]), including class members.
 #[salsa::tracked(returns(clone))]
@@ -242,6 +284,8 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
         return Arc::default();
     };
     let files = workspace.files(db).clone();
+    let compilations = db.file_compilations();
+    let refinement = compilations.map(|table| table.refinement(db));
     let mut out: Vec<ExpectActualDecl> = Vec::new();
 
     for &file_id in files.iter() {
@@ -253,67 +297,55 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
         let Some(source_file) = db.lookup_file(file_id) else {
             continue;
         };
-        let source_set = classify_source_set(source_file.path(db));
-        let compilation = db
-            .file_compilations()
-            .and_then(|table| table.compilation_of(db, file_id));
-        let ancestors = match (db.file_compilations(), &compilation) {
-            (Some(table), Some(id)) => table.refinement(db).ancestors(id),
-            _ => Arc::default(),
-        };
+        if !source_file.language(db).is_kotlin() {
+            continue;
+        }
         let tree = item_tree(db, source_file);
-        let package: SmolStr = tree
-            .package
-            .as_ref()
-            .map(|p| {
-                p.segments()
-                    .iter()
-                    .map(|s| s.as_str())
-                    .collect::<Vec<_>>()
-                    .join(".")
-                    .into()
-            })
-            .unwrap_or_default();
-
-        let mut pending: Vec<_> = tree
+        let mut pending: Vec<(PendingItem<'_>, Vec<SmolStr>, bool)> = tree
             .items
             .iter()
             .rev()
-            .map(|item| (item.clone(), Vec::new(), false))
+            .filter_map(PendingItem::from_item)
+            .map(|item| (item, Vec::new(), false))
             .collect();
+        let mut file_meta: Option<(
+            SmolStr,
+            Option<CompilationId>,
+            Arc<[CompilationId]>,
+            vlie_common::TargetPlatform,
+        )> = None;
+
         while let Some((item, owners, inherited_expect)) = pending.pop() {
-            let Some((name, modifiers, kind, ast_id)) = expect_actual_shape(&item) else {
+            let Some((name, modifiers, kind, ast_id)) = item.shape() else {
                 continue;
             };
             let is_expect = inherited_expect || modifiers.contains(Modifiers::EXPECT);
             let is_actual = modifiers.contains(Modifiers::ACTUAL);
-            let mut signature = match &item {
-                Item::Class(c) => {
+            if !is_expect && !is_actual {
+                continue;
+            }
+            let mut signature = match item {
+                PendingItem::Class(c) => {
                     let mut path = owners.clone();
                     path.push(SmolStr::new(name));
                     for member in c.members.iter().rev() {
                         if member.is_generated() {
                             continue;
                         }
-                        let nested = match member {
-                            MemberItem::Nested(n) => Item::Class(Arc::clone(n)),
-                            MemberItem::Method(f) => Item::Function(f.clone()),
-                            MemberItem::Property(p) => Item::Property(p.clone()),
-                            MemberItem::TypeAlias(a) => Item::TypeAlias(a.clone()),
-                            _ => continue,
-                        };
-                        pending.push((nested, path.clone(), is_expect));
+                        if let Some(nested) = PendingItem::from_member(member) {
+                            pending.push((nested, path.clone(), is_expect));
+                        }
                     }
                     Signature {
                         arity: c.type_params.len(),
                         ..Signature::default()
                     }
                 }
-                Item::TypeAlias(a) => Signature {
+                PendingItem::TypeAlias(a) => Signature {
                     arity: a.type_params.len(),
                     ..Signature::default()
                 },
-                Item::Function(f) => Signature {
+                PendingItem::Function(f) => Signature {
                     params: f.params.iter().map(|p| p.type_ref.clone()).collect(),
                     context: f
                         .context_params
@@ -326,7 +358,7 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
                     suspend: f.modifiers.contains(Modifiers::SUSPEND),
                     mutable: false,
                 },
-                Item::Property(p) => Signature {
+                PendingItem::Property(p) => Signature {
                     context: p
                         .context_params
                         .iter()
@@ -338,29 +370,40 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
                     arity: p.type_params.len(),
                     ..Signature::default()
                 },
-                _ => continue,
             };
-            if !is_expect && !is_actual {
-                continue;
-            }
-            signature.normalize(
-                &tree.imports,
-                &package,
-                vlie_salsa::target_platform_of(db, file_id),
-            );
+            let (package, compilation, ancestors, platform) = file_meta.get_or_insert_with(|| {
+                let package: SmolStr = tree
+                    .package
+                    .as_ref()
+                    .map(|p| {
+                        p.segments()
+                            .iter()
+                            .map(Name::as_str)
+                            .collect::<Vec<_>>()
+                            .join(".")
+                            .into()
+                    })
+                    .unwrap_or_default();
+                let compilation = compilations.and_then(|table| table.compilation_of(db, file_id));
+                let ancestors = match (refinement, &compilation) {
+                    (Some(graph), Some(id)) => graph.ancestors(id),
+                    _ => Arc::default(),
+                };
+                let platform = vlie_salsa::target_platform_of(db, file_id);
+                (package, compilation, ancestors, platform)
+            });
+            signature.normalize(&tree.imports, package, *platform);
             out.push(ExpectActualDecl {
-                is_alias: matches!(item, Item::TypeAlias(_)),
                 package: package.clone(),
                 name: SmolStr::new(name),
                 kind,
                 compilation: compilation.clone(),
-                ancestors: Arc::clone(&ancestors),
+                ancestors: Arc::clone(ancestors),
                 owners,
                 signature,
                 file: file_id,
                 ast_id,
                 is_expect,
-                source_set: source_set.clone(),
             });
         }
     }
@@ -368,99 +411,16 @@ pub fn workspace_expect_actual_index(db: &dyn Db) -> Arc<[ExpectActualDecl]> {
     Arc::from(out)
 }
 
-/// The result of matching the workspace's declarations by signature and ancestry.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ExpectActualAnalysis {
-    /// `actual` declarations whose match key has no corresponding `expect`
-    /// anywhere in the workspace (`ACTUAL_WITHOUT_EXPECT`). Sound in a complete
-    /// workspace: an `actual` is only legal opposite an `expect`.
-    pub orphan_actuals: Vec<ExpectActualDecl>,
-    /// `expect` declarations with no matching `actual`. Advisory until the
-    /// source-set graph exists, since a real project supplies the `actual` in a
-    /// platform source set that may not be loaded.
-    pub unmatched_expects: Vec<ExpectActualDecl>,
-}
-
-/// Match the workspace `expect`/`actual` index by key, classifying orphan
-/// `actual`s and unmatched `expect`s. Pure over the index — the matching layer
-/// the `ExpectActualIncompatible` diagnostic consumes.
-pub fn analyze_expect_actual(index: &[ExpectActualDecl]) -> ExpectActualAnalysis {
-    let mut groups = rustc_hash::FxHashMap::default();
-    for d in index {
-        groups.entry(d.match_key()).or_insert_with(Vec::new).push(d);
-    }
-    // An actual typealias supplies the entire expected class through its target.
-    // Only aliases paired with the right class in a refining view qualify.
-    let mut aliased = FxHashSet::default();
-    for alias in index.iter().filter(|d| d.is_alias && !d.is_expect) {
-        for expected in groups[&alias.match_key()]
-            .iter()
-            .filter(|d| alias.fulfills(d))
-        {
-            let mut path = expected.owners.clone();
-            path.push(expected.name.clone());
-            aliased.insert((expected.file, path));
-        }
-    }
-    ExpectActualAnalysis {
-        orphan_actuals: index
-            .iter()
-            .filter(|d| !d.is_expect && !groups[&d.match_key()].iter().any(|e| d.fulfills(e)))
-            .cloned()
-            .collect(),
-        unmatched_expects: index
-            .iter()
-            .filter(|d| d.is_expect && !groups[&d.match_key()].iter().any(|a| a.fulfills(d)))
-            .filter(|d| {
-                !(1..=d.owners.len()).any(|n| aliased.contains(&(d.file, d.owners[..n].to_vec())))
-            })
-            .cloned()
-            .collect(),
-    }
-}
-
-/// The `(name, modifiers, kind, ast_id)` of a top-level item that can be
-/// `expect`/`actual` — a named class, function, or property. `None` for
-/// anything else.
-fn expect_actual_shape(
-    item: &Item,
-) -> Option<(&str, Modifiers, ExpectActualKind, crate::FileAstId)> {
-    match item {
-        Item::TypeAlias(a) => Some((
-            a.name.as_str(),
-            a.modifiers,
-            ExpectActualKind::Class,
-            a.ast_id,
-        )),
-        Item::Class(c) => c
-            .name
-            .as_ref()
-            .map(|n| (n.as_str(), c.modifiers, ExpectActualKind::Class, c.ast_id)),
-        Item::Function(f) => Some((
-            f.name.as_str(),
-            f.modifiers,
-            ExpectActualKind::Function,
-            f.ast_id,
-        )),
-        Item::Property(p) => Some((
-            p.name.as_str(),
-            p.modifiers,
-            ExpectActualKind::Property,
-            p.ast_id,
-        )),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::BTreeMap;
+
     use vlie_salsa::TestDb;
+
+    use super::*;
 
     #[test]
     fn intermediate_sets_refine_only_their_own_ancestors() {
-        use std::collections::BTreeMap;
-
         let mut db = TestDb::new();
         let (_, common) = db.add_kotlin("package p\nexpect class C { fun f(i: Int) }");
         let (_, apple) = db.add_kotlin("package p\nactual class C { actual fun f(i: Int) {} }");
@@ -491,28 +451,53 @@ mod tests {
         db.db_mut().set_file_compilations(table);
         let index = workspace_expect_actual_index(db.db());
         assert_eq!(index.len(), 5);
-        let analysis = analyze_expect_actual(&index);
-        assert!(analysis.unmatched_expects.is_empty());
-        assert_eq!(analysis.orphan_actuals.len(), 1);
-        assert_eq!(analysis.orphan_actuals[0].file, other);
+        let expect_c = index.iter().find(|d| d.is_expect && d.name == "C").unwrap();
+        let apple_c = index
+            .iter()
+            .find(|d| !d.is_expect && d.file == apple && d.name == "C")
+            .unwrap();
+        let other_c = index
+            .iter()
+            .find(|d| !d.is_expect && d.file == other && d.name == "C")
+            .unwrap();
+        assert!(apple_c.fulfills(expect_c));
+        assert!(!other_c.fulfills(expect_c));
     }
 
     #[test]
     fn nested_and_aliased_members_and_enum_synthetics() {
         let mut db = TestDb::new();
-        db.add_kotlin("package p\nexpect class C { class N { fun f(i: Int) } }\nexpect enum class E { A }\nexpect class Alias { fun size(): Int }");
-        db.add_kotlin("package p\nimport kotlin.Int as NumberAlias\nactual class C { actual class N { actual fun f(i: NumberAlias) {} } }\nactual enum class E { A }\nactual typealias Alias = Impl\nclass Impl { fun size() = 0 }");
+        db.add_kotlin(
+            "package p\nexpect class C { class N { fun f(i: Int) } }\n\
+             expect enum class E { A }\nexpect class Alias { fun size(): Int }",
+        );
+        db.add_kotlin(
+            "package p\nimport kotlin.Int as NumberAlias\n\
+             actual class C { actual class N { actual fun f(i: NumberAlias) {} } }\n\
+             actual enum class E { A }\nactual typealias Alias = Impl\n\
+             class Impl { fun size() = 0 }",
+        );
         db.seal_workspace();
         let index = workspace_expect_actual_index(db.db());
-        assert!(
-            index
-                .iter()
-                .any(|d| d.name == "f" && d.owners == ["C", "N"])
-        );
+        let expect_f = index
+            .iter()
+            .find(|d| d.is_expect && d.name == "f" && d.owners == ["C", "N"])
+            .unwrap();
+        let actual_f = index
+            .iter()
+            .find(|d| !d.is_expect && d.name == "f" && d.owners == ["C", "N"])
+            .unwrap();
+        assert!(actual_f.fulfills(expect_f));
         assert!(!index.iter().any(|d| d.name == "values"));
-        let result = analyze_expect_actual(&index);
-        assert!(result.orphan_actuals.is_empty(), "{result:?}");
-        assert!(result.unmatched_expects.is_empty(), "{result:?}");
+        let expect_alias = index
+            .iter()
+            .find(|d| d.is_expect && d.name == "Alias")
+            .unwrap();
+        let actual_alias = index
+            .iter()
+            .find(|d| !d.is_expect && d.name == "Alias")
+            .unwrap();
+        assert!(actual_alias.fulfills(expect_alias));
     }
 
     #[test]
@@ -522,10 +507,12 @@ mod tests {
         db.add_kotlin("package p\nactual typealias C = String\nactual fun f(a: String)");
         db.seal_workspace();
         let index = workspace_expect_actual_index(db.db());
-        let analysis = analyze_expect_actual(&index);
-        assert!(analysis.orphan_actuals.is_empty());
-        assert_eq!(analysis.unmatched_expects.len(), 1);
-        assert_eq!(analysis.unmatched_expects[0].name, "f");
+        let actual_f = index.iter().find(|d| !d.is_expect && d.name == "f").unwrap();
+        let matched: Vec<_> = index
+            .iter()
+            .filter(|d| d.is_expect && actual_f.fulfills(d))
+            .collect();
+        assert_eq!(matched.len(), 1);
     }
 
     #[test]
@@ -539,7 +526,6 @@ mod tests {
         assert_eq!(index.iter().filter(|d| d.is_expect).count(), 2);
         assert_eq!(index.iter().filter(|d| !d.is_expect).count(), 2);
 
-        // `expect class C` and `actual class C` share a match key.
         let expect_c = index.iter().find(|d| d.is_expect && d.name == "C").unwrap();
         let actual_c = index
             .iter()
@@ -547,148 +533,67 @@ mod tests {
             .unwrap();
         assert_eq!(expect_c.match_key(), actual_c.match_key());
         assert_eq!(expect_c.kind, ExpectActualKind::Class);
+        assert!(actual_c.fulfills(expect_c));
     }
 
     #[test]
-    fn orphan_actual_has_no_matching_expect() {
+    fn orphan_actual_and_kind_mismatch_do_not_fulfill() {
         let mut db = TestDb::new();
-        db.add_kotlin("package p\nactual class Orphan");
+        db.add_kotlin("package p\nexpect class C");
+        db.add_kotlin("package p\nactual fun C()\nactual class Orphan");
         db.seal_workspace();
         let index = workspace_expect_actual_index(db.db());
+        let expect_c = index.iter().find(|d| d.is_expect && d.name == "C").unwrap();
+        let actual_fn = index
+            .iter()
+            .find(|d| !d.is_expect && d.name == "C")
+            .unwrap();
         let orphan = index.iter().find(|d| d.name == "Orphan").unwrap();
-        assert!(!orphan.is_expect);
-        let has_expect = index
-            .iter()
-            .any(|d| d.is_expect && d.match_key() == orphan.match_key());
-        assert!(!has_expect, "orphan actual has no matching expect");
+        assert!(!actual_fn.fulfills(expect_c));
+        assert!(!orphan.fulfills(expect_c));
     }
 
     #[test]
-    fn analysis_pairs_matching_and_flags_orphans() {
+    fn plain_declarations_and_java_files_are_skipped() {
         let mut db = TestDb::new();
-        db.add_kotlin("package p\nexpect class C\nexpect fun missingActual()");
-        db.add_kotlin("package p\nactual class C\nactual fun orphan()");
+        db.add_java("package p;\npublic class JavaClass { void m() {} }");
+        db.add_kotlin("package p\nclass Plain { fun m() {} }\nfun g()");
         db.seal_workspace();
         let index = workspace_expect_actual_index(db.db());
-        let analysis = analyze_expect_actual(&index);
-
-        // `actual fun orphan()` has no matching expect.
-        let orphans: Vec<&str> = analysis
-            .orphan_actuals
-            .iter()
-            .map(|d| d.name.as_str())
-            .collect();
-        assert_eq!(orphans, ["orphan"]);
-
-        // `expect fun missingActual()` has no matching actual.
-        let unmatched: Vec<&str> = analysis
-            .unmatched_expects
-            .iter()
-            .map(|d| d.name.as_str())
-            .collect();
-        assert_eq!(unmatched, ["missingActual"]);
-
-        // `class C` is matched on both sides — in neither list.
-        assert!(!orphans.contains(&"C"));
-        assert!(!unmatched.contains(&"C"));
+        assert!(index.is_empty(), "plain/Java declarations excluded: {index:?}");
     }
 
     #[test]
-    fn analysis_kind_mismatch_is_not_a_match() {
-        // `expect class C` vs `actual fun C` — different kinds, so neither pairs.
+    fn expected_constructor_defaults_follow_refining_expect_class() {
         let mut db = TestDb::new();
-        db.add_kotlin("package p\nexpect class C");
-        db.add_kotlin("package p\nactual fun C()");
+        let (_, common) =
+            db.add_kotlin("package p\nexpect class Config(a: Int, b: String = \"x\", c: Int = 1)");
+        let (jvm_file, jvm) =
+            db.add_kotlin("package p\nactual class Config actual constructor(a: Int, b: String, c: Int)");
         db.seal_workspace();
-        let index = workspace_expect_actual_index(db.db());
-        let analysis = analyze_expect_actual(&index);
-        assert_eq!(analysis.orphan_actuals.len(), 1, "actual fun C is orphan");
+        let id = |name: &str| CompilationId {
+            module: "app".into(),
+            name: name.into(),
+        };
+        let set = |parents: &[&str]| vlie_salsa::Compilation {
+            kmp_depends_on: parents.iter().map(|name| id(name)).collect(),
+            ..Default::default()
+        };
+        let table = vlie_salsa::FileCompilations::builder(
+            BTreeMap::from([(common, id("common")), (jvm, id("jvm"))]),
+            BTreeMap::from([
+                (id("common"), set(&[])),
+                (id("jvm"), set(&["common"])),
+            ]),
+        )
+        .new(db.db());
+        db.db_mut().set_file_compilations(table);
+        let Item::Class(actual_class) = &item_tree(db.db(), jvm_file).items[0] else {
+            panic!("expected class");
+        };
         assert_eq!(
-            analysis.unmatched_expects.len(),
-            1,
-            "expect class C unmatched"
+            expected_constructor_defaults(db.db(), jvm, actual_class.ast_id),
+            Some(vec![false, true, true])
         );
-    }
-
-    #[test]
-    fn source_set_is_read_from_the_kmp_path() {
-        use vlie_common::Language;
-        use vlie_common::kmp::SourceSetKind;
-        let mut db = TestDb::new();
-        db.add_file_at(
-            "p/src/commonMain/kotlin/C.kt",
-            "package p\nexpect class C",
-            Language::Kotlin,
-        );
-        db.add_file_at(
-            "p/src/jvmMain/kotlin/C.kt",
-            "package p\nactual class C",
-            Language::Kotlin,
-        );
-        db.seal_workspace();
-        let index = workspace_expect_actual_index(db.db());
-
-        let expect_c = index.iter().find(|d| d.is_expect).unwrap();
-        assert_eq!(expect_c.source_set.as_ref().unwrap().name, "commonMain");
-        assert_eq!(
-            expect_c.source_set.as_ref().unwrap().kind,
-            SourceSetKind::Common
-        );
-        assert!(
-            !expect_c.is_misplaced(),
-            "expect in commonMain is well-placed"
-        );
-
-        let actual_c = index.iter().find(|d| !d.is_expect).unwrap();
-        assert_eq!(
-            actual_c.source_set.as_ref().unwrap().kind,
-            SourceSetKind::Platform
-        );
-        assert!(!actual_c.is_misplaced(), "actual in jvmMain is well-placed");
-    }
-
-    #[test]
-    fn misplaced_expect_and_actual_are_flagged() {
-        use vlie_common::Language;
-        let mut db = TestDb::new();
-        // expect in a platform set, actual in common — both misplaced.
-        db.add_file_at(
-            "p/src/jvmMain/kotlin/C.kt",
-            "package p\nexpect class C",
-            Language::Kotlin,
-        );
-        db.add_file_at(
-            "p/src/commonMain/kotlin/C.kt",
-            "package p\nactual class C",
-            Language::Kotlin,
-        );
-        db.seal_workspace();
-        let index = workspace_expect_actual_index(db.db());
-        assert!(
-            index.iter().all(|d| d.is_misplaced()),
-            "both are misplaced: {index:?}"
-        );
-    }
-
-    #[test]
-    fn flat_project_has_no_source_set_and_no_misplacement() {
-        // The default `add_kotlin` path is not a KMP layout the classifier can
-        // resolve a common/platform distinction from at declaration granularity.
-        let mut db = TestDb::new();
-        db.add_kotlin("package p\nexpect class C");
-        db.seal_workspace();
-        let index = workspace_expect_actual_index(db.db());
-        let d = index.iter().find(|d| d.name == "C").unwrap();
-        // No source set is misplaced-flagged: the fact is unsound without layout.
-        assert!(!d.is_misplaced());
-    }
-
-    #[test]
-    fn plain_declarations_are_not_indexed() {
-        let mut db = TestDb::new();
-        db.add_kotlin("package p\nclass Plain\nfun g()");
-        db.seal_workspace();
-        let index = workspace_expect_actual_index(db.db());
-        assert!(index.is_empty(), "plain declarations excluded: {index:?}");
     }
 }

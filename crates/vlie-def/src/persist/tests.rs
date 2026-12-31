@@ -676,3 +676,129 @@ fn a_path_entry_belongs_to_its_place_in_the_worktree() {
         }
     }
 }
+
+#[test]
+fn attach_unions_tables_mask_for_same_reader_and_hash() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(dir.path());
+    let text = "package p; class A {}";
+    let both = [erased::<ItemTreeIndex>(), erased::<TypeIndexPersist>()];
+
+    let mut cold = VlieDatabase::new();
+    cold.set_availability(AvailabilityLevel::FullyParsed);
+    let a = file(&cold, 1, "p/A.java", text);
+    assert_eq!(persist(&cold, &store, &[a], &both).unwrap(), 2);
+
+    let mut warm = VlieDatabase::new();
+    warm.set_availability(AvailabilityLevel::FullyParsed);
+    let a = file(&warm, 2, "p/A.java", text);
+    assert_eq!(
+        load(&mut warm, &store, &[a], &[erased::<TypeIndexPersist>()]),
+        1
+    );
+    let handle = a.persisted(&warm).unwrap();
+    assert!(handle.has_table(Table::TypeIndex.bit()));
+    assert!(!handle.has_table(Table::ItemTree.bit()));
+
+    assert_eq!(
+        load(&mut warm, &store, &[a], &[erased::<ItemTreeIndex>()]),
+        1
+    );
+    let handle = a.persisted(&warm).unwrap();
+    assert!(handle.has_table(Table::TypeIndex.bit()));
+    assert!(handle.has_table(Table::ItemTree.bit()));
+    assert!(stored::<TypeIndexPersist>(&warm, a).is_some());
+    assert!(stored::<ItemTreeIndex>(&warm, a).is_some());
+}
+
+#[test]
+fn carry_item_trees_preserves_existing_table_bits_and_handles_unknown_hash() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(dir.path());
+    let text = "package p; class A {}";
+
+    let mut db = VlieDatabase::new();
+    db.set_availability(AvailabilityLevel::FullyParsed);
+    let known = file(&db, 1, "p/A.java", text);
+    let unknown = SourceFile::new(
+        &db,
+        FileId::new(2),
+        vlie_salsa::SourceText::from("package p; class Unknown {}"),
+        ContentHash::UNKNOWN,
+        Language::Java,
+        "p/Unknown.java".into(),
+    );
+    assert_eq!(
+        persist(&db, &store, &[known], &[erased::<TypeIndexPersist>()]).unwrap(),
+        1
+    );
+    assert_eq!(
+        load(&mut db, &store, &[known], &[erased::<TypeIndexPersist>()]),
+        1
+    );
+    let before = known.persisted(&db).unwrap();
+    assert!(before.has_table(Table::TypeIndex.bit()));
+
+    carry_item_trees(&mut db, Some(&store), &[known, unknown]);
+
+    let after = known.persisted(&db).unwrap();
+    assert!(Arc::ptr_eq(&before.reader, &after.reader));
+    assert!(after.has_table(Table::TypeIndex.bit()));
+    assert!(after.has_table(Table::ItemTree.bit()));
+    assert!(stored::<TypeIndexPersist>(&db, known).is_some());
+    assert!(stored::<ItemTreeIndex>(&db, known).is_some());
+    assert!(unknown.persisted(&db).is_none());
+}
+
+#[test]
+fn batch_write_excludes_modified_entries_from_references() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(dir.path());
+    let indexes = [erased::<ItemTreeIndex>()];
+
+    let mut db = VlieDatabase::new();
+    db.set_availability(AvailabilityLevel::FullyParsed);
+    let a = file(&db, 1, "A.java", "class A {}");
+    let b = file(&db, 2, "B.java", "class B { int oldField; }");
+    db.insert_file(FileId::new(1), a);
+    db.insert_file(FileId::new(2), b);
+
+    let entry_a = StoreEntry::of(&db, a);
+    let old_entry_b = StoreEntry::of(&db, b);
+    let mut batch = Batch::of(&db, &[a, b]);
+    assert!(batch.probe(&store, &indexes));
+
+    // Edit `b` after probing and before encoding so `encode` skips it.
+    let edited = "class B { int newField; }";
+    b.set_text(&mut db).to(vlie_salsa::SourceText::from(edited));
+    b.set_content_hash(&mut db).to(ContentHash::of(edited));
+
+    let fresh = batch.encode(&db, &store, &indexes).unwrap();
+    assert_eq!(fresh.len(), 1);
+    assert_eq!(batch.write(&store, &fresh).unwrap(), 1);
+    assert!(
+        store
+            .holds_all(store.checkout(), &[store.reference(&entry_a)])
+            .unwrap()
+    );
+    assert!(
+        !store
+            .holds_all(store.checkout(), &[store.reference(&old_entry_b)])
+            .unwrap()
+    );
+}
+
+#[test]
+fn checkout_below_handles_filesystem_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = Store::shared(dir.path()).unwrap();
+    let root = CheckoutStore::with_worktree(Arc::clone(&shared), "/");
+    assert_eq!(root.below("/src/A.java"), "src/A.java");
+    assert_eq!(root.below("/A.java"), "A.java");
+    assert_eq!(root.below("/"), "");
+
+    let trailing = CheckoutStore::with_worktree(shared, "/repo/");
+    assert_eq!(trailing.below("/repo/src/A.java"), "src/A.java");
+    assert_eq!(trailing.below("/repo"), "");
+    assert_eq!(trailing.below("/repo2/A.java"), "/repo2/A.java");
+}

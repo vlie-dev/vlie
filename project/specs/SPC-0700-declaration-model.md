@@ -2,7 +2,7 @@
 id: SPC-0700
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-3005,
@@ -23,7 +23,7 @@ states:
 | Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `decl_queries/{source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs, archive_views.rs}`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `serialization.rs`, `source_nullability.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
+| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_provider/{types,item_nav,source,source_supertypes,source_facade,method_type_params,mapped_types,bytecode,bytecode_supertypes,bytecode_mapping,type_decl,member_index,kotlin_api,kotlin_builtins,kotlin_builtins_members,kotlin_types,schema}.rs`, `decl_queries.rs`, `decl_queries/{source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs, archive_views.rs}`, `jvm_projection.rs`, `jvm_projection/{class,members,types,value_classes,wildcards}.rs`, `jvm_names.rs`, `extensions.rs`, `extensions/{host,config,convert,apply}.rs`, `override_visibility.rs`, `override_visibility/signature.rs`, `api_model.rs`, `api_declarations.rs`, `expect_actual.rs`, `actuals.rs`, `serialization.rs`, `source_nullability.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
 
 ## Scope
 
@@ -89,7 +89,7 @@ rather than inspecting raw source trees or `.class` files directly
 - **Providers (`TypeDecl`):** `vlie-def` wraps one provider in
   `TypeDeclKind` alongside a shared, lazily initialized
   `OnceLock<MemberIndex>` (`all`, `by_index`, `by_name`,
-  `by_kotlin_name`); `TypeDecl::eq` compares the type index and the
+  `by_kotlin_name`, `by_java_name`, `kotlin_entries`); `TypeDecl::eq` compares the type index and the
   provider's contents, never the member cache (`SPC-0720`). Implemented
   providers are `SourceTypeDecl`, `BytecodeTypeDecl`,
   `SourceFacadeDecl`, `KotlinBuiltinDecl`, `MethodTypeParamsDecl`,
@@ -350,15 +350,16 @@ and in-project Starlark extensions (`REQ-8491`, `REQ-8492`):
   (origin, cause `FileAstId` for go-to-definition,
   `PluginConstructorInit` for definite-assignment checking, and
   `Constant` values for `@FieldNameConstants`), `ClassFact`
-  (`SneakyThrows`, `ExtensionMethods`, `ReportUses`, `Delegate`),
-  `ExtensionReport` (`J33059`/`J33060`), and `ExtensionFailure`
-  (`J33058`).
+  (`SneakyThrows`, `ExtensionMethods`, `ReportUses`, `Delegate`,
+  `RetypedField`), `ExtensionReport` (`J33059`/`J33060`), and
+  `ExtensionFailure` (`J33058`).
 - **Activation:** A plugin runs on a Java file when not listed in
   `[extensions].disable` and either listed in `[extensions].enable`,
   marked `always = true`, or its declared
   `javax.annotation.processing.Processor` service provider is present on
-  the file's processor path or classpath (unless `-proc:none` is
-  active).
+  the file's processor path or classpath. A processor does not run when
+  `-proc:none` or `-processor-module-path` is active, or when an
+  explicit `-processor` list omits it.
 - **Visibility:** `source_declarations`, `declarations_in`, `type_decl`,
   and method type-parameter lookups all read Java files through
   `java_declarations`, so resolution, inference, flow, semantic checks,

@@ -153,20 +153,6 @@ impl<'db> BodySites<'db> {
         &self.kotlin
     }
 
-    /// The file ranges of the declaration and enclosing block of the
-    /// local class at `index` in `Body::local_classes`.
-    pub fn local_class_scope_at(
-        &self,
-        index: usize,
-        body_base: TextSize,
-    ) -> Option<(TextRange, TextRange)> {
-        let scope = self.local_class_scope_in_body(index)?;
-        Some((
-            to_file_range(scope.declared, body_base),
-            to_file_range(scope.block, body_base),
-        ))
-    }
-
     /// The local class scope relative to the owning body.
     pub fn local_class_scope_in_body(&self, index: usize) -> Option<LocalClassScope> {
         let scope = if let Some(scope) = self.kotlin.local_classes.get(index) {
@@ -517,16 +503,6 @@ impl<'db> KotlinSites<'db> {
     /// The lambda enclosing a body-local class.
     pub fn class_lambda(&self, id: &vlie_salsa::InnerClass) -> Option<&ParameterlessLambda<'db>> {
         self.class_lambdas.get(id)
-    }
-
-    /// The lexical block that declares the local, in the current file.
-    pub fn local_declaration_block_at(
-        &self,
-        id: BindingId<'db>,
-        body_base: TextSize,
-    ) -> Option<TextRange> {
-        self.local_declaration_block_in_body(id)
-            .map(|range| to_file_range(range, body_base))
     }
 
     /// The lexical block that declares the local, relative to this body.

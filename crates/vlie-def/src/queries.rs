@@ -3,11 +3,11 @@
 
 //! Salsa tracked query for ItemTree extraction.
 //!
-//! Provides [`item_tree`] and the [`DefDb`] trait for ergonomic access.
+//! Provides [`item_tree`] and related file-level declaration queries.
 
 use std::sync::Arc;
 
-use vlie_parser::queries::{ParseDb, expanded_cst};
+use vlie_parser::queries::expanded_cst;
 use vlie_salsa::{Db, SharedArtifacts, SourceFile};
 
 use crate::{FileHeader, ImportSpan, ItemTree, compact_unit, extract_import_spans};
@@ -228,23 +228,6 @@ pub fn file_header(db: &dyn Db, file: SourceFile) -> Arc<FileHeader> {
         package: tree.package.clone(),
         imports: tree.imports.clone(),
     })
-}
-
-/// Ergonomic trait extending [`ParseDb`] with name-resolution queries.
-///
-/// Automatically implemented for any type implementing [`ParseDb`].
-pub trait DefDb: ParseDb {
-    /// The file's declaration summary, shared with the tracked query.
-    fn item_tree(&self, file: SourceFile) -> Arc<ItemTree>;
-}
-
-impl<T> DefDb for T
-where
-    T: ParseDb,
-{
-    fn item_tree(&self, file: SourceFile) -> Arc<ItemTree> {
-        item_tree(self, file).clone()
-    }
 }
 
 #[cfg(test)]

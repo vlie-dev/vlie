@@ -2352,3 +2352,103 @@ fn kotlin_api_version_hides_callables_even_without_visibility_and_not_from_java(
     ));
     let _ = java_sf;
 }
+
+#[test]
+fn cyclic_parent_local_index_in_body_scopes_terminates() {
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_java("class Host { void f() {} }");
+    db.seal_workspace();
+
+    let a = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(file_id),
+        vlie_salsa::FqName::new(SmolStr::new_static(""), Box::new([SmolStr::new_static("A")])),
+    );
+    let b = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(file_id),
+        vlie_salsa::FqName::new(SmolStr::new_static(""), Box::new([SmolStr::new_static("B")])),
+    );
+
+    // Two-node cycle A -> B -> A must terminate with [B].
+    let two_cycle = crate::hierarchy::collect_body_scope_chain(a, |cur| {
+        if cur == a { Some(b) } else { Some(a) }
+    });
+    assert_eq!(two_cycle, vec![b]);
+
+    // Self-cycle A -> A must terminate immediately with [].
+    let self_cycle = crate::hierarchy::collect_body_scope_chain(a, |_| Some(a));
+    assert!(self_cycle.is_empty());
+}
+
+#[test]
+fn kotlin_local_class_override_with_mapped_param_shadows_java_supertype() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public final class String {}");
+    db.add_java("package p; public interface Greeter { void greet(String s); }");
+    let (kt_sf, kt_file) = db.add_kotlin(
+        "package p\n\
+         fun test() {\n\
+             class LocalGreeter : Greeter {\n\
+                 override fun greet(s: String) {}\n\
+             }\n\
+         }\n",
+    );
+    db.seal_workspace();
+
+    let func = func_loc(&db, kt_sf, 0);
+    let body = function_body(db.db(), func);
+    let local_tid = vlie_hir::local_class_type_id(db.db(), &body.body, func, 0)
+        .expect("LocalGreeter TypeId");
+    let found = members_over_type_closure(db.db(), local_tid, "greet", kt_file);
+    assert_eq!(
+        found.len(),
+        1,
+        "Kotlin local override greet(String) must shadow Java Greeter.greet(String): {found:?}"
+    );
+    assert!(
+        matches!(found[0], ResolvedName::Member { owner, .. } if owner == local_tid),
+        "winning greet must belong to LocalGreeter, got {found:?}"
+    );
+}
+
+#[test]
+fn visible_names_static_star_import_excludes_same_file_private_and_cross_package_protected() {
+    let mut db = TestDb::new();
+    db.add_java(
+        "package lib;\n\
+         public class Lib {\n\
+             protected static int PROT = 1;\n\
+             public static int PUB = 2;\n\
+         }\n",
+    );
+    let (sf, _) = db.add_java(
+        "package app;\n\
+         import static app.Host.*;\n\
+         import static lib.Lib.*;\n\
+         class Host {\n\
+             private static int SECRET = 1;\n\
+             public static int OPEN = 2;\n\
+         }\n\
+         class Use { void m() {} }\n",
+    );
+    db.seal_workspace();
+
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(1), 0);
+    let body = function_body(db.db(), func);
+    let names: Vec<SmolStr> =
+        visible_names_at(db.db(), func, body.scopes.root, Namespace::Value, None)
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+    assert!(names.iter().any(|n| n == "OPEN"), "{names:?}");
+    assert!(names.iter().any(|n| n == "PUB"), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n == "SECRET"),
+        "same-file private static member must not appear via static star import: {names:?}"
+    );
+    assert!(
+        !names.iter().any(|n| n == "PROT"),
+        "cross-package protected static member must not appear via static star import: {names:?}"
+    );
+}

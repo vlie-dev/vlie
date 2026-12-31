@@ -18,7 +18,7 @@ use crate::lower::annotations;
 use crate::lower::lower_java::stmt::{EXPRESSION_RESOURCE, close_unless_null};
 use crate::lower::lower_java::{
     child_node, child_nodes, declarator_initializer, extract_java_type_ref, is_java_type,
-    java_type_ref, node_ident_range, node_ident_text, ptr_of,
+    java_type_ref, node_ident_range, node_ident_text, ptr_of, with_declarator_dims,
 };
 use crate::scopes::ScopeKind;
 use crate::{Binding, CatchClause, Expr, ExprId, Pat, Stmt};
@@ -80,11 +80,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 let decl = state.cur_declarators[state.cur_decl_index].clone();
                 state.cur_decl_index += 1;
                 if let Some(init) = declarator_initializer(&decl) {
-                    self.tasks.push(JavaLowerTask::TryResourcesAfterDeclInit {
-                        state,
-                        decl,
-                        flat: false,
-                    });
+                    self.tasks
+                        .push(JavaLowerTask::TryResourcesAfterDeclInit { state, decl });
                     self.tasks.push(JavaLowerTask::Expr(init));
                     return;
                 }
@@ -103,37 +100,9 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 self.push_java_ann_exprs(ann_exprs);
                 return;
             }
-            if !matches!(resource.kind(), SyntaxKind::LOCAL_VAR_DECL) {
-                self.tasks.push(JavaLowerTask::TryResourcesAfterExpr {
-                    state,
-                    resource: resource.clone(),
-                });
-                self.tasks.push(JavaLowerTask::Expr(resource));
-                return;
-            }
-            let type_ref = extract_java_type_ref(&resource);
-            let declarators: Vec<SyntaxNode> = resource
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
-                .collect();
-            state.cur_type_ref = type_ref;
-            if declarators.is_empty() {
-                let init_node = resource
-                    .children()
-                    .find(|c| c.kind() != SyntaxKind::MODIFIER_LIST && !is_java_type(c.kind()));
-                if let Some(init) = init_node {
-                    self.tasks.push(JavaLowerTask::TryResourcesAfterDeclInit {
-                        state,
-                        decl: resource,
-                        flat: true,
-                    });
-                    self.tasks.push(JavaLowerTask::Expr(init));
-                    return;
-                }
-                self.finish_try_resource_decl(&mut state, &resource, None);
-            } else {
-                state.cur_declarators = declarators;
-                state.cur_decl_index = 0;
+            match self.dispatch_try_resource(state, resource) {
+                Some(next) => state = next,
+                None => return,
             }
         }
 
@@ -152,16 +121,26 @@ impl<'db> JavaLowerDriver<'_, 'db> {
 
     pub(super) fn continue_try_resource(
         &mut self,
-        mut state: Box<TryResourcesState<'db>>,
+        state: Box<TryResourcesState<'db>>,
         resource: SyntaxNode,
     ) {
+        if let Some(state) = self.dispatch_try_resource(state, resource) {
+            self.step_try_resources(state);
+        }
+    }
+
+    fn dispatch_try_resource(
+        &mut self,
+        mut state: Box<TryResourcesState<'db>>,
+        resource: SyntaxNode,
+    ) -> Option<Box<TryResourcesState<'db>>> {
         if !matches!(resource.kind(), SyntaxKind::LOCAL_VAR_DECL) {
             self.tasks.push(JavaLowerTask::TryResourcesAfterExpr {
                 state,
                 resource: resource.clone(),
             });
             self.tasks.push(JavaLowerTask::Expr(resource));
-            return;
+            return None;
         }
         let type_ref = extract_java_type_ref(&resource);
         let declarators: Vec<SyntaxNode> = resource
@@ -170,24 +149,24 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .collect();
         state.cur_type_ref = type_ref;
         if declarators.is_empty() {
-            let init_node = resource
-                .children()
-                .find(|c| c.kind() != SyntaxKind::MODIFIER_LIST && !is_java_type(c.kind()));
+            let init_node = resource.children().find(|c| {
+                !matches!(c.kind(), SyntaxKind::MODIFIER_LIST | SyntaxKind::ANNOTATION)
+                    && !is_java_type(c.kind())
+            });
             if let Some(init) = init_node {
                 self.tasks.push(JavaLowerTask::TryResourcesAfterDeclInit {
                     state,
                     decl: resource,
-                    flat: true,
                 });
                 self.tasks.push(JavaLowerTask::Expr(init));
-                return;
+                return None;
             }
             self.finish_try_resource_decl(&mut state, &resource, None);
         } else {
             state.cur_declarators = declarators;
             state.cur_decl_index = 0;
         }
-        self.step_try_resources(state);
+        Some(state)
     }
 
     pub(super) fn step_try_resources_after_expr(
@@ -234,7 +213,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         &mut self,
         mut state: Box<TryResourcesState<'db>>,
         decl: &SyntaxNode,
-        _flat: bool,
     ) {
         let init = self.pop_expr();
         self.finish_try_resource_decl(&mut state, decl, Some(init));
@@ -267,7 +245,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         let stmt = self.ctx.alloc_stmt_with_ptr(
             Stmt::Let {
                 pat,
-                type_ref: state.cur_type_ref.clone(),
+                type_ref: with_declarator_dims(state.cur_type_ref.clone(), decl),
                 initializer,
                 delegate: None,
                 is_mutable: false,

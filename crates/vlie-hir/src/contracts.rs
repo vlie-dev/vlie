@@ -25,9 +25,29 @@ use crate::{BindingId, Body, BodyScopes, Expr, ExprId, FunctionLoc, LiteralKind,
 /// (`REQ-9889`).
 const MAX_CONTRACT_DEPTH: u32 = 64;
 
-/// Set the LRU capacity for `function_contract`.
+/// Set the LRU capacity for `function_contract` and its file pre-check.
 pub(crate) fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, cap: usize) {
     function_contract::set_lru_capacity(db, cap);
+    file_has_contract_candidate::set_lru_capacity(db, cap);
+}
+
+/// Fast per-file pre-check memoized once per revision so [`file_contracts`]
+/// and [`function_contract`] never re-scan file text once per function.
+///
+/// Resilient to whitespace, newlines, or comments between `kotlin`, `.`, and
+/// `contracts` in a qualified `kotlin.contracts.contract { ... }` call.
+#[salsa::tracked(lru = 128, returns(copy))]
+fn file_has_contract_candidate(db: &dyn vlie_salsa::Db, file: vlie_salsa::SourceFile) -> bool {
+    if !matches!(file.language(db), Language::Kotlin | Language::KotlinScript) {
+        return false;
+    }
+    let content = file.content(db);
+    if !content.contains("contract") {
+        return false;
+    }
+    let tree = item_tree(db, file);
+    allows_unqualified_contract(tree, None)
+        || (content.contains("contracts") && content.contains("kotlin"))
 }
 
 /// Extract normalized Kotlin contract effects for every declared block-body
@@ -44,18 +64,10 @@ pub fn file_contracts(
     db: &dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
 ) -> Box<[Arc<[ContractEffect]>]> {
-    if !matches!(file.language(db), Language::Kotlin | Language::KotlinScript) {
-        return Box::default();
-    }
-    let content = file.content(db);
-    if !content.contains("contract") {
+    if !file_has_contract_candidate(db, file) {
         return Box::default();
     }
     let tree = item_tree(db, file);
-    let has_qualified = content.contains("kotlin.contracts");
-    if !has_qualified && !allows_unqualified_contract(tree) {
-        return Box::default();
-    }
     let file_id = file.file_id(db);
     let mut contracts = Vec::new();
     for (index, item) in tree.items.iter().enumerate() {
@@ -128,10 +140,7 @@ pub fn function_contract<'db>(
     let Some(source_file) = db.lookup_file(func.file(db)) else {
         return Arc::from([]);
     };
-    if !matches!(
-        source_file.language(db),
-        Language::Kotlin | Language::KotlinScript
-    ) {
+    if !file_has_contract_candidate(db, source_file) {
         return Arc::from([]);
     }
     let tree = item_tree(db, source_file);
@@ -157,12 +166,7 @@ pub fn function_contract<'db>(
         _ => return Arc::from([]),
     };
 
-    let allows_bare = allows_unqualified_contract(tree);
-    let content = source_file.content(db);
-    let has_qualified = content.contains("kotlin.contracts");
-    if !has_qualified && (!allows_bare || !content.contains("contract")) {
-        return Arc::from([]);
-    }
+    let allows_bare = allows_unqualified_contract(tree, func.item_loc(db));
 
     let bwsm = crate::function_body(db, func);
     let body = &bwsm.body;
@@ -265,10 +269,13 @@ pub fn function_contract<'db>(
 }
 
 /// Whether unqualified `contract { ... }` resolves to
-/// `kotlin.contracts.contract` in `tree`. Aliased imports (`import
+/// `kotlin.contracts.contract` in `tree` at `loc`. Aliased imports (`import
 /// kotlin.contracts.contract as c`) are ignored to match kotlinc, which
 /// recognizes only a call named `contract`.
-fn allows_unqualified_contract(tree: &ItemTree) -> bool {
+fn allows_unqualified_contract(tree: &ItemTree, loc: Option<&vlie_def::ItemLoc>) -> bool {
+    if loc.is_some_and(|loc| member_shadows_contract(tree, loc)) {
+        return false;
+    }
     let in_contracts_pkg = tree
         .package
         .as_ref()
@@ -291,6 +298,54 @@ fn allows_unqualified_contract(tree: &ItemTree) -> bool {
         }
         _ => false,
     })
+}
+
+/// Whether an enclosing class (or its companion object / outer receiver chain)
+/// declares a member `fun contract` that shadows `kotlin.contracts.contract`.
+fn member_shadows_contract(tree: &ItemTree, loc: &vlie_def::ItemLoc) -> bool {
+    let Some(Item::Class(top)) = tree.items.get(loc.top_level as usize) else {
+        return false;
+    };
+    let mut chain: Vec<&vlie_def::ClassItem> = Vec::with_capacity(loc.nesting.len() + 1);
+    let mut current: &vlie_def::ClassItem = top;
+    chain.push(current);
+    for &idx in loc.nesting.iter() {
+        let Some(vlie_def::MemberItem::Nested(next)) = current.members.get(idx as usize) else {
+            return false;
+        };
+        current = next;
+        chain.push(current);
+    }
+    let mut has_receiver = true;
+    for (idx, &class) in chain.iter().enumerate().rev() {
+        let shadowed = class.members.iter().any(|member| match member {
+            vlie_def::MemberItem::Method(f) => has_receiver && f.name.as_str() == "contract",
+            vlie_def::MemberItem::Nested(nested)
+                if nested.kind == vlie_def::ClassKind::CompanionObject =>
+            {
+                nested.members.iter().any(|m| {
+                    matches!(
+                        m,
+                        vlie_def::MemberItem::Method(f) if f.name.as_str() == "contract"
+                    )
+                })
+            }
+            _ => false,
+        });
+        if shadowed {
+            return true;
+        }
+        if idx > 0 {
+            let parent = chain[idx - 1];
+            has_receiver = has_receiver
+                && (class.modifiers.contains(vlie_def::Modifiers::INNER)
+                    || matches!(
+                        parent.kind,
+                        vlie_def::ClassKind::Object | vlie_def::ClassKind::CompanionObject
+                    ));
+        }
+    }
+    false
 }
 
 fn segments_eq(segments: &[Name], expected: &[&str]) -> bool {
@@ -910,5 +965,59 @@ val Any.isText: Boolean
                 ..
             }]
         ));
+    }
+
+    #[test]
+    fn contract_with_newline_in_kotlin_contracts_qualifier_decodes() {
+        let source = "\
+fun check(x: Any?) {
+    kotlin
+        .contracts
+        .contract {
+            returns() implies (x != null)
+        }
+    if (x == null) throw IllegalArgumentException()
+}";
+        let expected = vec![ContractEffect::ReturnsImplies {
+            outcome: ContractReturn::Normal,
+            conclusion: ContractCond::IsNull {
+                param: ContractParam::Value(0),
+                negated: true,
+            },
+        }];
+        let (mut db, file) = TestDb::single_kotlin(source);
+        db.seal_workspace();
+        let db = db.db();
+        let func = crate::file_functions(db, file)[0];
+        assert_eq!(function_contract(db, func).to_vec(), expected);
+        let all = super::file_contracts(db, file);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].to_vec(), expected);
+    }
+
+    #[test]
+    fn member_contract_function_shadows_unqualified_kotlin_contract() {
+        let source = "\
+import kotlin.contracts.*
+class Custom {
+    fun contract(block: () -> Unit) {}
+    fun check(x: Any?) {
+        contract {
+            returns() implies (x != null)
+        }
+    }
+}";
+        let (mut db, file) = TestDb::single_kotlin(source);
+        db.seal_workspace();
+        let db = db.db();
+        let tree = vlie_def::queries::item_tree(db, file);
+        let check = crate::file_functions(db, file)
+            .into_iter()
+            .find(|f| {
+                f.function_item(db, tree)
+                    .is_some_and(|item| item.name.as_str() == "check")
+            })
+            .expect("check method");
+        assert!(function_contract(db, check).is_empty());
     }
 }

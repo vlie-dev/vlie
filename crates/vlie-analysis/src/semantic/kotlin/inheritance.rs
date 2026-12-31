@@ -351,7 +351,7 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
             // the supertype itself follow, as kotlinc reports both.
             if has_by
                 && !kind.is_interface_like()
-                && !matches!(kind, DeclKind::TypeAlias | DeclKind::Error)
+                && !matches!(kind, DeclKind::Error)
             {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KDelegationNotToInterface,

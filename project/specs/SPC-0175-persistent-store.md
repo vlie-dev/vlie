@@ -2,7 +2,7 @@
 id: SPC-0175
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-1162,
@@ -395,9 +395,11 @@ eviction.
   A missing store needs no action. The writer and recovery lock files
   remain in place to coordinate future opens. A header-corrupt store can
   lack a writer lock; maintenance still takes its recovery lease.
-- Workspace maintenance resolves `workspace_store_dir` in `vlie-def` and
-  library maintenance resolves `default_cache_dir(None)` in
-  `vlie-stubs`. Both delegate to the store's maintenance operations.
+- Workspace maintenance resolves the workspace store directory via
+  `workspace_store_dir`, `workspace_store_dir_in`, or
+  `workspace_store_dir_for_toolchain` in `vlie-def`, and library
+  maintenance resolves `default_cache_dir(None)` in `vlie-stubs`. Both
+  delegate directly to `vlie_store::{inspect, compact, clear}`.
 
 ### Atomicity, checksums, and concurrency
 

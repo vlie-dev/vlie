@@ -596,7 +596,7 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
             .find(|m| {
                 matches!(
                     m.kind,
-                    MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant { .. }
+                    MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant
                 )
             })
             .map(|m| m.member_index);

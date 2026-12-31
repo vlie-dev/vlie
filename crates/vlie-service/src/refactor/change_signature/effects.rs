@@ -500,7 +500,7 @@ impl Evaluation<'_> {
             return Effects::RUN;
         };
         match declared.kind {
-            vlie_def::MemberDeclKind::EnumConstant { .. } => Effects::NONE,
+            vlie_def::MemberDeclKind::EnumConstant => Effects::NONE,
             vlie_def::MemberDeclKind::Field { .. } => {
                 if declared.modifiers.contains(Modifiers::FINAL) {
                     Effects::NONE

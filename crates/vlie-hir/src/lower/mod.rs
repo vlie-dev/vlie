@@ -21,6 +21,8 @@ mod util;
 
 #[cfg(test)]
 pub(crate) mod test_support;
+#[cfg(test)]
+mod util_tests;
 
 pub(crate) mod lower_java;
 pub(crate) mod lower_kotlin;

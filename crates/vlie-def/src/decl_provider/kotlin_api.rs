@@ -5,6 +5,9 @@
 //! `@WasExperimental`, hidden `API_VERSION` metadata requirements, and the
 //! hidden level of `@Deprecated` and `@DeprecatedSinceKotlin`).
 
+use std::sync::Arc;
+
+use smallvec::SmallVec;
 use vlie_common::{FileId, KotlinVersion};
 use vlie_salsa::Db;
 use vlie_stubs::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue, KotlinProperty};
@@ -12,7 +15,8 @@ use vlie_stubs::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue, KotlinPr
 use crate::decl_queries::{ClassViewKey, ScopedTypeIndex, resolve_type_id_from, type_decl_in};
 use crate::declaration_resolver::class_named;
 use crate::item_tree::{
-    Annotation, AnnotationArgument, ImportItem, Item, MemberItem, Name, PropertyAccessor, TypeRef,
+    Annotation, AnnotationArgument, FileHeader, ImportItem, Item, MemberItem, Name,
+    PropertyAccessor, TypeRef,
 };
 use crate::queries::{file_header, item_tree};
 use crate::type_aliases::{TypeAliasLoc, aliased_type, source_alias_item, source_type_alias};
@@ -165,14 +169,18 @@ impl KotlinApiAvailability {
 
 /// API availability of a Kotlin class or type alias `file` declares, from its
 /// annotations.
-pub(crate) fn source_classifier_api_availability(
+pub(super) fn source_classifier_api_availability(
     db: &dyn Db,
     file: FileId,
     annotations: &[Annotation],
 ) -> KotlinApiAvailability {
-    KotlinApiAvailability::since(source_since_for(db, file, annotations, |target| {
-        matches!(target, None | Some("all"))
-    }))
+    if annotations.is_empty() {
+        return KotlinApiAvailability::ALWAYS;
+    }
+    let mut resolver = SourceAnnotationResolver::new(db, file);
+    KotlinApiAvailability::since(
+        resolver.since_for(annotations, |target| matches!(target, None | Some("all"))),
+    )
 }
 
 /// API availability of a non-property Kotlin callable `file` declares, from
@@ -182,9 +190,14 @@ pub fn source_api_availability(
     file: FileId,
     annotations: &[Annotation],
 ) -> KotlinApiAvailability {
+    if annotations.is_empty() {
+        return KotlinApiAvailability::ALWAYS;
+    }
+    let mut resolver = SourceAnnotationResolver::new(db, file);
     KotlinApiAvailability {
-        hidden_since: source_hidden_since(db, file, annotations),
-        ..source_classifier_api_availability(db, file, annotations)
+        property: resolver.since_for(annotations, |target| matches!(target, None | Some("all"))),
+        hidden_since: resolver.hidden_since(annotations),
+        ..KotlinApiAvailability::ALWAYS
     }
 }
 
@@ -196,30 +209,34 @@ pub fn source_property_api_availability(
     annotations: &[Annotation],
     accessors: &[PropertyAccessor],
 ) -> KotlinApiAvailability {
-    let property = source_since_for(db, file, annotations, |target| {
+    if annotations.is_empty() && accessors.iter().all(|a| a.annotations.is_empty()) {
+        return KotlinApiAvailability::ALWAYS;
+    }
+    let mut resolver = SourceAnnotationResolver::new(db, file);
+    let property = resolver.since_for(annotations, |target| {
         target.is_none() || matches!(target, Some("property" | "all"))
     });
-    let getter_use_site = source_since_for(db, file, annotations, |target| target == Some("get"));
-    let setter_use_site = source_since_for(db, file, annotations, |target| target == Some("set"));
+    let getter_use_site = resolver.since_for(annotations, |target| target == Some("get"));
+    let setter_use_site = resolver.since_for(annotations, |target| target == Some("set"));
     let getter_accessor = accessors
         .iter()
         .find(|a| !a.setter)
-        .and_then(|a| source_since_for(db, file, &a.annotations, |target| target.is_none()));
+        .and_then(|a| resolver.since_for(&a.annotations, |target| target.is_none()));
     let setter_accessor = accessors
         .iter()
         .find(|a| a.setter)
-        .and_then(|a| source_since_for(db, file, &a.annotations, |target| target.is_none()));
+        .and_then(|a| resolver.since_for(&a.annotations, |target| target.is_none()));
     KotlinApiAvailability {
         property,
         getter: getter_use_site.max(getter_accessor),
         setter: setter_use_site.max(setter_accessor),
-        hidden_since: source_hidden_since(db, file, annotations),
+        hidden_since: resolver.hidden_since(annotations),
     }
 }
 
 /// API availability of a binary Kotlin class or type alias from its
 /// annotations and any hidden `API_VERSION` `VersionRequirement`.
-pub(crate) fn binary_classifier_api_availability(
+pub(super) fn binary_classifier_api_availability(
     annotations: &[KotlinAnnotation],
     hidden_api_since: Option<(u8, u8, u16)>,
 ) -> KotlinApiAvailability {
@@ -230,7 +247,7 @@ pub(crate) fn binary_classifier_api_availability(
 
 /// API availability of a non-property binary Kotlin callable from its
 /// annotations and any hidden `API_VERSION` `VersionRequirement`.
-pub(crate) fn binary_api_availability(
+pub(super) fn binary_api_availability(
     annotations: &[KotlinAnnotation],
     hidden_api_since: Option<(u8, u8, u16)>,
 ) -> KotlinApiAvailability {
@@ -242,7 +259,7 @@ pub(crate) fn binary_api_availability(
 
 /// API availability of a binary Kotlin property from its annotations,
 /// accessor annotations, and hidden `API_VERSION` `VersionRequirement`.
-pub(crate) fn binary_property_api_availability(property: &KotlinProperty) -> KotlinApiAvailability {
+pub(super) fn binary_property_api_availability(property: &KotlinProperty) -> KotlinApiAvailability {
     let prop_bound = binary_since_from(&property.annotations).max(
         property
             .hidden_api_since
@@ -450,100 +467,210 @@ fn resolve_expanded_class<'db>(
     resolve_type_id_from(db, from, &package, name.as_str())
 }
 
-/// Whether `annotation`, written in the Kotlin source `file`, names the
-/// standard library's annotation class `kotlin.<class>`.
-fn is_kotlin_std_annotation(
-    db: &dyn Db,
-    file: FileId,
-    annotation: &Annotation,
-    class: &str,
-) -> bool {
-    let kotlin_package = |path: &[Name]| path.len() == 1 && path[0].as_str() == "kotlin";
-    if let Some(qualifier) = &annotation.qualifier {
-        return annotation.name.as_str() == class && kotlin_package(qualifier);
-    }
-    let Some(source) = db.lookup_file(file) else {
-        return false;
-    };
-    // Import existence itself reads availability; use the raw header and
-    // type index here, so resolving an annotation never re-enters it.
-    let header = file_header(db, source);
-    let name = annotation.name.as_str();
-    for import in header.imports.iter() {
-        if let ImportItem::Named { path, alias } = import
-            && alias
-                .as_ref()
-                .or_else(|| path.last())
-                .is_some_and(|n| n.as_str() == name)
-        {
-            return path.len() == 2 && kotlin_package(&path[..1]) && path[1].as_str() == class;
-        }
-    }
-    if name != class {
-        return false;
-    }
-    let package = header
-        .package
-        .as_ref()
-        .map(|p| {
-            p.segments()
-                .iter()
-                .map(Name::as_str)
-                .collect::<Vec<_>>()
-                .join(".")
-        })
-        .unwrap_or_default();
-    if package == "kotlin" {
-        return true;
-    }
-    let index = ScopedTypeIndex::new(db, file);
-    let declares = |package: &str| {
-        !index.lookup(package, name).is_empty()
-            || crate::classpath_type_id_from(db, file, package, name).is_some()
-    };
-    if declares(&package) {
-        return false;
-    }
-    // Written star imports take precedence over the default Kotlin imports.
-    for import in header.imports.iter() {
-        if let ImportItem::Star { path } = import
-            && !kotlin_package(path)
-            && declares(&path.iter().map(Name::as_str).collect::<Vec<_>>().join("."))
-        {
-            return false;
-        }
-    }
-    true
+struct LoadedHeader {
+    header: Arc<FileHeader>,
+    /// Indices into `header.imports` of aliased `kotlin.*` imports.
+    aliased_kotlin_imports: SmallVec<[usize; 2]>,
+    package: String,
 }
 
-fn source_since_for(
-    db: &dyn Db,
+/// Resolves Kotlin standard-library annotations for one source availability
+/// query, loading `file_header` and scanning imports at most once.
+struct SourceAnnotationResolver<'db> {
+    db: &'db dyn Db,
     file: FileId,
-    annotations: &[Annotation],
-    matches_target: impl Fn(Option<&str>) -> bool,
-) -> Option<SinceKotlinVersion> {
-    let has_was_experimental = annotations.iter().any(|ann| {
-        matches_target(ann.use_site.as_ref().map(Name::as_str))
-            && is_kotlin_std_annotation(db, file, ann, "WasExperimental")
-    });
-    if has_was_experimental {
-        return None;
+    loaded: Option<Option<LoadedHeader>>,
+}
+
+fn is_kotlin_package(path: &[Name]) -> bool {
+    path.len() == 1 && path[0].as_str() == "kotlin"
+}
+
+impl<'db> SourceAnnotationResolver<'db> {
+    fn new(db: &'db dyn Db, file: FileId) -> Self {
+        Self {
+            db,
+            file,
+            loaded: None,
+        }
     }
-    annotations
-        .iter()
-        .filter(|ann| {
+
+    fn loaded_header(&mut self) -> Option<&LoadedHeader> {
+        let db = self.db;
+        let file = self.file;
+        self.loaded
+            .get_or_insert_with(|| {
+                let source = db.lookup_file(file)?;
+                // Import existence itself reads availability; use the raw header and
+                // type index here, so resolving an annotation never re-enters it.
+                let header = file_header(db, source);
+                let aliased_kotlin_imports = header
+                    .imports
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, import)| match import {
+                        ImportItem::Named {
+                            path,
+                            alias: Some(_),
+                        } if path.len() == 2 && is_kotlin_package(&path[..1]) => Some(idx),
+                        _ => None,
+                    })
+                    .collect();
+                let package = header
+                    .package
+                    .as_ref()
+                    .map(|p| {
+                        p.segments()
+                            .iter()
+                            .map(Name::as_str)
+                            .collect::<Vec<_>>()
+                            .join(".")
+                    })
+                    .unwrap_or_default();
+                Some(LoadedHeader {
+                    header,
+                    aliased_kotlin_imports,
+                    package,
+                })
+            })
+            .as_ref()
+    }
+
+    /// Whether `annotation`, written in the Kotlin source `file`, names the
+    /// standard library's annotation class `kotlin.<class>`.
+    fn is_kotlin_std_annotation(&mut self, annotation: &Annotation, class: &str) -> bool {
+        if let Some(qualifier) = &annotation.qualifier {
+            return annotation.name.as_str() == class && is_kotlin_package(qualifier);
+        }
+        let db = self.db;
+        let file = self.file;
+        let name = annotation.name.as_str();
+        let Some(loaded) = self.loaded_header() else {
+            return false;
+        };
+        let matches_alias = loaded.aliased_kotlin_imports.iter().any(|&idx| {
+            matches!(
+                &loaded.header.imports[idx],
+                ImportItem::Named {
+                    path,
+                    alias: Some(alias),
+                } if alias.as_str() == name && path[1].as_str() == class
+            )
+        });
+        if name != class && !matches_alias {
+            return false;
+        }
+        for import in loaded.header.imports.iter() {
+            if let ImportItem::Named { path, alias } = import
+                && alias
+                    .as_ref()
+                    .or_else(|| path.last())
+                    .is_some_and(|n| n.as_str() == name)
+            {
+                return path.len() == 2
+                    && is_kotlin_package(&path[..1])
+                    && path[1].as_str() == class;
+            }
+        }
+        if name != class {
+            return false;
+        }
+        if loaded.package == "kotlin" {
+            return true;
+        }
+        let index = ScopedTypeIndex::new(db, file);
+        let declares = |package: &str| {
+            !index.lookup(package, name).is_empty()
+                || crate::classpath_type_id_from(db, file, package, name).is_some()
+        };
+        if declares(&loaded.package) {
+            return false;
+        }
+        // Written star imports take precedence over the default Kotlin imports.
+        for import in loaded.header.imports.iter() {
+            if let ImportItem::Star { path } = import
+                && !is_kotlin_package(path)
+                && declares(&path.iter().map(Name::as_str).collect::<Vec<_>>().join("."))
+            {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn since_for(
+        &mut self,
+        annotations: &[Annotation],
+        matches_target: impl Fn(Option<&str>) -> bool,
+    ) -> Option<SinceKotlinVersion> {
+        let has_was_experimental = annotations.iter().any(|ann| {
             matches_target(ann.use_site.as_ref().map(Name::as_str))
-                && is_kotlin_std_annotation(db, file, ann, "SinceKotlin")
-        })
-        .filter_map(|ann| {
-            let arg = ann.arguments.iter().find(|arg| {
+                && self.is_kotlin_std_annotation(ann, "WasExperimental")
+        });
+        if has_was_experimental {
+            return None;
+        }
+        let mut best: Option<SinceKotlinVersion> = None;
+        for ann in annotations {
+            if !matches_target(ann.use_site.as_ref().map(Name::as_str))
+                || !self.is_kotlin_std_annotation(ann, "SinceKotlin")
+            {
+                continue;
+            }
+            let Some(arg) = ann.arguments.iter().find(|arg| {
                 arg.name
                     .as_ref()
                     .is_none_or(|name| name.as_str() == "version")
-            })?;
-            SinceKotlinVersion::parse(arg.string_value.as_deref()?)
-        })
-        .max()
+            }) else {
+                continue;
+            };
+            if let Some(version) = arg
+                .string_value
+                .as_deref()
+                .and_then(SinceKotlinVersion::parse)
+            {
+                best = best.max(Some(version));
+            }
+        }
+        best
+    }
+
+    /// The first API version that hides a source callable deprecated at the
+    /// hidden level. `@DeprecatedSinceKotlin` replaces the level `@Deprecated`
+    /// states.
+    fn hidden_since(&mut self, annotations: &[Annotation]) -> Option<SinceKotlinVersion> {
+        let mut deprecated = None;
+        let mut versioned = None;
+        for ann in annotations {
+            if !matches!(
+                ann.use_site.as_ref().map(Name::as_str),
+                None | Some("property" | "all")
+            ) {
+                continue;
+            }
+            if deprecated.is_none() && self.is_kotlin_std_annotation(ann, "Deprecated") {
+                deprecated = Some(ann);
+            } else if versioned.is_none()
+                && self.is_kotlin_std_annotation(ann, "DeprecatedSinceKotlin")
+            {
+                versioned = Some(ann);
+            }
+        }
+        let deprecated = deprecated?;
+        if let Some(versioned) = versioned {
+            return SinceKotlinVersion::parse(
+                argument(versioned, "hiddenSince", 2)?
+                    .string_value
+                    .as_deref()?,
+            );
+        }
+        (argument(deprecated, "level", 2)?
+            .enum_constant
+            .as_ref()?
+            .as_str()
+            == "HIDDEN")
+            .then_some(SinceKotlinVersion::new(0, 0, 0))
+    }
 }
 
 /// The first API version that hides a source callable deprecated at the
@@ -554,28 +681,10 @@ fn source_hidden_since(
     file: FileId,
     annotations: &[Annotation],
 ) -> Option<SinceKotlinVersion> {
-    let declared = |class: &str| {
-        annotations.iter().find(|ann| {
-            matches!(
-                ann.use_site.as_ref().map(Name::as_str),
-                None | Some("property" | "all")
-            ) && is_kotlin_std_annotation(db, file, ann, class)
-        })
-    };
-    let deprecated = declared("Deprecated")?;
-    if let Some(versioned) = declared("DeprecatedSinceKotlin") {
-        return SinceKotlinVersion::parse(
-            argument(versioned, "hiddenSince", 2)?
-                .string_value
-                .as_deref()?,
-        );
+    if annotations.is_empty() {
+        return None;
     }
-    (argument(deprecated, "level", 2)?
-        .enum_constant
-        .as_ref()?
-        .as_str()
-        == "HIDDEN")
-        .then_some(SinceKotlinVersion::new(0, 0, 0))
+    SourceAnnotationResolver::new(db, file).hidden_since(annotations)
 }
 
 /// The argument of `annotation` for its parameter `name`, the one at

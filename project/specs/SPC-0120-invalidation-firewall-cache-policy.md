@@ -2,7 +2,7 @@
 id: SPC-0120
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states: [REQ-1060, REQ-1061, REQ-1062, REQ-1063, REQ-1371]
 ---
 
@@ -39,7 +39,7 @@ persistence lives in `SPC-0175`.
 | 1g    | `syntax_diagnostics`                                              | LRU `max(128, 8 * workers) * scale`                                                                      | Aggregated syntax-stage diagnostics from `lexer_diagnostics`, `full_parser_diagnostics`, and `syntax_check_diagnostics`                                                                                                              |
 | 2     | `item_tree`                                                       | Persistent (no LRU); reads `SourceFile::shared` (`SPC-0140`), then `SourceFile::persisted` on warm start | Per-file declaration firewall (`crates/vlie-def/src/queries.rs`)                                                                                                                                                                     |
 | 2a    | `file_package`                                                    | Persistent (no LRU)                                                                                      | Package-only projection of `item_tree`; backdates on non-package edits (`crates/vlie-def/src/queries.rs`)                                                                                                                            |
-| 3     | `function_body`, `function_contract`, `body_sites`, `body_syntax` | LRU `max(128, 8 * workers) * scale`                                                                      | Per-body HIR lowering, source contract extraction, and syntax sites (`crates/vlie-hir/src/lib.rs`)                                                                                                                                   |
+| 3     | `function_body`, `file_has_contract_candidate`, `function_contract`, `body_sites`, `body_syntax` | LRU `max(128, 8 * workers) * scale`                                                                      | Per-body HIR lowering, per-file contract text pre-scan, source contract extraction, and syntax sites (`crates/vlie-hir/src/lib.rs`, `crates/vlie-hir/src/contracts.rs`)                                                               |
 | 3a    | `declaration_starts`, `body_base_offset_value`                    | LRU `max(128, 8 * workers) * scale`                                                                      | File declaration starts and per-body base offset projection (`crates/vlie-hir/src/bodies.rs`)                                                                                                                                        |
 | 3b    | `flow_plan`, `flow_skeleton`                                      | LRU `max(128, 8 * workers) * scale`                                                                      | Type-independent control-flow projection and its graph. Equal plans after type-only edits keep the skeleton cached.                                                                                                                  |
 | 4     | `inference_acyclic`, `inference_cyclic`, `inference_complete`     | LRU 128 for acyclic bodies, persistent for fixpoints                                                     | Per-body type inference (`REQ-1065`)                                                                                                                                                                                                 |
@@ -95,15 +95,23 @@ whether or not it changes the body's length:
   memoized.
 - For Kotlin, `file_top_levels` reads the in-memory shared item tree
   (`SourceFile::shared`, `SPC-0140`), the matching persisted item tree
-  in place, or the live declarations. It projects the package and each
-  top-level function, property and typealias: its name, declaration
-  index, visibility, and whether it is an extension. Its equal result
-  backdates on body-only edits, so the module tables that join it
-  (`unit_top_levels`, SPC-0270) stay memoized. File membership is held
-  in `module_partition`, with one name-to-position index over the
-  ordered module lists. A reassignment changes that partition, but an
-  equal `unit_files` result backdates, keeping dependent tables for
-  unaffected modules cached.
+  in place, or the live declarations. It projects the package, whether
+  the file is a `@file:JvmMultifileClass` part, and each top-level
+  function, property and typealias: its name, declaration index,
+  visibility, and whether it is an extension. Its equal result backdates
+  on body-only edits, so both `unit_top_levels` (`SPC-0270`) and
+  `source_facade_classes` (which reads `file_top_levels` to avoid full
+  `item_tree` deserialization or parsing on warm starts and backdate on
+  unrelated edits) stay memoized. File membership is held in
+  `module_partition`, with one name-to-position index over the ordered
+  module lists. A reassignment changes that partition, but an equal
+  `unit_files` result backdates, keeping dependent tables for unaffected
+  modules cached.
+- `file_has_contract_candidate` (`lru = 128`) memoizes the per-file
+  contract text pre-scan read by `file_contracts` and
+  `function_contract`, avoiding repeated per-function file text scans
+  and skipping full parsing on Kotlin files without a `kotlin.contracts`
+  candidate.
 - If a consumer requests `import_spans`, Salsa rechecks the locations.
   Imports above the edited body keep their spans, so Salsa can backdate
   that result too.
@@ -227,7 +235,7 @@ file's import map parses nothing.
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
 | Full parse               | `full_cst`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `64` (4 per worker)                                           |
 | Diet parse               | `diet_cst`, `expanded_cst`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `1024` (64 per worker; overridden by `[analysis] diet_trees`) |
-| Local body & diagnostics | `function_body`, `function_contract`, `body_sites`, `body_syntax`, `flow_plan`, `flow_skeleton`, `declaration_starts`, `body_base_offset_value`, `decl_name_ranges`, `import_spans`, `body_constants`, `lexed`, `lexer_diagnostics`, `parser_diagnostics`, `full_parser_diagnostics`, `syntax_check_diagnostics`, `syntax_diagnostics`, `resolution_diagnostics`, `type_diagnostics`, `body_flow_graph`, `flow_diagnostics`, `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, `module_diagnostics`, `suppressions`, `class_files_completed`, `source_class_notes` | `128` (8 per worker)                                          |
+| Local body & diagnostics | `function_body`, `file_has_contract_candidate`, `function_contract`, `body_sites`, `body_syntax`, `flow_plan`, `flow_skeleton`, `declaration_starts`, `body_base_offset_value`, `decl_name_ranges`, `import_spans`, `body_constants`, `lexed`, `lexer_diagnostics`, `parser_diagnostics`, `full_parser_diagnostics`, `syntax_check_diagnostics`, `syntax_diagnostics`, `resolution_diagnostics`, `type_diagnostics`, `body_flow_graph`, `flow_diagnostics`, `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, `module_diagnostics`, `suppressions`, `class_files_completed`, `source_class_notes` | `128` (8 per worker)                                          |
 | Reference lens targets   | `reference_lens_targets` (exact command locations)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `128` (8 per worker)                                          |
 | Global, never evicted    | `item_tree`, `workspace_type_index`, `type_decl`, `module_graph`, `descriptor_nodes`, `source_modules`, `descriptor_modules`, `classpath_class_index`, `jar_class_index`, `jar_symbol_index` (one archive's declaration FST and its top-level Kotlin declarations, which its process-wide memo also keeps whole), `jar_may_hold_callables` (one flag per archive), `unit_top_levels`, `unit_extensions` and `package_units` (each module's top-level Kotlin declarations by name and by receiver, and the modules of each package), per-file service indexes                         | Unlimited                                                     |
 | Class stubs              | `lookup_class_stub`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `2048`                                                        |

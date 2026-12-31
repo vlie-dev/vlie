@@ -173,8 +173,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             | Expr::Super { .. }
             | Expr::ClassLiteral(_)
             | Expr::ClassRef(ClassRefTarget::Type(_))
-            | Expr::MethodRef { receiver: None, .. }
-            | Expr::Foreign(_) => self.emit(current, CfgOp::Expr(expr)),
+            | Expr::MethodRef { receiver: None, .. } => self.emit(current, CfgOp::Expr(expr)),
             // A method reference evaluates its receiver where it appears (JLS
             // 15.13.3). WhenIn's subject has already been evaluated.
             Expr::MethodRef {
@@ -187,9 +186,6 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             }
             | Expr::Cast { expr: inner, .. }
             | Expr::NotNullAssert(inner)
-            | Expr::SuspendPoint(inner)
-            | Expr::Dynamic(inner)
-            | Expr::Opaque { expr: inner, .. }
             | Expr::Spread(inner)
             | Expr::Annotated { expr: inner, .. }
             | Expr::UnaryOp { expr: inner, .. }

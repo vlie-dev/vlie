@@ -357,9 +357,7 @@ fn declared_methods<'db>(
                 .map(|m| InheritedMethod {
                     modifiers: m.modifiers,
                     varargs: m.modifiers.contains(Modifiers::VARARG),
-                    is_generic: decl
-                        .member_generic_signature(db, m.member_index)
-                        .is_some_and(|(params, _)| !params.is_empty()),
+                    is_generic: decl.member_declares_type_params(db, m.member_index),
                     owner: t,
                     index: m.member_index,
                     name: m.name.clone(),

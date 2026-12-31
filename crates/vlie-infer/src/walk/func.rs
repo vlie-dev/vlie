@@ -2367,9 +2367,7 @@ fn constructor_ref_signature<'db>(
             let decl = ctx.type_decl(tid);
             let member = decl.members(db).get(member_idx as usize)?.clone();
             if !matches!(member.kind, vlie_def::MemberDeclKind::Constructor { .. })
-                || decl
-                    .member_generic_signature(db, member_idx)
-                    .is_some_and(|(tps, _)| !tps.is_empty())
+                || decl.member_declares_type_params(db, member_idx)
             {
                 return None;
             }
@@ -3252,7 +3250,7 @@ fn collect_normal_exit_exprs<'db>(
                 collect_normal_exit_exprs(body, catch.body, out);
             }
         }
-        Expr::Annotated { expr: inner, .. } | Expr::Opaque { expr: inner, .. } => {
+        Expr::Annotated { expr: inner, .. } => {
             collect_normal_exit_exprs(body, *inner, out);
         }
         _ => out.push(expr),

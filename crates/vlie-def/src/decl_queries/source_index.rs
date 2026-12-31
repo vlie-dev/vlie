@@ -263,6 +263,13 @@ impl<'db> ScopedTypeIndex<'db> {
         visible
     }
 
+    fn resolve(&self, package: &str, name: &str) -> Option<TypeId<'db>> {
+        self.lookup(package, name)
+            .first()
+            .copied()
+            .or_else(|| classpath_type_id_from(self.db, self.from, package, name))
+    }
+
     /// Top-level types in the file's source and classpath view, with the
     /// same precedence and release selection as a single type lookup.
     pub fn types_in_package(&self, package: &str) -> Vec<(SmolStr, TypeId<'db>)> {
@@ -289,7 +296,7 @@ impl<'db> ScopedTypeIndex<'db> {
         names
             .into_iter()
             .filter_map(|name| {
-                let best = resolve_type_id_from(self.db, self.from, package, &name)?;
+                let best = self.resolve(package, &name)?;
                 Some((name, best))
             })
             .collect()
@@ -307,11 +314,7 @@ pub fn resolve_type_id_from<'db>(
     package: &str,
     name: &str,
 ) -> Option<TypeId<'db>> {
-    ScopedTypeIndex::new(db, from)
-        .lookup(package, name)
-        .first()
-        .copied()
-        .or_else(|| classpath_type_id_from(db, from, package, name))
+    ScopedTypeIndex::new(db, from).resolve(package, name)
 }
 
 /// Resolve `(package, simple_name)` as seen through `view`: workspace source
