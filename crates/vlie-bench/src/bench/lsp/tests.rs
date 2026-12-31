@@ -94,7 +94,7 @@ fn a_percentile_is_the_sample_at_its_rank() {
 /// one outlier doesn't move it.
 #[test]
 fn a_keystroke_p95_is_not_the_slowest_sample() {
-    assert!(KEYSTROKES >= 20);
+    const { assert!(KEYSTROKES >= 20) };
     let mut samples: Vec<f64> = (1..=KEYSTROKES).map(|rank| rank as f64).collect();
     samples.reverse();
     let p95 = percentile(&samples, 0.95);
