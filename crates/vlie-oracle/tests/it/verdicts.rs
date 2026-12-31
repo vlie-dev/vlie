@@ -41,8 +41,9 @@ fn vlie_error(file: &str) -> String {
 fn write(dir: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
         let path = dir.join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
+        fs::create_dir_all(path.parent().expect("a file has a directory"))
+            .expect("create the file's directory");
+        fs::write(path, text).expect("write the file");
     }
 }
 
@@ -53,7 +54,7 @@ fn read(path: &Path, output: &Output) -> Value {
             String::from_utf8_lossy(&output.stderr)
         )
     });
-    serde_json::from_slice(&bytes).unwrap()
+    serde_json::from_slice(&bytes).expect("the report is JSON")
 }
 
 /// What each entry of the report's array `list` says in `field`.
@@ -62,7 +63,7 @@ fn each<'a>(report: &'a Value, list: &str, field: &str) -> Vec<&'a str> {
     entries
         .unwrap_or_else(|| panic!("no {list}: {report}"))
         .iter()
-        .map(|entry| entry[field].as_str().unwrap())
+        .map(|entry| entry[field].as_str().expect("the field is text"))
         .collect()
 }
 
@@ -550,7 +551,7 @@ fn an_example_compiles_without_javacs_diagnostic_cap() {
 /// as the body of the JDK's launcher.
 fn record_verdict(dir: &Path, header: &str, java: &str) -> (Output, String) {
     let fixture = dir.join("A.java");
-    fs::write(&fixture, format!("{header}class A {{}}\n")).unwrap();
+    fs::write(&fixture, format!("{header}class A {{}}\n")).expect("write the fixture");
     let launcher = dir.join("java");
     let version = stand_in::javac_version();
     let body = format!(
@@ -559,15 +560,16 @@ fn record_verdict(dir: &Path, header: &str, java: &str) -> (Output, String) {
          *--vlie-types-only*) echo VLIE_TYPES_COMPLETE; exit 0;;\n\
          esac\n{java}\n"
     );
-    vlie_test_support::write_executable(&launcher, body).unwrap();
+    vlie_test_support::write_executable(&launcher, body).expect("write the launcher");
     let output = std::process::Command::new(stand_in::oracle_bin())
         .arg("verdict")
         .arg("--java")
         .arg(launcher)
         .arg(&fixture)
         .output()
-        .unwrap();
-    (output, fs::read_to_string(fixture).unwrap())
+        .expect("run the oracle");
+    let recorded = fs::read_to_string(fixture).expect("read the fixture");
+    (output, recorded)
 }
 
 /// javac's compiler interface returns `false` for a crash, with the trace on

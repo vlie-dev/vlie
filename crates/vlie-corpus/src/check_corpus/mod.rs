@@ -1230,7 +1230,7 @@ mod tests {
         let (project, error) = &prepared.undownloaded[0];
         let absent = checkout.path().join("absent");
         let report = unmeasured_report(project, &absent, None, None, error);
-        assert_eq!(exit_status(&[report.artifact.clone()]), 2);
+        assert_eq!(exit_status(std::slice::from_ref(&report.artifact)), 2);
         assert!(
             report
                 .artifact

@@ -77,7 +77,8 @@ fn class_with(attributes: &[(&str, &[u8])]) -> Vec<u8> {
     let mut pool: Vec<Vec<u8>> = Vec::new();
     let utf8 = |text: &str| {
         let mut entry = vec![1];
-        entry.extend(u16::try_from(text.len()).unwrap().to_be_bytes());
+        let length = u16::try_from(text.len()).expect("a short name");
+        entry.extend(length.to_be_bytes());
         entry.extend(text.as_bytes());
         entry
     };
@@ -86,14 +87,17 @@ fn class_with(attributes: &[(&str, &[u8])]) -> Vec<u8> {
     pool.push(utf8("LA;"));
     pool.extend(attributes.iter().map(|(name, _)| utf8(name)));
     let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 65];
-    out.extend(u16::try_from(pool.len() + 1).unwrap().to_be_bytes());
+    let pool_count = u16::try_from(pool.len() + 1).expect("a small constant pool");
+    out.extend(pool_count.to_be_bytes());
     out.extend(pool.concat());
     // Public and super, class #2, no superclass, interfaces, fields or methods.
     out.extend([0, 0x21, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
-    out.extend(u16::try_from(attributes.len()).unwrap().to_be_bytes());
+    let attribute_count = u16::try_from(attributes.len()).expect("a few attributes");
+    out.extend(attribute_count.to_be_bytes());
     for (slot, (_, bytes)) in (4u16..).zip(attributes) {
         out.extend(slot.to_be_bytes());
-        out.extend(u32::try_from(bytes.len()).unwrap().to_be_bytes());
+        let length = u32::try_from(bytes.len()).expect("an attribute's length has 32 bits");
+        out.extend(length.to_be_bytes());
         out.extend(*bytes);
     }
     out
@@ -110,9 +114,10 @@ fn nested_attributes(before: &[u8], depth: usize) -> Vec<u8> {
         let count = u16::from(inner > 0);
         out.extend(count.to_be_bytes());
         if inner > 0 {
-            let length = level * (inner - 1) + before.len() + 2;
+            let length = u32::try_from(level * (inner - 1) + before.len() + 2)
+                .expect("an attribute's length has 32 bits");
             out.extend([0, 4]);
-            out.extend(u32::try_from(length).unwrap().to_be_bytes());
+            out.extend(length.to_be_bytes());
         }
     }
     out

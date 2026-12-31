@@ -20,14 +20,16 @@ pub(crate) fn fixture(name: &str) -> PathBuf {
 /// ends in `suffix`, in the archive's order. An archive with none fails the
 /// test, which would otherwise try nothing.
 pub(crate) fn archive_entries(path: &Path, suffix: &str) -> Vec<(String, Vec<u8>)> {
-    let mut archive = vlie_stubs::open_archive(path).unwrap();
+    let mut archive = vlie_stubs::open_archive(path).expect("open the archive");
     let mut entries = Vec::new();
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).unwrap();
-        let name = entry.name().unwrap().into_owned();
+        let mut entry = archive.by_index(i).expect("read an entry");
+        let name = entry.name().expect("an entry has a name").into_owned();
         if name.ends_with(suffix) {
             let mut bytes = Vec::new();
-            entry.read_to_end(&mut bytes).unwrap();
+            entry
+                .read_to_end(&mut bytes)
+                .expect("read the entry's bytes");
             entries.push((name, bytes));
         }
     }
@@ -41,10 +43,10 @@ pub(crate) fn stored(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let options =
         zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     for (name, bytes) in entries {
-        archive.start_file(*name, options).unwrap();
-        archive.write_all(bytes).unwrap();
+        archive.start_file(*name, options).expect("start an entry");
+        archive.write_all(bytes).expect("write the entry's bytes");
     }
-    archive.finish().unwrap().into_inner()
+    archive.finish().expect("finish the archive").into_inner()
 }
 
 /// One change to a file's bytes. A place is relative to the file's length.

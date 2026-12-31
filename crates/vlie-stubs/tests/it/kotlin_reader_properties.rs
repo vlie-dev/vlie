@@ -63,7 +63,7 @@ fn archives() -> &'static [Vec<u8>] {
             "java-fixtures.jar",
         ]
         .iter()
-        .map(|name| std::fs::read(fixture(name)).unwrap())
+        .map(|name| std::fs::read(fixture(name)).expect(name))
         .collect()
     })
 }
