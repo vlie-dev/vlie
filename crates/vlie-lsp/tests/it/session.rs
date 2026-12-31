@@ -7314,9 +7314,11 @@ async fn semantic_tokens_split_bare_cr_for_single_line_clients() {
             )
             .await;
         let data = full["result"]["data"].as_array().unwrap();
+        let (groups, remainder) = data.as_chunks::<5>();
+        assert!(remainder.is_empty(), "{full}");
         let (mut line, mut start) = (0usize, 0usize);
         let mut comment_lines = [false; 2];
-        for group in data.chunks_exact(5) {
+        for group in groups {
             let delta_line = group[0].as_u64().unwrap() as usize;
             let delta_start = group[1].as_u64().unwrap() as usize;
             line += delta_line;
@@ -10984,7 +10986,7 @@ async fn semantic_token_vocabulary_and_coordinates_match_registration() {
             assert!(data.len() >= 15 && data.len() % 5 == 0, "{response}");
             let (mut line, mut column, mut previous_end) = (0, 0, 0);
             let mut comments = Vec::new();
-            for group in data.chunks_exact(5) {
+            for group in data.as_chunks::<5>().0 {
                 let [delta_line, delta_column, length, kind, flags]: [usize; 5] =
                     std::array::from_fn(|i| group[i].as_u64().unwrap() as usize);
                 line += delta_line;
@@ -11358,7 +11360,7 @@ async fn completion_items_follow_kind_deprecation_and_markup_capabilities() {
             );
             assert_eq!(
                 item.get("deprecated").cloned(),
-                (!tags && deprecated).then(|| json!(true)),
+                (!tags && deprecated).then_some(Value::Bool(true)),
                 "{item}"
             );
             for absent in [
@@ -11691,7 +11693,11 @@ async fn semantic_tokens_require_a_mutually_supported_format() {
             let range = client.request(4, "textDocument/semanticTokens/range", json!({"textDocument": doc, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 10}}})).await;
             // Collect the advertised and executed contract together: a server
             // skipping only registration would still fail the method checks.
-            let expected_error = (!supported).then(|| json!(-32803)).unwrap_or(Value::Null);
+            let expected_error = if supported {
+                Value::Null
+            } else {
+                json!(-32803)
+            };
             assert_eq!(
                 json!([
                     provider.is_some(),
