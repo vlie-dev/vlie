@@ -14,7 +14,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use smallvec::SmallVec;
-use smol_str::SmolStr;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_common::Language;
 use vlie_def::{ClassViewKey, FileHeader, ImportItem, Name, PackageName, ScopedTypeIndex, TypeRef};
 use vlie_salsa::{Db, FileId, SourceFile, TypeId};
@@ -111,7 +111,7 @@ impl<'a, 'db> TypeImports<'a, 'db> {
         .unwrap_or_default()
     }
 
-    /// The type a single import binds to `name`, the first that names one.
+    /// The type a Java single import binds to `name`, the first that names one.
     fn single_import(self, db: &'db dyn Db, name: &str) -> Option<TypeId<'db>> {
         let scope = match self {
             Self::Map(map) => {
@@ -132,12 +132,8 @@ impl<'a, 'db> TypeImports<'a, 'db> {
                 if alias.as_ref().or(path.last())?.as_str() != name {
                     return None;
                 }
-                if scope.is_kotlin() {
-                    import_map::kotlin_import_class(db, path, &index)
-                } else {
-                    import_map::resolve_java_import_owner(db, path, &index, scope.file())
-                        .map(|(class, _)| class)
-                }
+                import_map::resolve_java_import_owner(db, path, &index, scope.file())
+                    .map(|(class, _)| class)
             }
             // A member type is a static member too (JLS 7.5.3).
             ImportItem::StaticNamed {
@@ -245,11 +241,36 @@ pub(crate) fn class_named_in_file<'db>(
     class_named_in_file_bounded(db, imports, type_ref, 0)
 }
 
+/// The class `type_ref` names through `imports`, resolving any Kotlin
+/// typealias parameter arguments through `resolve_arg` so enclosing class
+/// scopes are preserved across alias expansion.
+pub(crate) fn class_named_in_file_with_args<'db>(
+    db: &'db dyn Db,
+    imports: TypeImports<'_, 'db>,
+    type_ref: &TypeRef,
+    depth: usize,
+    resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
+) -> Option<TypeId<'db>> {
+    class_named_in_file_inner(db, imports, type_ref, depth, resolve_arg)
+}
+
 fn class_named_in_file_bounded<'db>(
     db: &'db dyn Db,
     imports: TypeImports<'_, 'db>,
     type_ref: &TypeRef,
     depth: usize,
+) -> Option<TypeId<'db>> {
+    class_named_in_file_inner(db, imports, type_ref, depth, &|arg, next_depth| {
+        class_named_in_file_bounded(db, imports, arg, next_depth)
+    })
+}
+
+fn class_named_in_file_inner<'db>(
+    db: &'db dyn Db,
+    imports: TypeImports<'_, 'db>,
+    type_ref: &TypeRef,
+    depth: usize,
+    resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
 ) -> Option<TypeId<'db>> {
     if depth > vlie_def::MAX_ALIAS_EXPANSION_DEPTH {
         return None;
@@ -272,6 +293,10 @@ fn class_named_in_file_bounded<'db>(
         return None;
     }
     if imports.language().is_kotlin() {
+        let custom_imports = match imports {
+            TypeImports::Map(map) => map.custom_imports.as_deref(),
+            TypeImports::Header(_) => None,
+        };
         let scope = vlie_def::ClassifierScope {
             file,
             enclosing: &[],
@@ -279,10 +304,16 @@ fn class_named_in_file_bounded<'db>(
             header: None,
             type_parameters: vlie_def::TypeParameterScope::for_file(db, file),
         };
-        return match vlie_def::resolve_kotlin_classifier(db, scope, qualifier, name) {
+        return match vlie_def::resolve_kotlin_classifier_with_imports(
+            db,
+            scope,
+            custom_imports,
+            qualifier,
+            name,
+        ) {
             vlie_def::ClassifierLookup::Class { type_id, .. } => Some(type_id),
             vlie_def::ClassifierLookup::Alias(loc) => {
-                resolved_alias_loc_class(db, imports, loc, type_args, depth + 1)
+                resolved_alias_loc_class(db, imports, loc, type_args, depth + 1, resolve_arg)
             }
             vlie_def::ClassifierLookup::Ambiguous
             | vlie_def::ClassifierLookup::Unresolved
@@ -297,7 +328,7 @@ fn class_named_in_file_bounded<'db>(
     // first segment is a package only when it names no type, and a member the
     // type lacks names nothing.
     let head = TypeRef::named([], head.clone());
-    if let Some(start) = class_named_in_file_bounded(db, imports, &head, depth + 1) {
+    if let Some(start) = class_named_in_file_inner(db, imports, &head, depth + 1, resolve_arg) {
         let view = imports.view(db);
         return rest.iter().chain([name]).try_fold(start, |owner, segment| {
             crate::resolve_nested_type_in(db, view, owner, segment.as_str()).type_id()
@@ -316,12 +347,20 @@ pub(crate) fn resolved_alias_loc_class<'db>(
     loc: vlie_def::TypeAliasLoc<'db>,
     use_args: &[TypeRef],
     depth: usize,
+    resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
 ) -> Option<TypeId<'db>> {
     if depth > vlie_def::MAX_ALIAS_EXPANSION_DEPTH {
         return None;
     }
     let expanded = vlie_def::expanded_alias_decl(db, imports.file(), loc)?;
-    resolved_expanded_type_class(db, imports, expanded.body.as_ref(), use_args, depth)
+    resolved_expanded_type_class(
+        db,
+        imports,
+        expanded.body.as_ref(),
+        use_args,
+        depth,
+        resolve_arg,
+    )
 }
 
 fn resolved_expanded_type_class<'db>(
@@ -330,6 +369,7 @@ fn resolved_expanded_type_class<'db>(
     ty: &vlie_def::ExpandedAliasType<'db>,
     use_args: &[TypeRef],
     depth: usize,
+    resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
 ) -> Option<TypeId<'db>> {
     match ty {
         vlie_def::ExpandedAliasType::Class { type_id, .. } => Some(*type_id),
@@ -341,15 +381,15 @@ fn resolved_expanded_type_class<'db>(
             } else {
                 "Function"
             };
-            let name = format!("{prefix}{arity}");
+            let name = format_smolstr!("{prefix}{arity}");
             vlie_def::kotlin_builtin_type_id_from(db, imports.file(), &name)
         }
         vlie_def::ExpandedAliasType::DefinitelyNonNull(inner) => {
-            resolved_expanded_type_class(db, imports, inner.as_ref(), use_args, depth)
+            resolved_expanded_type_class(db, imports, inner.as_ref(), use_args, depth, resolve_arg)
         }
         vlie_def::ExpandedAliasType::AliasParam { index, .. } => {
             let arg = use_args.get(usize::from(*index))?;
-            class_named_in_file_bounded(db, imports, arg, depth + 1)
+            resolve_arg(arg, depth + 1)
         }
         vlie_def::ExpandedAliasType::EnclosingTypeParam { .. }
         | vlie_def::ExpandedAliasType::Array { .. }
@@ -397,9 +437,8 @@ fn class_at_path<'db>(
         })
 }
 
-/// The class the simple name `name`, which is no typealias, names through
-/// `imports`: a single import, then the file's package, then in Kotlin the
-/// default named imports, then the on-demand imports.
+/// The class the Java simple name `name` names through `imports`: a single
+/// import, then the file's package, then the on-demand imports.
 fn simple_class<'db>(
     db: &'db dyn Db,
     imports: TypeImports<'_, 'db>,
@@ -411,23 +450,6 @@ fn simple_class<'db>(
     }
     if let Some(class) = vlie_def::resolve_type_id_from(db, file, &imports.package(), name) {
         return Some(class);
-    }
-    if imports.language().is_kotlin() {
-        // A default named import ranks above the file's star imports. Without
-        // the standard library its classes are modeled.
-        if let Some(package) = vlie_common::kotlin_default_named_import(name) {
-            let class = vlie_def::resolve_type_id_from(db, file, package, name)
-                .or_else(|| vlie_def::kotlin_builtin_type_id_from(db, file, name));
-            if class.is_some() {
-                return class;
-            }
-        }
-        // The other builtins, as `UInt`, come in with the default star
-        // imports, and are modeled where nothing declares them.
-        return on_demand_in(db, imports, name)
-            .first()
-            .copied()
-            .or_else(|| vlie_def::kotlin_builtin_type_id_from(db, file, name));
     }
     // JLS 6.4.1: no on-demand import shadows another, so the tier answers only
     // when every type it makes visible under the name is the same one; two
@@ -531,15 +553,121 @@ fn search_tier<'db>(
 ///
 /// An `internal` Kotlin source class is `public` in its class file, and
 /// reading that off the declared view keeps this lookup off the file's JVM
-/// projection, whose own supertypes resolve through it.
+/// projection, whose own supertypes resolve through it. Class-file types keep
+/// `view` (retaining `SourceView::Jvm`) so Java callers see JVM visibility
+/// (`Public` for compiled Kotlin `internal`, `PackagePrivate` for compiled
+/// Kotlin top-level `private`).
 pub(crate) fn is_java_importable_type<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
     package: &str,
 ) -> bool {
+    if matches!(class.origin(db), vlie_salsa::DeclOrigin::Bytecode) {
+        return vlie_def::is_importable_from_in(db, view, class, package);
+    }
     let view = view.declared();
     let internal_source = matches!(class.origin(db), vlie_salsa::DeclOrigin::Source(_))
         && vlie_def::type_decl_in(db, view, class).visibility(db) == vlie_def::Visibility::Internal;
     internal_source || vlie_def::is_importable_from_in(db, view, class, package)
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::{ImportItem, Name, TypeRef};
+    use vlie_salsa::TestDb;
+
+    use crate::import_map::import_map_with;
+
+    use super::resolve_type_ref_to_id;
+
+    fn named_import(path: &[&str], alias: Option<&str>) -> ImportItem {
+        ImportItem::Named {
+            path: path.iter().map(|s| Name::new(*s)).collect(),
+            alias: alias.map(Name::new),
+        }
+    }
+
+    fn star_import(path: &[&str]) -> ImportItem {
+        ImportItem::Star {
+            path: path.iter().map(|s| Name::new(*s)).collect(),
+        }
+    }
+
+    #[test]
+    fn kotlin_hypothetical_import_map_matches_shared_classifier_rules() {
+        let mut db = TestDb::new();
+        db.add_kotlin("package a\nclass Dup\nclass B\nclass Target\ntypealias Alias = Target\n");
+        db.add_kotlin("package b\nclass Dup\n");
+        db.add_kotlin("package priv\nprivate class Vis\n");
+        db.add_kotlin("package pubpkg\nclass Vis\n");
+        let (use_sf, _) = db.add_kotlin("package u\nclass Use\n");
+        db.seal_workspace();
+        let db = db.db();
+
+        let type_ref = |name: &str| TypeRef::named([], Name::new(name));
+
+        // 1. Conflicting explicit imports -> Ambiguous -> None.
+        let conflicting_explicit = import_map_with(
+            db,
+            use_sf,
+            &[
+                named_import(&["a", "Dup"], None),
+                named_import(&["b", "Dup"], None),
+            ],
+        );
+        assert_eq!(
+            resolve_type_ref_to_id(db, &conflicting_explicit, &type_ref("Dup")),
+            None,
+            "conflicting explicit imports must resolve to None (ambiguous)"
+        );
+
+        // 2. Conflicting star imports -> Ambiguous -> None.
+        let conflicting_star =
+            import_map_with(db, use_sf, &[star_import(&["a"]), star_import(&["b"])]);
+        assert_eq!(
+            resolve_type_ref_to_id(db, &conflicting_star, &type_ref("Dup")),
+            None,
+            "conflicting star imports must resolve to None (ambiguous)"
+        );
+
+        // 3. Star-imported typealias expands to its target class.
+        let star_alias = import_map_with(db, use_sf, &[star_import(&["a"])]);
+        assert_eq!(
+            resolve_type_ref_to_id(db, &star_alias, &type_ref("Alias"))
+                .map(|id| id.fqn(db).display()),
+            Some("a.Target".to_string()),
+            "star-imported typealias must resolve to its target class"
+        );
+
+        // 4. Renamed import `import a.B as C` binds `C` and hides `B` even beside `import a.*`.
+        let renamed = import_map_with(
+            db,
+            use_sf,
+            &[named_import(&["a", "B"], Some("C")), star_import(&["a"])],
+        );
+        assert_eq!(
+            resolve_type_ref_to_id(db, &renamed, &type_ref("C")).map(|id| id.fqn(db).display()),
+            Some("a.B".to_string()),
+            "renamed import must bind its alias name"
+        );
+        assert_eq!(
+            resolve_type_ref_to_id(db, &renamed, &type_ref("B")),
+            None,
+            "renamed import `import a.B as C` must hide `a.B` under its original name"
+        );
+
+        // 5. Accessible classifier outranks inaccessible one without ambiguity.
+        let visibility_ranked = import_map_with(
+            db,
+            use_sf,
+            &[star_import(&["priv"]), star_import(&["pubpkg"])],
+        );
+        assert_eq!(
+            resolve_type_ref_to_id(db, &visibility_ranked, &type_ref("Vis"))
+                .map(|id| id.fqn(db).display()),
+            Some("pubpkg.Vis".to_string()),
+            "accessible classifier must outrank inaccessible one across star imports"
+        );
+    }
 }

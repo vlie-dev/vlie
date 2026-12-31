@@ -7,10 +7,10 @@
 //! A workspace declaration is its item in the file's tree, converted as a
 //! plugin's class is. A library declaration has no tree, so its class file
 //! gives the same fields: the types come from its signatures or its Kotlin
-//! metadata, a parameter without a recorded name is `p0`, and the only
-//! annotation is `Deprecated`, because the class reader keeps no other.
+//! metadata, a parameter without a recorded name is `p0`, and annotations
+//! are currently limited to `Deprecated`.
 
-use smol_str::{SmolStr, format_smolstr};
+use smol_str::format_smolstr;
 use vlie_ext_abi as api;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_stubs::kotlin_model::{KotlinFunction, KotlinMemberInfo, KotlinValueParameter};
@@ -20,7 +20,7 @@ use crate::api_model::{
     modifier_names,
 };
 use crate::decl_provider::{DeclKind, MemberDecl, MemberDeclKind, TypeDecl};
-use crate::decl_queries::{ClassViewKey, class_copies, type_decl_in};
+use crate::decl_queries::{ClassViewKey, type_decl_in};
 use crate::{TypeParamDecl, TypeRef, kotlin_metadata_type_ref, stub_type_ref_to_def_type_ref};
 
 /// The type `tid` declares, as `view` reads its library copy, or `None` for
@@ -58,7 +58,10 @@ pub fn declared_member_declaration(
         let context = source_context(db, source, tree);
         return match crate::class_item_for_fqn(tree, &owner.fqn(db)) {
             Some(class) => member_declaration(class, index, &context),
-            None => item_declaration(index, &context),
+            None if crate::source_facade(db, source) == Some(owner) => {
+                item_declaration(index, &context)
+            }
+            None => None,
         };
     }
     let decl = type_decl_in(db, view, owner);
@@ -174,25 +177,41 @@ fn type_params(params: &[TypeParamDecl]) -> Vec<api::TypeParamDecl> {
         .collect()
 }
 
-/// The superclass and the interfaces a library class writes, without the
-/// roots every class has.
+fn is_root_superclass(ty: &TypeRef) -> bool {
+    matches!(
+        ty,
+        TypeRef::Named { qualifier, name, .. }
+            if (name.as_str() == "Object"
+                && qualifier.iter().map(crate::Name::as_str).eq(["java", "lang"]))
+                || (name.as_str() == "Any"
+                    && qualifier.iter().map(crate::Name::as_str).eq(["kotlin"]))
+    )
+}
+
+/// The superclass and the interfaces a library class or Kotlin builtin writes,
+/// without the roots every class has.
 fn supertypes(decl: &TypeDecl, is_interface: bool) -> (Option<TypeRef>, Vec<TypeRef>) {
-    let Some(stub) = decl.class_stub() else {
-        return (None, Vec::new());
-    };
-    let superclass = stub
-        .superclass
-        .as_ref()
-        .filter(|ty| {
-            !is_interface
-                && !matches!(ty, vlie_stubs::TypeRef::Single(name) if name == "java.lang.Object")
-        })
-        .map(stub_type_ref_to_def_type_ref);
-    let interfaces = stub
-        .interfaces
-        .iter()
-        .map(stub_type_ref_to_def_type_ref)
-        .collect();
+    if let Some(stub) = decl.class_stub() {
+        let superclass = stub
+            .superclass
+            .as_ref()
+            .filter(|ty| {
+                !is_interface
+                    && !matches!(ty, vlie_stubs::TypeRef::Single(name) if name == "java.lang.Object")
+            })
+            .map(stub_type_ref_to_def_type_ref);
+        let interfaces = stub
+            .interfaces
+            .iter()
+            .map(stub_type_ref_to_def_type_ref)
+            .collect();
+        return (superclass, interfaces);
+    }
+    let superclass = (!is_interface)
+        .then(|| decl.superclass())
+        .flatten()
+        .filter(|ty| !is_root_superclass(ty));
+    let interfaces = decl.interfaces().into_vec();
     (superclass, interfaces)
 }
 
@@ -205,7 +224,6 @@ fn class_kind(kind: DeclKind) -> api::ClassKind {
         DeclKind::AnnotationDecl => api::ClassKind::Annotation,
         DeclKind::Object => api::ClassKind::Object,
         DeclKind::CompanionObject => api::ClassKind::CompanionObject,
-        DeclKind::TypeAlias => api::ClassKind::TypeAlias,
         DeclKind::ValueClass => api::ClassKind::ValueClass,
         DeclKind::Class | DeclKind::Error => api::ClassKind::Class,
     }
@@ -250,12 +268,13 @@ fn library_class(
         interfaces: interfaces.iter().map(api_type).collect(),
         config: Vec::new(),
     };
+    let alias_base = out.nested.len() as u32;
     out.nested.extend(
         decl.kotlin_type_aliases()
             .iter()
             .enumerate()
-            .map(|(slot, alias)| api::NestedDecl {
-                slot: slot as u32,
+            .map(|(offset, alias)| api::NestedDecl {
+                slot: alias_base + offset as u32,
                 name: alias.name.clone(),
                 kind: api::ClassKind::TypeAlias,
             }),
@@ -286,41 +305,22 @@ fn library_class(
     out
 }
 
-/// The member classes of the library class `tid`, in binary-name order,
-/// without the anonymous and local classes, whose names start with a digit.
+/// The member classes of the library class `tid` visible in `view`, in
+/// sorted name order, without anonymous and local classes, whose names start
+/// with a digit.
 fn nested_classes(db: &dyn Db, view: ClassViewKey<'_>, tid: TypeId<'_>) -> Vec<api::NestedDecl> {
-    let (Some(copy), Some(classpath)) = (class_copies(db, tid).first().cloned(), db.classpath())
-    else {
-        return Vec::new();
-    };
-    let Some(entry) = classpath.jars(db).get(copy.jar_index as usize) else {
-        return Vec::new();
-    };
-    let fqn = tid.fqn(db);
-    let classes = fqn.class_path.join("$");
-    let prefix = if fqn.package.is_empty() {
-        format!("{classes}$")
-    } else {
-        format!("{}.{classes}$", fqn.package)
-    };
-    let index = vlie_stubs::jar_class_index(db, entry.jar_id(db));
-    let mut names: Vec<SmolStr> = index
-        .iter()
-        .filter_map(|(name, _)| name.strip_prefix(prefix.as_str()))
-        .filter(|simple| !simple.contains('$') && !simple.starts_with(|c: char| c.is_ascii_digit()))
-        .map(SmolStr::new)
-        .collect();
-    names.sort_unstable();
-    names
+    crate::declared_nested_type_names_in(db, view, tid)
         .into_iter()
-        .zip(0..)
-        .filter_map(|(name, slot)| {
+        .filter(|name| !name.starts_with(|c: char| c.is_ascii_digit()))
+        .filter_map(|name| {
             let nested = crate::declared_nested_type_id_in(db, view, tid, &name)?;
-            Some(api::NestedDecl {
-                slot,
-                kind: class_kind(type_decl_in(db, view, nested).kind(db)),
-                name,
-            })
+            Some((name, class_kind(type_decl_in(db, view, nested).kind(db))))
+        })
+        .enumerate()
+        .map(|(slot, (name, kind))| api::NestedDecl {
+            slot: slot as u32,
+            name,
+            kind,
         })
         .collect()
 }
@@ -371,7 +371,7 @@ fn library_member(
     };
     let own_type_params = || {
         decl.member_generic_signature(db, index)
-            .map(|(params, _)| type_params(&params))
+            .map(|params| type_params(&params))
             .unwrap_or_default()
     };
     match &member.kind {
@@ -384,7 +384,7 @@ fn library_member(
             annotations,
             has_initializer: decl.member_constant(db, index).is_some(),
         })),
-        MemberDeclKind::EnumConstant { .. } => {
+        MemberDeclKind::EnumConstant => {
             api::Declaration::EnumConstant(Box::new(api::EnumConstantDecl {
                 slot: index,
                 name: member.name.as_str().into(),
@@ -423,8 +423,13 @@ fn library_member(
         }
         MemberDeclKind::Method { .. } => {
             let function: Option<&KotlinFunction> = info.and_then(KotlinMemberInfo::function);
+            let default_modality = if member.visibility == crate::Visibility::Private {
+                api::Modality::Final
+            } else {
+                api::Modality::Open
+            };
             let method = api::MethodDecl {
-                modality: modality(member.modifiers, api::Modality::Open),
+                modality: modality(member.modifiers, default_modality),
                 receiver: function
                     .and_then(|f| f.receiver.as_ref())
                     .map(|ty| api_type(&kotlin_metadata_type_ref(ty))),
@@ -448,7 +453,10 @@ fn library_member(
                 return api::Declaration::Method(Box::new(method));
             }
             api::Declaration::Function(Box::new(api::FunctionDecl {
-                package: owner.fqn(db).package,
+                package: decl
+                    .kotlin_class_info()
+                    .and_then(|info| info.package_name.clone())
+                    .unwrap_or_else(|| owner.fqn(db).package),
                 name: method.name,
                 params: method.params,
                 returns: method.returns,
@@ -459,5 +467,139 @@ fn library_member(
                 type_params: method.type_params,
             }))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use vlie_salsa::{ClasspathInput, FqName, JarEntry, TestDb};
+
+    use super::*;
+
+    #[test]
+    fn missing_non_facade_source_type_returns_none_for_member_declaration() {
+        let mut db = TestDb::new();
+        let (file, file_id) = db.add_kotlin("package p\nfun topLevel(): Int = 1\nclass Present");
+        db.seal_workspace();
+        let view = ClassViewKey::of_file(db.db(), file_id);
+        let stale = TypeId::new(
+            db.db(),
+            DeclOrigin::Source(file_id),
+            FqName::from_segments("p", &["Deleted"]),
+        );
+        assert_eq!(declared_member_declaration(db.db(), view, stale, 0), None);
+
+        let facade = crate::source_facade(db.db(), file).expect("source facade");
+        assert!(matches!(
+            declared_member_declaration(db.db(), view, facade, 0),
+            Some(api::Declaration::Function(f)) if f.name == "topLevel"
+        ));
+    }
+
+    #[test]
+    fn kotlin_builtin_class_declaration_exposes_supertypes() {
+        let db = TestDb::new();
+        let int_tid = crate::kotlin_builtin_type_id(db.db(), "Int").unwrap();
+        let decl = class_declaration(db.db(), ClassViewKey::POOL, int_tid).unwrap();
+        assert!(matches!(
+            &decl.superclass,
+            Some(api::Type::Class { name, .. }) if name == "kotlin.Number"
+        ));
+        assert!(
+            decl.interfaces.iter().any(
+                |ty| matches!(ty, api::Type::Class { name, .. } if name == "kotlin.Comparable")
+            )
+        );
+
+        let list_tid = crate::kotlin_builtin_type_id(db.db(), "List").unwrap();
+        let list_decl = class_declaration(db.db(), ClassViewKey::POOL, list_tid).unwrap();
+        assert!(list_decl.superclass.is_none());
+        assert!(list_decl.interfaces.iter().any(|ty| matches!(
+            ty,
+            api::Type::Class { name, .. } if name == "kotlin.collections.Collection"
+        )));
+    }
+
+    #[test]
+    fn library_nested_classes_follow_view_and_exclude_anonymous() {
+        use std::collections::BTreeMap;
+        use std::io::Write;
+
+        let fixture_jar = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../vlie-stubs/tests/fixtures/java-fixtures.jar");
+        let mut reader = vlie_stubs::JarReader::from_path(&fixture_jar).unwrap();
+        let box_bytes = reader.read_class_bytes("com/example/Box.class").unwrap();
+        let lid_bytes = reader
+            .read_class_bytes("com/example/Box$Lid.class")
+            .unwrap();
+        let seal_bytes = reader
+            .read_class_bytes("com/example/Box$Seal.class")
+            .unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let make_jar = |file_name: &str, entries: &[(&str, &[u8])]| {
+            let path = dir.path().join(file_name);
+            let file = std::fs::File::create(&path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            for (entry, bytes) in entries {
+                writer.start_file(*entry, opts).unwrap();
+                writer.write_all(bytes).unwrap();
+            }
+            writer.finish().unwrap();
+            let hash = *vlie_common::ContentHash::of_archive(&path)
+                .unwrap()
+                .as_bytes();
+            JarEntry::new(path, hash)
+        };
+        let jar0 = make_jar(
+            "a.jar",
+            &[
+                ("com/example/Box.class", &box_bytes),
+                ("com/example/Box$Lid.class", &lid_bytes),
+                ("com/example/Box$1.class", &lid_bytes),
+            ],
+        );
+        let jar0_path = jar0.path.clone();
+        let jar1 = make_jar("b.jar", &[("com/example/Box$Extra.class", &seal_bytes)]);
+
+        let mut db = TestDb::new();
+        let (_, file_id) = db.add_java("package com.example; class Reader {}");
+        let classpath = ClasspathInput::new(db.db(), Arc::from([jar0, jar1]));
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+
+        let comp_id = vlie_salsa::CompilationId {
+            module: "m".into(),
+            name: "main".into(),
+        };
+        let comp = vlie_salsa::Compilation {
+            archives: Some(Arc::from([jar0_path])),
+            ..Default::default()
+        };
+        let table = vlie_salsa::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(file_id, comp_id.clone())]),
+            BTreeMap::from([(comp_id, comp)]),
+        );
+        db.db_mut().set_file_compilations(table);
+
+        let outer = TypeId::new(
+            db.db(),
+            DeclOrigin::Bytecode,
+            FqName::from_segments("com.example", &["Box"]),
+        );
+        let scoped_view = ClassViewKey::of_file(db.db(), file_id);
+        let scoped_decl = class_declaration(db.db(), scoped_view, outer).unwrap();
+        let scoped_names: Vec<&str> = scoped_decl.nested.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(scoped_names, ["Lid", "Seal"]);
+
+        let pool_decl = class_declaration(db.db(), ClassViewKey::POOL, outer).unwrap();
+        let pool_names: Vec<&str> = pool_decl.nested.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(pool_names, ["Extra", "Lid", "Seal"]);
+        let slots: Vec<u32> = pool_decl.nested.iter().map(|n| n.slot).collect();
+        assert_eq!(slots, [0, 1, 2]);
     }
 }

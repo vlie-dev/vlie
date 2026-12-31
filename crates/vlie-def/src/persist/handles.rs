@@ -42,7 +42,7 @@ impl Presence {
         self.0.get(&entry).is_some_and(|&mask| {
             !file.persisted(db).is_some_and(|handle| {
                 handle.content_hash == entry.content_hash
-                    && handle.tables_mask == mask
+                    && (handle.tables_mask & mask) == mask
                     && !handle.reader.is_corrupt()
             })
         })
@@ -126,8 +126,17 @@ pub fn attach(
     for &file in files {
         vlie_common::cancellation::checkpoint();
         let entry = StoreEntry::of(db, file);
-        let Some(&tables_mask) = presence.0.get(&entry) else {
+        let Some(&mask) = presence.0.get(&entry) else {
             continue;
+        };
+        let tables_mask = match file.persisted(db) {
+            Some(existing)
+                if existing.content_hash == entry.content_hash
+                    && Arc::ptr_eq(&existing.reader, &reader) =>
+            {
+                existing.tables_mask | mask
+            }
+            _ => mask,
         };
         file.set_persisted(db).to(Some(Persisted {
             content_hash: entry.content_hash,

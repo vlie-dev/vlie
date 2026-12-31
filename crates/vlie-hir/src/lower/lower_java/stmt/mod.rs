@@ -12,7 +12,7 @@ use super::LoweringCtx;
 use super::introduced_when;
 use crate::lower::ctx::Introduced;
 use crate::scopes::{IntroductionRule, PatternIntroduction};
-use crate::{BindingId, Expr, ExprId, UnaryOp};
+use crate::{BindingId, ExprId};
 
 mod exception;
 pub(crate) use exception::*;
@@ -56,33 +56,4 @@ pub(super) fn record_loop_introductions<'db>(
             vec![(when_false, IntroductionRule::Loop(loop_expr))],
         );
     }
-}
-
-/// The exit test `if (!cond) break` of a loop, recorded in
-/// `Body::loop_condition_tests`.
-pub(super) fn break_unless<'db>(ctx: &mut LoweringCtx<'db>, cond: ExprId<'db>) -> ExprId<'db> {
-    let break_expr = ctx.alloc_expr(
-        Expr::Break {
-            label: None,
-            value: None,
-        },
-        None,
-    );
-    let not_cond = ctx.alloc_expr(
-        Expr::UnaryOp {
-            expr: cond,
-            op: UnaryOp::Not,
-        },
-        None,
-    );
-    let if_break = ctx.alloc_expr(
-        Expr::If {
-            condition: not_cond,
-            then_branch: break_expr,
-            else_branch: None,
-        },
-        None,
-    );
-    ctx.loop_condition_tests.push(if_break);
-    if_break
 }

@@ -5,7 +5,7 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::{FlowEdgeKind, FlowPoint, JumpTargets, enter, exit, structural_jump_owner};
+use super::{FlowEdgeKind, FlowPoint, JumpTargets, enter, exit};
 use crate::{
     BinaryOp, Body, BodyWithSourceMap, Expr, ExprId, HirNode, InnerClass, LabelId, Pat, PatId,
     SafeSelector, StmtId, UnaryOp, WalkStep, each_child, each_pat_expr,
@@ -240,11 +240,6 @@ impl<'db> PatternTest<'db> {
     pub fn boolean_test(&self) -> Option<ExprId<'db>> {
         self.boolean_test
     }
-
-    /// Whether this alternative has no type-dependent failure path.
-    pub fn is_irrefutable(&self) -> bool {
-        self.irrefutable
-    }
 }
 
 /// Structural control of one switch or when arm.
@@ -281,38 +276,134 @@ fn span<'db>(node: HirNode<'db>) -> (FlowPoint<'db>, FlowPoint<'db>) {
     (FlowPoint::Enter(node), FlowPoint::Exit(node))
 }
 
+/// Active lexical frames maintained on `Enter`/`Exit` of `walk_body`, avoiding
+/// `O(N)` scans over the full ancestor stack on every jump or return.
+struct ActiveFrames<'db> {
+    /// Full ancestor chain, indexed by depth, for O(1) parent / child lookup.
+    ancestors: Vec<HirNode<'db>>,
+    /// Enclosing `try` expressions with a `finally` clause: `(depth, clause)`.
+    trys: Vec<(usize, ExprId<'db>)>,
+    /// Enclosing function literals / local functions: `(depth, expr)`.
+    lambdas: Vec<(usize, ExprId<'db>)>,
+    /// Enclosing loops, labeled blocks, matches, and lambdas: `(depth, expr)`.
+    jump_targets: Vec<(usize, ExprId<'db>)>,
+}
+
+impl<'db> ActiveFrames<'db> {
+    fn new() -> Self {
+        Self {
+            ancestors: Vec::new(),
+            trys: Vec::new(),
+            lambdas: Vec::new(),
+            jump_targets: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, body: &Body<'db>, node: HirNode<'db>) {
+        let depth = self.ancestors.len();
+        self.ancestors.push(node);
+        let Some(id) = node.as_expr() else { return };
+        match &body.exprs[id] {
+            Expr::Try {
+                finally: Some(clause),
+                ..
+            } => self.trys.push((depth, *clause)),
+            Expr::Lambda { .. } => {
+                self.lambdas.push((depth, id));
+                self.jump_targets.push((depth, id));
+            }
+            Expr::Loop { .. } | Expr::Block { label: Some(_), .. } | Expr::Match { .. } => {
+                self.jump_targets.push((depth, id));
+            }
+            _ => {}
+        }
+    }
+
+    fn pop(&mut self, body: &Body<'db>, node: HirNode<'db>) {
+        self.ancestors.pop();
+        let Some(id) = node.as_expr() else { return };
+        match &body.exprs[id] {
+            Expr::Try {
+                finally: Some(_), ..
+            } => {
+                self.trys.pop();
+            }
+            Expr::Lambda { .. } => {
+                self.lambdas.pop();
+                self.jump_targets.pop();
+            }
+            Expr::Loop { .. } | Expr::Block { label: Some(_), .. } | Expr::Match { .. } => {
+                self.jump_targets.pop();
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The transfer crosses exactly those try regions between the jump and its
 /// owner. A jump inside a finally replaces the continuation of that clause.
 fn transfer_to<'db>(
-    body: &Body<'db>,
-    ancestors: &[HirNode<'db>],
+    frames: &ActiveFrames<'db>,
     from: ExprId<'db>,
-    stop: Option<ExprId<'db>>,
+    stop_depth: Option<usize>,
     target: FlowPoint<'db>,
 ) -> FlowTransfer<'db> {
     let mut transfer = FlowTransfer::direct(target);
-    for (index, node) in ancestors.iter().enumerate().rev() {
-        let Some(id) = node.as_expr() else { continue };
-        if Some(id) == stop {
+    for &(try_depth, clause) in frames.trys.iter().rev() {
+        if stop_depth.is_some_and(|stop| try_depth <= stop) {
             break;
         }
-        if let Expr::Try {
-            finally: Some(clause),
-            ..
-        } = body.exprs[id]
+        if frames
+            .ancestors
+            .get(try_depth + 1)
+            .map_or(Some(from), |node| node.as_expr())
+            == Some(clause)
         {
-            if ancestors
-                .get(index + 1)
-                .map_or(Some(from), |node| node.as_expr())
-                == Some(clause)
-            {
-                transfer.abandoned.push(clause);
-            } else {
-                transfer.finally.push(clause);
-            }
+            transfer.abandoned.push(clause);
+        } else {
+            transfer.finally.push(clause);
         }
     }
     transfer
+}
+
+fn structural_jump_owner<'db>(
+    body: &Body<'db>,
+    jump_targets: &[(usize, ExprId<'db>)],
+    jump: ExprId<'db>,
+    kotlin: bool,
+    is_function_expression: impl Fn(ExprId<'db>) -> bool,
+) -> Option<(usize, ExprId<'db>)> {
+    let (label, continues) = match body.exprs[jump] {
+        Expr::Break { label, .. } => (label, false),
+        Expr::Continue { label } => (label, true),
+        _ => return None,
+    };
+    // javac Attr.findJumpTargetNoError reports crossing a switch expression
+    // but still resolves an enclosing jump target for its subsequent flow
+    // analysis. Syntax analysis owns that error; flow retains the target.
+    for &(depth, id) in jump_targets.iter().rev() {
+        match &body.exprs[id] {
+            // JLS 14.15-16 and Kotlin local/anonymous functions form lexical
+            // boundaries. A Kotlin lambda is a candidate for a non-local
+            // jump until inference resolves the inline call.
+            Expr::Lambda { .. } if !kotlin || is_function_expression(id) => return None,
+            Expr::Loop { label: target, .. } if label.is_none() || label == *target => {
+                return Some((depth, id));
+            }
+            Expr::Block { label: target, .. }
+                if !continues && label.is_some() && label == *target =>
+            {
+                return Some((depth, id));
+            }
+            Expr::Match {
+                is_expression: false,
+                ..
+            } if !continues && !kotlin && label.is_none() => return Some((depth, id)),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Entering a callable, protected body, catch or finally changes the
@@ -347,22 +438,15 @@ fn child_exception<'db>(
     }
 }
 
-fn invalid_jump<'db>(
-    body: &Body<'db>,
-    ancestors: &[HirNode<'db>],
-    from: ExprId<'db>,
-) -> FlowTransfer<'db> {
-    let boundary = ancestors
-        .iter()
-        .rev()
-        .filter_map(|node| node.as_expr())
-        .find(|&id| matches!(body.exprs[id], Expr::Lambda { .. }));
+fn invalid_jump<'db>(frames: &ActiveFrames<'db>, from: ExprId<'db>) -> FlowTransfer<'db> {
+    let boundary = frames.lambdas.last().copied();
     transfer_to(
-        body,
-        ancestors,
+        frames,
         from,
-        boundary,
-        boundary.map_or(FlowPoint::AbruptExit, FlowPoint::LambdaAbruptExit),
+        boundary.map(|(depth, _)| depth),
+        boundary.map_or(FlowPoint::AbruptExit, |(_, id)| {
+            FlowPoint::LambdaAbruptExit(id)
+        }),
     )
 }
 
@@ -372,8 +456,12 @@ fn alternatives<'db>(
     subject_true: bool,
 ) -> Vec<PatternTest<'db>> {
     let mut pending = vec![root];
+    let mut visited = FxHashSet::default();
     let mut found = Vec::new();
     while let Some(pat) = pending.pop() {
+        if (pat.into_raw().into_u32() as usize) >= body.pats.len() || !visited.insert(pat) {
+            continue;
+        }
         if let Pat::Or(parts) = &body.pats[pat]
             && !parts.is_empty()
         {
@@ -404,7 +492,7 @@ fn block_points<'db>(
     tail: Option<ExprId<'db>>,
 ) -> Vec<(FlowPoint<'db>, FlowPoint<'db>)> {
     let declarations = source
-        .and_then(|source| classes.get(&source.source_map.expr_range_in_body(id)))
+        .and_then(|source| classes.get(&source.source_map.block_scope_range_in_body(id)))
         .map_or(&[][..], Vec::as_slice);
     let mut declarations = declarations.iter().peekable();
     let mut points = Vec::new();
@@ -436,13 +524,13 @@ struct JumpResolver<'a, 'db> {
     body: &'a Body<'db>,
     source: Option<&'a BodyWithSourceMap<'db>>,
     kotlin: bool,
-    labels: FxHashMap<ExprId<'db>, &'a smol_str::SmolStr>,
+    labels: Option<FxHashMap<ExprId<'db>, &'a smol_str::SmolStr>>,
 }
 
 impl<'db> JumpResolver<'_, 'db> {
     fn control(
-        &self,
-        ancestors: &[HirNode<'db>],
+        &mut self,
+        frames: &ActiveFrames<'db>,
         id: ExprId<'db>,
         jumps: &mut JumpTargets<'db>,
         exception: &FlowTransfer<'db>,
@@ -450,7 +538,6 @@ impl<'db> JumpResolver<'_, 'db> {
         let body = self.body;
         let source = self.source;
         let kotlin = self.kotlin;
-        let labels = &self.labels;
         let unresolved =
             source.is_some_and(|source| source.source_map.unresolved_jump_label(&id).is_some());
         let (kind, value, transfer) = match &body.exprs[id] {
@@ -462,7 +549,7 @@ impl<'db> JumpResolver<'_, 'db> {
                 let owner = if unresolved {
                     None
                 } else {
-                    structural_jump_owner(body, ancestors, id, kotlin, |literal| {
+                    structural_jump_owner(body, &frames.jump_targets, id, kotlin, |literal| {
                         source.map_or(
                             matches!(
                                 body.exprs[literal],
@@ -475,7 +562,7 @@ impl<'db> JumpResolver<'_, 'db> {
                         )
                     })
                 };
-                let transfer = if let Some(owner) = owner {
+                let transfer = if let Some((owner_depth, owner)) = owner {
                     jumps.owners.insert(id, owner);
                     let target = match (kind, &body.exprs[owner]) {
                         (FlowJumpKind::Continue, Expr::Loop { body, step, .. }) => {
@@ -483,23 +570,25 @@ impl<'db> JumpResolver<'_, 'db> {
                         }
                         _ => exit(owner),
                     };
-                    transfer_to(body, ancestors, id, Some(owner), target)
+                    transfer_to(frames, id, Some(owner_depth), target)
                 } else {
-                    invalid_jump(body, ancestors, id)
+                    invalid_jump(frames, id)
                 };
                 (kind, value, transfer)
             }
             Expr::Return { value, target } => {
-                let literals: Vec<_> = ancestors
-                    .iter()
-                    .filter_map(|node| node.as_expr())
-                    .filter(|&expr| matches!(body.exprs[expr], Expr::Lambda { .. }))
-                    .collect();
-                let literal = if let Some(source) = source {
-                    let scopes: Vec<_> = literals
+                let literal = if frames.lambdas.is_empty() {
+                    None
+                } else if let Some(source) = source {
+                    let labels = kotlin.then(|| {
+                        self.labels
+                            .get_or_insert_with(|| body.call_argument_labels().collect())
+                    });
+                    let scopes: Vec<_> = frames
+                        .lambdas
                         .iter()
-                        .map(|&literal| {
-                            if kotlin {
+                        .map(|&(_, literal)| {
+                            if let Some(labels) = labels.as_deref() {
                                 source.kotlin_return_scope(literal, labels.get(&literal).copied())
                             } else {
                                 crate::ReturnScope::JavaLambda
@@ -508,59 +597,65 @@ impl<'db> JumpResolver<'_, 'db> {
                         .collect();
                     source
                         .returned_scope(id, scopes.iter())
-                        .and_then(|index| literals.get(index).copied())
+                        .and_then(|index| frames.lambdas.get(index).copied())
                 } else if kotlin {
-                    literals
-                        .iter()
-                        .rev()
-                        .copied()
-                        .find(|&literal| match body.exprs[literal] {
-                            Expr::Lambda {
-                                label,
-                                ref signature,
-                                ..
-                            } => {
-                                target.is_some_and(|target| label == Some(target))
-                                    || (target.is_none() && signature.is_some())
-                            }
-                            _ => false,
-                        })
+                    let mut found = None;
+                    for &(depth, literal) in frames.lambdas.iter().rev() {
+                        let Expr::Lambda {
+                            label,
+                            ref signature,
+                            ..
+                        } = body.exprs[literal]
+                        else {
+                            continue;
+                        };
+                        if target.is_some_and(|target| label == Some(target))
+                            || (target.is_none() && signature.is_some())
+                        {
+                            found = Some((depth, literal));
+                            break;
+                        }
+                        if signature.is_some() {
+                            break;
+                        }
+                    }
+                    found
                 } else {
-                    literals.last().copied()
+                    frames.lambdas.last().copied()
                 };
-                let transfer = if let Some(literal) = literal {
+                let transfer = if let Some((literal_depth, literal)) = literal {
                     transfer_to(
-                        body,
-                        ancestors,
+                        frames,
                         id,
-                        Some(literal),
+                        Some(literal_depth),
                         FlowPoint::LambdaReturn(literal),
                     )
                 } else if target.is_some() || unresolved {
-                    invalid_jump(body, ancestors, id)
+                    invalid_jump(frames, id)
                 } else {
-                    transfer_to(body, ancestors, id, None, FlowPoint::ReturnExit)
+                    transfer_to(frames, id, None, FlowPoint::ReturnExit)
                 };
                 (FlowJumpKind::Return, *value, transfer)
             }
             Expr::Yield { value } => {
-                let mut owners = ancestors
+                let owner = frames
+                    .jump_targets
                     .iter()
                     .rev()
-                    .filter_map(|node| node.as_expr())
-                    .take_while(|&expr| !matches!(body.exprs[expr], Expr::Lambda { .. }));
-                let owner = owners.find(|&expr| {
-                    matches!(
-                        body.exprs[expr],
-                        Expr::Match {
-                            is_expression: true,
-                            ..
-                        }
-                    )
-                });
+                    .copied()
+                    .take_while(|&(_, expr)| !matches!(body.exprs[expr], Expr::Lambda { .. }))
+                    .find(|&(_, expr)| {
+                        matches!(
+                            body.exprs[expr],
+                            Expr::Match {
+                                is_expression: true,
+                                ..
+                            }
+                        )
+                    });
                 let transfer = owner.map_or_else(
-                    || invalid_jump(body, ancestors, id),
-                    |owner| transfer_to(body, ancestors, id, Some(owner), exit(owner)),
+                    || invalid_jump(frames, id),
+                    |(owner_depth, owner)| transfer_to(frames, id, Some(owner_depth), exit(owner)),
                 );
                 (FlowJumpKind::Yield, Some(*value), transfer)
             }
@@ -625,13 +720,17 @@ fn project_body<'db>(
     anonymous: &FxHashMap<vlie_salsa::TypeId<'db>, InnerClass>,
     kotlin: bool,
 ) -> FlowPlan<'db> {
-    let resolver = JumpResolver {
+    let mut resolver = JumpResolver {
         body,
         source,
         kotlin,
-        labels: body.call_argument_labels().collect(),
+        labels: None,
     };
-    let evaluated = evaluated_receivers(body);
+    let evaluated = if kotlin {
+        evaluated_receivers(body)
+    } else {
+        FxHashMap::default()
+    };
     let mut plan = FlowPlan {
         root: body.body_expr,
         defaults: body
@@ -662,20 +761,20 @@ fn project_body<'db>(
             plan.call_lambdas.insert(call, lambdas);
         }
     }
-    let mut ancestors: Vec<HirNode<'db>> = Vec::new();
+    let mut frames = ActiveFrames::new();
     let mut exceptions = vec![0];
     let mut exception_groups = FxHashMap::from_iter([(plan.exceptions[0].clone(), 0)]);
     crate::walk_body(body, |step| {
         let node = match step {
-            WalkStep::Exit(_) => {
-                ancestors.pop();
+            WalkStep::Exit(node) => {
+                frames.pop(body, node);
                 exceptions.pop();
                 return;
             }
             WalkStep::Enter(node) => node,
         };
         let mut active = exceptions.last().copied().unwrap_or_default();
-        if let Some(parent) = ancestors.last().and_then(|node| node.as_expr())
+        if let Some(parent) = frames.ancestors.last().and_then(|node| node.as_expr())
             && let Some(transfer) = child_exception(body, parent, node, &plan.exceptions[active])
         {
             active = *exception_groups.entry(transfer.clone()).or_insert_with(|| {
@@ -725,7 +824,7 @@ fn project_body<'db>(
                     | Expr::Return { .. }
                     | Expr::Throw(_)
                     | Expr::Yield { .. } => resolver.control(
-                        &ancestors,
+                        &frames,
                         id,
                         &mut plan.jump_targets,
                         &plan.exceptions[active],
@@ -863,7 +962,7 @@ fn project_body<'db>(
                 children: children.into_boxed_slice(),
             });
         }
-        ancestors.push(node);
+        frames.push(body, node);
     });
     collect_tests(&mut plan);
     plan

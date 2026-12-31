@@ -61,15 +61,15 @@ pub fn inner_member_item<'db>(
     let class = func.inner_class(db)?;
     let method_idx = func.inner_method_index(db)?;
     let file_id = func.file(db);
-    let parent = crate::function_body(db, declaring_function(db, func));
+    let declaring = declaring_function(db, func);
+    let parent = crate::function_body(db, declaring);
     let method_info = inner_method_info(&parent.body, class, method_idx)?;
     let source_file = db.lookup_file(file_id)?;
     let language = source_file.language(db);
     let cst_root = full_cst(db, source_file).cst();
-    let node = method_info.cst_ptr.node_in_file(
-        &cst_root,
-        crate::body_base_offset(db, declaring_function(db, func)),
-    )?;
+    let node = method_info
+        .cst_ptr
+        .node_in_file(&cst_root, crate::body_base_offset(db, declaring))?;
     let mut member = match node.kind() {
         SyntaxKind::CONSTRUCTOR_DECL => vlie_def::java_constructor_item_from_node(file_id, &node)
             .map(vlie_def::MemberItem::Constructor),
@@ -101,15 +101,15 @@ pub fn inner_property_item(
         crate::InnerMember::Accessor { property, .. } => property,
         _ => return None,
     };
-    let parent = crate::function_body(db, declaring_function(db, func));
+    let declaring = declaring_function(db, func);
+    let parent = crate::function_body(db, declaring);
     let (_, bodies) = inner_class_members(&parent.body, step.class)?;
     let property = bodies.properties.get(index as usize)?;
     let source_file = db.lookup_file(func.file(db))?;
     let cst_root = full_cst(db, source_file).cst();
-    let node = property.cst_ptr.node_in_file(
-        &cst_root,
-        crate::body_base_offset(db, declaring_function(db, func)),
-    )?;
+    let node = property
+        .cst_ptr
+        .node_in_file(&cst_root, crate::body_base_offset(db, declaring))?;
     vlie_def::kotlin_property_item_from_node(func.file(db), &node)
 }
 
@@ -124,18 +124,16 @@ pub fn function_declaration_node<'db>(
     let cst_root = full_cst(db, source_file).cst();
     if let Some(class) = func.inner_class(db) {
         let index = func.inner_method_index(db)?;
-        let parent = crate::function_body(db, declaring_function(db, func));
+        let declaring = declaring_function(db, func);
+        let parent = crate::function_body(db, declaring);
         let info = inner_method_info(&parent.body, class, index)?;
-        return info.cst_ptr.node_in_file(
-            &cst_root,
-            crate::body_base_offset(db, declaring_function(db, func)),
-        );
+        return info
+            .cst_ptr
+            .node_in_file(&cst_root, crate::body_base_offset(db, declaring));
     }
     let tree = vlie_def::queries::item_tree(db, source_file);
     let item = func.function_item(db, tree)?;
-    vlie_def::declaration_nodes(&cst_root, source_file.language(db))
-        .into_iter()
-        .nth(item.ast_id.0 as usize)
+    crate::bodies::declaration_node_in_file(db, source_file, &cst_root, item.ast_id)
 }
 
 /// [`inner_member_item`] when it is a method, which a constructor isn't.
@@ -160,15 +158,15 @@ pub fn inner_field_item(
     let crate::InnerMember::Field(index) = step.member else {
         return None;
     };
-    let parent = crate::function_body(db, declaring_function(db, func));
+    let declaring = declaring_function(db, func);
+    let parent = crate::function_body(db, declaring);
     let (_, bodies) = inner_class_members(&parent.body, step.class)?;
     let field = bodies.fields.get(index as usize)?;
     let source_file = db.lookup_file(func.file(db))?;
     let cst_root = full_cst(db, source_file).cst();
-    let node = field.cst_ptr.node_in_file(
-        &cst_root,
-        crate::body_base_offset(db, declaring_function(db, func)),
-    )?;
+    let node = field
+        .cst_ptr
+        .node_in_file(&cst_root, crate::body_base_offset(db, declaring))?;
     let field = vlie_def::java_field_items_from_node(func.file(db), &node)
         .into_iter()
         .find(|item| item.name.as_str() == field.name.as_str())?;
@@ -206,7 +204,8 @@ pub fn is_static_inner_member(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) ->
     let Some(step) = func.inner_step(db) else {
         return false;
     };
-    let parent = crate::function_body(db, declaring_function(db, func));
+    let declaring = declaring_function(db, func);
+    let parent = crate::function_body(db, declaring);
     let Some((_, bodies)) = inner_class_members(&parent.body, step.class) else {
         return false;
     };
@@ -245,10 +244,7 @@ pub fn is_static_inner_member(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) ->
         return false;
     };
     let cst_root = full_cst(db, source_file).cst();
-    let Some(node) = (ptr).node_in_file(
-        &cst_root,
-        crate::body_base_offset(db, declaring_function(db, func)),
-    ) else {
+    let Some(node) = ptr.node_in_file(&cst_root, crate::body_base_offset(db, declaring)) else {
         return false;
     };
     let has_static = |n: &SyntaxNode| {
@@ -271,7 +267,9 @@ pub(super) fn lower_inner_member<'db>(
     step: crate::InnerStep,
 ) -> Option<Arc<BodyWithSourceMap<'db>>> {
     let file_id = func.file(db);
-    let parent = crate::function_body(db, declaring_function(db, func));
+    let declaring = declaring_function(db, func);
+    let parent = crate::function_body(db, declaring);
+    let parent_base = crate::body_base_offset(db, declaring);
     let (methods, bodies) = inner_class_members(&parent.body, step.class)?;
 
     let source_file = db.lookup_file(file_id)?;
@@ -288,10 +286,7 @@ pub(super) fn lower_inner_member<'db>(
                 &parent.body.local_classes.get(i as usize)?.declaration_site
             }
         };
-        (site).node_in_file(
-            &cst_root,
-            crate::body_base_offset(db, declaring_function(db, func)),
-        )
+        site.node_in_file(&cst_root, parent_base)
     };
     let class_item = || vlie_def::class_item_from_node(file_id, &class_node()?, language);
 
@@ -299,10 +294,7 @@ pub(super) fn lower_inner_member<'db>(
     let (params, body_expr) = match (step.member, language) {
         (crate::InnerMember::Method(index), _) => {
             let method_info = methods.get(index as usize)?;
-            let method_node = method_info.cst_ptr.node_in_file(
-                &cst_root,
-                crate::body_base_offset(db, declaring_function(db, func)),
-            )?;
+            let method_node = method_info.cst_ptr.node_in_file(&cst_root, parent_base)?;
             match language {
                 Language::Java => {
                     annotations::lower_on_java(&mut ctx, &method_node);
@@ -325,10 +317,7 @@ pub(super) fn lower_inner_member<'db>(
         }
         (crate::InnerMember::Field(index), Language::Java) => {
             let field = bodies.fields.get(index as usize)?;
-            let field_node = field.cst_ptr.node_in_file(
-                &cst_root,
-                crate::body_base_offset(db, declaring_function(db, func)),
-            )?;
+            let field_node = field.cst_ptr.node_in_file(&cst_root, parent_base)?;
             if field_node.kind() == SyntaxKind::ENUM_CONSTANT {
                 let class = class_node()?;
                 let enum_name = super::node_ident_text(&class).unwrap_or_default();
@@ -343,10 +332,7 @@ pub(super) fn lower_inner_member<'db>(
         }
         (crate::InnerMember::Initializer(index), Language::Java) => {
             let ptr = bodies.initializers.get(index as usize)?;
-            let node = (ptr).node_in_file(
-                &cst_root,
-                crate::body_base_offset(db, declaring_function(db, func)),
-            )?;
+            let node = ptr.node_in_file(&cst_root, parent_base)?;
             let b = lower_java::lower_function_body(&mut ctx, &node);
             (Box::new([]) as Box<[PatId<'db>]>, b)
         }
@@ -355,10 +341,9 @@ pub(super) fn lower_inner_member<'db>(
                 return None;
             };
             let class = parent.body.local_classes.get(index as usize)?;
-            let class_node = class.declaration_site.node_in_file(
-                &cst_root,
-                crate::body_base_offset(db, declaring_function(db, func)),
-            )?;
+            let class_node = class
+                .declaration_site
+                .node_in_file(&cst_root, parent_base)?;
             let b = lower_java::lower_default_constructor(&mut ctx, &class_node);
             (Box::new([]) as Box<[PatId<'db>]>, b)
         }
@@ -371,18 +356,12 @@ pub(super) fn lower_inner_member<'db>(
         }
         (crate::InnerMember::Property(index), Language::Kotlin | Language::KotlinScript) => {
             let property = bodies.properties.get(index as usize)?;
-            let decl = property.cst_ptr.node_in_file(
-                &cst_root,
-                crate::body_base_offset(db, declaring_function(db, func)),
-            )?;
+            let decl = property.cst_ptr.node_in_file(&cst_root, parent_base)?;
             lower_kotlin_member(&mut ctx, &decl, false, None, class_node)
         }
         (crate::InnerMember::Accessor { property, setter }, _) => {
             let property = bodies.properties.get(property as usize)?;
-            let decl = property.cst_ptr.node_in_file(
-                &cst_root,
-                crate::body_base_offset(db, declaring_function(db, func)),
-            )?;
+            let decl = property.cst_ptr.node_in_file(&cst_root, parent_base)?;
             return lower_accessor(db, func, &decl, setter);
         }
         (crate::InnerMember::Annotations, _) => {

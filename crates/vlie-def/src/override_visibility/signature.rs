@@ -9,13 +9,13 @@
 //! not depend on. A type is therefore compared by its qualified name when
 //! both sides state one, and by its simple name otherwise.
 
-use smol_str::SmolStr;
-use vlie_salsa::{Db, FileId};
+use smol_str::{SmolStr, format_smolstr};
+use vlie_salsa::{Db, FileId, TypeId};
 
-use crate::ImportItem;
 use crate::decl_provider::{SupertypeTypeArg, TypeParamDecl};
 use crate::item_tree::{
-    Modifiers, Name, Nullability, ParamItem, PrimitiveType, TypeParam, TypeRef, WildcardBound,
+    ImportItem, Item, ItemTree, Modifiers, Name, Nullability, ParamItem, PrimitiveType, TypeParam,
+    TypeRef, WildcardBound,
 };
 use crate::jvm_projection::{default_import, kotlin_primitive, primitive_array, primitive_wrapper};
 
@@ -108,9 +108,9 @@ pub(super) type Binding = (SmolStr, Option<Erased>);
 #[derive(Copy, Clone)]
 pub(super) struct Scope<'a> {
     pub(super) db: &'a dyn Db,
-    /// The declaring source file and its imports; `None` for a class file,
+    /// The declaring source file and its item tree; `None` for a class file,
     /// which names every type in full.
-    pub(super) source: Option<(FileId, &'a [ImportItem])>,
+    pub(super) source: Option<(FileId, &'a ItemTree)>,
     pub(super) kotlin: bool,
     /// The type variables of the member, then those of its class.
     pub(super) bindings: &'a [Binding],
@@ -164,9 +164,7 @@ impl Scope<'_> {
                     + usize::from(receiver.is_some())
                     + params.len()
                     + usize::from(*suspend);
-                Some(Erased::qualified(&format!(
-                    "kotlin.jvm.functions.Function{arity}"
-                )))
+                Some(Erased::qualified(&function_class_name(arity)))
             }
             TypeRef::Named {
                 qualifier,
@@ -227,7 +225,7 @@ impl Scope<'_> {
             return Some(written);
         }
         let head = qualifier.first().unwrap_or(name).as_str();
-        if self.imported(head).is_some() {
+        if self.imported(head).is_some() || self.declared_in_file(head) {
             return None;
         }
         // Metadata names every type in full.
@@ -236,10 +234,43 @@ impl Scope<'_> {
         Some(format!("{head_name}{}", &written[head.len()..]))
     }
 
+    /// Whether the declaring file defines a top-level class or type alias
+    /// named `name`, which shadows Kotlin's default imports.
+    fn declared_in_file(&self, name: &str) -> bool {
+        let Some((_, tree)) = self.source else {
+            return false;
+        };
+        tree.items.iter().any(|item| match item {
+            Item::Class(c) => c.name.as_ref().is_some_and(|n| n.as_str() == name),
+            Item::TypeAlias(a) => a.name.as_str() == name,
+            _ => false,
+        })
+    }
+
+    /// `name` qualified by the declaring file's package, or bare `name` in the
+    /// default package.
+    fn in_file_package(&self, name: &str) -> SmolStr {
+        let Some((_, tree)) = self.source else {
+            return SmolStr::new(name);
+        };
+        match &tree.package {
+            Some(pkg) if !pkg.segments().is_empty() => {
+                let prefix = pkg
+                    .segments()
+                    .iter()
+                    .map(Name::as_str)
+                    .collect::<Vec<_>>()
+                    .join(".");
+                format_smolstr!("{prefix}.{name}")
+            }
+            _ => SmolStr::new(name),
+        }
+    }
+
     /// The path a single import binds `name` to.
     fn imported(&self, name: &str) -> Option<&[Name]> {
-        let (_, imports) = self.source?;
-        imports.iter().find_map(|import| match import {
+        let (_, tree) = self.source?;
+        tree.imports.iter().find_map(|import| match import {
             ImportItem::Named { path, alias, .. }
                 if alias
                     .as_ref()
@@ -268,12 +299,17 @@ impl Scope<'_> {
             {
                 return Erased::qualified(primitive_name(primitive));
             }
-            return match self.imported(name.as_str()).and_then(<[Name]>::split_last) {
-                Some((last, package)) => Erased::qualified(&dotted(package, last)),
-                None => Erased {
-                    qualified: self.source.is_none(),
-                    ..Erased::qualified(name.as_str())
-                },
+            if let Some((last, package)) =
+                self.imported(name.as_str()).and_then(<[Name]>::split_last)
+            {
+                return Erased::qualified(&dotted(package, last));
+            }
+            if self.declared_in_file(name.as_str()) {
+                return Erased::qualified(&self.in_file_package(name.as_str()));
+            }
+            return Erased {
+                qualified: self.source.is_none(),
+                ..Erased::qualified(name.as_str())
             };
         }
         let written = dotted(qualifier, name).replace('$', ".");
@@ -291,6 +327,9 @@ impl Scope<'_> {
     /// The type variables `params` declares, each erased to its leftmost
     /// bound (JLS 4.6), ahead of the ones already in scope.
     pub(super) fn bindings_of(&self, params: &[Declared<'_>]) -> Vec<Binding> {
+        if params.is_empty() {
+            return self.bindings.to_vec();
+        }
         let mut bindings: Vec<Binding> = params
             .iter()
             .map(|(name, _)| (SmolStr::new(name), None))
@@ -345,8 +384,9 @@ pub(super) fn argument(
     db: &dyn Db,
     arg: &SupertypeTypeArg<'_>,
     bindings: &[Binding],
+    enclosing: &[(TypeId<'_>, Vec<Binding>)],
 ) -> Option<Erased> {
-    stated_argument(db, arg, bindings, false)
+    stated_argument(db, arg, bindings, enclosing, false)
 }
 
 /// [`argument`] for an argument a Kotlin clause states `nullable`.
@@ -354,6 +394,7 @@ fn stated_argument(
     db: &dyn Db,
     arg: &SupertypeTypeArg<'_>,
     bindings: &[Binding],
+    enclosing: &[(TypeId<'_>, Vec<Binding>)],
     nullable: bool,
 ) -> Option<Erased> {
     match arg {
@@ -367,7 +408,7 @@ fn stated_argument(
                 format!("{}.{path}", fqn.package)
             };
             if name == "kotlin.Array" {
-                return argument(db, args.first()?, bindings).map(Erased::array);
+                return argument(db, args.first()?, bindings, enclosing).map(Erased::array);
             }
             if let Some(primitive) = primitive_array(&name) {
                 return Some(Erased::qualified(primitive_name(primitive)).array());
@@ -388,13 +429,17 @@ fn stated_argument(
             SupertypeTypeArg::Primitive(primitive) => {
                 Some(Erased::qualified(primitive_name(*primitive)).array())
             }
-            element => argument(db, element, bindings).map(Erased::array),
+            element => argument(db, element, bindings, enclosing).map(Erased::array),
         },
         SupertypeTypeArg::Primitive(primitive) => {
             Some(Erased::qualified(primitive_name(*primitive)))
         }
-        SupertypeTypeArg::Extends(bound) => stated_argument(db, bound, bindings, nullable),
-        SupertypeTypeArg::Stated { nullable, ty } => stated_argument(db, ty, bindings, *nullable),
+        SupertypeTypeArg::Extends(bound) => {
+            stated_argument(db, bound, bindings, enclosing, nullable)
+        }
+        SupertypeTypeArg::Stated { nullable, ty } => {
+            stated_argument(db, ty, bindings, enclosing, *nullable)
+        }
         SupertypeTypeArg::Super(_) | SupertypeTypeArg::Wildcard => {
             Some(Erased::qualified("java.lang.Object"))
         }
@@ -405,11 +450,22 @@ fn stated_argument(
             ..
         } => {
             let arity = usize::from(receiver.is_some()) + params.len() + usize::from(*suspend);
-            Some(Erased::qualified(&format!(
-                "kotlin.jvm.functions.Function{arity}"
-            )))
+            Some(Erased::qualified(&function_class_name(arity)))
         }
-        SupertypeTypeArg::EnclosingTypeParam { .. } | SupertypeTypeArg::Unresolved => None,
+        SupertypeTypeArg::EnclosingTypeParam { owner, index } => enclosing
+            .iter()
+            .find(|(tid, _)| tid == owner)
+            .and_then(|(_, b)| b.get(usize::from(*index)))
+            .and_then(|(_, erased)| erased.clone()),
+        SupertypeTypeArg::Unresolved => None,
+    }
+}
+
+fn function_class_name(arity: usize) -> SmolStr {
+    if arity >= 23 {
+        SmolStr::new_static("kotlin.jvm.functions.FunctionN")
+    } else {
+        format_smolstr!("kotlin.jvm.functions.Function{arity}")
     }
 }
 

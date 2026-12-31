@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_salsa::{Db, FileId};
 
-use super::ClassCopy;
+use super::{ClassCopy, CompilationKey};
 
 /// The archive search order for a compilation or a shared supertype walk
 /// (REQ-7912). A shared walk restricts only the archives in its selection.
@@ -270,13 +270,6 @@ pub(crate) fn class_views(
         by_compilation,
         kotlin_by_compilation,
     })
-}
-
-/// A compilation, interned so its view can be a query of its own.
-#[salsa::interned(debug)]
-struct CompilationKey {
-    #[returns(ref)]
-    id: vlie_salsa::CompilationId,
 }
 
 /// One compilation's class view, a query of its own so that a change to

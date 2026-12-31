@@ -66,8 +66,8 @@ pub(super) fn class<'db>(
         .lookup_file(body_owner.file(db))
         .is_some_and(|file| file.language(db) == Language::Java);
     // A Java binding lowered from a raw token, such as a for-each variable,
-    // has no syntax pointer. A Kotlin one whose pointer names no node, as a
-    // destructured lambda parameter's names a token, gets no class at its uses.
+    // has no syntax pointer. A Kotlin one whose pointer names no node, such as
+    // a raw-token recovery fallback, gets no class at its uses.
     let node = body
         .source_map
         .binding_source(binding)

@@ -99,6 +99,23 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
     for (i, &binding) in body.properties.iter().enumerate() {
         check_binding!(binding, format!("properties[{i}]"));
     }
+    for (i, pair) in body.properties.windows(2).enumerate() {
+        let [a, b] = pair else { continue };
+        let len = body.bindings.len();
+        if (a.into_raw().into_u32() as usize) < len && (b.into_raw().into_u32() as usize) < len {
+            let key_a = (body.bindings[*a].name.as_str(), *a);
+            let key_b = (body.bindings[*b].name.as_str(), *b);
+            if key_a > key_b {
+                violations.push(format!(
+                    "properties[{i}..={}]: not sorted by (name, binding) ({key_a:?} > {key_b:?})",
+                    i + 1
+                ));
+            }
+        }
+    }
+    for (i, &binding) in body.constructor_properties.iter().enumerate() {
+        check_binding!(binding, format!("constructor_properties[{i}]"));
+    }
     for (i, &binding) in body.lateinit_locals.iter().enumerate() {
         check_binding!(binding, format!("lateinit_locals[{i}]"));
     }
@@ -132,8 +149,7 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
             | Expr::This { .. }
             | Expr::Super { .. }
             | Expr::ClassLiteral(_)
-            | Expr::ClassRef(ClassRefTarget::Type(_))
-            | Expr::Foreign(_) => {}
+            | Expr::ClassRef(ClassRefTarget::Type(_)) => {}
             Expr::LocalRef(b) => check_binding!(*b, ctx),
             Expr::Call {
                 receiver,
@@ -196,9 +212,6 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
             Expr::UnaryOp { expr: e, .. }
             | Expr::Throw(e)
             | Expr::NotNullAssert(e)
-            | Expr::SuspendPoint(e)
-            | Expr::Dynamic(e)
-            | Expr::Opaque { expr: e, .. }
             | Expr::Spread(e)
             | Expr::Yield { value: e }
             | Expr::Cast { expr: e, .. }
@@ -426,7 +439,7 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
     for (pat_id, pat) in body.pats.iter() {
         let ctx = format!("pat[{pat_id:?}]");
         match pat {
-            Pat::Missing | Pat::Wild | Pat::Path(_) => {}
+            Pat::Missing | Pat::Wild => {}
             Pat::Bind { binding, subpat } => {
                 check_binding!(*binding, ctx);
                 if let Some(s) = subpat {
@@ -463,4 +476,58 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
     }
 
     violations
+}
+
+#[cfg(test)]
+mod tests {
+    use la_arena::{Idx, RawIdx};
+    use smol_str::SmolStr;
+
+    use crate::{Binding, Body};
+
+    use super::validate_body;
+
+    #[test]
+    fn validate_body_catches_out_of_bounds_constructor_property() {
+        let bad = Idx::from_raw(RawIdx::from_u32(7));
+        let body: Body<'static> = Body {
+            constructor_properties: Box::new([bad]),
+            ..Body::default()
+        };
+
+        let violations = validate_body(&body);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.contains("constructor_properties[0]")),
+            "expected constructor_properties violation, got: {violations:?}"
+        );
+
+        // Also check unsorted properties and out-of-bounds property_named safety.
+        let mut prop_body: Body<'static> = Body::default();
+        let b_second = prop_body.bindings.alloc(Binding {
+            name: SmolStr::new_inline("zProp"),
+            is_mutable: false,
+            annotations: Box::new([]),
+        });
+        let b_first = prop_body.bindings.alloc(Binding {
+            name: SmolStr::new_inline("aProp"),
+            is_mutable: false,
+            annotations: Box::new([]),
+        });
+        prop_body.properties = Box::new([b_second, b_first]);
+        let prop_violations = validate_body(&prop_body);
+        assert!(
+            prop_violations
+                .iter()
+                .any(|v| v.contains("properties[0..=1]")),
+            "expected unsorted properties violation, got: {prop_violations:?}"
+        );
+
+        let oob_prop_body: Body<'static> = Body {
+            properties: Box::new([bad]),
+            ..Body::default()
+        };
+        assert_eq!(oob_prop_body.property_named("anything"), None);
+    }
 }

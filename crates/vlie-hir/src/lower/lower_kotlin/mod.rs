@@ -24,6 +24,8 @@ mod kind;
 pub(crate) mod members;
 pub(crate) mod sites;
 mod stmt;
+#[cfg(test)]
+mod tests;
 mod when;
 
 // ── Entry points ──────────────────────────────────────────────────────────────
@@ -77,7 +79,7 @@ pub(crate) fn lower_context_params<'db>(
             let pat = if anonymous {
                 ctx.alloc_pat_with_ptr(Pat::Wild, &param)
             } else {
-                lower_param(ctx, &param)
+                alloc_param_binding_pat(ctx, &param)
             };
             Some((pat, kind::kt_type_ref(&ty)))
         })
@@ -102,11 +104,12 @@ pub(crate) fn lower_param_types(func_node: &SyntaxNode) -> Box<[Option<vlie_def:
         .into_boxed_slice()
 }
 
-/// Lower the parameter `node`, and its default value, which may read it and
-/// the parameters before it, to [`LoweringCtx::param_defaults`]. A
-/// constructor's `var` can be assigned in the class's initializers, which
-/// name the property it declares.
-pub(super) fn lower_param<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> PatId<'db> {
+/// Allocate the binding and `Pat::Bind` for parameter `node` without
+/// lowering any default-value expression.
+pub(super) fn alloc_param_binding_pat<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+) -> PatId<'db> {
     let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"));
     let is_mutable = node
         .children_with_tokens()
@@ -120,13 +123,21 @@ pub(super) fn lower_param<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) ->
         Some(ptr_of(node)),
         node_ident_range(node),
     );
-    let pat = ctx.alloc_pat_with_ptr(
+    ctx.alloc_pat_with_ptr(
         Pat::Bind {
             binding,
             subpat: None,
         },
         node,
-    );
+    )
+}
+
+/// Lower the parameter `node`, and its default value, which may read it and
+/// the parameters before it, to [`LoweringCtx::param_defaults`]. A
+/// constructor's `var` can be assigned in the class's initializers, which
+/// name the property it declares.
+pub(super) fn lower_param<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> PatId<'db> {
+    let pat = alloc_param_binding_pat(ctx, node);
     if let Some(default) = param_default_node(node) {
         let default = expr::lower_expr(ctx, &default);
         ctx.param_defaults.push((pat, default));
@@ -183,16 +194,72 @@ pub(crate) fn lower_function_body<'db>(
         return Some(lower_kt_block(ctx, &block));
     }
     // No KT_BLOCK or expression body found.
-    // If there is an ERROR node child, the parser marked this as a no-body function;
-    // return Some(Missing) so the HIR reflects the absent-but-expected-body position.
-    if let Some(error) = func_node
-        .children()
-        .find(|child| child.kind() == SyntaxKind::ERROR)
+    // Only treat an ERROR child as a missing body when it appears in body
+    // position (after the parameter list and any return type) and the
+    // declaration is not header-only (`abstract`, `expect`, `external`, or
+    // an interface member without `=` or `{`).
+    if !is_header_only_fun(func_node)
+        && let Some(error) = trailing_body_error(func_node)
     {
         return Some(ctx.alloc_expr_with_ptr(Expr::Missing, &error));
     }
     // No body marker at all — truly declaration-only (abstract / expect / etc.) or
     // CST mismatch. Return None.
+    None
+}
+
+/// Whether `func_node` is a header-only declaration (`abstract`, `expect`,
+/// `external`, or a member of an interface) that does not require a body.
+fn is_header_only_fun(func_node: &SyntaxNode) -> bool {
+    let has_header_only_mod =
+        child_node(func_node, SyntaxKind::KT_MODIFIER_LIST).is_some_and(|modifiers| {
+            modifiers
+                .children_with_tokens()
+                .filter_map(NodeOrToken::into_token)
+                .any(|token| matches!(token.text(), "abstract" | "expect" | "external"))
+        });
+    if has_header_only_mod {
+        return true;
+    }
+    func_node
+        .parent()
+        .filter(|parent| parent.kind() == SyntaxKind::KT_CLASS_BODY)
+        .and_then(|body| body.parent())
+        .filter(|class| class.kind() == SyntaxKind::KT_CLASS_DECL)
+        .is_some_and(|class| {
+            class
+                .children_with_tokens()
+                .any(|child| child.kind() == SyntaxKind::KT_INTERFACE_KW)
+        })
+}
+
+/// An `ERROR` direct child of `func_node` in body position (after its
+/// parameter list and any declared return type).
+fn trailing_body_error(func_node: &SyntaxNode) -> Option<SyntaxNode> {
+    let mut past_params = false;
+    let mut expecting_return_type = false;
+    for child in func_node.children_with_tokens() {
+        match child {
+            NodeOrToken::Node(n) if n.kind() == SyntaxKind::KT_PARAM_LIST => {
+                past_params = true;
+            }
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::R_PAREN => {
+                past_params = true;
+            }
+            NodeOrToken::Token(t) if past_params && t.kind() == SyntaxKind::COLON => {
+                expecting_return_type = true;
+            }
+            NodeOrToken::Node(n) if expecting_return_type && kind::is_kt_type(n.kind()) => {
+                expecting_return_type = false;
+            }
+            NodeOrToken::Node(n)
+                if past_params && !expecting_return_type && n.kind() == SyntaxKind::ERROR =>
+            {
+                return Some(n);
+            }
+            _ => {}
+        }
+    }
     None
 }
 
@@ -209,18 +276,37 @@ pub(super) fn lower_script_statements<'db>(
     root: &SyntaxNode,
 ) -> ExprId<'db> {
     let mut stmts = Vec::new();
-    for child in root.children().filter(|node| {
-        vlie_parser::ast::kotlin::KtExpr::cast(node.clone()).is_some()
-            || matches!(
-                node.kind(),
-                SyntaxKind::KT_ASSIGNMENT_STMT
-                    | SyntaxKind::KT_FOR_STMT
-                    | SyntaxKind::KT_WHILE_STMT
-                    | SyntaxKind::KT_DO_WHILE_STMT
-            )
-    }) {
-        let expr = lower_stmt_or_expr(ctx, &child);
-        stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
+    let mut opened = 0usize;
+    for child in root.children() {
+        match child.kind() {
+            SyntaxKind::KT_DESTRUCTURING_DECL => {
+                super::annotations::lower_on_kotlin(ctx, &child);
+                opened += driver::run_destructuring_decl(ctx, &child, &mut stmts);
+            }
+            SyntaxKind::KT_PROPERTY_DECL
+                if child_node(&child, SyntaxKind::KT_DESTRUCTURING_DECL).is_some() =>
+            {
+                super::annotations::lower_on_kotlin(ctx, &child);
+                opened += driver::run_destructuring_decl(ctx, &child, &mut stmts);
+            }
+            SyntaxKind::KT_ASSIGNMENT_STMT
+            | SyntaxKind::KT_FOR_STMT
+            | SyntaxKind::KT_WHILE_STMT
+            | SyntaxKind::KT_DO_WHILE_STMT
+            | SyntaxKind::KT_BLOCK
+            | SyntaxKind::ERROR => {
+                let expr = lower_stmt_or_expr(ctx, &child);
+                stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
+            }
+            _ if vlie_parser::ast::kotlin::KtExpr::cast(child.clone()).is_some() => {
+                let expr = lower_stmt_or_expr(ctx, &child);
+                stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
+            }
+            _ => {}
+        }
+    }
+    for _ in 0..opened {
+        ctx.pop_scope();
     }
     ctx.alloc_expr_with_ptr(
         Expr::Block {
@@ -431,7 +517,10 @@ pub(super) fn destructured_component<'db>(
             outer: None,
         },
     };
-    ctx.alloc_expr(access, None)
+    match &value.site {
+        Some(site) => ctx.alloc_expr_reported_at(access, site),
+        None => ctx.alloc_expr(access, None),
+    }
 }
 
 pub(super) fn lower_kt_destructuring_component<'db>(

@@ -51,8 +51,22 @@ pub(super) fn is_used_as_expression(node: &SyntaxNode) -> bool {
             SyntaxKind::KT_DO_WHILE_STMT => {
                 return parent.children().last().as_ref() == Some(&value);
             }
+            SyntaxKind::KT_WHEN_EXPR if value.kind() != SyntaxKind::KT_WHEN_ENTRY => {
+                return true;
+            }
+            SyntaxKind::KT_WHEN_ENTRY => {
+                let is_body = !matches!(
+                    value.kind(),
+                    SyntaxKind::KT_WHEN_CONDITION | SyntaxKind::KT_WHEN_GUARD
+                ) && parent
+                    .children_with_tokens()
+                    .skip_while(|e| e.kind() != SyntaxKind::ARROW)
+                    .any(|e| e.as_node() == Some(&value));
+                if !is_body {
+                    return true;
+                }
+            }
             SyntaxKind::KT_IF_EXPR
-            | SyntaxKind::KT_WHEN_ENTRY
             | SyntaxKind::KT_WHEN_EXPR
             | SyntaxKind::KT_TRY_EXPR
             | SyntaxKind::KT_CATCH_CLAUSE

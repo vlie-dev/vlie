@@ -123,7 +123,7 @@ fn pattern_bindings<'db>(
                     stack.push(alternative);
                 }
             }
-            Pat::Missing | Pat::Wild | Pat::Literal(_) | Pat::Path(_) => {}
+            Pat::Missing | Pat::Wild | Pat::Literal(_) => {}
         }
     }
 }

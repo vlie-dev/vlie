@@ -38,10 +38,11 @@ fn expect_class_files(db: &dyn Db) -> FxHashSet<FileId> {
         .filter(|&file| vlie_salsa::declaring_file(db, file) == file)
         .filter(|&file| {
             db.lookup_file(file).is_some_and(|source| {
-                item_tree(db, source).items.iter().any(|item| {
-                    matches!(item, Item::Class(class)
-                        if class.modifiers.contains(Modifiers::EXPECT))
-                })
+                source.language(db).is_kotlin()
+                    && item_tree(db, source).items.iter().any(|item| {
+                        matches!(item, Item::Class(class)
+                            if class.modifiers.contains(Modifiers::EXPECT))
+                    })
             })
         })
         .collect()
@@ -91,6 +92,7 @@ fn actual_class<'db>(
     if !declares_class_with(db, expect_file, top, Modifiers::EXPECT) {
         return None;
     }
+    let refinement = table.refinement(db);
     let (_, actual) = workspace_type_index(db)
         .lookup(&fqn.package, top)
         .iter()
@@ -100,7 +102,7 @@ fn actual_class<'db>(
             };
             let refines = table
                 .compilation_of(db, file)
-                .is_some_and(|id| table.refinement(db).refines(&id, &owner));
+                .is_some_and(|id| refinement.refines(&id, &owner));
             if !refines || !declares_class_with(db, file, top, Modifiers::ACTUAL) {
                 return None;
             }
@@ -195,5 +197,17 @@ mod tests {
         table.set_compilations(fixture.db_mut()).to(sets(&[]));
         assert_eq!(read(fixture.db(), jvm), (vec![jvm], common, common));
         assert_eq!(read(fixture.db(), native), (vec![native], native, native));
+    }
+
+    #[test]
+    fn java_files_in_shared_source_set_have_no_expect_classes() {
+        let mut fixture = TestDb::new();
+        let (_, common) = fixture.add_java("package p; public class C {}");
+        let (_, jvm) = fixture.add_kotlin("package p\nclass D");
+        fixture.seal_workspace();
+        let by_file = [(common, id("common")), (jvm, id("jvm"))];
+        let table = FileCompilations::new(fixture.db(), by_file.into(), sets(&["common"]));
+        fixture.db_mut().set_file_compilations(table);
+        assert!(!has_expect_classes(fixture.db()));
     }
 }

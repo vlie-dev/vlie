@@ -34,12 +34,14 @@ pub(crate) fn lower_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> 
 /// the keyword node's only child, with the trivia left out.
 pub(super) fn keyword_qualifier(node: &SyntaxNode) -> Option<SmolStr> {
     node.first_child().map(|q| {
-        let text: String = q
+        let mut text = String::new();
+        for token in q
             .descendants_with_tokens()
             .filter_map(|e| e.into_token())
             .filter(|t| !t.kind().is_trivia())
-            .map(|t| t.text().to_string())
-            .collect();
+        {
+            text.push_str(token.text());
+        }
         SmolStr::new(text)
     })
 }
@@ -124,6 +126,19 @@ fn lower_class_type_as_name<'db>(
                 node
             },
         );
+        if let Some(range) = node_ident_range(&segment) {
+            ctx.source_map.member_names.insert(expr, range);
+        }
+        if let Some(dot) = std::iter::successors(segment.prev_sibling_or_token(), |e| {
+            e.prev_sibling_or_token()
+        })
+        .take_while(|e| e.kind() != SyntaxKind::NAME_REF)
+        .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::DOT))
+        {
+            ctx.source_map
+                .selection_sites
+                .insert(expr, dot.text_range());
+        }
     }
     Some(expr)
 }
@@ -141,16 +156,6 @@ pub(super) fn binary_operator(node: &SyntaxNode) -> Option<(BinaryOp, rowan::Tex
 /// Extract explicit type arguments of a call (`obj.<String>m(...)`) from the
 /// `TYPE_ARG_LIST` the parser leaves as a flat child of the `CALL_EXPR`.
 pub(super) fn call_type_args(node: &SyntaxNode) -> Box<[TypeRef]> {
-    fn is_arg_type(kind: SyntaxKind) -> bool {
-        matches!(
-            kind,
-            SyntaxKind::CLASS_TYPE
-                | SyntaxKind::PRIMITIVE_TYPE
-                | SyntaxKind::ARRAY_TYPE
-                | SyntaxKind::WILDCARD_TYPE
-                | SyntaxKind::VAR_TYPE
-        )
-    }
     let Some(list) = node
         .children()
         .find(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST)
@@ -160,12 +165,12 @@ pub(super) fn call_type_args(node: &SyntaxNode) -> Box<[TypeRef]> {
     list.children()
         .filter_map(|c| match c.kind() {
             SyntaxKind::TYPE_ARG => c.children().find_map(|g| match g.kind() {
-                k if is_arg_type(k) => Some(java_type_ref(&g)),
+                k if is_java_type(k) => Some(java_type_ref(&g)),
                 SyntaxKind::NAME_REF => Some(named_type_ref(&g)),
                 _ => None,
             }),
             SyntaxKind::NAME_REF => Some(named_type_ref(&c)),
-            k if is_arg_type(k) => Some(java_type_ref(&c)),
+            k if is_java_type(k) => Some(java_type_ref(&c)),
             _ => None,
         })
         .collect()
@@ -330,9 +335,7 @@ pub(super) fn has_diamond(node: &SyntaxNode) -> bool {
 
 /// Whether a lambda parameter writes a type: a type node, or `var`.
 pub(super) fn lambda_param_has_type(param: &SyntaxNode) -> bool {
-    param
-        .children()
-        .any(|c| is_java_type(c.kind()) || c.kind() == SyntaxKind::VAR_TYPE)
+    param.children().any(|c| is_java_type(c.kind()))
 }
 
 /// Whether a lambda's parameters mix a style: `var`, an explicit type and

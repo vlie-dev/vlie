@@ -10515,7 +10515,7 @@ fn diamond_constructor_candidates<'db>(
             .map(|m| {
                 let ctor_tps = decl
                     .member_generic_signature(db, m.member_index)
-                    .map(|(tps, _)| {
+                    .map(|tps| {
                         tps.iter()
                             .map(|tp| (tp.name.as_str().into(), tp.bounds.to_vec()))
                             .collect()

@@ -33,23 +33,40 @@
 //! every receiver further out that carries the same one. Those are reached
 //! only through an explicit `this@label` (REQ-2526).
 
+mod class_scope;
+#[cfg(test)]
+mod tests;
+mod type_var_bounds;
+
+use std::collections::VecDeque;
 use std::sync::Arc;
 
+use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
-use vlie_def::{MemberItem, Modifiers, Name, TypeRef};
+use vlie_def::{ClassViewKey, MemberItem, Modifiers, Name, TypeRef};
 use vlie_hir::{BodyWithSourceMap, FunctionLoc, ImplicitReceiver, ImplicitReceiverKind, ScopeIdx};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use crate::import_map::FileImportMap;
 use crate::type_imports::resolve_type_ref_to_id;
 
+pub(crate) use class_scope::resolve_type_ref_to_id_in_class_scope_with_params;
+pub use class_scope::{
+    class_inherits_member_type, class_on_path, enclosing_member_type_is_ambiguous,
+    resolve_supertype_ref, resolve_supertype_ref_in, resolve_type_ref_in_class,
+    resolve_type_ref_in_class_in, resolve_type_ref_to_id_in_class_scope,
+};
+pub use type_var_bounds::{
+    MemberUse, bound_offers_member, type_var_member_type, type_var_offers_member,
+};
+
 /// Static receivers in lexical order. The extension function introduces a
 /// receiver inside the dispatch receiver's class scope (REQ-2524).
 ///
 /// They are the function scope's. The receiver of a function literal inside
 /// it is the type inference gives it, which `vlie-infer` searches first.
-pub fn compute_static_receivers<'db>(
+pub(crate) fn compute_static_receivers<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
@@ -227,13 +244,15 @@ fn add_receiver_classes<'db>(
 
 /// The receiver type an extension function or property declares, with the
 /// type parameters in scope of it (its own and those of the classes around
-/// it, innermost first) and the enclosing class path for member-type lookup.
+/// it, innermost first, stopping at a non-`inner` Kotlin nested class
+/// boundary) and the enclosing class path for member-type lookup.
 fn extension_receiver_of<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
 ) -> Option<(TypeRef, Vec<vlie_def::TypeParam>, SmallVec<[SmolStr; 4]>)> {
     let loc = func.item_loc(db)?;
     let source_file = db.lookup_file(func.file(db))?;
+    let is_kotlin = source_file.language(db).is_kotlin();
     let tree = vlie_def::queries::item_tree(db, source_file);
 
     let (receiver, own) = if let Some(property) = func.property_item(db, tree) {
@@ -262,739 +281,58 @@ fn extension_receiver_of<'db>(
         };
         if let Some(class) = vlie_def::navigate_class_item(tree, &outer) {
             type_params.extend(class.type_params.iter().cloned());
+            if is_kotlin && depth > 0 && !class.modifiers.contains(Modifiers::INNER) {
+                break;
+            }
         }
     }
     Some((receiver.clone()?, type_params, enclosing_path))
-}
-
-/// Resolve a `TypeRef` written *inside* a class, honouring JLS 6.4.1 and
-/// 6.5.5.1: a simple type name is first looked up in the scope of each
-/// enclosing class, innermost class first, among the member types it
-/// declares, its type parameters and the member types it inherits, in that
-/// order, and only then in the compilation unit's imports, its package and
-/// its on-demand imports ([`resolve_type_ref_to_id`]). A type variable names
-/// no class, so a name that denotes one resolves to `None`.
-///
-/// `enclosing_class_path` is the declaring class's own nesting
-/// (`["ExistingPropertyTest", "Dog"]` for a member of that nested class).
-/// Without the member tier, `class Dog extends Animal` inside
-/// `ExistingPropertyTest` resolved `Animal` by simple name alone and could
-/// land on an unrelated same-named nested class from another compilation
-/// unit — jackson-databind's test tree declares 24 nested `Animal` classes,
-/// 11 of them in one package — and a member type inherited from a supertype
-/// was never found by its simple name. An already-qualified reference is
-/// passed straight through.
-pub fn resolve_type_ref_to_id_in_class_scope<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    type_ref: &TypeRef,
-    enclosing_class_path: &[smol_str::SmolStr],
-) -> Option<TypeId<'db>> {
-    resolve_in_class_scope(
-        db,
-        file_import_map,
-        type_ref,
-        enclosing_class_path,
-        None,
-        &mut Vec::new(),
-    )
-}
-
-/// A type variable whose bounds a resolution is reading: its class, `None`
-/// for a type parameter of the method or constructor the resolution starts
-/// in, and its name.
-type VisitingTypeVar<'db> = (Option<TypeId<'db>>, Name);
-
-/// [`resolve_type_ref_to_id_in_class_scope`], with the type variables whose
-/// bounds the resolution is already reading in `visiting`, so a bound that
-/// leads back to one of them, `class C<T extends U.X, U extends T.Y>`, ends
-/// instead of recursing forever.
-fn resolve_in_class_scope<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    type_ref: &TypeRef,
-    enclosing_class_path: &[smol_str::SmolStr],
-    header: Option<TypeId<'db>>,
-    visiting: &mut Vec<VisitingTypeVar<'db>>,
-) -> Option<TypeId<'db>> {
-    let type_ref = type_ref.unannotated();
-    if file_import_map.language.is_kotlin() && !enclosing_class_path.is_empty() {
-        let class = class_on_path(db, file_import_map, enclosing_class_path);
-        let enclosing = vlie_def::class_and_enclosing(db, class);
-        if let Some(loc) = vlie_def::enclosing_type_alias_named_in_header(
-            db,
-            file_import_map.file,
-            &enclosing,
-            type_ref,
-            header,
-        ) {
-            let use_args = match type_ref {
-                TypeRef::Named { type_args, .. } => type_args.as_ref(),
-                _ => &[],
-            };
-            return crate::type_imports::resolved_alias_loc_class(
-                db,
-                crate::type_imports::TypeImports::Map(file_import_map),
-                loc,
-                use_args,
-                0,
-            );
-        }
-    }
-    if let TypeRef::Named {
-        qualifier, name, ..
-    } = type_ref
-    {
-        match qualifier.split_first() {
-            // A type variable of the name names no class, and shadows every
-            // type of its name the file imports.
-            None => match innermost_class_scope_name(
-                db,
-                file_import_map,
-                enclosing_class_path,
-                name.as_str(),
-                header,
-            ) {
-                Some(ClassScopeName {
-                    denotes: ClassScopeDenotes::Members(members),
-                    ..
-                }) => {
-                    if let [only] = members.as_slice() {
-                        return Some(*only);
-                    }
-                }
-                Some(ClassScopeName {
-                    denotes: ClassScopeDenotes::TypeVar(_),
-                    ..
-                }) => return None,
-                None => {}
-            },
-            // JLS 6.5.5.2: the qualifier of `Q.Id` is itself a type name, so
-            // a member type in scope starts it, as `Ingredient` does in
-            // `permits Ingredient.Item` inside the class declaring it, and a
-            // type variable in scope selects from its bound.
-            Some((head, rest)) => {
-                match qualifier_head(
-                    db,
-                    file_import_map,
-                    enclosing_class_path,
-                    head.as_str(),
-                    header,
-                ) {
-                    // The member type shadows every type of its name the
-                    // file imports, so a member it lacks names nothing.
-                    Some(QualifierHead::Member(start)) => {
-                        let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
-                        return rest.iter().chain([name]).try_fold(start, |owner, segment| {
-                            match crate::resolve_nested_type_in(db, view, owner, segment.as_str()) {
-                                vlie_def::NestedLookup::Declared(id)
-                                | vlie_def::NestedLookup::Inherited { type_id: id, .. } => Some(id),
-                                vlie_def::NestedLookup::Absent => None,
-                            }
-                        });
-                    }
-                    // The type variable shadows every type of its name the
-                    // file imports or an outer class declares, so a member
-                    // its bounds lack names nothing.
-                    Some(QualifierHead::TypeVar {
-                        depth,
-                        type_var,
-                        bounds,
-                    }) => {
-                        if visiting.contains(&type_var) {
-                            return None;
-                        }
-                        visiting.push(type_var);
-                        let found = bound_static_member_type(
-                            db,
-                            file_import_map,
-                            TypeVarScope {
-                                class_path: &enclosing_class_path[..depth],
-                                method_params: &[],
-                            },
-                            &bounds,
-                            rest,
-                            name,
-                            visiting,
-                        );
-                        visiting.pop();
-                        return found;
-                    }
-                    None => {}
-                }
-            }
-        }
-    }
-    resolve_type_ref_to_id(db, file_import_map, type_ref)
-}
-
-/// `type_ref` as the source class `owner` writes it: through the imports of
-/// `owner`'s own file, with the member types `owner` and its enclosing
-/// classes declare or inherit in scope first (JLS 6.4.1). A check walking a
-/// hierarchy reads each class's supertypes and signatures this way, because
-/// a supertype in another file resolves its names in that file, and the
-/// current file's imports alone would miss a shadowing member type there.
-/// `None` for a class-file `owner`, whose types arrive resolved.
-pub fn resolve_type_ref_in_class<'db>(
-    db: &'db dyn Db,
-    owner: TypeId<'db>,
-    type_ref: &TypeRef,
-) -> Option<TypeId<'db>> {
-    let vlie_salsa::DeclOrigin::Source(file) = owner.origin(db) else {
-        return None;
-    };
-    let source_file = db.lookup_file(file)?;
-    let file_import_map = crate::import_map::file_import_map(db, source_file);
-    resolve_type_ref_to_id_in_class_scope(db, &file_import_map, type_ref, &owner.fqn(db).class_path)
-}
-
-/// `type_ref`, a type the Java class `owner` names in its own `extends`,
-/// `implements` or `permits` clause, resolved in the scope that clause sits
-/// in: the classes enclosing `owner` and the compilation unit, but not
-/// `owner`'s own member types, whose scope is its body (JLS 6.3, 8.1.4), so
-/// `class X extends D { class D {} }` extends the top-level `D`. `None` for a
-/// class-file `owner`, whose supertypes arrive resolved.
-pub fn resolve_supertype_ref<'db>(
-    db: &'db dyn Db,
-    owner: TypeId<'db>,
-    type_ref: &TypeRef,
-) -> Option<TypeId<'db>> {
-    let vlie_salsa::DeclOrigin::Source(file) = owner.origin(db) else {
-        return None;
-    };
-    let source_file = db.lookup_file(file)?;
-    let file_import_map = crate::import_map::file_import_map(db, source_file);
-    let class_path = &owner.fqn(db).class_path;
-    let enclosing = &class_path[..class_path.len().saturating_sub(1)];
-    resolve_in_class_scope(
-        db,
-        &file_import_map,
-        type_ref,
-        enclosing,
-        Some(owner),
-        &mut Vec::new(),
-    )
-}
-
-/// Resolve a source signature in its declaring class, then read the binary
-/// name through the calling compilation's platform.
-pub fn resolve_type_ref_in_class_in<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    type_ref: &TypeRef,
-) -> Option<TypeId<'db>> {
-    resolve_type_ref_in_class(db, owner, type_ref)
-        .map(|tid| vlie_def::canonical_in_view(db, view, tid))
-}
-
-/// Resolve a source supertype in its enclosing scope for a specific reader.
-pub fn resolve_supertype_ref_in<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    type_ref: &TypeRef,
-) -> Option<TypeId<'db>> {
-    resolve_supertype_ref(db, owner, type_ref).map(|tid| vlie_def::canonical_in_view(db, view, tid))
-}
-
-/// What the first name of a qualified type name `T.Member` denotes in the
-/// scope of a class along an enclosing class path.
-enum QualifierHead<'db> {
-    /// A member type a class declares or inherits.
-    Member(TypeId<'db>),
-    /// A type parameter of the class `depth` classes down the path.
-    TypeVar {
-        depth: usize,
-        type_var: VisitingTypeVar<'db>,
-        bounds: Box<[TypeRef]>,
-    },
-}
-
-/// What `head` denotes along `enclosing_class_path`, by
-/// [`innermost_class_scope_name`]. `None` when no class has a type of the
-/// name, or the innermost that has member types of the name inherits two
-/// (JLS 8.5).
-fn qualifier_head<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    enclosing_class_path: &[smol_str::SmolStr],
-    head: &str,
-    header: Option<TypeId<'db>>,
-) -> Option<QualifierHead<'db>> {
-    let found =
-        innermost_class_scope_name(db, file_import_map, enclosing_class_path, head, header)?;
-    match found.denotes {
-        ClassScopeDenotes::Members(members) => match members.as_slice() {
-            [only] => Some(QualifierHead::Member(*only)),
-            _ => None,
-        },
-        ClassScopeDenotes::TypeVar(tp) => Some(QualifierHead::TypeVar {
-            depth: found.depth,
-            type_var: (Some(found.class), tp.name),
-            bounds: tp.bounds,
-        }),
-    }
-}
-
-/// A type a simple type name denotes in the scope of one class along an
-/// enclosing class path.
-struct ClassScopeName<'db> {
-    /// The class's depth along the path: the length of its own class path.
-    depth: usize,
-    /// The class.
-    class: TypeId<'db>,
-    /// What the name denotes there.
-    denotes: ClassScopeDenotes<'db>,
-}
-
-/// What a simple type name denotes in the scope of a class.
-enum ClassScopeDenotes<'db> {
-    /// The member type the class declares, or the member types it inherits,
-    /// two or more when the name is ambiguous (JLS 8.5). Never empty.
-    Members(SmallVec<[TypeId<'db>; 1]>),
-    /// A type parameter of the class.
-    TypeVar(vlie_def::TypeParamDecl),
-}
-
-/// What the simple type name `name` denotes along `enclosing_class_path`,
-/// innermost class first (JLS 6.4.1), as javac's `Resolve.findType` reads
-/// the scopes: in each class a member type it declares shadows its type
-/// parameter of the name, which shadows a member type it inherits, and the
-/// first class with any of them shadows every type of the name an outer
-/// class has. So `class C<T> { static class T {} }` names the class `C.T`
-/// by `T` in its body, and `class C<T> extends S`, with `S` declaring a
-/// member `T`, names the type variable.
-fn innermost_class_scope_name<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    enclosing_class_path: &[smol_str::SmolStr],
-    name: &str,
-    header: Option<TypeId<'db>>,
-) -> Option<ClassScopeName<'db>> {
-    let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
-    let mut parameters = vlie_def::TypeParameterScope::for_file(db, file_import_map.file);
-    for depth in (1..=enclosing_class_path.len()).rev() {
-        let class = class_on_path(db, file_import_map, &enclosing_class_path[..depth]);
-        let found = |denotes| {
-            Some(ClassScopeName {
-                depth,
-                class,
-                denotes,
-            })
-        };
-        if let Some(declared) = vlie_def::declared_nested_type_id_in(db, view, class, name) {
-            return found(ClassScopeDenotes::Members(SmallVec::from_elem(declared, 1)));
-        }
-        let decl = vlie_def::type_decl_in(db, view, class);
-        if parameters.includes()
-            && let Some(tp) = decl
-                .type_params(db)
-                .iter()
-                .find(|tp| tp.name.as_str() == name)
-        {
-            return found(ClassScopeDenotes::TypeVar(tp.clone()));
-        }
-        if file_import_map.language.is_kotlin()
-            && let Some(companion) = vlie_def::companion_classifier_scope(db, view, class, header)
-            && let Some(declared) = vlie_def::declared_nested_type_id_in(db, view, companion, name)
-        {
-            return found(ClassScopeDenotes::Members(SmallVec::from_elem(declared, 1)));
-        }
-        let inherited = crate::inherited_nested_types_in(db, view, class, name);
-        if !inherited.is_empty() {
-            return found(ClassScopeDenotes::Members(
-                inherited.into_iter().map(|(t, _)| t).collect(),
-            ));
-        }
-        parameters = parameters.outside(db, view, class);
-    }
-    None
-}
-
-/// The source class of `file_import_map`'s file whose class path is
-/// `class_path`.
-pub fn class_on_path<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    class_path: &[smol_str::SmolStr],
-) -> TypeId<'db> {
-    TypeId::new(
-        db,
-        DeclOrigin::Source(file_import_map.file),
-        vlie_salsa::FqName::new(
-            package_name(file_import_map),
-            class_path.iter().cloned().collect(),
-        ),
-    )
-}
-
-/// Whether the source class `class_path` names in `file_import_map`'s file
-/// inherits a member type `name` (JLS 8.5), which in the class's body
-/// shadows a type variable of the name an enclosing declaration declares.
-pub fn class_inherits_member_type<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    class_path: &[smol_str::SmolStr],
-    name: &str,
-) -> bool {
-    if class_path.is_empty() {
-        return false;
-    }
-    let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
-    let class = class_on_path(db, file_import_map, class_path);
-    !crate::inherited_nested_types_in(db, view, class, name).is_empty()
-}
-
-/// The static member type `rest.name` selected from a type variable whose
-/// bounds are `bounds`, written in the class `enclosing_class_path` names
-/// (JLS 4.4, 6.5.5.2): of the first bound that has it. A method's or a
-/// constructor's type variable, which no class path reaches, selects its
-/// member types here, with `method_params` the type parameters of the
-/// method or constructor declaring it, which a bound such as `U extends T`
-/// can name; empty for a class's type variable.
-pub fn type_var_member_type<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    enclosing_class_path: &[smol_str::SmolStr],
-    method_params: &[vlie_def::TypeParam],
-    bounds: &[TypeRef],
-    rest: &[vlie_def::Name],
-    name: &vlie_def::Name,
-) -> Option<TypeId<'db>> {
-    bound_static_member_type(
-        db,
-        file_import_map,
-        TypeVarScope {
-            class_path: enclosing_class_path,
-            method_params,
-        },
-        bounds,
-        rest,
-        name,
-        &[],
-    )
-}
-
-/// Where a type variable's bounds are written: the class path they resolve
-/// against and the type parameters of the method or constructor declaring
-/// the variable, empty for a class's.
-#[derive(Copy, Clone)]
-struct TypeVarScope<'a> {
-    class_path: &'a [smol_str::SmolStr],
-    method_params: &'a [vlie_def::TypeParam],
-}
-
-/// The type variable the bound `bound`, written in `scope`, names by its
-/// simple name, as the key the recursion guard tracks it by, the scope its
-/// own bounds are written in, and those bounds: a type parameter of the
-/// declaring method first, then one an enclosing class declares where no
-/// member type of the name shadows it.
-fn bound_type_var<'db, 'a>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    scope: TypeVarScope<'a>,
-    bound: &TypeRef,
-) -> Option<(VisitingTypeVar<'db>, TypeVarScope<'a>, Box<[TypeRef]>)> {
-    let TypeRef::Named {
-        qualifier, name, ..
-    } = bound.unannotated()
-    else {
-        return None;
-    };
-    if !qualifier.is_empty() {
-        return None;
-    }
-    if let Some(tp) = scope
-        .method_params
-        .iter()
-        .find(|tp| tp.name.as_str() == name.as_str())
-    {
-        return Some(((None, tp.name.clone()), scope, tp.bounds.clone()));
-    }
-    let found =
-        innermost_class_scope_name(db, file_import_map, scope.class_path, name.as_str(), None)?;
-    let ClassScopeDenotes::TypeVar(tp) = found.denotes else {
-        return None;
-    };
-    let outer = TypeVarScope {
-        class_path: &scope.class_path[..found.depth],
-        method_params: &[],
-    };
-    Some(((Some(found.class), tp.name), outer, tp.bounds))
-}
-
-/// The class and interface types a type variable with `bounds`, written in
-/// `scope`, has members of (JLS 4.4, 4.9), in the order javac reads them:
-/// each bound of an intersection `A & B` in turn, and in place of a bound
-/// that is itself a type variable, that variable's own bounds. A worklist
-/// with a guard on the variables already read ends a cycle such as
-/// `class C<T extends U, U extends T>`.
-fn bound_class_ids<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    scope: TypeVarScope<'_>,
-    bounds: &[TypeRef],
-    reading: &[VisitingTypeVar<'db>],
-) -> Vec<TypeId<'db>> {
-    fn each_bound<'a, 'b>(
-        scope: TypeVarScope<'a>,
-        bounds: &'b [TypeRef],
-    ) -> impl DoubleEndedIterator<Item = (TypeVarScope<'a>, &'b TypeRef)> {
-        bounds
-            .iter()
-            .flat_map(|bound| match bound {
-                TypeRef::Intersection(parts) => parts.iter().collect::<Vec<_>>(),
-                bound => vec![bound],
-            })
-            .map(move |bound| (scope, bound))
-    }
-    let mut found = Vec::new();
-    let mut visiting: Vec<VisitingTypeVar<'db>> = reading.to_vec();
-    // Each entry owns the bounds it still has to read, last first.
-    let mut work: Vec<(TypeVarScope<'_>, TypeRef)> = each_bound(scope, bounds)
-        .map(|(scope, bound)| (scope, bound.clone()))
-        .collect();
-    work.reverse();
-    while let Some((scope, bound)) = work.pop() {
-        if let Some((var, var_scope, var_bounds)) =
-            bound_type_var(db, file_import_map, scope, &bound)
-        {
-            if visiting.contains(&var) {
-                continue;
-            }
-            visiting.push(var);
-            let start = work.len();
-            work.extend(
-                each_bound(var_scope, &var_bounds).map(|(scope, bound)| (scope, bound.clone())),
-            );
-            work[start..].reverse();
-            continue;
-        }
-        if let Some(tid) = resolve_in_class_scope(
-            db,
-            file_import_map,
-            &bound,
-            scope.class_path,
-            None,
-            &mut visiting.clone(),
-        ) {
-            found.push(tid);
-        }
-    }
-    found
-}
-
-/// The static member type `rest.name` of the first of `bounds`, the bounds
-/// of a type variable written in `scope`, that has it, each bound of an
-/// intersection `A & B` in its order. A static member type includes member
-/// interfaces, enums, records and annotation interfaces. A bound that is
-/// itself a type variable, `U extends T`, offers the member types of its own
-/// bounds (JLS 4.9).
-fn bound_static_member_type<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    scope: TypeVarScope<'_>,
-    bounds: &[TypeRef],
-    rest: &[vlie_def::Name],
-    name: &vlie_def::Name,
-    visiting: &[VisitingTypeVar<'db>],
-) -> Option<TypeId<'db>> {
-    let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
-    let nested = |owner, segment: &vlie_def::Name| match crate::resolve_nested_type_in(
-        db,
-        view,
-        owner,
-        segment.as_str(),
-    ) {
-        vlie_def::NestedLookup::Declared(id)
-        | vlie_def::NestedLookup::Inherited { type_id: id, .. } => Some(id),
-        vlie_def::NestedLookup::Absent => None,
-    };
-    for bound_tid in bound_class_ids(db, file_import_map, scope, bounds, visiting) {
-        let mut segments = rest.iter().chain([name]);
-        let Some(first_child) = segments.next().and_then(|first| nested(bound_tid, first)) else {
-            continue;
-        };
-        let child_decl = vlie_def::type_decl_in(db, view, first_child);
-        let is_static_member = matches!(
-            child_decl.kind(db),
-            vlie_def::DeclKind::Interface
-                | vlie_def::DeclKind::FunInterface
-                | vlie_def::DeclKind::Enum
-                | vlie_def::DeclKind::Record
-                | vlie_def::DeclKind::AnnotationDecl
-        ) || child_decl
-            .modifiers(db)
-            .contains(vlie_def::Modifiers::STATIC);
-        if !is_static_member {
-            continue;
-        }
-        if let Some(walked) = segments.try_fold(first_child, &nested) {
-            return Some(walked);
-        }
-    }
-    None
-}
-
-/// The namespace a selection `T.name` reads `name` in: `T.name(..)` names a
-/// method (JLS 15.12), any other selection a field or a member type (JLS 6.5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MemberUse {
-    Invocation,
-    Access,
-}
-
-/// Whether a type variable with `bounds`, written in the class
-/// `enclosing_class_path` names, has a member `name` for the selection
-/// `member_use`, declared or inherited by one of its bounds (JLS 4.9, 15.11). `method_params` is as for [`type_var_member_type`].
-pub fn type_var_offers_member<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    enclosing_class_path: &[smol_str::SmolStr],
-    method_params: &[vlie_def::TypeParam],
-    bounds: &[TypeRef],
-    name: &str,
-    member_use: MemberUse,
-) -> bool {
-    let classes = bound_class_ids(
-        db,
-        file_import_map,
-        TypeVarScope {
-            class_path: enclosing_class_path,
-            method_params,
-        },
-        bounds,
-        &[],
-    );
-    let sole_bound = classes.len() == 1;
-    classes.into_iter().any(|bound| {
-        bound_offers_member(
-            db,
-            bound,
-            name,
-            member_use,
-            file_import_map.file,
-            sole_bound,
-        )
-    })
-}
-
-/// Whether `bound`, one of the class and interface bounds of a type variable,
-/// has a member `name` the variable selects (JLS 4.9, 15.11): for an
-/// invocation a method, otherwise a field or a member type, that `bound`
-/// declares or inherits. A private member is no member of a type variable.
-/// The static methods of an interface belong to it alone (JLS 8.4.8), so a
-/// variable with more bounds than `bound` (`sole_bound` false) does not
-/// select them.
-pub fn bound_offers_member<'db>(
-    db: &'db dyn Db,
-    bound: TypeId<'db>,
-    name: &str,
-    member_use: MemberUse,
-    from_file: vlie_salsa::FileId,
-    sole_bound: bool,
-) -> bool {
-    let invoked = member_use == MemberUse::Invocation;
-    let view = vlie_def::ClassViewKey::of_file(db, from_file);
-    if !invoked
-        && crate::resolve_nested_type_in(db, view, bound, name)
-            .type_id()
-            .is_some_and(|nested| {
-                vlie_def::type_decl(db, nested).visibility(db) != vlie_def::Visibility::Private
-            })
-    {
-        return true;
-    }
-    crate::members_over_type_closure(db, bound, name, from_file)
-        .iter()
-        .any(|found| {
-            let crate::ResolvedName::Member {
-                owner,
-                member_index,
-            } = found
-            else {
-                return false;
-            };
-            vlie_def::type_decl(db, *owner)
-                .member(db, *member_index)
-                .is_some_and(|member| {
-                    member.visibility != vlie_def::Visibility::Private
-                        && matches!(member.kind, vlie_def::MemberDeclKind::Method { .. }) == invoked
-                        && (sole_bound || crate::is_inherited(db, *owner, &member))
-                })
-        })
-}
-
-/// The dotted package of the file `file_import_map` resolves names in, empty
-/// for the unnamed package.
-fn package_name(file_import_map: &FileImportMap<'_>) -> SmolStr {
-    let Some(package) = &file_import_map.package else {
-        return SmolStr::default();
-    };
-    let mut dotted = String::new();
-    for (i, segment) in package.segments().iter().enumerate() {
-        if i > 0 {
-            dotted.push('.');
-        }
-        dotted.push_str(segment.as_str());
-    }
-    dotted.into()
-}
-
-/// Whether the simple type name `name` along `enclosing_class_path` names
-/// two different member types the innermost class that has a type of the
-/// name inherits (JLS 8.5), so a use of it is ambiguous (`ref.ambiguous`,
-/// J06003). A type variable of the name shadows them, so it is never
-/// ambiguous.
-pub fn enclosing_member_type_is_ambiguous<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    enclosing_class_path: &[smol_str::SmolStr],
-    name: &str,
-) -> bool {
-    matches!(
-        innermost_class_scope_name(db, file_import_map, enclosing_class_path, name, None),
-        Some(ClassScopeName {
-            denotes: ClassScopeDenotes::Members(members),
-            ..
-        }) if members.len() > 1
-    )
 }
 
 /// The DSL markers of `type_id`: the annotation classes on it or on one of
 /// its supertypes that are themselves annotated with `@kotlin.DslMarker`.
 /// Two receivers clash when they share one.
 ///
-/// An annotation resolves in the file that declares the annotated class. A
-/// class file names its annotations by their qualified names, and `from`,
-/// the file the receivers are in, reads it. An annotation class nothing
-/// declares is no marker.
+/// An annotation on a source declaration resolves in its enclosing class
+/// scope. A bytecode declaration's annotation resolves directly by FQN in
+/// `from`'s view without consulting `from`'s import map. An annotation class
+/// nothing declares is no marker.
 #[salsa::tracked(returns(clone))]
 pub fn dsl_markers_of<'db>(
     db: &'db dyn Db,
     from: vlie_salsa::SourceFile,
     type_id: TypeId<'db>,
 ) -> Arc<[TypeId<'db>]> {
+    let view = ClassViewKey::of_file(db, from.file_id(db));
     let mut markers = Vec::new();
-    let mut visited = vec![type_id];
-    let mut next = 0;
-    while let Some(&class) = visited.get(next) {
-        next += 1;
-        let view = vlie_def::ClassViewKey::of_file(db, from.file_id(db));
+    let mut visited = FxHashSet::from_iter([type_id]);
+    let mut queue = VecDeque::from([type_id]);
+    while let Some(class) = queue.pop_front() {
         let decl = vlie_def::type_decl_in(db, view, class);
-        let scope = declaring_file(db, class).unwrap_or(from);
-        for annotation in decl.annotations(db).iter() {
-            if let Some(marker) = annotation_class(db, scope, annotation)
-                && !markers.contains(&marker)
-                && is_dsl_marker(db, from, marker)
-            {
-                markers.push(marker);
+        let annotations = decl.annotations(db);
+        if !annotations.is_empty() {
+            for annotation in annotations.iter() {
+                if let Some(marker) = annotation_class(db, view, class, annotation)
+                    && !markers.contains(&marker)
+                    && is_dsl_marker(db, view, marker)
+                {
+                    markers.push(marker);
+                }
+            }
+        } else if matches!(class.origin(db), DeclOrigin::Bytecode) {
+            for dotted in decl.class_file_annotations(db) {
+                let annotation = bytecode_annotation_from_dotted(dotted);
+                if let Some(marker) = resolve_bytecode_annotation_fqn(db, view, &annotation)
+                    && !markers.contains(&marker)
+                    && is_dsl_marker(db, view, marker)
+                {
+                    markers.push(marker);
+                }
             }
         }
         for supertype in crate::direct_supertypes_in(db, view, class).iter() {
-            if !visited.contains(&supertype) {
-                visited.push(supertype);
+            if visited.insert(supertype) {
+                queue.push_back(supertype);
             }
         }
     }
@@ -1003,16 +341,10 @@ pub fn dsl_markers_of<'db>(
 
 /// Whether the annotation class `annotation` is itself annotated with
 /// `@kotlin.DslMarker`, whatever name its file writes for that.
-fn is_dsl_marker<'db>(
-    db: &'db dyn Db,
-    from: vlie_salsa::SourceFile,
-    annotation: TypeId<'db>,
-) -> bool {
-    let scope = declaring_file(db, annotation).unwrap_or(from);
-    vlie_def::type_decl_from(db, from.file_id(db), annotation)
-        .annotations(db)
-        .iter()
-        .any(|meta| match annotation_class(db, scope, meta) {
+fn is_dsl_marker<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, annotation: TypeId<'db>) -> bool {
+    let decl = vlie_def::type_decl_in(db, view, annotation);
+    let matches_dsl_marker = |meta: &vlie_def::Annotation, resolved: Option<TypeId<'db>>| {
+        match resolved {
             Some(class) => {
                 let fqn = class.fqn(db);
                 fqn.package == "kotlin" && matches!(&*fqn.class_path, [name] if name == "DslMarker")
@@ -1024,23 +356,182 @@ fn is_dsl_marker<'db>(
                         |qualifier| matches!(qualifier, [package] if package.as_str() == "kotlin"),
                     )
             }
-        })
+        }
+    };
+    let annotations = decl.annotations(db);
+    if !annotations.is_empty() {
+        return annotations
+            .iter()
+            .any(|meta| matches_dsl_marker(meta, annotation_class(db, view, annotation, meta)));
+    }
+    if matches!(annotation.origin(db), DeclOrigin::Bytecode) {
+        return decl.class_file_annotations(db).iter().any(|dotted| {
+            let meta = bytecode_annotation_from_dotted(dotted);
+            let resolved = resolve_bytecode_annotation_fqn(db, view, &meta);
+            matches_dsl_marker(&meta, resolved)
+        });
+    }
+    false
 }
 
-/// The class `annotation`, written in or read for the file `scope`, names.
+/// Build an [`vlie_def::Annotation`] view of a dotted class-file annotation
+/// name (such as `"p.HtmlDsl"` or `"p.Outer.HtmlDsl"`).
+fn bytecode_annotation_from_dotted(dotted: &str) -> vlie_def::Annotation {
+    let (package, simple) = dotted.rsplit_once('.').unwrap_or(("", dotted));
+    vlie_def::Annotation {
+        name: Name::new(simple),
+        qualifier: (!package.is_empty()).then(|| package.split('.').map(Name::new).collect()),
+        use_site: None,
+        arguments: Box::default(),
+    }
+}
+
+/// The class `annotation`, attached to `annotated_class`, names in `view`.
 fn annotation_class<'db>(
     db: &'db dyn Db,
-    scope: vlie_salsa::SourceFile,
+    view: ClassViewKey<'db>,
+    annotated_class: TypeId<'db>,
     annotation: &vlie_def::Annotation,
 ) -> Option<TypeId<'db>> {
-    let written = TypeRef::Named {
-        qualifier: annotation.qualifier.clone().unwrap_or_default(),
-        name: annotation.name.clone(),
-        type_args: Box::default(),
-        qualifier_args: Box::default(),
-        nullable: vlie_types::Nullability::NotNull,
-    };
-    resolve_type_ref_to_id(db, &crate::file_import_map(db, scope), &written)
+    if let Some(scope) = declaring_file(db, annotated_class) {
+        let written = TypeRef::Named {
+            qualifier: annotation.qualifier.clone().unwrap_or_default(),
+            name: annotation.name.clone(),
+            type_args: Box::default(),
+            qualifier_args: Box::default(),
+            nullable: vlie_types::Nullability::NotNull,
+        };
+        let fqn = annotated_class.fqn(db);
+        let enclosing = &fqn.class_path[..fqn.class_path.len().saturating_sub(1)];
+        return resolve_type_ref_to_id_in_class_scope(
+            db,
+            &crate::file_import_map(db, scope),
+            &written,
+            enclosing,
+        )
+        .map(|id| vlie_def::canonical_in_view(db, view, id));
+    }
+    resolve_bytecode_annotation_fqn(db, view, annotation)
+}
+
+/// Resolve a bytecode annotation directly by its qualified name in `view`
+/// without consulting any caller's `FileImportMap`.
+///
+/// Step 1 resolves the exact unsplit `qualifier` + `[annotation.name]` so
+/// literal `$` identifiers (`p.My$Marker`, `p.$Dsl`, `p$1.Marker`) and dotted
+/// nested annotations stay intact. Step 2 runs only when Step 1 misses and
+/// `annotation.name` contains `$`, keeping the package qualifier unsplit and
+/// splitting `annotation.name` across `$` boundaries while preferring whole
+/// remainders first (`Outer$My$Marker`).
+fn resolve_bytecode_annotation_fqn<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    annotation: &vlie_def::Annotation,
+) -> Option<TypeId<'db>> {
+    let qualifier = annotation.qualifier.as_deref().unwrap_or(&[]);
+    let mut raw: SmallVec<[&str; 6]> = SmallVec::with_capacity(qualifier.len() + 1);
+    raw.extend(qualifier.iter().map(Name::as_str));
+    raw.push(annotation.name.as_str());
+    let name = annotation.name.as_str();
+    let exact = resolve_annotation_segments(db, view, &raw);
+    if let Some(found) = exact {
+        // A bytecode nested class such as `p.Outer$HtmlDsl` is indexed both
+        // under its raw binary name and as a member of `p.Outer`. Prefer the
+        // canonical nested identity when an enclosing class declares it, while
+        // keeping literal-`$` top-level classes (`p.My$Dsl`, `p.$Dsl`) intact.
+        if matches!(found.origin(db), DeclOrigin::Bytecode)
+            && name.contains('$')
+            && let Some(nested) = resolve_dollar_nested_annotation(db, view, qualifier, name)
+        {
+            return Some(nested);
+        }
+        return Some(found);
+    }
+
+    if !name.contains('$') {
+        return None;
+    }
+    resolve_dollar_nested_annotation(db, view, qualifier, name)
+}
+
+fn resolve_dollar_nested_annotation<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    qualifier: &[Name],
+    name: &str,
+) -> Option<TypeId<'db>> {
+    if !qualifier.is_empty() {
+        let qual_segs: SmallVec<[&str; 4]> = qualifier.iter().map(Name::as_str).collect();
+        if let Some(outer) = resolve_annotation_segments(db, view, &qual_segs)
+            && let Some(found) = resolve_nested_dollar_chain(db, view, outer, name)
+        {
+            return Some(found);
+        }
+    }
+    let package = qualifier
+        .iter()
+        .map(Name::as_str)
+        .collect::<Vec<_>>()
+        .join(".");
+    for (idx, _) in name.rmatch_indices('$') {
+        let top = &name[..idx];
+        let tail = &name[idx + 1..];
+        if top.is_empty() || tail.is_empty() {
+            continue;
+        }
+        if let Some(outer) = vlie_def::resolve_type_id_in_view(db, view, &package, top)
+            && let Some(found) = resolve_nested_dollar_chain(db, view, outer, tail)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn resolve_annotation_segments<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    segments: &[&str],
+) -> Option<TypeId<'db>> {
+    for split in (0..segments.len()).rev() {
+        let package = segments[..split].join(".");
+        let top = segments[split];
+        if let Some(outer) = vlie_def::resolve_type_id_in_view(db, view, &package, top)
+            && let Some(found) = segments[split + 1..].iter().try_fold(outer, |owner, &seg| {
+                vlie_def::declared_nested_type_id_in(db, view, owner, seg)
+            })
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn resolve_nested_dollar_chain<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    remainder: &str,
+) -> Option<TypeId<'db>> {
+    if remainder.is_empty() {
+        return Some(owner);
+    }
+    if let Some(found) = vlie_def::declared_nested_type_id_in(db, view, owner, remainder) {
+        return Some(found);
+    }
+    for (idx, _) in remainder.rmatch_indices('$') {
+        let head = &remainder[..idx];
+        let tail = &remainder[idx + 1..];
+        if head.is_empty() || tail.is_empty() {
+            continue;
+        }
+        if let Some(child) = vlie_def::declared_nested_type_id_in(db, view, owner, head)
+            && let Some(found) = resolve_nested_dollar_chain(db, view, child, tail)
+        {
+            return Some(found);
+        }
+    }
+    None
 }
 
 /// The source file that declares `class`.
@@ -1063,587 +554,5 @@ fn member_modifiers(member: &MemberItem) -> Modifiers {
         | MemberItem::EnumConstant(_)
         | MemberItem::Nested(_)
         | MemberItem::TypeAlias(_) => Modifiers::EMPTY,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_def::ItemLoc;
-    use vlie_hir::{FunctionLoc, ImplicitReceiverKind};
-    use vlie_salsa::TestDb;
-
-    use super::*;
-    use crate::import_map::file_import_map;
-    use crate::resolve::resolve_name_in_body;
-    use crate::types::{Namespace, ResolvedName};
-
-    fn make_func(
-        db: &TestDb,
-        sf: vlie_salsa::SourceFile,
-        top_level: u32,
-        member: u32,
-    ) -> FunctionLoc<'_> {
-        FunctionLoc::of_member(
-            db.db(),
-            sf.file_id(db.db()),
-            ItemLoc::top_level(top_level),
-            member,
-        )
-    }
-
-    #[test]
-    fn dispatch_receiver_present_for_kotlin_method() {
-        let (mut db, sf) = TestDb::single_kotlin("class Foo { fun test() {} }");
-        db.seal_workspace();
-        let func = make_func(&db, sf, 0, 0);
-        let map = file_import_map(db.db(), sf);
-        let receivers = compute_static_receivers(db.db(), &map, func);
-        assert_eq!(receivers.len(), 1);
-        assert_eq!(receivers[0].kind, ImplicitReceiverKind::Dispatch);
-    }
-
-    #[test]
-    fn no_dispatch_receiver_for_static_java_method() {
-        let (mut db, sf) = TestDb::single_java("class Foo { static void test() {} }");
-        db.seal_workspace();
-        let func = make_func(&db, sf, 0, 0);
-        let map = file_import_map(db.db(), sf);
-        let receivers = compute_static_receivers(db.db(), &map, func);
-        assert!(
-            receivers
-                .iter()
-                .all(|r| r.kind != ImplicitReceiverKind::Dispatch),
-            "static method must not have a dispatch receiver"
-        );
-    }
-
-    #[test]
-    fn resolve_type_ref_to_id_finds_class_in_same_package() {
-        // This test directly exercises the same-package lookup path of resolve_type_ref_to_id.
-        let mut db = TestDb::new();
-        db.add_kotlin("package com.example\nclass Receiver");
-        let (sf, _) = db.add_kotlin("package com.example\nfun placeholder() {}");
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let type_ref = TypeRef::Named {
-            qualifier: Box::new([]),
-            name: Name::new("Receiver"),
-            type_args: Box::new([]),
-            qualifier_args: Box::default(),
-            nullable: vlie_types::Nullability::NotNull,
-        };
-        let result = resolve_type_ref_to_id(db.db(), &map, &type_ref);
-        assert!(
-            result.is_some(),
-            "resolve_type_ref_to_id must find 'Receiver' in package 'com.example'"
-        );
-    }
-
-    #[test]
-    fn resolve_type_ref_to_id_finds_sibling_in_default_package() {
-        // Regression for #258: when a file has no `package` declaration,
-        // `file_import_map.package` is `None`. `resolve_type_ref_to_id` now
-        // falls back to looking up the name under the empty default-package
-        // string in that case, so two top-level classes in the same
-        // default-package file resolve each other by simple name.
-        let mut db = TestDb::new();
-        let (sf, _) = db.add_java("class Box {} class A {}");
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let type_ref = TypeRef::Named {
-            qualifier: Box::new([]),
-            name: Name::new("Box"),
-            type_args: Box::new([]),
-            qualifier_args: Box::default(),
-            nullable: vlie_types::Nullability::NotNull,
-        };
-        let result = resolve_type_ref_to_id(db.db(), &map, &type_ref);
-        assert!(
-            result.is_some(),
-            "Box must resolve to its sibling declaration in the default package"
-        );
-    }
-
-    #[test]
-    fn resolve_type_ref_to_id_star_import_skips_inaccessible_same_named_type() {
-        // JLS §7.5.2: a type-import-on-demand introduces only the
-        // *accessible* top-level types of its package. Two star imports
-        // whose packages both declare a type named `Target` — one
-        // package-private, one public — must resolve the bare name to the
-        // public one, never the inaccessible one earlier in the file's
-        // import list. Regression for the real
-        // `java.io.*` / `java.nio.file.*` collision on `FileSystem`
-        // (`java.io.FileSystem` is JDK-internal and package-private): a bare
-        // `FileSystem` in a file importing both packages must resolve to
-        // `java.nio.file.FileSystem`, not silently pick up the inaccessible
-        // `java.io` one and report two real methods as unresolved.
-        let mut db = TestDb::new();
-        db.add_java("package p; class Target {}");
-        db.add_java("package q; public class Target { public void m() {} }");
-        let (sf, _) = db.add_java("package r; import p.*; import q.*; class Use {}");
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let type_ref = TypeRef::Named {
-            qualifier: Box::new([]),
-            name: Name::new("Target"),
-            type_args: Box::new([]),
-            qualifier_args: Box::default(),
-            nullable: vlie_types::Nullability::NotNull,
-        };
-        let result = resolve_type_ref_to_id(db.db(), &map, &type_ref);
-        let resolved = result.expect("Target must resolve to the accessible candidate");
-        assert_eq!(
-            resolved.fqn(db.db()).package.as_str(),
-            "q",
-            "bare Target must resolve to the public q.Target, not the package-private p.Target"
-        );
-    }
-
-    #[test]
-    fn resolve_type_ref_to_id_finds_nested_type_through_qualifier_import() {
-        // `new Outer.Inner()` — `qualifier` names a *type* (imported
-        // ordinarily, not a package), which the plain package+name split
-        // could never resolve. Regression test for the false J06007
-        // `UnresolvedType` this produced on HikariCP's own
-        // `new ThreadPoolExecutor.CallerRunsPolicy()`.
-        let mut db = TestDb::new();
-        db.add_java("package p; public class Outer { public static class Inner {} }");
-        let (sf, _) = db.add_java("package q; import p.Outer; class Use {}");
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let type_ref = TypeRef::Named {
-            qualifier: Box::new([Name::new("Outer")]),
-            name: Name::new("Inner"),
-            type_args: Box::new([]),
-            qualifier_args: Box::default(),
-            nullable: vlie_types::Nullability::NotNull,
-        };
-        let result = resolve_type_ref_to_id(db.db(), &map, &type_ref);
-        assert!(
-            result.is_some(),
-            "Outer.Inner must resolve when Outer is reached through an ordinary import"
-        );
-    }
-
-    #[test]
-    fn resolve_type_ref_to_id_finds_nested_type_via_static_star_import() {
-        // `import static Owner.*` (JLS 7.5.4) brings in every accessible
-        // static member of `Owner`, including its static nested classes —
-        // regression test for the false J06007 this produced on HikariCP's
-        // own `new CustomDiscardPolicy()` (a nested class of `UtilityElf`,
-        // reached via `import static ...UtilityElf.*`).
-        let mut db = TestDb::new();
-        db.add_java("package p; public class Owner { public static class Nested {} }");
-        let (sf, _) = db.add_java("package q; import static p.Owner.*; class Use {}");
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let type_ref = TypeRef::Named {
-            qualifier: Box::new([]),
-            name: Name::new("Nested"),
-            type_args: Box::new([]),
-            qualifier_args: Box::default(),
-            nullable: vlie_types::Nullability::NotNull,
-        };
-        let result = resolve_type_ref_to_id(db.db(), &map, &type_ref);
-        assert!(
-            result.is_some(),
-            "Nested must resolve through a static-import-on-demand of its owner"
-        );
-    }
-
-    #[test]
-    fn on_demand_imports_resolve_a_name_as_the_supertype_resolver_does() {
-        // `vlie-def` resolves supertype clauses without this crate's import
-        // map, so both must agree on what an on-demand import brings in (JLS
-        // 6.4.1, 7.5.2, 7.5.4): accessible member types, declared ones for a
-        // type-import-on-demand and inherited ones too for a
-        // static-import-on-demand, packages first, and nothing for a name two
-        // imports supply. A package-private `java.lang` type is no second
-        // supplier, since the implicit `import java.lang.*;` brings in only
-        // accessible types too.
-        let mut db = TestDb::new();
-        db.add_java("package lib; public class Base { public interface Inherited {} }");
-        db.add_java(
-            "package lib; public class Sub extends Base { public interface Own {} \
-             private interface Hidden {} interface PackageOnly {} public interface Twice {} \
-             public interface Terminator {} }",
-        );
-        db.add_java("package lib.pkg; public interface Top {} interface Internal {}");
-        db.add_java("package other; public class Twin { public interface Twice {} }");
-        db.add_java("package java.lang; interface Terminator {}");
-        let names = [
-            "Own",
-            "Inherited",
-            "Hidden",
-            "PackageOnly",
-            "Twice",
-            "Top",
-            "Internal",
-            "Terminator",
-        ];
-        let forms = [("Type", ""), ("Static", "static ")];
-        let probes: Vec<_> = forms
-            .iter()
-            .flat_map(|form| names.iter().map(move |name| (*form, *name)))
-            .map(|((form, keyword), name)| {
-                let (sf, _) = db.add_java(&format!(
-                    "package app; import {keyword}lib.Sub.*; import lib.pkg.*; \
-                     import {keyword}other.Twin.*; class {form}{name} implements {name} {{}}"
-                ));
-                (form, name, sf)
-            })
-            .collect();
-        db.seal_workspace();
-        let db = db.db();
-        for (form, name, sf) in probes {
-            let map = file_import_map(db, sf);
-            let from_imports = match crate::on_demand_types(db, &map, name).as_slice() {
-                [only] => Some(*only),
-                _ => None,
-            };
-            let probe =
-                vlie_def::workspace_type_index(db).lookup("app", &format!("{form}{name}"))[0];
-            let from_supertype = crate::resolved_interfaces(db, probe).first().copied();
-            assert_eq!(from_supertype, from_imports, "{form} {name}");
-            let expected = match form {
-                "Static" => matches!(name, "Own" | "Inherited" | "Top" | "Terminator"),
-                _ => matches!(name, "Own" | "Top" | "Terminator"),
-            };
-            assert_eq!(from_imports.is_some(), expected, "{form} {name}");
-        }
-    }
-
-    #[test]
-    fn extension_receiver_resolves_for_kotlin_extension_function() {
-        // Previously broken: `kotlin_user_type` in the collector dropped bare unqualified
-        // type names (like `TargetType`) because the parser emits them as direct IDENT
-        // tokens without a KT_NAME_REF wrapper. Fixed in the same-branch commit that
-        // added bare-IDENT handling to `kotlin_user_type`. This test guards the fix.
-        let mut db = TestDb::new();
-        db.add_kotlin("package com.example\nclass TargetType");
-        let (sf, _) = db.add_kotlin("package com.example\nfun TargetType.extFun() {}");
-        db.seal_workspace();
-        let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
-        let map = file_import_map(db.db(), sf);
-        let receivers = compute_static_receivers(db.db(), &map, func);
-        // No dispatch receiver (top-level extension function, not a class method).
-        assert!(
-            receivers
-                .iter()
-                .all(|r| r.kind != ImplicitReceiverKind::Dispatch),
-            "top-level extension function must not have a dispatch receiver"
-        );
-        // Extension receiver must be present and resolve to TargetType.
-        assert!(
-            receivers
-                .iter()
-                .any(|r| r.kind == ImplicitReceiverKind::Extension),
-            "extension function must have an extension receiver"
-        );
-    }
-
-    #[test]
-    fn dispatch_receiver_resolves_member_via_step2() {
-        let (mut db, sf) = TestDb::single_kotlin("class Foo { val field: Int = 0; fun test() {} }");
-        db.seal_workspace();
-        let func = make_func(&db, sf, 0, 1); // member 0 = field, member 1 = test
-        let bws = vlie_hir::function_body(db.db(), func);
-        let map = file_import_map(db.db(), sf);
-
-        let result = resolve_name_in_body(
-            db.db(),
-            &map,
-            func,
-            &bws,
-            bws.scopes.root,
-            "field",
-            Namespace::Value,
-            &crate::WrittenFacts,
-        );
-        assert!(
-            matches!(result.first(), Some(ResolvedName::Member { .. })),
-            "dispatch receiver step should resolve class member 'field', got {result:?}"
-        );
-    }
-
-    #[test]
-    fn no_receiver_for_top_level_function() {
-        let (mut db, sf) = TestDb::single_kotlin("fun test() {}");
-        db.seal_workspace();
-        // Top-level function → Item::Function at index 0 → member_index irrelevant
-        let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
-        let map = file_import_map(db.db(), sf);
-        let receivers = compute_static_receivers(db.db(), &map, func);
-        assert!(receivers.is_empty(), "top-level function has no receivers");
-    }
-
-    #[test]
-    fn dsl_markers_empty_for_unannotated_type() {
-        let (mut db, sf) = TestDb::single_kotlin("class Plain");
-        db.seal_workspace();
-        let index = vlie_def::workspace_type_index(db.db());
-        let type_id = index.lookup("", "Plain")[0];
-        assert!(dsl_markers_of(db.db(), sf, type_id).is_empty());
-    }
-
-    #[test]
-    fn a_class_has_the_dsl_markers_of_its_supertypes() {
-        let (mut db, sf) = TestDb::single_kotlin(
-            "@DslMarker annotation class Html\n\
-             @Html open class Tag\n\
-             class Div : Tag()\n\
-             annotation class Other\n\
-             @Other class Plain",
-        );
-        db.seal_workspace();
-        let index = vlie_def::workspace_type_index(db.db());
-        let class = |name: &str| index.lookup("", name)[0];
-        let markers = |name: &str| dsl_markers_of(db.db(), sf, class(name));
-        assert_eq!(*markers("Tag"), [class("Html")]);
-        assert_eq!(*markers("Div"), [class("Html")]);
-        assert!(markers("Plain").is_empty(), "@Other is no DSL marker");
-    }
-
-    #[test]
-    fn resolve_type_ref_named_simple_resolves_via_same_package() {
-        let mut db = TestDb::new();
-        db.add_kotlin("package com.example\nclass Receiver");
-        let (sf, _) = db.add_kotlin("package com.example\nclass User");
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let type_ref = TypeRef::Named {
-            qualifier: Box::new([]),
-            name: vlie_def::Name::new("Receiver"),
-            type_args: Box::new([]),
-            qualifier_args: Box::default(),
-            nullable: vlie_types::Nullability::NotNull,
-        };
-        let result = resolve_type_ref_to_id(db.db(), &map, &type_ref);
-        assert!(result.is_some(), "Receiver in same package should resolve");
-    }
-
-    #[test]
-    fn resolve_type_ref_primitive_returns_none() {
-        let (mut db, sf) = TestDb::single_kotlin("class Foo");
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let type_ref = TypeRef::Primitive(vlie_def::PrimitiveType::Int);
-        let result = resolve_type_ref_to_id(db.db(), &map, &type_ref);
-        assert!(
-            result.is_none(),
-            "primitive TypeRef cannot resolve to TypeId"
-        );
-    }
-
-    /// `T.Z` written in `C`, a `Named` reference with the qualifier `T`.
-    fn member_of_type_var(var: &str, member: &str) -> TypeRef {
-        TypeRef::named([Name::new(var)], Name::new(member))
-    }
-
-    /// Two type variables whose bounds select a member of each other end the
-    /// resolution, rather than reading each other's bounds without end.
-    #[test]
-    fn mutually_bounded_type_vars_resolve_no_member_type() {
-        let (mut db, sf) =
-            TestDb::single_java("class C<T extends U.X, U extends T.Y> { void m(T.Z z) {} }");
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let result = resolve_type_ref_to_id_in_class_scope(
-            db.db(),
-            &map,
-            &member_of_type_var("T", "Z"),
-            &[SmolStr::new("C")],
-        );
-        assert_eq!(result, None);
-    }
-
-    /// A type variable's static member type still resolves through its
-    /// bound, which the recursion guard must not cut off.
-    #[test]
-    fn type_var_member_type_resolves_through_its_bound() {
-        let (mut db, sf) = TestDb::single_java(
-            "class Base { static class Z {} } class C<T extends Base> { void m(T.Z z) {} }",
-        );
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let result = resolve_type_ref_to_id_in_class_scope(
-            db.db(),
-            &map,
-            &member_of_type_var("T", "Z"),
-            &[SmolStr::new("C")],
-        )
-        .expect("T.Z resolves to Base.Z");
-        assert_eq!(result.fqn(db.db()).class_path.as_ref(), ["Base", "Z"]);
-    }
-
-    /// `member` selected from `var` inside `class_path` of `source`, as
-    /// the class path of the resolved type.
-    fn selected_in(
-        source: &str,
-        class_path: &[&str],
-        var: &str,
-        member: &str,
-    ) -> Option<Vec<String>> {
-        let (mut db, sf) = TestDb::single_java(source);
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let path: Vec<SmolStr> = class_path.iter().map(|s| SmolStr::new(*s)).collect();
-        resolve_type_ref_to_id_in_class_scope(
-            db.db(),
-            &map,
-            &member_of_type_var(var, member),
-            &path,
-        )
-        .map(|id| {
-            id.fqn(db.db())
-                .class_path
-                .iter()
-                .map(|s| s.to_string())
-                .collect()
-        })
-    }
-
-    /// A class's type variable shadows an outer class's member type and a
-    /// top-level type of its name, so `T.Q` selects from `T`'s bound and
-    /// names nothing the bound lacks, as javac reports `cant.resolve` for
-    /// it; the class's own member type `T` shadows its type variable in the
-    /// body (JLS 6.4.1).
-    #[test]
-    fn a_type_variable_shadows_outer_types_of_its_name_but_not_its_class_members() {
-        let outer_member = "class Base { static class Z {} }\n\
-                            class O {\n\
-                                static class T { static class Q {} static class Z {} }\n\
-                                static class C<T extends Base> { }\n\
-                            }\n";
-        assert_eq!(selected_in(outer_member, &["O", "C"], "T", "Q"), None);
-        assert_eq!(
-            selected_in(outer_member, &["O", "C"], "T", "Z"),
-            Some(vec!["Base".to_string(), "Z".to_string()])
-        );
-        let top_level =
-            "class Base {}\nclass T { static class Q {} }\nclass C<T extends Base> {}\n";
-        assert_eq!(selected_in(top_level, &["C"], "T", "Q"), None);
-        let own_member =
-            "class Base {}\nclass C<T extends Base> { static class T { static class Q {} } }\n";
-        assert_eq!(
-            selected_in(own_member, &["C"], "T", "Q"),
-            Some(vec!["C".to_string(), "T".to_string(), "Q".to_string()])
-        );
-        // The class's type variable shadows a member type the class only
-        // inherits, so `T.Z` is `Base.Z` and `T.Q` names nothing, as javac
-        // reports `cant.resolve.location` in `Base` for it.
-        let inherited_member = "class Base { static class Z {} }\n\
-                                class S { static class T { static class Q {} } }\n\
-                                class C<T extends Base> extends S {}\n";
-        assert_eq!(selected_in(inherited_member, &["C"], "T", "Q"), None);
-        assert_eq!(
-            selected_in(inherited_member, &["C"], "T", "Z"),
-            Some(vec!["Base".to_string(), "Z".to_string()])
-        );
-    }
-
-    /// A member type that shadows a type of its name the file declares
-    /// stands for that name even when it lacks the selected member, so
-    /// `T.Z` names nothing rather than the top-level `T.Z`, as javac reports
-    /// `cant.resolve.location` in `C.T`.
-    #[test]
-    fn a_member_type_lacking_the_selected_member_names_nothing() {
-        let source = "class T { static class Z {} }\n\
-                      class C { static class T {} }\n";
-        assert_eq!(selected_in(source, &["C"], "T", "Z"), None);
-    }
-
-    /// A type variable bounded by another type variable selects the member
-    /// types of that variable's bounds (JLS 4.9).
-    #[test]
-    fn a_type_variable_bounded_by_a_type_variable_selects_through_its_bounds() {
-        let source = "class Base { static class Z {} }\n\
-                      class C<T extends Base, U extends T> {}\n";
-        assert_eq!(
-            selected_in(source, &["C"], "U", "Z"),
-            Some(vec!["Base".to_string(), "Z".to_string()])
-        );
-    }
-
-    /// A method's type variable bounded by another of the method's type
-    /// variables selects through that variable's bounds.
-    #[test]
-    fn a_method_type_variable_bounded_by_a_sibling_selects_through_its_bounds() {
-        let (mut db, sf) = TestDb::single_java("class Base { static class Z {} }\nclass C {}\n");
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let named = |name: &str| TypeRef::named([], Name::new(name));
-        let param = |name: &str, bound: TypeRef| vlie_def::TypeParam {
-            name: Name::new(name),
-            bounds: Box::new([bound]),
-            variance: vlie_def::Variance::Invariant,
-            is_reified: false,
-            annotations: Box::new([]),
-        };
-        let method_params = [param("T", named("Base")), param("U", named("T"))];
-        let result = type_var_member_type(
-            db.db(),
-            &map,
-            &[SmolStr::new("C")],
-            &method_params,
-            &method_params[1].bounds,
-            &[],
-            &Name::new("Z"),
-        )
-        .expect("U.Z resolves to Base.Z");
-        assert_eq!(result.fqn(db.db()).class_path.as_ref(), ["Base", "Z"]);
-    }
-
-    /// The simple name `name` written in `class_path` of `source`, as the
-    /// class path of the type it resolves to.
-    fn simple_name_in(source: &str, class_path: &[&str], name: &str) -> Option<Vec<String>> {
-        let (mut db, sf) = TestDb::single_java(source);
-        db.seal_workspace();
-        let map = file_import_map(db.db(), sf);
-        let path: Vec<SmolStr> = class_path.iter().map(|s| SmolStr::new(*s)).collect();
-        let type_ref = TypeRef::named([], Name::new(name));
-        resolve_type_ref_to_id_in_class_scope(db.db(), &map, &type_ref, &path).map(|id| {
-            id.fqn(db.db())
-                .class_path
-                .iter()
-                .map(|s| s.to_string())
-                .collect()
-        })
-    }
-
-    /// In each class a member type it declares shadows its type parameter of
-    /// the name, which shadows a member type it inherits and every type of
-    /// the name outside the class, as javac's `Resolve.findType` reads them.
-    #[test]
-    fn a_simple_type_name_reads_declared_members_then_type_params_then_inherited_members() {
-        let declared = "class C<T> { static class T {} }\n";
-        assert_eq!(
-            simple_name_in(declared, &["C"], "T"),
-            Some(vec!["C".to_string(), "T".to_string()])
-        );
-        let inherited = "class S { static class T {} }\nclass C<T> extends S {}\n";
-        assert_eq!(simple_name_in(inherited, &["C"], "T"), None);
-        let inherited_interface = "interface S { class T {} }\nclass C<T> implements S {}\n";
-        assert_eq!(simple_name_in(inherited_interface, &["C"], "T"), None);
-        let top_level = "class T {}\nclass C<T> {}\n";
-        assert_eq!(simple_name_in(top_level, &["C"], "T"), None);
-        // An inner class's inherited member type shadows the outer class's
-        // type variable.
-        let inner = "class S { static class T {} }\nclass O<T> { class I extends S {} }\n";
-        assert_eq!(
-            simple_name_in(inner, &["O", "I"], "T"),
-            Some(vec!["S".to_string(), "T".to_string()])
-        );
-    }
-
-    /// Each bound of an intersection `A & B` offers its member types.
-    #[test]
-    fn a_type_variable_selects_from_every_bound_of_an_intersection() {
-        let source = "interface A {}\ninterface B { interface Q {} }\n\
-                      class C<T extends A & B> {}\n";
-        assert_eq!(
-            selected_in(source, &["C"], "T", "Q"),
-            Some(vec!["B".to_string(), "Q".to_string()])
-        );
     }
 }

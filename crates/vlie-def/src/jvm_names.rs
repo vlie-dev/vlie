@@ -32,11 +32,8 @@ pub enum JvmNameKind {
     /// A field Java reads directly: a `@JvmField`, `const` or `lateinit`
     /// property's backing field.
     Field,
-    /// A function, with every parameter count `@JvmOverloads` generates.
-    Method {
-        /// The parameter counts of the overloads Java sees, largest first.
-        arities: Box<[usize]>,
-    },
+    /// A function.
+    Method,
     /// The static field holding a companion object, named after it.
     CompanionField,
     /// The static `INSTANCE` field of an object.
@@ -108,7 +105,7 @@ pub(super) fn mangle(jvm: &mut JvmName, hash: Option<&str>, module: Option<&str>
     if let Some(hash) = hash {
         jvm.suffix = format_smolstr!("-{hash}");
     }
-    if let Some(module) = module {
+    if let Some(module) = module.filter(|m| !m.is_empty()) {
         jvm.suffix = format_smolstr!("{}${module}", jvm.suffix);
     }
     if !jvm.suffix.is_empty() {
@@ -117,18 +114,46 @@ pub(super) fn mangle(jvm: &mut JvmName, hash: Option<&str>, module: Option<&str>
 }
 
 /// The module suffix of a non-top-level internal declaration. Published API
-/// members retain their accessible base name, and a missing module is unknown.
-pub(super) fn internal_module_suffix<'a>(
-    module: Option<&'a str>,
+/// members retain their accessible base name, and a missing or empty module
+/// yields no suffix.
+pub(super) fn internal_module_suffix(
+    module: Option<&str>,
     container: Container,
     visibility: Visibility,
-    annotations: &[Annotation],
-) -> Option<&'a str> {
-    module.filter(|_| {
-        container != Container::TopLevel
+    published_api: bool,
+) -> Option<&str> {
+    module.filter(|m| {
+        !m.is_empty()
+            && container != Container::TopLevel
             && visibility == Visibility::Internal
-            && !has(annotations, "PublishedApi", None)
+            && !published_api
     })
+}
+
+/// Whether `name` applies to `property`'s getter (`setter == false`) or
+/// setter (`setter == true`), via an untargeted property annotation, a
+/// `@get:` / `@set:` use-site target, or an annotation directly on the
+/// explicit accessor.
+pub(crate) fn property_accessor_has(property: &PropertyItem, setter: bool, name: &str) -> bool {
+    let target = if setter { "set" } else { "get" };
+    property
+        .annotations
+        .iter()
+        .any(|a| a.simple_name_is(name) && (a.use_site.is_none() || a.targets(target)))
+        || property
+            .accessors
+            .iter()
+            .find(|a| a.setter == setter)
+            .is_some_and(|a| a.annotations.iter().any(|ann| ann.simple_name_is(name)))
+}
+
+/// Whether `name` applies to `property`'s backing field via an untargeted
+/// property annotation or `@field:`.
+pub(crate) fn property_field_has(property: &PropertyItem, name: &str) -> bool {
+    property
+        .annotations
+        .iter()
+        .any(|a| a.simple_name_is(name) && (a.use_site.is_none() || a.targets("field")))
 }
 
 /// Where a declaration sits, which decides how Java reaches it.
@@ -186,6 +211,9 @@ fn default_facade_class_name(file_name: &str) -> SmolStr {
             }
         })
         .collect();
+    if name.starts_with(|c: char| c.is_numeric()) {
+        name.insert(0, '_');
+    }
     capitalize_ascii(&mut name);
     name.push_str("Kt");
     SmolStr::from(name)
@@ -214,10 +242,10 @@ pub fn facade_class(tree: &ItemTree, file_name: &str) -> Option<JvmName> {
 pub fn property(property: &PropertyItem, container: Container) -> Vec<JvmName> {
     let annotations = &property.annotations;
     let is_const = property.modifiers.contains(Modifiers::CONST);
-    let jvm_field = has(annotations, "JvmField", None);
-    let jvm_static = has(annotations, "JvmStatic", None);
+    let is_lateinit = property.modifiers.contains(Modifiers::LATEINIT);
+    let jvm_field = property_field_has(property, "JvmField");
     let field_is_static = matches!(container, Container::TopLevel | Container::Object)
-        || (container == Container::Companion && (is_const || jvm_field));
+        || (container == Container::Companion && (is_const || jvm_field || is_lateinit));
 
     if is_const || jvm_field {
         return vec![JvmName::new(
@@ -231,7 +259,10 @@ pub fn property(property: &PropertyItem, container: Container) -> Vec<JvmName> {
         return Vec::new();
     }
 
-    let accessor_static = container == Container::TopLevel || jvm_static;
+    let getter_static =
+        container == Container::TopLevel || property_accessor_has(property, false, "JvmStatic");
+    let setter_static =
+        container == Container::TopLevel || property_accessor_has(property, true, "JvmStatic");
     let mut names = Vec::new();
     let getter = targeted_jvm_name(annotations, "get").or_else(|| {
         property
@@ -244,7 +275,7 @@ pub fn property(property: &PropertyItem, container: Container) -> Vec<JvmName> {
     names.push(JvmName::new(
         JvmNameKind::Getter,
         getter.unwrap_or_else(|| getter_name(property.name.as_str()).into()),
-        accessor_static,
+        getter_static,
         pinned,
     ));
     if property.is_var && property.setter_visibility != Some(Visibility::Private) {
@@ -259,11 +290,11 @@ pub fn property(property: &PropertyItem, container: Container) -> Vec<JvmName> {
         names.push(JvmName::new(
             JvmNameKind::Setter,
             setter.unwrap_or_else(|| setter_name(property.name.as_str()).into()),
-            accessor_static,
+            setter_static,
             pinned,
         ));
     }
-    if property.modifiers.contains(Modifiers::LATEINIT) {
+    if is_lateinit {
         names.push(JvmName::new(
             JvmNameKind::Field,
             property.name.as_str(),
@@ -280,19 +311,14 @@ pub fn function(function: &FunctionItem, container: Container) -> Vec<JvmName> {
         return Vec::new();
     }
     let pinned = jvm_name(&function.annotations);
-    // An extension's receiver is the first JVM parameter.
-    let base = function.params.len() + usize::from(function.receiver_type.is_some());
-    let arities: Box<[usize]> = if has(&function.annotations, "JvmOverloads", None) {
-        let defaults = function.params.iter().filter(|p| p.has_default()).count();
-        (0..=defaults).map(|dropped| base - dropped).collect()
-    } else {
-        Box::new([base])
-    };
-    let is_static =
-        container == Container::TopLevel || has(&function.annotations, "JvmStatic", None);
+    let is_static = container == Container::TopLevel
+        || function
+            .annotations
+            .iter()
+            .any(|a| a.simple_name_is("JvmStatic"));
     let is_pinned = pinned.is_some();
     vec![JvmName::new(
-        JvmNameKind::Method { arities },
+        JvmNameKind::Method,
         pinned.unwrap_or_else(|| function.name.as_str().into()),
         is_static,
         is_pinned,
@@ -430,14 +456,6 @@ fn capitalize_ascii(name: &mut str) {
     if let Some(first) = name.get_mut(..1) {
         first.make_ascii_uppercase();
     }
-}
-
-/// Whether `annotations` holds `name`, with use-site target `target` when
-/// one is given.
-fn has(annotations: &[Annotation], name: &str, target: Option<&str>) -> bool {
-    annotations
-        .iter()
-        .any(|a| a.simple_name_is(name) && target.is_none_or(|t| a.targets(t)))
 }
 
 /// The name a `@JvmName` with no use-site target gives.
@@ -589,17 +607,116 @@ mod tests {
     }
 
     #[test]
-    fn jvm_overloads_add_one_arity_per_default() {
+    fn function_projects_as_method_kind() {
         let t = tree("@JvmOverloads fun f(a: Int, b: Int = 1, c: Int = 2) {}\n");
         let Item::Function(f) = &t.items[0] else {
             panic!("expected a function");
         };
         let projected = function(f, Container::TopLevel);
+        assert_eq!(projected[0].kind, JvmNameKind::Method);
+        assert_eq!(projected[0].name, "f");
+        assert!(projected[0].is_static);
+    }
+
+    #[test]
+    fn empty_module_name_emits_no_suffix_and_digit_facade_gets_underscore() {
+        let mut jvm = JvmName::new(JvmNameKind::Method, "foo", false, false);
+        mangle(&mut jvm, None, Some(""));
+        assert_eq!(jvm.name, "foo");
+        assert!(jvm.suffix.is_empty());
         assert_eq!(
-            projected[0].kind,
-            JvmNameKind::Method {
-                arities: Box::new([3, 2, 1])
-            }
+            internal_module_suffix(Some(""), Container::Class, Visibility::Internal, false),
+            None
+        );
+
+        let plain = tree("fun helper() {}\n");
+        assert_eq!(facade_class(&plain, "123.kt").unwrap().name, "_123Kt");
+        assert_eq!(file_facade_class_name(&[], "1foo-bar.kt"), "_1foo_barKt");
+    }
+
+    #[test]
+    fn companion_lateinit_and_use_site_jvm_static_targets() {
+        let t = tree(
+            "class A { companion object {\n\
+                 lateinit var late: String\n\
+                 @get:JvmStatic var onlyGet: Int = 1\n\
+                 @set:JvmStatic var onlySet: Int = 1\n\
+                 var explicitGet: Int = 1\n\
+                     @JvmStatic get() = field\n\
+             } }\n",
+        );
+        let Item::Class(outer) = &t.items[0] else {
+            panic!("expected a class");
+        };
+        let companion = outer
+            .members
+            .iter()
+            .find_map(|m| match m {
+                MemberItem::Nested(c) if c.kind == ClassKind::CompanionObject => Some(c),
+                _ => None,
+            })
+            .unwrap();
+        let prop = |wanted: &str| {
+            companion
+                .members
+                .iter()
+                .find_map(|m| match m {
+                    MemberItem::Property(p) if p.name.as_str() == wanted => Some(p),
+                    _ => None,
+                })
+                .unwrap()
+        };
+
+        let late = property(prop("late"), Container::Companion);
+        let late_field = late.iter().find(|n| n.kind == JvmNameKind::Field).unwrap();
+        assert!(late_field.is_static);
+
+        let only_get = property(prop("onlyGet"), Container::Companion);
+        assert!(
+            only_get
+                .iter()
+                .find(|n| n.kind == JvmNameKind::Getter)
+                .unwrap()
+                .is_static
+        );
+        assert!(
+            !only_get
+                .iter()
+                .find(|n| n.kind == JvmNameKind::Setter)
+                .unwrap()
+                .is_static
+        );
+
+        let only_set = property(prop("onlySet"), Container::Companion);
+        assert!(
+            !only_set
+                .iter()
+                .find(|n| n.kind == JvmNameKind::Getter)
+                .unwrap()
+                .is_static
+        );
+        assert!(
+            only_set
+                .iter()
+                .find(|n| n.kind == JvmNameKind::Setter)
+                .unwrap()
+                .is_static
+        );
+
+        let explicit_get = property(prop("explicitGet"), Container::Companion);
+        assert!(
+            explicit_get
+                .iter()
+                .find(|n| n.kind == JvmNameKind::Getter)
+                .unwrap()
+                .is_static
+        );
+        assert!(
+            !explicit_get
+                .iter()
+                .find(|n| n.kind == JvmNameKind::Setter)
+                .unwrap()
+                .is_static
         );
     }
 

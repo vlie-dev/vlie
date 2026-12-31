@@ -9,10 +9,11 @@
 //! of an entry lists a file. A source path file that declares no class `p.C`
 //! is what javac reports as `cant.access` with `bad.source.file.header`.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
-use smol_str::SmolStr;
+use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::{SmolStr, format_smolstr};
 use vlie_salsa::{Db, FileId};
 
 use crate::import_map::FileImportMap;
@@ -33,6 +34,30 @@ fn source_path_files_by_path(db: &dyn Db) -> Arc<FxHashMap<SmolStr, FileId>> {
     )
 }
 
+/// Parent directory of each source path file, so [`package_on_source_path`]
+/// runs in `O(entries)` instead of scanning every source path file.
+#[salsa::tracked(returns(clone))]
+fn source_path_dirs(db: &dyn Db) -> Arc<FxHashSet<SmolStr>> {
+    let by_path = source_path_files_by_path(db);
+    Arc::new(
+        by_path
+            .keys()
+            .map(|path| SmolStr::new(parent_dir(path.as_str())))
+            .collect(),
+    )
+}
+
+/// The parent directory of a logical file path, matching [`under`]'s layout:
+/// `""` for a bare relative file (`A.java`), `"/"` for a root file (`/A.java`),
+/// and the prefix before the last `/` otherwise.
+fn parent_dir(path: &str) -> &str {
+    match path.rsplit_once('/') {
+        Some(("", _)) => "/",
+        Some((dir, _)) => dir,
+        None => "",
+    }
+}
+
 /// `entry/relative`, or `relative` for the empty entry the gold harness and
 /// a relative root can name.
 fn under(entry: &str, relative: &str) -> String {
@@ -50,6 +75,15 @@ fn under(entry: &str, relative: &str) -> String {
 pub fn file_without_class(db: &dyn Db, file: FileId, fqn: &str) -> Option<SmolStr> {
     let entries = db.source_paths()?.entries_of(db, file)?;
     let by_path = source_path_files_by_path(db);
+    file_without_class_in(db, &entries, &by_path, fqn)
+}
+
+fn file_without_class_in(
+    db: &dyn Db,
+    entries: &[SmolStr],
+    by_path: &FxHashMap<SmolStr, FileId>,
+    fqn: &str,
+) -> Option<SmolStr> {
     let relative = format!("{}.java", fqn.replace('.', "/"));
     let (package, simple) = fqn.rsplit_once('.').unwrap_or(("", fqn));
     let found = entries
@@ -93,7 +127,8 @@ pub fn simple_name_without_class(
     import_map: &FileImportMap<'_>,
     name: &str,
 ) -> Option<(SmolStr, SmolStr)> {
-    db.source_paths()?.entries_of(db, file)?;
+    let entries = db.source_paths()?.entries_of(db, file)?;
+    let by_path = source_path_files_by_path(db);
     let package = import_map
         .package
         .as_ref()
@@ -109,7 +144,7 @@ pub fn simple_name_without_class(
         if package.is_empty() {
             SmolStr::new(name)
         } else {
-            SmolStr::new(format!("{package}.{name}"))
+            format_smolstr!("{package}.{name}")
         }
     };
     let on_demand = import_map
@@ -127,7 +162,7 @@ pub fn simple_name_without_class(
         });
     std::iter::once(qualify(&package))
         .chain(on_demand)
-        .find_map(|fqn| file_without_class(db, file, &fqn).map(|f| (fqn, f)))
+        .find_map(|fqn| file_without_class_in(db, &entries, &by_path, &fqn).map(|f| (fqn, f)))
 }
 
 /// Whether the first entry of `file`'s source path that holds a
@@ -161,8 +196,12 @@ pub fn on_source_path(db: &dyn Db, file: FileId, path: &str) -> bool {
         return false;
     };
     entries.iter().any(|entry| {
-        path.strip_prefix(entry.as_str())
-            .is_some_and(|rest| rest.starts_with('/'))
+        if entry.is_empty() {
+            !path.is_empty() && !path.starts_with('/')
+        } else {
+            path.strip_prefix(entry.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+        }
     })
 }
 
@@ -172,15 +211,79 @@ pub fn package_on_source_path(db: &dyn Db, file: FileId, package: &str) -> bool 
     let Some(entries) = db.source_paths().and_then(|p| p.entries_of(db, file)) else {
         return false;
     };
-    let by_path = source_path_files_by_path(db);
-    let dirs: Vec<String> = entries
-        .iter()
-        .map(|entry| under(entry, &package.replace('.', "/")) + "/")
-        .collect();
-    by_path.keys().any(|path| {
-        dirs.iter().any(|dir| {
-            path.strip_prefix(dir.as_str())
-                .is_some_and(|rest| !rest.contains('/'))
-        })
+    let dirs = source_path_dirs(db);
+    let rel = package.replace('.', "/");
+    entries.iter().any(|entry| {
+        let dir = if rel.is_empty() {
+            Cow::Borrowed(entry.as_str())
+        } else {
+            Cow::Owned(under(entry, &rel))
+        };
+        dirs.contains(dir.as_ref())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use vlie_common::Language;
+    use vlie_salsa::{SourcePaths, TestDb};
+
+    use super::*;
+
+    #[test]
+    fn source_path_handles_empty_entry_and_default_package() {
+        let mut db = TestDb::new();
+        let (_, user_id) = db.add_file_at("/app/Main.java", "class Main {}", Language::Java);
+        let (_, rel_root_id) = db.add_file_at("Top.java", "class Top {}", Language::Java);
+        let (_, rel_pkg_id) =
+            db.add_file_at("p/q/Rel.java", "package p.q; class Rel {}", Language::Java);
+        let (_, dir_root_id) =
+            db.add_file_at("/sp/Default.java", "class Default {}", Language::Java);
+        let (_, dir_pkg_id) = db.add_file_at(
+            "/sp/a/b/Sub.java",
+            "package a.b; class Sub {}",
+            Language::Java,
+        );
+        db.seal_workspace();
+
+        let sp = SourcePaths::new(
+            db.db(),
+            BTreeMap::new(),
+            Some(vec![SmolStr::new(""), SmolStr::new("/sp")]),
+            BTreeSet::from([rel_root_id, rel_pkg_id, dir_root_id, dir_pkg_id]),
+        );
+        db.db_mut().set_source_paths(sp);
+
+        // `on_source_path` accepts relative paths under the empty entry `""`
+        // and paths under `/sp`, while rejecting unrelated absolute paths.
+        assert!(on_source_path(db.db(), user_id, "Top.java"));
+        assert!(on_source_path(db.db(), user_id, "p/q/Rel.java"));
+        assert!(on_source_path(db.db(), user_id, "/sp/Default.java"));
+        assert!(on_source_path(db.db(), user_id, "/sp/a/b/Sub.java"));
+        assert!(!on_source_path(db.db(), user_id, "/other/Foo.java"));
+        assert!(!on_source_path(db.db(), user_id, ""));
+
+        // `package_on_source_path` handles default package `""` and nested
+        // packages under both empty and non-empty entries without double slashes.
+        assert!(package_on_source_path(db.db(), user_id, ""));
+        assert!(package_on_source_path(db.db(), user_id, "p.q"));
+        assert!(package_on_source_path(db.db(), user_id, "a.b"));
+        assert!(!package_on_source_path(db.db(), user_id, "p"));
+        assert!(!package_on_source_path(db.db(), user_id, "missing"));
+
+        // Non-empty entry alone also detects its top-level default package.
+        let sp_non_empty = SourcePaths::new(
+            db.db(),
+            BTreeMap::new(),
+            Some(vec![SmolStr::new("/sp")]),
+            BTreeSet::from([dir_root_id, dir_pkg_id]),
+        );
+        db.db_mut().set_source_paths(sp_non_empty);
+        assert!(package_on_source_path(db.db(), user_id, ""));
+        assert!(package_on_source_path(db.db(), user_id, "a.b"));
+        assert!(!package_on_source_path(db.db(), user_id, "p.q"));
+        assert!(!on_source_path(db.db(), user_id, "Top.java"));
+    }
 }

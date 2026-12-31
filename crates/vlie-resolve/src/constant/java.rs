@@ -3,10 +3,12 @@
 
 //! Post-order evaluation of a Java HIR body's constant expressions.
 
+use std::sync::Arc;
+
 use rustc_hash::FxHashMap;
 use vlie_def::TypeRef;
 use vlie_hir::{BindingId, BodyWithSourceMap, Expr, ExprId, FunctionLoc, Stmt};
-use vlie_salsa::Db;
+use vlie_salsa::{Db, TypeId};
 use vlie_types::PrimitiveType;
 use vlie_types::constant::{
     BinaryOperator, Constant, UnaryOperator, binary_promotion, fold_binary, fold_unary,
@@ -123,6 +125,9 @@ pub(super) struct Evaluator<'a, 'db> {
     /// Each visited expression. Both pending and non-constant expressions
     /// have `None` entries so cyclic dependencies evaluate as non-constant.
     memo: FxHashMap<ExprId<'db>, Option<Constant>>,
+    /// Memoized constants of enclosing bodies read through captured locals, so
+    /// each enclosing body is evaluated at most once per evaluator.
+    captured_owners: FxHashMap<FunctionLoc<'db>, Arc<BodyConstants<'db>>>,
     worklist: Vec<Task<'db>>,
 }
 
@@ -153,6 +158,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             facts,
             scope_base: rowan::TextSize::default(),
             memo: FxHashMap::default(),
+            captured_owners: FxHashMap::default(),
             worklist: Vec::new(),
         }
     }
@@ -233,7 +239,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         self.memo.get(&expr)?.as_ref()
     }
 
-    fn start(&self, expr: ExprId<'db>) -> Option<Evaluation<'db>> {
+    fn start(&mut self, expr: ExprId<'db>) -> Option<Evaluation<'db>> {
         use Evaluation::{Operand, Value};
 
         Some(match &self.bwsm.body.exprs[expr] {
@@ -351,7 +357,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
 
     /// A simple name of a constant variable, or `TypeName.Identifier` naming
     /// a constant field (JLS 15.29).
-    fn path(&self, at: ExprId<'db>, segments: &[smol_str::SmolStr]) -> Option<Evaluation<'db>> {
+    fn path(&mut self, at: ExprId<'db>, segments: &[smol_str::SmolStr]) -> Option<Evaluation<'db>> {
         let scope = self
             .bwsm
             .scopes
@@ -375,15 +381,20 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 // A constant variable of the body that declares this local or
                 // anonymous class stays a constant inside it (JLS 4.12.4).
                 ResolvedName::Captured { owner, binding } => {
-                    let constants = match self.facts {
-                        ConstantFacts::Facts(facts) => {
-                            let owner_body = vlie_hir::function_body(self.db, *owner);
-                            super::body_constants_with(self.db, *owner, &owner_body, facts)
-                        }
-                        ConstantFacts::Written | ConstantFacts::Switches { .. } => {
-                            body_constants(self.db, *owner)
-                        }
-                    };
+                    let db = self.db;
+                    let facts = self.facts;
+                    let constants =
+                        self.captured_owners
+                            .entry(*owner)
+                            .or_insert_with(|| match facts {
+                                ConstantFacts::Facts(facts) => {
+                                    let owner_body = vlie_hir::function_body(db, *owner);
+                                    super::body_constants_with(db, *owner, &owner_body, facts)
+                                }
+                                ConstantFacts::Written | ConstantFacts::Switches { .. } => {
+                                    body_constants(db, *owner)
+                                }
+                            });
                     constants.local(*binding).cloned().map(Evaluation::Value)
                 }
                 ResolvedName::Member {
@@ -393,6 +404,33 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                     .map(Evaluation::Value),
                 _ => None,
             };
+        }
+        // JLS 6.5.2: if the leading identifier names a variable (local,
+        // parameter, or field) in scope, the qualified name is an
+        // `ExpressionName`, never `TypeName.Identifier`, and so not a
+        // constant expression (JLS 15.29).
+        let first = segments.first()?;
+        let shadowed = crate::resolve_name_in_body(
+            self.db,
+            self.fim,
+            self.func,
+            self.bwsm,
+            scope,
+            first.as_str(),
+            Namespace::Value,
+            &self.facts,
+        )
+        .iter()
+        .any(|candidate| match candidate {
+            ResolvedName::Local(_) | ResolvedName::Captured { .. } => true,
+            ResolvedName::Member {
+                owner,
+                member_index,
+            } => self.is_variable_member(*owner, *member_index),
+            _ => false,
+        });
+        if shadowed {
+            return None;
         }
         // The qualifier names a type: JLS 15.29 makes `TypeName.Identifier`
         // a constant, never a field read through a variable. A member type
@@ -429,10 +467,59 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             ResolvedName::Member {
                 owner,
                 member_index,
-            } => {
+            } if self.is_static_field(*owner, *member_index) => {
                 field_constant(self.db, self.fim.file, *owner, *member_index).map(Evaluation::Value)
             }
             _ => None,
         })
+    }
+
+    fn is_variable_member(&self, owner: TypeId<'db>, member_index: u32) -> bool {
+        if vlie_hir::is_local_or_anonymous(self.db, owner) {
+            return vlie_hir::local_or_anon_members(self.db, owner).is_some_and(|members| {
+                matches!(
+                    members.get(member_index as usize),
+                    Some(vlie_def::MemberItem::Field(_) | vlie_def::MemberItem::EnumConstant(_))
+                )
+            });
+        }
+        vlie_def::type_decl_from(self.db, self.fim.file, owner)
+            .member(self.db, member_index)
+            .is_some_and(|member| {
+                matches!(
+                    member.kind,
+                    vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::EnumConstant
+                )
+            })
+    }
+
+    fn is_static_field(&self, owner: TypeId<'db>, member_index: u32) -> bool {
+        if vlie_hir::is_local_or_anonymous(self.db, owner) {
+            let Some(field) = vlie_hir::local_or_anon_member_field(self.db, owner, member_index)
+            else {
+                return false;
+            };
+            let is_interface =
+                matches!(owner.origin(self.db), vlie_salsa::DeclOrigin::Local { .. })
+                    && vlie_hir::local_class_item(self.db, owner).is_some_and(|c| {
+                        matches!(
+                            c.kind,
+                            vlie_def::ClassKind::Interface | vlie_def::ClassKind::AnnotationDecl
+                        )
+                    });
+            return field.modifiers.contains(vlie_def::Modifiers::STATIC) || is_interface;
+        }
+        let decl = vlie_def::type_decl_from(self.db, self.fim.file, owner);
+        let Some(member) = decl.member(self.db, member_index) else {
+            return false;
+        };
+        match member.kind {
+            vlie_def::MemberDeclKind::Field { .. } => {
+                member.modifiers.contains(vlie_def::Modifiers::STATIC)
+                    || decl.kind(self.db).is_interface_like()
+            }
+            vlie_def::MemberDeclKind::EnumConstant => true,
+            _ => false,
+        }
     }
 }

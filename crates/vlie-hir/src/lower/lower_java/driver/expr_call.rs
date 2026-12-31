@@ -53,7 +53,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             } else if has_this {
                 SmolStr::new_inline("this")
             } else {
-                SmolStr::new_inline("call")
+                SmolStr::new_static(crate::MISSING_NAME)
             }
         };
 
@@ -110,13 +110,16 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             if first.kind() == SyntaxKind::FIELD_ACCESS_EXPR {
                 let recv = first.children().next();
                 let plan = recv.map_or(RecvPlan::Absent, RecvPlan::Node);
-                let name = node_ident_text(&first).unwrap_or_else(|| SmolStr::new_inline("call"));
+                let name = node_ident_text(&first)
+                    .unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
                 (plan, name)
             } else if first.kind() == SyntaxKind::TYPE_ARG_LIST {
-                let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("call"));
+                let name = node_ident_text(node)
+                    .unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
                 (RecvPlan::None, name)
             } else if first.kind() == SyntaxKind::NAME_EXPR {
-                let name = node_ident_text(&first).unwrap_or_else(|| SmolStr::new_inline("call"));
+                let name = node_ident_text(&first)
+                    .unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
                 (RecvPlan::None, name)
             } else {
                 (RecvPlan::Node(first), SmolStr::new_inline("invoke"))
@@ -579,7 +582,17 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         receiver: Option<ExprId<'db>>,
         type_ref: Option<TypeRef>,
     ) -> ExprId<'db> {
-        let method_name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("new"));
+        let method_name = node_ident_text(node).unwrap_or_else(|| {
+            let is_ctor = node
+                .children_with_tokens()
+                .skip_while(|c| c.kind() != SyntaxKind::COLON_COLON)
+                .any(|c| c.kind() == SyntaxKind::NEW_KW);
+            if is_ctor {
+                SmolStr::new_inline("new")
+            } else {
+                SmolStr::new_static(crate::MISSING_NAME)
+            }
+        });
         let type_args = node
             .children_with_tokens()
             .skip_while(|c| c.kind() != SyntaxKind::COLON_COLON)

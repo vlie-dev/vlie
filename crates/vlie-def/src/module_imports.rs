@@ -13,7 +13,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_common::{FileId, Language};
 use vlie_salsa::{Db, JarId, SourceFile};
@@ -148,7 +149,7 @@ fn owning_module(
         let file = db.lookup_file(from)?;
         let path = file.path(db);
         candidates()
-            .filter(|(_, d)| !d.root_dir.is_empty() && path_under(path, &d.root_dir))
+            .filter(|(_, d)| path_under(path, &d.root_dir))
             .min_by_key(|(_, d)| (Reverse(d.root_dir.len()), d.test))
     };
     let descriptor = match compiled {
@@ -191,18 +192,22 @@ pub fn owning_module_info_file(db: &dyn Db, from: FileId) -> Option<FileId> {
     Some(descriptors[owning.descriptor?].file)
 }
 
-/// One workspace Java `package-info.java` file indexed by its declared
-/// package and compilation membership.
+/// One workspace Java `package-info.java` file indexed by its compilation
+/// membership.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WorkspacePackageInfo {
-    package: SmolStr,
     file: FileId,
     compilation: Option<vlie_salsa::CompilationId>,
     test: bool,
 }
 
-#[salsa::tracked(returns(clone))]
-fn workspace_package_info_files(db: &dyn Db) -> Arc<[WorkspacePackageInfo]> {
+#[derive(Default, PartialEq, Eq)]
+struct WorkspacePackageInfos {
+    by_package: FxHashMap<SmolStr, SmallVec<[WorkspacePackageInfo; 1]>>,
+}
+
+#[salsa::tracked(returns(ref))]
+fn workspace_package_info_files(db: &dyn Db) -> Arc<WorkspacePackageInfos> {
     let Some(workspace) = db.workspace() else {
         return Arc::default();
     };
@@ -210,7 +215,8 @@ fn workspace_package_info_files(db: &dyn Db) -> Arc<[WorkspacePackageInfo]> {
     let compilations = db.file_compilations();
     let default_build = db.default_build();
 
-    let mut out = Vec::new();
+    let mut by_package: FxHashMap<SmolStr, SmallVec<[WorkspacePackageInfo; 1]>> =
+        FxHashMap::default();
     for &file_id in files.iter() {
         let Some(sf) = db.lookup_file(file_id) else {
             continue;
@@ -220,6 +226,7 @@ fn workspace_package_info_files(db: &dyn Db) -> Arc<[WorkspacePackageInfo]> {
         }
         let path = sf.path(db);
         if !(path == "package-info.java" || path.ends_with("/package-info.java"))
+            || vlie_salsa::is_source_path_file(db, file_id)
             || default_build.is_some_and(|b| !b.builds(db, file_id))
         {
             continue;
@@ -232,14 +239,16 @@ fn workspace_package_info_files(db: &dyn Db) -> Arc<[WorkspacePackageInfo]> {
         if package.is_empty() {
             continue;
         }
-        out.push(WorkspacePackageInfo {
-            package,
-            file: file_id,
-            compilation: compilations.and_then(|c| c.compilation_of(db, file_id)),
-            test: vlie_salsa::is_test_source(db, file_id),
-        });
+        by_package
+            .entry(package)
+            .or_default()
+            .push(WorkspacePackageInfo {
+                file: file_id,
+                compilation: compilations.and_then(|c| c.compilation_of(db, file_id)),
+                test: vlie_salsa::is_test_source(db, file_id),
+            });
     }
-    Arc::from(out)
+    Arc::new(WorkspacePackageInfos { by_package })
 }
 
 /// The `package-info.java` file declaring `package` for the Java source file
@@ -250,19 +259,19 @@ pub fn package_info_file(db: &dyn Db, from: FileId, package: &str) -> Option<Fil
     if package.is_empty() {
         return None;
     }
-    let infos = workspace_package_info_files(db);
+    let infos = workspace_package_info_files(db).by_package.get(package)?;
     let compilation = db
         .file_compilations()
         .and_then(|c| c.compilation_of(db, from));
     if let Some(comp) = compilation.as_ref() {
         return infos
             .iter()
-            .find(|info| info.package == package && info.compilation.as_ref() == Some(comp))
+            .find(|info| info.compilation.as_ref() == Some(comp))
             .map(|info| info.file);
     }
     infos
         .iter()
-        .filter(|info| info.package == package && info.compilation.is_none())
+        .filter(|info| info.compilation.is_none())
         .min_by_key(|info| info.test)
         .map(|info| info.file)
 }
@@ -408,6 +417,9 @@ fn module_root_dir(path: &str) -> SmolStr {
     if path == "module-info.java" {
         return SmolStr::default();
     }
+    if path == "/module-info.java" {
+        return SmolStr::new_static("/");
+    }
     match path.strip_suffix("/module-info.java") {
         Some(dir) => SmolStr::new(dir),
         None => SmolStr::default(),
@@ -415,6 +427,12 @@ fn module_root_dir(path: &str) -> SmolStr {
 }
 
 fn path_under(path: &str, dir: &str) -> bool {
+    if dir.is_empty() {
+        return !path.is_empty() && !path.starts_with('/');
+    }
+    if dir == "/" {
+        return path.starts_with('/');
+    }
     path == dir
         || (path.len() > dir.len() && path.as_bytes()[dir.len()] == b'/' && path.starts_with(dir))
 }
@@ -715,5 +733,51 @@ mod tests {
             Some(marked_pkg_info)
         );
         assert_eq!(package_info_file(db.db(), unmarked_cls, "pkg"), None);
+    }
+
+    #[test]
+    fn source_path_package_info_is_excluded() {
+        let mut db = TestDb::new();
+        let (_, sp_pkg_info) = db.add_file_at(
+            "/w/sp/pkg/package-info.java",
+            "@org.jspecify.annotations.NullMarked\npackage pkg;\n",
+            Language::Java,
+        );
+        let (_, use_file) = db.add_file_at(
+            "/w/app/pkg/Use.java",
+            "package pkg; class Use {}",
+            Language::Java,
+        );
+        let (_, root_mod) = db.add_file_at(
+            "module-info.java",
+            "module root.mod { exports pkg; }",
+            Language::Java,
+        );
+        let (_, sub_mod) = db.add_file_at(
+            "sub/module-info.java",
+            "module sub.mod { exports sub; }",
+            Language::Java,
+        );
+        let (_, root_rel) = db.add_file_at(
+            "pkg/Root.java",
+            "package pkg; class Root {}",
+            Language::Java,
+        );
+        let (_, sub_rel) =
+            db.add_file_at("sub/Sub.java", "package sub; class Sub {}", Language::Java);
+        db.seal_workspace();
+
+        let source_paths = vlie_salsa::SourcePaths::new(
+            db.db(),
+            BTreeMap::new(),
+            None,
+            BTreeSet::from([sp_pkg_info]),
+        );
+        db.db_mut().set_source_paths(source_paths);
+
+        assert_eq!(package_info_file(db.db(), use_file, "pkg"), None);
+        assert_eq!(owning_module_info_file(db.db(), root_rel), Some(root_mod));
+        assert_eq!(owning_module_info_file(db.db(), sub_rel), Some(sub_mod));
+        assert_eq!(owning_module_info_file(db.db(), use_file), None);
     }
 }

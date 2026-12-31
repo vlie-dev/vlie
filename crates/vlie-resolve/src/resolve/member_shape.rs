@@ -228,7 +228,21 @@ pub(super) fn member_signature<'db>(
     ) {
         return None;
     }
-    let mut shape = member_arity(db, from, owner, m.member_index, keys, subst)?;
+    member_signature_by_index(db, from, owner, m.member_index, keys, subst)
+}
+
+/// Erased signature shape of the method or Kotlin extension property at
+/// `member_index` of `owner`, normalizing Kotlin-to-JVM mapped type names
+/// so local and anonymous class overrides match inherited Java declarations.
+pub(super) fn member_signature_by_index<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    owner: TypeId<'db>,
+    member_index: u32,
+    keys: ParamKeys,
+    subst: &Substitution,
+) -> MemberShape {
+    let mut shape = member_arity(db, from, owner, member_index, keys, subst)?;
     if keys != ParamKeys::Written {
         let platform = vlie_def::ClassViewKey::of_file(db, from).target_platform(db);
         for key in shape.receiver.iter_mut().chain(shape.params.iter_mut()) {
@@ -236,7 +250,7 @@ pub(super) fn member_signature<'db>(
             let mapped = vlie_def::jvm_mapped_name(class, platform);
             if mapped != class {
                 let array_prefix = &key[..key.len() - class.len()];
-                *key = smol_str::format_smolstr!("{array_prefix}{mapped}");
+                *key = format_smolstr!("{array_prefix}{mapped}");
             }
         }
     }
@@ -377,7 +391,7 @@ fn erased_param_key_inner<'a>(
 
 /// Real `(receiver, arity, per-param erased keys)` shape of a member declared
 /// on `owner` (source, local, anonymous, or bytecode).
-pub(super) fn member_arity<'db>(
+fn member_arity<'db>(
     db: &'db dyn Db,
     from: FileId,
     owner: TypeId<'db>,
@@ -569,7 +583,6 @@ fn bytecode_member_arity<'db>(
     let cls_decls = decl.type_params(db);
     let method_decls = decl
         .member_generic_signature(db, member_index)
-        .map(|(tps, _)| tps)
         .unwrap_or_default();
     let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = method_decls
         .iter()
@@ -697,23 +710,31 @@ fn body_supertype_edges_of<'db>(
         crate::hierarchy::body_resolve_type_ref(db, tid, tr)
             .map(|resolved| class_key(&resolved.fqn(db)))
     };
+    let resolved_refs: Vec<_> = super_refs
+        .iter()
+        .filter_map(|sr| {
+            let vlie_def::TypeRef::Named {
+                name, type_args, ..
+            } = sr.unannotated()
+            else {
+                return None;
+            };
+            let resolved =
+                crate::hierarchy::body_resolve_type_ref(db, tid, sr).map(|r| (r, r.fqn(db)));
+            Some((name.as_str(), type_args.as_ref(), resolved))
+        })
+        .collect();
     supertypes_of(db, from, tid)
         .into_iter()
         .map(|next| {
             let next_fqn = next.fqn(db);
             let next_simple = next_fqn.class_path.last().map(SmolStr::as_str);
             let mut next_subst = Substitution::default();
-            for sr in &super_refs {
-                let vlie_def::TypeRef::Named {
-                    name, type_args, ..
-                } = sr.unannotated()
-                else {
-                    continue;
+            for &(name, type_args, ref resolved) in &resolved_refs {
+                let matches_next = match resolved {
+                    Some((r, fqn)) => *r == next || *fqn == next_fqn,
+                    None => Some(name) == next_simple,
                 };
-                let matches_next = crate::hierarchy::body_resolve_type_ref(db, tid, sr)
-                    .map_or(Some(name.as_str()) == next_simple, |resolved| {
-                        resolved == next || resolved.fqn(db) == next_fqn
-                    });
                 if !matches_next {
                     continue;
                 }

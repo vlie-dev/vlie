@@ -250,6 +250,11 @@ pub(crate) trait NameTable {
     /// The class at `index` (`fq_name_id_in_table`), in the stub convention:
     /// the package dotted and nested classes joined by `$`.
     fn class_name(&self, index: u32) -> Option<SmolStr>;
+    /// The raw Kotlin `ClassId` (`pkg/Outer$1.Inner$2`) when any class segment
+    /// contains a literal `$`, or `None` for ordinary names.
+    fn raw_class_name(&self, _index: u32) -> Option<SmolStr> {
+        None
+    }
 }
 
 /// A message's `TypeTable`: the types its `*_id` fields index.
@@ -409,6 +414,10 @@ impl<'n, 'a> Ctx<'n, 'a> {
         self.names.class_name(index)
     }
 
+    fn raw_class_name(&self, index: u32) -> Option<SmolStr> {
+        self.names.raw_class_name(index)
+    }
+
     /// This context with the type table `table` in place of its own when
     /// the message carries one.
     fn with_table<'m>(&self, table: Option<&'m [u8]>) -> Result<Ctx<'n, 'm>, ProtoError>
@@ -491,6 +500,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
             abbreviation: None,
             annotations: Vec::new(),
             is_raw: false,
+            raw_class_id: None,
         };
         let mut args: Vec<&[u8]> = Vec::new();
         let (mut flex, mut flex_id) = (None, None);
@@ -516,6 +526,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                     ty.classifier = self
                         .class_name(i)
                         .map_or(KotlinClassifier::Unresolved, KotlinClassifier::Class);
+                    ty.raw_class_id = self.raw_class_name(i).map(Box::new);
                 }
                 7 => param_id = Some(r.index_field(field, wire)?),
                 9 => param_name = Some(r.index_field(field, wire)?),
@@ -524,6 +535,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                     ty.classifier = self
                         .class_name(i)
                         .map_or(KotlinClassifier::Unresolved, KotlinClassifier::TypeAlias);
+                    ty.raw_class_id = self.raw_class_name(i).map(Box::new);
                 }
                 10 => outer = Some(r.message(field, wire)?),
                 11 => outer_id = Some(r.index_field(field, wire)?),
@@ -545,6 +557,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 .or_else(|| param_name.map(|n| self.string(n)))
                 .unwrap_or_else(|| smol_str::format_smolstr!("T{id}"));
             ty.classifier = KotlinClassifier::TypeParameter { id, name };
+            ty.raw_class_id = None;
         } else if let Some(n) = param_name {
             let name = self.string(n);
             let id = self
@@ -555,6 +568,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 .find(|(_, pn)| *pn == name)
                 .map_or(u32::MAX, |(id, _)| *id);
             ty.classifier = KotlinClassifier::TypeParameter { id, name };
+            ty.raw_class_id = None;
         }
         for arg in args {
             ty.arguments.push(self.decode_type_argument(arg, depth)?);
@@ -2148,7 +2162,7 @@ mod tests {
             KotlinEffectKind::ReturnsNotNull
         );
 
-        let mut reversed = standard.clone();
+        let mut reversed = standard;
         field_varint(5, 1, &mut reversed); // RETURNS_CONDITION
         assert_eq!(
             ctx.decode_effect(&reversed).unwrap().kind,
@@ -2321,5 +2335,55 @@ mod tests {
             default_method_desc([&string].into_iter(), Some(&unit), false).as_deref(),
             Some("(Ljava/lang/String;)V")
         );
+    }
+
+    #[test]
+    fn decode_type_populates_raw_class_id_only_for_dollar_names() {
+        struct RawNames(Vec<&'static str>);
+        impl NameTable for RawNames {
+            fn string(&self, index: u32) -> Option<SmolStr> {
+                self.0.get(index as usize).map(|s| SmolStr::new(*s))
+            }
+            fn class_name(&self, index: u32) -> Option<SmolStr> {
+                let raw = self.0.get(index as usize)?;
+                Some(crate::kotlin_metadata::class_id_to_stub(raw))
+            }
+            fn raw_class_name(&self, index: u32) -> Option<SmolStr> {
+                let raw = self.0.get(index as usize)?;
+                let trimmed = raw.strip_prefix('.').unwrap_or(raw);
+                let classes = trimmed.rsplit_once('/').map_or(trimmed, |(_, c)| c);
+                classes.contains('$').then(|| SmolStr::new(trimmed))
+            }
+        }
+        let names = RawNames(vec!["p/Outer.Inner", "p/Outer$1.Inner$2", "p/Foo$Bar"]);
+        let ctx = Ctx::new(&names, Flavor::Jvm);
+
+        let mut ordinary = Vec::new();
+        field_varint(6, 0, &mut ordinary);
+        let ty = ctx.decode_type(&ordinary, 0).unwrap();
+        assert_eq!(
+            ty.classifier,
+            KotlinClassifier::Class("p.Outer$Inner".into())
+        );
+        assert_eq!(ty.raw_class_id(), None);
+        assert!(std::mem::size_of::<KotlinTypeProjection>() <= 128);
+
+        let mut nested_dollar = Vec::new();
+        field_varint(6, 1, &mut nested_dollar);
+        let ty = ctx.decode_type(&nested_dollar, 0).unwrap();
+        assert_eq!(
+            ty.classifier,
+            KotlinClassifier::Class("p.Outer$1$Inner$2".into())
+        );
+        assert_eq!(ty.raw_class_id(), Some("p/Outer$1.Inner$2"));
+
+        let mut alias_dollar = Vec::new();
+        field_varint(12, 2, &mut alias_dollar);
+        let ty = ctx.decode_type(&alias_dollar, 0).unwrap();
+        assert_eq!(
+            ty.classifier,
+            KotlinClassifier::TypeAlias("p.Foo$Bar".into())
+        );
+        assert_eq!(ty.raw_class_id(), Some("p/Foo$Bar"));
     }
 }

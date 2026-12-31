@@ -96,7 +96,7 @@ Body {
     Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(17)) @Some(CstPtr { range: 328..332, kind: POSTFIX_EXPR })
     Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(26)) @Some(CstPtr { range: 374..431, kind: EXPR_STMT })
     Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(33)) @None
-    Idx::<Stmt<'_>>(7) = Stmt::Let(pat: Idx::<Pat<'_>>(8), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(34)), mut: false) @None
+    Idx::<Stmt<'_>>(7) = Stmt::Let(pat: Idx::<Pat<'_>>(8), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(34)), mut: true) @None
     Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(27)) @None
     Idx::<Stmt<'_>>(9) = Stmt::Let(pat: Idx::<Pat<'_>>(9), init: Some(Idx::<Expr<'_>>(28)), mut: false) @None
     Idx::<Stmt<'_>>(10) = Stmt::Expr(Idx::<Expr<'_>>(36)) @None

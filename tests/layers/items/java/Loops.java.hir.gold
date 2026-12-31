@@ -132,7 +132,7 @@ Body {
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 215..221, kind: DECLARATOR })
     Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(10)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(11)), mut: false) @None
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(11)), mut: true) @None
     Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(4)) @None
     Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(3), init: Some(Idx::<Expr<'_>>(5)), mut: false) @None
     Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(13)) @None

@@ -361,15 +361,6 @@ fn format_candidate_kind(kind: &CompletionCandidateKind<'_>) -> String {
         CompletionCandidateKind::Member { member_index, .. } => {
             format!("Member(#{member_index})")
         }
-        CompletionCandidateKind::Package(pkg) => {
-            let joined = pkg
-                .segments()
-                .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join(".");
-            format!("Package({joined})")
-        }
         CompletionCandidateKind::Extension { member_index, .. } => {
             format!("Extension(#{member_index})")
         }

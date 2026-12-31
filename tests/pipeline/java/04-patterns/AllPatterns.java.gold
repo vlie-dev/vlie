@@ -419,9 +419,9 @@ Body {
     Idx::<Pat<'_>>(3) = Pat::Wild @None
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(4)) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 188..199, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 207..218, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 227..238, kind: RETURN_STMT })
     Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 167..240, kind: SWITCH_STMT })
   ]
   exprs: [

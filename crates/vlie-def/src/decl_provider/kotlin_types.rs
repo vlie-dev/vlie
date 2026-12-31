@@ -9,16 +9,15 @@ use std::sync::Arc;
 use vlie_salsa::{Db, FileId, TypeId};
 use vlie_stubs::MemberKind;
 use vlie_stubs::kotlin_model::{
-    KotlinClassifier, KotlinMemberInfo, KotlinProperty, KotlinPropertyRole, KotlinType,
-    KotlinTypeParameter, KotlinTypeProjection, KotlinVariance,
+    KotlinAnnotationValue, KotlinClassifier, KotlinMemberInfo, KotlinModality, KotlinProperty,
+    KotlinPropertyRole, KotlinType, KotlinTypeParameter, KotlinTypeProjection, KotlinVariance,
 };
-
-use vlie_stubs::kotlin_model::KotlinModality;
 use vlie_types::constant::{Constant, UnsignedType};
 
 use crate::item_tree::{Name, Nullability, TypeRef, WildcardBound};
 
-use super::{SupertypeTypeArg, TypeDecl, TypeDeclKind, TypeParamDecl, map_kotlin_variance};
+use super::bytecode_mapping::map_kotlin_variance;
+use super::{SupertypeTypeArg, TypeDecl, TypeDeclKind, TypeParamDecl};
 
 /// What Kotlin metadata declares a class-file member to be.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -344,7 +343,7 @@ fn kotlin_constant_value(property: &KotlinProperty, value: Constant) -> Option<C
     Some(Constant::Unsigned(ty.from_bits(bits)))
 }
 
-pub(super) fn parameter(p: &KotlinTypeParameter) -> TypeParamDecl {
+fn parameter(p: &KotlinTypeParameter) -> TypeParamDecl {
     TypeParamDecl {
         name: Name::new(p.name.clone()),
         bounds: p.upper_bounds.iter().map(declared).collect(),
@@ -372,14 +371,88 @@ fn argument(arg: &KotlinTypeProjection) -> TypeRef {
     }
 }
 
+fn context_param_count(ty: &KotlinType) -> usize {
+    ty.annotations
+        .iter()
+        .find(|ann| ann.class == "kotlin.ContextFunctionTypeParams")
+        .and_then(|ann| {
+            ann.arguments
+                .iter()
+                .find(|(name, _)| name == "count")
+                .or_else(|| ann.arguments.first())
+        })
+        .and_then(|(_, val)| match val {
+            KotlinAnnotationValue::Int(n) => usize::try_from(*n).ok(),
+            _ => None,
+        })
+        .unwrap_or(0)
+}
+
+/// Decoded structural parts of a Kotlin metadata function type
+/// (`context(...) Receiver.(Params) -> Ret`), parameterized over the caller's
+/// lowered argument representation.
+pub(crate) struct DecodedFunctionType<T> {
+    pub(crate) context: Vec<T>,
+    pub(crate) receiver: Option<T>,
+    pub(crate) params: Vec<T>,
+    pub(crate) ret: T,
+    pub(crate) suspend: bool,
+}
+
+fn is_suspend_function_type(ty: &KotlinType) -> bool {
+    ty.suspend
+        || ty
+            .class_name()
+            .is_some_and(|name| name.starts_with("kotlin.coroutines.SuspendFunction"))
+}
+
+/// Splits a Kotlin metadata function type's lowered arguments (`values`, ordered
+/// `[context..., receiver?, params..., ret]`) into context parameters,
+/// optional extension receiver, value parameters, return type, and suspend
+/// flag. Returns `None` when `values` is empty.
+pub(crate) fn decode_function_type_parts<T>(
+    ty: &KotlinType,
+    mut values: Vec<T>,
+) -> Option<DecodedFunctionType<T>> {
+    let ret = values.pop()?;
+    let ctx_count = context_param_count(ty).min(values.len());
+    let context: Vec<T> = values.drain(..ctx_count).collect();
+    let mut values = values.into_iter();
+    let receiver = if ty.is_extension_function_type() {
+        values.next()
+    } else {
+        None
+    };
+    let params: Vec<T> = values.collect();
+    Some(DecodedFunctionType {
+        context,
+        receiver,
+        params,
+        ret,
+        suspend: is_suspend_function_type(ty),
+    })
+}
+
+/// Decodes a raw Kotlin metadata `ClassId` (such as `"p/Outer$1.Inner$2"` or
+/// `".Local$1"`) into `(package_segments, class_segments)`, preserving literal
+/// `$` characters inside class names while splitting packages on `/` and nested
+/// classes on `.`. Returns `None` when no class segment exists.
+pub(crate) fn decode_raw_class_id(raw: &str) -> Option<(Vec<&str>, Vec<&str>)> {
+    let raw = raw.strip_prefix('.').unwrap_or(raw);
+    let (pkg, classes) = match raw.rsplit_once('/') {
+        Some((pkg, classes)) => (pkg, classes),
+        None => ("", raw),
+    };
+    let class_segments: Vec<&str> = classes.split('.').filter(|s| !s.is_empty()).collect();
+    if class_segments.is_empty() {
+        return None;
+    }
+    let pkg_segments: Vec<&str> = pkg.split('/').filter(|s| !s.is_empty()).collect();
+    Some((pkg_segments, class_segments))
+}
+
 /// Converts a decoded Kotlin metadata type to its source-level declaration type.
 pub fn declared(ty: &KotlinType) -> TypeRef {
-    let path = match &ty.classifier {
-        KotlinClassifier::Class(name)
-        | KotlinClassifier::TypeAlias(name)
-        | KotlinClassifier::TypeParameter { name, .. } => name.as_str(),
-        KotlinClassifier::Unresolved => return TypeRef::Error,
-    };
     let nullable = if ty.flexible_upper_bound.is_some() {
         Nullability::Unknown
     } else if ty.nullable {
@@ -387,11 +460,31 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
     } else {
         Nullability::NotNull
     };
-    let mut segments = path.split(['.', '$']);
-    let Some(simple) = segments.next_back() else {
-        return TypeRef::Error;
+    let (qualifier, simple): (Box<[Name]>, &str) = match &ty.classifier {
+        KotlinClassifier::TypeParameter { name, .. } => (Box::default(), name.as_str()),
+        KotlinClassifier::Class(path) | KotlinClassifier::TypeAlias(path) => {
+            if let Some(raw) = ty.raw_class_id() {
+                let Some((pkg_segments, mut class_segments)) = decode_raw_class_id(raw) else {
+                    return TypeRef::Error;
+                };
+                let Some(simple) = class_segments.pop() else {
+                    return TypeRef::Error;
+                };
+                let qualifier: Box<[Name]> = pkg_segments
+                    .into_iter()
+                    .chain(class_segments)
+                    .map(Name::new)
+                    .collect();
+                (qualifier, simple)
+            } else {
+                super::bytecode_mapping::split_stub_type_path(path)
+            }
+        }
+        KotlinClassifier::Unresolved => return TypeRef::Error,
     };
-    let qualifier: Box<[_]> = segments.map(Name::new).collect();
+    if simple.is_empty() {
+        return TypeRef::Error;
+    }
     let mut qualifier_args = Vec::new();
     if ty.outer.is_some() {
         qualifier_args.resize_with(qualifier.len(), Box::default);
@@ -403,21 +496,16 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
         }
     }
     if ty.is_function_type() {
-        let mut values: Vec<_> = ty.function_arguments().into_iter().map(argument).collect();
-        // There is one argument at least, the result.
-        let result = values.pop().unwrap_or(TypeRef::Error);
-        let mut values = values.into_iter();
-        let receiver = if ty.is_extension_function_type() {
-            values.next().map(Box::new)
-        } else {
-            None
+        let values: Vec<_> = ty.function_arguments().into_iter().map(argument).collect();
+        let Some(decoded) = decode_function_type_parts(ty, values) else {
+            return TypeRef::Error;
         };
         return TypeRef::Function {
-            context: Box::default(),
-            receiver,
-            params: values.collect(),
-            ret: Box::new(result),
-            suspend: ty.suspend || simple.starts_with("SuspendFunction"),
+            context: decoded.context.into_boxed_slice(),
+            receiver: decoded.receiver.map(Box::new),
+            params: decoded.params.into_boxed_slice(),
+            ret: Box::new(decoded.ret),
+            suspend: decoded.suspend,
             nullable,
         };
     }
@@ -441,9 +529,22 @@ pub(super) fn declared_supertype<'a>(
     base: &str,
 ) -> Option<&'a KotlinType> {
     let platform = vlie_common::TargetPlatform::default();
+    let base_dotted: Option<String> = base.contains('$').then(|| base.replace('$', "."));
+    let base_norm = base_dotted.as_deref().unwrap_or(base);
     stub.kotlin_info.as_ref()?.supertypes.iter().find(|ty| {
-        matches!(&ty.classifier, KotlinClassifier::Class(name)
-                if name == base || super::jvm_mapped_name(name, platform) == base)
+        let KotlinClassifier::Class(name) = &ty.classifier else {
+            return false;
+        };
+        if name == base {
+            return true;
+        }
+        if name.contains('$') {
+            let dotted = name.replace('$', ".");
+            let mapped = super::jvm_mapped_name(&dotted, platform);
+            mapped != dotted && mapped == base_norm
+        } else {
+            super::jvm_mapped_name(name, platform) == base_norm
+        }
     })
 }
 
@@ -634,10 +735,7 @@ fn supertype_function_arg<'db>(
     jvm_arguments: &[SupertypeTypeArg<'db>],
     ty: &KotlinType,
 ) -> Option<SupertypeTypeArg<'db>> {
-    let suspend = ty.suspend
-        || ty
-            .class_name()
-            .is_some_and(|name| name.starts_with("kotlin.coroutines.SuspendFunction"));
+    let suspend = is_suspend_function_type(ty);
     let written_args = ty.function_arguments();
     let unwrapped_jvm: Vec<SupertypeTypeArg<'db>> = if suspend
         && let [leading @ .., penultimate, _] = jvm_arguments
@@ -657,23 +755,19 @@ fn supertype_function_arg<'db>(
     if unwrapped_jvm.len() != written_args.len() || unwrapped_jvm.is_empty() {
         return None;
     }
-    let mut values: Vec<SupertypeTypeArg<'db>> = unwrapped_jvm
+    let values: Vec<SupertypeTypeArg<'db>> = unwrapped_jvm
         .into_iter()
         .zip(written_args)
         .map(|(arg, written)| state_nullness(db, arg, written))
         .collect();
-    let ret = Arc::new(values.pop()?);
-    let mut values = values.into_iter();
-    let receiver = if ty.is_extension_function_type() {
-        values.next().map(Arc::new)
-    } else {
-        None
-    };
+    let decoded = decode_function_type_parts(ty, values)?;
+    let params: Arc<[SupertypeTypeArg<'db>]> =
+        decoded.context.into_iter().chain(decoded.params).collect();
     Some(SupertypeTypeArg::Function {
-        receiver,
-        params: values.collect(),
-        ret,
-        suspend,
+        receiver: decoded.receiver.map(Arc::new),
+        params,
+        ret: Arc::new(decoded.ret),
+        suspend: decoded.suspend,
     })
 }
 
@@ -692,338 +786,4 @@ fn is_kotlin_continuation(db: &dyn Db, class: TypeId<'_>) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
-
-    use super::*;
-    #[test]
-    fn nested_supertype_arguments_restore_recursively_but_raw_java_types_remain_raw() {
-        use vlie_stubs::{TypeArg, TypeRef};
-        let invariant = |ty| KotlinTypeProjection::Type {
-            variance: KotlinVariance::Invariant,
-            ty,
-        };
-        let mut list = KotlinType::class("kotlin.collections.List");
-        list.arguments
-            .push(invariant(KotlinType::class("kotlin.Nothing")));
-        let mut map = KotlinType::class("kotlin.collections.Map");
-        map.arguments = vec![
-            invariant(KotlinType::class("kotlin.String")),
-            invariant(list.clone()),
-        ];
-        let mut array = KotlinType::class("kotlin.Array");
-        array.arguments.push(invariant(map));
-        let raw_jvm_list = TypeRef::simple("java.util.List");
-        let jvm_string = TypeArg::Type(TypeRef::simple("java.lang.String"));
-        let jvm_map = TypeRef::generic(
-            "java.util.Map",
-            vec![
-                jvm_string.clone(),
-                TypeArg::Wildcard {
-                    bound: Some(raw_jvm_list.clone()),
-                },
-            ],
-        );
-        let recovered_list = TypeRef::generic(
-            "java.util.List",
-            vec![TypeArg::Type(TypeRef::simple("kotlin.Nothing"))],
-        );
-        let recovered = TypeRef::generic(
-            "java.util.Map",
-            vec![
-                jvm_string,
-                TypeArg::Wildcard {
-                    bound: Some(recovered_list.clone()),
-                },
-            ],
-        );
-        assert_eq!(
-            restore_erased_type(&TypeRef::array(jvm_map, 1), &array),
-            Some(TypeRef::array(recovered, 1)),
-        );
-        assert_eq!(restore_erased_type(&recovered_list, &list), None);
-        list.is_raw = true;
-        assert_eq!(restore_erased_type(&raw_jvm_list, &list), None);
-        assert_eq!(
-            restore_erased_argument(
-                &TypeArg::Wildcard { bound: None },
-                &KotlinTypeProjection::Star
-            ),
-            None,
-        );
-        let mut outer = KotlinType::class("p.Outer");
-        outer
-            .arguments
-            .push(invariant(KotlinType::class("kotlin.Nothing")));
-        let mut middle = KotlinType::class("p.Outer$Middle");
-        middle.outer = Some(Box::new(outer));
-        let mut inner = KotlinType::class("p.Outer$Middle$Inner");
-        inner.outer = Some(Box::new(middle));
-        let outer = TypeRef::generic(
-            "p.Outer",
-            vec![TypeArg::Type(TypeRef::simple("kotlin.Nothing"))],
-        );
-        let middle = TypeRef::inner("p.Outer$Middle", vec![], Some(outer));
-        let expected = TypeRef::inner("p.Outer$Middle$Inner", vec![], Some(middle));
-        assert_eq!(
-            restore_erased_type(&TypeRef::simple("p.Outer$Middle$Inner"), &inner),
-            Some(expected.clone()),
-        );
-        assert_eq!(vlie_stubs::kotlin_metadata_stub_type_ref(&inner), expected);
-    }
-
-    #[test]
-    fn compiler_nested_supertype_arguments_differ_by_language_view() {
-        let fixture = include_str!(
-            "../../../../tests/diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt"
-        );
-        let (_, classfile) = fixture
-            .split_once("// ===== file: classfiles/binary/Bad.class =====\n")
-            .expect("the compiler-produced nested erasure class");
-        let hex: String = classfile
-            .split("// ===== file:")
-            .next()
-            .expect("hexadecimal class file")
-            .split_whitespace()
-            .collect();
-        let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
-        assert!(
-            remainder.is_empty(),
-            "the fixture contains complete hexadecimal bytes"
-        );
-        let bytes: Vec<u8> = pairs
-            .iter()
-            .map(|pair| {
-                u8::from_str_radix(std::str::from_utf8(pair).expect("hexadecimal"), 16)
-                    .expect("byte")
-            })
-            .collect();
-        let stub = vlie_stubs::parse_class_from_bytes(&bytes).expect("compiler class file");
-        let mut fixture = TestDb::new();
-        fixture.add_kotlin("package binary; open class NestedResult<T>");
-        fixture.add_java("package java.util; public interface List<T> {}");
-        fixture.seal_workspace();
-        let db = fixture.db();
-        let superclass = crate::resolve_type_id(db, "binary", "NestedResult").expect("superclass");
-        let decl = Arc::new(TypeDecl::bytecode(
-            Arc::new(stub),
-            DeclOrigin::Bytecode,
-            vlie_stubs::ClassLocation {
-                jar_index: 0,
-                class_path: "binary/Bad.class".into(),
-            },
-        ));
-        let kotlin = decl.supertype_type_args(db, superclass);
-        let [
-            SupertypeTypeArg::Stated {
-                ty,
-                nullable: false,
-            },
-        ] = kotlin.as_ref()
-        else {
-            panic!("a declared nested list: {kotlin:?}");
-        };
-        let SupertypeTypeArg::Concrete(_, args, _) = ty.as_ref() else {
-            panic!("a concrete list: {ty:?}");
-        };
-        let [
-            SupertypeTypeArg::Stated {
-                ty,
-                nullable: false,
-            },
-        ] = args.as_ref()
-        else {
-            panic!("the erased Nothing argument must be restored: {args:?}");
-        };
-        assert!(
-            matches!(ty.as_ref(), SupertypeTypeArg::Concrete(base, _, _) if base.fqn_ref(db) == &FqName::from_segments("kotlin", &["Nothing"]))
-        );
-        let java = decl.with_jvm_view().supertype_type_args(db, superclass);
-        let [SupertypeTypeArg::Stated { ty, .. }] = java.as_ref() else {
-            panic!("the JVM nested list: {java:?}");
-        };
-        assert!(matches!(ty.as_ref(), SupertypeTypeArg::Concrete(_, args, _) if args.is_empty()));
-    }
-
-    #[test]
-    fn lowered_suspend_metadata_recovers_result_and_omits_continuation() {
-        let invariant = |ty| KotlinTypeProjection::Type {
-            variance: KotlinVariance::Invariant,
-            ty,
-        };
-        let mut continuation = KotlinType::class("kotlin.coroutines.Continuation");
-        continuation
-            .arguments
-            .push(invariant(KotlinType::class("kotlin.String")));
-        let mut any = KotlinType::class("kotlin.Any");
-        any.nullable = true;
-        let mut function = KotlinType::class("kotlin.Function1");
-        function.suspend = true;
-        function.arguments = vec![invariant(continuation), invariant(any)];
-        let TypeRef::Function {
-            params,
-            ret,
-            suspend,
-            ..
-        } = declared(&function)
-        else {
-            panic!("function")
-        };
-        assert!(suspend);
-        assert!(params.is_empty());
-        assert_eq!(*ret, declared(&KotlinType::class("kotlin.String")));
-    }
-
-    #[test]
-    fn nested_metadata_retains_nullable_arguments() {
-        let mut list = KotlinType::class("kotlin.collections.List");
-        let mut value = KotlinType::class("kotlin.String");
-        value.nullable = true;
-        list.arguments.push(KotlinTypeProjection::Type {
-            variance: KotlinVariance::Invariant,
-            ty: value,
-        });
-        let TypeRef::Named { type_args, .. } = declared(&list) else {
-            panic!("list")
-        };
-        assert!(matches!(
-            type_args[0],
-            TypeRef::Named {
-                nullable: Nullability::Nullable,
-                ..
-            }
-        ));
-    }
-
-    /// A `suspend` function type that gives another one, as kotlinc writes
-    /// it, converts each level once: at two conversions a level, this depth
-    /// would never end.
-    #[test]
-    fn a_nested_suspend_type_is_converted_once_per_level() {
-        const DEPTH: usize = 64;
-        let argument = |ty| KotlinTypeProjection::Type {
-            variance: KotlinVariance::Invariant,
-            ty,
-        };
-        let mut ty = KotlinType::class("kotlin.Int");
-        for _ in 0..DEPTH {
-            let mut continuation = KotlinType::class("kotlin.coroutines.Continuation");
-            continuation.arguments = vec![argument(ty)];
-            ty = KotlinType::class("kotlin.Function1");
-            ty.suspend = true;
-            ty.arguments = vec![
-                argument(continuation),
-                argument(KotlinType::class("kotlin.Any")),
-            ];
-        }
-        let mut declared = declared(&ty);
-        for _ in 0..DEPTH {
-            let TypeRef::Function {
-                params,
-                ret,
-                suspend: true,
-                ..
-            } = declared
-            else {
-                panic!("a suspend function type: {declared:?}");
-            };
-            assert!(params.is_empty());
-            declared = *ret;
-        }
-        assert!(matches!(declared, TypeRef::Named { name, .. } if name.as_str() == "Int"));
-    }
-
-    /// A class file writes `Supplier<List<String>>` for the Kotlin supertype
-    /// `Supplier<List<String?>>`, and only the metadata has the `?`.
-    #[test]
-    fn metadata_states_the_nullness_a_class_file_leaves_out() {
-        let db = TestDb::new();
-        let db = db.db();
-        let class = |package: &str, name: &str| {
-            let fqn = FqName::new(package.into(), Box::new([name.into()]));
-            TypeId::new(db, DeclOrigin::Bytecode, fqn)
-        };
-        let string = SupertypeTypeArg::Concrete(class("java.lang", "String"), Arc::from([]), None);
-        let list = |argument| {
-            SupertypeTypeArg::Concrete(class("java.util", "List"), Arc::from([argument]), None)
-        };
-        let invariant = |ty| KotlinTypeProjection::Type {
-            variance: KotlinVariance::Invariant,
-            ty,
-        };
-        let mut nullable = KotlinType::class("kotlin.String");
-        nullable.nullable = true;
-        let mut written = KotlinType::class("kotlin.collections.List");
-        written.arguments = vec![invariant(nullable.clone())];
-
-        assert_eq!(
-            state_nullness(db, list(string.clone()), &invariant(written)),
-            list(string.clone().stated(true)).stated(false)
-        );
-        nullable.flexible_upper_bound = Some(Box::new(nullable.clone()));
-        assert_eq!(
-            state_nullness(db, string.clone(), &invariant(nullable)),
-            string,
-            "a platform type states no nullness"
-        );
-    }
-
-    #[test]
-    fn metadata_recovers_suspend_extension_function_in_supertype_argument() {
-        let db = TestDb::new();
-        let db = db.db();
-        let class = |package: &str, name: &str| {
-            let fqn = FqName::new(package.into(), Box::new([name.into()]));
-            TypeId::new(db, DeclOrigin::Bytecode, fqn)
-        };
-        let box_arg = SupertypeTypeArg::Concrete(class("p", "Box"), Arc::from([]), None);
-        let int_arg =
-            SupertypeTypeArg::Concrete(class("java.lang", "Integer"), Arc::from([]), None);
-        let str_arg = SupertypeTypeArg::Concrete(class("java.lang", "String"), Arc::from([]), None);
-        let obj_arg = SupertypeTypeArg::Concrete(class("java.lang", "Object"), Arc::from([]), None);
-        let cont_arg = SupertypeTypeArg::Concrete(
-            class("kotlin.coroutines", "Continuation"),
-            Arc::from([SupertypeTypeArg::Super(Arc::new(str_arg.clone()))]),
-            None,
-        );
-        let jvm_fn = SupertypeTypeArg::Concrete(
-            class("kotlin.jvm.functions", "Function3"),
-            Arc::from([
-                SupertypeTypeArg::Super(Arc::new(box_arg.clone())),
-                SupertypeTypeArg::Super(Arc::new(int_arg.clone())),
-                SupertypeTypeArg::Super(Arc::new(cont_arg)),
-                SupertypeTypeArg::Extends(Arc::new(obj_arg)),
-            ]),
-            None,
-        );
-
-        let invariant = |ty| KotlinTypeProjection::Type {
-            variance: KotlinVariance::Invariant,
-            ty,
-        };
-        let mut written = KotlinType::class("kotlin.Function2");
-        written.suspend = true;
-        written
-            .annotations
-            .push(vlie_stubs::kotlin_model::KotlinAnnotation {
-                class: "kotlin.ExtensionFunctionType".into(),
-                arguments: Vec::new(),
-            });
-        written.arguments = vec![
-            invariant(KotlinType::class("p.Box")),
-            invariant(KotlinType::class("kotlin.Int")),
-            invariant(KotlinType::class("kotlin.String")),
-        ];
-
-        assert_eq!(
-            state_nullness(db, jvm_fn, &invariant(written)),
-            SupertypeTypeArg::Function {
-                receiver: Some(Arc::new(box_arg.stated(false))),
-                params: Arc::from([int_arg.stated(false)]),
-                ret: Arc::new(str_arg.stated(false)),
-                suspend: true,
-            }
-            .stated(false)
-        );
-    }
-}
+mod tests;

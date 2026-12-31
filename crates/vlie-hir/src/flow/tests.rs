@@ -529,3 +529,490 @@ fn java_selected_label_group_has_only_its_guard_as_a_failure_path() {
         }]
     );
 }
+
+#[test]
+fn flow_skeleton_of_body_includes_local_class_points() {
+    let (mut fixture, file) = vlie_salsa::TestDb::single_java(
+        "class A { void f() { class Local {} Object o = new Object() {}; } }",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let tree = vlie_def::queries::item_tree(db, file);
+    let func = crate::file_functions(db, file)
+        .into_iter()
+        .find(|f| {
+            f.function_item(db, tree)
+                .is_some_and(|item| item.name.as_str() == "f")
+        })
+        .unwrap();
+    let source = crate::function_body(db, func);
+    let cached = flow_skeleton(db, func);
+    let synthetic = FlowSkeleton::of_body(&source, false);
+    assert_eq!(synthetic, *cached);
+    let local_point = FlowPoint::Class(InnerClass::Local(0));
+    let anon_point = FlowPoint::Class(InnerClass::Anonymous(0));
+    assert!(
+        synthetic
+            .edges()
+            .any(|(from, edge)| from == local_point || edge.target == local_point),
+        "expected FlowPoint::Class(Local(0)) in synthetic skeleton"
+    );
+    assert!(
+        synthetic
+            .edges()
+            .any(|(from, edge)| from == anon_point || edge.target == anon_point),
+        "expected FlowPoint::Class(Anonymous(0)) in synthetic skeleton"
+    );
+}
+
+#[test]
+fn flow_plan_blocks_jumps_across_plain_kotlin_local_function() {
+    let (mut fixture, file) = vlie_salsa::TestDb::single_kotlin(
+        "fun f(flag: Boolean) { \
+         outer@ while (flag) { \
+             fun local() { if (flag) return; break@outer }; \
+             val anon = fun() { if (flag) return; continue@outer }; \
+             local(); anon() \
+         } }",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let func = crate::file_functions(db, file)[0];
+    let source = crate::function_body(db, func);
+    let graph = flow_skeleton(db, func);
+
+    let lambdas: Vec<_> = source
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| match expr {
+            Expr::Lambda { signature, .. } => {
+                assert!(
+                    signature.is_none(),
+                    "expected plain signatureless local/anonymous function"
+                );
+                Some(id)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lambdas.len(), 2);
+
+    for (id, expr) in source.body.exprs.iter() {
+        match expr {
+            Expr::Break { .. } | Expr::Continue { .. }
+                if source
+                    .source_map
+                    .expr_source(id)
+                    .is_some_and(Option::is_some) =>
+            {
+                assert_eq!(graph.jump_targets().owner(id), None);
+            }
+            Expr::Return { target: None, .. } => {
+                let reached = graph.reachable(enter(id), |kind| kind != FlowEdgeKind::Dead);
+                assert!(
+                    lambdas
+                        .iter()
+                        .any(|&lam| reached.contains(&FlowPoint::LambdaReturn(lam))),
+                    "unlabeled return inside plain local/anon fun must target LambdaReturn"
+                );
+                assert!(!reached.contains(&FlowPoint::ReturnExit));
+            }
+            _ => {}
+        }
+    }
+
+    // Synthetic BodyWithSourceMap marking local_funs without CST pointers.
+    let mut bwsm = BodyWithSourceMap {
+        body: Body::default(),
+        source_map: crate::BodySourceMap::default(),
+        scopes: crate::BodyScopes::empty(),
+    };
+    let ret = bwsm.body.exprs.alloc(Expr::Return {
+        value: None,
+        target: None,
+    });
+    let brk = bwsm.body.exprs.alloc(Expr::Break {
+        label: None,
+        value: None,
+    });
+    let s1 = bwsm.body.stmts.alloc(crate::Stmt::Expr(ret));
+    let s2 = bwsm.body.stmts.alloc(crate::Stmt::Expr(brk));
+    let fn_body = bwsm.body.exprs.alloc(Expr::Block {
+        stmts: Box::new([s1, s2]),
+        tail: None,
+        label: None,
+    });
+    let local_fn = bwsm.body.exprs.alloc(Expr::Lambda {
+        params: Box::new([]),
+        param_types: Box::new([]),
+        return_type: None,
+        body: fn_body,
+        label: None,
+        signature: None,
+    });
+    bwsm.source_map.local_funs.insert(local_fn);
+    let lp = bwsm.body.exprs.alloc(Expr::Loop {
+        body: local_fn,
+        step: None,
+        label: None,
+    });
+    bwsm.body.body_expr = Some(lp);
+    let synth_graph = FlowSkeleton::of_body(&bwsm, true);
+    assert_eq!(synth_graph.jump_targets().owner(brk), None);
+    let reached = synth_graph.reachable(enter(ret), |kind| kind != FlowEdgeKind::Dead);
+    assert!(reached.contains(&FlowPoint::LambdaReturn(local_fn)));
+    assert!(!reached.contains(&FlowPoint::ReturnExit));
+}
+
+#[test]
+fn cyclic_pattern_is_irrefutable_and_each_pat_expr_terminate() {
+    let mut body: Body<'static> = Body::default();
+    let binding = body.bindings.alloc(crate::Binding {
+        name: smol_str::SmolStr::new_inline("x"),
+        is_mutable: false,
+        annotations: Box::new([]),
+    });
+    let p_or = body.pats.alloc(Pat::Missing);
+    body.pats[p_or] = Pat::Or(Box::new([p_or]));
+
+    let p_bind = body.pats.alloc(Pat::Missing);
+    body.pats[p_bind] = Pat::Bind {
+        binding,
+        subpat: Some(p_bind),
+    };
+
+    let p_destr = body.pats.alloc(Pat::Missing);
+    body.pats[p_destr] = Pat::Destructure {
+        type_ref: None,
+        fields: Box::new([p_destr]),
+    };
+
+    assert!(!body.pattern_is_irrefutable(p_or));
+
+    let mut exprs = Vec::new();
+    each_pat_expr(&body, p_or, |e| exprs.push(e));
+    each_pat_expr(&body, p_bind, |e| exprs.push(e));
+    each_pat_expr(&body, p_destr, |e| exprs.push(e));
+    assert!(exprs.is_empty());
+
+    let scrutinee = body.exprs.alloc(Expr::Missing);
+    let arm_body = body.exprs.alloc(Expr::Missing);
+    let match_expr = body.exprs.alloc(Expr::Match {
+        scrutinee,
+        arms: Box::new([crate::MatchArm {
+            pat: p_or,
+            guard: None,
+            body: arm_body,
+            falls_through: false,
+        }]),
+        is_expression: false,
+    });
+    body.body_expr = Some(match_expr);
+    let graph = FlowSkeleton::of_raw_body(&body, true);
+    assert!(graph.control(HirNode::Expr(match_expr)).is_some());
+}
+
+#[test]
+fn switch_group_local_class_placement_matches_cached_and_synthetic() {
+    for source in [
+        "class A { void f(int k) { switch (k) { case 1: class L {} break; } } }",
+        "class A { void f(int k) { switch (k) { case 1: case 2: class L {} break; } } }",
+    ] {
+        let (mut fixture, file) = vlie_salsa::TestDb::single_java(source);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let tree = vlie_def::queries::item_tree(db, file);
+        let func = crate::file_functions(db, file)
+            .into_iter()
+            .find(|f| {
+                f.function_item(db, tree)
+                    .is_some_and(|item| item.name.as_str() == "f")
+            })
+            .expect("method f");
+        let lowered = crate::function_body(db, func);
+        let cached = flow_skeleton(db, func);
+        let synthetic = FlowSkeleton::of_body(&lowered, false);
+        assert_eq!(synthetic, *cached, "source: {source}");
+
+        let (_, Expr::Match { arms, .. }) = lowered
+            .body
+            .exprs
+            .iter()
+            .find(|(_, expr)| matches!(expr, Expr::Match { .. }))
+            .expect("switch expr")
+        else {
+            unreachable!()
+        };
+        let group_body = arms[0].body;
+        assert_eq!(
+            lowered.source_map.expr_source(group_body),
+            Some(&None),
+            "colon-form switch group block must remain synthetic in expr_map_back: {source}"
+        );
+        assert!(
+            !lowered
+                .source_map
+                .block_scope_range_in_body(group_body)
+                .is_empty(),
+            "colon-form switch group block must record a non-empty block_scope_range_in_body: {source}"
+        );
+
+        let local_point = FlowPoint::Class(InnerClass::Local(0));
+        for (label, skeleton) in [("cached", &*cached), ("synthetic", &synthetic)] {
+            let Some(FlowControl::Block { points, .. }) =
+                skeleton.control(HirNode::Expr(group_body))
+            else {
+                panic!("expected FlowControl::Block on switch group body ({label})");
+            };
+            assert!(
+                points
+                    .iter()
+                    .any(|&(from, to)| from == local_point && to == local_point),
+                "expected FlowPoint::Class(Local(0)) inside switch group block ({label}) for: {source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn reachable_budget_exhaustion_falls_back_soundly_and_guards_cyclic_routes() {
+    // Build 17 nested `loop { try { if (c) break; } finally { <inner> }; break; }`
+    // frames so each level multiplies pending `FlowContext` routes by 2
+    // (2^17 = 131_072 > MAX_REACHABLE_STATES = 65_536), forcing the
+    // context-free fallback while keeping the synthetic HIR tiny.
+    let mut body: Body<'static> = Body::default();
+    let sentinel = body.exprs.alloc(Expr::Literal(crate::Literal {
+        kind: crate::LiteralKind::Int(99),
+    }));
+    let mut inner = sentinel;
+    for _ in 0..17 {
+        let cond = body.exprs.alloc(Expr::Literal(crate::Literal {
+            kind: crate::LiteralKind::Bool(true),
+        }));
+        let brk_in_try = body.exprs.alloc(Expr::Break {
+            label: None,
+            value: None,
+        });
+        let if_brk = body.exprs.alloc(Expr::If {
+            condition: cond,
+            then_branch: brk_in_try,
+            else_branch: None,
+        });
+        let try_expr = body.exprs.alloc(Expr::Try {
+            body: if_brk,
+            catches: Box::new([]),
+            finally: Some(inner),
+            resource: None,
+        });
+        let brk_after = body.exprs.alloc(Expr::Break {
+            label: None,
+            value: None,
+        });
+        let s1 = body.stmts.alloc(crate::Stmt::Expr(try_expr));
+        let s2 = body.stmts.alloc(crate::Stmt::Expr(brk_after));
+        let loop_body = body.exprs.alloc(Expr::Block {
+            stmts: Box::new([s1, s2]),
+            tail: None,
+            label: None,
+        });
+        inner = body.exprs.alloc(Expr::Loop {
+            body: loop_body,
+            step: None,
+            label: None,
+        });
+    }
+    body.body_expr = Some(inner);
+    let graph = FlowSkeleton::of_raw_body(&body, false);
+    let reached = graph.reachable(FlowPoint::BodyEntry, |kind| kind != FlowEdgeKind::Dead);
+    assert!(
+        reached.is_budget_exhausted(),
+        "17-deep try/finally must set budget_exhausted"
+    );
+    assert!(
+        reached.contains(&enter(sentinel)),
+        "fallback walk must soundly reach innermost finally sentinel"
+    );
+    assert!(
+        reached.contains(&FlowPoint::BodyExit),
+        "fallback walk must soundly reach BodyExit"
+    );
+    let exc_reached = graph.reachable_with_potential_exceptions(FlowPoint::BodyEntry);
+    assert!(
+        exc_reached.is_budget_exhausted(),
+        "17-deep try/finally with potential exceptions must set budget_exhausted"
+    );
+
+    // A small graph must not exhaust the reachability budget, and a closure
+    // declared before a later write must reach that write via
+    // `reachable_with_potential_exceptions`.
+    let (mut small_fixture, small_file) = vlie_salsa::TestDb::single_kotlin(
+        "fun f() { var x = 0; val lam = { x }; try { throw RuntimeException() } finally { x = 1 } }",
+    );
+    small_fixture.seal_workspace();
+    let small_db = small_fixture.db();
+    let small_func = crate::file_functions(small_db, small_file)[0];
+    let small_source = crate::function_body(small_db, small_func);
+    let small_graph = flow_skeleton(small_db, small_func);
+    let small_lambda = small_source
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| matches!(expr, Expr::Lambda { .. }).then_some(id))
+        .expect("lambda");
+    let small_write = small_source
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| matches!(expr, Expr::Assign { .. }).then_some(id))
+        .expect("assign");
+    let small_normal =
+        small_graph.reachable(FlowPoint::BodyEntry, |kind| kind != FlowEdgeKind::Dead);
+    assert!(!small_normal.is_budget_exhausted());
+    let small_exc = small_graph
+        .reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(small_lambda)));
+    assert!(!small_exc.is_budget_exhausted());
+    assert!(small_exc.contains(&FlowPoint::Exit(HirNode::Expr(small_write))));
+
+    // Cyclic duplicate `(clause, route)` re-entry must not grow `FlowContext`.
+    let clause = sentinel;
+    let ctx = FlowContext::default().push_unique((clause, 0));
+    let again = ctx.push_unique((clause, 0));
+    assert_eq!(ctx, again);
+    assert_eq!(again.as_slice(), &[(clause, 0)]);
+}
+
+#[test]
+fn nested_anonymous_classes_do_not_misattribute_inner_to_outer() {
+    let source = "\
+class Outer { Outer(Object o) {} }
+class Inner {}
+class Host {
+    void f() {
+        Object o = new Outer(new Inner() {}) {};
+    }
+}";
+    let (mut fixture, file) = vlie_salsa::TestDb::single_java(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let tree = vlie_def::queries::item_tree(db, file);
+    let func = crate::file_functions(db, file)
+        .into_iter()
+        .find(|f| {
+            f.function_item(db, tree)
+                .is_some_and(|item| item.name.as_str() == "f")
+        })
+        .expect("method f");
+    let lowered = crate::function_body(db, func);
+    let cached = flow_skeleton(db, func);
+    let synthetic = FlowSkeleton::of_body(&lowered, false);
+    assert_eq!(synthetic, *cached);
+
+    // Force the unmatched fallback path in `anonymous_classes_in_body` by
+    // clearing the forward `expr_map` while keeping `expr_map_back` and
+    // `declaration_site` intact, verifying `Inner` (smaller ExprId) is never
+    // stolen by `Outer`.
+    let mut unmatched_source = (*lowered).clone();
+    unmatched_source.source_map.expr_map.clear();
+    let matched = anonymous_classes_in_body(&unmatched_source);
+    assert_eq!(matched.len(), 2);
+    for (index, info) in unmatched_source.body.anonymous_classes.iter().enumerate() {
+        let decl_range = info
+            .declaration_site
+            .as_ref()
+            .expect("declaration_site")
+            .range_in_body();
+        let (expr_id, tid) = unmatched_source
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match *expr {
+                Expr::NewAnonymous {
+                    anonymous_type_id, ..
+                } if unmatched_source.source_map.expr_range_in_body(id) == decl_range => {
+                    Some((id, anonymous_type_id))
+                }
+                _ => None,
+            })
+            .expect("matching NewAnonymous expression");
+        assert_eq!(
+            matched.get(&tid),
+            Some(&InnerClass::Anonymous(index as u32)),
+            "anonymous class {index} mismatched for expr {expr_id:?}"
+        );
+    }
+    assert_eq!(FlowSkeleton::of_body(&unmatched_source, false), *cached);
+}
+
+#[test]
+fn unmatched_anonymous_class_sweep_is_sub_quadratic() {
+    use rowan::{TextRange, TextSize};
+    use vlie_common::SyntaxKind;
+    use vlie_def::{Name, TypeRef};
+
+    let n: u32 = 512;
+    let mut db = vlie_salsa::TestDb::new();
+    let (_, file_id) = db.add_java("class Host { void f() {} }");
+    let func = FunctionLoc::of_member(db.db(), file_id, vlie_def::ItemLoc::top_level(0), 0);
+
+    // Build `n` deeply nested anonymous class declarations whose `NewAnonymous`
+    // expressions have strictly contained ranges (1 byte shorter than each
+    // `declaration_site`) and no forward `expr_map` entry, exercising the
+    // sorted stack sweep and small-to-large `BinaryHeap` merge.
+    let mut bwsm = BodyWithSourceMap {
+        body: Body::default(),
+        source_map: crate::BodySourceMap::default(),
+        scopes: crate::BodyScopes::empty(),
+    };
+    let mut anons = Vec::with_capacity(n as usize);
+    let mut expected_tids = Vec::with_capacity(n as usize);
+    let span = n * 4;
+    for i in 0..n {
+        let start = i * 2;
+        let end = span - i * 2;
+        let decl_range = TextRange::new(TextSize::from(start), TextSize::from(end));
+        let expr_range = TextRange::new(TextSize::from(start), TextSize::from(end - 1));
+        let tid = crate::anonymous_class_type_id(db.db(), func, i);
+        expected_tids.push(tid);
+        let expr_id = bwsm.body.exprs.alloc(Expr::NewAnonymous {
+            base_type: TypeRef::named([], Name::new("Object")),
+            args: Box::new([]),
+            type_args: Box::new([]),
+            anonymous_type_id: tid,
+            outer: None,
+        });
+        bwsm.source_map.expr_map_back.insert(
+            expr_id,
+            Some(crate::CstPtr::new(expr_range, SyntaxKind::NEW_EXPR)),
+        );
+        anons.push(crate::AnonymousClassInfo {
+            base_type: TypeRef::named([], Name::new("Object")),
+            other_supertypes: Box::new([]),
+            diamond: false,
+            qualified: false,
+            declaration_site: Some(crate::CstPtr::new(decl_range, SyntaxKind::NEW_EXPR)),
+            methods: Box::new([]),
+            bodies: crate::InnerBodies::default(),
+        });
+    }
+    bwsm.body.anonymous_classes = anons.into_boxed_slice();
+
+    ANON_MATCH_STEPS.with(|c| c.set(0));
+    let matched = anonymous_classes_in_body(&bwsm);
+    let steps = ANON_MATCH_STEPS.with(std::cell::Cell::get);
+
+    assert_eq!(matched.len(), n as usize);
+    for (i, tid) in expected_tids.into_iter().enumerate() {
+        assert_eq!(
+            matched.get(&tid),
+            Some(&InnerClass::Anonymous(i as u32)),
+            "nested anonymous class {i} mismatched"
+        );
+    }
+    // Quadratic matching on 512 nested ranges takes ~131_072 comparisons;
+    // the sorted stack sweep + small-to-large merge completes in O(N log N).
+    assert!(
+        steps < (n as usize) * 20,
+        "expected sub-quadratic sweep steps, got {steps} for n={n}"
+    );
+}

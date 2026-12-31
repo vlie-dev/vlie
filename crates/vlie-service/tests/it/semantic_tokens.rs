@@ -120,7 +120,7 @@ fun run() {
     var «b|vd» = «a|vr»
     «b|vm» = «a|vr»
     println(«b|v»)
-    consume { («c|vdr», «d|vdr») -> println(c + d) }
+    consume { («c|vdr», «d|vdr») -> println(«c|vr» + «d|vr») }
 }
 "#,
     );

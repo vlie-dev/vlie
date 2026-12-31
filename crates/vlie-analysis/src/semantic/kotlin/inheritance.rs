@@ -349,10 +349,7 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
 
             // K16001: `by` delegation must target an interface. The checks of
             // the supertype itself follow, as kotlinc reports both.
-            if has_by
-                && !kind.is_interface_like()
-                && !matches!(kind, DeclKind::TypeAlias | DeclKind::Error)
-            {
+            if has_by && !kind.is_interface_like() && !matches!(kind, DeclKind::Error) {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KDelegationNotToInterface,
                     ty.text_range(),

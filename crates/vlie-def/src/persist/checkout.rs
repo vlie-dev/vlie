@@ -101,10 +101,23 @@ impl CheckoutStore {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn with_worktree(store: Arc<Store>, worktree: &str) -> Arc<Self> {
+        Arc::new(Self {
+            store,
+            checkout: Checkout::new(Path::new(worktree)),
+            worktree: SmolStr::new(worktree),
+        })
+    }
+
     /// `path` relative to the worktree, or as it is outside the worktree,
     /// where it stays absolute and never equals a relative one.
-    fn below<'a>(&self, path: &'a str) -> &'a str {
-        match path.strip_prefix(self.worktree.as_str()) {
+    pub(super) fn below<'a>(&self, path: &'a str) -> &'a str {
+        let worktree = self.worktree.trim_end_matches('/');
+        if worktree.is_empty() && !self.worktree.is_empty() {
+            return path.strip_prefix('/').unwrap_or(path);
+        }
+        match path.strip_prefix(worktree) {
             Some("") => "",
             Some(rest) => rest.strip_prefix('/').unwrap_or(path),
             None => path,

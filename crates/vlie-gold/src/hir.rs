@@ -239,14 +239,7 @@ fn format_body<'db>(
         for (id, expr) in body.exprs.iter() {
             let ptr = source_map.expr_source(id);
             let ptr_str = format_source(ptr, body_base);
-            writeln!(
-                s,
-                "    {:?} = {:?}{}",
-                id,
-                ExprDebug(expr, body_base),
-                ptr_str
-            )
-            .unwrap();
+            writeln!(s, "    {:?} = {:?}{}", id, ExprDebug(expr), ptr_str).unwrap();
         }
         writeln!(s, "  ]").unwrap();
     }
@@ -345,7 +338,6 @@ impl<'a, 'db> Debug for PatDebug<'a, 'db> {
                 write!(f, ", fields: {:?})", fields)
             }
             Pat::Or(ids) => write!(f, "Pat::Or({:?})", ids),
-            Pat::Path(p) => write!(f, "Pat::Path({:?})", p),
         }
     }
 }
@@ -378,7 +370,7 @@ impl<'a, 'db> Debug for StmtDebug<'a, 'db> {
     }
 }
 
-struct ExprDebug<'a, 'db>(&'a Expr<'db>, rowan::TextSize);
+struct ExprDebug<'a, 'db>(&'a Expr<'db>);
 
 impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -665,17 +657,6 @@ impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
             Expr::Synchronized { lock, body } => {
                 write!(f, "Expr::Synchronized({:?}, {:?})", lock, body)
             }
-            Expr::SuspendPoint(id) => write!(f, "Expr::SuspendPoint({:?})", id),
-            Expr::Dynamic(id) => write!(f, "Expr::Dynamic({:?})", id),
-            Expr::Opaque { expr, repr } => {
-                write!(f, "Expr::Opaque({:?}, {:?})", expr, repr)
-            }
-            Expr::Foreign(ptr) => write!(
-                f,
-                "Expr::Foreign(CstPtr {{ range: {:?}, kind: {:?} }})",
-                ptr.file_range(self.1),
-                ptr.kind(),
-            ),
             Expr::StringConcat(ids) => write!(f, "Expr::StringConcat({:?})", ids),
             Expr::Spread(id) => write!(f, "Expr::Spread({:?})", id),
             Expr::Annotated { expr, annotations } => {

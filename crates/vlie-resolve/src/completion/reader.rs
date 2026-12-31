@@ -156,6 +156,7 @@ pub(super) struct CompletionReader<'a, 'db> {
     bwsm: &'a BodyWithSourceMap<'db>,
     constants: Option<OnDemandConstants<'a, 'db>>,
     skeleton: Arc<FlowSkeleton<'db>>,
+    has_switch_exprs: bool,
     pub(super) state: RegionState<'db>,
     /// Consulted on demand for switches with no default, enhanced written
     /// label, completing arm, or reachable break (JLS 14.11.2).
@@ -195,6 +196,15 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
         bwsm: &'a BodyWithSourceMap<'db>,
         skeleton: Arc<FlowSkeleton<'db>>,
     ) -> Self {
+        let has_switch_exprs = skeleton.controls().any(|(_, control)| {
+            matches!(
+                control,
+                FlowControl::Match {
+                    is_expression: true,
+                    ..
+                }
+            )
+        });
         Self {
             db,
             fim,
@@ -202,6 +212,7 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
             bwsm,
             constants: None,
             skeleton,
+            has_switch_exprs,
             state: RegionState::default(),
             is_enhanced: &|_| false,
         }
@@ -244,8 +255,16 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
     ) {
         match read {
             Read::Expr(expr, entered) => {
-                let roots = Self::region_operands(graph, expr);
+                if !self.has_switch_exprs {
+                    self.enter_region(graph, expr, entered, pending, result);
+                    return;
+                }
+                let roots = self.region_operands(graph, expr);
                 let mut arms = Self::operand_arms(graph, roots);
+                if arms.is_empty() {
+                    self.enter_region(graph, expr, entered, pending, result);
+                    return;
+                }
                 arms.reverse();
                 self.read_operand_arm(
                     graph,
@@ -264,15 +283,23 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
                 tests::STATEMENTS_READ.set(tests::STATEMENTS_READ.get() + 1);
                 self.state.reachable.push(stmt);
                 if matches!(self.bwsm.body.stmts[stmt], Stmt::Let { .. }) {
-                    let mut arms =
-                        Self::operand_arms(graph, graph.children(HirNode::Stmt(stmt)).to_vec());
-                    arms.reverse();
-                    pending.push(Read::OperandRegions(OperandRegions {
-                        region: None,
-                        entered,
-                        remaining: arms,
-                        given: false,
-                    }));
+                    if !self.has_switch_exprs {
+                        *result = entered;
+                    } else {
+                        let mut arms =
+                            Self::operand_arms(graph, graph.children(HirNode::Stmt(stmt)).to_vec());
+                        if arms.is_empty() {
+                            *result = entered;
+                        } else {
+                            arms.reverse();
+                            pending.push(Read::OperandRegions(OperandRegions {
+                                region: None,
+                                entered,
+                                remaining: arms,
+                                given: false,
+                            }));
+                        }
+                    }
                 } else if let Some(expr) = Self::statement_expression(graph, stmt) {
                     pending.push(Read::Expr(expr, entered));
                 } else {
@@ -336,6 +363,9 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
                 self.state.targets.pop();
                 *result = result.or(Liveness::from(self.breaks_to(expr)));
             }
+            // Mirrors javac `Flow.AliveAnalyzer.visitIf`: both an explicit
+            // `else` branch and an absent `else` start a fresh `Alive` path
+            // even when the `if` itself was reached in `Recovery`.
             Read::AfterThen(Some(other)) => {
                 pending.push(Read::AfterElse(*result));
                 pending.push(Read::Expr(other, Liveness::Alive));
@@ -538,10 +568,11 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
     }
 
     /// Value operands of a region, excluding independently evaluated
-    /// statements. Conditions and monitor locks are evaluated before their
-    /// bodies, so switch expression jumps in those operands reach the
-    /// enclosing region just as jumps in local initializers do.
-    fn region_operands(graph: &FlowSkeleton<'db>, expr: ExprId<'db>) -> Vec<HirNode<'db>> {
+    /// statements. Conditions, loop tests, `try` header operands, and monitor
+    /// locks are evaluated outside the contained statements, so switch
+    /// expression jumps in those operands reach the enclosing region just as
+    /// jumps in local initializers do.
+    fn region_operands(&self, graph: &FlowSkeleton<'db>, expr: ExprId<'db>) -> Vec<HirNode<'db>> {
         let node = HirNode::Expr(expr);
         match graph.control(node) {
             Some(FlowControl::If { condition, .. }) => vec![HirNode::Expr(*condition)],
@@ -551,13 +582,76 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
                 is_expression: false,
                 ..
             }) => Self::match_operands(graph, node, arms).collect(),
-            Some(
-                FlowControl::Block { .. }
-                | FlowControl::Loop { .. }
-                | FlowControl::Try { .. }
-                | FlowControl::Lambda { .. },
-            ) => Vec::new(),
+            Some(FlowControl::Loop { body, step, .. }) => {
+                let mut operands = Vec::new();
+                if let Some((test, _)) = self.loop_test(graph, *body, *step)
+                    && let Some(cond) = Self::loop_condition_expr(graph, test)
+                {
+                    operands.push(HirNode::Expr(cond));
+                }
+                if let Some(step) = *step
+                    && !self.bwsm.body.loop_condition_tests.contains(&step)
+                {
+                    if let Some(FlowControl::Block { stmts, .. }) =
+                        graph.control(HirNode::Expr(step))
+                    {
+                        operands.extend(
+                            stmts
+                                .iter()
+                                .filter_map(|&s| Self::statement_expression(graph, s))
+                                .map(HirNode::Expr),
+                        );
+                    } else {
+                        operands.push(HirNode::Expr(step));
+                    }
+                }
+                operands
+            }
+            Some(FlowControl::Try {
+                body,
+                catches,
+                finally,
+                ..
+            }) => graph
+                .children(node)
+                .iter()
+                .copied()
+                .filter(|child| {
+                    let child_expr = child.as_expr();
+                    child_expr != Some(*body)
+                        && child_expr != *finally
+                        && !child_expr.is_some_and(|e| catches.contains(&e))
+                })
+                .collect(),
+            Some(FlowControl::Block { .. } | FlowControl::Lambda { .. }) => Vec::new(),
             _ => vec![node],
+        }
+    }
+
+    fn loop_test(
+        &self,
+        graph: &FlowSkeleton<'db>,
+        body: ExprId<'db>,
+        step: Option<ExprId<'db>>,
+    ) -> Option<(ExprId<'db>, bool)> {
+        let is_test = |expr: &ExprId<'db>| self.bwsm.body.loop_condition_tests.contains(expr);
+        if let Some(do_test) = step.filter(is_test) {
+            return Some((do_test, true));
+        }
+        let Some(FlowControl::Block { stmts, .. }) = graph.control(HirNode::Expr(body)) else {
+            return None;
+        };
+        let test = Self::statement_expression(graph, *stmts.first()?).filter(is_test)?;
+        Some((test, false))
+    }
+
+    fn loop_condition_expr(graph: &FlowSkeleton<'db>, test: ExprId<'db>) -> Option<ExprId<'db>> {
+        let Some(FlowControl::If { condition, .. }) = graph.control(HirNode::Expr(test)) else {
+            return None;
+        };
+        match graph.control(HirNode::Expr(*condition)) {
+            Some(FlowControl::Not(value)) => Some(*value),
+            _ => Some(*condition),
         }
     }
 
@@ -578,6 +672,9 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
     /// independently controlled arm owns its own statements, and shared
     /// synthetic expressions are read only once in the surrounding region.
     fn operand_arms(graph: &FlowSkeleton<'db>, mut work: Vec<HirNode<'db>>) -> Vec<ExprId<'db>> {
+        if work.is_empty() {
+            return Vec::new();
+        }
         let mut arms = Vec::new();
         let mut visited = FxHashSet::default();
         while let Some(node) = work.pop() {
@@ -805,7 +902,7 @@ impl<'a, 'db> CompletionReader<'a, 'db> {
                     }
                 }
                 Pat::Or(pats) => pending.extend(pats.iter().copied()),
-                Pat::Wild | Pat::Missing | Pat::Path(_) => {}
+                Pat::Wild | Pat::Missing => {}
             }
         }
         false

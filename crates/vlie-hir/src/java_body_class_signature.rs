@@ -9,7 +9,7 @@
 
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
-use vlie_parser::SyntaxNode;
+use vlie_parser::{SyntaxElement, SyntaxNode};
 use vlie_salsa::{Db, SourceFile, TypeId};
 
 /// Where in a body class's declaration a signature type is written, which
@@ -74,6 +74,10 @@ pub fn java_body_class_signatures<'db>(
         .chain(crate::file_field_initializers(db, file));
     for func in bodies {
         let body = &crate::function_body(db, func).body;
+        if body.local_classes.is_empty() && body.anonymous_classes.is_empty() {
+            continue;
+        }
+        let base = crate::body_base_offset(db, func);
         let local = body
             .local_classes
             .iter()
@@ -81,11 +85,7 @@ pub fn java_body_class_signatures<'db>(
             .filter_map(|(i, info)| {
                 let index = u32::try_from(i).ok()?;
                 let tid = crate::local_class_type_id(db, body, func, index)?;
-                Some((
-                    tid,
-                    info.declaration_site
-                        .node_in_file(&root, crate::body_base_offset(db, func)),
-                ))
+                Some((tid, info.declaration_site.node_in_file(&root, base)))
             });
         let anonymous = body
             .anonymous_classes
@@ -96,9 +96,7 @@ pub fn java_body_class_signatures<'db>(
                 let tid = crate::anonymous_class_type_id(db, func, index);
                 Some((
                     tid,
-                    info.declaration_site
-                        .as_ref()?
-                        .node_in_file(&root, crate::body_base_offset(db, func)),
+                    info.declaration_site.as_ref()?.node_in_file(&root, base),
                 ))
             });
         for (class, decl) in local.chain(anonymous) {
@@ -189,32 +187,16 @@ fn signature_types_in(
             && !node
                 .parent()
                 .is_some_and(|p| p.kind() == SyntaxKind::CLASS_TYPE);
-        // Skip a CLASS_TYPE wrapping a nested parameterized qualifier
-        // (`Outer<T>.Inner`), whose qualifier is not a flat segment list.
-        if is_outer_class_type && !node.children().any(|c| c.kind() == SyntaxKind::CLASS_TYPE) {
+        if is_outer_class_type {
             let mut names = Vec::new();
             let mut segments = Vec::new();
-            for name_ref in node.children().filter(|c| c.kind() == SyntaxKind::NAME_REF) {
-                if let Some(ident) = name_ref
-                    .children_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .find(|t| t.kind() == SyntaxKind::IDENT)
-                {
-                    names.push(SmolStr::new(vlie_parser::identifier_name(ident.text())));
-                    segments.push(name_ref.text_range());
-                }
-            }
+            let mut dots = Vec::new();
+            collect_class_type_segments(&node, &mut names, &mut segments, &mut dots);
             if !segments.is_empty() {
-                let dots = node
-                    .children_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .filter(|t| t.kind() == SyntaxKind::DOT)
-                    .map(|t| t.text_range().start())
-                    .collect();
                 out.push(BodyClassSignatureType {
                     names: names.into_boxed_slice(),
                     segments: segments.into_boxed_slice(),
-                    dots,
+                    dots: dots.into_boxed_slice(),
                     member_type_params: member_type_params.into(),
                     place,
                 });
@@ -241,5 +223,80 @@ fn signature_types_in(
             children.extend(node.children());
             stack.extend(children.drain(..).rev());
         }
+    }
+}
+
+/// Flatten the `NAME_REF` segments and separating `.` tokens of a `CLASS_TYPE`
+/// (including any directly nested qualifier `CLASS_TYPE` such as `Outer<T>.Inner`)
+/// in source order without descending into type-argument lists.
+fn collect_class_type_segments(
+    root: &SyntaxNode,
+    names: &mut Vec<SmolStr>,
+    segments: &mut Vec<rowan::TextRange>,
+    dots: &mut Vec<rowan::TextSize>,
+) {
+    let mut stack: Vec<SyntaxElement> = vec![SyntaxElement::Node(root.clone())];
+    let mut children = Vec::new();
+    while let Some(elem) = stack.pop() {
+        match elem {
+            SyntaxElement::Node(node) if node.kind() == SyntaxKind::CLASS_TYPE => {
+                children.clear();
+                children.extend(node.children_with_tokens());
+                stack.extend(children.drain(..).rev());
+            }
+            SyntaxElement::Node(name_ref) if name_ref.kind() == SyntaxKind::NAME_REF => {
+                if let Some(ident) = name_ref
+                    .children_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .find(|t| t.kind() == SyntaxKind::IDENT)
+                {
+                    names.push(SmolStr::new(vlie_parser::identifier_name(ident.text())));
+                    segments.push(name_ref.text_range());
+                }
+            }
+            SyntaxElement::Token(tok) if tok.kind() == SyntaxKind::DOT => {
+                dots.push(tok.text_range().start());
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smol_str::SmolStr;
+    use vlie_salsa::TestDb;
+
+    use super::java_body_class_signatures;
+
+    #[test]
+    fn java_body_class_signatures_preserves_parameterized_outer_qualifier() {
+        let source = "\
+class Outer<T> {
+    class Inner {}
+    void m() {
+        class Local {
+            Outer<String>.Inner f;
+        }
+    }
+}
+";
+        let (mut db, sf) = TestDb::single_java(source);
+        db.seal_workspace();
+        let sigs = java_body_class_signatures(db.db(), sf);
+        assert_eq!(sigs.len(), 1);
+        let paths: Vec<Vec<&str>> = sigs[0]
+            .1
+            .iter()
+            .map(|sig| sig.names.iter().map(SmolStr::as_str).collect())
+            .collect();
+        assert!(
+            paths.contains(&vec!["Outer", "Inner"]),
+            "expected Outer.Inner in {paths:?}"
+        );
+        assert!(
+            paths.contains(&vec!["String"]),
+            "expected type argument String in {paths:?}"
+        );
     }
 }

@@ -437,10 +437,10 @@ Body {
     Idx::<Pat<'_>>(3) = Pat::Wild @None
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(8)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(14)) @None
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 95..138, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 138..163, kind: YIELD_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 183..208, kind: YIELD_STMT })
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(14)) @Some(CstPtr { range: 229..254, kind: YIELD_STMT })
     Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(17)) @Some(CstPtr { range: 47..265, kind: RETURN_STMT })
   ]
   exprs: [
@@ -490,8 +490,8 @@ Body {
     Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 304..397, kind: DECLARATOR })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 346..356, kind: YIELD_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 377..386, kind: YIELD_STMT })
     Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(9)), mut: true) @Some(CstPtr { range: 304..397, kind: DECLARATOR })
   ]
   exprs: [

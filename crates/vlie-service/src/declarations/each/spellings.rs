@@ -109,7 +109,7 @@ impl Declared<'_> {
                 && !jvm.pinned
                 && matches!(
                     jvm.kind,
-                    jvm_names::JvmNameKind::Method { .. }
+                    jvm_names::JvmNameKind::Method
                         | jvm_names::JvmNameKind::Getter
                         | jvm_names::JvmNameKind::Setter
                 )

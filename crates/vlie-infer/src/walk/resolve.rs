@@ -358,7 +358,7 @@ pub(super) fn infer_path<'db>(
                             m.kind,
                             vlie_def::MemberDeclKind::Field { .. }
                                 | vlie_def::MemberDeclKind::Property { .. }
-                                | vlie_def::MemberDeclKind::EnumConstant { .. }
+                                | vlie_def::MemberDeclKind::EnumConstant
                         )
                     });
                 is_field_like.then_some(*owner)
@@ -1703,7 +1703,7 @@ pub(super) fn kotlin_property_hidden_for_use<'db>(
         }
         let decl = ctx.type_decl(*base);
         let member = declared_value_member(ctx, &decl, name, site_scope)?;
-        if matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant { .. }) {
+        if matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant) {
             return None;
         }
         Some((
@@ -2110,7 +2110,7 @@ pub(super) fn member_property_stability<'db>(
         } else {
             let decl = ctx.type_decl(owner);
             let member = decl.member(ctx.db, member_index)?;
-            if matches!(member.kind, MemberDeclKind::EnumConstant { .. }) {
+            if matches!(member.kind, MemberDeclKind::EnumConstant) {
                 return Some(Ok(()));
             }
             if !in_source && !decl.member_is_kotlin_property(ctx.db, member_index) {
@@ -6328,7 +6328,7 @@ fn classify_classifier_value<'db>(
             CompanionFact::Absent => ClassifierValue::NoCompanion,
             CompanionFact::Unknown => ClassifierValue::Unknown,
         },
-        DeclKind::TypeAlias | DeclKind::Error => ClassifierValue::Unknown,
+        DeclKind::Error => ClassifierValue::Unknown,
     }
 }
 
@@ -6563,7 +6563,7 @@ fn enum_constant_member<'db>(
         .members_by_name(ctx.db, &vlie_def::Name::new(name))
         .iter()
         .find(|m| {
-            matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. })
+            matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant)
                 && vlie_resolve::is_kotlin_member_available(
                     ctx.db,
                     tid,
@@ -6814,7 +6814,7 @@ pub(super) fn is_read_candidate<'db>(
                         member.kind,
                         MemberDeclKind::Field { .. }
                             | MemberDeclKind::Property { .. }
-                            | MemberDeclKind::EnumConstant { .. }
+                            | MemberDeclKind::EnumConstant
                     ) || super::java_property::is_direct_read_accessor(ctx, *owner, &member)
                 })
         }
@@ -6894,9 +6894,7 @@ pub(super) fn resolve_when_shorthand<'db>(
                 && ctx
                     .type_decl(*owner)
                     .member(ctx.db, *member_index)
-                    .is_some_and(|m| {
-                        matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. })
-                    })
+                    .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant))
         }
         ResolvedName::Type(tid) => {
             leaves.contains(&vlie_def::canonical_in_view(ctx.db, ctx.view, *tid))

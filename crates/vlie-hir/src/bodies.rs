@@ -283,16 +283,54 @@ fn annotation_base(
         .map(Into::into)
 }
 
+/// Cached declaration syntax pointers for `file`, indexed by [`FileAstId`].
+#[salsa::tracked(lru = 128, returns(clone))]
+pub(crate) fn declaration_ptrs(
+    db: &dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+) -> std::sync::Arc<[crate::CstPtr]> {
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let ptrs: std::sync::Arc<[crate::CstPtr]> =
+        vlie_def::declaration_nodes(&root, file.language(db))
+            .iter()
+            .map(|node| crate::CstPtr::new(node.text_range(), node.kind()))
+            .collect();
+    #[cfg(test)]
+    {
+        DECLARATION_PTRS_BUILDS.with(|c| c.set(c.get() + 1));
+        DECLARATION_PTRS_VISITS.with(|c| c.set(c.get() + ptrs.len()));
+    }
+    ptrs
+}
+
+#[cfg(test)]
+thread_local! {
+    static DECLARATION_PTRS_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static DECLARATION_PTRS_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Resolve the declaration node for `id` in `root` via the cached per-file
+/// [`declaration_ptrs`] query in `O(depth)`.
+pub(crate) fn declaration_node_in_file(
+    db: &dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+    root: &SyntaxNode,
+    id: FileAstId,
+) -> Option<SyntaxNode> {
+    declaration_ptrs(db, file)
+        .get(id.0 as usize)?
+        .node_in_file(root, rowan::TextSize::default())
+}
+
 /// Keep the file-position projection independent of the item tree and HIR.
 #[salsa::tracked(lru = 128, returns(clone))]
 fn declaration_starts(
     db: &dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
 ) -> std::sync::Arc<[u32]> {
-    let root = vlie_parser::queries::full_cst(db, file).cst();
-    vlie_def::declaration_nodes(&root, file.language(db))
+    declaration_ptrs(db, file)
         .iter()
-        .map(|node| node.text_range().start().into())
+        .map(|ptr| ptr.start_in_body().into())
         .collect()
 }
 
@@ -318,17 +356,47 @@ pub fn body_syntax(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<row
         .max()
         .unwrap_or(base);
     let span = rowan::TextRange::new(base, end);
-    let node = root
-        .covering_element(span)
-        .into_node()
-        .or_else(|| root.covering_element(span).parent())?;
-    let anchor = node
-        .ancestors()
-        .find(|node| node.text_range().start() == base)?;
+    if !root.text_range().contains_range(span) {
+        return None;
+    }
+    let node = if span.is_empty() {
+        vlie_parser::positioning::token_at_offset(&root, base)
+            .right_biased()
+            .and_then(|token| token.parent())?
+    } else {
+        match root.covering_element(span) {
+            rowan::NodeOrToken::Node(node) => node,
+            rowan::NodeOrToken::Token(token) => token.parent()?,
+        }
+    };
+    let anchor = node.ancestors().find(|ancestor| {
+        ancestor.text_range().start() == base && !is_leading_decl_part(ancestor.kind())
+    })?;
     Some(anchor.green().to_owned())
 }
 
+/// Syntax kinds that can share a declaration's start offset as a leading child
+/// when a bodyless declaration's span is empty (`end == base`).
+fn is_leading_decl_part(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::MODIFIER_LIST
+            | SyntaxKind::ANNOTATION
+            | SyntaxKind::KT_MODIFIER_LIST
+            | SyntaxKind::KT_ANNOTATION
+            | SyntaxKind::KT_ANNOTATION_ENTRY
+            | SyntaxKind::KT_CONTEXT_RECEIVER_LIST
+            | SyntaxKind::PRIMITIVE_TYPE
+            | SyntaxKind::CLASS_TYPE
+            | SyntaxKind::ARRAY_TYPE
+            | SyntaxKind::TYPE_PARAM_LIST
+            | SyntaxKind::NAME_REF
+            | SyntaxKind::KT_NAME_REF
+    )
+}
+
 pub(crate) fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, cap: usize) {
+    declaration_ptrs::set_lru_capacity(db, cap);
     declaration_starts::set_lru_capacity(db, cap);
     body_syntax::set_lru_capacity(db, cap);
     body_base_offset_value::set_lru_capacity(db, cap);
@@ -820,11 +888,9 @@ pub fn inner_class_bodies<'db>(
         let anonymous =
             (0..member_body.body.anonymous_classes.len()).map(|i| InnerClass::Anonymous(i as u32));
         let local = (0..member_body.body.local_classes.len()).map(|i| InnerClass::Local(i as u32));
-        let nested: Vec<_> = anonymous
-            .chain(local)
-            .flat_map(|inner| class_member_bodies(db, member, &member_body.body, inner))
-            .collect();
-        out.extend(nested);
+        for inner in anonymous.chain(local) {
+            out.extend(class_member_bodies(db, member, &member_body.body, inner));
+        }
     }
     out
 }
@@ -858,4 +924,182 @@ fn member_field_initializers<'db>(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::SyntaxKind;
+    use vlie_def::queries::item_tree;
+    use vlie_parser::SyntaxNode;
+    use vlie_salsa::TestDb;
+
+    use super::{
+        DECLARATION_PTRS_BUILDS, DECLARATION_PTRS_VISITS, body_syntax, declaration_node_in_file,
+        declaration_ptrs, file_functions,
+    };
+    use crate::function_body;
+
+    #[test]
+    fn declaration_ptrs_recomputes_on_edit() {
+        let initial = "class C { void a() {} void b() {} }";
+        let (mut db, file) = TestDb::single_java(initial);
+        db.seal_workspace();
+
+        DECLARATION_PTRS_BUILDS.with(|c| c.set(0));
+        DECLARATION_PTRS_VISITS.with(|c| c.set(0));
+
+        let (first_ptrs, b_id) = {
+            let db = db.db();
+            let funcs = file_functions(db, file);
+            assert!(funcs.len() >= 2);
+            for func in funcs {
+                let _ = function_body(db, func);
+            }
+            let ptrs = declaration_ptrs(db, file);
+            assert_eq!(DECLARATION_PTRS_BUILDS.with(std::cell::Cell::get), 1);
+            assert_eq!(
+                DECLARATION_PTRS_VISITS.with(std::cell::Cell::get),
+                ptrs.len()
+            );
+            let root = vlie_parser::queries::full_cst(db, file).cst();
+            let tree = item_tree(db, file);
+            let vlie_def::Item::Class(cls) = &tree.items[0] else {
+                panic!("expected class");
+            };
+            let vlie_def::MemberItem::Method(b) = &cls.members[1] else {
+                panic!("expected method b");
+            };
+            let node = declaration_node_in_file(db, file, &root, b.ast_id).expect("b node");
+            assert_eq!(node.kind(), SyntaxKind::METHOD_DECL);
+            assert!(node.text().to_string().contains("b()"));
+            (ptrs, b.ast_id)
+        };
+
+        // Shifting the declaration updates `declaration_ptrs` and keeps lookup accurate.
+        let edited = "    class C { void a() {} void b() {} }";
+        db.set_file_text(file, edited);
+        let db = db.db();
+        for func in file_functions(db, file) {
+            let _ = function_body(db, func);
+        }
+        let second_ptrs = declaration_ptrs(db, file);
+        assert_ne!(first_ptrs, second_ptrs);
+        assert_eq!(DECLARATION_PTRS_BUILDS.with(std::cell::Cell::get), 2);
+        assert_eq!(
+            DECLARATION_PTRS_VISITS.with(std::cell::Cell::get),
+            2 * second_ptrs.len()
+        );
+        let root = vlie_parser::queries::full_cst(db, file).cst();
+        let node = declaration_node_in_file(db, file, &root, b_id).expect("shifted b node");
+        assert_eq!(node.kind(), SyntaxKind::METHOD_DECL);
+        assert!(node.text().to_string().contains("b()"));
+
+        // Verify Kotlin `file_annotation_bodies` across all 5 positions
+        // (`@file`, top-level fun, class, property, method) reuse a single
+        // `declaration_ptrs` build and recompute cleanly on edit.
+        let kt_initial = "\
+@file:A(1)
+annotation class A(val v: Int)
+@A(2) fun top() {}
+@A(3) class Holder {
+    @A(4) val p: Int = 0
+    @A(5) fun m() {}
+}
+";
+        let (mut kdb, kfile) = TestDb::single_kotlin(kt_initial);
+        kdb.seal_workspace();
+        DECLARATION_PTRS_BUILDS.with(|c| c.set(0));
+        DECLARATION_PTRS_VISITS.with(|c| c.set(0));
+        let collect_vals = |db: &dyn vlie_salsa::Db| -> Vec<i64> {
+            super::file_annotation_bodies(db, kfile)
+                .into_iter()
+                .map(|func| {
+                    let body = &function_body(db, func).body;
+                    let Some(crate::Expr::Block { stmts, .. }) =
+                        body.body_expr.map(|e| &body.exprs[e])
+                    else {
+                        panic!("annotation body must be a block");
+                    };
+                    let crate::Stmt::Expr(expr) = body.stmts[stmts[0]] else {
+                        panic!("annotation value must be an expr");
+                    };
+                    match body.exprs[expr] {
+                        crate::Expr::Literal(crate::Literal {
+                            kind: crate::LiteralKind::Int(n),
+                        }) => n,
+                        _ => panic!("expected int literal"),
+                    }
+                })
+                .collect()
+        };
+        {
+            let db = kdb.db();
+            assert_eq!(collect_vals(db), vec![1, 2, 3, 4, 5]);
+            let ptrs = declaration_ptrs(db, kfile);
+            assert_eq!(DECLARATION_PTRS_BUILDS.with(std::cell::Cell::get), 1);
+            assert_eq!(
+                DECLARATION_PTRS_VISITS.with(std::cell::Cell::get),
+                ptrs.len()
+            );
+        }
+        let kt_edited = format!("    {kt_initial}");
+        kdb.set_file_text(kfile, &kt_edited);
+        {
+            let db = kdb.db();
+            assert_eq!(collect_vals(db), vec![1, 2, 3, 4, 5]);
+            let ptrs = declaration_ptrs(db, kfile);
+            assert_eq!(DECLARATION_PTRS_BUILDS.with(std::cell::Cell::get), 2);
+            assert_eq!(
+                DECLARATION_PTRS_VISITS.with(std::cell::Cell::get),
+                2 * ptrs.len()
+            );
+        }
+    }
+
+    #[test]
+    fn body_syntax_on_annotated_abstract_method_returns_declaration_not_annotation() {
+        let java = "\
+abstract class C {
+    @Deprecated
+    abstract void foo();
+}
+";
+        let (mut db, file) = TestDb::single_java(java);
+        db.seal_workspace();
+        let db = db.db();
+        let tree = item_tree(db, file);
+        let func = file_functions(db, file)
+            .into_iter()
+            .find(|f| {
+                f.function_item(db, tree)
+                    .is_some_and(|item| item.name.as_str() == "foo")
+            })
+            .expect("abstract method foo");
+        let green = body_syntax(db, func).expect("method syntax");
+        let node = SyntaxNode::new_root(green);
+        assert_eq!(node.kind(), SyntaxKind::METHOD_DECL);
+        assert!(node.text().to_string().contains("foo()"));
+
+        let kotlin = "\
+abstract class C {
+    @Deprecated(\"old\")
+    abstract fun foo()
+}
+";
+        let (mut kdb, kfile) = TestDb::single_kotlin(kotlin);
+        kdb.seal_workspace();
+        let kdb = kdb.db();
+        let ktree = item_tree(kdb, kfile);
+        let kfunc = file_functions(kdb, kfile)
+            .into_iter()
+            .find(|f| {
+                f.function_item(kdb, ktree)
+                    .is_some_and(|item| item.name.as_str() == "foo")
+            })
+            .expect("abstract kotlin fun foo");
+        let kgreen = body_syntax(kdb, kfunc).expect("kotlin method syntax");
+        let knode = SyntaxNode::new_root(kgreen);
+        assert_eq!(knode.kind(), SyntaxKind::KT_FUN_DECL);
+        assert!(knode.text().to_string().contains("fun foo()"));
+    }
 }

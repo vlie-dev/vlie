@@ -7,7 +7,7 @@
 //! ([`crate::Body::annotation_values`]), whose scopes they resolve in.
 
 use vlie_common::SyntaxKind;
-use vlie_parser::ast::java::modifier_annotations;
+use vlie_parser::ast::java::{self, modifier_annotations};
 use vlie_parser::ast::kotlin::KtExpr;
 use vlie_parser::{AstNode, SyntaxNode};
 
@@ -173,7 +173,7 @@ pub(super) fn collect_java_exprs(
             }
             Work::ElementValue(node) => match node.kind() {
                 SyntaxKind::ANNOTATION => stack.push(Work::Annotation(node)),
-                SyntaxKind::BLOCK | SyntaxKind::IF_STMT | SyntaxKind::ERROR => {}
+                kind if java::Stmt::can_cast(kind) => {}
                 _ => exprs.push(node),
             },
         }
@@ -187,6 +187,13 @@ pub(super) fn collect_kotlin_args(
     annotations: &[SyntaxNode],
 ) -> Vec<(Option<SyntaxNode>, SyntaxNode)> {
     let mut args = Vec::new();
+    let push_arg = |args: &mut Vec<(Option<SyntaxNode>, SyntaxNode)>, arg: SyntaxNode| {
+        if let Some(expr) = super::kt_value_arg_expr(&arg) {
+            args.push((Some(expr), arg));
+        } else if let Some(error) = arg.children().find(|c| c.kind() == SyntaxKind::ERROR) {
+            args.push((Some(error), arg));
+        }
+    };
     for annotation in annotations {
         if annotation.kind() != SyntaxKind::KT_ANNOTATION {
             continue;
@@ -198,7 +205,7 @@ pub(super) fn collect_kotlin_args(
                         .children()
                         .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
                     {
-                        args.push((super::kt_value_arg_expr(&arg), arg));
+                        push_arg(&mut args, arg);
                     }
                 }
                 SyntaxKind::KT_ANNOTATION_ENTRY => {
@@ -210,7 +217,7 @@ pub(super) fn collect_kotlin_args(
                             .children()
                             .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
                         {
-                            args.push((super::kt_value_arg_expr(&arg), arg));
+                            push_arg(&mut args, arg);
                         }
                     }
                 }
@@ -311,4 +318,70 @@ fn lower_values<'db>(
         values.extend(lower_java::driver::run_annotation_exprs(ctx, java_exprs));
     }
     values
+}
+
+#[cfg(test)]
+mod tests {
+    use rowan::GreenNodeBuilder;
+    use vlie_common::SyntaxKind;
+    use vlie_parser::SyntaxNode;
+
+    use super::{collect_java_exprs, lower_annotation_values};
+    use crate::lower::test_support::{raw, with_ctx};
+    use crate::{Expr, Stmt};
+
+    #[test]
+    fn malformed_java_annotation_keeps_error_node_and_skips_statement_child() {
+        // Synthetic CST: `@A(<ERROR>, return 1;)` containing both an `ERROR`
+        // child and a `RETURN_STMT` child inside `ANNOTATION_ELEM`.
+        let mut b = GreenNodeBuilder::new();
+        b.start_node(raw(SyntaxKind::ANNOTATION));
+        b.token(raw(SyntaxKind::AT), "@");
+        b.start_node(raw(SyntaxKind::NAME_REF));
+        b.token(raw(SyntaxKind::IDENT), "A");
+        b.finish_node();
+        b.token(raw(SyntaxKind::L_PAREN), "(");
+        b.start_node(raw(SyntaxKind::ANNOTATION_ELEM));
+        b.start_node(raw(SyntaxKind::ERROR));
+        b.token(raw(SyntaxKind::COMMA), ",");
+        b.finish_node();
+        b.start_node(raw(SyntaxKind::RETURN_STMT));
+        b.token(raw(SyntaxKind::RETURN_KW), "return");
+        b.start_node(raw(SyntaxKind::LITERAL_EXPR));
+        b.token(raw(SyntaxKind::INT_LITERAL), "1");
+        b.finish_node();
+        b.token(raw(SyntaxKind::SEMICOLON), ";");
+        b.finish_node();
+        b.finish_node(); // ANNOTATION_ELEM
+        b.token(raw(SyntaxKind::R_PAREN), ")");
+        b.finish_node(); // ANNOTATION
+        let annotation = SyntaxNode::new_root(b.finish());
+
+        let collected = collect_java_exprs(std::slice::from_ref(&annotation), &[]);
+        assert_eq!(
+            collected.len(),
+            1,
+            "must keep ERROR element value and skip RETURN_STMT"
+        );
+        assert_eq!(collected[0].kind(), SyntaxKind::ERROR);
+
+        with_ctx(|ctx| {
+            let block = lower_annotation_values(ctx, std::slice::from_ref(&annotation), &[])
+                .expect("ERROR annotation value must lower to a block");
+            let Expr::Block { ref stmts, .. } = ctx.exprs[block] else {
+                panic!("expected block");
+            };
+            assert_eq!(stmts.len(), 1);
+            let Stmt::Expr(expr) = ctx.stmts[stmts[0]] else {
+                panic!("expected expr stmt");
+            };
+            assert!(matches!(ctx.exprs[expr], Expr::Missing));
+            let kind = ctx
+                .source_map
+                .expr_source(expr)
+                .and_then(Option::as_ref)
+                .map(|ptr| ptr.kind());
+            assert_eq!(kind, Some(SyntaxKind::ERROR));
+        });
+    }
 }

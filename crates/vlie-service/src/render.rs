@@ -465,7 +465,7 @@ pub(crate) fn member_signature<'db>(
             });
         let generic = decl
             .member_generic_signature(db, member.index)
-            .map(|(params, _)| {
+            .map(|params| {
                 params
                     .iter()
                     .filter(|p| !arguments.contains_key(p.name.as_str()))

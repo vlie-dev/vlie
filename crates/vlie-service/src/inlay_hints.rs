@@ -396,12 +396,7 @@ impl<'db> Hinter<'_, 'db> {
                     self.bindings_of(*field, out);
                 }
             }
-            Pat::Missing
-            | Pat::Wild
-            | Pat::Literal(_)
-            | Pat::TypeTest { .. }
-            | Pat::Or(_)
-            | Pat::Path(_) => {}
+            Pat::Missing | Pat::Wild | Pat::Literal(_) | Pat::TypeTest { .. } | Pat::Or(_) => {}
         }
     }
 

@@ -191,6 +191,9 @@ fn record_later_writes<'db>(
     }
     for (closure, scope) in forks {
         let reached = graph.reachable_with_potential_exceptions(closure);
+        if reached.budget_exhausted {
+            continue;
+        }
         for &(expr, binding) in &writes {
             let captures_binding = closures.declared_in.get(&binding).is_some_and(|&declared| {
                 bwsm.scopes.strictly_encloses(declared, scope)
@@ -510,4 +513,75 @@ fn lambda_boundary_scope<'db>(
 ) -> Option<ScopeIdx<'db>> {
     let scope = *scopes.expr_scopes.get(&lambda_body)?;
     scopes.lambda_scopes(scope).next()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_captured_mutated_locals;
+    use vlie_hir::flow::{FlowPoint, flow_skeleton};
+    use vlie_hir::{Expr, HirNode, file_functions, function_body};
+    use vlie_salsa::TestDb;
+
+    fn nested_try_finally_kotlin(depth: usize) -> String {
+        let mut inner = String::from("x = 1");
+        for _ in 0..depth {
+            inner = format!("while (c) {{ try {{ if (c) break }} finally {{ {inner} }}; break }}");
+        }
+        format!(
+            "fun f(c: Boolean) {{\n    var x: Any? = \"\"\n    val lam = {{ x }}\n    {inner}\n}}\n"
+        )
+    }
+
+    #[test]
+    fn later_writes_record_exact_routes_and_skip_on_budget_exhaustion() {
+        // Shallow graph: exact context-sensitive walk records the later write.
+        let shallow_src = nested_try_finally_kotlin(1);
+        let (mut shallow_db, shallow_file) = TestDb::single_kotlin(&shallow_src);
+        shallow_db.seal_workspace();
+        let db = shallow_db.db();
+        let func = file_functions(db, shallow_file)[0];
+        let bwsm = function_body(db, func);
+        let graph = flow_skeleton(db, func);
+        let lambda = bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| matches!(expr, Expr::Lambda { .. }).then_some(id))
+            .expect("lambda");
+        let reached =
+            graph.reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(lambda)));
+        assert!(!reached.is_budget_exhausted());
+        let captured = compute_captured_mutated_locals(db, func, &bwsm);
+        assert!(
+            !captured.later.is_empty(),
+            "exact non-exhausted route must record later write"
+        );
+
+        // Deeply nested try/finally graph: budget exhaustion skips later writes
+        // so infeasible context-free routes cannot emit false-positive errors.
+        let deep_src = nested_try_finally_kotlin(17);
+        let (mut deep_db, deep_file) = TestDb::single_kotlin(&deep_src);
+        deep_db.seal_workspace();
+        let db = deep_db.db();
+        let func = file_functions(db, deep_file)[0];
+        let bwsm = function_body(db, func);
+        let graph = flow_skeleton(db, func);
+        let lambda = bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| matches!(expr, Expr::Lambda { .. }).then_some(id))
+            .expect("lambda");
+        let reached =
+            graph.reachable_with_potential_exceptions(FlowPoint::Exit(HirNode::Expr(lambda)));
+        assert!(
+            reached.is_budget_exhausted(),
+            "17-deep try/finally must exhaust reachability budget"
+        );
+        let captured = compute_captured_mutated_locals(db, func, &bwsm);
+        assert!(
+            captured.later.is_empty(),
+            "budget-exhausted closure must not record speculative later writes"
+        );
+    }
 }

@@ -533,7 +533,7 @@ fn resolved_source_level(
         };
         let decl = vlie_def::type_decl_from(db, loc.file, member.owner);
         let field = decl.member(db, member.index)?;
-        if matches!(field.kind, vlie_def::MemberDeclKind::EnumConstant { .. }) {
+        if matches!(field.kind, vlie_def::MemberDeclKind::EnumConstant) {
             return Some(SmolStr::new(field.name.as_str()));
         }
     }

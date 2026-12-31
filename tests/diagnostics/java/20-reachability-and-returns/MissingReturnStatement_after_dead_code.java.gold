@@ -159,4 +159,4 @@ J20006    SwitchExpressionCompletesNormally    Control can reach the end of this
 J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  106:17..106:30  "while (c) { }"
 J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  117:17..117:30  "while (c) { }"
 J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  119:9..119:10  "}"
-J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  127:17..127:22  "run()"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  127:17..127:23  "run();"

@@ -9,6 +9,8 @@
 //! walk elsewhere could drift from the numbering and map ids to the wrong
 //! nodes without anything failing.
 
+use std::ops::ControlFlow;
+
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::SyntaxNode;
 
@@ -40,48 +42,76 @@ impl DeclarationNodeTable {
 /// `n` is at index `n`. A Java field declaration with several names, such as
 /// `int a, b;`, takes one index per name, as the collector does.
 pub fn declaration_nodes(root: &SyntaxNode, language: Language) -> Vec<SyntaxNode> {
-    let mut walk = Walk::default();
-    match language {
-        Language::Java => walk.java_root(root),
-        Language::Kotlin | Language::KotlinScript => walk.kotlin_root(root),
-        _ => {}
-    }
-    walk.nodes
+    let mut nodes = Vec::new();
+    let _ = visit_declarations(root, language, |node| {
+        nodes.push(node);
+        ControlFlow::Continue::<()>(())
+    });
+    nodes
 }
 
 /// The declaration node id `id` names in `root`.
+///
+/// Walks the CST in collector order without allocating a table and stops as
+/// soon as declaration `id` is reached.
 pub fn declaration_node(
     root: &SyntaxNode,
     id: FileAstId,
     language: Language,
 ) -> Option<SyntaxNode> {
-    declaration_nodes(root, language)
-        .into_iter()
-        .nth(id.0 as usize)
+    let target = id.0 as usize;
+    let mut count = 0usize;
+    match visit_declarations(root, language, |node| {
+        if count == target {
+            ControlFlow::Break(node)
+        } else {
+            count += 1;
+            ControlFlow::Continue(())
+        }
+    }) {
+        ControlFlow::Break(node) => Some(node),
+        ControlFlow::Continue(()) => None,
+    }
 }
 
-#[derive(Default)]
-struct Walk {
-    nodes: Vec<SyntaxNode>,
+fn visit_declarations<B, F>(root: &SyntaxNode, language: Language, visit: F) -> ControlFlow<B>
+where
+    F: FnMut(SyntaxNode) -> ControlFlow<B>,
+{
+    let mut walk = Walk { visit };
+    match language {
+        Language::Java => walk.java_root(root),
+        Language::Kotlin | Language::KotlinScript => walk.kotlin_root(root),
+        _ => ControlFlow::Continue(()),
+    }
 }
 
-impl Walk {
-    fn java_root(&mut self, root: &SyntaxNode) {
+struct Walk<F> {
+    visit: F,
+}
+
+impl<B, F: FnMut(SyntaxNode) -> ControlFlow<B>> Walk<F> {
+    fn emit(&mut self, node: SyntaxNode) -> ControlFlow<B> {
+        (self.visit)(node)
+    }
+
+    fn java_root(&mut self, root: &SyntaxNode) -> ControlFlow<B> {
         for child in root.children() {
             match child.kind() {
                 SyntaxKind::CLASS_DECL
                 | SyntaxKind::INTERFACE_DECL
                 | SyntaxKind::ENUM_DECL
                 | SyntaxKind::RECORD_DECL
-                | SyntaxKind::ANNOTATION_DECL => self.java_class(&child),
-                SyntaxKind::MODULE_DECL => self.nodes.push(child),
+                | SyntaxKind::ANNOTATION_DECL => self.java_class(&child)?,
+                SyntaxKind::MODULE_DECL => self.emit(child)?,
                 _ => {}
             }
         }
+        ControlFlow::Continue(())
     }
 
-    fn java_class(&mut self, node: &SyntaxNode) {
-        self.nodes.push(node.clone());
+    fn java_class(&mut self, node: &SyntaxNode) -> ControlFlow<B> {
+        self.emit(node.clone())?;
         // ENUM_BODY for enums, CLASS_BODY for everything else.
         let body_kind = if node.kind() == SyntaxKind::ENUM_DECL {
             SyntaxKind::ENUM_BODY
@@ -89,126 +119,137 @@ impl Walk {
             SyntaxKind::CLASS_BODY
         };
         if let Some(body) = node.children().find(|c| c.kind() == body_kind) {
-            self.java_class_body(&body);
+            self.java_class_body(&body)?;
         }
+        ControlFlow::Continue(())
     }
 
-    fn java_class_body(&mut self, body: &SyntaxNode) {
+    fn java_class_body(&mut self, body: &SyntaxNode) -> ControlFlow<B> {
         for child in body.children() {
             match child.kind() {
                 SyntaxKind::METHOD_DECL
                 | SyntaxKind::CONSTRUCTOR_DECL
                 | SyntaxKind::INITIALIZER_BLOCK
-                | SyntaxKind::ANNOTATION_ELEM => self.nodes.push(child),
+                | SyntaxKind::ANNOTATION_ELEM => self.emit(child)?,
                 SyntaxKind::FIELD_DECL => {
                     for _ in crate::collector::java::class::field_declarators(&child) {
-                        self.nodes.push(child.clone());
+                        self.emit(child.clone())?;
                     }
                 }
                 SyntaxKind::ENUM_CONSTANT => {
-                    self.nodes.push(child.clone());
+                    self.emit(child.clone())?;
                     // Enum constants can have an anonymous class body.
                     if let Some(body) = child
                         .children()
                         .find(|c| c.kind() == SyntaxKind::CLASS_BODY)
                     {
-                        self.java_class_body(&body);
+                        self.java_class_body(&body)?;
                     }
                 }
                 SyntaxKind::CLASS_DECL
                 | SyntaxKind::INTERFACE_DECL
                 | SyntaxKind::ENUM_DECL
                 | SyntaxKind::RECORD_DECL
-                | SyntaxKind::ANNOTATION_DECL => self.java_class(&child),
+                | SyntaxKind::ANNOTATION_DECL => self.java_class(&child)?,
                 _ => {}
             }
         }
+        ControlFlow::Continue(())
     }
 
-    fn kotlin_root(&mut self, root: &SyntaxNode) {
+    fn kotlin_root(&mut self, root: &SyntaxNode) -> ControlFlow<B> {
         for child in root.children() {
             match child.kind() {
-                SyntaxKind::KT_CLASS_DECL => self.kotlin_class(&child),
-                SyntaxKind::KT_OBJECT_DECL => self.kotlin_object(&child),
+                SyntaxKind::KT_CLASS_DECL => self.kotlin_class(&child)?,
+                SyntaxKind::KT_OBJECT_DECL => self.kotlin_object(&child)?,
                 SyntaxKind::KT_PROPERTY_DECL => {
-                    self.nodes.push(child.clone());
-                    self.nodes.extend(child.children().filter(|n| {
+                    self.emit(child.clone())?;
+                    for accessor in child.children().filter(|n| {
                         matches!(n.kind(), SyntaxKind::KT_GETTER | SyntaxKind::KT_SETTER)
-                    }));
+                    }) {
+                        self.emit(accessor)?;
+                    }
                 }
-                SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_TYPEALIAS_DECL => self.nodes.push(child),
+                SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_TYPEALIAS_DECL => self.emit(child)?,
                 _ => {}
             }
         }
+        ControlFlow::Continue(())
     }
 
-    fn kotlin_class(&mut self, node: &SyntaxNode) {
-        self.nodes.push(node.clone());
+    fn kotlin_class(&mut self, node: &SyntaxNode) -> ControlFlow<B> {
+        self.emit(node.clone())?;
         // The primary constructor takes the next id, when there is one.
         if let Some(primary) = node
             .children()
             .find(|c| c.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
         {
-            self.nodes.push(primary.clone());
-            self.nodes.extend(
-                primary
-                    .children()
-                    .filter(|n| n.kind() == SyntaxKind::KT_CLASS_PARAM_LIST)
-                    .flat_map(|list| list.children())
-                    .filter(|p| {
-                        p.kind() == SyntaxKind::KT_CLASS_PARAM
-                            && p.children_with_tokens().any(|t| {
-                                matches!(t.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW)
-                            })
-                    }),
-            );
+            self.emit(primary.clone())?;
+            for param in primary
+                .children()
+                .filter(|n| n.kind() == SyntaxKind::KT_CLASS_PARAM_LIST)
+                .flat_map(|list| list.children())
+                .filter(|p| {
+                    p.kind() == SyntaxKind::KT_CLASS_PARAM
+                        && p.children_with_tokens().any(|t| {
+                            matches!(t.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW)
+                        })
+                })
+            {
+                self.emit(param)?;
+            }
         }
         if let Some(body) = node
             .children()
             .find(|c| c.kind() == SyntaxKind::KT_CLASS_BODY)
         {
-            self.kotlin_class_body(&body);
+            self.kotlin_class_body(&body)?;
         }
+        ControlFlow::Continue(())
     }
 
-    fn kotlin_object(&mut self, node: &SyntaxNode) {
-        self.nodes.push(node.clone());
+    fn kotlin_object(&mut self, node: &SyntaxNode) -> ControlFlow<B> {
+        self.emit(node.clone())?;
         if let Some(body) = node
             .children()
             .find(|c| c.kind() == SyntaxKind::KT_CLASS_BODY)
         {
-            self.kotlin_class_body(&body);
+            self.kotlin_class_body(&body)?;
         }
+        ControlFlow::Continue(())
     }
 
-    fn kotlin_class_body(&mut self, body: &SyntaxNode) {
+    fn kotlin_class_body(&mut self, body: &SyntaxNode) -> ControlFlow<B> {
         for child in body.children() {
             match child.kind() {
                 SyntaxKind::KT_PROPERTY_DECL => {
-                    self.nodes.push(child.clone());
-                    self.nodes.extend(child.children().filter(|n| {
+                    self.emit(child.clone())?;
+                    for accessor in child.children().filter(|n| {
                         matches!(n.kind(), SyntaxKind::KT_GETTER | SyntaxKind::KT_SETTER)
-                    }));
+                    }) {
+                        self.emit(accessor)?;
+                    }
                 }
                 SyntaxKind::KT_FUN_DECL
                 | SyntaxKind::KT_TYPEALIAS_DECL
                 | SyntaxKind::KT_INIT_BLOCK
-                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR => self.nodes.push(child),
-                SyntaxKind::KT_CLASS_DECL => self.kotlin_class(&child),
-                SyntaxKind::KT_OBJECT_DECL => self.kotlin_object(&child),
+                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR => self.emit(child)?,
+                SyntaxKind::KT_CLASS_DECL => self.kotlin_class(&child)?,
+                SyntaxKind::KT_OBJECT_DECL => self.kotlin_object(&child)?,
                 SyntaxKind::KT_ENUM_ENTRY => {
-                    self.nodes.push(child.clone());
+                    self.emit(child.clone())?;
                     // Enum entries can have an anonymous class body.
                     if let Some(body) = child
                         .children()
                         .find(|c| c.kind() == SyntaxKind::KT_CLASS_BODY)
                     {
-                        self.kotlin_class_body(&body);
+                        self.kotlin_class_body(&body)?;
                     }
                 }
                 _ => {}
             }
         }
+        ControlFlow::Continue(())
     }
 }
 
@@ -256,8 +297,17 @@ mod tests {
                     Some(node),
                     "{language:?} declaration {index}"
                 );
+                assert_eq!(
+                    declaration_node(&root, FileAstId(index as u32), language).as_ref(),
+                    Some(node),
+                    "{language:?} short-circuit declaration_node {index}"
+                );
             }
             assert_eq!(table.get(FileAstId(nodes.len() as u32)), None);
+            assert_eq!(
+                declaration_node(&root, FileAstId(nodes.len() as u32), language),
+                None
+            );
             if language == Language::Java {
                 let first = table.get(FileAstId(1)).expect("first field");
                 assert_eq!(first.kind(), SyntaxKind::FIELD_DECL);

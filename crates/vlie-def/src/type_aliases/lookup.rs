@@ -170,7 +170,7 @@ pub fn lookup_kotlin_classifier<'db>(
     qualifier: &[Name],
     name: &Name,
 ) -> ClassifierLookup<'db> {
-    lookup_kotlin_classifier_inner(db, scope, qualifier, name, false).lookup
+    lookup_kotlin_classifier_inner(db, scope, None, qualifier, name, false).lookup
 }
 
 /// [`lookup_kotlin_classifier`] falling back to inaccessible declarations
@@ -185,7 +185,7 @@ pub fn lookup_kotlin_classifier_including_inaccessible<'db>(
     qualifier: &[Name],
     name: &Name,
 ) -> ClassifierLookup<'db> {
-    lookup_kotlin_classifier_inner(db, scope, qualifier, name, true).lookup
+    lookup_kotlin_classifier_inner(db, scope, None, qualifier, name, true).lookup
 }
 
 /// What ordinary type resolution binds a written name to: the accessible
@@ -198,11 +198,30 @@ pub fn resolve_kotlin_classifier<'db>(
     qualifier: &[Name],
     name: &Name,
 ) -> ClassifierLookup<'db> {
-    let accessible = lookup_kotlin_classifier(db, scope, qualifier, name);
+    resolve_kotlin_classifier_with_imports(db, scope, None, qualifier, name)
+}
+
+/// [`resolve_kotlin_classifier`] evaluated against an optional override import
+/// list.
+///
+/// When `custom_imports` is `None`, keeps the Salsa-tracked `file_classifier`
+/// fast path against `scope.file`'s live imports. When `Some(imports)`, runs
+/// the same file-scope walk over `imports`, preserving `retain_available`,
+/// `renames`, `AccessSite`, qualified fallback, and accessible-before-inaccessible
+/// precedence.
+pub fn resolve_kotlin_classifier_with_imports<'db>(
+    db: &'db dyn Db,
+    scope: ClassifierScope<'_, 'db>,
+    custom_imports: Option<&[ImportItem]>,
+    qualifier: &[Name],
+    name: &Name,
+) -> ClassifierLookup<'db> {
+    let accessible =
+        lookup_kotlin_classifier_inner(db, scope, custom_imports, qualifier, name, false).lookup;
     if accessible.is_resolved() {
         return accessible;
     }
-    lookup_kotlin_classifier_including_inaccessible(db, scope, qualifier, name)
+    lookup_kotlin_classifier_inner(db, scope, custom_imports, qualifier, name, true).lookup
 }
 
 /// [`lookup_kotlin_classifier`], additionally returning the resolved class
@@ -214,12 +233,13 @@ pub(super) fn lookup_kotlin_classifier_with_path<'db>(
     qualifier: &[Name],
     name: &Name,
 ) -> QualifiedLookup<'db> {
-    lookup_kotlin_classifier_inner(db, scope, qualifier, name, false)
+    lookup_kotlin_classifier_inner(db, scope, None, qualifier, name, false)
 }
 
 fn lookup_kotlin_classifier_inner<'db>(
     db: &'db dyn Db,
     scope: ClassifierScope<'_, 'db>,
+    custom_imports: Option<&[ImportItem]>,
     qualifier: &[Name],
     name: &Name,
     include_inaccessible: bool,
@@ -235,11 +255,20 @@ fn lookup_kotlin_classifier_inner<'db>(
             db,
             source,
             scope,
+            custom_imports,
             name.as_str(),
             include_inaccessible,
         ));
     }
-    lookup_qualified(db, source, scope, qualifier, name, include_inaccessible)
+    lookup_qualified(
+        db,
+        source,
+        scope,
+        custom_imports,
+        qualifier,
+        name,
+        include_inaccessible,
+    )
 }
 
 /// Resolve a simple name in `scope.enclosing` alone (without lexical type
@@ -362,6 +391,7 @@ fn lookup_simple<'db>(
     db: &'db dyn Db,
     source: SourceFile,
     scope: ClassifierScope<'_, 'db>,
+    custom_imports: Option<&[ImportItem]>,
     name: &str,
     include_inaccessible: bool,
 ) -> ClassifierLookup<'db> {
@@ -378,14 +408,28 @@ fn lookup_simple<'db>(
     if in_enclosing.is_resolved() {
         return in_enclosing;
     }
-    let name = vlie_salsa::Name::new(db, SmolStr::new(name));
-    file_classifier(db, source, name, include_inaccessible)
+    match custom_imports {
+        None => {
+            let name = vlie_salsa::Name::new(db, SmolStr::new(name));
+            file_classifier(db, source, name, include_inaccessible)
+        }
+        Some(imports) => visit_file_scopes(
+            db,
+            source,
+            imports,
+            name,
+            include_inaccessible,
+            |candidates| Some(only_candidate(candidates)),
+        )
+        .unwrap_or(ClassifierLookup::Unresolved),
+    }
 }
 
 fn lookup_qualified<'db>(
     db: &'db dyn Db,
     source: SourceFile,
     scope: ClassifierScope<'_, 'db>,
+    custom_imports: Option<&[ImportItem]>,
     qualifier: &[Name],
     name: &Name,
     include_inaccessible: bool,
@@ -396,6 +440,7 @@ fn lookup_qualified<'db>(
             db,
             source,
             scope,
+            custom_imports,
             name.as_str(),
             include_inaccessible,
         ));
@@ -415,11 +460,25 @@ fn lookup_qualified<'db>(
     }
     // The tracked answer spares the walk over the scopes where they have no
     // class of the head's name, as for the first segment of a package.
-    let interned = vlie_salsa::Name::new(db, SmolStr::new(head.as_str()));
-    if file_classifier(db, source, interned, include_inaccessible).is_resolved() {
+    let should_walk_file_scopes = match custom_imports {
+        None => {
+            let interned = vlie_salsa::Name::new(db, SmolStr::new(head.as_str()));
+            file_classifier(db, source, interned, include_inaccessible).is_resolved()
+        }
+        Some(_) => true,
+    };
+    if should_walk_file_scopes {
+        let live_header = custom_imports.is_none().then(|| file_header(db, source));
+        let imports = custom_imports.unwrap_or_else(|| {
+            live_header
+                .as_deref()
+                .map(|header| header.imports.as_ref())
+                .unwrap_or(&[])
+        });
         let found = visit_file_scopes(
             db,
             source,
+            imports,
             head.as_str(),
             include_inaccessible,
             |candidates| {
@@ -552,9 +611,11 @@ fn file_classifier<'db>(
     name: vlie_salsa::Name<'db>,
     include_inaccessible: bool,
 ) -> ClassifierLookup<'db> {
+    let header = file_header(db, file);
     visit_file_scopes(
         db,
         file,
+        &header.imports,
         name.text(db).as_str(),
         include_inaccessible,
         |candidates| Some(only_candidate(candidates)),
@@ -574,6 +635,7 @@ fn file_classifier<'db>(
 fn visit_file_scopes<'db, T>(
     db: &'db dyn Db,
     file: SourceFile,
+    imports: &[ImportItem],
     name: &str,
     include_inaccessible: bool,
     mut visit: impl FnMut(&[ClassifierLookup<'db>]) -> Option<T>,
@@ -581,7 +643,7 @@ fn visit_file_scopes<'db, T>(
     let from = file.file_id(db);
     let header = file_header(db, file);
     let view = ClassViewKey::of_file(db, from);
-    let renamed_from = |package: &str| renames(&header.imports, package, name);
+    let renamed_from = |package: &str| renames(imports, package, name);
     let in_package = |package: &str| {
         (!renamed_from(package))
             .then(|| package_classifier(db, view, from, package, name, include_inaccessible))
@@ -590,7 +652,7 @@ fn visit_file_scopes<'db, T>(
 
     // 1. Explicit named imports (including `import a.B as C`).
     let mut explicit: SmallVec<[ClassifierLookup<'db>; 2]> = SmallVec::new();
-    for import in header.imports.iter() {
+    for import in imports.iter() {
         let ImportItem::Named { path, alias } = import else {
             continue;
         };
@@ -647,7 +709,7 @@ fn visit_file_scopes<'db, T>(
     }
 
     // 4. User star imports.
-    let starred = star_import_candidates(db, file, name, include_inaccessible);
+    let starred = star_import_candidates(db, file, imports, name, include_inaccessible);
     if !starred.is_empty()
         && let Some(found) = visit(&starred)
     {
@@ -668,17 +730,17 @@ fn visit_file_scopes<'db, T>(
     builtin().and_then(|builtin| visit(&[builtin]))
 }
 
-/// The classifiers of `name` that the star imports `file` writes bring in. The
-/// imports are one scope, in which none hides another.
+/// The classifiers of `name` that the star imports in `imports` bring in for
+/// `file`. The imports are one scope, in which none hides another.
 fn star_import_candidates<'db>(
     db: &'db dyn Db,
     file: SourceFile,
+    imports: &[ImportItem],
     name: &str,
     include_inaccessible: bool,
 ) -> SmallVec<[ClassifierLookup<'db>; 2]> {
     let from = file.file_id(db);
     let view = ClassViewKey::of_file(db, from);
-    let imports = &file_header(db, file).imports;
     let mut starred: SmallVec<[ClassifierLookup<'db>; 2]> = SmallVec::new();
     for import in imports.iter() {
         let ImportItem::Star { path } = import else {
@@ -724,10 +786,12 @@ pub fn star_imported_classifier<'db>(
     let Some(source) = db.lookup_file(from) else {
         return ClassifierLookup::Unresolved;
     };
+    let header = file_header(db, source);
     let candidates = |include_inaccessible| {
         only_candidate(&star_import_candidates(
             db,
             source,
+            &header.imports,
             name,
             include_inaccessible,
         ))
@@ -749,6 +813,7 @@ pub fn value_of_ambiguous_classifier<'db>(
     name: &str,
 ) -> Option<TypeId<'db>> {
     let source = db.lookup_file(from)?;
+    let header = file_header(db, source);
     let view = ClassViewKey::of_file(db, from);
     let values_of = |candidates: &[ClassifierLookup<'db>]| {
         candidates
@@ -770,9 +835,14 @@ pub fn value_of_ambiguous_classifier<'db>(
             .collect::<SmallVec<[TypeId<'db>; 2]>>()
     };
     let nearest = |include_inaccessible| {
-        visit_file_scopes(db, source, name, include_inaccessible, |candidates| {
-            Some(values_of(candidates))
-        })
+        visit_file_scopes(
+            db,
+            source,
+            &header.imports,
+            name,
+            include_inaccessible,
+            |candidates| Some(values_of(candidates)),
+        )
     };
     match nearest(false).or_else(|| nearest(true))?.as_slice() {
         [only] => Some(*only),

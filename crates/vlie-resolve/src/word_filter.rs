@@ -12,6 +12,7 @@
 
 use std::sync::Arc;
 
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use vlie_common::SyntaxKind;
 use vlie_def::persist::PerFileIndex;
@@ -22,9 +23,13 @@ use crate::operator_functions;
 
 impl ArchivedWordFilter {
     fn may_contain(&self, word: &str) -> bool {
-        !self.bits.len().is_power_of_two()
-            || positions(word, self.bits.len() * 64)
-                .all(|bit| self.bits[bit / 64].to_native() & (1 << (bit % 64)) != 0)
+        if !self.bits.len().is_power_of_two() {
+            return true;
+        }
+        let Some(len) = self.bits.len().checked_mul(64) else {
+            return true;
+        };
+        positions(word, len).all(|bit| self.bits[bit / 64].to_native() & (1 << (bit % 64)) != 0)
     }
 }
 
@@ -134,13 +139,18 @@ impl WordFilter {
     /// The filter of `words`, sized for their count, in steps of a power of
     /// two from 2,048 bits.
     pub fn new<'w>(words: impl IntoIterator<Item = &'w str>) -> Self {
-        let mut distinct: Vec<&str> = words.into_iter().collect();
-        distinct.sort_unstable();
-        distinct.dedup();
-        let wanted = (distinct.len() * BITS_PER_WORD).max(MIN_BITS);
+        let distinct: FxHashSet<&'w str> = words.into_iter().collect();
+        Self::from_distinct(&distinct)
+    }
+
+    fn from_distinct(distinct: &FxHashSet<&str>) -> Self {
+        let wanted = distinct.len().saturating_mul(BITS_PER_WORD).max(MIN_BITS);
         let mut bits = vec![0u64; wanted.next_power_of_two() / 64].into_boxed_slice();
-        let len = bits.len() * 64;
-        for word in distinct {
+        let len = bits
+            .len()
+            .checked_mul(64)
+            .expect("invariant: Bloom filter bit count fits in usize");
+        for &word in distinct {
             for bit in positions(word, len) {
                 bits[bit / 64] |= 1 << (bit % 64);
             }
@@ -151,8 +161,13 @@ impl WordFilter {
     /// Whether the file may spell `word`: always when it does, and for about
     /// one word in a hundred it doesn't.
     pub fn may_contain(&self, word: &str) -> bool {
-        positions(word, self.bits.len() * 64)
-            .all(|bit| self.bits[bit / 64] & (1 << (bit % 64)) != 0)
+        if !self.bits.len().is_power_of_two() {
+            return true;
+        }
+        let Some(len) = self.bits.len().checked_mul(64) else {
+            return true;
+        };
+        positions(word, len).all(|bit| self.bits[bit / 64] & (1 << (bit % 64)) != 0)
     }
 }
 
@@ -194,30 +209,34 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
         let _ = file.persisted(db);
         return filter;
     }
-    let filter = vlie_def::persist::stored::<WordFilterIndex>(db, file)
-        .unwrap_or_else(|| Arc::new(WordFilter::new(words(file.content(db), language))));
+    let filter = vlie_def::persist::stored::<WordFilterIndex>(db, file).unwrap_or_else(|| {
+        Arc::new(WordFilter::from_distinct(&words(
+            file.content(db),
+            language,
+        )))
+    });
     if let Some(artifacts) = &shared {
         artifacts.set_word_filter(Arc::clone(&filter) as Arc<dyn std::any::Any + Send + Sync>);
     }
     filter
 }
 
-/// Every name `content` spells in `language`, repeats included, without its
-/// backticks, the functions each Kotlin operator or construct can call by
-/// convention, and no name for a language Vlie doesn't analyze.
-pub fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> {
-    let mut words = Vec::new();
+/// Every distinct name `content` spells in `language`, without its backticks,
+/// the functions each Kotlin operator or construct can call by convention,
+/// and no name for a language Vlie doesn't analyze.
+pub fn words(content: &str, language: vlie_salsa::Language) -> FxHashSet<&str> {
+    let mut words = FxHashSet::default();
     let mut previous = SyntaxKind::WHITESPACE;
     for_each_token(content, language, |kind, text| {
         if let Some(word) = spelled_name(kind, text) {
-            words.push(word);
+            words.insert(word);
             if filter_word(word) == DESTRUCTURES {
-                words.push(DESTRUCTURES);
+                words.insert(DESTRUCTURES);
             }
         }
         if language.is_kotlin() {
             for called in called_words(previous, kind, text) {
-                words.push(called);
+                words.insert(called);
             }
             if !kind.is_trivia() {
                 previous = kind;
@@ -229,7 +248,7 @@ pub fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> {
 
 /// Visit the kind and text of each token of `content` in `language`, and of
 /// none for a language Vlie doesn't analyze.
-pub fn for_each_token<'c>(
+pub(crate) fn for_each_token<'c>(
     content: &'c str,
     language: vlie_salsa::Language,
     mut visit: impl FnMut(SyntaxKind, &'c str),
@@ -260,16 +279,13 @@ pub fn spelled_name(kind: SyntaxKind, text: &str) -> Option<&str> {
             text,
         ));
     }
-    let word = text.trim_matches('`');
-    is_identifier_like(word).then_some(word)
-}
-
-/// Whether `text` could name a declaration: it starts with a letter, `_` or
-/// `$`.
-fn is_identifier_like(text: &str) -> bool {
-    text.chars()
-        .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
+    if let Some(word) = text.strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
+        return (!word.is_empty()).then_some(word);
+    }
+    if kind == SyntaxKind::IDENT && !text.is_empty() {
+        return Some(text);
+    }
+    vlie_common::is_java_identifier(text).then_some(text)
 }
 
 /// The word filter as a per-file index in the workspace store.
@@ -280,7 +296,9 @@ impl PerFileIndex for WordFilterIndex {
     /// 3 includes the identifiers of short Kotlin string-template entries.
     /// 4 includes the functions Kotlin operators call by convention.
     /// 5 includes those that `for`, `by`, destructuring and calls call.
-    const FORMAT_VERSION: u32 = 5;
+    /// 6 includes Java Unicode currency, connector, letter-number, and
+    /// combining-mark identifiers.
+    const FORMAT_VERSION: u32 = 6;
     type Value = WordFilter;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
@@ -580,5 +598,64 @@ mod tests {
             .filter(|i| filter.may_contain(&format!("absent{i}")))
             .count();
         assert!(accepted < 300, "{accepted} of 10000 absent words accepted");
+    }
+
+    #[test]
+    fn corrupted_empty_word_filter_does_not_panic_and_matches_conservatively() {
+        let empty = WordFilter { bits: Box::new([]) };
+        assert!(empty.may_contain("anything"));
+        let non_pow2 = WordFilter {
+            bits: Box::new([0, 0, 0]),
+        };
+        assert!(non_pow2.may_contain("anything"));
+    }
+
+    #[test]
+    fn backticked_digit_identifier_is_included_in_word_filter() {
+        let (db, file) = TestDb::single_kotlin("class A { fun `123`() {} fun `1st test`() {} }");
+        let filter = file_word_filter(db.db(), file);
+        assert!(filter.may_contain("123"), "`123` must be accepted");
+        assert!(
+            filter.may_contain("1st test"),
+            "`1st test` must be accepted"
+        );
+    }
+
+    #[test]
+    fn java_unicode_currency_connector_letter_number_and_combining_identifiers_are_accepted() {
+        let names = [
+            "$dollar",
+            "€euro",
+            "£pound",
+            "¥yen",
+            "‿connector",
+            "Ⅰroman",
+            "a\u{0301}comb",
+        ];
+        for name in names {
+            assert_eq!(
+                spelled_name(SyntaxKind::IDENT, name),
+                Some(name),
+                "spelled_name must accept Java identifier {name:?}"
+            );
+            assert_eq!(
+                spelled_name(SyntaxKind::WHITESPACE, name),
+                Some(name),
+                "is_java_identifier fallback must accept {name:?}"
+            );
+        }
+        let java_source = "class A { int $dollar; int €euro; int £pound; int ¥yen; int ‿connector; int Ⅰroman; int a\u{0301}comb; }";
+        let (db, file) = TestDb::single_java(java_source);
+        let filter = file_word_filter(db.db(), file);
+        for name in names {
+            assert!(
+                filter.may_contain(name),
+                "word filter must accept Java identifier {name:?}"
+            );
+            assert!(
+                may_spell(db.db(), file, &[smol_str::SmolStr::new(name)]),
+                "may_spell must accept Java identifier {name:?}"
+            );
+        }
     }
 }

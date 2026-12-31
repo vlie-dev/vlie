@@ -13,8 +13,7 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 use vlie_stubs::kotlin_model::{
-    KotlinAnnotationValue, KotlinClassifier, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
-    KotlinVariance,
+    KotlinClassifier, KotlinType, KotlinTypeParameter, KotlinTypeProjection, KotlinVariance,
 };
 use vlie_types::Nullability;
 
@@ -95,23 +94,6 @@ fn lower_library_alias_body<'db>(
         alias_params: &alias.type_parameters,
     };
     ctx.lower_type(kt, budget, visited)
-}
-
-fn context_param_count(ty: &KotlinType) -> usize {
-    ty.annotations
-        .iter()
-        .find(|ann| ann.class == "kotlin.ContextFunctionTypeParams")
-        .and_then(|ann| {
-            ann.arguments
-                .iter()
-                .find(|(name, _)| name == "count")
-                .or_else(|| ann.arguments.first())
-        })
-        .and_then(|(_, val)| match val {
-            KotlinAnnotationValue::Int(n) => usize::try_from(*n).ok(),
-            _ => None,
-        })
-        .unwrap_or(0)
 }
 
 impl<'db> LibraryLowerCtx<'_, 'db> {
@@ -204,26 +186,16 @@ impl<'db> LibraryLowerCtx<'_, 'db> {
                 };
                 values.push(lowered);
             }
-            let ret = values
-                .pop()
-                .unwrap_or_else(|| Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
-            let ctx_count = context_param_count(ty).min(values.len());
-            let context: Arc<[Arc<ExpandedAliasType<'db>>]> = values.drain(..ctx_count).collect();
-            let mut values = values.into_iter();
-            let receiver = if ty.is_extension_function_type() {
-                values.next()
-            } else {
-                None
+            let Some(decoded) = crate::decl_provider::decode_function_type_parts(ty, values) else {
+                return Ok(Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
             };
-            let params: Arc<[Arc<ExpandedAliasType<'db>>]> = values.collect();
             let func = Arc::new(ExpandedAliasType::Function(Arc::new(
                 ExpandedFunctionType {
-                    context,
-                    receiver,
-                    params,
-                    ret,
-                    suspend: ty.suspend
-                        || matches!(&ty.classifier, KotlinClassifier::Class(name) if name.contains("SuspendFunction")),
+                    context: Arc::from(decoded.context),
+                    receiver: decoded.receiver,
+                    params: Arc::from(decoded.params),
+                    ret: decoded.ret,
+                    suspend: decoded.suspend,
                     nullable,
                 },
             )));
@@ -235,7 +207,13 @@ impl<'db> LibraryLowerCtx<'_, 'db> {
                 Arc::new(self.resolve_type_param(*id, name, nullable))
             }
             KotlinClassifier::Class(path) => {
-                let type_id = resolve_metadata_class_id(self.db, self.view, self.from, path);
+                let type_id = resolve_metadata_class_id(
+                    self.db,
+                    self.view,
+                    self.from,
+                    path,
+                    ty.raw_class_id(),
+                );
                 let args = self.lower_args(&ty.arguments, budget, visited)?;
                 let outer = match ty.outer.as_deref() {
                     Some(o) => Some(self.lower_type(o, budget, visited)?),
@@ -249,8 +227,13 @@ impl<'db> LibraryLowerCtx<'_, 'db> {
                 })
             }
             KotlinClassifier::TypeAlias(path) => {
-                let Some(loc) = resolve_metadata_alias_loc(self.db, self.view, self.from, path)
-                else {
+                let Some(loc) = resolve_metadata_alias_loc(
+                    self.db,
+                    self.view,
+                    self.from,
+                    path,
+                    ty.raw_class_id(),
+                ) else {
                     return Ok(Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
                 };
                 if visited.contains(&loc) {
@@ -360,15 +343,61 @@ fn wrap_definitely_non_null<'db>(
     Ok(Arc::new(ExpandedAliasType::DefinitelyNonNull(node)))
 }
 
+/// Resolve a decoded `(package, top_simple, nested_segments)` class path in
+/// `view`, falling back to a canonical bytecode [`TypeId`] when absent from the
+/// current classpath.
+fn resolve_class_segments<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    from: FileId,
+    package: &str,
+    top_simple: &str,
+    nested_segments: &[&str],
+) -> TypeId<'db> {
+    if let Some(top) = crate::resolve_type_id_from(db, from, package, top_simple).or_else(|| {
+        crate::kotlin_builtin_type_id_from(db, from, top_simple)
+            .filter(|id| id.fqn(db).package == package)
+    }) && let Some(resolved) = nested_segments.iter().try_fold(top, |owner, seg| {
+        declared_nested_type_id_in(db, view, owner, seg)
+    }) {
+        return resolved;
+    }
+
+    let mut class_path: Vec<SmolStr> = Vec::with_capacity(1 + nested_segments.len());
+    class_path.push(SmolStr::new(top_simple));
+    class_path.extend(nested_segments.iter().map(|seg| SmolStr::new(*seg)));
+    TypeId::new(
+        db,
+        DeclOrigin::Bytecode,
+        FqName::new(SmolStr::new(package), class_path.into_boxed_slice()),
+    )
+}
+
 /// Resolve a Kotlin metadata class FQN (such as `"java.util.ArrayList"` or
 /// `"lib.Outer$Inner"`) to a [`TypeId`] in `view`, falling back to a canonical
 /// bytecode [`TypeId`] when the target archive is not on the current classpath.
+///
+/// When `raw_class_id` is present and decodes via
+/// [`crate::decl_provider::decode_raw_class_id`], resolves directly from the
+/// exact package and nested segments without running the `$`-splitting
+/// heuristic, preserving literal `$` characters inside class identifiers.
 fn resolve_metadata_class_id<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: FileId,
     path: &str,
+    raw_class_id: Option<&str>,
 ) -> TypeId<'db> {
+    if let Some((pkg_segments, class_segments)) =
+        raw_class_id.and_then(crate::decl_provider::decode_raw_class_id)
+    {
+        let package = pkg_segments.join(".");
+        let (&top_simple, nested_segments) = class_segments
+            .split_first()
+            .expect("decode_raw_class_id returns non-empty class segments");
+        return resolve_class_segments(db, view, from, &package, top_simple, nested_segments);
+    }
+
     let (pkg_and_top, nested_tail) = match path.split_once('$') {
         Some((head, tail)) => (head, Some(tail)),
         None => (path, None),
@@ -424,7 +453,23 @@ fn resolve_metadata_alias_loc<'db>(
     view: ClassViewKey<'db>,
     from: FileId,
     path: &str,
+    raw_class_id: Option<&str>,
 ) -> Option<TypeAliasLoc<'db>> {
+    if let Some((pkg_segments, class_segments)) =
+        raw_class_id.and_then(crate::decl_provider::decode_raw_class_id)
+    {
+        let package = pkg_segments.join(".");
+        let (&alias_name, owner_segments) = class_segments
+            .split_last()
+            .expect("decode_raw_class_id returns non-empty class segments");
+        if let Some((&top_simple, nested_segments)) = owner_segments.split_first() {
+            let owner =
+                resolve_class_segments(db, view, from, &package, top_simple, nested_segments);
+            return declared_type_alias(db, view, owner, alias_name);
+        }
+        return package_type_alias(db, from, &package, alias_name);
+    }
+
     let (prefix, last) = match path.rsplit_once(['.', '$']) {
         Some((p, n)) => (p, n),
         None => ("", path),
@@ -433,7 +478,7 @@ fn resolve_metadata_alias_loc<'db>(
         return Some(loc);
     }
     if !prefix.is_empty() {
-        let owner = resolve_metadata_class_id(db, view, from, prefix);
+        let owner = resolve_metadata_class_id(db, view, from, prefix, None);
         return declared_type_alias(db, view, owner, last);
     }
     None

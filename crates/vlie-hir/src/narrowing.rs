@@ -146,8 +146,8 @@ impl<'db> NarrowTarget<'db> {
         if iter.peek().is_none() {
             return base;
         }
-        match base {
-            NarrowTarget::Qualified { root, segments } => {
+        match base.try_into_root() {
+            Err((root, segments)) => {
                 let mut combined = segments.into_vec();
                 combined.extend(iter);
                 NarrowTarget::Qualified {
@@ -155,24 +155,27 @@ impl<'db> NarrowTarget<'db> {
                     segments: combined.into_boxed_slice(),
                 }
             }
-            non_qualified => {
-                let root = match non_qualified {
-                    NarrowTarget::Local(b) => NarrowRoot::Local(b),
-                    NarrowTarget::Captured { owner, binding } => {
-                        NarrowRoot::Captured { owner, binding }
-                    }
-                    NarrowTarget::ImplicitIt(it) => NarrowRoot::ImplicitIt(it),
-                    NarrowTarget::Property { receiver, name } => {
-                        NarrowRoot::Property { receiver, name }
-                    }
-                    NarrowTarget::Receiver(receiver) => NarrowRoot::Receiver(receiver),
-                    NarrowTarget::Qualified { .. } => unreachable!(),
-                };
-                NarrowTarget::Qualified {
-                    root: Box::new(root),
-                    segments: iter.collect::<Vec<_>>().into_boxed_slice(),
-                }
+            Ok(root) => NarrowTarget::Qualified {
+                root: Box::new(root),
+                segments: iter.collect::<Vec<_>>().into_boxed_slice(),
+            },
+        }
+    }
+
+    fn try_into_root(
+        self,
+    ) -> Result<NarrowRoot<'db>, (Box<NarrowRoot<'db>>, Box<[smol_str::SmolStr]>)> {
+        match self {
+            NarrowTarget::Local(b) => Ok(NarrowRoot::Local(b)),
+            NarrowTarget::Captured { owner, binding } => {
+                Ok(NarrowRoot::Captured { owner, binding })
             }
+            NarrowTarget::ImplicitIt(it) => Ok(NarrowRoot::ImplicitIt(it)),
+            NarrowTarget::Property { receiver, name } => {
+                Ok(NarrowRoot::Property { receiver, name })
+            }
+            NarrowTarget::Receiver(receiver) => Ok(NarrowRoot::Receiver(receiver)),
+            NarrowTarget::Qualified { root, segments } => Err((root, segments)),
         }
     }
 
@@ -310,20 +313,7 @@ impl<'db> NarrowTarget<'db> {
                 ))
             }
             non_qualified => {
-                let root = match non_qualified {
-                    NarrowTarget::Local(b) => NarrowRoot::Local(*b),
-                    NarrowTarget::Captured { owner, binding } => NarrowRoot::Captured {
-                        owner: *owner,
-                        binding: *binding,
-                    },
-                    NarrowTarget::ImplicitIt(it) => NarrowRoot::ImplicitIt(*it),
-                    NarrowTarget::Property { receiver, name } => NarrowRoot::Property {
-                        receiver: *receiver,
-                        name: name.clone(),
-                    },
-                    NarrowTarget::Receiver(receiver) => NarrowRoot::Receiver(*receiver),
-                    NarrowTarget::Qualified { .. } => unreachable!(),
-                };
+                let root = non_qualified.clone().try_into_root().ok()?;
                 map(&root).map(NarrowTarget::from_root)
             }
         }
@@ -364,3 +354,55 @@ pub type Facts<'db> = Box<[(NarrowTarget<'db>, Narrowing<'db>)]>;
 
 /// Directed copies of a value, in the order they were established.
 pub type ValueAliases<'db> = Box<[(NarrowTarget<'db>, NarrowTarget<'db>)]>;
+
+#[cfg(test)]
+mod tests {
+    use la_arena::{Idx, RawIdx};
+    use smol_str::SmolStr;
+    use vlie_common::FileId;
+    use vlie_def::ItemLoc;
+    use vlie_salsa::VlieDatabase;
+
+    use crate::{FunctionLoc, NarrowRoot, NarrowTarget, PropertyReceiver};
+
+    #[test]
+    fn narrowing_qualified_and_map_root_canonicalize_consistently() {
+        let db = VlieDatabase::new();
+        let func = FunctionLoc::of_member(&db, FileId::new(1), ItemLoc::top_level(0), 0);
+        let recv = PropertyReceiver::Extension(func);
+        let b0 = Idx::from_raw(RawIdx::from_u32(0));
+        let b1 = Idx::from_raw(RawIdx::from_u32(1));
+
+        let via_qualified = NarrowTarget::qualified(
+            NarrowTarget::Receiver(recv),
+            [SmolStr::new_inline("a"), SmolStr::new_inline("b")],
+        );
+        let via_map_root = NarrowTarget::qualified(
+            NarrowTarget::Local(b0),
+            [SmolStr::new_inline("a"), SmolStr::new_inline("b")],
+        )
+        .map_root(|_| Some(NarrowRoot::Receiver(recv)))
+        .expect("mapped root");
+        assert_eq!(via_qualified, via_map_root);
+        assert_eq!(
+            via_qualified,
+            NarrowTarget::Qualified {
+                root: Box::new(NarrowRoot::Property {
+                    receiver: recv,
+                    name: SmolStr::new_inline("a"),
+                }),
+                segments: Box::new([SmolStr::new_inline("b")]),
+            }
+        );
+
+        assert_eq!(
+            NarrowTarget::Local(b0).map_root(|_| Some(NarrowRoot::Local(b1))),
+            Some(NarrowTarget::Local(b1))
+        );
+        assert_eq!(NarrowTarget::Local(b0).map_root(|_| None), None);
+        assert_eq!(
+            NarrowTarget::qualified(NarrowTarget::Local(b0), std::iter::empty()),
+            NarrowTarget::Local(b0)
+        );
+    }
+}

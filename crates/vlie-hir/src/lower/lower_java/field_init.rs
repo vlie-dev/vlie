@@ -378,8 +378,20 @@ pub(crate) fn lower_field_init<'db>(
         );
         ctx.pop_scope();
         stmts.push(ctx.alloc_stmt(Stmt::Expr(params_block), None));
-        let r = block.text_range();
-        end = Some(TextRange::new(r.end() - rowan::TextSize::from(1), r.end()));
+        end = block
+            .children_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(|t| t.kind() == SyntaxKind::R_BRACE)
+            .last()
+            .map(|t| t.text_range())
+            .or_else(|| {
+                let r = block.text_range();
+                let start = r
+                    .end()
+                    .checked_sub(rowan::TextSize::from(1))
+                    .map_or(r.start(), |s| s.max(r.start()));
+                Some(TextRange::new(start, r.end()))
+            });
     }
 
     let body = ctx.alloc_expr(
@@ -399,5 +411,63 @@ pub(crate) fn lower_field_init<'db>(
         end,
         early,
         initializers,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rowan::{GreenNodeBuilder, TextRange, TextSize};
+    use rustc_hash::FxHashSet;
+    use vlie_common::SyntaxKind;
+    use vlie_parser::SyntaxNode;
+
+    use super::{FieldInit, FieldInitOverrides, lower_field_init};
+    use crate::lower::test_support::{raw, with_ctx};
+
+    #[test]
+    fn empty_constructor_block_at_offset_zero_does_not_underflow() {
+        let mut builder = GreenNodeBuilder::new();
+        builder.start_node(raw(SyntaxKind::CLASS_BODY));
+        builder.start_node(raw(SyntaxKind::CONSTRUCTOR_DECL));
+        builder.start_node(raw(SyntaxKind::BLOCK));
+        builder.finish_node();
+        builder.finish_node();
+        builder.start_node(raw(SyntaxKind::FIELD_DECL));
+        builder.start_node(raw(SyntaxKind::MODIFIER_LIST));
+        builder.token(raw(SyntaxKind::FINAL_KW), "final");
+        builder.finish_node();
+        builder.start_node(raw(SyntaxKind::PRIMITIVE_TYPE));
+        builder.token(raw(SyntaxKind::INT_KW), "int");
+        builder.finish_node();
+        builder.start_node(raw(SyntaxKind::DECLARATOR));
+        builder.start_node(raw(SyntaxKind::NAME));
+        builder.token(raw(SyntaxKind::IDENT), "x");
+        builder.finish_node();
+        builder.finish_node();
+        builder.finish_node();
+        builder.finish_node();
+
+        let class_body = SyntaxNode::new_root(builder.finish());
+        let ctor = class_body
+            .children()
+            .find(|c| c.kind() == SyntaxKind::CONSTRUCTOR_DECL)
+            .expect("constructor node");
+        let empty_set = FxHashSet::default();
+        let overrides = FieldInitOverrides {
+            made_final: &empty_set,
+            skipped_initializers: &empty_set,
+        };
+        with_ctx(|ctx| {
+            let lowered = lower_field_init(
+                ctx,
+                &class_body,
+                FieldInit::Constructor(0),
+                Some(&ctor),
+                None,
+                &overrides,
+            );
+            assert!(lowered.body.is_some());
+            assert_eq!(lowered.end, Some(TextRange::empty(TextSize::from(0))));
+        });
     }
 }

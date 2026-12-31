@@ -150,7 +150,7 @@ Body {
     Idx::<Pat<'_>>(3) = Pat::Destructure(Named { qualifier: [], name: Name("Point"), type_args: [], qualifier_args: [], nullable: Unknown }, fields: [Idx::<Pat<'_>>(1), Idx::<Pat<'_>>(2)]) @Some(CstPtr { range: 54..74, kind: RECORD_PATTERN })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @None
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 75..82, kind: BREAK_STMT })
     Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 34..84, kind: SWITCH_STMT })
   ]
   exprs: [

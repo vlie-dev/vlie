@@ -14,7 +14,6 @@ use super::{
     ClassCopy, ClassViewKey, class_copy_in, classpath_type_id, is_friend_archive, type_decl,
     type_decl_in,
 };
-use crate::queries::item_tree;
 
 /// First public static declaration of `name` on a Kotlin facade or package part.
 pub fn classpath_package_member<'db>(
@@ -89,7 +88,14 @@ pub(crate) fn classpath_facades<'db>(
             if !(decl.is_kotlin_file_facade(db) && !decl.is_kotlin_multifile_facade(db)) {
                 return None;
             }
-            if is_shadowed_by_own_source_facade(db, view, package.text(db).as_str(), tid, &copy) {
+            if is_shadowed_by_own_source_facade(
+                db,
+                view,
+                package.text(db).as_str(),
+                tid,
+                &decl,
+                &copy,
+            ) {
                 return None;
             }
             Some(tid)
@@ -98,14 +104,16 @@ pub(crate) fn classpath_facades<'db>(
 
 /// Whether `tid`'s selected classpath copy comes from the compiled class
 /// output of a visible workspace source compilation that declares a Kotlin
-/// file with the same package and facade simple name. Independent library
-/// archives are never shadowed even when a workspace source file shares the
-/// same facade name.
+/// file with the same package and facade simple name (including multifile
+/// facade parts whose `multifile_facade` names the shared facade). Independent
+/// library archives are never shadowed even when a workspace source file
+/// shares the same facade name.
 fn is_shadowed_by_own_source_facade<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     package: &str,
     tid: TypeId<'db>,
+    decl: &crate::TypeDecl,
     copy: &ClassCopy,
 ) -> bool {
     let Some(compilations) = db.file_compilations() else {
@@ -114,28 +122,38 @@ fn is_shadowed_by_own_source_facade<'db>(
     let Some(archive_path) = db
         .classpath()
         .and_then(|cp| cp.jars(db).get(copy.jar_index as usize))
-        .map(|entry| entry.path.as_path())
+        .map(|entry| normalize_path(&entry.path))
     else {
         return false;
     };
     let table = compilations.compilations(db);
     let owns_archive = |comp: &vlie_salsa::Compilation| {
-        comp.class_output_dir.as_deref() == Some(archive_path)
+        comp.class_output_dir
+            .as_deref()
+            .is_some_and(|dir| normalize_path(dir) == archive_path)
             || comp
                 .kotlinc
                 .as_deref()
-                .is_some_and(|k| kotlinc_output_matches(&k.raw_args, archive_path))
+                .is_some_and(|k| kotlinc_output_matches(&k.raw_args, &archive_path))
     };
     if !table.values().any(owns_archive) {
         return false;
     }
     let fqn = tid.fqn(db);
-    let Some(facade_name) = fqn.class_path.first() else {
-        return false;
-    };
+    let own_name = fqn.class_path.first().map(SmolStr::as_str);
+    let multifile_name = decl
+        .kotlin_class_info()
+        .and_then(|info| info.multifile_facade.as_deref())
+        .filter(|name| !name.is_empty())
+        .map(|name| name.rsplit(['.', '/']).next().unwrap_or(name))
+        .filter(|&name| Some(name) != own_name);
     let reader_comp = view.compilation(db);
-    crate::source_callables::source_files_for_facade(db, package, facade_name.as_str())
+    own_name
         .into_iter()
+        .chain(multifile_name)
+        .flat_map(|facade_name| {
+            crate::source_callables::source_files_for_facade(db, package, facade_name)
+        })
         .any(|file_id| {
             let Some(src_comp_id) = compilations.compilation_of(db, file_id) else {
                 return false;
@@ -156,6 +174,29 @@ fn is_shadowed_by_own_source_facade<'db>(
         })
 }
 
+fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::{Component, PathBuf};
+
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
+                    out.pop();
+                } else {
+                    out.push(comp.as_os_str());
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    if out.as_os_str().is_empty() && !path.as_os_str().is_empty() {
+        out.push(".");
+    }
+    out
+}
+
 fn kotlinc_output_matches(raw_args: &[String], archive_path: &std::path::Path) -> bool {
     let mut iter = raw_args.iter().map(String::as_str);
     let mut last_d: Option<&str> = None;
@@ -168,7 +209,7 @@ fn kotlinc_output_matches(raw_args: &[String], archive_path: &std::path::Path) -
             last_d = Some(val);
         }
     }
-    last_d.is_some_and(|d| std::path::Path::new(d) == archive_path)
+    last_d.is_some_and(|d| normalize_path(std::path::Path::new(d)) == normalize_path(archive_path))
 }
 
 /// The public static members of the Kotlin file facades `package` holds on
@@ -260,10 +301,7 @@ pub(super) fn source_facade_classes(db: &dyn Db) -> Arc<[SourceFacadeClass]> {
                 db.file_compilations()
                     .and_then(|t| t.compilation_of(db, file))
                     .map(|id| id.name),
-                item_tree(db, source)
-                    .file_annotations
-                    .iter()
-                    .any(|a| a.simple_name_is("JvmMultifileClass")),
+                crate::source_callables::source_file_is_multifile(db, source),
                 source.path(db).to_string(),
                 file,
             ))

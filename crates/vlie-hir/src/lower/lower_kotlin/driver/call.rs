@@ -19,13 +19,13 @@ use crate::lower::lower_kotlin::expr::{
 };
 use crate::lower::lower_kotlin::kind::{is_kt_type, kt_type_after_colon, kt_type_ref};
 use crate::lower::lower_kotlin::{
-    function_signature, lower_context_params, lower_param_types, members, param_default_node,
-    param_list_end, significant_range, states_return_type,
+    alloc_param_binding_pat, function_signature, lower_context_params, lower_param_types, members,
+    param_default_node, param_list_end, record_brace, significant_range, states_return_type,
 };
 use crate::lower::{
-    child_node, kt_value_arg_expr, kt_value_arg_name, node_ident_range, node_ident_text, ptr_of,
+    child_node, kt_value_arg_expr, kt_value_arg_name, node_ident_range, node_ident_text,
 };
-use crate::{Binding, ConventionSiteKind, Expr, ExprId, Pat, PatId, StmtId};
+use crate::{ConventionSiteKind, Expr, ExprId, PatId, StmtId};
 
 impl<'db> KtLowerDriver<'_, 'db> {
     pub(super) fn start_call_expr(&mut self, node: &SyntaxNode) {
@@ -98,7 +98,6 @@ impl<'db> KtLowerDriver<'_, 'db> {
             method_name: SmolStr::new_inline("invoke"),
             site: None,
             type_args,
-            receiver_mode: CallReceiverMode::None,
             dot_function: None,
             is_safe: false,
             receiver: None,
@@ -145,7 +144,6 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     )
                 });
                 state.is_safe = is_safe;
-                state.receiver_mode = CallReceiverMode::DotOrSafe;
                 if function.is_some() {
                     state.method_name = SmolStr::new_inline("invoke");
                     state.site = unnamed(&callee);
@@ -162,22 +160,31 @@ impl<'db> KtLowerDriver<'_, 'db> {
                         }
                     }
                 }
-                self.tasks.push(KtLowerTask::CallAfterReceiver(state));
+                self.tasks.push(KtLowerTask::CallAfterReceiver {
+                    state,
+                    mode: CallReceiverMode::DotOrSafe,
+                });
                 self.push_expr_or_absent(base, node);
             }
             Some(callee) => {
-                state.receiver_mode = CallReceiverMode::SimpleExpr;
                 state.method_name = SmolStr::new_inline("invoke");
                 state.site = unnamed(&callee);
-                self.tasks.push(KtLowerTask::CallAfterReceiver(state));
+                self.tasks.push(KtLowerTask::CallAfterReceiver {
+                    state,
+                    mode: CallReceiverMode::SimpleExpr,
+                });
                 self.tasks.push(KtLowerTask::Expr(callee));
             }
         }
     }
 
-    pub(super) fn step_call_after_receiver(&mut self, mut state: Box<KtCallState<'db>>) {
+    pub(super) fn step_call_after_receiver(
+        &mut self,
+        mut state: Box<KtCallState<'db>>,
+        mode: CallReceiverMode,
+    ) {
         let base = self.pop_expr();
-        match state.receiver_mode {
+        match mode {
             CallReceiverMode::SimpleExpr => {
                 state.receiver = Some(base);
                 self.push_call_args_and_finish(state);
@@ -193,7 +200,6 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     self.push_call_args_and_finish(state);
                 }
             }
-            CallReceiverMode::None => self.push_call_args_and_finish(state),
         }
     }
 
@@ -332,6 +338,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
             self.tasks.push(KtLowerTask::FinishLambda(state));
             if let Some(b) = body_block {
                 self.tasks.push(KtLowerTask::Block(b));
+            } else if let Some(error) = child_node(&node, SyntaxKind::ERROR) {
+                self.tasks.push(KtLowerTask::Expr(error));
             } else {
                 self.tasks.push(KtLowerTask::AbsentExpr(node));
             }
@@ -348,7 +356,18 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 .push(KtLowerTask::FinishLambdaDestructured(state));
             self.tasks.push(KtLowerTask::BlockContents(b));
         } else {
-            let body = self.ctx.alloc_expr_with_ptr(Expr::Missing, &node);
+            let tail = match child_node(&node, SyntaxKind::ERROR) {
+                Some(error) => self.ctx.alloc_expr_with_ptr(Expr::Missing, &error),
+                None => self.ctx.absent_expr(&node),
+            };
+            let body = self.ctx.alloc_expr(
+                Expr::Block {
+                    stmts: destructure_stmts.into_boxed_slice(),
+                    tail: Some(tail),
+                    label: None,
+                },
+                None,
+            );
             let id = self.ctx.alloc_expr_with_ptr(
                 Expr::Lambda {
                     params,
@@ -404,6 +423,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             },
             b,
         );
+        record_brace(self.ctx, body, b);
         let id = self.ctx.alloc_expr_with_ptr(
             Expr::Lambda {
                 params: state.params,
@@ -566,27 +586,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
         &mut self,
         node: &SyntaxNode,
     ) -> (PatId<'db>, Option<SyntaxNode>) {
-        let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"));
-        let is_mutable = node
-            .children_with_tokens()
-            .any(|c| c.kind() == SyntaxKind::KT_VAR_KW);
-        let binding = self.ctx.alloc_binding(
-            Binding {
-                name,
-                is_mutable,
-                annotations: Box::new([]),
-            },
-            Some(ptr_of(node)),
-            node_ident_range(node),
-        );
-        let pat = self.ctx.alloc_pat_with_ptr(
-            Pat::Bind {
-                binding,
-                subpat: None,
-            },
-            node,
-        );
-        (pat, param_default_node(node))
+        (
+            alloc_param_binding_pat(self.ctx, node),
+            param_default_node(node),
+        )
     }
 
     pub(super) fn start_object_literal(&mut self, node: SyntaxNode) {

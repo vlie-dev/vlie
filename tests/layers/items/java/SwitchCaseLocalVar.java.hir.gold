@@ -26,9 +26,9 @@ Body {
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(2)), mut: true) @Some(CstPtr { range: 117..130, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(5)) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(8)) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 97..131, kind: LOCAL_VAR_DECL })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 131..160, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 181..207, kind: RETURN_STMT })
     Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 52..217, kind: SWITCH_STMT })
   ]
   exprs: [

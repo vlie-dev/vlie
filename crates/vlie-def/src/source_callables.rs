@@ -336,6 +336,15 @@ fn package_facade_units<'db>(db: &'db dyn Db) -> ByName<Box<[SymbolUnit<'db>]>> 
     packages.into()
 }
 
+/// Whether the Kotlin file `source` carries `@file:JvmMultifileClass`,
+/// read via [`file_top_levels`] so archived trees stay unmaterialized and
+/// body or class edits backdate.
+pub(crate) fn source_file_is_multifile(db: &dyn Db, source: SourceFile) -> bool {
+    file_top_levels(db, source)
+        .as_ref()
+        .is_some_and(|declared| declared.multifile)
+}
+
 /// Workspace Kotlin source files in `package` whose JVM facade simple name is
 /// `facade_name`, probed from the tracked per-module, per-package table.
 pub(crate) fn source_files_for_facade(

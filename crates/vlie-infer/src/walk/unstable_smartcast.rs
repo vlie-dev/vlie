@@ -51,8 +51,7 @@ fn same_value<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> SmallVec<[
     while let Expr::Block {
         tail: Some(inner), ..
     }
-    | Expr::Annotated { expr: inner, .. }
-    | Expr::Opaque { expr: inner, .. } = &ctx.bwsm.body.exprs[at]
+    | Expr::Annotated { expr: inner, .. } = &ctx.bwsm.body.exprs[at]
     {
         at = *inner;
         chain.push(at);

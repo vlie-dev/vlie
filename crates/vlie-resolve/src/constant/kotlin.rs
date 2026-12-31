@@ -13,22 +13,33 @@ mod intrinsics;
 mod literals;
 mod resolve;
 
+use std::borrow::Cow;
+#[cfg(test)]
+use std::cell::Cell;
+
 use intrinsics::{compare_to, inc_dec, kotlin_equals, string_get};
 use literals::{is_of_integer_literals, is_unsigned_literal_operator_tree, unsigned_literal};
+use resolve::NamedIntrinsic;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::TargetVersions;
 use vlie_def::{Item, MemberItem, Modifiers, PropertyItem, TypeRef, queries::item_tree};
 use vlie_hir::{BinaryOp, BodyWithSourceMap, Expr, ExprId, FunctionLoc, LiteralKind, UnaryOp};
-use vlie_salsa::{Db, FileId, JvmString, TypeId};
-use vlie_types::PrimitiveType;
+use vlie_salsa::{Db, FileId, JvmString, SourceFile, TypeId};
 use vlie_types::constant::{
     BinaryOperator, Constant, UnaryOperator, UnsignedConstant, UnsignedType, fold_binary,
     fold_unary,
 };
+use vlie_types::{Nullability, PrimitiveType};
 
 use crate::import_map::{FileImportMap, file_import_map};
-use crate::types::ResolvedName;
+use crate::types::{PathResolution, ResolvedName};
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static STRING_CONCAT_PART_STEPS: Cell<usize> = const { Cell::new(0) };
+    pub(super) static STRING_CONCAT_UNITS_COPIED: Cell<usize> = const { Cell::new(0) };
+}
 
 /// The value of `expr` in the Kotlin body `func`, when it is a constant
 /// expression.
@@ -79,6 +90,16 @@ pub(super) fn property<'db>(
             };
             (loc, member_index, property)
         };
+    property_constant_value(db, source, loc, index, property)
+}
+
+fn property_constant_value(
+    db: &dyn Db,
+    source: SourceFile,
+    loc: vlie_def::ItemLoc,
+    index: u32,
+    property: &PropertyItem,
+) -> Option<Constant> {
     if !property.modifiers.contains(Modifiers::CONST) || !property.has_initializer {
         return None;
     }
@@ -87,10 +108,52 @@ pub(super) fn property<'db>(
         Some(written) => Some(declared_type(db, &fim, written)?),
         None => None,
     };
-    let func = FunctionLoc::of_member(db, file, loc, index);
+    let func = FunctionLoc::of_member(db, source.file_id(db), loc, index);
     let bwsm = vlie_hir::function_body(db, func);
     let init = bwsm.body.body_expr?;
     typed_value(db, func, &bwsm, &fim, init, declared)
+}
+
+fn script_property_constant_cycle_initial(
+    _db: &dyn Db,
+    _id: salsa::Id,
+    _previous: Option<&Option<Constant>>,
+    _file: SourceFile,
+    _item_index: u32,
+) -> Option<Constant> {
+    None
+}
+
+fn script_property_constant_cycle_recover(
+    _db: &dyn Db,
+    _cycle: &salsa::Cycle,
+    _last: &Option<Constant>,
+    _value: Option<Constant>,
+    _file: SourceFile,
+    _item_index: u32,
+) -> Option<Constant> {
+    None
+}
+
+/// The value of a Kotlin script top-level `const val` at `item_index` in
+/// `file`, with Salsa cycle recovery for mutually recursive script constants.
+#[salsa::tracked(
+    returns(clone),
+    cycle_fn = script_property_constant_cycle_recover,
+    cycle_initial = script_property_constant_cycle_initial
+)]
+fn script_property_constant(db: &dyn Db, file: SourceFile, item_index: u32) -> Option<Constant> {
+    let tree = item_tree(db, file);
+    let Item::Property(property) = tree.items.get(item_index as usize)? else {
+        return None;
+    };
+    property_constant_value(
+        db,
+        file,
+        vlie_def::ItemLoc::top_level(item_index),
+        0,
+        property,
+    )
 }
 
 /// Evaluate the root of a detached Kotlin default in its declaration scope.
@@ -103,8 +166,31 @@ pub(super) fn default_value<'db>(
     let file = db.lookup_file(func.file(db))?;
     let fim = file_import_map(db, file);
     let init = body.body.body_expr?;
-    let declared = declared_type(db, &fim, expected);
+    let expected = non_null_type_ref(expected);
+    let declared = declared_type(db, &fim, expected.as_ref());
     typed_value(db, func, body, &fim, init, declared)
+}
+
+/// Strip outer nullability and definitely-non-null wrappers so a nullable
+/// parameter type such as `Byte?` still narrows integer-literal defaults.
+fn non_null_type_ref(ty: &TypeRef) -> Cow<'_, TypeRef> {
+    match ty.unannotated() {
+        TypeRef::DefinitelyNonNull(inner) => non_null_type_ref(inner),
+        TypeRef::Named {
+            qualifier,
+            name,
+            type_args,
+            qualifier_args,
+            nullable: Nullability::Nullable,
+        } => Cow::Owned(TypeRef::Named {
+            qualifier: qualifier.clone(),
+            name: name.clone(),
+            type_args: type_args.clone(),
+            qualifier_args: qualifier_args.clone(),
+            nullable: Nullability::NotNull,
+        }),
+        other => Cow::Borrowed(other),
+    }
 }
 
 fn typed_value<'db>(
@@ -160,13 +246,8 @@ enum KotlinConstType {
     String,
 }
 
-/// Resolve the built-in type of a Kotlin constant property.
-fn declared_type<'db>(
-    db: &'db dyn Db,
-    fim: &FileImportMap<'db>,
-    written: &TypeRef,
-) -> Option<KotlinConstType> {
-    let fqn = crate::resolve_type_ref_to_id(db, fim, written)?.fqn(db);
+fn builtin_const_type(db: &dyn Db, tid: TypeId<'_>) -> Option<KotlinConstType> {
+    let fqn = tid.fqn(db);
     let [name] = &fqn.class_path[..] else {
         return None;
     };
@@ -181,13 +262,67 @@ fn declared_type<'db>(
         .or_else(|| UnsignedType::from_kotlin_name(name.as_str()).map(KotlinConstType::Unsigned))
 }
 
+/// Resolve the built-in type of a Kotlin constant property.
+fn declared_type<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    written: &TypeRef,
+) -> Option<KotlinConstType> {
+    if matches!(
+        written.unannotated(),
+        TypeRef::Named {
+            nullable: Nullability::Nullable,
+            ..
+        }
+    ) {
+        return None;
+    }
+    let tid = crate::resolve_type_ref_to_id(db, fim, written)?;
+    builtin_const_type(db, tid)
+}
+
+enum Task<'db> {
+    Visit(ExprId<'db>),
+    Resume {
+        expr: ExprId<'db>,
+        operand: ExprId<'db>,
+        fold: Fold<'db>,
+    },
+}
+
+const _: () = assert!(size_of::<Task<'static>>() <= 24);
+
+enum Evaluation<'db> {
+    Value(Constant),
+    Operand(ExprId<'db>, Fold<'db>),
+}
+
+#[derive(Copy, Clone)]
+enum Fold<'db> {
+    Unary(UnaryOp),
+    BinaryLeft(BinaryOp, ExprId<'db>),
+    BinaryRight(BinaryOp, ExprId<'db>),
+    StringConcat(u32),
+    CharCtor,
+    CallUnary,
+    CallBinaryReceiver(ExprId<'db>),
+    CallBinaryArg(ExprId<'db>),
+    IndexBase(ExprId<'db>),
+    IndexArg(ExprId<'db>),
+    BoundCallableRef(ExprId<'db>),
+    FieldProperty,
+}
+
 struct Evaluator<'a, 'db> {
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     bwsm: &'a BodyWithSourceMap<'db>,
     fim: &'a FileImportMap<'db>,
     versions: TargetVersions,
+    /// Each visited expression. Pending and non-constant expressions hold
+    /// `None` so cyclic references evaluate as non-constant.
     memo: FxHashMap<ExprId<'db>, Option<Constant>>,
+    worklist: Vec<Task<'db>>,
 }
 
 impl<'a, 'db> Evaluator<'a, 'db> {
@@ -205,6 +340,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             fim,
             versions,
             memo: FxHashMap::default(),
+            worklist: Vec::new(),
         }
     }
 
@@ -213,127 +349,280 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             .kotlin_feature_enabled("IntrinsicConstEvaluation")
     }
 
+    fn value(&self, expr: ExprId<'db>) -> Option<&Constant> {
+        self.memo.get(&expr)?.as_ref()
+    }
+
+    /// Evaluates `expr` iteratively using an explicit heap worklist so deeply
+    /// nested expressions never overflow the call stack (`REQ-9889`).
     fn eval(&mut self, expr: ExprId<'db>) -> Option<Constant> {
         if let Some(known) = self.memo.get(&expr) {
             return known.clone();
         }
-        let value = self.compute(expr);
-        self.memo.insert(expr, value.clone());
-        value
+        self.worklist.push(Task::Visit(expr));
+        while let Some(task) = self.worklist.pop() {
+            let (expr, next) = match task {
+                Task::Visit(expr) => {
+                    if self.memo.contains_key(&expr) {
+                        continue;
+                    }
+                    self.memo.insert(expr, None);
+                    (expr, self.start(expr))
+                }
+                Task::Resume {
+                    expr,
+                    operand,
+                    fold,
+                } => (expr, self.resume(expr, operand, fold)),
+            };
+            match next {
+                Some(Evaluation::Operand(operand, fold)) => {
+                    self.worklist.push(Task::Resume {
+                        expr,
+                        operand,
+                        fold,
+                    });
+                    self.worklist.push(Task::Visit(operand));
+                }
+                Some(Evaluation::Value(value)) => {
+                    self.memo.insert(expr, Some(value));
+                }
+                None => {}
+            }
+        }
+        self.value(expr).cloned()
     }
 
-    fn compute(&mut self, expr: ExprId<'db>) -> Option<Constant> {
+    fn start(&self, expr: ExprId<'db>) -> Option<Evaluation<'db>> {
+        use Evaluation::{Operand, Value};
+
         let bwsm = self.bwsm;
-        match &bwsm.body.exprs[expr] {
-            Expr::Literal(literal) => match literal.kind {
-                // One past `Int` is a `Long`.
-                LiteralKind::Int(v) => match i32::try_from(v) {
-                    Ok(v) => Some(Constant::Int(v)),
-                    Err(_) => Some(Constant::Long(v)),
-                },
-                LiteralKind::UInt(v) => Some(Constant::Unsigned(match u32::try_from(v) {
-                    Ok(v) => UnsignedConstant::Int(v),
-                    Err(_) => UnsignedConstant::Long(v),
-                })),
-                LiteralKind::ULong(v) => Some(Constant::Unsigned(UnsignedConstant::Long(v))),
-                _ => super::literal(&literal.kind),
+        Some(match &bwsm.body.exprs[expr] {
+            Expr::Literal(literal) => {
+                if bwsm.body.overflowing_literals.contains(&expr) {
+                    return None;
+                }
+                Value(match literal.kind {
+                    // One past `Int` is a `Long`.
+                    LiteralKind::Int(v) => match i32::try_from(v) {
+                        Ok(v) => Constant::Int(v),
+                        Err(_) => Constant::Long(v),
+                    },
+                    LiteralKind::Long(v) => Constant::Long(v),
+                    LiteralKind::UInt(v) => Constant::Unsigned(match u32::try_from(v) {
+                        Ok(v) => UnsignedConstant::Int(v),
+                        Err(_) => UnsignedConstant::Long(v),
+                    }),
+                    LiteralKind::ULong(v) => Constant::Unsigned(UnsignedConstant::Long(v)),
+                    _ => super::literal(&literal.kind)?,
+                })
+            }
+            Expr::UnaryOp { expr: operand, op } => {
+                // `-2147483648` is an `Int` (`Int.MIN_VALUE`) in Kotlin, even
+                // though the bare positive magnitude `2147483648` is a `Long`.
+                if *op == UnaryOp::Neg
+                    && matches!(
+                        &bwsm.body.exprs[*operand],
+                        Expr::Literal(lit)
+                            if matches!(
+                                lit.kind,
+                                LiteralKind::Int(v) if v == i64::from(i32::MIN).wrapping_neg()
+                            )
+                    )
+                {
+                    Value(Constant::Int(i32::MIN))
+                } else {
+                    Operand(*operand, Fold::Unary(*op))
+                }
+            }
+            Expr::BinaryOp { lhs, rhs, op } => Operand(*lhs, Fold::BinaryLeft(*op, *rhs)),
+            Expr::StringConcat(parts) => match parts.first() {
+                Some(&first) => Operand(first, Fold::StringConcat(0)),
+                None => Value(Constant::String(JvmString::from(""))),
             },
-            Expr::UnaryOp { expr, op } => {
-                let value = self.eval(*expr)?;
-                match op {
-                    UnaryOp::Neg | UnaryOp::Plus if matches!(value, Constant::Char(_)) => None,
-                    UnaryOp::BitNot => None,
-                    _ => fold_unary(super::unary_operator(*op), &value),
-                }
-            }
-            Expr::BinaryOp { lhs, rhs, op } => {
-                let (left, right) = (self.eval(*lhs)?, self.eval(*rhs)?);
-                match op {
-                    BinaryOp::Eq | BinaryOp::Ne
-                        if matches!(left, Constant::Unsigned(_))
-                            || matches!(right, Constant::Unsigned(_)) =>
-                    {
-                        let Constant::Unsigned(left) = left else {
-                            return None;
-                        };
-                        left.fold_binary(super::binary_operator(*op)?, &right)
-                    }
-                    // `==` compares two values of one type.
-                    BinaryOp::Eq | BinaryOp::Ne => {
-                        let comparable = left.primitive() == right.primitive();
-                        comparable
-                            .then(|| Constant::Boolean((left == right) == (*op == BinaryOp::Eq)))
-                    }
-                    _ => operator(super::binary_operator(*op)?, &left, &right),
-                }
-            }
-            Expr::StringConcat(parts) => {
-                let mut text = JvmString::from("");
-                for &part in parts.iter() {
-                    let part = self.eval(part)?;
-                    text = text.concat(&kotlin_string(&part));
-                }
-                Some(Constant::String(text))
-            }
             Expr::Call {
                 receiver: None,
                 method_name,
                 args,
                 ..
-            } => self.eval_char_ctor(expr, None, method_name, args),
+            } => {
+                let arg = self.char_ctor_arg(expr, None, method_name, args)?;
+                Operand(arg, Fold::CharCtor)
+            }
             Expr::Call {
                 receiver: Some(receiver),
                 method_name,
                 args,
                 ..
             } => {
-                if let Some(ch) = self.eval_char_ctor(expr, Some(*receiver), method_name, args) {
-                    return Some(ch);
-                }
-                let receiver = self.eval(*receiver)?;
-                match args.as_ref() {
-                    [] => unary_member(method_name, &receiver, self.versions)
-                        .or_else(|| self.eval_unary_extension(expr, method_name, &receiver)),
-                    [argument] => {
-                        let value = self.eval(*argument)?;
-                        let contextual = unsigned_literal(bwsm, *argument).or_else(|| {
-                            if let (
-                                Constant::Unsigned(UnsignedConstant::Long(_)),
-                                Constant::Unsigned(UnsignedConstant::Int(bits)),
-                            ) = (&receiver, &value)
-                                && matches!(method_name.as_str(), "and" | "or" | "xor")
-                                && is_unsigned_literal_operator_tree(bwsm, *argument)
-                            {
-                                Some(u64::from(*bits))
-                            } else {
-                                None
-                            }
-                        });
-                        binary_member(method_name, &receiver, &value, contextual, self.versions)
-                            .or_else(|| {
-                                self.eval_binary_extension(expr, method_name, &receiver, &value)
-                            })
+                if let Some(arg) = self.char_ctor_arg(expr, Some(*receiver), method_name, args) {
+                    Operand(arg, Fold::CharCtor)
+                } else {
+                    match args.as_ref() {
+                        [] => Operand(*receiver, Fold::CallUnary),
+                        [argument] => Operand(*receiver, Fold::CallBinaryReceiver(*argument)),
+                        _ => return None,
                     }
-                    _ => None,
                 }
             }
-            Expr::Path(path) => self.path(expr, &path.segments),
-            Expr::Index { base, index } => {
-                let base = self.eval(*base)?;
-                let index = self.eval(*index)?;
-                string_get(&base, &index)
+            Expr::Path(path) => Value(self.path(expr, &path.segments)?),
+            Expr::Index { base, index } => Operand(*base, Fold::IndexBase(*index)),
+            Expr::FieldAccess { receiver, name } => {
+                if let Some(value) = self
+                    .qualified(*receiver, name)
+                    .or_else(|| self.limit(*receiver, name))
+                {
+                    return Some(Value(value));
+                }
+                if name == "name"
+                    && self.intrinsic_const_eval()
+                    && let Some(step) = self.named_intrinsic_step(*receiver)
+                {
+                    return Some(match step {
+                        NamedIntrinsic::Value(value) => Value(value),
+                        NamedIntrinsic::BoundRef { bound, method_ref } => {
+                            Operand(bound, Fold::BoundCallableRef(method_ref))
+                        }
+                    });
+                }
+                Operand(*receiver, Fold::FieldProperty)
             }
-            Expr::FieldAccess { receiver, name } => self
-                .qualified(*receiver, name)
-                .or_else(|| self.limit(*receiver, name))
-                .or_else(|| {
-                    (name == "name" && self.intrinsic_const_eval())
-                        .then(|| self.named_intrinsic(*receiver))
-                        .flatten()
-                })
-                .or_else(|| property_of(&self.eval(*receiver)?, name)),
-            _ => None,
+            _ => return None,
+        })
+    }
+
+    fn resume(
+        &self,
+        expr: ExprId<'db>,
+        operand: ExprId<'db>,
+        fold: Fold<'db>,
+    ) -> Option<Evaluation<'db>> {
+        use Evaluation::{Operand, Value};
+
+        let value = self.value(operand)?;
+        Some(match fold {
+            Fold::Unary(op) => match op {
+                UnaryOp::Neg | UnaryOp::Plus if matches!(value, Constant::Char(_)) => return None,
+                UnaryOp::BitNot => return None,
+                _ => Value(fold_unary(super::unary_operator(op), value)?),
+            },
+            Fold::BinaryLeft(op, rhs) => Operand(rhs, Fold::BinaryRight(op, operand)),
+            Fold::BinaryRight(op, lhs) => {
+                let left = self.value(lhs)?;
+                Value(fold_kotlin_binary(op, left, value)?)
+            }
+            Fold::StringConcat(index) => {
+                let Expr::StringConcat(parts) = &self.bwsm.body.exprs[expr] else {
+                    return None;
+                };
+                let next = index as usize + 1;
+                if let Some(&part) = parts.get(next) {
+                    let next_idx = u32::try_from(next).ok()?;
+                    Operand(part, Fold::StringConcat(next_idx))
+                } else {
+                    Value(self.concat_parts(parts)?)
+                }
+            }
+            Fold::CharCtor => {
+                let Constant::Int(code) = *value else {
+                    return None;
+                };
+                Value(Constant::Char(u16::try_from(code).ok()?))
+            }
+            Fold::CallUnary => {
+                let Expr::Call { method_name, .. } = &self.bwsm.body.exprs[expr] else {
+                    return None;
+                };
+                Value(
+                    unary_member(method_name, value, self.versions)
+                        .or_else(|| self.eval_unary_extension(expr, method_name, value))?,
+                )
+            }
+            Fold::CallBinaryReceiver(argument) => Operand(argument, Fold::CallBinaryArg(operand)),
+            Fold::CallBinaryArg(receiver_expr) => {
+                let Expr::Call { method_name, .. } = &self.bwsm.body.exprs[expr] else {
+                    return None;
+                };
+                let receiver = self.value(receiver_expr)?;
+                let contextual = unsigned_literal(self.bwsm, operand).or_else(|| {
+                    if let (
+                        Constant::Unsigned(UnsignedConstant::Long(_)),
+                        Constant::Unsigned(UnsignedConstant::Int(bits)),
+                    ) = (receiver, value)
+                        && matches!(method_name.as_str(), "and" | "or" | "xor")
+                        && is_unsigned_literal_operator_tree(self.bwsm, operand)
+                    {
+                        Some(u64::from(*bits))
+                    } else {
+                        None
+                    }
+                });
+                Value(
+                    binary_member(method_name, receiver, value, contextual, self.versions)
+                        .or_else(|| {
+                            self.eval_binary_extension(expr, method_name, receiver, value)
+                        })?,
+                )
+            }
+            Fold::IndexBase(index) => Operand(index, Fold::IndexArg(operand)),
+            Fold::IndexArg(base) => Value(string_get(self.value(base)?, value)?),
+            Fold::BoundCallableRef(method_ref) => {
+                Value(self.resolve_bound_callable_ref(method_ref, value)?)
+            }
+            Fold::FieldProperty => {
+                let Expr::FieldAccess { name, .. } = &self.bwsm.body.exprs[expr] else {
+                    return None;
+                };
+                Value(property_of(value, name)?)
+            }
+        })
+    }
+
+    /// Concatenates already-evaluated template parts in linear time while
+    /// preserving lone UTF-16 surrogates.
+    fn concat_parts(&self, parts: &[ExprId<'db>]) -> Option<Constant> {
+        let mut text = String::new();
+        let mut units: Option<Vec<u16>> = None;
+        for &part in parts {
+            let piece = kotlin_string(self.value(part)?);
+            #[cfg(test)]
+            STRING_CONCAT_PART_STEPS.with(|steps| steps.set(steps.get() + 1));
+            match (&mut units, piece.as_str()) {
+                (None, Some(s)) => {
+                    #[cfg(test)]
+                    STRING_CONCAT_UNITS_COPIED
+                        .with(|copied| copied.set(copied.get() + piece.utf16_len()));
+                    text.push_str(s);
+                }
+                (None, None) => {
+                    let mut buf: Vec<u16> = text.encode_utf16().collect();
+                    let piece_units = piece.to_units();
+                    #[cfg(test)]
+                    STRING_CONCAT_UNITS_COPIED
+                        .with(|copied| copied.set(copied.get() + buf.len() + piece_units.len()));
+                    buf.extend(piece_units);
+                    units = Some(buf);
+                }
+                (Some(buf), Some(s)) => {
+                    #[cfg(test)]
+                    STRING_CONCAT_UNITS_COPIED
+                        .with(|copied| copied.set(copied.get() + piece.utf16_len()));
+                    buf.extend(s.encode_utf16());
+                }
+                (Some(buf), None) => {
+                    let piece_units = piece.to_units();
+                    #[cfg(test)]
+                    STRING_CONCAT_UNITS_COPIED
+                        .with(|copied| copied.set(copied.get() + piece_units.len()));
+                    buf.extend(piece_units);
+                }
+            }
         }
+        let result = match units {
+            Some(buf) => JvmString::from_units(&buf),
+            None => JvmString::from(text),
+        };
+        Some(Constant::String(result))
     }
 
     fn collect_path(&self, expr: ExprId<'db>) -> Option<(ExprId<'db>, Vec<SmolStr>)> {
@@ -364,16 +653,35 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     }
 
     /// The value of a constant the companion object of a built-in type has,
-    /// `Int.MAX_VALUE`.
+    /// such as `Int.MAX_VALUE` or `kotlin.Long.MIN_VALUE`, without falling
+    /// back when the receiver resolves to a shadowing declaration.
     fn limit(&self, receiver: ExprId<'db>, name: &str) -> Option<Constant> {
-        let Expr::Path(path) = &self.bwsm.body.exprs[receiver] else {
-            return None;
+        let (at, segments) = self.collect_path(receiver)?;
+        let const_type = match self.resolve_segments_raw(at, &segments) {
+            PathResolution::Resolved(names) => {
+                let ResolvedName::Type(tid) = *names.first()? else {
+                    return None;
+                };
+                builtin_const_type(self.db, tid)?
+            }
+            PathResolution::NeedsInference { .. } => return None,
+            PathResolution::Unresolved => {
+                // Synthetic Kotlin builtins (when `kotlin-stdlib` is absent
+                // from the classpath) still resolve via `declared_type`.
+                let [pkg, class] = segments.as_slice() else {
+                    return None;
+                };
+                if pkg.as_str() != "kotlin" {
+                    return None;
+                }
+                let ty = TypeRef::named(
+                    vec![vlie_def::Name::new("kotlin")],
+                    vlie_def::Name::new(class.as_str()),
+                );
+                declared_type(self.db, self.fim, &ty)?
+            }
         };
-        let [class] = &path.segments[..] else {
-            return None;
-        };
-        let class = TypeRef::named(Vec::new(), vlie_def::Name::new(class.as_str()));
-        match declared_type(self.db, self.fim, &class)? {
+        match const_type {
             KotlinConstType::Primitive(of) => companion_constant(of, name),
             KotlinConstType::Unsigned(of) => match name {
                 "MIN_VALUE" => Some(Constant::Unsigned(of.from_bits(0))),
@@ -388,7 +696,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
 
     /// The value of the property `name` read through the names `receiver`
     /// writes, `a.b.Palette.RED`.
-    fn qualified(&mut self, receiver: ExprId<'db>, name: &SmolStr) -> Option<Constant> {
+    fn qualified(&self, receiver: ExprId<'db>, name: &SmolStr) -> Option<Constant> {
         let (at, mut segments) = self.collect_path(receiver)?;
         segments.push(name.clone());
         self.path(at, &segments)
@@ -422,8 +730,39 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 owner,
                 member_index,
             } => super::field_constant(self.db, self.fim.file, owner, member_index),
+            ResolvedName::ScriptProperty { file, item_index } => {
+                let source = self.db.lookup_file(file)?;
+                script_property_constant(self.db, source, item_index)
+            }
             _ => None,
         }
+    }
+}
+
+/// Evaluates `left op right` for a Kotlin binary operator, using IEEE 754
+/// equality for statically-known `Float` and `Double` operands.
+fn fold_kotlin_binary(op: BinaryOp, left: &Constant, right: &Constant) -> Option<Constant> {
+    match op {
+        BinaryOp::Eq | BinaryOp::Ne
+            if matches!(left, Constant::Unsigned(_)) || matches!(right, Constant::Unsigned(_)) =>
+        {
+            let Constant::Unsigned(left) = left else {
+                return None;
+            };
+            left.fold_binary(super::binary_operator(op)?, right)
+        }
+        // `==` / `!=` on statically-known `Float` and `Double` use IEEE 754
+        // semantics (`NaN != NaN`, `-0.0 == 0.0`), unlike boxed `.equals()`.
+        BinaryOp::Eq | BinaryOp::Ne => {
+            let equal = match (left, right) {
+                (Constant::Float(a), Constant::Float(b)) => a == b,
+                (Constant::Double(a), Constant::Double(b)) => a == b,
+                _ if left.primitive() == right.primitive() => left == right,
+                _ => return None,
+            };
+            Some(Constant::Boolean(equal == (op == BinaryOp::Eq)))
+        }
+        _ => operator(super::binary_operator(op)?, left, right),
     }
 }
 

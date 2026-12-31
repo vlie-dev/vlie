@@ -941,18 +941,8 @@ impl<'db> TypeName<'db> {
 /// The introducing expression of a resolved explicit type reference.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TypeRefSource<'db> {
-    /// Type cast expression `(T) x`.
-    Cast { expr: ExprId<'db> },
     /// Type test expression `x instanceof T` or `x is T`.
     TypeCheck { expr: ExprId<'db> },
-    /// Class instance creation `new T(...)`.
-    New { expr: ExprId<'db> },
-    /// Array creation `new T[...]`.
-    ArrayNew { expr: ExprId<'db> },
-    /// Explicit lambda return type.
-    LambdaReturn { expr: ExprId<'db> },
-    /// Qualified static field access type qualifier.
-    FieldAccess { expr: ExprId<'db> },
     /// Explicit type of a type-test or record pattern in a match arm.
     Pattern { pat: PatId<'db> },
     /// A Java class or interface qualifier of `Q.super` (whose expression
@@ -968,15 +958,10 @@ impl<'db> TypeRefSource<'db> {
     #[inline]
     pub fn sort_key(self) -> (u8, u32) {
         match self {
-            Self::Cast { expr } => (0, expr.key_u32()),
-            Self::TypeCheck { expr } => (1, expr.key_u32()),
-            Self::New { expr } => (2, expr.key_u32()),
-            Self::ArrayNew { expr } => (3, expr.key_u32()),
-            Self::LambdaReturn { expr } => (4, expr.key_u32()),
-            Self::FieldAccess { expr } => (5, expr.key_u32()),
-            Self::Pattern { pat } => (6, pat.key_u32()),
-            Self::SuperQualifier { expr } => (7, expr.key_u32()),
-            Self::ConstructorReference { expr } => (8, expr.key_u32()),
+            Self::TypeCheck { expr } => (0, expr.key_u32()),
+            Self::Pattern { pat } => (1, pat.key_u32()),
+            Self::SuperQualifier { expr } => (2, expr.key_u32()),
+            Self::ConstructorReference { expr } => (3, expr.key_u32()),
         }
     }
 }

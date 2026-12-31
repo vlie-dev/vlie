@@ -253,71 +253,72 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 
 ### Conditions
 
-| Code     | Condition                     | Kind        | What the fixture shows                                                                          |
-| -------- | ----------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| `K22002` | `second-else`                 | fires       | A second `else` entry.                                                                          |
-| `K22002` | `guarded-else`                | near-miss   | An `else if` entry beside the `else` entry.                                                     |
-| `K22002` | -                             | unknown     | the rule reads only the syntax tree; no name or type is resolved                                |
-| `K22002` | -                             | gate        | the rule is the same at every language level                                                    |
-| `K22002` | -                             | binary      | the rule reads only the syntax tree; no declaration is read                                     |
-| `K22002` | `recovery`                    | recovery    | A type error in the extra `else` body is still reported.                                        |
-| `K22003` | `else-before-entry`           | fires       | An `else` entry with an entry after it.                                                         |
-| `K22003` | `else-last`                   | near-miss   | The only `else` entry is last.                                                                  |
-| `K22003` | `guarded-else`                | near-miss   | Entries follow an `else if` entry.                                                              |
-| `K22003` | -                             | unknown     | the rule reads only the syntax tree; no name or type is resolved                                |
-| `K22003` | -                             | gate        | the rule is the same at every language level                                                    |
-| `K22003` | -                             | binary      | the rule reads only the syntax tree; no declaration is read                                     |
-| `K22003` | `recovery`                    | recovery    | A type error in the entry after the `else` is still reported.                                   |
-| `K22004` | `expression-body`             | fires       | An empty `when` as an expression body.                                                          |
-| `K22004` | `initializer`                 | fires       | An empty `when` as a property initializer.                                                      |
-| `K22004` | `if-branch`                   | fires       | An empty `when` as a branch of an `if` whose value is used.                                     |
-| `K22004` | `statement`                   | near-miss   | An empty `when` statement, with and without a subject.                                          |
-| `K22004` | `lambda-tail`                 | near-miss   | An empty `when` last in a `Unit` lambda.                                                        |
-| `K22004` | -                             | unknown     | the rule reads only the syntax tree; no name or type is resolved                                |
-| `K22004` | -                             | gate        | the rule is the same at every language level                                                    |
-| `K22004` | -                             | binary      | the rule reads only the syntax tree; no declaration is read                                     |
-| `K22004` | `recovery`                    | recovery    | A later type error is still reported.                                                           |
-| `K22005` | `destructuring-subject`       | `fires`     | A destructuring declaration as the subject.                                                     |
-| `K22005` | `var-subject`                 | fires       | A `var` subject variable.                                                                       |
-| `K22005` | `delegated-subject`           | fires       | A delegated subject variable.                                                                   |
-| `K22005` | `no-initializer`              | fires       | A subject variable without an initializer.                                                      |
-| `K22005` | `val-subject`                 | near-miss   | A `val` subject variable with an initializer.                                                   |
-| `K22005` | `mutable-subject`             | `fires`     | A `var` subject, including with a declaration annotation.                                       |
-| `K22005` | `variable-subject`            | `fires`     | A `var` subject for a compiler that takes any destructured one.                                 |
-| `K22005` | `subject-without-initializer` | `fires`     | A bare, typed or annotated subject variable without an initializer.                             |
-| `K22005` | `initialized-subject`         | `near-miss` | Named initialized `val` subjects with and without annotations and ordinary expression subjects. |
-| `K22005` | -                             | unknown     | the rule reads only the syntax tree; no name or type is resolved                                |
-| `K22005` | -                             | gate        | the rule is the same at every language level                                                    |
-| `K22005` | -                             | binary      | the rule reads only the syntax tree; no declaration is read                                     |
-| `K22005` | `recovery`                    | recovery    | The branches still see the variable and report a type error.                                    |
-| `K22006` | `expression-body`             | fires       | A subjectless `when` as an expression body.                                                     |
-| `K22006` | `initializer`                 | fires       | A subjectless `when` as an initializer.                                                         |
-| `K22006` | `return-value`                | fires       | A subjectless `when` as a `return` value.                                                       |
-| `K22006` | `if-branch`                   | fires       | The last statement of a block branch of a used `if`.                                            |
-| `K22006` | `when-branch`                 | fires       | A branch of a used `when`.                                                                      |
-| `K22006` | `try-value`                   | fires       | The last statement of a `catch` block of a used `try`.                                          |
-| `K22006` | `labeled`                     | fires       | A labeled `when` as an initializer.                                                             |
-| `K22006` | `else-branch`                 | near-miss   | An `else` entry closes the `when`.                                                              |
-| `K22006` | `statement`                   | near-miss   | A `when` statement.                                                                             |
-| `K22006` | `discarded-branch`            | near-miss   | Branches of statements, loop bodies, `finally` blocks and `Unit` lambdas.                       |
-| `K22006` | `recovery`                    | recovery    | A branch type error is still reported.                                                          |
-| `K22006` | `type-parameter-expression`   | fires       | A compiler before 2.1.20 reports a used `when` over a type parameter.                           |
-| `K22006` | `narrowed-class`              | fires       | A smart cast to a subtype gives the statement one enum or sealed class to cover.                |
-| `K22006` | `compound-statement`          | fires       | A statement over an intersection or a captured type at language version 2.0.                    |
-| `K22006` | `captured-statement`          | fires       | A statement over the result of a projected receiver, for a compiler from 2.1.20 on.             |
-| `K22006` | `approximated-statement`      | fires       | A local, a branch, an argument or an operator approximates a captured type for each compiler.   |
-| `K22006` | `declared-subject`            | fires       | A subject that the `when` declares has the type of its declaration to cover.                    |
-| `K22007` | `guard-without-subject`       | fires       | A guard in a subjectless `when`.                                                                |
-| `K22007` | `else-guard-without-subject`  | fires       | An `else if` entry in a subjectless `when`.                                                     |
-| `K22007` | `comma-without-subject`       | fires       | Comma-separated conditions without a subject.                                                   |
-| `K22007` | `trailing-comma`              | fires       | One condition with a trailing comma without a subject.                                          |
-| `K22007` | `comma-with-guard`            | fires       | Comma-separated conditions with a guard.                                                        |
-| `K22007` | `comma-with-subject`          | near-miss   | Comma-separated conditions with a subject.                                                      |
-| `K22007` | `guard-with-subject`          | near-miss   | A guard and an `else if` entry with a subject.                                                  |
-| `K22007` | -                             | unknown     | the rule reads only the syntax tree; no name or type is resolved                                |
-| `K22007` | -                             | gate        | the result is the same at every language level; `K27005` owns the level of guards               |
-| `K22007` | -                             | binary      | the rule reads only the syntax tree; no declaration is read                                     |
-| `K22007` | `recovery`                    | recovery    | A type error in a later branch is still reported.                                               |
+| Code     | Condition                       | Kind        | What the fixture shows                                                                                                                     |
+| -------- | ------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `K22002` | `second-else`                   | fires       | A second `else` entry.                                                                                                                     |
+| `K22002` | `guarded-else`                  | near-miss   | An `else if` entry beside the `else` entry.                                                                                                |
+| `K22002` | -                               | unknown     | the rule reads only the syntax tree; no name or type is resolved                                                                           |
+| `K22002` | -                               | gate        | the rule is the same at every language level                                                                                               |
+| `K22002` | -                               | binary      | the rule reads only the syntax tree; no declaration is read                                                                                |
+| `K22002` | `recovery`                      | recovery    | A type error in the extra `else` body is still reported.                                                                                   |
+| `K22003` | `else-before-entry`             | fires       | An `else` entry with an entry after it.                                                                                                    |
+| `K22003` | `else-last`                     | near-miss   | The only `else` entry is last.                                                                                                             |
+| `K22003` | `guarded-else`                  | near-miss   | Entries follow an `else if` entry.                                                                                                         |
+| `K22003` | -                               | unknown     | the rule reads only the syntax tree; no name or type is resolved                                                                           |
+| `K22003` | -                               | gate        | the rule is the same at every language level                                                                                               |
+| `K22003` | -                               | binary      | the rule reads only the syntax tree; no declaration is read                                                                                |
+| `K22003` | `recovery`                      | recovery    | A type error in the entry after the `else` is still reported.                                                                              |
+| `K22004` | `expression-body`               | fires       | An empty `when` as an expression body.                                                                                                     |
+| `K22004` | `initializer`                   | fires       | An empty `when` as a property initializer.                                                                                                 |
+| `K22004` | `if-branch`                     | fires       | An empty `when` as a branch of an `if` whose value is used.                                                                                |
+| `K22004` | `statement`                     | near-miss   | An empty `when` statement, with and without a subject.                                                                                     |
+| `K22004` | `lambda-tail`                   | near-miss   | An empty `when` last in a `Unit` lambda.                                                                                                   |
+| `K22004` | -                               | unknown     | the rule reads only the syntax tree; no name or type is resolved                                                                           |
+| `K22004` | -                               | gate        | the rule is the same at every language level                                                                                               |
+| `K22004` | -                               | binary      | the rule reads only the syntax tree; no declaration is read                                                                                |
+| `K22004` | `recovery`                      | recovery    | A later type error is still reported.                                                                                                      |
+| `K22005` | `destructuring-subject`         | `fires`     | A destructuring declaration as the subject.                                                                                                |
+| `K22005` | `var-subject`                   | fires       | A `var` subject variable.                                                                                                                  |
+| `K22005` | `delegated-subject`             | fires       | A delegated subject variable.                                                                                                              |
+| `K22005` | `no-initializer`                | fires       | A subject variable without an initializer.                                                                                                 |
+| `K22005` | `val-subject`                   | near-miss   | A `val` subject variable with an initializer.                                                                                              |
+| `K22005` | `mutable-subject`               | `fires`     | A `var` subject, including with a declaration annotation.                                                                                  |
+| `K22005` | `variable-subject`              | `fires`     | A `var` subject for a compiler that takes any destructured one.                                                                            |
+| `K22005` | `subject-without-initializer`   | `fires`     | A bare, typed or annotated subject variable without an initializer.                                                                        |
+| `K22005` | `initialized-subject`           | `near-miss` | Named initialized `val` subjects with and without annotations and ordinary expression subjects.                                            |
+| `K22005` | -                               | unknown     | the rule reads only the syntax tree; no name or type is resolved                                                                           |
+| `K22005` | -                               | gate        | the rule is the same at every language level                                                                                               |
+| `K22005` | -                               | binary      | the rule reads only the syntax tree; no declaration is read                                                                                |
+| `K22005` | `recovery`                      | recovery    | The branches still see the variable and report a type error.                                                                               |
+| `K22006` | `expression-body`               | fires       | A subjectless `when` as an expression body.                                                                                                |
+| `K22006` | `initializer`                   | fires       | A subjectless `when` as an initializer.                                                                                                    |
+| `K22006` | `return-value`                  | fires       | A subjectless `when` as a `return` value.                                                                                                  |
+| `K22006` | `if-branch`                     | fires       | The last statement of a block branch of a used `if`.                                                                                       |
+| `K22006` | `when-branch`                   | fires       | A branch of a used `when`.                                                                                                                 |
+| `K22006` | `try-value`                     | fires       | The last statement of a `catch` block of a used `try`.                                                                                     |
+| `K22006` | `labeled`                       | fires       | A labeled `when` as an initializer.                                                                                                        |
+| `K22006` | `else-branch`                   | near-miss   | An `else` entry closes the `when`.                                                                                                         |
+| `K22006` | `statement`                     | near-miss   | A `when` statement.                                                                                                                        |
+| `K22006` | `discarded-branch`              | near-miss   | Branches of statements, loop bodies, `finally` blocks and `Unit` lambdas.                                                                  |
+| `K22006` | `recovery`                      | recovery    | A branch type error is still reported.                                                                                                     |
+| `K22006` | `type-parameter-expression`     | fires       | A compiler before 2.1.20 reports a used `when` over a type parameter.                                                                      |
+| `K22006` | `narrowed-class`                | fires       | A smart cast to a subtype gives the statement one enum or sealed class to cover.                                                           |
+| `K22006` | `compound-statement`            | fires       | A statement over an intersection or a captured type at language version 2.0.                                                               |
+| `K22006` | `captured-statement`            | fires       | A statement over the result of a projected receiver, for a compiler from 2.1.20 on.                                                        |
+| `K22006` | `approximated-statement`        | fires       | A local, a branch, an argument or an operator approximates a captured type for each compiler.                                              |
+| `K22006` | `declared-subject`              | fires       | A subject that the `when` declares has the type of its declaration to cover.                                                               |
+| `K22006` | `nested-when-in-statement-when` | fires       | A `when` used as the subject or a branch condition of an outer statement `when` is evaluated as an expression and requires exhaustiveness. |
+| `K22007` | `guard-without-subject`         | fires       | A guard in a subjectless `when`.                                                                                                           |
+| `K22007` | `else-guard-without-subject`    | fires       | An `else if` entry in a subjectless `when`.                                                                                                |
+| `K22007` | `comma-without-subject`         | fires       | Comma-separated conditions without a subject.                                                                                              |
+| `K22007` | `trailing-comma`                | fires       | One condition with a trailing comma without a subject.                                                                                     |
+| `K22007` | `comma-with-guard`              | fires       | Comma-separated conditions with a guard.                                                                                                   |
+| `K22007` | `comma-with-subject`            | near-miss   | Comma-separated conditions with a subject.                                                                                                 |
+| `K22007` | `guard-with-subject`            | near-miss   | A guard and an `else if` entry with a subject.                                                                                             |
+| `K22007` | -                               | unknown     | the rule reads only the syntax tree; no name or type is resolved                                                                           |
+| `K22007` | -                               | gate        | the result is the same at every language level; `K27005` owns the level of guards                                                          |
+| `K22007` | -                               | binary      | the rule reads only the syntax tree; no declaration is read                                                                                |
+| `K22007` | `recovery`                      | recovery    | A type error in a later branch is still reported.                                                                                          |
 
 ## Failure paths
 

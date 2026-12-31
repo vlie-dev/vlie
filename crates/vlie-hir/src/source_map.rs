@@ -271,6 +271,13 @@ pub struct BodySourceMap<'db> {
     /// that writes some. The creation has an expression for such a dimension
     /// and no type to hold them. An unsized one's stay on its element type.
     pub(crate) dimension_annotations: FxHashMap<ExprId<'db>, Box<[Box<[Annotation]>]>>,
+    /// The `case` or `default` that opens a colon-form switch group, keyed by
+    /// the synthetic `Expr::Block` lowered for the group. Keeping the block
+    /// itself synthetic (`None` in `expr_map_back`) preserves the distinction
+    /// between arrow-rule blocks and colon-form groups for completion and flow
+    /// diagnostics while still letting `FlowSkeleton` place local classes
+    /// declared inside a switch group.
+    pub(crate) switch_group_ranges: FxHashMap<ExprId<'db>, TextRange>,
     /// Names that may capture locals in code outside the body's graphs.
     /// These include anonymous and local class members, object literals,
     /// and Kotlin local function parameter defaults.
@@ -342,6 +349,7 @@ impl<'db> BodySourceMap<'db> {
         }
         for map in [
             &mut self.statement_keywords,
+            &mut self.switch_group_ranges,
             &mut self.member_names,
             &mut self.invocation_sites,
             &mut self.selection_sites,
@@ -527,27 +535,9 @@ impl<'db> BodySourceMap<'db> {
         self.selection_sites.get(id)
     }
 
-    /// This source site in the file containing the body.
-    pub fn selection_site_at(&self, id: &ExprId<'db>, body_base: TextSize) -> Option<TextRange> {
-        self.selection_sites
-            .get(id)
-            .map(|&range| to_file_range(range, body_base))
-    }
-
     /// The dot of the selected call.
     pub fn method_selection_site_in_body(&self, id: &ExprId<'db>) -> Option<&TextRange> {
         self.method_selection_sites.get(id)
-    }
-
-    /// This source site in the file containing the body.
-    pub fn method_selection_site_at(
-        &self,
-        id: &ExprId<'db>,
-        body_base: TextSize,
-    ) -> Option<TextRange> {
-        self.method_selection_sites
-            .get(id)
-            .map(|&range| to_file_range(range, body_base))
     }
 
     /// The range of the outermost parentheses around the expression.
@@ -589,11 +579,6 @@ impl<'db> BodySourceMap<'db> {
     /// The source sites of implicit convention calls, in lowering order.
     pub fn convention_sites(&self) -> &[ConventionSite<'db>] {
         &self.convention_sites
-    }
-
-    /// The sites and names of conflicting Java pattern variables.
-    pub fn conflicting_pattern_variables_in_body(&self) -> &[(TextRange, SmolStr)] {
-        &self.conflicting_pattern_variables
     }
 
     /// Conflicting pattern declarations with their file ranges.
@@ -856,6 +841,21 @@ impl<'db> BodySourceMap<'db> {
             .unwrap_or_default()
     }
 
+    /// Within the body, the range used to place local classes inside a block
+    /// expression, falling back to `switch_group_ranges` for synthetic Java
+    /// colon-form switch group blocks.
+    pub(crate) fn block_scope_range_in_body(&self, id: ExprId<'db>) -> TextRange {
+        let range = self.expr_range_in_body(id);
+        if !range.is_empty() {
+            range
+        } else {
+            self.switch_group_ranges
+                .get(&id)
+                .copied()
+                .unwrap_or_default()
+        }
+    }
+
     /// Within the body, the range of the node `pat` was lowered from, or an empty range for a
     /// synthetic pattern.
     pub fn pat_range_in_body(&self, pat: PatId<'db>) -> TextRange {
@@ -868,7 +868,7 @@ impl<'db> BodySourceMap<'db> {
 
     /// Within the body, the range of the node that declares `binding`, or an empty range for
     /// a synthetic binding.
-    pub fn binding_range_in_body(&self, binding: BindingId<'db>) -> TextRange {
+    fn binding_range_in_body(&self, binding: BindingId<'db>) -> TextRange {
         self.binding_map_back
             .get(binding)
             .and_then(|ptr| ptr.as_ref())

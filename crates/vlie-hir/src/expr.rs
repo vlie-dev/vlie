@@ -6,7 +6,6 @@
 use smol_str::SmolStr;
 use vlie_common::JvmString;
 
-use crate::source_map::CstPtr;
 use crate::{BindingId, CatchClause, ExprId, LabelId, MatchArm, PatId, StmtId};
 use vlie_def::TypeRef;
 
@@ -276,13 +275,6 @@ pub enum Expr<'db> {
         lock: ExprId<'db>,
         body: ExprId<'db>,
     },
-    SuspendPoint(ExprId<'db>),
-    Dynamic(ExprId<'db>),
-    Opaque {
-        expr: ExprId<'db>,
-        repr: SmolStr,
-    },
-    Foreign(CstPtr),
     StringConcat(Box<[ExprId<'db>]>),
     Spread(ExprId<'db>),
     Annotated {
@@ -326,7 +318,6 @@ impl Expr<'_> {
                 | Self::PreDecrement { .. }
                 | Self::PostIncrement { .. }
                 | Self::PostDecrement { .. }
-                | Self::Dynamic(_)
         )
     }
 }

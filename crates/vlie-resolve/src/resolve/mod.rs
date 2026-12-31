@@ -463,7 +463,7 @@ pub fn kotlin_supertype_argument_classifiers<'db>(
         };
         let owner = vlie_hir::anonymous_class_type_id(db, func, index);
         let mut enclosing = vec![owner];
-        enclosing.extend(enclosing_type_ids(db, func));
+        enclosing.extend(crate::hierarchy::body_scopes(db, func, owner));
         let scope = vlie_def::ClassifierScope {
             file: imports.file,
             enclosing: &enclosing,
@@ -480,6 +480,7 @@ pub fn kotlin_supertype_argument_classifiers<'db>(
                     alias,
                     &[],
                     0,
+                    &|_, _| None,
                 )
             }
             _ => None,

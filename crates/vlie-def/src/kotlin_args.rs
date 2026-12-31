@@ -29,16 +29,47 @@ pub enum MappedParam {
 }
 
 impl MappedParam {
-    /// Returns the 0-based value-parameter index this argument binds to.
+    /// 0-based index into the parameter list.
     pub fn index(self) -> usize {
         match self {
-            Self::Regular(idx) | Self::Vararg(idx) => idx,
+            Self::Regular(i) | Self::Vararg(i) => i,
         }
     }
 
-    /// Returns whether the target parameter is declared `vararg`.
+    /// Whether this argument was absorbed into a `vararg` parameter.
     pub fn is_vararg(self) -> bool {
         matches!(self, Self::Vararg(_))
+    }
+}
+
+/// Bitset tracking which parameter slots have been bound, avoiding heap
+/// allocation for the common case of at most 64 parameters.
+enum ParamFilled {
+    Small(u64),
+    Large(Vec<bool>),
+}
+
+impl ParamFilled {
+    fn new(len: usize) -> Self {
+        if len <= 64 {
+            Self::Small(0)
+        } else {
+            Self::Large(vec![false; len])
+        }
+    }
+
+    fn is_set(&self, idx: usize) -> bool {
+        match self {
+            Self::Small(mask) => (*mask & (1u64 << idx)) != 0,
+            Self::Large(bits) => bits[idx],
+        }
+    }
+
+    fn set(&mut self, idx: usize) {
+        match self {
+            Self::Small(mask) => *mask |= 1u64 << idx,
+            Self::Large(bits) => bits[idx] = true,
+        }
     }
 }
 
@@ -136,8 +167,13 @@ pub fn map_kotlin_arguments(
         LastArgument::InOrder => arg_count,
     };
 
-    let mut mapping = Vec::with_capacity(arg_count);
-    let mut param_filled = vec![false; param_count];
+    let initial_cap = if params.iter().any(|p| p.is_vararg) {
+        arg_count.min(param_count.saturating_add(16))
+    } else {
+        arg_count.min(param_count)
+    };
+    let mut mapping = Vec::with_capacity(initial_cap);
+    let mut param_filled = ParamFilled::new(param_count);
 
     let mut next_param = 0usize;
     let mut in_vararg: Option<usize> = None;
@@ -152,7 +188,7 @@ pub fn map_kotlin_arguments(
                     name: SmolStr::new(name),
                 });
             };
-            if param_filled[p_idx] {
+            if param_filled.is_set(p_idx) {
                 return Err(ArgumentMappingError::ArgumentPassedTwice {
                     arg_index: arg_idx,
                     name: SmolStr::new(name),
@@ -163,7 +199,7 @@ pub fn map_kotlin_arguments(
             } else {
                 seen_reordered_named = true;
             }
-            param_filled[p_idx] = true;
+            param_filled.set(p_idx);
             mapping.push(if params[p_idx].is_vararg {
                 MappedParam::Vararg(p_idx)
             } else {
@@ -174,19 +210,19 @@ pub fn map_kotlin_arguments(
                 return Err(ArgumentMappingError::MixingNamedAndPositional { arg_index: arg_idx });
             }
             if let Some(v_idx) = in_vararg {
-                param_filled[v_idx] = true;
+                param_filled.set(v_idx);
                 mapping.push(MappedParam::Vararg(v_idx));
                 continue;
             }
-            if next_param >= param_count || param_filled[next_param] {
+            if next_param >= param_count || param_filled.is_set(next_param) {
                 return Err(ArgumentMappingError::TooManyArguments { arg_index: arg_idx });
             }
             if params[next_param].is_vararg {
                 in_vararg = Some(next_param);
-                param_filled[next_param] = true;
+                param_filled.set(next_param);
                 mapping.push(MappedParam::Vararg(next_param));
             } else {
-                param_filled[next_param] = true;
+                param_filled.set(next_param);
                 mapping.push(MappedParam::Regular(next_param));
                 next_param += 1;
             }
@@ -207,18 +243,18 @@ pub fn map_kotlin_arguments(
                 name: params[last_param].name.clone(),
             });
         }
-        if param_filled[last_param] {
+        if param_filled.is_set(last_param) {
             return Err(ArgumentMappingError::TrailingLambdaAlreadyBound {
                 arg_index: trailing_idx,
                 name: params[last_param].name.clone(),
             });
         }
-        param_filled[last_param] = true;
+        param_filled.set(last_param);
         mapping.push(MappedParam::Regular(last_param));
     }
 
     for (idx, p) in params.iter().enumerate() {
-        if !param_filled[idx] && !p.has_default && !p.is_vararg {
+        if !param_filled.is_set(idx) && !p.has_default && !p.is_vararg {
             return Err(ArgumentMappingError::NoValueForParameter {
                 param_index: idx,
                 name: p.name.clone(),
@@ -469,6 +505,49 @@ mod tests {
             Err(ArgumentMappingError::ArgumentPassedTwice {
                 arg_index: 1,
                 name: SmolStr::new("xs"),
+            })
+        );
+    }
+
+    #[test]
+    fn large_parameter_list_and_huge_arg_count_without_vararg() {
+        let params: Vec<KotlinValueParam> = (0..70)
+            .map(|i| param(&format!("p{i}"), i != 69, false))
+            .collect();
+        let names = [Some(SmolStr::new("p69")), Some(SmolStr::new("p0"))];
+        assert_eq!(
+            map_kotlin_arguments(&params, 2, &names, LastArgument::InOrder),
+            Ok(vec![MappedParam::Regular(69), MappedParam::Regular(0)])
+        );
+
+        let small = [param("a", false, false), param("b", false, false)];
+        assert_eq!(
+            map_kotlin_arguments(&small, 1_000_000, &[], LastArgument::InOrder),
+            Err(ArgumentMappingError::TooManyArguments { arg_index: 2 })
+        );
+    }
+
+    #[test]
+    fn huge_arg_count_with_vararg_does_not_overallocate() {
+        let vararg_params = [param("xs", false, true), param("tag", false, false)];
+        let bad_first = [Some(SmolStr::new("missing"))];
+        assert_eq!(
+            map_kotlin_arguments(
+                &vararg_params,
+                usize::MAX,
+                &bad_first,
+                LastArgument::InOrder
+            ),
+            Err(ArgumentMappingError::UnknownNamedArgument {
+                arg_index: 0,
+                name: SmolStr::new("missing"),
+            })
+        );
+        assert_eq!(
+            map_kotlin_arguments(&vararg_params, 1_000_000, &bad_first, LastArgument::InOrder),
+            Err(ArgumentMappingError::UnknownNamedArgument {
+                arg_index: 0,
+                name: SmolStr::new("missing"),
             })
         );
     }

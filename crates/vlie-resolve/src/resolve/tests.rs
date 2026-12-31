@@ -2352,3 +2352,256 @@ fn kotlin_api_version_hides_callables_even_without_visibility_and_not_from_java(
     ));
     let _ = java_sf;
 }
+
+#[test]
+fn cyclic_parent_local_index_in_body_scopes_terminates() {
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_java("class Host { void f() {} }");
+    db.seal_workspace();
+
+    let a = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(file_id),
+        vlie_salsa::FqName::new(
+            SmolStr::new_static(""),
+            Box::new([SmolStr::new_static("A")]),
+        ),
+    );
+    let b = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(file_id),
+        vlie_salsa::FqName::new(
+            SmolStr::new_static(""),
+            Box::new([SmolStr::new_static("B")]),
+        ),
+    );
+
+    // Two-node cycle A -> B -> A must terminate with [B].
+    let two_cycle =
+        crate::hierarchy::collect_body_scope_chain(
+            a,
+            |cur| {
+                if cur == a { Some(b) } else { Some(a) }
+            },
+        );
+    assert_eq!(two_cycle, vec![b]);
+
+    // Self-cycle A -> A must terminate immediately with [].
+    let self_cycle = crate::hierarchy::collect_body_scope_chain(a, |_| Some(a));
+    assert!(self_cycle.is_empty());
+}
+
+#[test]
+fn kotlin_local_class_override_with_mapped_param_shadows_java_supertype() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public final class String {}");
+    db.add_java("package p; public interface Greeter { void greet(String s); }");
+    let (kt_sf, kt_file) = db.add_kotlin(
+        "package p\n\
+         fun test() {\n\
+             class LocalGreeter : Greeter {\n\
+                 override fun greet(s: String) {}\n\
+             }\n\
+         }\n",
+    );
+    db.seal_workspace();
+
+    let func = func_loc(&db, kt_sf, 0);
+    let body = function_body(db.db(), func);
+    let local_tid =
+        vlie_hir::local_class_type_id(db.db(), &body.body, func, 0).expect("LocalGreeter TypeId");
+    let found = members_over_type_closure(db.db(), local_tid, "greet", kt_file);
+    assert_eq!(
+        found.len(),
+        1,
+        "Kotlin local override greet(String) must shadow Java Greeter.greet(String): {found:?}"
+    );
+    assert!(
+        matches!(found[0], ResolvedName::Member { owner, .. } if owner == local_tid),
+        "winning greet must belong to LocalGreeter, got {found:?}"
+    );
+}
+
+#[test]
+fn visible_names_static_star_import_excludes_same_file_private_and_cross_package_protected() {
+    let mut db = TestDb::new();
+    db.add_java(
+        "package lib;\n\
+         public class Lib {\n\
+             protected static int PROT = 1;\n\
+             public static int PUB = 2;\n\
+         }\n",
+    );
+    let (sf, _) = db.add_java(
+        "package app;\n\
+         import static app.Host.*;\n\
+         import static lib.Lib.*;\n\
+         class Host {\n\
+             private static int SECRET = 1;\n\
+             public static int OPEN = 2;\n\
+         }\n\
+         class Use { void m() {} }\n",
+    );
+    db.seal_workspace();
+
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(1), 0);
+    let body = function_body(db.db(), func);
+    let names: Vec<SmolStr> =
+        visible_names_at(db.db(), func, body.scopes.root, Namespace::Value, None)
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+    assert!(names.iter().any(|n| n == "OPEN"), "{names:?}");
+    assert!(names.iter().any(|n| n == "PUB"), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n == "SECRET"),
+        "same-file private static member must not appear via static star import: {names:?}"
+    );
+    assert!(
+        !names.iter().any(|n| n == "PROT"),
+        "cross-package protected static member must not appear via static star import: {names:?}"
+    );
+}
+
+#[test]
+fn visible_names_diamond_hiding_uses_exact_path_intersection() {
+    let mut db = TestDb::new();
+    // Case 1: `Top { A, B }`, `Left extends Top { A }`, `Right extends Top { B }`,
+    // `Bottom extends Left, Right` -> neither `A` nor `B` uniquely offered.
+    db.add_java(
+        "package d1;\n\
+         public interface Top { interface A {} interface B {} }\n\
+         public interface Left extends Top { interface A {} }\n\
+         public interface Right extends Top { interface B {} }\n\
+         public interface Bottom extends Left, Right {}\n",
+    );
+    let (use1, _) = db.add_java(
+        "package u1;\n\
+         import static d1.Bottom.*;\n\
+         class Use { void m() {} }\n",
+    );
+
+    // Case 2: `Top { X }`, `Base implements Top { private static class X {} }`,
+    // `Right extends Top { interface Y {} }`, `Sub extends Base implements Right`
+    // -> `Top.X` IS uniquely offered via `Right`.
+    db.add_java(
+        "package d2;\n\
+         public interface Top { interface X {} }\n\
+         public class Base implements Top { private static class X {} }\n\
+         public interface Right extends Top { interface Y {} }\n\
+         public class Sub extends Base implements Right {}\n",
+    );
+    let (use2, _) = db.add_java(
+        "package u2;\n\
+         import static d2.Sub.*;\n\
+         class Use { void m() {} }\n",
+    );
+
+    // Case 3: Field diamond (`Left` private static int X, `Right` int Y,
+    // `Top` int X) -> `Top.X` IS uniquely visible via `Right` (both in static
+    // star import and in local-class capture shadowing).
+    db.add_java(
+        "package d3;\n\
+         public interface Top { int X = 1; }\n\
+         public class Left implements Top { private static int X = 2; }\n\
+         public interface Right extends Top { int Y = 3; }\n\
+         public class Sub extends Left implements Right {}\n",
+    );
+    let (use3, _) = db.add_java(
+        "package u3;\n\
+         import static d3.Sub.*;\n\
+         class Use { void m() {} }\n",
+    );
+    let (use3_local, _) = db.add_java(
+        "package u3l;\n\
+         import d3.Left;\n\
+         import d3.Right;\n\
+         class Host {\n\
+             void outer() {\n\
+                 int X = 99;\n\
+                 class Local extends Left implements Right {\n\
+                     int read() { return X; }\n\
+                 }\n\
+             }\n\
+         }\n",
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+
+    // Verify Case 1: neither A nor B is uniquely offered.
+    let f1 = FunctionLoc::of_member(db_ref, use1.file_id(db_ref), ItemLoc::top_level(0), 0);
+    let b1 = function_body(db_ref, f1);
+    let types1: Vec<SmolStr> = visible_names_at(db_ref, f1, b1.scopes.root, Namespace::Type, None)
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    assert!(
+        !types1.iter().any(|n| n == "A"),
+        "A is ambiguous across Left.A and Top.A via Right: {types1:?}"
+    );
+    assert!(
+        !types1.iter().any(|n| n == "B"),
+        "B is ambiguous across Right.B and Top.B via Left: {types1:?}"
+    );
+
+    // Verify Case 2: Top.X IS uniquely offered via Right (alongside Right.Y).
+    let f2 = FunctionLoc::of_member(db_ref, use2.file_id(db_ref), ItemLoc::top_level(0), 0);
+    let b2 = function_body(db_ref, f2);
+    let cands2 = visible_names_at(db_ref, f2, b2.scopes.root, Namespace::Type, None);
+    let x2 = cands2
+        .iter()
+        .find(|c| c.name == "X")
+        .expect("Top.X must be uniquely offered via Right");
+    match x2.kind {
+        CompletionCandidateKind::Type(tid) => {
+            assert_eq!(tid.fqn(db_ref).display(), "d2.Top.X");
+        }
+        ref other => panic!("expected Type(d2.Top.X), got {other:?}"),
+    }
+    assert!(cands2.iter().any(|c| c.name == "Y"));
+
+    // Verify Case 3a: static star import offers Top.X via Right.
+    let f3 = FunctionLoc::of_member(db_ref, use3.file_id(db_ref), ItemLoc::top_level(0), 0);
+    let b3 = function_body(db_ref, f3);
+    let cands3 = visible_names_at(db_ref, f3, b3.scopes.root, Namespace::Value, None);
+    let x3 = cands3
+        .iter()
+        .find(|c| c.name == "X")
+        .expect("d3.Top.X must be visible via Right in static star import");
+    match x3.kind {
+        CompletionCandidateKind::Member { owner, .. } => {
+            assert_eq!(owner.fqn(db_ref).display(), "d3.Top");
+        }
+        ref other => panic!("expected Member on d3.Top, got {other:?}"),
+    }
+
+    // Verify Case 3b: local class `collect_layer_variable_members` resolves X to
+    // `d3.Top.X` (shadowing captured local `int X = 99`).
+    let outer_f =
+        FunctionLoc::of_member(db_ref, use3_local.file_id(db_ref), ItemLoc::top_level(0), 0);
+    let local_read = outer_f.child(
+        db_ref,
+        vlie_hir::InnerStep {
+            class: vlie_hir::InnerClass::Local(0),
+            member: vlie_hir::InnerMember::Method(0),
+        },
+    );
+    let local_body = function_body(db_ref, local_read);
+    let cands3l = visible_names_at(
+        db_ref,
+        local_read,
+        local_body.scopes.root,
+        Namespace::Value,
+        None,
+    );
+    let x3l = cands3l
+        .iter()
+        .find(|c| c.name == "X")
+        .expect("X must be visible in Local.read");
+    match x3l.kind {
+        CompletionCandidateKind::Member { owner, .. } => {
+            assert_eq!(owner.fqn(db_ref).display(), "d3.Top");
+        }
+        ref other => panic!("expected Member on d3.Top shadowing captured local, got {other:?}"),
+    }
+}

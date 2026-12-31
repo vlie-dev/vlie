@@ -508,11 +508,8 @@ fn eval_one_counted<'db>(
         }
 
         Expr::NotNullAssert(inner)
-        | Expr::SuspendPoint(inner)
-        | Expr::Dynamic(inner)
         | Expr::Spread(inner)
         | Expr::Annotated { expr: inner, .. }
-        | Expr::Opaque { expr: inner, .. }
         | Expr::ClassRef(ClassRefTarget::Expr(inner)) => {
             push_post(stack, PostStep::Expr(expr_id));
             sched_child(stack, *inner);
@@ -727,7 +724,6 @@ fn eval_one_counted<'db>(
         }
 
         Expr::Missing
-        | Expr::Foreign(_)
         | Expr::Literal(_)
         | Expr::LocalRef(_)
         | Expr::Path(_)
@@ -1662,11 +1658,7 @@ pub(super) fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
-        Expr::SuspendPoint(inner)
-        | Expr::Dynamic(inner)
-        | Expr::Spread(inner)
-        | Expr::Annotated { expr: inner, .. }
-        | Expr::Opaque { expr: inner, .. } => {
+        Expr::Spread(inner) | Expr::Annotated { expr: inner, .. } => {
             let ty = ctx.expr_ty(*inner);
             ctx.in_progress.record_expr(expr_id, ty);
         }
@@ -1865,7 +1857,6 @@ pub(super) fn post_expr<'db>(
         // typed when `eval_one` meets it and schedules no step.
         Expr::MethodRef { receiver: None, .. }
         | Expr::Missing
-        | Expr::Foreign(_)
         | Expr::Literal(_)
         | Expr::LocalRef(_)
         | Expr::Path(_)
@@ -2005,7 +1996,7 @@ fn is_interface<'db>(ctx: &InferenceContext<'db>, owner: vlie_salsa::TypeId<'db>
 fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
     let hir = std::sync::Arc::clone(&ctx.bwsm);
     match &hir.body.exprs[expr_id] {
-        Expr::Missing | Expr::Foreign(_) => {
+        Expr::Missing => {
             let ty = ctx.error_ty();
             ctx.in_progress.record_expr(expr_id, ty);
         }
@@ -2212,9 +2203,6 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
         | Expr::NotNullAssert(_)
         | Expr::Try { .. }
         | Expr::Synchronized { .. }
-        | Expr::SuspendPoint(_)
-        | Expr::Dynamic(_)
-        | Expr::Opaque { .. }
         | Expr::StringConcat(_)
         | Expr::Spread(_)
         | Expr::Annotated { .. } => {}

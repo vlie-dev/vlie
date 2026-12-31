@@ -8,17 +8,24 @@ mod plan;
 #[cfg(test)]
 mod tests;
 
+use std::cmp::{Ordering, Reverse};
+use std::collections::BinaryHeap;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use vlie_salsa::Db;
 
-use crate::{
-    Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InnerClass, Pat, PatId, WalkStep,
-};
+use crate::{Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InnerClass, Pat, PatId};
 use plan::FlowPlan;
 pub use plan::{FlowArm, FlowControl, FlowJumpKind, FlowTransfer, PatternTest};
+
+/// Cap on distinct `(point, context)` states explored by
+/// [`FlowSkeleton::reachable_using`]. Deeply nested `try`/`finally` blocks can
+/// multiply pending continuation routes (`O(R^d)`), so once the
+/// context-sensitive walk reaches this budget it falls back to a context-free
+/// point walk (`O(V + E)`), keeping reachability sound and bounded (`REQ-9889`).
+const MAX_REACHABLE_STATES: usize = 65_536;
 
 /// The entry or exit of a HIR expression, statement, or class declaration.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -120,6 +127,30 @@ pub struct FlowEdge<'db> {
     pub kind: FlowEdgeKind,
 }
 
+/// Reachability result from [`FlowSkeleton::reachable`] or
+/// [`FlowSkeleton::reachable_with_potential_exceptions`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reachable<'db> {
+    /// Reachable flow points.
+    pub points: FxHashSet<FlowPoint<'db>>,
+    /// Whether the context-sensitive walk exceeded `MAX_REACHABLE_STATES` and
+    /// fell back to a context-free over-approximation.
+    pub budget_exhausted: bool,
+}
+
+impl<'db> Reachable<'db> {
+    /// Whether `point` is in the reachable set.
+    pub fn contains(&self, point: &FlowPoint<'db>) -> bool {
+        self.points.contains(point)
+    }
+
+    /// Whether context-sensitive state exploration hit its budget and fell
+    /// back to a context-free walk.
+    pub fn is_budget_exhausted(&self) -> bool {
+        self.budget_exhausted
+    }
+}
+
 /// The structural target of every break and continue in a body.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JumpTargets<'db> {
@@ -127,89 +158,32 @@ pub struct JumpTargets<'db> {
 }
 
 impl<'db> JumpTargets<'db> {
-    /// Resolve jump targets where a caller only has the raw HIR body. The
-    /// cached skeleton supplies the same relation to normal body queries.
-    pub fn of_body(body: &crate::Body<'db>, kotlin: bool) -> Self {
-        let mut targets = Self::default();
-        let mut ancestors = Vec::new();
-        crate::walk_body(body, |step| match step {
-            WalkStep::Enter(node) => {
-                if let Some(expr) = node.as_expr()
-                    && let Some(owner) =
-                        structural_jump_owner(body, &ancestors, expr, kotlin, |id| {
-                            matches!(
-                                body.exprs[id],
-                                Expr::Lambda {
-                                    signature: Some(_),
-                                    ..
-                                }
-                            )
-                        })
-                {
-                    targets.owners.insert(expr, owner);
-                }
-                ancestors.push(node);
-            }
-            WalkStep::Exit(_) => {
-                ancestors.pop();
-            }
-        });
-        targets
-    }
-
     /// The loop, labeled block, or switch the jump leaves or continues.
     pub fn owner(&self, jump: ExprId<'db>) -> Option<ExprId<'db>> {
         self.owners.get(&jump).copied()
     }
 }
 
-fn structural_jump_owner<'db>(
-    body: &Body<'db>,
-    ancestors: &[HirNode<'db>],
-    jump: ExprId<'db>,
-    kotlin: bool,
-    is_function_expression: impl Fn(ExprId<'db>) -> bool,
-) -> Option<ExprId<'db>> {
-    let (label, continues) = match body.exprs[jump] {
-        Expr::Break { label, .. } => (label, false),
-        Expr::Continue { label } => (label, true),
-        _ => return None,
-    };
-    // javac Attr.findJumpTargetNoError reports crossing a switch expression
-    // but still resolves an enclosing jump target for its subsequent flow
-    // analysis. Syntax analysis owns that error; flow retains the target.
-    for id in ancestors.iter().rev().filter_map(|node| node.as_expr()) {
-        match &body.exprs[id] {
-            // JLS 14.15-16 and Kotlin local/anonymous functions form lexical
-            // boundaries. A Kotlin lambda is a candidate for a non-local
-            // jump until inference resolves the inline call.
-            Expr::Lambda { .. } if !kotlin || is_function_expression(id) => return None,
-            Expr::Loop { label: target, .. } if label.is_none() || label == *target => {
-                return Some(id);
-            }
-            Expr::Block { label: target, .. }
-                if !continues && label.is_some() && label == *target =>
-            {
-                return Some(id);
-            }
-            Expr::Match {
-                is_expression: false,
-                ..
-            } if !continues && !kotlin && label.is_none() => return Some(id),
-            _ => {}
-        }
-    }
-    None
-}
-
 impl<'db> Body<'db> {
     /// Whether a switch or when pattern covers its selector without a type
     /// decision. A default merged into an `Or` of case labels is irrefutable.
-    pub fn pattern_is_irrefutable(&self, pat: PatId<'db>) -> bool {
+    pub(crate) fn pattern_is_irrefutable(&self, pat: PatId<'db>) -> bool {
+        if (pat.into_raw().into_u32() as usize) >= self.pats.len() {
+            return false;
+        }
+        match &self.pats[pat] {
+            Pat::Wild | Pat::Bind { subpat: None, .. } => return true,
+            Pat::Or(_) => {}
+            _ => return false,
+        }
         let mut pending = vec![pat];
+        let mut visited = FxHashSet::default();
         while let Some(pat) = pending.pop() {
+            if (pat.into_raw().into_u32() as usize) >= self.pats.len() || !visited.insert(pat) {
+                continue;
+            }
             match &self.pats[pat] {
-                Pat::Wild | Pat::Bind { subpat: None, .. } | Pat::Path(_) => return true,
+                Pat::Wild | Pat::Bind { subpat: None, .. } => return true,
                 Pat::Or(parts) => pending.extend(parts.iter().copied()),
                 _ => {}
             }
@@ -235,9 +209,59 @@ pub enum WhenCoverage {
 
 /// The pending continuations of shared finally clauses on a control path.
 /// A materializer can use this in a block key to keep routes distinct.
+///
+/// Backed by an optional shared slice so unchanged paths clone in `O(1)`
+/// without heap allocation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct FlowContext<'db> {
-    routes: SmallVec<[(ExprId<'db>, usize); 2]>,
+struct FlowContext<'db> {
+    routes: Option<Arc<[(ExprId<'db>, usize)]>>,
+}
+
+impl<'db> FlowContext<'db> {
+    fn as_slice(&self) -> &[(ExprId<'db>, usize)] {
+        self.routes.as_deref().unwrap_or(&[])
+    }
+
+    fn from_vec(routes: Vec<(ExprId<'db>, usize)>) -> Self {
+        Self {
+            routes: (!routes.is_empty()).then(|| Arc::from(routes)),
+        }
+    }
+
+    fn push_unique(&self, entry: (ExprId<'db>, usize)) -> Self {
+        let slice = self.as_slice();
+        if slice.contains(&entry) {
+            return self.clone();
+        }
+        let mut next = Vec::with_capacity(slice.len() + 1);
+        next.extend_from_slice(slice);
+        next.push(entry);
+        Self::from_vec(next)
+    }
+
+    fn pop(&self) -> Self {
+        let slice = self.as_slice();
+        if slice.len() <= 1 {
+            Self::default()
+        } else {
+            Self {
+                routes: Some(Arc::from(&slice[..slice.len() - 1])),
+            }
+        }
+    }
+
+    fn retain_not_in(&self, abandoned: &[ExprId<'db>]) -> Self {
+        let slice = self.as_slice();
+        if !slice.iter().any(|(clause, _)| abandoned.contains(clause)) {
+            return self.clone();
+        }
+        let next: Vec<_> = slice
+            .iter()
+            .copied()
+            .filter(|(clause, _)| !abandoned.contains(clause))
+            .collect();
+        Self::from_vec(next)
+    }
 }
 
 /// The untyped structural edges of a HIR body. The graph uses HIR identities
@@ -256,11 +280,10 @@ impl<'db> FlowSkeleton<'db> {
     /// Build the same structural graph for an owned synthetic body, whose
     /// arena does not correspond to a cached function-body query.
     pub fn of_body(source: &BodyWithSourceMap<'db>, kotlin: bool) -> Self {
+        let classes = local_classes_by_block(source);
+        let anonymous = anonymous_classes_in_body(source);
         build::build_skeleton(&Arc::new(plan::project(
-            source,
-            &FxHashMap::default(),
-            &FxHashMap::default(),
-            kotlin,
+            source, &classes, &anonymous, kotlin,
         )))
     }
 
@@ -371,41 +394,40 @@ impl<'db> FlowSkeleton<'db> {
 
     /// Advance an edge with its pending finally continuations. Only the
     /// matching invocation of a finally may resume its pending path.
-    pub fn successor_context(
+    fn successor_context(
         &self,
         from: FlowPoint<'db>,
         edge: FlowEdge<'db>,
-        mut context: FlowContext<'db>,
+        context: &FlowContext<'db>,
     ) -> Option<FlowContext<'db>> {
+        let mut next = context.clone();
         if let Some(abandoned) = self.abandoned.get(&(from, edge.target)) {
-            context
-                .routes
-                .retain(|(clause, _)| !abandoned.contains(clause));
+            next = next.retain_not_in(abandoned);
         }
         if edge.kind == FlowEdgeKind::Throw
             && let FlowPoint::Exit(HirNode::Expr(expr)) = from
             && edge.target == self.exception_exit(expr)
             && let Some(transfer) = self.exception_transfer(expr)
         {
-            context
-                .routes
-                .retain(|(clause, _)| !transfer.abandoned.contains(clause));
+            next = next.retain_not_in(&transfer.abandoned);
         }
         match edge.target {
-            FlowPoint::FinallyEnter { clause, route } => context.routes.push((clause, route)),
+            FlowPoint::FinallyEnter { clause, route } => {
+                next = next.push_unique((clause, route));
+            }
             FlowPoint::FinallyResume { clause, route } => {
-                if let Some(&active) = context.routes.last() {
+                if let Some(&active) = next.as_slice().last() {
                     if active != (clause, route) {
                         return None;
                     }
-                    context.routes.pop();
+                    next = next.pop();
                 }
                 // A traversal beginning inside a finally (e.g. at a closure)
                 // has no incoming route and considers all outgoing routes.
             }
             _ => {}
         }
-        Some(context)
+        Some(next)
     }
 
     /// The points that a policy on edge kinds allows to follow `start`.
@@ -413,17 +435,14 @@ impl<'db> FlowSkeleton<'db> {
         &self,
         start: FlowPoint<'db>,
         follows: impl Fn(FlowEdgeKind) -> bool,
-    ) -> FxHashSet<FlowPoint<'db>> {
+    ) -> Reachable<'db> {
         self.reachable_using(start, follows, |_| None)
     }
 
     /// Pre-resolution capture analysis also follows potential exceptional
     /// exits. A closure declared before an operation that can fail may run
     /// after a write in that operation's catch or finally continuation.
-    pub fn reachable_with_potential_exceptions(
-        &self,
-        start: FlowPoint<'db>,
-    ) -> FxHashSet<FlowPoint<'db>> {
+    pub fn reachable_with_potential_exceptions(&self, start: FlowPoint<'db>) -> Reachable<'db> {
         self.reachable_using(
             start,
             |_| true,
@@ -442,15 +461,39 @@ impl<'db> FlowSkeleton<'db> {
         start: FlowPoint<'db>,
         follows: impl Fn(FlowEdgeKind) -> bool,
         extra: impl Fn(FlowPoint<'db>) -> Option<FlowEdge<'db>>,
-    ) -> FxHashSet<FlowPoint<'db>> {
-        let mut initial = FlowContext::default();
-        if let FlowPoint::FinallyEnter { clause, route } = start {
-            initial.routes.push((clause, route));
-        }
+    ) -> Reachable<'db> {
+        let initial = match start {
+            FlowPoint::FinallyEnter { clause, route } => {
+                FlowContext::default().push_unique((clause, route))
+            }
+            _ => FlowContext::default(),
+        };
         let mut pending = vec![(start, initial)];
         let mut seen = FxHashSet::default();
         let mut points = FxHashSet::default();
+        let mut budget_exhausted = false;
         while let Some((point, context)) = pending.pop() {
+            if seen.len() >= MAX_REACHABLE_STATES {
+                budget_exhausted = true;
+                drop(seen);
+                let mut fallback = vec![point];
+                fallback.extend(pending.into_iter().map(|(p, _)| p));
+                let mut fallback_seen = FxHashSet::default();
+                while let Some(point) = fallback.pop() {
+                    if fallback_seen.insert(point) {
+                        points.insert(point);
+                        fallback.extend(
+                            self.successors(point)
+                                .iter()
+                                .copied()
+                                .chain(extra(point))
+                                .filter(|edge| follows(edge.kind))
+                                .map(|edge| edge.target),
+                        );
+                    }
+                }
+                break;
+            }
             if seen.insert((point, context.clone())) {
                 points.insert(point);
                 pending.extend(
@@ -462,13 +505,16 @@ impl<'db> FlowSkeleton<'db> {
                             if !follows(edge.kind) {
                                 return None;
                             }
-                            self.successor_context(point, edge, context.clone())
+                            self.successor_context(point, edge, &context)
                                 .map(|next| (edge.target, next))
                         }),
                 );
             }
         }
-        points
+        Reachable {
+            points,
+            budget_exhausted,
+        }
     }
 
     fn edge(&mut self, from: FlowPoint<'db>, to: FlowPoint<'db>, kind: FlowEdgeKind) {
@@ -490,6 +536,293 @@ fn exit<'db>(expr: ExprId<'db>) -> FlowPoint<'db> {
 
 fn outcome<'db>(expr: ExprId<'db>, value: bool) -> FlowPoint<'db> {
     FlowPoint::Outcome { expr, value }
+}
+
+fn local_classes_by_block<'db>(
+    source: &BodyWithSourceMap<'db>,
+) -> FxHashMap<rowan::TextRange, Vec<(rowan::TextSize, InnerClass)>> {
+    let mut classes: FxHashMap<rowan::TextRange, Vec<(rowan::TextSize, InnerClass)>> =
+        FxHashMap::default();
+    if source.body.local_classes.is_empty() {
+        return classes;
+    }
+    let mut blocks: Vec<rowan::TextRange> = source
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| {
+            matches!(expr, Expr::Block { .. })
+                .then(|| source.source_map.block_scope_range_in_body(id))
+                .filter(|range| !range.is_empty())
+        })
+        .collect();
+    if blocks.is_empty() {
+        return classes;
+    }
+    // Sort outer blocks before inner blocks: ascending start, descending end.
+    blocks.sort_unstable_by(|a, b| {
+        a.start()
+            .cmp(&b.start())
+            .then_with(|| b.end().cmp(&a.end()))
+    });
+    blocks.dedup();
+
+    let mut locals: Vec<(rowan::TextRange, u32)> = source
+        .body
+        .local_classes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, info)| {
+            if info.parent_local_index.is_some() || info.parent_anonymous_index.is_some() {
+                return None;
+            }
+            let declared = info.declaration_site.range_in_body();
+            if declared.is_empty() {
+                return None;
+            }
+            u32::try_from(index).ok().map(|idx| (declared, idx))
+        })
+        .collect();
+    locals.sort_unstable_by_key(|(declared, index)| (declared.start(), declared.end(), *index));
+
+    let mut open: Vec<rowan::TextRange> = Vec::new();
+    let mut block_idx = 0usize;
+    for (declared, index) in locals {
+        while block_idx < blocks.len() && blocks[block_idx].start() <= declared.start() {
+            let block = blocks[block_idx];
+            block_idx += 1;
+            if block.end() <= declared.start() {
+                continue;
+            }
+            while open.last().is_some_and(|top| top.end() <= block.start()) {
+                open.pop();
+            }
+            open.push(block);
+        }
+        while open.last().is_some_and(|top| top.end() <= declared.start()) {
+            open.pop();
+        }
+        if let Some(block) = open
+            .iter()
+            .rev()
+            .copied()
+            .find(|block| *block != declared && block.contains_range(declared))
+        {
+            classes
+                .entry(block)
+                .or_default()
+                .push((declared.start(), InnerClass::Local(index)));
+        }
+    }
+    classes
+}
+
+fn anonymous_classes_in_body<'db>(
+    source: &BodyWithSourceMap<'db>,
+) -> FxHashMap<vlie_salsa::TypeId<'db>, InnerClass> {
+    let mut anonymous = FxHashMap::default();
+    if source.body.anonymous_classes.is_empty() {
+        return anonymous;
+    }
+    let mut unmatched = Vec::new();
+    for (index, info) in source.body.anonymous_classes.iter().enumerate() {
+        let Ok(index) = u32::try_from(index) else {
+            continue;
+        };
+        let Some(ptr) = info.declaration_site.as_ref() else {
+            continue;
+        };
+        if let Some(&expr_id) = source.source_map.expr_for_source(ptr)
+            && let Expr::NewAnonymous {
+                anonymous_type_id, ..
+            } = source.body.exprs[expr_id]
+        {
+            anonymous.insert(anonymous_type_id, InnerClass::Anonymous(index));
+        } else {
+            let range = ptr.range_in_body();
+            if !range.is_empty() {
+                unmatched.push((index, range));
+            }
+        }
+    }
+    if !unmatched.is_empty() {
+        let mut exact: FxHashMap<
+            rowan::TextRange,
+            SmallVec<[(usize, vlie_salsa::TypeId<'db>); 1]>,
+        > = FxHashMap::default();
+        for (ord, (id, expr)) in source.body.exprs.iter().enumerate() {
+            let Expr::NewAnonymous {
+                anonymous_type_id, ..
+            } = *expr
+            else {
+                continue;
+            };
+            if anonymous.contains_key(&anonymous_type_id) {
+                continue;
+            }
+            let expr_range = source.source_map.expr_range_in_body(id);
+            if !expr_range.is_empty() {
+                exact
+                    .entry(expr_range)
+                    .or_default()
+                    .push((ord, anonymous_type_id));
+            }
+        }
+        // Reverse each bucket so `pop()` returns the earliest arena entry first.
+        for bucket in exact.values_mut() {
+            bucket.reverse();
+        }
+
+        // Fast path (`O(A + C)`): exact-range matches.
+        unmatched.sort_unstable_by_key(|(index, range)| (range.len(), *index));
+        let mut strict_unmatched: Vec<(u32, rowan::TextRange)> = Vec::new();
+        for (index, decl_range) in unmatched {
+            #[cfg(test)]
+            ANON_MATCH_STEPS.with(|c| c.set(c.get() + 1));
+            if let Some(bucket) = exact.get_mut(&decl_range)
+                && let Some((_, tid)) = bucket.pop()
+            {
+                anonymous.insert(tid, InnerClass::Anonymous(index));
+            } else {
+                strict_unmatched.push((index, decl_range));
+            }
+        }
+
+        // Strict-containment sweep (`O((A + C) log^2 (A + C))`) using a sorted
+        // stack of open declarations and small-to-large `BinaryHeap` merges.
+        if !strict_unmatched.is_empty() {
+            #[derive(Copy, Clone, PartialEq, Eq)]
+            struct HeapCandidate<'db> {
+                len: rowan::TextSize,
+                ord: usize,
+                range: rowan::TextRange,
+                tid: vlie_salsa::TypeId<'db>,
+            }
+            impl PartialOrd for HeapCandidate<'_> {
+                fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+                    Some(self.cmp(other))
+                }
+            }
+            impl Ord for HeapCandidate<'_> {
+                fn cmp(&self, other: &Self) -> Ordering {
+                    self.len
+                        .cmp(&other.len)
+                        .then_with(|| self.ord.cmp(&other.ord))
+                }
+            }
+
+            enum SweepEvent<'db> {
+                Decl {
+                    range: rowan::TextRange,
+                    index: u32,
+                },
+                Candidate {
+                    range: rowan::TextRange,
+                    ord: usize,
+                    tid: vlie_salsa::TypeId<'db>,
+                },
+            }
+            impl SweepEvent<'_> {
+                fn range(&self) -> rowan::TextRange {
+                    match *self {
+                        Self::Decl { range, .. } | Self::Candidate { range, .. } => range,
+                    }
+                }
+                fn sort_key(
+                    &self,
+                ) -> (rowan::TextSize, Reverse<rowan::TextSize>, u8, Reverse<u32>) {
+                    let r = self.range();
+                    match *self {
+                        // Declarations before candidates at equal ranges; larger
+                        // `index` pushed deeper so smaller `index` closes first.
+                        Self::Decl { index, .. } => {
+                            (r.start(), Reverse(r.end()), 0, Reverse(index))
+                        }
+                        Self::Candidate { ord, .. } => {
+                            (r.start(), Reverse(r.end()), 1, Reverse(ord as u32))
+                        }
+                    }
+                }
+            }
+
+            struct OpenDecl<'db> {
+                range: rowan::TextRange,
+                index: u32,
+                heap: BinaryHeap<HeapCandidate<'db>>,
+            }
+
+            let mut events: Vec<SweepEvent<'db>> =
+                Vec::with_capacity(strict_unmatched.len() + exact.len());
+            for (index, range) in strict_unmatched {
+                events.push(SweepEvent::Decl { range, index });
+            }
+            for (range, bucket) in exact {
+                for (ord, tid) in bucket {
+                    events.push(SweepEvent::Candidate { range, ord, tid });
+                }
+            }
+            events.sort_unstable_by_key(SweepEvent::sort_key);
+
+            let close_top =
+                |stack: &mut Vec<OpenDecl<'db>>,
+                 anonymous: &mut FxHashMap<vlie_salsa::TypeId<'db>, InnerClass>| {
+                    let mut closed = stack.pop().expect("non-empty open decl stack");
+                    #[cfg(test)]
+                    ANON_MATCH_STEPS.with(|c| c.set(c.get() + 1));
+                    while let Some(cand) = closed.heap.pop() {
+                        if closed.range.contains_range(cand.range) {
+                            anonymous.insert(cand.tid, InnerClass::Anonymous(closed.index));
+                            break;
+                        }
+                    }
+                    if let Some(parent) = stack.last_mut() {
+                        if closed.heap.len() > parent.heap.len() {
+                            std::mem::swap(&mut parent.heap, &mut closed.heap);
+                        }
+                        #[cfg(test)]
+                        ANON_MATCH_STEPS.with(|c| c.set(c.get() + closed.heap.len()));
+                        parent.heap.extend(closed.heap);
+                    }
+                };
+
+            let mut stack: Vec<OpenDecl<'db>> = Vec::new();
+            for event in events {
+                #[cfg(test)]
+                ANON_MATCH_STEPS.with(|c| c.set(c.get() + 1));
+                let r = event.range();
+                while stack.last().is_some_and(|top| top.range.end() <= r.start()) {
+                    close_top(&mut stack, &mut anonymous);
+                }
+                match event {
+                    SweepEvent::Decl { range, index } => {
+                        stack.push(OpenDecl {
+                            range,
+                            index,
+                            heap: BinaryHeap::new(),
+                        });
+                    }
+                    SweepEvent::Candidate { range, ord, tid } => {
+                        if let Some(owner) = stack
+                            .iter_mut()
+                            .rev()
+                            .find(|open| open.range.contains_range(range))
+                        {
+                            owner.heap.push(HeapCandidate {
+                                len: range.len(),
+                                ord,
+                                range,
+                                tid,
+                            });
+                        }
+                    }
+                }
+            }
+            while !stack.is_empty() {
+                close_top(&mut stack, &mut anonymous);
+            }
+        }
+    }
+    anonymous
 }
 
 // SAFETY: `la_arena::Idx<T>` is an integer key with a phantom marker. The
@@ -547,4 +880,5 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, capacity: usize) {
 #[cfg(test)]
 thread_local! {
     static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static ANON_MATCH_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

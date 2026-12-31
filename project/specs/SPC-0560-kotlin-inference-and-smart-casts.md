@@ -920,8 +920,7 @@ return the property's type with receiver arguments substituted.
   metadata contracts.
 - **Suspend functions (`walk/expr.rs`, `walk/func.rs`)**: Source and
   bytecode `suspend` function types carry
-  `TypeKind::Function { suspend: true, .. }`, and `Expr::SuspendPoint`
-  transparently delegates to its inner expression.
+  `TypeKind::Function { suspend: true, .. }`.
 - **Platform-type coercions (`walk/entry.rs`)**: Flowing a `T!`
   (`Nullability::Unknown`) value into a Kotlin non-null return position
   emits `K46001` (`maybe_emit_return_platform_coercion`).

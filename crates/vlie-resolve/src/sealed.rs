@@ -8,8 +8,7 @@
 use vlie_def::queries::item_tree;
 use vlie_salsa::{Db, DeclOrigin, Language, TypeId};
 
-use crate::import_map::file_import_map;
-use crate::receivers::resolve_type_ref_to_id_in_class_scope;
+use crate::receivers::resolve_supertype_ref_in;
 
 /// The direct subtypes `tid` permits, as code in `from_file` sees them, or
 /// `None` when `tid` isn't sealed there or is declared in Kotlin source.
@@ -68,14 +67,23 @@ pub fn permitted_subtypes_with_completeness<'db>(
     // The collector fills an omitted `permits` clause with the file's direct
     // subtypes (JLS 8.1.6), so the list is read the same whether written or
     // implied, and an empty one permits nothing.
-    let fim = file_import_map(db, sf);
-    let types: Vec<_> = cls
-        .permits
-        .iter()
-        .filter_map(|p| resolve_type_ref_to_id_in_class_scope(db, &fim, p, &fqn.class_path))
-        .filter(|&p| p != tid)
-        .collect();
-    let complete = types.len() == cls.permits.len();
+    //
+    // JLS 6.3: a sealed class's own member types are not in scope in its
+    // `permits` clause, so each name resolves in the enclosing scope.
+    let view = vlie_def::ClassViewKey::of_file(db, from_file);
+    let mut types = Vec::with_capacity(cls.permits.len());
+    let mut complete = true;
+    for permit in cls.permits.iter() {
+        let Some(resolved) =
+            resolve_supertype_ref_in(db, view, tid, permit).filter(|&resolved| resolved != tid)
+        else {
+            complete = false;
+            continue;
+        };
+        if !types.contains(&resolved) {
+            types.push(resolved);
+        }
+    }
     Some((types, complete))
 }
 
@@ -199,5 +207,53 @@ mod tests {
             })
             .collect();
         assert_eq!(names, vec!["Circle"]);
+    }
+
+    #[test]
+    fn sealed_permits_does_not_resolve_own_nested_class() {
+        let mut db = TestDb::new();
+        let (sf, file) = db.add_java(
+            "sealed class Outer permits Nested, Outer.RealSub, Outer.RealSub {\n\
+                 final class Nested extends Outer {}\n\
+                 final class RealSub extends Outer {}\n\
+             }\n\
+             sealed class Dup permits Sub, Sub {}\n\
+             final class Sub extends Dup {}\n",
+        );
+        db.seal_workspace();
+
+        let map = file_import_map(db.db(), sf);
+        let outer_id = resolve_type_ref_to_id(
+            db.db(),
+            &map,
+            &vlie_def::TypeRef::named(Vec::new(), vlie_def::Name::new("Outer")),
+        )
+        .expect("Outer TypeId");
+        let (types, complete) =
+            permitted_subtypes_with_completeness(db.db(), outer_id, file).expect("Outer sealed");
+        assert!(
+            !complete,
+            "bare Nested must not resolve in Outer's permits clause"
+        );
+        let names: Vec<_> = types
+            .iter()
+            .map(|id| id.fqn(db.db()).class_path.join("."))
+            .collect();
+        assert_eq!(names, vec!["Outer.RealSub"]);
+
+        let dup_id = resolve_type_ref_to_id(
+            db.db(),
+            &map,
+            &vlie_def::TypeRef::named(Vec::new(), vlie_def::Name::new("Dup")),
+        )
+        .expect("Dup TypeId");
+        let (dup_types, dup_complete) =
+            permitted_subtypes_with_completeness(db.db(), dup_id, file).expect("Dup sealed");
+        assert!(dup_complete);
+        let dup_names: Vec<_> = dup_types
+            .iter()
+            .map(|id| id.fqn(db.db()).class_path.join("."))
+            .collect();
+        assert_eq!(dup_names, vec!["Sub"]);
     }
 }

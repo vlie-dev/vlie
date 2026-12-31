@@ -185,10 +185,19 @@ impl<'db> JavaFieldInitLowering<'db> {
             );
             for body in class_node.descendants().filter(|n| {
                 matches!(n.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY)
-                    && n.parent().is_some_and(|p| {
-                        p.kind() == SyntaxKind::NEW_EXPR
-                            || p.parent().is_some_and(|b| b.kind() == SyntaxKind::BLOCK)
-                    })
+                    && n.ancestors()
+                        .skip(1)
+                        .take_while(|a| a != class_node)
+                        .any(|a| {
+                            matches!(
+                                a.kind(),
+                                SyntaxKind::NEW_EXPR
+                                    | SyntaxKind::ENUM_CONSTANT
+                                    | SyntaxKind::BLOCK
+                                    | SyntaxKind::SWITCH_CASE
+                                    | SyntaxKind::SWITCH_RULE
+                            )
+                        })
             }) {
                 let ctors: Vec<SyntaxNode> = body
                     .children()

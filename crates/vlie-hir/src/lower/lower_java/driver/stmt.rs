@@ -16,8 +16,7 @@ use super::{
 };
 use crate::lower::annotations;
 use crate::lower::lower_java::stmt::{
-    break_unless, lower_break_stmt, lower_continue_stmt, record_introductions,
-    record_loop_introductions,
+    lower_break_stmt, lower_continue_stmt, record_introductions, record_loop_introductions,
 };
 use crate::lower::lower_java::{
     declarator_initializer, extract_java_type_ref, introduced_when, is_java_type,
@@ -477,7 +476,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         state.condition = Some(cond);
         let when_true = introduced_when(self.ctx, cond, true);
         state.pushed = self.ctx.push_pattern_scope(&when_true);
-        self.ctx.loop_depth += 1;
         if let Some(body) = state.body_node.take() {
             self.tasks.push(JavaLowerTask::WhileAfterBody(state));
             self.tasks.push(JavaLowerTask::StmtOrBlock(body));
@@ -490,12 +488,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
 
     pub(super) fn step_while_after_body(&mut self, state: &WhileLowerState<'db>) {
         let body_inner = self.pop_expr();
-        self.ctx.loop_depth -= 1;
         self.ctx.pop_pattern_scope(state.pushed);
         let cond = state
             .condition
             .expect("invariant: condition set in WhileAfterCond");
-        let if_break = break_unless(self.ctx, cond);
+        let if_break = self.ctx.break_unless(cond);
         let if_stmt = self.ctx.alloc_stmt(Stmt::Expr(if_break), None);
         let body_stmt = self.ctx.alloc_stmt(Stmt::Expr(body_inner), None);
         let loop_block = self.ctx.alloc_expr(
@@ -529,7 +526,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             cond_node,
             body_inner: None,
         });
-        self.ctx.loop_depth += 1;
         if let Some(body) = body_node {
             self.tasks.push(JavaLowerTask::DoWhileAfterBody(state));
             self.tasks.push(JavaLowerTask::StmtOrBlock(body));
@@ -542,7 +538,6 @@ impl<'db> JavaLowerDriver<'_, 'db> {
 
     pub(super) fn step_do_while_after_body(&mut self, mut state: Box<DoWhileLowerState<'db>>) {
         let body_inner = self.pop_expr();
-        self.ctx.loop_depth -= 1;
         state.body_inner = Some(body_inner);
         if let Some(cond) = state.cond_node.take() {
             self.tasks.push(JavaLowerTask::DoWhileAfterCond(state));
@@ -559,7 +554,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         let body_inner = state
             .body_inner
             .expect("invariant: body_inner set in DoWhileAfterBody");
-        let test = break_unless(self.ctx, cond);
+        let test = self.ctx.break_unless(cond);
         let loop_expr = self.ctx.alloc_expr_with_ptr(
             Expr::Loop {
                 body: body_inner,

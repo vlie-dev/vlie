@@ -101,7 +101,6 @@ fn candidate_site<'db>(
             member_index,
         },
         Kind::Type(t) => ResolvedName::Type(t),
-        Kind::Package(ref package) => ResolvedName::Package(package.clone()),
         Kind::TopLevel { file, item_index } => {
             return format!("item {}#{item_index}", path(db, file));
         }

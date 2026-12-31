@@ -183,8 +183,7 @@ semantic facts refine identifiers after indexing.
   `vlie_cfg::not_effectively_final_locals(db, body_owner)` (`SPC-0620`)
   decides. A local function takes `async` and `extension` as it writes
   them. A record component's name keeps its property class. A Kotlin use
-  whose binding names no syntax node, such as a destructured lambda
-  parameter's, gets no semantic class.
+  whose binding names no syntax node gets no semantic class.
 - **Resolved references**: at `FullSemantic`, iterates
   `file_references(db, file)` (`SPC-0290`) and classifies each resolved
   `DefKind` via `def_class`, including `DefKind::Package` as

@@ -10,9 +10,10 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FqName, SchemaLocation};
 
+use super::bytecode_mapping::named_type_ref;
 use super::{
     BuildMembersToken, DeclKind, DeclProvider, MemberDecl, MemberDeclKind, SourceLocation,
-    TypeParamDecl, named_type_ref,
+    TypeParamDecl,
 };
 use crate::item_tree::{Modifiers, Name, Nullability, TypeRef, Variance, Visibility};
 
@@ -78,7 +79,6 @@ impl DeclProvider for SchemaDecl {
                 Some([base, base + 1].map(|member_index| MemberDecl {
                     name: Name::new(column.clone()),
                     kind: MemberDeclKind::Property {
-                        type_index: member_index,
                         is_var: false,
                         has_custom_getter: false,
                         has_custom_setter: false,
@@ -103,10 +103,6 @@ impl DeclProvider for SchemaDecl {
 
     fn is_kotlin_class(&self, _db: &dyn Db) -> bool {
         true
-    }
-
-    fn underlying_type(&self, _db: &dyn Db) -> Option<u32> {
-        None
     }
 
     fn annotations(&self, _db: &dyn Db) -> Arc<[crate::Annotation]> {

@@ -88,7 +88,10 @@ pub(crate) fn record<'db>(
                 // A safe call's inner call has only its member-name range.
                 let node = node_of(id).or_else(|| {
                     let range = source_map.member_name_at(&id, body_base)?;
-                    root.covering_element(range).into_token()?.parent()
+                    root.text_range()
+                        .contains_range(range)
+                        .then(|| root.covering_element(range).into_token()?.parent())
+                        .flatten()
                 });
                 if let Some(node) = node
                     && method_name.as_str() == IMPLICIT_PARAMETER
@@ -188,9 +191,10 @@ pub(crate) fn record<'db>(
         .iter()
         .map(|class| {
             let node = class.declaration_site.node_in_file(root, body_base)?;
+            let block = ancestors_in_body(&node, body_base).nth(1)?.text_range();
             Some(LocalClassScope {
                 declared: node.text_range(),
-                block: node.parent()?.text_range(),
+                block,
             })
         })
         .collect();

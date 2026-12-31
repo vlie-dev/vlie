@@ -947,3 +947,26 @@ fn descriptor_arity_counts_parameters() {
     assert_eq!(descriptor_arity("(I[JLjava/lang/String;[[La/B;)V"), Some(4));
     assert_eq!(descriptor_arity("(Lbroken"), None);
 }
+
+#[test]
+fn jvm_names_raw_class_name_preserves_literal_dollar_only() {
+    use crate::kotlin_proto::NameTable;
+
+    let pool = vec![
+        "p/Outer.Inner".to_owned(),
+        "p/Foo$Bar".to_owned(),
+        "p/Outer$1.Inner$2".to_owned(),
+        ".Local$Class".to_owned(),
+    ];
+    let names = JvmNames::parse(&[], &pool).unwrap();
+    assert_eq!(names.class_name(0).as_deref(), Some("p.Outer$Inner"));
+    assert_eq!(names.raw_class_name(0), None);
+    assert_eq!(names.class_name(1).as_deref(), Some("p.Foo$Bar"));
+    assert_eq!(names.raw_class_name(1).as_deref(), Some("p/Foo$Bar"));
+    assert_eq!(names.class_name(2).as_deref(), Some("p.Outer$1$Inner$2"));
+    assert_eq!(
+        names.raw_class_name(2).as_deref(),
+        Some("p/Outer$1.Inner$2")
+    );
+    assert_eq!(names.raw_class_name(3).as_deref(), Some("Local$Class"));
+}

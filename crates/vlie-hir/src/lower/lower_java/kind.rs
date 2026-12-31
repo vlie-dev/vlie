@@ -15,7 +15,7 @@ pub(super) fn extract_java_type_ref(node: &SyntaxNode) -> Option<TypeRef> {
     Some(java_type_ref(&type_node))
 }
 
-pub(crate) fn is_java_type(kind: SyntaxKind) -> bool {
+pub(super) fn is_java_type(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::CLASS_TYPE

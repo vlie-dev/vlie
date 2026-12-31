@@ -2,7 +2,7 @@
 id: SPC-0175
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-1162,
@@ -130,7 +130,7 @@ and, except the `body_cost` table's raw integers, serialized with
 | `declaration_hash` (`DeclarationHash`) | `content_key`                                                                                                                                                                                                                                                 | Per-file `DeclarationHash` for the declaration fingerprints                                                                                                                                                                                                                                                                                        | `vlie-service::declarations::DeclarationHashIndex` (`content_indexes`)              |
 | `subtype_edges` (`SubtypeEdges`)       | `path_key`                                                                                                                                                                                                                                                    | Per-file `SubtypeEdges`: each declared type's stable binary name with the supertypes it spells, Kotlin type aliases included, and the hashed names that link the file to other files (`SPC-0270`), version 1                                                                                                                                       | `vlie-resolve::subtype_edges::SubtypeEdgesIndex` (`content_indexes`)                |
 | `usage` (`Usage`)                      | `path_key`                                                                                                                                                                                                                                                    | `StoredUsages`: one `FileUsages` (`stamp` + resolved symbol usages with receiver/expected context) per declaration state, each with the checkouts that read it (`NEEDS_CURRENT_CHECK = true`, checked against the closure or workspace fingerprint the stamp names, `SPC-0270`)                                                                    | `vlie-service::usages::UsageIndex` (`workspace_indexes`, LSP background collection) |
-| `stubs` (`Stubs`)                      | `<ver:4><jar_hash:16><class_path>` (`archive_key`)                                                                                                                                                                                                            | `ClassStub` (`CACHE_FORMAT_VERSION = 85`)                                                                                                                                                                                                                                                                                                          | `vlie-stubs::disk_cache`                                                            |
+| `stubs` (`Stubs`)                      | `<ver:4><jar_hash:16><class_path>` (`archive_key`)                                                                                                                                                                                                            | `ClassStub` (`CACHE_FORMAT_VERSION = 87`)                                                                                                                                                                                                                                                                                                          | `vlie-stubs::disk_cache`                                                            |
 | `decl_index` (`DeclIndex`)             | `<ver:4><jar_hash:16>[release:2]<schema:4><stub_format:4>`; symbol index `<ver:4><jar_hash:16>symbols\0<symbol_schema:4><schema:4><stub_format:4><release flag and 2>[<source_set flag>source_set]`; Kotlin class flag `<ver:4><jar_hash:16>kotlin classes\0` | `JarClassIndex` including embedded Kotlin stubs, version 58; `LibrarySymbolIndex` (`LIBRARY_SYMBOL_SCHEMA_VERSION = 3`) under the symbol key (`SPC-0270`); `ClassReferences` (`CLASS_REFERENCES_SCHEMA_VERSION = 1`) under the same key with the marker `classref` (`SPC-0740`); whether the archive has a class with Kotlin metadata (`SPC-0740`) | `vlie-stubs::disk_cache`                                                            |
 | `type_index` (`TypeIndex`)             | `path_key`                                                                                                                                                                                                                                                    | `FileTypes` with package, top-level class names and optional Kotlin facade, version 2                                                                                                                                                                                                                                                              | `vlie-def::persist::TypeIndexPersist`                                               |
 | `body_cost` (`BodyCost`)               | `<ver:4><kind:1><content_hash:16>`                                                                                                                                                                                                                            | Little-endian `u64` nanoseconds of measured inference wall time: a body's, or a file's bodies plus its collection (`COST_FORMAT_VERSION = 1`), written by `vlie_analysis::StoreCosts`                                                                                                                                                              | `vlie-analysis::StoreCosts`                                                         |
@@ -287,9 +287,9 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   collection. Collection and shutdown both write missing content indexes
   for saved files and missing or stale usage lists for saved open
   document views. They skip overlays whose content differs from disk.
-  Word filters use version 5. Trigram and outline entries use version 2.
+  Word filters use version 6. Trigram and outline entries use version 2.
   Declaration hash entries use version 4. Subtype edges use version 1.
-  Usage lists use version 21. A list is reusable while its stamp holds:
+  Usage lists use version 22. A list is reusable while its stamp holds:
   the fingerprint of the declarations its file reaches, or for a
   dependency the subtype edges do not track, the workspace declaration
   fingerprint (`SPC-0270`). When an unsaved overlay changes
@@ -328,9 +328,15 @@ eviction.
   and reloads the handles. Without a store, after a write failure or
   when the reload is incomplete, a shared `MemoryReader` supplies the
   remaining serialized item trees under their content keys through the
-  same `Persisted` input. It serves only `ItemTreeIndex`. The batch has
-  fixed file contents, so `rebuild_into` copies the persisted input data
-  into each fresh source input without extracting declarations again.
+  same `Persisted` input. When a file needing that fallback already
+  carries a valid persisted handle for the same content hash and other
+  tables, `carry_item_trees` attaches a deduplicated `OverlayReader`
+  (shared per underlying reader) that serves `ItemTreeIndex` from
+  `MemoryReader`, delegates all other tables and path identities to the
+  existing reader, and preserves its existing table bits alongside
+  `ItemTreeIndex`. The batch has fixed file contents, so `rebuild_into`
+  copies the persisted input data into each fresh source input without
+  extracting declarations again.
 
 ### Format versioning and multi-build sharing
 
@@ -395,9 +401,11 @@ eviction.
   A missing store needs no action. The writer and recovery lock files
   remain in place to coordinate future opens. A header-corrupt store can
   lack a writer lock; maintenance still takes its recovery lease.
-- Workspace maintenance resolves `workspace_store_dir` in `vlie-def` and
-  library maintenance resolves `default_cache_dir(None)` in
-  `vlie-stubs`. Both delegate to the store's maintenance operations.
+- Workspace maintenance resolves the workspace store directory via
+  `workspace_store_dir`, `workspace_store_dir_in`, or
+  `workspace_store_dir_for_toolchain` in `vlie-def`, and library
+  maintenance resolves `default_cache_dir(None)` in `vlie-stubs`. Both
+  delegate directly to `vlie_store::{inspect, compact, clear}`.
 
 ### Atomicity, checksums, and concurrency
 

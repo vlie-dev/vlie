@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::queries::item_tree;
-use vlie_def::{DeclarationNodeTable, FileAstId, Item, MemberItem, declaration_node};
+use vlie_def::{FileAstId, Item, MemberItem};
 use vlie_parser::SyntaxNode;
 use vlie_parser::queries::full_cst;
 
@@ -88,7 +88,7 @@ fn lower_impl<'db>(
         let body = lower_kotlin::lower_script_statements(&mut ctx, &cst_root);
         return Some(Arc::new(ctx.finish(Box::new([]), Some(body))));
     }
-    let tree = item_tree(db, source_file).clone();
+    let tree = item_tree(db, source_file);
 
     let item_loc = func.item_loc(db)?;
     let top_item = tree.items.get(item_loc.top_level as usize)?;
@@ -96,18 +96,23 @@ fn lower_impl<'db>(
     let member_idx = match func.owner(db) {
         crate::BodyOwner::Member(index) => index as usize,
         crate::BodyOwner::Accessor { setter, .. } => {
-            let property = func.property_item(db, &tree)?;
-            let decl = declaration_node(&cst_root, property.ast_id, language)?;
+            let property = func.property_item(db, tree)?;
+            let decl = crate::bodies::declaration_node_in_file(
+                db,
+                source_file,
+                &cst_root,
+                property.ast_id,
+            )?;
             return lower_accessor(db, func, &decl, setter);
         }
         // An annotation body outside an inner class went to
         // `lower_annotation_body` above, so no such owner reaches here.
         crate::BodyOwner::Annotations(_) | crate::BodyOwner::Script => return None,
         crate::BodyOwner::DefaultConstructor => {
-            return lower_default_constructor(db, func, source_file, &cst_root, &tree, item_loc);
+            return lower_default_constructor(db, func, source_file, &cst_root, tree, item_loc);
         }
         crate::BodyOwner::ClassInit => {
-            return lower_class_init(db, func, language, &cst_root, &tree, item_loc);
+            return lower_class_init(db, func, source_file, &cst_root, tree, item_loc);
         }
     };
     let member = if item_loc.nesting.is_empty() {
@@ -118,7 +123,7 @@ fn lower_impl<'db>(
         }
     } else {
         Some(
-            vlie_def::navigate_class_item(&tree, item_loc)?
+            vlie_def::navigate_class_item(tree, item_loc)?
                 .members
                 .get(member_idx)?,
         )
@@ -130,8 +135,8 @@ fn lower_impl<'db>(
         (None, _) => return None,
     };
 
-    let declarations = DeclarationNodeTable::new(&cst_root, language);
-    let func_node = declarations.get(func_ast_id)?;
+    let func_node =
+        crate::bodies::declaration_node_in_file(db, source_file, &cst_root, func_ast_id)?;
 
     let mut ctx = LoweringCtx::new(db, func);
 
@@ -150,27 +155,27 @@ fn lower_impl<'db>(
 
     let (params, body_expr) = match language {
         Language::Java if enum_constant => {
-            let enum_name = vlie_def::navigate_class_item(&tree, item_loc)
+            let enum_name = vlie_def::navigate_class_item(tree, item_loc)
                 .and_then(|class| class.name.as_ref())
                 .map(|name| name.as_str())
                 .unwrap_or_default();
-            let b = lower_java::lower_enum_constant(&mut ctx, func_node, enum_name);
+            let b = lower_java::lower_enum_constant(&mut ctx, &func_node, enum_name);
             (Box::new([]) as Box<[PatId<'db>]>, Some(b))
         }
         Language::Java if java_field.is_some() => {
             let name = java_field.map(|f| f.name.as_str()).unwrap_or_default();
-            let b = lower_java::lower_field_initializer(&mut ctx, func_node, name);
+            let b = lower_java::lower_field_initializer(&mut ctx, &func_node, name);
             (Box::new([]) as Box<[PatId<'db>]>, b)
         }
         Language::Java => {
-            let p = lower_java::lower_params(&mut ctx, func_node);
-            let b = lower_java::lower_function_body(&mut ctx, func_node);
+            let p = lower_java::lower_params(&mut ctx, &func_node);
+            let b = lower_java::lower_function_body(&mut ctx, &func_node);
             (p, b)
         }
         Language::Kotlin | Language::KotlinScript => {
-            let class = vlie_def::navigate_class_item(&tree, item_loc);
-            lower_kotlin_member(&mut ctx, func_node, has_expression_body, class, || {
-                declarations.get(class?.ast_id).cloned()
+            let class = vlie_def::navigate_class_item(tree, item_loc);
+            lower_kotlin_member(&mut ctx, &func_node, has_expression_body, class, || {
+                crate::bodies::declaration_node_in_file(db, source_file, &cst_root, class?.ast_id)
             })
         }
         _ => (Box::new([]) as Box<[PatId<'db>]>, None),
@@ -262,7 +267,8 @@ fn lower_default_constructor<'db>(
         return None;
     }
     let class = vlie_def::navigate_class_item(tree, item_loc)?;
-    let class_node = declaration_node(cst_root, class.ast_id, language)?;
+    let class_node =
+        crate::bodies::declaration_node_in_file(db, source_file, cst_root, class.ast_id)?;
     let mut ctx = LoweringCtx::new(db, func);
     let body_expr = lower_java::lower_default_constructor(&mut ctx, &class_node);
     Some(Arc::new(ctx.finish(Box::new([]), body_expr)))
@@ -279,15 +285,45 @@ fn lower_annotation_body<'db>(
     annotated: crate::Annotated,
 ) -> Option<Arc<BodyWithSourceMap<'db>>> {
     let source_file = db.lookup_file(func.file(db))?;
-    if source_file.language(db) != Language::Java {
+    let language = source_file.language(db);
+    if language != Language::Java {
         let root = full_cst(db, source_file).cst();
         // The annotations on the file are its own children.
         let decl = match annotated {
             crate::Annotated::Package => root,
-            _ => crate::bodies::annotation_sites(db, source_file, &root)
-                .into_iter()
-                .find(|(site, _)| *site == func)
-                .map(|(_, decl)| decl)?,
+            crate::Annotated::Member(index) if func.in_file_scope(db) => {
+                let tree = item_tree(db, source_file);
+                let ast_id = match tree.items.get(index as usize)? {
+                    Item::Class(class) => class.ast_id,
+                    Item::Function(function) => function.ast_id,
+                    Item::Property(property) => property.ast_id,
+                    Item::TypeAlias(alias) => alias.ast_id,
+                    Item::Module(module) => module.ast_id,
+                };
+                crate::bodies::declaration_node_in_file(db, source_file, &root, ast_id)?
+            }
+            crate::Annotated::Member(index) => {
+                let tree = item_tree(db, source_file);
+                let class = vlie_def::navigate_class_item(tree, func.item_loc(db)?)?;
+                let member = class.members.get(index as usize)?;
+                let ast_id = match member {
+                    MemberItem::Nested(inner) => inner.ast_id,
+                    MemberItem::Property(property) => property.ast_id,
+                    MemberItem::TypeAlias(alias) => alias.ast_id,
+                    other => member_ast_id(other)?.0,
+                };
+                if ast_id == class.ast_id {
+                    return None;
+                }
+                let node = crate::bodies::declaration_node_in_file(db, source_file, &root, ast_id)?;
+                if matches!(member, MemberItem::Property(_))
+                    && node.kind() != SyntaxKind::KT_PROPERTY_DECL
+                {
+                    return None;
+                }
+                node
+            }
+            crate::Annotated::RecordComponents => return None,
         };
         let written = annotations::on_kotlin(&decl);
         let mut ctx = LoweringCtx::new(db, func);
@@ -296,7 +332,8 @@ fn lower_annotation_body<'db>(
     }
     let cst_root = full_cst(db, source_file).cst();
     let tree = item_tree(db, source_file);
-    let node_of = |ast_id| declaration_node(&cst_root, ast_id, Language::Java);
+    let node_of =
+        |ast_id| crate::bodies::declaration_node_in_file(db, source_file, &cst_root, ast_id);
     let mut written: Vec<SyntaxNode> = Vec::new();
     let mut defaults: Vec<SyntaxNode> = Vec::new();
     match annotated {
@@ -372,11 +409,12 @@ fn lower_annotation_body<'db>(
 fn lower_class_init<'db>(
     db: &'db dyn vlie_salsa::Db,
     func: FunctionLoc<'db>,
-    language: Language,
+    source_file: vlie_salsa::SourceFile,
     cst_root: &SyntaxNode,
     tree: &vlie_def::ItemTree,
     item_loc: &vlie_def::ItemLoc,
 ) -> Option<Arc<BodyWithSourceMap<'db>>> {
+    let language = source_file.language(db);
     if !matches!(language, Language::Kotlin | Language::KotlinScript) {
         return None;
     }
@@ -390,7 +428,8 @@ fn lower_class_init<'db>(
         vlie_def::navigate_class_item(tree, item_loc)?
     };
 
-    let class_node = declaration_node(cst_root, class_item.ast_id, language)?;
+    let class_node =
+        crate::bodies::declaration_node_in_file(db, source_file, cst_root, class_item.ast_id)?;
 
     let mut ctx = LoweringCtx::new(db, func);
     let params = lower_kotlin::members::lower_primary_constructor_params(&mut ctx, &class_node);

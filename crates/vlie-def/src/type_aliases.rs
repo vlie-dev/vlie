@@ -23,7 +23,8 @@ pub use identity::{source_alias_at, source_alias_item, type_alias_name};
 pub use lookup::{
     ClassifierLookup, ClassifierScope, companion_classifier_scope, lookup_kotlin_classifier,
     lookup_kotlin_classifier_including_inaccessible, lookup_kotlin_inherited_classifier,
-    resolve_kotlin_classifier, star_imported_classifier, value_of_ambiguous_classifier,
+    resolve_kotlin_classifier, resolve_kotlin_classifier_with_imports, star_imported_classifier,
+    value_of_ambiguous_classifier,
 };
 
 use std::sync::Arc;
@@ -32,7 +33,7 @@ use smol_str::SmolStr;
 use vlie_salsa::{Db, FileId, TypeId};
 use vlie_types::Nullability;
 
-use crate::decl_provider::declared_kotlin_type;
+use crate::decl_provider::kotlin_metadata_type_ref;
 use crate::decl_queries::{ClassViewKey, classpath_facades, enclosing_class_type_id, type_decl_in};
 use crate::declaration_resolver::TypeScope;
 use crate::item_tree::{Item, MemberItem, Name, TypeAliasItem, TypeRef, Visibility};
@@ -232,7 +233,7 @@ pub fn type_alias_decl<'db>(
                     .expanded_type
                     .as_ref()
                     .or(alias.underlying_type.as_ref())
-                    .map_or(TypeRef::Error, declared_kotlin_type),
+                    .map_or(TypeRef::Error, kotlin_metadata_type_ref),
                 visibility: kotlin_visibility(alias.visibility),
             })
         }

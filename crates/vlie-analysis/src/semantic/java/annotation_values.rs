@@ -680,11 +680,11 @@ fn field_facts<'db>(
         .clone();
     if !matches!(
         member.kind,
-        MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant { .. }
+        MemberDeclKind::Field { .. } | MemberDeclKind::EnumConstant
     ) {
         return None;
     }
-    let enum_constant = matches!(member.kind, MemberDeclKind::EnumConstant { .. });
+    let enum_constant = matches!(member.kind, MemberDeclKind::EnumConstant);
     let declared = match class_item_of(cx, owner) {
         Some(class) => match class.members.get(member_index as usize) {
             Some(MemberItem::Field(field)) => Some(field.type_ref.clone()),

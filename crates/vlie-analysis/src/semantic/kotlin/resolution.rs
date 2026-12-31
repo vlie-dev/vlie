@@ -611,7 +611,7 @@ fn enum_entry_as_type(
     let is_entry = decl
         .members_by_name(cx.db(), entry)
         .iter()
-        .any(|m| matches!(m.kind, MemberDeclKind::EnumConstant { .. }));
+        .any(|m| matches!(m.kind, MemberDeclKind::EnumConstant));
     is_entry.then(|| SmolStr::new(enum_seg.as_str()))
 }
 

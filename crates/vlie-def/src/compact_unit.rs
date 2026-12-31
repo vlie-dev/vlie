@@ -46,21 +46,20 @@ pub(crate) fn path_free_item_tree(db: &dyn Db, file: SourceFile) -> ItemTree {
 /// The parser shapes it as a `CLASS_DECL` with no `class` keyword and no
 /// name, which tells it from a class whose name is missing.
 fn mark_implicit_class(tree: &mut ItemTree, root: &SyntaxNode) {
-    let implicit = root.children().any(|c| {
-        c.kind() == SyntaxKind::CLASS_DECL
-            && !c
-                .children_with_tokens()
-                .any(|t| t.kind() == SyntaxKind::CLASS_KW)
+    let class_nodes = root
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::CLASS_DECL);
+    let class_items = tree.items.iter_mut().filter_map(|item| match item {
+        Item::Class(class) if class.kind == ClassKind::Class => Some(class),
+        _ => None,
     });
-    if !implicit {
-        return;
-    }
-    for item in &mut tree.items {
-        if let Item::Class(class) = item
-            && class.name.is_none()
-            && class.kind == ClassKind::Class
-        {
+    for (node, class) in class_nodes.zip(class_items) {
+        let has_class_kw = node
+            .children_with_tokens()
+            .any(|t| t.kind() == SyntaxKind::CLASS_KW);
+        if !has_class_kw && class.name.is_none() {
             Arc::make_mut(class).modifiers |= Modifiers::FINAL | Modifiers::IMPLICIT;
+            break;
         }
     }
 }
@@ -86,9 +85,10 @@ pub(crate) fn name_implicit_class(tree: &mut ItemTree, path: &str) {
         return;
     }
     let stem = path
-        .rsplit('/')
+        .rsplit(['/', '\\'])
         .next()
         .and_then(|file| file.strip_suffix(".java"))
+        .filter(|stem| !stem.is_empty())
         .unwrap_or("Main");
     for item in &mut tree.items {
         if let Item::Class(class) = item
@@ -101,5 +101,36 @@ pub(crate) fn name_implicit_class(tree: &mut ItemTree, path: &str) {
     // Re-run implicit permits now that the implicit enclosing class carries its
     // file-stem name, so sealed member types without a `permits` clause record
     // qualified `TypeRef::named(&[stem], subtype)` entries (JLS 7.3, 8.1.6).
-    crate::collector::java::fill_implicit_permits(&mut tree.items);
+    crate::collector::java::fill_implicit_permits(
+        tree.package.as_ref(),
+        &tree.imports,
+        &mut tree.items,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn empty_java_stem_defaults_to_main() {
+        let mut db = TestDb::new();
+        let (dot_java, _) = db.add_file_at(".java", "void main() {}", Language::Java);
+        let (dir_dot_java, _) = db.add_file_at("/dir/.java", "void main() {}", Language::Java);
+        let (normal, _) = db.add_file_at("/dir/App.java", "void main() {}", Language::Java);
+        db.seal_workspace();
+
+        let class_name = |sf: SourceFile| {
+            let tree = crate::queries::item_tree(db.db(), sf);
+            let Item::Class(class) = &tree.items[0] else {
+                panic!("expected implicit class");
+            };
+            assert!(class.modifiers.contains(Modifiers::IMPLICIT));
+            class.name.as_ref().map(|n| n.as_str().to_owned())
+        };
+        assert_eq!(class_name(dot_java).as_deref(), Some("Main"));
+        assert_eq!(class_name(dir_dot_java).as_deref(), Some("Main"));
+        assert_eq!(class_name(normal).as_deref(), Some("App"));
+    }
 }

@@ -177,7 +177,7 @@ pub fn local_named_in_force<'db>(
     clippy::too_many_arguments,
     reason = "matches local_named_in_force with one caller predicate"
 )]
-pub fn local_named_in_force_matching<'db>(
+pub(crate) fn local_named_in_force_matching<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
@@ -237,7 +237,7 @@ pub fn scopes_in_force<'a, 'db>(
 /// its block can complete normally, and the first unreachable statement of
 /// each run of them, in the order the walk meets them. The walk doesn't
 /// enter expressions, so a lambda's body and a switch expression arm's body
-/// are walked from roots of their own (see [`statement_roots`]).
+/// are walked from roots of their own (see [`body_walks`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BodyReachability<'db> {
     /// The root can complete normally, so control can reach its end.
@@ -337,9 +337,8 @@ pub fn block_ends_alive<'db>(
 }
 
 /// The 14.22 walks of the Java body `bwsm`: its block's, and the walk from
-/// each root [`statement_roots`] names, which a lambda's body and a switch
-/// expression arm's body are because the walk over statements doesn't enter
-/// expressions.
+/// each nested statement root (lambda bodies and switch expression arms),
+/// because the walk over statements doesn't enter expressions.
 ///
 /// `exhaustive` holds the switch statements inference found enhanced by
 /// their selector's type (JLS 14.11.2), which can't complete normally by
@@ -386,7 +385,8 @@ pub fn body_walks<'db>(
 pub struct BodyWalks<'db> {
     /// The walk of the body's block.
     pub body: BodyReachability<'db>,
-    /// The walk from each root [`statement_roots`] names, in its order.
+    /// The walk from each nested statement root (lambda bodies and switch
+    /// expression arms), in arena ID order.
     pub roots: Vec<(ExprId<'db>, BodyReachability<'db>)>,
     /// The index into `roots` of each root's statement.
     by_root: FxHashMap<ExprId<'db>, usize>,
@@ -479,13 +479,6 @@ impl<'a, 'db> Roots<'a, 'db> {
             abrupt_finallies,
         }
     }
-}
-
-/// The roots whose statements JLS 14.22 judges independently of the
-/// enclosing body's block. These are the callable bodies and switch
-/// expression arms in the structural graph, ordered by their arena IDs.
-pub fn statement_roots<'db>(bwsm: &BodyWithSourceMap<'db>) -> Vec<ExprId<'db>> {
-    statement_roots_in(&FlowSkeleton::of_body(bwsm, false))
 }
 
 fn statement_roots_in<'db>(graph: &FlowSkeleton<'db>) -> Vec<ExprId<'db>> {

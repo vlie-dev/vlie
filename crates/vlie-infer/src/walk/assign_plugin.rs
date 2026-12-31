@@ -60,7 +60,7 @@ pub(super) fn takes<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bo
             let (package, simple) = name.rsplit_once('.').unwrap_or(("", name));
             decl.class_file_annotations(ctx.db)
                 .iter()
-                .any(|annotation| annotation == name)
+                .any(|annotation| binary_annotation_matches(ctx, annotation, name))
                 || decl.annotations(ctx.db).iter().any(|annotation| {
                     crate::identity::names_annotation(
                         ctx.db,
@@ -80,6 +80,89 @@ pub(super) fn takes<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bo
         ));
     }
     false
+}
+
+/// Whether a class-file annotation binary name (`p.Outer$Inner` or `p.Ann$V1`)
+/// matches a configured dotted FQN string (`p.Outer.Inner` or `p.Ann$V1`).
+///
+/// Fast-paths exact equality. When `binary_ann` contains `$`, resolves it in
+/// `ctx.view` so nested annotations match their canonical dotted FQN while
+/// top-level classes with literal `$` in their names do not collide with dotted
+/// paths; falls back to `$` -> `.` replacement only when unresolved.
+pub(super) fn binary_annotation_matches(
+    ctx: &InferenceContext<'_>,
+    binary_ann: &str,
+    target: &str,
+) -> bool {
+    binary_annotation_matches_in_view(ctx.db, ctx.view, binary_ann, target)
+}
+
+fn binary_annotation_matches_in_view<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    binary_ann: &str,
+    target: &str,
+) -> bool {
+    if binary_ann == target {
+        return true;
+    }
+    if !binary_ann.contains('$') {
+        return false;
+    }
+    match resolve_binary_type_in_view(db, view, binary_ann) {
+        Some(tid) => tid.fqn(db).display() == target,
+        None => binary_ann.replace('$', ".") == target,
+    }
+}
+
+fn resolve_binary_type_in_view<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    binary_name: &str,
+) -> Option<vlie_salsa::TypeId<'db>> {
+    let (package, simple) = binary_name.rsplit_once('.').unwrap_or(("", binary_name));
+    if let Some(tid) = vlie_def::resolve_type_id_in_view(db, view, package, simple) {
+        return Some(tid);
+    }
+    for (idx, ch) in simple.char_indices() {
+        if ch != '$' || idx == 0 || idx + 1 >= simple.len() {
+            continue;
+        }
+        let top = &simple[..idx];
+        let rest = &simple[idx + 1..];
+        let Some(owner) = vlie_def::resolve_type_id_in_view(db, view, package, top) else {
+            continue;
+        };
+        if let Some(nested) = resolve_nested_binary_tail(db, view, owner, rest) {
+            return Some(nested);
+        }
+    }
+    None
+}
+
+fn resolve_nested_binary_tail<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: vlie_salsa::TypeId<'db>,
+    rest: &str,
+) -> Option<vlie_salsa::TypeId<'db>> {
+    if let Some(direct) = vlie_def::declared_nested_type_id_in(db, view, owner, rest) {
+        return Some(direct);
+    }
+    for (idx, ch) in rest.char_indices() {
+        if ch != '$' || idx == 0 || idx + 1 >= rest.len() {
+            continue;
+        }
+        let head = &rest[..idx];
+        let tail = &rest[idx + 1..];
+        let Some(mid) = vlie_def::declared_nested_type_id_in(db, view, owner, head) else {
+            continue;
+        };
+        if let Some(found) = resolve_nested_binary_tail(db, view, mid, tail) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 /// `target` without the annotations and the safe call around it.
@@ -108,7 +191,7 @@ fn is_val<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bool {
         ctx.type_decl(owner)
             .member(ctx.db, member_index)
             .is_some_and(|member| {
-                !matches!(member.kind, MemberDeclKind::EnumConstant { .. })
+                !matches!(member.kind, MemberDeclKind::EnumConstant)
                     && setter_access::is_read_only(&member)
             })
     })
@@ -175,6 +258,73 @@ pub(super) fn infer_call<'db>(
             DiagnosticKind::KAssignmentOperatorReturnsUnit,
             range,
             [SmolStr::new_static(ASSIGN), SmolStr::new(found)],
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::binary_annotation_matches_in_view;
+    use vlie_def::ClassViewKey;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn binary_annotation_matches_distinguishes_nested_from_literal_dollar() {
+        let mut fixture = TestDb::new();
+        let (_, file) = fixture.add_kotlin(
+            "package p\n\
+             annotation class `Ann$V1`\n\
+             class Outer { annotation class NestedAnn }\n\
+             class `Outer$1` { annotation class `Inner$2` }\n",
+        );
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let view = ClassViewKey::of_file(db, file);
+
+        // Exact match fast path.
+        assert!(binary_annotation_matches_in_view(
+            db, view, "p.Ann", "p.Ann"
+        ));
+        assert!(!binary_annotation_matches_in_view(
+            db, view, "p.Ann", "p.Other"
+        ));
+
+        // Top-level annotation with literal `$` must not collide with dotted path.
+        assert!(binary_annotation_matches_in_view(
+            db, view, "p.Ann$V1", "p.Ann$V1"
+        ));
+        assert!(!binary_annotation_matches_in_view(
+            db, view, "p.Ann$V1", "p.Ann.V1"
+        ));
+
+        // Nested annotation matches canonical dotted FQN.
+        assert!(binary_annotation_matches_in_view(
+            db,
+            view,
+            "p.Outer$NestedAnn",
+            "p.Outer.NestedAnn"
+        ));
+
+        // Nested annotation where both segments contain literal `$`.
+        assert!(binary_annotation_matches_in_view(
+            db,
+            view,
+            "p.Outer$1$Inner$2",
+            "p.Outer$1.Inner$2"
+        ));
+        assert!(!binary_annotation_matches_in_view(
+            db,
+            view,
+            "p.Outer$1$Inner$2",
+            "p.Outer.1.Inner.2"
+        ));
+
+        // Unresolved annotation falls back to `$` -> `.` replacement.
+        assert!(binary_annotation_matches_in_view(
+            db,
+            view,
+            "missing.Outer$Inner",
+            "missing.Outer.Inner"
         ));
     }
 }

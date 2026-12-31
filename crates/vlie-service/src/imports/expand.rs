@@ -298,7 +298,7 @@ fn is_enum_label<'db>(
     let constant = decl
         .members_by_name(db, &vlie_def::Name::new(name))
         .iter()
-        .any(|member| matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant { .. }));
+        .any(|member| matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant));
     let in_label = token
         .parent_ancestors()
         .find(|node| {

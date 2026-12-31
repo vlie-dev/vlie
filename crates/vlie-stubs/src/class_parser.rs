@@ -1476,8 +1476,9 @@ fn annotation_targets(
     })
 }
 
-/// The dotted names of a class's annotations, those kept for run time and
-/// those only the class file keeps.
+/// The binary names of a class's annotations (package segments separated by
+/// `.`, nested classes keeping `$`), those kept for run time and those only
+/// the class file keeps.
 fn class_annotations(attributes: &[cafebabe::attributes::AttributeInfo<'_>]) -> Vec<SmolStr> {
     use cafebabe::attributes::AttributeData;
     attributes
@@ -1491,7 +1492,7 @@ fn class_annotations(attributes: &[cafebabe::attributes::AttributeInfo<'_>]) -> 
         .filter_map(|annotation| {
             let descriptor = annotation.type_descriptor.to_string();
             let name = descriptor.strip_prefix('L')?.strip_suffix(';')?;
-            Some(SmolStr::new(name.replace(['/', '$'], ".")))
+            Some(SmolStr::new(name.replace('/', ".")))
         })
         .collect()
 }
@@ -2770,6 +2771,34 @@ mod tests {
             Some(vec![SmolStr::new("*"), SmolStr::new("a.B")])
         );
         assert_eq!(support.options, None);
+    }
+
+    #[test]
+    fn class_annotations_preserves_binary_dollar() {
+        // Pool entries 8..=10: regular, nested, and literal-dollar annotations.
+        let extra = ["Lp/Ann;", "Lp/Outer$NestedAnn;", "Lp/Ann$V1;"];
+        let annotations = [
+            0, 3, // three annotations, zero elements each
+            0, 8, 0, 0, // Lp/Ann;
+            0, 9, 0, 0, // Lp/Outer$NestedAnn;
+            0, 10, 0, 0, // Lp/Ann$V1;
+        ];
+        let stub = parse_class_from_bytes(&class_bytes(
+            65,
+            0x0021,
+            0x0001,
+            Some(("RuntimeVisibleAnnotations", &annotations)),
+            &extra,
+        ))
+        .unwrap();
+        assert_eq!(
+            stub.class_annotations,
+            vec![
+                SmolStr::new("p.Ann"),
+                SmolStr::new("p.Outer$NestedAnn"),
+                SmolStr::new("p.Ann$V1"),
+            ]
+        );
     }
 
     #[test]

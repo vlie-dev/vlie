@@ -396,7 +396,7 @@ fn named_field<'db>(
                     .find(|member| {
                         matches!(
                             member.kind,
-                            MemberDeclKind::EnumConstant { .. }
+                            MemberDeclKind::EnumConstant
                                 | MemberDeclKind::Field { .. }
                                 | MemberDeclKind::Property { .. }
                         )

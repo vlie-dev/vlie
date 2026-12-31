@@ -38,7 +38,6 @@ pub(super) fn def_class<'db>(
                     bits |= modifier::STATIC;
                     TokenType::Class
                 }
-                DeclKind::TypeAlias => TokenType::Type,
                 DeclKind::Class | DeclKind::Record | DeclKind::ValueClass | DeclKind::Error => {
                     TokenType::Class
                 }
@@ -83,7 +82,7 @@ pub(super) fn def_class<'db>(
                     bits |= deprecated_bit(&decl.annotations(db));
                     TokenType::Class
                 }
-                MemberDeclKind::EnumConstant { .. } => {
+                MemberDeclKind::EnumConstant => {
                     bits |= modifier::READONLY | modifier::STATIC;
                     TokenType::EnumMember
                 }

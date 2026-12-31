@@ -27,10 +27,7 @@ pub(super) fn build_builtin_members(is_unit: bool, is_any: bool) -> Arc<[MemberD
     if is_unit {
         return Arc::from([MemberDecl {
             name: Name::new("INSTANCE"),
-            kind: MemberDeclKind::Field {
-                type_index: 0,
-                is_const: false,
-            },
+            kind: MemberDeclKind::Field { is_const: false },
             visibility: Visibility::Public,
             modifiers: Modifiers(Modifiers::STATIC.0 | Modifiers::FINAL.0),
             annotations: Box::new([]),
@@ -48,11 +45,9 @@ pub(super) fn build_builtin_members(is_unit: bool, is_any: bool) -> Arc<[MemberD
             kind: MemberDeclKind::Method {
                 params: Box::new([ParamDecl {
                     name: Name::new("other"),
-                    type_index: 0,
                     has_default: false,
                     is_vararg: false,
                 }]),
-                return_type_index: 0,
                 receiver_type_index: None,
                 is_default: false,
             },
@@ -67,7 +62,6 @@ pub(super) fn build_builtin_members(is_unit: bool, is_any: bool) -> Arc<[MemberD
             name: Name::new("hashCode"),
             kind: MemberDeclKind::Method {
                 params: Box::new([]),
-                return_type_index: 0,
                 receiver_type_index: None,
                 is_default: false,
             },
@@ -82,7 +76,6 @@ pub(super) fn build_builtin_members(is_unit: bool, is_any: bool) -> Arc<[MemberD
             name: Name::new("toString"),
             kind: MemberDeclKind::Method {
                 params: Box::new([]),
-                return_type_index: 0,
                 receiver_type_index: None,
                 is_default: false,
             },

@@ -94,7 +94,7 @@ pub(super) fn member_match<'db>(
         .member(db, member.index)
         .map(|m| m.kind)
     {
-        Some(MemberDeclKind::EnumConstant { .. }) => Some(class_type(db, member.owner)),
+        Some(MemberDeclKind::EnumConstant) => Some(class_type(db, member.owner)),
         Some(MemberDeclKind::Method { .. }) => return_type(db, access.view, member)
             .and_then(|ty| resolve(access, Some(member.owner), &ty)),
         _ => field_type(db, access.view, member)

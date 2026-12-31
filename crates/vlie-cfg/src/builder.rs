@@ -673,7 +673,7 @@ fn walk_pat_bindings<'db>(
     let mut stack = vec![pat];
     while let Some(pat) = stack.pop() {
         match &pats[pat] {
-            Pat::Missing | Pat::Wild | Pat::Path(_) | Pat::Literal(_) => {}
+            Pat::Missing | Pat::Wild | Pat::Literal(_) => {}
             Pat::Bind { binding, subpat } => {
                 f(*binding);
                 stack.extend(*subpat);
