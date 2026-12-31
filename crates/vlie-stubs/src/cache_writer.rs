@@ -8,24 +8,31 @@
 //! writes the store, and the thread commits every stub that waits in one
 //! write transaction.
 //!
+//! Every queued write carries a mandatory [`PublisherLease`] acquired before
+//! producing its content, keeping the underlying store open and preventing
+//! premature pruning of archive retirement markers until the write commits or
+//! is abandoned. Archive writes also carry the archive's location identity so
+//! commit transactions reject stale snapshots whose location has moved on even
+//! after a retirement marker has been pruned.
+//!
 //! The cache is best effort: a stub or descriptor list whose write never
 //! lands is decoded again by the next process. A process that wants them on
 //! disk before it exits calls [`flush_stub_cache`].
 
 use std::collections::VecDeque;
-use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 
 use smol_str::SmolStr;
+use vlie_store::PublisherLease;
 
 use crate::class_stub::ClassStub;
-use crate::disk_cache;
+use crate::disk_cache::{self, ArchiveIndexEntry, StubEntry};
 use crate::jar::JarClassIndex;
 use crate::jdk_modules::ModuleDescriptor;
-use crate::symbol_cache::{ArchiveEntry, ArchiveValue, write_archive_values};
+use crate::symbol_cache::{ArchiveEntry, ArchiveValue, write_archive_values_with_leases};
 
 /// The most stubs one write transaction commits, so a reader of another
 /// process never waits behind one long transaction.
@@ -34,40 +41,44 @@ const BATCH: usize = 1024;
 /// Maximum pending writes, in addition to the batch the writer holds.
 const QUEUE_CAPACITY: usize = 4096;
 
-/// One queued write: `stub`, the class `class` of the archive hashed `hash`,
-/// for the cache under `dir`, which every stub of one cache shares rather
-/// than each holding a copy of the path.
+/// One queued write: `stub`, the class `class` of the archive at `location`
+/// hashed `hash`, together with its mandatory `publisher` lease.
 struct Write {
+    location: Option<[u8; 16]>,
     hash: [u8; 16],
     class: SmolStr,
     stub: Arc<ClassStub>,
-    dir: Arc<Path>,
+    publisher: PublisherLease,
 }
 
 /// One queued write of a JDK's module descriptors, under the fingerprint
-/// `jdk_modules` computes for the archive, for the cache under `dir`.
+/// `jdk_modules` computes for the archive.
 struct JdkModulesWrite {
     fingerprint: u64,
     descriptors: Arc<[ModuleDescriptor]>,
-    dir: Arc<Path>,
+    publisher: PublisherLease,
 }
 
-/// One queued archive index: `index`, built from the archive hashed `hash`
-/// as Java release `release` sees it, for the shared user cache.
+/// One queued archive index: `index`, built from the archive at `location`
+/// hashed `hash` as Java release `release` sees it.
 struct IndexWrite {
+    location: Option<[u8; 16]>,
     hash: [u8; 16],
     release: Option<u16>,
     index: Arc<JarClassIndex>,
+    publisher: PublisherLease,
 }
 
-/// One queued value read out of the classes of the archive hashed `hash`, as
-/// Java release `release` and source set `source_set` see it, for the shared
-/// user cache.
+/// One queued value read out of the classes of the archive at `location`
+/// hashed `hash`, as Java release `release` and source set `source_set` see
+/// it.
 struct ArchiveWrite {
+    location: Option<[u8; 16]>,
     hash: [u8; 16],
     release: Option<u16>,
     source_set: Option<SmolStr>,
     value: ArchiveValue,
+    publisher: PublisherLease,
 }
 
 enum Message {
@@ -170,60 +181,81 @@ fn writer() -> Option<&'static Queue> {
         .as_deref()
 }
 
-/// Queue `stub` for the cache under `dir`; `false` when admission fails.
-pub(crate) fn queue(hash: [u8; 16], class: &str, stub: Arc<ClassStub>, dir: Arc<Path>) -> bool {
+/// Queue `stub` for the store owned by `publisher`, carrying `location` so the
+/// commit transaction rejects stale snapshots whose location was updated;
+/// `false` when admission fails.
+pub(crate) fn queue(
+    location: Option<[u8; 16]>,
+    hash: [u8; 16],
+    class: &str,
+    stub: Arc<ClassStub>,
+    publisher: PublisherLease,
+) -> bool {
     writer().is_some_and(|writer| {
         writer.push(Message::Write(Write {
+            location,
             hash,
             class: SmolStr::from(class),
             stub,
-            dir,
+            publisher,
         }))
     })
 }
 
-/// Queue `descriptors`, a JDK's decoded module descriptors with
-/// `fingerprint`, for the cache under `dir`.
+/// Queue `descriptors`, a JDK's decoded module descriptors with `fingerprint`,
+/// for the store owned by `publisher`.
 pub(crate) fn queue_jdk_modules(
     fingerprint: u64,
     descriptors: Arc<[ModuleDescriptor]>,
-    dir: Arc<Path>,
+    publisher: PublisherLease,
 ) {
     if let Some(writer) = writer() {
         let _ = writer.push(Message::JdkModules(JdkModulesWrite {
             fingerprint,
             descriptors,
-            dir,
+            publisher,
         }));
     }
 }
 
-/// Queue `index`, the class index of the archive hashed `hash` at
-/// `release`, for the shared user cache.
-pub(crate) fn queue_index(hash: [u8; 16], release: Option<u16>, index: Arc<JarClassIndex>) {
+/// Queue `index`, the class index of the archive at `location` hashed `hash`
+/// at `release`, for the store owned by `publisher`.
+pub(crate) fn queue_index(
+    location: Option<[u8; 16]>,
+    hash: [u8; 16],
+    release: Option<u16>,
+    index: Arc<JarClassIndex>,
+    publisher: PublisherLease,
+) {
     if let Some(writer) = writer() {
         let _ = writer.push(Message::Index(IndexWrite {
+            location,
             hash,
             release,
             index,
+            publisher,
         }));
     }
 }
 
-/// Queue `value`, read out of the archive hashed `hash` at `release` and
-/// `source_set`, for the shared user cache.
+/// Queue `value`, read out of the archive at `location` hashed `hash` at
+/// `release` and `source_set`, for the store owned by `publisher`.
 pub(crate) fn queue_archive_value(
+    location: Option<[u8; 16]>,
     hash: [u8; 16],
     release: Option<u16>,
     source_set: Option<SmolStr>,
     value: ArchiveValue,
+    publisher: PublisherLease,
 ) {
     if let Some(writer) = writer() {
         let _ = writer.push(Message::Archive(ArchiveWrite {
+            location,
             hash,
             release,
             source_set,
             value,
+            publisher,
         }));
     }
 }
@@ -273,13 +305,13 @@ fn run(queue: &Queue) {
             }
         }
         commit(writes);
-        commit_indexes(&indexes);
-        commit_archives(&archives);
+        commit_indexes(indexes);
+        commit_archives(archives);
         for write in descriptor_writes {
-            if let Err(e) = disk_cache::write_jdk_module_descriptors(
+            if let Err(e) = disk_cache::write_jdk_module_descriptors_with_lease(
                 write.fingerprint,
                 &write.descriptors,
-                &write.dir,
+                write.publisher,
             ) {
                 tracing::debug!("JDK module descriptor cache write error: {e}");
             }
@@ -288,51 +320,109 @@ fn run(queue: &Queue) {
     }
 }
 
-/// Commit `writes`, one transaction for each cache directory they name.
+fn store_key(publisher: &PublisherLease) -> usize {
+    Arc::as_ptr(publisher.store()) as usize
+}
+
+/// Commit `writes`, one transaction for each distinct open store instance.
 fn commit(mut writes: Vec<Write>) {
-    writes.sort_by(|a, b| a.dir.cmp(&b.dir));
-    for group in writes.chunk_by(|a, b| a.dir == b.dir) {
-        let dir = &group[0].dir;
-        let stubs: Vec<_> = group
+    writes.sort_by_key(|w| store_key(&w.publisher));
+    let mut drain = writes.into_iter().peekable();
+    while let Some(first) = drain.next() {
+        let key = store_key(&first.publisher);
+        let mut group = vec![first];
+        while drain.peek().is_some_and(|w| store_key(&w.publisher) == key) {
+            if let Some(next) = drain.next() {
+                group.push(next);
+            }
+        }
+        let mut publishers = Vec::with_capacity(group.len());
+        let mut metadata = Vec::with_capacity(group.len());
+        for w in group {
+            publishers.push(w.publisher);
+            metadata.push((w.location, w.hash, w.class, w.stub));
+        }
+        let stubs: Vec<_> = metadata
             .iter()
-            .map(|w| (w.hash, w.class.as_str(), &*w.stub))
+            .map(|(location, hash, class, stub)| StubEntry {
+                location: *location,
+                hash: *hash,
+                fqn: class.as_str(),
+                stub,
+            })
             .collect();
-        if let Err(e) = disk_cache::write_class_stubs_to_cache(&stubs, dir) {
+        if let Err(e) = disk_cache::write_class_stubs_with_leases(&stubs, publishers) {
             tracing::debug!("stub cache write error: {e}");
         }
     }
 }
 
-/// Commit `indexes` to the shared user cache in one transaction.
-fn commit_indexes(indexes: &[IndexWrite]) {
-    if indexes.is_empty() {
-        return;
-    }
-    let indexes: Vec<_> = indexes
-        .iter()
-        .map(|w| (w.hash, w.release, &*w.index))
-        .collect();
-    if let Err(e) = disk_cache::write_archive_indexes(&indexes) {
-        tracing::debug!("archive index cache write error: {e}");
+/// Commit `indexes`, one transaction per distinct open store instance.
+fn commit_indexes(mut indexes: Vec<IndexWrite>) {
+    indexes.sort_by_key(|w| store_key(&w.publisher));
+    let mut drain = indexes.into_iter().peekable();
+    while let Some(first) = drain.next() {
+        let key = store_key(&first.publisher);
+        let mut group = vec![first];
+        while drain.peek().is_some_and(|w| store_key(&w.publisher) == key) {
+            if let Some(next) = drain.next() {
+                group.push(next);
+            }
+        }
+        let mut publishers = Vec::with_capacity(group.len());
+        let mut metadata = Vec::with_capacity(group.len());
+        for w in group {
+            publishers.push(w.publisher);
+            metadata.push((w.location, w.hash, w.release, w.index));
+        }
+        let entries: Vec<_> = metadata
+            .iter()
+            .map(|(location, hash, release, index)| ArchiveIndexEntry {
+                location: *location,
+                hash: *hash,
+                release: *release,
+                index,
+            })
+            .collect();
+        if let Err(e) = disk_cache::write_archive_indexes_with_leases(&entries, publishers) {
+            tracing::debug!("archive index cache write error: {e}");
+        }
     }
 }
 
-/// Commit `archives` to the shared user cache in one transaction.
-fn commit_archives(archives: &[ArchiveWrite]) {
-    if archives.is_empty() {
-        return;
-    }
-    let entries: Vec<_> = archives
-        .iter()
-        .map(|w| ArchiveEntry {
-            hash: w.hash,
-            release: w.release,
-            source_set: w.source_set.as_deref(),
-            value: &w.value,
-        })
-        .collect();
-    if let Err(e) = write_archive_values(&entries) {
-        tracing::debug!("archive value cache write error: {e}");
+/// Commit `archives`, one transaction per distinct open store instance.
+fn commit_archives(mut archives: Vec<ArchiveWrite>) {
+    archives.sort_by_key(|w| store_key(&w.publisher));
+    let mut drain = archives.into_iter().peekable();
+    while let Some(first) = drain.next() {
+        let key = store_key(&first.publisher);
+        let mut group = vec![first];
+        while drain.peek().is_some_and(|w| store_key(&w.publisher) == key) {
+            if let Some(next) = drain.next() {
+                group.push(next);
+            }
+        }
+        let mut publishers = Vec::with_capacity(group.len());
+        let mut metadata = Vec::with_capacity(group.len());
+        for w in group {
+            publishers.push(w.publisher);
+            metadata.push((w.location, w.hash, w.release, w.source_set, w.value));
+        }
+        let entries: Vec<_> = metadata
+            .iter()
+            .map(
+                |(location, hash, release, source_set, value)| ArchiveEntry {
+                    location: *location,
+                    hash: *hash,
+                    release: *release,
+                    source_set: source_set.as_deref(),
+                    value,
+                },
+            )
+            .collect();
+        if let Err(e) = write_archive_values_with_leases(&entries, publishers) {
+            tracing::debug!("archive value cache write error: {e}");
+        }
     }
 }
 
@@ -342,13 +432,17 @@ mod tests {
 
     #[test]
     fn a_full_write_queue_refuses_work_without_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let lease = disk_cache::open_library_store(dir.path()).unwrap();
         let queue = Queue::default();
         let message = || {
             Message::Archive(ArchiveWrite {
+                location: None,
                 hash: [0; 16],
                 release: None,
                 source_set: None,
                 value: ArchiveValue::KotlinClasses(true),
+                publisher: lease.publisher().unwrap(),
             })
         };
         for _ in 0..QUEUE_CAPACITY {
@@ -370,15 +464,84 @@ mod tests {
     #[test]
     fn a_queued_stub_is_on_disk_after_a_flush() {
         let dir = tempfile::tempdir().unwrap();
+        let lease = disk_cache::open_library_store(dir.path()).unwrap();
+        let publisher = lease.publisher().unwrap();
         let stub = Arc::new(ClassStub::new(SmolStr::from("q.Queued")));
-        assert!(queue(
-            [7; 16],
-            "q.Queued",
-            stub.clone(),
-            Arc::from(dir.path())
-        ));
+        assert!(queue(None, [7; 16], "q.Queued", stub.clone(), publisher));
         flush(None);
         let read = disk_cache::read_class_stub_from_cache([7; 16], "q.Queued", dir.path());
         assert_eq!(read.unwrap().as_ref(), Some(&*stub));
+    }
+
+    /// A delayed queued stub carrying a publisher lease acquired before
+    /// archive retirement is rejected on commit, and the retirement marker is
+    /// pruned once that lease finishes. After the marker is pruned, a stale
+    /// write carrying the archive's location identity is still rejected when
+    /// `archive:<location>` has moved on, while a write for the current hash
+    /// succeeds.
+    #[test]
+    fn delayed_queued_stub_stays_retired_and_prunes_marker_on_commit() {
+        let dir = tempfile::tempdir().unwrap();
+        let lease = disk_cache::open_library_store(dir.path()).unwrap();
+        let jar_path = dir.path().join("dep.jar");
+        let location = disk_cache::archive_location(&jar_path);
+        let entry = |hash| vlie_salsa::JarEntry::new(jar_path.clone(), [hash; 16]);
+        disk_cache::record_archives(dir.path(), &[entry(1)]).unwrap();
+
+        let publisher = disk_cache::begin_library_publisher(dir.path()).unwrap();
+        disk_cache::record_archives(dir.path(), &[entry(2)]).unwrap();
+        assert!(
+            lease
+                .store()
+                .write(|w| w.archive_retired(&[1; 16]))
+                .unwrap()
+        );
+
+        let stub = Arc::new(ClassStub::new(SmolStr::from("q.Stale")));
+        queue(Some(location), [1; 16], "q.Stale", stub.clone(), publisher);
+        flush(None);
+        assert!(
+            disk_cache::read_class_stub_from_cache([1; 16], "q.Stale", dir.path())
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            !lease
+                .store()
+                .write(|w| w.archive_retired(&[1; 16]))
+                .unwrap()
+        );
+
+        // Even after the marker is pruned, a stale snapshot or reused memo
+        // write carrying `location` for old hash [1; 16] is rejected because
+        // `archive:<location>` is registered to [2; 16].
+        let fresh_stale = disk_cache::begin_library_publisher(dir.path()).unwrap();
+        queue(
+            Some(location),
+            [1; 16],
+            "q.StaleAfterPrune",
+            stub.clone(),
+            fresh_stale,
+        );
+        let fresh_live = disk_cache::begin_library_publisher(dir.path()).unwrap();
+        queue(
+            Some(location),
+            [2; 16],
+            "q.LiveCurrent",
+            stub.clone(),
+            fresh_live,
+        );
+        flush(None);
+        assert!(
+            disk_cache::read_class_stub_from_cache([1; 16], "q.StaleAfterPrune", dir.path())
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            disk_cache::read_class_stub_from_cache([2; 16], "q.LiveCurrent", dir.path())
+                .unwrap()
+                .as_ref(),
+            Some(&*stub)
+        );
     }
 }

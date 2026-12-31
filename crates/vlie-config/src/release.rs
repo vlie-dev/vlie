@@ -4,7 +4,6 @@
 //! User-scoped release notices, independent of analysis and project data.
 
 use std::fs::{self, OpenOptions};
-use std::io::Read as _;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -16,6 +15,8 @@ use serde::{Deserialize, Serialize};
 /// push none of those out. A larger page nears the limit of [`fetch`].
 const RELEASES: &str = "https://api.github.com/repos/vlie-dev/vlie/releases?per_page=30";
 const DAY: u64 = 86_400;
+/// Bound the decoded release list, including ignored fields such as release notes.
+const MAX_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The private argument used by a detached CLI release worker.
 pub const WORKER_ARG: &str = "--release-notice-worker";
@@ -74,15 +75,14 @@ fn fetch(url: &str, proxy: Option<ureq::Proxy>) -> Option<(Option<String>, Optio
         .user_agent("vlie-release-check")
         .build()
         .new_agent();
-    let mut body = Vec::new();
-    agent
+    let body = agent
         .get(url)
         .call()
         .ok()?
-        .into_body()
-        .as_reader()
-        .take(8 * 1024 * 1024)
-        .read_to_end(&mut body)
+        .body_mut()
+        .with_config()
+        .limit(MAX_RESPONSE_BYTES)
+        .read_to_vec()
         .ok()?;
     let releases: Vec<Release> = serde_json::from_slice(&body).ok()?;
     let mut stable: Option<Version> = None;
@@ -339,6 +339,140 @@ mod tests {
                 None
             );
         });
+    }
+
+    #[test]
+    fn failed_notice_delivery_reuses_the_cached_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = Version::parse("1.0.0").unwrap();
+        let executable = Path::new("vlie");
+        check(
+            dir.path(),
+            || Some((Some("2.0.0".into()), None)),
+            &current,
+            executable,
+            DAY,
+            |_| false,
+        )
+        .unwrap();
+        check(
+            dir.path(),
+            || panic!("the result is cached"),
+            &current,
+            executable,
+            DAY + 1,
+            |notice| {
+                assert!(notice.contains("2.0.0"));
+                true
+            },
+        )
+        .unwrap();
+        check(
+            dir.path(),
+            || panic!("the result is cached"),
+            &current,
+            executable,
+            DAY + 2,
+            |_| panic!("the accepted notice is recorded"),
+        )
+        .unwrap();
+        check(
+            dir.path(),
+            || Some((Some("3.0.0".into()), None)),
+            &current,
+            executable,
+            2 * DAY,
+            |notice| {
+                assert!(notice.contains("3.0.0"));
+                true
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn release_state_failure_prevents_a_lookup() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = Version::parse("1.0.0").unwrap();
+        let executable = Path::new("vlie");
+        let state = dir.path().join("release-check.json");
+        fs::create_dir(&state).unwrap();
+        assert!(
+            check(
+                dir.path(),
+                || panic!("the attempt must be recorded first"),
+                &current,
+                executable,
+                DAY,
+                |_| panic!("no release can be announced")
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn oversized_release_response_is_not_a_valid_prefix() {
+        let prefix = br#"[{"tag_name":"v2.0.0","draft":false,"prerelease":false}]"#;
+        let limit = 8 * 1024 * 1024;
+        for (extra, chunked) in [(false, false), (true, false), (false, true), (true, true)] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut reader = std::io::BufReader::new(&mut socket);
+                use std::io::BufRead as _;
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let length = limit + usize::from(extra);
+                let mut body = Vec::from(prefix.as_slice());
+                body.resize(limit, b' ');
+                if extra {
+                    body.push(b'!');
+                }
+                let mut send = || -> std::io::Result<()> {
+                    if chunked {
+                        write!(
+                            socket,
+                            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\
+                            Connection: close\r\n\r\n"
+                        )?;
+                        // Separate chunks force the client to enforce the cumulative
+                        // decoded byte limit without a Content-Length header.
+                        for chunk in body.chunks(64 * 1024) {
+                            write!(socket, "{:x}\r\n", chunk.len())?;
+                            socket.write_all(chunk)?;
+                            socket.write_all(b"\r\n")?;
+                        }
+                        socket.write_all(b"0\r\n\r\n")
+                    } else {
+                        write!(
+                            socket,
+                            "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\
+                            Connection: close\r\n\r\n"
+                        )?;
+                        socket.write_all(&body)
+                    }
+                };
+                let sent = send();
+                // The bounded reader can close at the header or anywhere
+                // within the oversized body, depending on transport buffering.
+                if !extra {
+                    sent.unwrap();
+                }
+            });
+            let result = fetch(&url, None);
+            server.join().unwrap();
+            assert_eq!(
+                result,
+                (!extra).then(|| (Some("2.0.0".into()), None)),
+                "extra={extra}, chunked={chunked}"
+            );
+        }
     }
 
     /// Serve one page of `releases` at the feed's query. The thread returns the

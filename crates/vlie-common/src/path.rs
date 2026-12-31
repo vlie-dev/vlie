@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use smol_str::SmolStr;
@@ -353,6 +354,62 @@ fn join_path_for(base: &Path, sub: &Path, windows: bool) -> PathBuf {
     }
     out
 }
+
+/// Resolve the name of a target even if the final file or directory has yet
+/// to be created. Existing symbolic links, including dangling links, must
+/// resolve successfully.
+///
+/// This derives a name and authorizes nothing: whatever opens the result
+/// authorizes its own handle through [`crate::filesystem`].
+///
+/// # Errors
+/// Returns the filesystem error or rejects a nonabsolute path.
+pub fn canonical_target(path: &Path) -> io::Result<PathBuf> {
+    if !path.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid absolute path {}", path.display()),
+        ));
+    }
+    let unresolved = || io::Error::new(io::ErrorKind::InvalidInput, "unresolved path");
+    let mut existing = path;
+    let mut missing = Vec::new();
+    loop {
+        match existing.canonicalize() {
+            Ok(mut canonical) => {
+                canonical.extend(missing.into_iter().rev());
+                return Ok(canonical);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                match existing.symlink_metadata() {
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                    Ok(_) => return Err(error),
+                }
+                missing.push(existing.file_name().ok_or_else(unresolved)?);
+                existing = existing.parent().ok_or_else(unresolved)?;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Require a canonical name to lie under one of the canonical roots. Like
+/// [`canonical_target`], it judges a name and authorizes no open.
+///
+/// # Errors
+/// Returns permission denied if no root contains the name.
+pub fn require_under<'a>(path: &Path, roots: impl IntoIterator<Item = &'a Path>) -> io::Result<()> {
+    if roots.into_iter().any(|root| path.starts_with(root)) {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("path {} is outside the allowed roots", path.display()),
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -590,7 +647,7 @@ mod tests {
             let logical = logical_path(&path);
             let native = path_from_logical(&logical);
             assert_eq!(native, path);
-            assert_eq!(crate::filesystem::canonical_target(&native).unwrap(), path);
+            assert_eq!(canonical_target(&native).unwrap(), path);
         }
     }
 

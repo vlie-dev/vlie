@@ -16,7 +16,7 @@ mod wrapper;
 
 pub(super) use generation::clear_raw_files;
 pub(crate) use generation::remove_raw_files;
-pub use invocation::{InitScript, bundled_gradle_init_script};
+use invocation::bundled_gradle_init_script;
 
 use invocation::invoke_gradle;
 use jvm::Jvms;

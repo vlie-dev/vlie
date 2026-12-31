@@ -5,6 +5,7 @@
 //! the listing over it (SPC-0370).
 
 use rowan::TextRange;
+use smol_str::SmolStr;
 use vlie_common::Diagnostic;
 use vlie_salsa::{Db, SourceFile};
 
@@ -102,6 +103,17 @@ impl FixRegistry {
     /// needs none or no longer applies to `file`.
     pub fn options(self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<RefactoringOption> {
         declared_options(self.0, db, file, data)
+    }
+
+    /// The CLI option keys the owning provider accepts for this action.
+    pub fn cli_option_keys(self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<SmolStr> {
+        let level = LanguageLevel::of_file(db, file);
+        self.0
+            .iter()
+            .filter(|provider| supports(**provider, file.language(db), level))
+            .map(|provider| isolated(|| provider.cli_option_keys(db, file, data), "CLI options"))
+            .find(|keys| !keys.is_empty())
+            .unwrap_or_default()
     }
 
     /// Whether the action `data` names requires an interactive option prompt

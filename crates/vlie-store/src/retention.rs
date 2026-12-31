@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::lease::{PUBLISHERS_DIR, RecoveryLease, is_publisher_lease_file};
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, lock_until};
-use crate::{Checkout, Store, StoreError};
+use crate::{Checkout, LeaseKind, Store, StoreError, StoreLease};
 
 /// How many recently opened stores each checkout keeps, one per toolchain
 /// and project model. A store beyond them that a peer has open stays until a
@@ -105,6 +106,17 @@ fn retained(stores: &[(PathBuf, Vec<Opening>)]) -> FxHashSet<PathBuf> {
 }
 
 impl Store {
+    /// Open the salted store at `dir`, `<group>/<salt>`, for `checkout` as a
+    /// [`LeaseKind::Worktree`] [`StoreLease`], pruning unused stores of the
+    /// group that no live checkout opened recently.
+    ///
+    /// # Errors
+    /// Returns an error if the directory, group lock, or store cannot be opened.
+    pub fn open_worktree(dir: &Path, checkout: &Checkout) -> Result<StoreLease, StoreError> {
+        let store = Self::shared_retained(dir, checkout)?;
+        Ok(store.lease(LeaseKind::Worktree))
+    }
+
     /// Open the salted store at `dir`, `<group>/<salt>`, for `checkout`, and
     /// prune the unused stores of the group that no live checkout opened
     /// recently.
@@ -117,6 +129,7 @@ impl Store {
     /// Returns an error if the directory or group lock cannot be opened, or
     /// the store itself cannot be opened.
     pub fn shared_retained(dir: &Path, checkout: &Checkout) -> Result<Arc<Self>, StoreError> {
+        crate::require_unconfined()?;
         let group = dir
             .parent()
             .ok_or_else(|| io::Error::other("missing cache parent"))?;
@@ -198,6 +211,9 @@ impl Store {
     /// (REQ-0772). Refuse redirected paths and preserve files that do not
     /// belong to a store.
     pub fn remove_project_keyed_stores(cache: &Path, project_root: &Path, idle: Duration) {
+        if crate::require_unconfined().is_err() {
+            return;
+        }
         let (Ok(cache), Ok(root)) = (cache.canonicalize(), project_root.canonicalize()) else {
             return;
         };
@@ -240,6 +256,9 @@ impl Store {
     /// Discard recognized, unused project-local workspace formats. Refuse
     /// redirected paths and preserve files that do not belong to the store.
     pub fn remove_legacy_workspace_store(project_root: &Path) {
+        if crate::require_unconfined().is_err() {
+            return;
+        }
         let Ok(root) = project_root.canonicalize() else {
             return;
         };
@@ -299,6 +318,21 @@ fn regular_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
 }
 
+fn is_publishers_dir(dir: &Path) -> bool {
+    real_directory(dir)
+        && fs::read_dir(dir).is_ok_and(|mut entries| {
+            entries.all(|entry| {
+                entry.is_ok_and(|entry| {
+                    entry.file_type().is_ok_and(|kind| kind.is_file())
+                        && entry
+                            .file_name()
+                            .to_str()
+                            .is_some_and(is_publisher_lease_file)
+                })
+            })
+        })
+}
+
 fn is_format(dir: &Path) -> bool {
     dir.file_name()
         .and_then(|name| name.to_str())
@@ -315,11 +349,16 @@ fn is_format(dir: &Path) -> bool {
         && fs::read_dir(dir).is_ok_and(|mut entries| {
             entries.all(|entry| {
                 entry.is_ok_and(|entry| {
+                    let name = entry.file_name();
+                    let Some(name) = name.to_str() else {
+                        return false;
+                    };
+                    if name == PUBLISHERS_DIR {
+                        return entry.file_type().is_ok_and(|kind| kind.is_dir())
+                            && is_publishers_dir(&entry.path());
+                    }
                     entry.file_type().is_ok_and(|kind| kind.is_file())
-                        && entry
-                            .file_name()
-                            .to_str()
-                            .is_some_and(|name| FORMAT_FILES.contains(&name))
+                        && FORMAT_FILES.contains(&name)
                 })
             })
         })
@@ -329,13 +368,30 @@ fn remove_format(dir: &Path) {
     if !is_format(dir) {
         return;
     }
-    let lease_path = dir.join("recovery.lock");
-    let Ok(lease) = OpenOptions::new().read(true).write(true).open(&lease_path) else {
+    let Some(lease) = RecoveryLease::try_lock_existing_exclusive(dir) else {
         return;
     };
-    if lease.try_lock().is_err() || !is_format(dir) {
+    if !is_format(dir) {
         return;
     }
+    let publishers = dir.join(PUBLISHERS_DIR);
+    if is_publishers_dir(&publishers) {
+        let Ok(entries) = fs::read_dir(&publishers) else {
+            return;
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                return;
+            };
+            if fs::remove_file(entry.path()).is_err() {
+                return;
+            }
+        }
+        if fs::remove_dir(&publishers).is_err() {
+            return;
+        }
+    }
+    let lease_path = dir.join("recovery.lock");
     // Remove only the known files, with the recovery lease held. Never
     // recursively delete contents supplied by a workspace or cache user.
     for name in FORMAT_FILES

@@ -38,14 +38,18 @@ fn apply_captured<D: Db>(
                 .name
                 .split('.')
                 .try_fold(file, |path, _| path.parent());
-            let Some(root) = root.filter(|root| root.join(&class_path) == file && file.is_file())
+            let Some(root) =
+                root.filter(|root| vlie_common::join_path(root, Path::new(&class_path)) == file)
             else {
+                continue;
+            };
+            let Some(hash) = compute_authorized_file_hash(file) else {
                 continue;
             };
             generated_classes.push(vlie_salsa::GeneratedClassFile {
                 module: module.clone(),
                 name: smol_str::SmolStr::new(&class.name),
-                root: vlie_salsa::JarEntry::new(root.to_path_buf(), compute_file_hash(file)),
+                root: vlie_salsa::JarEntry::new(root.to_path_buf(), hash),
                 class_path: smol_str::SmolStr::new(class_path),
             });
         }
@@ -302,6 +306,14 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
     for (raw, qualified) in &remap {
         module_names.insert(qualified.clone(), raw.clone());
     }
+    let replaced_modules: FxHashSet<smol_str::SmolStr> = modules
+        .iter()
+        .filter_map(|m| m.id.as_ref().map(&map_id))
+        .collect();
+    if !replaced_modules.is_empty() {
+        compilation_options
+            .retain(|c: &vlie_salsa::CompilationId, _| !replaced_modules.contains(&c.module));
+    }
     descriptors.remove(&root_id);
     for module in modules {
         let mapped = module.id.as_ref().map(&map_id);
@@ -309,7 +321,6 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
             options.insert(id.clone(), Arc::clone(javac));
         }
         if let Some(id) = &mapped {
-            compilation_options.retain(|c: &vlie_salsa::CompilationId, _| &c.module != id);
             unpinned_modules.remove(id);
             if module.unpinned_module {
                 unpinned_modules.insert(id.clone());
@@ -407,11 +418,10 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
             )
         })
         .unwrap_or_default();
-    by_compilation.retain(|c: &vlie_salsa::CompilationId, _| {
-        modules
-            .iter()
-            .all(|m| m.id.as_ref().map(&map_id).as_ref() != Some(&c.module))
-    });
+    if !replaced_modules.is_empty() {
+        by_compilation
+            .retain(|c: &vlie_salsa::CompilationId, _| !replaced_modules.contains(&c.module));
+    }
     by_module.extend(source_path_roots.by_module);
     by_compilation.extend(source_path_roots.by_compilation);
     let source_paths = vlie_salsa::SourcePaths::builder(by_module, default_entries, on_source_path)

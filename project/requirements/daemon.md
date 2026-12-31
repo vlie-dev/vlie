@@ -51,7 +51,8 @@ down the daemon cleanly without manually locating and killing processes.
   crates/vlied/src/daemon/host.rs,
   crates/vlie-salsa/src/cancellation.rs,
   crates/vlie-analysis/src/driver/longest_first.rs,
-  crates/vlie-stubs/src/queries.rs, tests/it/daemon/mcp.rs]
+  crates/vlie-stubs/src/queries.rs, tests/it/daemon/mcp.rs,
+  crates/vlied/src/daemon/mcp/stream.rs]
 
 Vlie MUST offer a multiplexed daemon (`vlied`) that keeps workspace
 analysis warm in memory across CLI, MCP, and script calls.
@@ -71,7 +72,8 @@ resolve every candidate file from scratch.
 - tests: [tests/it/daemon.rs, tests/it/lsp_process.rs,
   tests/it/lsp_process/recovery.rs, src/daemon.rs,
   src/client/relay/lsp.rs, src/client/relay/mirror.rs,
-  crates/vlie-ipc/tests/it/local.rs, crates/vlied/src/invocation.rs,
+  crates/vlie-ipc/tests/it/local.rs, crates/vlied/src/daemon.rs,
+  crates/vlied/src/daemon/listen.rs, crates/vlied/src/invocation.rs,
   crates/vlied/tests/it/main.rs, tests/it/daemon/upgrade.rs,
   tests/it/daemon/mcp.rs, tests/it/daemon/management.rs]
 
@@ -169,6 +171,8 @@ requests.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/it/daemon.rs, crates/vlied/src/workspace_session.rs,
+  crates/vlied/src/workspace_session/tests.rs,
+  crates/vlied/src/workspace_session/script/tests/sharing.rs,
   tests/it/daemon/mcp.rs, tests/it/daemon/management.rs,
   crates/vlie-lsp/src/session/tests/refresh.rs]
 
@@ -186,14 +190,19 @@ unsaved overlay is open.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
-  tests/it/lsp_process/overlays.rs, src/client/relay/mirror.rs,
+- tests: [tests/it/lsp_process.rs, tests/it/lsp_process/backpressure.rs,
+  tests/it/lsp_process/recovery.rs, tests/it/lsp_process/overlays.rs,
+  src/client/relay/lsp/tests.rs, src/client/relay/mirror.rs,
   crates/vlie-lsp/src/session.rs, crates/vlied/src/daemon/editors.rs,
   crates/vlied/src/output/tests.rs, crates/vlied/src/worker_client.rs,
-  tests/it/daemon_e2e.rs, crates/vlie-mcp/tests/it/conformance.rs,
-  tests/it/navigation_cli.rs, tests/it/unsaved_buffers/transactions.rs]
+  crates/vlied/src/mcp.rs, tests/it/daemon_e2e.rs,
+  crates/vlie-mcp/tests/it/conformance.rs,
+  crates/vlie-mcp/tests/it/bounded_results.rs,
+  crates/vlie-mcp/tests/it/wire_metadata.rs,
+  crates/vlie-mcp/src/result/tests.rs, tests/it/navigation_cli.rs,
+  tests/it/unsaved_buffers/transactions.rs]
 
 An answer about a file an editor holds with unsaved changes MUST state
 whether it reflects the editor's unsaved text or the text on disk. An
@@ -211,12 +220,13 @@ text version produced the answer.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/it/daemon/parity.rs, tests/it/daemon/ends.rs,
+- tests: [crates/vlie-common/src/filesystem/publish.rs,
+  tests/it/daemon/parity.rs, tests/it/daemon/ends.rs,
   tests/it/lsp_process.rs, crates/vlied/src/daemon/host.rs,
   tests/it/engine.rs, tests/it/build_id.rs,
   crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs,
   crates/vlie-ipc/tests/it/remote.rs, tests/it/daemon/address.rs,
-  tests/it/daemon/upgrade.rs, src/atomic_output.rs]
+  tests/it/daemon/upgrade.rs]
 
 A client whose binary version, store format, or launch options differ
 from a running daemon's MUST get its answer from a process that matches
@@ -261,9 +271,10 @@ named pipes on Windows.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-ipc/src/sys/unix.rs,
-  crates/vlie-ipc/src/sys/windows.rs, tests/it/daemon/ends.rs,
-  crates/vlie-ipc/tests/it/remote.rs, tests/it/daemon/address.rs]
+- tests: [crates/vlie-ipc/src/address.rs,
+  crates/vlie-ipc/src/sys/unix.rs, crates/vlie-ipc/src/sys/windows.rs,
+  tests/it/daemon/ends.rs, crates/vlie-ipc/tests/it/remote.rs,
+  tests/it/daemon/address.rs]
 
 A daemon MUST accept calls only from processes running as the user who
 started it. At a `tcp://` address it listens on by request, where the
@@ -283,7 +294,8 @@ descriptor with peer-SID verification on Windows named pipes.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/it/daemon.rs, tests/it/lsp_process/recovery.rs,
-  src/client/relay/lsp.rs, crates/vlie-ipc/tests/it/local.rs]
+  src/client/relay/lsp.rs, crates/vlie-ipc/src/sys/unix.rs,
+  crates/vlie-ipc/tests/it/local.rs, crates/vlie-ipc/tests/it/remote.rs]
 
 A client MUST NOT treat a channel left behind by a terminated daemon as
 a live daemon, including when reconnecting an established editor
@@ -300,8 +312,8 @@ cleaning it up, and starting a live daemon.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/daemon/upgrade.rs,
-  crates/vlie-store/tests/it/processes.rs]
+- tests: [crates/vlie-store/src/tests.rs,
+  crates/vlie-store/tests/it/processes.rs, tests/it/daemon/upgrade.rs]
 
 Two Vlie binaries whose store formats differ MUST NOT clear or misread
 each other's stored data in the same workspace.

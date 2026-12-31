@@ -93,8 +93,20 @@ pub(crate) struct QueryRetained {
     pub(crate) files: usize,
     /// Mean bytes retained per file.
     pub(crate) mean_bytes: f64,
-    /// Bytes retained per KiB of source text.
-    pub(crate) bytes_per_source_kib: f64,
+    /// Bytes retained per KiB of source text, absent for a zero-byte sample.
+    pub(crate) bytes_per_source_kib: Option<f64>,
+}
+
+impl QueryRetained {
+    fn from_sample(query: &str, files: usize, source_bytes: usize, bytes: i64) -> Self {
+        Self {
+            query: query.to_owned(),
+            files,
+            mean_bytes: bytes as f64 / files.max(1) as f64,
+            bytes_per_source_kib: (source_bytes != 0)
+                .then(|| bytes as f64 / (source_bytes as f64 / 1024.0)),
+        }
+    }
 }
 
 /// What a child reports on its one line of output.
@@ -118,6 +130,12 @@ pub(crate) fn run_workspace(
     verbose: bool,
     log_format: vlie::cli::LogFormat,
 ) -> std::io::Result<()> {
+    if runs == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "--runs must be greater than zero",
+        ));
+    }
     if std::env::var("VLIE_STORE").as_deref() == Ok("0") {
         return Err(std::io::Error::other(
             "workspace startup measurements require the persistent store",
@@ -155,9 +173,9 @@ pub(crate) fn run_workspace(
         log_format,
         fallback_filter: fallback_filter.as_deref(),
     };
-    let mut timings = Vec::with_capacity(runs);
-    for run in 0..runs.max(1) {
-        report(format_args!("run {}/{}...", run + 1, runs.max(1)));
+    let mut timings = Vec::new();
+    for run in 0..runs {
+        report(format_args!("run {}/{runs}...", run + 1));
         match spawn_child(
             &exe,
             &project_dir,
@@ -467,17 +485,12 @@ fn measure_retained(project_dir: &Path, sample: usize) -> Option<Vec<QueryRetain
         }
     }
 
-    let files = sampled.len().max(1);
-    let source_kib = (source_bytes as f64 / 1024.0).max(f64::MIN_POSITIVE);
     Some(
         queries
             .iter()
             .zip(retained)
-            .map(|((name, _), bytes)| QueryRetained {
-                query: (*name).to_owned(),
-                files: sampled.len(),
-                mean_bytes: bytes as f64 / files as f64,
-                bytes_per_source_kib: bytes as f64 / source_kib,
+            .map(|((name, _), bytes)| {
+                QueryRetained::from_sample(name, sampled.len(), source_bytes, bytes)
             })
             .collect(),
     )
@@ -627,10 +640,13 @@ fn render_report(runs: &[WorkspaceRun], retained: Option<&[QueryRetained]>) -> S
         Some(queries) => {
             let _ = writeln!(out, "Retained per file by never-evicted queries:");
             for q in queries {
+                let per_source_kib = q
+                    .bytes_per_source_kib
+                    .map_or_else(|| "n/a".to_owned(), |bytes| format!("{bytes:.0}"));
                 let _ = writeln!(
                     out,
-                    "  {:<14} {:>10.0} B/file  {:>8.0} B per KiB of source  over {} file(s)",
-                    q.query, q.mean_bytes, q.bytes_per_source_kib, q.files
+                    "  {:<14} {:>10.0} B/file  {:>8} B per KiB of source  over {} file(s)",
+                    q.query, q.mean_bytes, per_source_kib, q.files
                 );
             }
         }

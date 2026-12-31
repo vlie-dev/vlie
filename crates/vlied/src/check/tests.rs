@@ -106,6 +106,44 @@ fn oracle_types_read_the_loaded_workspace() {
     assert!(records.iter().any(
         |record| record.range.file.ends_with("Types.kt") && record.role == TypeRole::Expression
     ));
+
+    let mut reversed = loaded.files_indexed.clone();
+    reversed.reverse();
+    let output = dir.path().join("reversed-types.json");
+    write_oracle_type_records(&loaded.db, &loaded.vfs, &reversed, &output).unwrap();
+    let reversed_records: Vec<TypeRecord> =
+        serde_json::from_slice(&std::fs::read(&output).unwrap()).unwrap();
+    let expected: Vec<_> = reversed
+        .iter()
+        .flat_map(|&id| {
+            let path = loaded.vfs.file_path(id).display().to_string();
+            records
+                .iter()
+                .filter(move |r| r.range.file == path)
+                .cloned()
+        })
+        .collect();
+    assert_eq!(reversed_records, expected);
+
+    write_oracle_type_records(&loaded.db, &loaded.vfs, &[], &output).unwrap();
+    assert_eq!(std::fs::read(output).unwrap(), b"[]");
+
+    struct ClosedWriter;
+    impl std::io::Write for ClosedWriter {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let requested = std::cell::Cell::new(0);
+    let stream = records
+        .into_iter()
+        .inspect(|_| requested.set(requested.get() + 1));
+    assert!(write_type_records(ClosedWriter, stream).is_err());
+    assert_eq!(requested.get(), 0, "records collected after output failure");
 }
 
 /// REQ-9897: reporting after a between-wave rebuild reads the current

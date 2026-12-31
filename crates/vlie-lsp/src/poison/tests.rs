@@ -358,6 +358,37 @@ async fn every_path_to_a_poisoned_file_is_poisoned() {
     client.assert_poisoned(&real).await;
 }
 
+/// The typed dispatch boundary refuses unknown methods and invalid shapes
+/// before checking a document's state. Unknown fields cannot name another
+/// document for an otherwise valid request.
+#[tokio::test]
+async fn review_protocol_errors_precede_document_refusal() {
+    let mut client = Client::start(json!({})).await;
+    let text = source(OTHER, "otherValue");
+    client.open(OTHER, &text).await;
+    client.open(URI, &source(URI, "value")).await;
+    client.insert(URI, "/*panic*/").await;
+    client.wire.wait_for_usage_collection().await;
+
+    let unknown = client
+        .request("$/unknown", json!({"textDocument": {"uri": URI}}))
+        .await;
+    assert_eq!(unknown["error"]["code"], ErrorCode::METHOD_NOT_FOUND.0);
+    let malformed = client
+        .request("textDocument/hover", json!({"textDocument": {"uri": URI}}))
+        .await;
+    assert_eq!(malformed["error"]["code"], ErrorCode::INVALID_PARAMS.0);
+    let mut params = hover_params(OTHER, &text);
+    params["data"] = json!({"uri": URI});
+    let hover = client.settled("textDocument/hover", params).await;
+    assert!(
+        hover["result"]["contents"]
+            .to_string()
+            .contains("otherValue"),
+        "{hover}"
+    );
+}
+
 /// REQ-9942: a command that names a poisoned document sends no edit.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_on_a_poisoned_document_sends_no_edit() {

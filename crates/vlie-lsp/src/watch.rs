@@ -256,6 +256,8 @@ impl Watch {
 /// registration can take over only after acknowledging current coverage.
 pub(crate) fn begin(state: &mut ServerState) {
     state.workspace.watch.invalidate();
+    state.workspace.build_prompts.pause();
+    crate::window::build_sync::replay(state);
     if state.workspace.watch.coverage.is_none() {
         state.workspace.watch.coverage = Some(ClientCoverage::new(
             state.connection_id,
@@ -278,6 +280,7 @@ pub(crate) fn begin(state: &mut ServerState) {
                 .iter()
                 .cloned(),
         );
+        config.target_project_files();
         // Until discovery has reread the imports, the previous known path
         // set still covers external changes during the new scan.
         config
@@ -327,6 +330,7 @@ pub(crate) fn refresh_config_watch(state: &mut ServerState) {
         // next watch generation begins, so keep its explicit coverage.
         now.project_files
             .extend(current.project_files.iter().cloned());
+        now.target_project_files();
         if *current == now {
             return;
         }
@@ -699,6 +703,20 @@ impl InputWatch {
     }
 }
 
+/// The client's watcher of the single file or directory at `path`, or none for
+/// a path that names none.
+fn path_watcher(path: &Path, relative: bool) -> Option<Value> {
+    let (directory, name) = path.parent().zip(path.file_name())?;
+    Some(if relative {
+        json!({"globPattern": {
+            "baseUri": uri::from_path(directory).0,
+            "pattern": name.to_string_lossy(),
+        }})
+    } else {
+        json!({"globPattern": vlie_common::logical_path(path).as_str()})
+    })
+}
+
 /// The client's watchers for `watch`.
 fn input_watchers(watch: &InputWatch, relative: bool) -> Vec<Value> {
     let under = |base: &Path, pattern: &str| {
@@ -716,29 +734,25 @@ fn input_watchers(watch: &InputWatch, relative: bool) -> Vec<Value> {
     for tree in &watch.plugin_trees {
         out.push(under(tree, "**/*"));
     }
-    for file in &watch.targets {
-        if let (Some(dir), Some(name)) = (file.parent(), file.file_name()) {
-            out.push(under(dir, &name.to_string_lossy()));
-        }
-    }
+    out.extend(
+        watch
+            .targets
+            .iter()
+            .filter_map(|path| path_watcher(path, relative)),
+    );
     out
 }
 
-/// Cover `inputs`, the build inputs each folder has now. Returns whether the
-/// watchers had to start covering something else.
+/// Cover `inputs`, the build inputs each folder has now. Returns whether they
+/// lead to other places than before.
 pub(crate) fn watch_inputs(state: &mut ServerState, inputs: Vec<Arc<BuildInputs>>) -> bool {
     let now = InputWatch::of(&state.roots, &inputs);
     *state.workspace.watch.inputs.write() = inputs;
     let changed = state.workspace.watch.input_watch != now;
     state.workspace.watch.input_watch = now;
-    if changed {
-        registration::coverage_changed(state);
-    } else if state.workspace.watch.native.is_some()
-        && let Some(sink) = state.workspace.watch.sink.clone()
-    {
-        // A newly created external ancestor can make a deeper watch possible.
-        watch_natively(state, sink);
-    }
+    // Even with the same inputs, a newly created external ancestor can make a
+    // deeper native watch possible.
+    registration::coverage_changed(state);
     changed
 }
 
@@ -764,10 +778,7 @@ fn start_trust_checks(state: &mut ServerState) {
         task.abort();
     }
     let client = state.workspace.watch.client(state);
-    let config_dir = state
-        .trust_config_dir
-        .clone()
-        .or_else(vlie_common::user_config_dir);
+    let config_dir = state.trust_config_dir();
     let installed = state.workspace.watch.extension_trust.clone();
     let generation = state.workspace.watch.generation;
     state.workspace.watch.trust_check = Some(vlie_common::context::spawn(async move {
@@ -824,7 +835,11 @@ struct ConfigWatch {
     names: vlie_workspace::ConfigNames,
     files: std::collections::BTreeSet<PathBuf>,
     extension_targets: BTreeSet<PathBuf>,
+    /// The external files the folders' configurations come from, or can come
+    /// from once a preferred one goes.
     project_files: std::collections::BTreeSet<PathBuf>,
+    /// The `watch_file` target of each of them, as for the baselines.
+    project_watch_targets: BTreeSet<PathBuf>,
     baseline_files: std::collections::BTreeSet<PathBuf>,
     /// The actual `watch_file` target for each baseline: either the baseline
     /// path itself when its parent exists, or the deepest missing ancestor
@@ -862,7 +877,9 @@ impl ConfigWatch {
         config.project_files = state
             .roots
             .iter()
-            .filter_map(|root| vlie_project::find_config_file(root))
+            // All of them, not only the one in effect, so falling back from
+            // one to the next leaves the coverage as it is.
+            .flat_map(|root| vlie_project::inherited_config_files(root))
             .filter(|file| needs_config_watch(file, &state.roots))
             // Canonicalize the parent, keeping the watched file name even
             // when the configuration itself is a symlink.
@@ -873,6 +890,7 @@ impl ConfigWatch {
             })
             .filter(|file| needs_config_watch(file, &canonical_roots))
             .collect();
+        config.target_project_files();
         config.baseline_files = state
             .configured_baseline_paths()
             .map(crate::server::project_config::canonical_target_path)
@@ -883,6 +901,15 @@ impl ConfigWatch {
             .filter_map(|file| watchable_target(file))
             .collect();
         config
+    }
+
+    /// Aim the watches of the project files at what exists now.
+    fn target_project_files(&mut self) {
+        self.project_watch_targets = self
+            .project_files
+            .iter()
+            .filter_map(|file| watchable_target(file))
+            .collect();
     }
 
     fn extensions(state: &ServerState) -> Self {
@@ -904,6 +931,7 @@ impl ConfigWatch {
             files,
             extension_targets: Default::default(),
             project_files: Default::default(),
+            project_watch_targets: Default::default(),
             baseline_files: Default::default(),
             baseline_watch_targets: Default::default(),
         }
@@ -925,20 +953,29 @@ impl ConfigWatch {
                 .any(|file| file.starts_with(&target))
     }
 
-    /// Match an extension's named configurations or a canonical import.
-    fn covers_extension(&self, path: &Path, canonical: &Path) -> bool {
+    /// Match an extension's named configuration file without touching the
+    /// filesystem.
+    fn covers_extension_by_name(&self, path: &Path) -> bool {
         path.file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| self.names.contains(name))
-            || self.files.contains(canonical)
     }
 
     fn covers(&self, path: &Path) -> bool {
-        self.covers_extension(path, &Vfs::canonical_path(path))
+        if self.covers_extension_by_name(path) {
+            return true;
+        }
+        if self.files.is_empty() {
+            return false;
+        }
+        self.files.contains(&Vfs::canonical_path(path))
     }
 
     /// A canonical native directory may bring or remove a covered import.
     fn covers_extension_ancestor(&self, canonical: &Path) -> bool {
+        if self.files.is_empty() {
+            return false;
+        }
         self.files
             .range((
                 std::ops::Bound::Excluded(canonical.to_path_buf()),
@@ -952,15 +989,24 @@ impl ConfigWatch {
     /// paths to select only the external configurations actually covered.
     fn covers_native_event(&self, roots: &[PathBuf], path: &Path) -> bool {
         let inside = roots.iter().any(|root| path.starts_with(root));
-        if inside && watched_by_server(path) {
-            return true;
+        if inside {
+            if watched_by_server(path) || self.covers_extension_by_name(path) {
+                return true;
+            }
+            if self.files.is_empty()
+                && self.project_files.is_empty()
+                && self.baseline_files.is_empty()
+            {
+                return false;
+            }
         }
         let canonical = Vfs::canonical_path(path);
         let inside = inside || roots.iter().any(|root| canonical.starts_with(root));
-        (inside && (watched_by_server(path) || self.covers_extension(path, &canonical)))
+        (inside && (watched_by_server(path) || self.covers_extension_by_name(path)))
             || self.files.contains(&canonical)
             || self.project_files.contains(path)
             || self.project_files.contains(&canonical)
+            || self.project_watch_targets.contains(&canonical)
             || self.covers_baseline(path)
             || self.covers_extension_ancestor(&canonical)
     }
@@ -975,18 +1021,22 @@ pub(crate) fn is_extension_config(state: &ServerState, path: &Path) -> bool {
     state.workspace.watch.config.read().covers(path)
 }
 
+/// Whether a report of `path` can bring or remove the directory of a project
+/// configuration, which was watched in its place.
+pub(crate) fn is_project_config_ancestor(state: &ServerState, path: &Path) -> bool {
+    let config = state.workspace.watch.config.read();
+    config.project_watch_targets.contains(path) && !config.project_files.contains(path)
+}
+
 /// Whether a directory report can bring or remove an imported configuration.
 pub(crate) fn is_extension_config_ancestor(state: &ServerState, path: &Path) -> bool {
-    let canonical = Vfs::canonical_path(path);
     if state.workspace.watch.coverage.is_none() {
-        return ConfigWatch::extensions(state).covers_extension_ancestor(&canonical);
+        let config = ConfigWatch::extensions(state);
+        return !config.files.is_empty()
+            && config.covers_extension_ancestor(&Vfs::canonical_path(path));
     }
-    state
-        .workspace
-        .watch
-        .config
-        .read()
-        .covers_extension_ancestor(&canonical)
+    let config = state.workspace.watch.config.read();
+    !config.files.is_empty() && config.covers_extension_ancestor(&Vfs::canonical_path(path))
 }
 
 /// Read the extensions' configuration files again after one was created,
@@ -1099,6 +1149,11 @@ fn extension_config_watchers(roots: &[PathBuf], relative: bool, watch: &ConfigWa
     } else {
         globs.iter().map(|g| json!({"globPattern": g})).collect()
     };
+    let canonical_roots: Vec<PathBuf> = if watch.extension_targets.is_empty() {
+        Vec::new()
+    } else {
+        roots.iter().map(|root| Vfs::canonical_path(root)).collect()
+    };
     for file in &watch.extension_targets {
         if file
             .file_name()
@@ -1106,21 +1161,12 @@ fn extension_config_watchers(roots: &[PathBuf], relative: bool, watch: &ConfigWa
             .is_some_and(|name| watch.names.contains(name))
             && roots
                 .iter()
-                .any(|root| file.starts_with(root) || file.starts_with(Vfs::canonical_path(root)))
+                .zip(&canonical_roots)
+                .any(|(root, canonical)| file.starts_with(root) || file.starts_with(canonical))
         {
             continue;
         }
-        let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
-            continue;
-        };
-        out.push(if relative {
-            json!({"globPattern": {
-                "baseUri": uri::from_path(dir).0,
-                "pattern": name.to_string_lossy(),
-            }})
-        } else {
-            json!({"globPattern": vlie_common::logical_path(file).as_str()})
-        });
+        out.extend(path_watcher(file, relative));
     }
     out
 }
@@ -1135,21 +1181,11 @@ fn needs_config_watch(file: &Path, roots: &[PathBuf]) -> bool {
 
 /// The file watchers for configured `[lint].baseline` files.
 fn baseline_watchers(relative: bool, watch: &ConfigWatch) -> Vec<Value> {
-    let mut out = Vec::new();
-    for file in &watch.baseline_watch_targets {
-        let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
-            continue;
-        };
-        out.push(if relative {
-            json!({"globPattern": {
-                "baseUri": uri::from_path(dir).0,
-                "pattern": name.to_string_lossy(),
-            }})
-        } else {
-            json!({"globPattern": vlie_common::logical_path(file).as_str()})
-        });
-    }
-    out
+    watch
+        .baseline_watch_targets
+        .iter()
+        .filter_map(|file| path_watcher(file, relative))
+        .collect()
 }
 
 /// The patterns of the files a sync reads by their names in any build
@@ -1178,19 +1214,18 @@ fn watchers(
     globs.extend(build_input_globs());
     // The model a sync writes, and the configuration.
     globs.extend(["**/.vlie/project.json", "**/.vlie.toml"].map(str::to_owned));
+    let configs = configs
+        .iter()
+        .filter(|file| needs_config_watch(file, roots))
+        .filter_map(|file| path_watcher(file, relative && !roots.is_empty()));
     if !relative || roots.is_empty() {
         return globs
             .iter()
             .map(|glob| json!({"globPattern": glob}))
-            .chain(
-                configs
-                    .iter()
-                    .filter(|file| needs_config_watch(file, roots))
-                    .map(|file| json!({"globPattern": vlie_common::logical_path(file).as_str()})),
-            )
+            .chain(configs)
             .collect();
     }
-    let mut watchers: Vec<Value> = roots
+    roots
         .iter()
         .flat_map(|root| {
             let base = uri::from_path(root).0;
@@ -1198,20 +1233,8 @@ fn watchers(
                 .iter()
                 .map(move |glob| json!({"globPattern": {"baseUri": base, "pattern": glob}}))
         })
-        .collect();
-    for file in configs
-        .iter()
-        .filter(|file| needs_config_watch(file, roots))
-    {
-        let (Some(directory), Some(name)) = (file.parent(), file.file_name()) else {
-            continue;
-        };
-        watchers.push(json!({"globPattern": {
-            "baseUri": uri::from_path(directory).0,
-            "pattern": name.to_string_lossy(),
-        }}));
-    }
-    watchers
+        .chain(configs)
+        .collect()
 }
 
 #[cfg(test)]
@@ -1254,6 +1277,24 @@ mod tests {
                 .unwrap()["globPattern"],
             "/w/.vlie.toml"
         );
+    }
+
+    /// A file at the root of the filesystem is named as any other, whatever
+    /// asks for it.
+    #[test]
+    fn a_build_input_at_the_filesystem_root_is_watched_by_its_path() {
+        let targets = BTreeSet::from([PathBuf::from("/.vlie.toml"), PathBuf::from("/w/a.xml")]);
+        let watch = InputWatch {
+            targets: targets.clone(),
+            ..InputWatch::default()
+        };
+        let patterns: Vec<_> = input_watchers(&watch, false)
+            .iter()
+            .map(|watcher| watcher["globPattern"].clone())
+            .collect();
+        assert_eq!(patterns, ["/.vlie.toml", "/w/a.xml"]);
+        let configs = watchers(&[PathBuf::from("/app")], false, &targets);
+        assert!(configs.ends_with(&input_watchers(&watch, false)));
     }
 
     #[test]
@@ -1468,7 +1509,7 @@ mod tests {
                 .suppress(Path::new("A.java"), "J08001", "new")
         );
         assert!(!state.workspace.watch.buffered_loss);
-        assert_eq!(state.workspace.jobs.started("model freshness"), 1);
+        assert_eq!(state.workspace.staleness.started(), 1);
         assert_eq!(
             state
                 .workspace
@@ -1918,10 +1959,19 @@ always = true
             "the tree's watcher covers its files: {watch:?}"
         );
         // The folder's own patterns cover its configuration, which is an
-        // input whether or not it is there.
+        // input whether or not it is there. Those it can inherit, above it
+        // and the user's, are watched one by one.
+        let inherited = root
+            .ancestors()
+            .skip(1)
+            .map(|dir| dir.join(vlie_project::config::CONFIG_FILE_NAME))
+            .chain(vlie_project::config::user_config_path());
+        let expected: BTreeSet<_> = inherited
+            .filter_map(|path| watchable_target(&path))
+            .chain([root.join("build-logic/src/main")])
+            .collect();
         assert_eq!(
-            watch.targets,
-            BTreeSet::from([root.join("build-logic/src/main")]),
+            watch.targets, expected,
             "the plugin root itself is watched for replacement: {watch:?}"
         );
     }

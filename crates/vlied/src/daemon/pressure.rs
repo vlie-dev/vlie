@@ -34,7 +34,10 @@ pub(super) fn watch(_pressed: watch::Sender<bool>) {}
 /// older kernels.
 #[cfg(target_os = "linux")]
 mod linux {
-    use std::path::PathBuf;
+    use std::fs::OpenOptions;
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    use std::path::{Path, PathBuf};
     use std::time::Duration;
 
     use tokio::sync::watch;
@@ -45,6 +48,8 @@ mod linux {
     /// The share of a sample, one in this many, that stalled tasks make a
     /// warning.
     const WARNING_SHARE: u128 = 10;
+    /// A PSI sample contains two short lines. Limit overridden input too.
+    const MAX_SAMPLE_BYTES: usize = 4096;
 
     pub(super) async fn watch(path: PathBuf, pressed: watch::Sender<bool>) {
         let mut samples = tokio::time::interval(SAMPLE);
@@ -52,13 +57,9 @@ mod linux {
         let mut last: Option<(u64, Instant)> = None;
         loop {
             samples.tick().await;
-            // The kernel formats the file in memory, so reading it doesn't
-            // wait on a disk.
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                // A kernel without PSI has no such file.
-                continue;
-            };
-            let Some(total) = stall_total(&text) else {
+            // The kernel formats the normal file in memory. An override may
+            // be absent, malformed or too large.
+            let Some(total) = read_stall_total(&path) else {
                 continue;
             };
             let now = Instant::now();
@@ -70,6 +71,26 @@ mod linux {
             }
             last = Some((total, now));
         }
+    }
+
+    fn read_stall_total(path: &Path) -> Option<u64> {
+        // A mistaken FIFO override must not block a transport thread at open.
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path)
+            .ok()?;
+        if !file.metadata().ok()?.is_file() {
+            return None;
+        }
+        let mut text = String::new();
+        file.take(MAX_SAMPLE_BYTES as u64 + 1)
+            .read_to_string(&mut text)
+            .ok()?;
+        if text.len() > MAX_SAMPLE_BYTES {
+            return None;
+        }
+        stall_total(&text)
     }
 
     /// The microseconds some task has stalled for memory since boot.
@@ -108,6 +129,36 @@ mod linux {
             }
             assert!(warns(u64::MAX, Duration::from_secs(2)));
             assert!(!warns(0, Duration::ZERO));
+        }
+
+        #[test]
+        fn pressure_file_samples_are_bounded_and_complete() {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("pressure");
+            assert_eq!(read_stall_total(&path), None);
+            let sample = "some avg10=0.00 total=1234\nfull total=1\n";
+            std::fs::write(&path, sample).unwrap();
+            assert_eq!(read_stall_total(&path), Some(1234));
+            for size in [4096, 4097] {
+                std::fs::write(
+                    &path,
+                    format!("{sample}{}", " ".repeat(size - sample.len())),
+                )
+                .unwrap();
+                assert_eq!(read_stall_total(&path), (size == 4096).then_some(1234));
+            }
+            std::fs::write(&path, b"some total=1234\n\xff").unwrap();
+            assert_eq!(read_stall_total(&path), None);
+            assert_eq!(read_stall_total(directory.path()), None);
+            let fifo = directory.path().join("fifo");
+            assert!(
+                std::process::Command::new("mkfifo")
+                    .arg(&fifo)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            assert_eq!(read_stall_total(&fifo), None);
         }
 
         #[test]

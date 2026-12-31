@@ -16,6 +16,7 @@
 //! | A rename failure removes the temporary file. | an error path that no source file can reach | REQ-8627 | `fs::tests::atomic_rename_failure_removes_the_temporary_file` |
 //! | Directory synchronization reports real I/O errors. | an error path that no source file can reach | REQ-8627 | `fs::tests::atomic_directory_sync_only_ignores_unsupported_errors` |
 //! | Concurrent writers publish whole files. | concurrency or cancellation | REQ-8627 | `fs::tests::atomic_concurrent_writers_publish_whole_files` |
+//! | Exclusive renames refuse a destination created before the final move. | an error path that no source file can reach | REQ-0677 | `filesystem::tests::exclusive_rename_refuses_a_late_destination` |
 //! | Batch and background saturation leaves an interactive worker free. | concurrency or cancellation | REQ-1300 | `scheduler::tests::saturated_lanes_leave_an_interactive_worker` |
 //! | Every session shares the fixed workers and batch permits. | concurrency or cancellation | REQ-6222 | `scheduler::tests::sessions_share_fixed_workers_and_batch_admission` |
 //! | Interactive work does not purge the allocator, and batch and background work does. | concurrency or cancellation | REQ-9883 | `tests/scheduler.rs::interactive_work_does_not_purge_allocator` |
@@ -55,6 +56,17 @@
 //! | A runtime image hashes all its bytes despite a ZIP-like footer. | pure data structure or algorithm | REQ-3108 | `file_id::tests::runtime_image_hash_includes_bytes_before_a_zip_like_tail` |
 //! | ZIP64 locator archives hash as whole files even with small legacy fields. | pure data structure or algorithm | REQ-3108 | `file_id::tests::zip64_locator_requires_a_whole_file_hash_even_with_small_legacy_fields` |
 //! | A settled archive digest is read once across classpath scans and opened readers. | pure data structure or algorithm | REQ-3108 | `file_id::tests::settled_archive_digest_is_shared_by_the_scan_and_open_readers` |
+//! | Valid dense and bounded sparse snapshot namespaces pass validation. | a pure data structure or algorithm | REQ-8253 | `file_id::namespace::tests::valid_dense_and_sparse_snapshot_namespaces_succeed` |
+//! | Reserved, out-of-range, overly sparse, duplicate, and excess snapshot IDs are rejected. | an error path that no source file can reach | REQ-8253 | `file_id::namespace::tests::snapshot_namespace_rejects_reserved_out_of_range_sparse_duplicate_and_excess_ids` |
+//! | Atomic replacement leaves the previous report intact | concurrency or cancellation | REQ-9501 | `filesystem::publish::tests::replacement_keeps_the_previous_file_intact` |
+//! | A report is replaced while a reader holds the previous one open | concurrency or cancellation | REQ-9501 | `filesystem::publish::tests::replacement_leaves_an_open_reader_its_report` |
+//! | Atomic replacement retains the existing report access mode | a pure data structure or algorithm | REQ-0768 | `filesystem::publish::tests::replacement_preserves_existing_access_mode` |
+//! | Failed publication cleans up the temporary file | an error path that no source file can reach | REQ-3227 | `filesystem::publish::tests::publication_failure_leaves_no_temporary_file` |
+//! | Report publication preserves a special file at the destination | an error path that no source file can reach | REQ-3227 | `filesystem::publish::tests::publication_does_not_replace_a_socket` |
+//! | Publication stays in the parent directory it opened | concurrency or cancellation | REQ-8259 | `filesystem::publish::tests::publication_stays_in_the_opened_parent_when_its_name_is_replaced` |
+//! | A confined publication replaces a report a reader holds open | concurrency or cancellation | REQ-9501 | `filesystem::publish::tests::confined_publication_replaces_a_file_a_reader_holds_open` |
+//! | A confined publication refuses a FIFO that took the destination's place | concurrency or cancellation | REQ-8259 | `filesystem::publish::tests::confined_publication_refuses_a_late_fifo_without_blocking` |
+//! | A confined publication refuses a destination replaced by a link | concurrency or cancellation | REQ-8259 | `filesystem::publish::tests::confined_publication_refuses_a_linked_destination` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -111,7 +123,8 @@ pub use diagnostics::{
     debug_assert_declared_codes, javac_default_lint,
 };
 pub use file_id::{
-    ContentHash, FileId, FileStamp, SERVICE_DESCRIPTOR_PREFIX, classpath_service_name,
+    ContentHash, FileId, FileStamp, SERVICE_DESCRIPTOR_PREFIX, SnapshotIdentityError,
+    SnapshotIdentityNamespace, classpath_service_name,
 };
 pub use fixture::{
     FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, build_modules, carries_javac_verdict,
@@ -144,9 +157,9 @@ pub use kotlin_testdata::{
 pub use kotlinc_changes::{KotlinCompilerVersion, KotlincChange};
 pub use language::{Language, is_java_module_info_path};
 pub use path::{
-    Backslash, RootSpelling, below_logical_root, configured_user_cache_dir, join_path,
-    logical_path, path_from_bytes, path_from_logical, replace_root, repo_group_cache_dir,
-    user_cache_dir, user_config_dir,
+    Backslash, RootSpelling, below_logical_root, canonical_target, configured_user_cache_dir,
+    join_path, logical_path, path_from_bytes, path_from_logical, replace_root,
+    repo_group_cache_dir, require_under, user_cache_dir, user_config_dir,
 };
 #[cfg(feature = "serde")]
 pub use reference::{

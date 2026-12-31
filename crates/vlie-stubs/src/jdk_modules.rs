@@ -266,15 +266,19 @@ fn load_jdk_module_descriptors(
             {
                 return (Arc::from(cached), true);
             }
+            let publisher = crate::disk_cache::begin_library_publisher(cache_dir);
             let decoded = decode_jdk_descriptors(source.path, source.release, source.hash);
             let current =
                 decoded.complete && crate::queries::matches_identity(source.hash, decoded.identity);
             let descriptors: Arc<[ModuleDescriptor]> = Arc::from(decoded.descriptors);
-            if current && !descriptors.is_empty() {
+            if current
+                && !descriptors.is_empty()
+                && let Some(publisher) = publisher
+            {
                 crate::cache_writer::queue_jdk_modules(
                     fingerprint,
                     Arc::clone(&descriptors),
-                    Arc::from(cache_dir),
+                    publisher,
                 );
             }
             (descriptors, current)
@@ -572,6 +576,8 @@ mod tests {
     #[test]
     fn the_content_hash_keys_the_memo_and_the_store() {
         let tmp = tempfile::TempDir::new().unwrap();
+        // Queries read only a cache that someone holds open.
+        let _lease = crate::open_stub_cache_at(tmp.path()).unwrap();
         let path = Path::new("/replaced-in-place/lib/modules");
         let first = DescriptorSource {
             path,
@@ -681,6 +687,8 @@ mod tests {
             return;
         };
         let tmp = tempfile::TempDir::new().unwrap();
+        // Queries read only a cache that someone holds open.
+        let _lease = crate::open_stub_cache_at(tmp.path()).unwrap();
         let source = DescriptorSource {
             path: &path,
             hash: crate::archive_version_fingerprint(&path),

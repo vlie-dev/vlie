@@ -49,6 +49,7 @@ fn project_missing_an_archive() -> (tempfile::TempDir, std::path::PathBuf) {
 
 #[test]
 fn missing_archive_warnings_survive_config_errors_and_session_open() {
+    let _serial = crate::watch::TEST_INTERRUPT_LOCK.lock();
     let (tmp, missing) = project_missing_an_archive();
     let expected = format!("JAR not found: {}", missing.display());
 

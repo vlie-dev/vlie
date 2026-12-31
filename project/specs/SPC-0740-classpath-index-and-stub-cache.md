@@ -554,7 +554,9 @@ unconfirmed when discovery proceeds past `JAVA_HOME`.
 - **Class directory JPMS rule
   (`crates/vlie-stubs/src/automatic_module.rs`):** A class directory is
   a JPMS module only when it contains a root `module-info.class`
-  (exploded module, with no automatic module name).
+  (exploded module, with no automatic module name). The descriptor is
+  read through an authorized handle with the same entry size limit as an
+  archive descriptor.
 - **Fingerprint freshness:** Fingerprints are content identities
   computed before class metadata is read. Class directory snapshots hash
   the tree once per retained content identity; each class read verifies
@@ -568,9 +570,31 @@ unconfirmed when discovery proceeds past `JAVA_HOME`.
 
 ### Persistent LMDB cache
 
-Stub and archive index misses attempt to enqueue writes on the same
-bounded background queue (SPC-0170). The writer checks for retired
-hashes inside each transaction.
+Stub, archive index, symbol index, class reference, Kotlin
+class-presence, and JDK module descriptor misses acquire a mandatory
+`PublisherLease` from the open library store when decoding begins and
+attempt to enqueue writes with that lease on the same bounded background
+queue (SPC-0170). A write for an archive also carries the archive's
+location identity. When no tracked lease can be acquired, queueing is
+skipped. The writer groups batches by open store instance. Inside each
+commit transaction, it rejects any archive write where
+`archive_retired(hash)` is true or `archive:<location>` is already
+registered to different content. This prevents both delayed publishers
+and stale `JarId` snapshots from resurrecting retired content even after
+a retirement marker has been pruned, while keeping unregistered
+standalone archives cacheable. The transaction also prunes eligible
+retirement markers from earlier retirements, and the writer drops its
+publisher leases when the transaction finishes or fails.
+
+`vlie_workspace::scan_classpath` opens the shared library store via
+`vlie_stubs::open_stub_cache`, carries the resulting `LibraryCacheLease`
+in `ClasspathScan`, and `apply_classpath` attaches it to `VlieDatabase`
+(cloned onto Salsa snapshots and copied across `rebuild_into`).
+Query-time lookups in `disk_cache` and `symbol_cache` acquire a
+short-lived `ReaderLease` for each read. Dropping a database and its
+snapshots releases the session lease so idle library environments retire
+once no session, prefetch worker, reader, or publisher lease remains
+(`SPC-0175`).
 
 The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 `default_cache_dir(None)`: `$XDG_CACHE_HOME/vlie/stubs` when
@@ -606,30 +630,36 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
   service descriptor's relative path and content hash in sorted order.
   On Unix, the shared file hash registry may reuse a settled open-file
   stamp of size, modification time, device, inode, and status-change
-  time, taken before hashing. A file changed within the preceding second
+  time, taken from the opened file before hashing. The whole-file hash
+  uses that same opened file. A file changed within the preceding second
   is hashed again until its change time settles. Other platforms hash
   each entry on verification. The content identity keeps the same key on
   a rewrite of the same entries and changes when entry bytes change.
-  `load_class_stub_through` passes `path_str` (the entry path inside the
-  archive, such as `java/lang/String.class` or
-  `META-INF/versions/17/Foo.class`) as the second half of the stub key.
-  ZIP and jimage readers verify the identity of the open file, which
-  also supplies index names, manifest, Kotlin fragments, service lists,
-  and descriptors. ZIP entry reads check the central-directory CRC.
-  Directory parsing checks a settled open-file stamp or verifies the
-  directory and footer in blocks from the identity stream. Jimage reads
-  check the settled open-file stamp or block hashes from the same
-  streamed whole-file digest (`SPC-0730`). A stale session can reuse an
-  observed image with the same path stamp. Bytes under a different
-  identity can be decoded for the caller but cannot populate the shared
-  decoded-stub memo or writer. Indexes of replacement content stay
-  transient. They have no persistent symbol key, their callable presence
-  is conservative, and their references are open (may name any class). A
-  failed read alone adds no references. An incomplete read cannot
-  populate the persistent reference cache. A Kotlin class-presence fact
-  is keyed by the index's release and source set as well as content and
-  schema versions; a negative result at one release cannot exclude
-  facades at another.
+  Request-derived workspace archive fingerprints use
+  `ContentHash::of_authorized_classpath_entry_cached`, which reads
+  through authorized file and directory handles and shares the hash
+  registry. Both readers use the same class-directory walk: a failure to
+  list a directory or to open or hash a listed file is returned, so part
+  of a tree never has a content identity. `load_class_stub_through`
+  passes `path_str` (the entry path inside the archive, such as
+  `java/lang/String.class` or `META-INF/versions/17/Foo.class`) as the
+  second half of the stub key. ZIP and jimage readers verify the
+  identity of the open file, which also supplies index names, manifest,
+  Kotlin fragments, service lists, and descriptors. ZIP entry reads
+  check the central-directory CRC. Directory parsing checks a settled
+  open-file stamp or verifies the directory and footer in blocks from
+  the identity stream. Jimage reads check the settled open-file stamp or
+  block hashes from the same streamed whole-file digest (`SPC-0730`). A
+  stale session can reuse an observed image with the same path stamp.
+  Bytes under a different identity can be decoded for the caller but
+  cannot populate the shared decoded-stub memo or writer. Indexes of
+  replacement content stay transient. They have no persistent symbol
+  key, their callable presence is conservative, and their references are
+  open (may name any class). A failed read alone adds no references. An
+  incomplete read cannot populate the persistent reference cache. A
+  Kotlin class-presence fact is keyed by the index's release and source
+  set as well as content and schema versions; a negative result at one
+  release cannot exclude facades at another.
 - **Maintenance helpers.** `disk_cache::invalidate_stale_cache` prunes
   obsolete archives. `library_cache_status`, `clear_library_cache`, and
   `compact_library_cache` delegate explicit maintenance of the shared
@@ -719,15 +749,17 @@ any syntax node; workers receive owned `JarEntry` values:
 - **Cancellation.** `Prefetch::cancel` empties the queue. It is
   idempotent and non-blocking, and dropping the handle cancels it
   without waiting. An archive a worker has claimed finishes, so the memo
-  never holds a partial index and completed entries stay usable.
-  `Prefetch::join` waits for admitted workers to finish. A scheduler
-  worker may claim its own queued prefetch permits and drain the queue
-  directly. The joiner keeps its stop flag on the background lane,
-  checks it between archives and runs no unrelated pool jobs. A
-  runtime-context caller polls completions without a blocking oneshot
-  receive. A stopped finite call abandons its queue, leaving claimed
-  archives to finish. The demand path builds archives left unclaimed
-  when admission is unavailable.
+  never holds a partial index and completed entries stay usable. The
+  default prefetch pool holds a `LibraryCacheLease` only while
+  background workers are active and drops it outside its state lock when
+  the last worker exits or an idle pool is canceled. `Prefetch::join`
+  waits for admitted workers to finish. A scheduler worker may claim its
+  own queued prefetch permits and drain the queue directly. The joiner
+  keeps its stop flag on the background lane, checks it between archives
+  and runs no unrelated pool jobs. A runtime-context caller polls
+  completions without a blocking oneshot receive. A stopped finite call
+  abandons its queue, leaving claimed archives to finish. The demand
+  path builds archives left unclaimed when admission is unavailable.
 - **Replacement.** `Prefetch::replace` swaps the queue without waiting.
   Live workers take the new list over after the archive in hand, and
   only missing ones are admitted, so no more than `min(4, jobs)`

@@ -3966,12 +3966,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sync_wrapper"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38e2e59f9899319b8392d162b49e5c1aa92bea310f46378de43eba6e47f5aebb"
-
-[[package]]
 name = "synchronoise"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4219,10 +4213,6 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebe5ef63511595f1344e2d5cfa636d973292adc0eec1f0ad45fae9f0851ab1d4"
 dependencies = [
- "futures-core",
- "futures-util",
- "pin-project-lite",
- "sync_wrapper",
  "tower-layer",
  "tower-service",
 ]
@@ -4507,8 +4497,10 @@ dependencies = [
  "proptest",
  "pulldown-cmark",
  "quote",
+ "rustc-hash 2.1.4",
  "rustix",
  "same-file",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
@@ -4645,6 +4637,7 @@ dependencies = [
  "rayon",
  "rowan",
  "rustc-hash 2.1.4",
+ "rustix",
  "serde",
  "serde_json",
  "smol_str",
@@ -4840,6 +4833,7 @@ dependencies = [
  "postcard",
  "rustix",
  "serde",
+ "serde_json",
  "subtle",
  "tempfile",
  "thiserror",
@@ -4885,6 +4879,7 @@ dependencies = [
  "vlie-config",
  "vlie-def",
  "vlie-hir",
+ "vlie-ipc",
  "vlie-parser",
  "vlie-project",
  "vlie-salsa",
@@ -4905,6 +4900,8 @@ dependencies = [
  "parking_lot 0.13.0",
  "serde_json",
  "thiserror",
+ "tracing",
+ "tracing-subscriber",
  "vlie-common",
  "vlie-test-support",
 ]
@@ -4976,6 +4973,7 @@ dependencies = [
  "vlie-test-support",
  "walkdir",
  "which",
+ "windows-sys 0.61.2",
  "xxhash-rust",
  "zip",
 ]
@@ -5220,7 +5218,6 @@ dependencies = [
  "notify",
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
- "serde",
  "smol_str",
  "tempfile",
  "tracing",
@@ -5282,7 +5279,6 @@ dependencies = [
  "vlie-wasm",
  "walkdir",
  "wat",
- "windows-sys 0.61.2",
  "zip",
 ]
 

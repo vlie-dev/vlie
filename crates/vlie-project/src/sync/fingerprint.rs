@@ -83,7 +83,7 @@ impl Inputs {
             jdk: jdk_home.map(crate::jdk_identity),
             kotlin,
             settings: crate::find_config_file(root)
-                .and_then(|path| std::fs::read(path).ok())
+                .and_then(|path| crate::regular_file::read(&path).ok())
                 .map(|bytes| blake3::hash(&bytes)),
             sync_settings: None,
             build_files: collect_build_file_hashes(root, None),

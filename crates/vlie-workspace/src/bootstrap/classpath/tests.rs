@@ -7,10 +7,14 @@ use vlie_salsa::VlieDatabase;
 
 #[test]
 fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
-    use vlie_store::{Store, Table};
+    use vlie_store::Table;
     let root = tempfile::tempdir().unwrap();
     let jar = root.path().join("dependency.jar");
     let shared_cache_dir = root.path().join("shared-cache");
+    // Hold a real version-initialized library cache lease across both applies
+    // so both writes and assertions operate on the real table versions rather
+    // than falling back to version 0 after idle retirement.
+    let cache_lease = vlie_stubs::open_stub_cache_at(&shared_cache_dir).unwrap();
     let apply = |bytes: &[u8]| {
         std::fs::write(&jar, bytes).unwrap();
         let hash = compute_file_hash(&jar);
@@ -22,6 +26,7 @@ fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
                 Vec::new(),
                 &[root.path().into()],
                 &shared_cache_dir,
+                Some(cache_lease.clone()),
             ),
         );
         assert!(warnings.is_empty());
@@ -30,7 +35,7 @@ fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
     // The fixture owns both the archive and its shared cache, so a peer's
     // write lock cannot turn reconciliation into a read-only scan.
     let old = apply(b"archive a");
-    let store = Store::shared(&shared_cache_dir).unwrap();
+    let store = cache_lease.store();
     let key = vlie_store::archive_key(&old, "p/A.class");
     store
         .write(|w| {
@@ -53,8 +58,81 @@ fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
         )
     };
     assert_eq!(present(), [Table::DeclIndex.bit(), Table::Stubs.bit()]);
+    let before_status = vlie_store::inspect(&shared_cache_dir).unwrap();
+    assert_eq!(before_status.tables["stubs"].entries, 1);
+    assert_eq!(before_status.tables["decl_index"].entries, 1);
+
     assert_ne!(apply(b"archive b"), old);
     assert_eq!(present(), [0, 0]);
+    assert!(
+        store
+            .get::<vlie_stubs::ClassStub>(Table::Stubs, &key)
+            .is_none()
+    );
+    assert!(
+        store
+            .get::<vlie_stubs::JarClassIndex>(Table::DeclIndex, &old)
+            .is_none()
+    );
+    let after_status = vlie_store::inspect(&shared_cache_dir).unwrap();
+    assert_eq!(
+        after_status.tables["stubs"].entries, 0,
+        "physical stub entries for the replaced archive must be evicted"
+    );
+    assert_eq!(
+        after_status.tables["decl_index"].entries, 0,
+        "physical decl_index entries for the replaced archive must be evicted"
+    );
+    drop(cache_lease);
+}
+
+#[test]
+fn classpath_scan_transfers_library_lease_across_snapshot_rebuild_and_drop() {
+    let root = tempfile::tempdir().unwrap();
+    let shared_cache_dir = root.path().join("isolated-stubs");
+    let jar = root.path().join("lib.jar");
+    std::fs::write(&jar, b"jar-bytes").unwrap();
+    let hash = compute_file_hash(&jar);
+
+    let lease = vlie_stubs::open_stub_cache_at(&shared_cache_dir).unwrap();
+    let weak = std::sync::Arc::downgrade(lease.store());
+    let scan = ClasspathScan::reconciled(
+        vec![JarEntry::new(jar, hash)],
+        Vec::new(),
+        &[root.path().into()],
+        &shared_cache_dir,
+        Some(lease),
+    );
+    assert!(vlie_store::Store::live_reader(&shared_cache_dir).is_some());
+
+    let mut db = VlieDatabase::new();
+    let warnings = apply_classpath(&mut db, scan);
+    assert!(warnings.is_empty());
+    assert!(weak.upgrade().is_some());
+
+    // Snapshots (cloned database handles) retain the library cache lease
+    // independently of the original db.
+    let snapshot = db.clone();
+    // Rebuilding into a fresh database also transfers the library cache lease.
+    let rebuilt = db.rebuild_into(VlieDatabase::new());
+    drop(db);
+    assert!(
+        weak.upgrade().is_some(),
+        "snapshot and rebuilt db keep the library cache store live"
+    );
+
+    drop(snapshot);
+    assert!(
+        weak.upgrade().is_some(),
+        "rebuilt db keeps the library cache store live after snapshot drops"
+    );
+
+    drop(rebuilt);
+    assert!(
+        weak.upgrade().is_none(),
+        "dropping the final database handle retires the library cache store"
+    );
+    assert!(vlie_store::Store::live_reader(&shared_cache_dir).is_none());
 }
 
 /// REQ-9471: a compilation whose toolchain JDK has an image Vlie can't
@@ -556,7 +634,7 @@ fn bootstrap_and_classpath_singletons_carry_high_durability() {
     let mut db = VlieDatabase::with_validation_count(validations.clone());
     let mut vfs = Vfs::new();
     let _ = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
-    let _ = apply_classpath(&mut db, ClasspathScan(Vec::new(), Vec::new()));
+    let _ = apply_classpath(&mut db, ClasspathScan(Vec::new(), Vec::new(), None));
 
     type SingletonQuery = fn(&dyn vlie_salsa::Db) -> usize;
     let queries: [(&str, SingletonQuery); 10] = [
@@ -590,5 +668,39 @@ fn bootstrap_and_classpath_singletons_carry_high_durability() {
                 "{name} expected validation delta {expected_delta} after a {label} write"
             );
         }
+    }
+}
+
+#[test]
+fn a_resolved_archive_replaced_before_authorized_open_is_unreadable() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("dependency.jar");
+    std::fs::write(&path, "archive").unwrap();
+    assert!(vlie_project::compute_jar_hash(&path).is_ok());
+    std::fs::remove_file(&path).unwrap();
+    let error = open_resolved_archive(&path).unwrap_err();
+    let vlie_project::UnresolvedArchive::Unreadable {
+        path: reported,
+        reason,
+    } = error
+    else {
+        panic!("expected an unreadable archive warning");
+    };
+    assert_eq!(reported, path);
+    assert!(!reason.is_empty());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let classes = directory.path().join("classes");
+        std::fs::create_dir(&classes).unwrap();
+        std::fs::set_permissions(&classes, std::fs::Permissions::from_mode(0o111)).unwrap();
+        let opened = open_resolved_archive(&classes);
+        std::fs::set_permissions(&classes, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            matches!(opened, Ok(None)),
+            "class directory classification needs search permission"
+        );
     }
 }

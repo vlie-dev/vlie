@@ -569,22 +569,34 @@ fn redirect_friends(
 }
 
 fn redirect_classpath(classpath: &mut Vec<ClasspathItem>, replaced: &Replaced) {
-    for entry in std::mem::take(classpath) {
+    let old = std::mem::take(classpath);
+    classpath.reserve(old.len());
+    let mut seen: FxHashSet<ClasspathItem> = FxHashSet::default();
+    for entry in old {
         let ClasspathItem::Compilation {
             module,
             compilation,
         } = &entry
         else {
-            push_item(classpath, entry);
+            if seen.insert(entry.clone()) {
+                classpath.push(entry);
+            }
             continue;
         };
         match replaced.get(&(module.clone(), compilation.clone())) {
             Some(owners) => {
                 for owner in owners {
-                    push_item(classpath, output_of(owner.clone()));
+                    let item = output_of(owner.clone());
+                    if seen.insert(item.clone()) {
+                        classpath.push(item);
+                    }
                 }
             }
-            None => push_item(classpath, entry),
+            None => {
+                if seen.insert(entry.clone()) {
+                    classpath.push(entry);
+                }
+            }
         }
     }
 }

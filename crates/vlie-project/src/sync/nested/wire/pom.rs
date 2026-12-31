@@ -52,6 +52,26 @@ fn dependency_group(spelled: String, own: Option<&str>) -> Option<String> {
     }
 }
 
+/// Cache of raw POM file contents read from disk so shared parent POMs in a
+/// nested reactor are read at most once across all child modules.
+#[derive(Default)]
+pub(super) struct PomReadCache {
+    files: rustc_hash::FxHashMap<PathBuf, Option<String>>,
+}
+
+impl PomReadCache {
+    fn read(&mut self, canonical_file: &Path) -> Option<&str> {
+        self.files
+            .entry(canonical_file.to_path_buf())
+            .or_insert_with(|| {
+                std::fs::read(canonical_file)
+                    .ok()
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            })
+            .as_deref()
+    }
+}
+
 /// The POM of the module in `module_dir` and each local one it inherits, the
 /// nearest first, as far as they lie in `nested_dir` and parse.
 ///
@@ -59,7 +79,11 @@ fn dependency_group(spelled: String, own: Option<&str>) -> Option<String> {
 /// coordinates `<parent>` names, and looks for none on disk where
 /// `relativePath` is empty. The parent then comes from a repository, so what
 /// a POM beside the module declares isn't inherited.
-pub(super) fn inherited_poms(module_dir: &Path, nested_dir: &Path) -> Vec<String> {
+pub(super) fn inherited_poms_cached(
+    module_dir: &Path,
+    nested_dir: &Path,
+    cache: &mut PomReadCache,
+) -> Vec<String> {
     let mut poms = Vec::new();
     let mut seen: FxHashSet<PathBuf> = FxHashSet::default();
     let Ok(nested_dir) = nested_dir.canonicalize() else {
@@ -73,10 +97,9 @@ pub(super) fn inherited_poms(module_dir: &Path, nested_dir: &Path) -> Vec<String
         if !file.starts_with(&nested_dir) || !seen.insert(file.clone()) {
             break;
         }
-        let Ok(bytes) = std::fs::read(&file) else {
+        let Some(xml) = cache.read(&file).map(str::to_owned) else {
             break;
         };
-        let xml = String::from_utf8_lossy(&bytes).into_owned();
         {
             let Ok(doc) = roxmltree::Document::parse(&xml) else {
                 break;

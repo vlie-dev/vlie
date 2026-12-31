@@ -13,7 +13,9 @@ revised: 2026-12-19
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-mcp/tests/it/scripts.rs]
+- tests: [crates/vlie-mcp/src/notify.rs,
+  crates/vlie-mcp/tests/it/scripts.rs, tests/it/daemon/mcp.rs,
+  crates/vlied/src/daemon/mcp/stream.rs]
 
 When the set of scripts available to a running MCP server changes, the
 server MUST notify connected clients using the list-change mechanism
@@ -32,7 +34,7 @@ restarts.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-script/tests/it/limits.rs,
-  crates/vlied/tests/it/script.rs,
+  crates/vlied/src/overlay/staged.rs, crates/vlied/tests/it/script.rs,
   crates/vlied/src/workspace_session/script/tests.rs,
   tests/it/daemon_e2e.rs]
 
@@ -279,7 +281,8 @@ instead of at the boundary.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-script/tests/it/answers.rs,
-  crates/vlie-mcp/tests/it/scripts.rs, tests/it/script_cli.rs]
+  crates/vlie-mcp/tests/it/scripts.rs, tests/it/daemon/address/mcp.rs,
+  tests/it/mcp_process.rs, tests/it/script_cli.rs]
 
 A script's structured result MUST be delivered to the caller on a
 channel separate from the script's log output.
@@ -1666,7 +1669,8 @@ method `String get(int)` so `del.get(0)` resolves.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-salsa/src/inputs.rs,
-  crates/vlie-workspace/src/extensions.rs]
+  crates/vlie-workspace/src/extensions.rs,
+  crates/vlie-workspace/tests/confined_writer.rs]
 
 A plugin MUST receive the text of each configuration file named in its
 manifest (such as `lombok.config`) found in a Java class's source
@@ -1898,7 +1902,8 @@ notices.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-salsa/src/inputs.rs,
-  crates/vlie-workspace/src/extensions.rs]
+  crates/vlie-workspace/src/extensions.rs,
+  crates/vlie-workspace/tests/confined_writer.rs]
 
 A configuration file's import line, as the extension's manifest names
 the keyword, MUST give the plugin the imported file's text before the

@@ -102,14 +102,21 @@ pub(super) fn write_repositories_xml(xml: &mut String, repos: &[MavenRepository]
     xml.push_str("</repositories>\n");
 }
 
-pub(super) fn dependency_list(text: &str) -> Vec<(String, String)> {
-    let Ok(line) = regex_lite::Regex::new(concat!(
-        r"^[^:\s]+:[^:\s]+:([^:\s]+):(?:[^:\s]+:)?[^:\s]+:",
-        r"(compile|provided|runtime|test|system):(.+)$",
-    )) else {
+fn dependency_list_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<(String, String)> {
+    static LINE: std::sync::OnceLock<Option<regex_lite::Regex>> = std::sync::OnceLock::new();
+    let Some(line) = LINE
+        .get_or_init(|| {
+            regex_lite::Regex::new(concat!(
+                r"^[^:\s]+:[^:\s]+:([^:\s]+):(?:[^:\s]+:)?[^:\s]+:",
+                r"(compile|provided|runtime|test|system):(.+)$",
+            ))
+            .ok()
+        })
+        .as_ref()
+    else {
         return Vec::new();
     };
-    text.lines()
+    lines
         .filter_map(|l| {
             let captures = line.captures(l.trim())?;
             if !is_classpath_artifact_type(&captures[1]) {
@@ -123,6 +130,10 @@ pub(super) fn dependency_list(text: &str) -> Vec<(String, String)> {
             Some((captures[2].to_string(), file.to_string()))
         })
         .collect()
+}
+
+pub(super) fn dependency_list(text: &str) -> Vec<(String, String)> {
+    dependency_list_lines(text.lines())
 }
 
 /// One module's report from the model run, which writes `dependency:tree`
@@ -160,7 +171,7 @@ pub(super) fn module_report(text: &str) -> ModuleReport {
     let list = lines[end..]
         .iter()
         .any(|l| l.starts_with("The following"))
-        .then(|| dependency_list(&lines[end..].join("\n")));
+        .then(|| dependency_list_lines(lines[end..].iter().copied()));
     ModuleReport {
         tree: Some(tree),
         list,
@@ -343,17 +354,29 @@ pub(super) fn write_synthetic_child_pom(
 pub(super) fn extract_unresolvable_full_coordinates(
     output: &str,
 ) -> FxHashMap<usize, FxHashSet<FullCoordKey>> {
+    static PROJECT_RE: std::sync::OnceLock<Option<regex_lite::Regex>> = std::sync::OnceLock::new();
+    static COORD_RE: std::sync::OnceLock<Option<regex_lite::Regex>> = std::sync::OnceLock::new();
     let mut bad = FxHashMap::default();
-    let Ok(project) = regex_lite::Regex::new(r"(?:vlie\.synthetic:m|on project m)([0-9]+)\b")
+    let Some(project) = PROJECT_RE
+        .get_or_init(|| {
+            regex_lite::Regex::new(r"(?:vlie\.synthetic:m|on project m)([0-9]+)\b").ok()
+        })
+        .as_ref()
     else {
         return bad;
     };
-    let Ok(coord) = regex_lite::Regex::new(concat!(
-        r"([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):",
-        r"(jar|test-jar|bundle|pom|war|zip|aar|ejb|ejb-client|maven-plugin|",
-        r"hk2-jar|eclipse-plugin|osgi-bundle|hpi|jpi|orbit|takari-jar):",
-        r"(?:([A-Za-z0-9_.-]+):)?([A-Za-z0-9_.-]+)",
-    )) else {
+    let Some(coord) = COORD_RE
+        .get_or_init(|| {
+            regex_lite::Regex::new(concat!(
+                r"([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):",
+                r"(jar|test-jar|bundle|pom|war|zip|aar|ejb|ejb-client|maven-plugin|",
+                r"hk2-jar|eclipse-plugin|osgi-bundle|hpi|jpi|orbit|takari-jar):",
+                r"(?:([A-Za-z0-9_.-]+):)?([A-Za-z0-9_.+-]+)",
+            ))
+            .ok()
+        })
+        .as_ref()
+    else {
         return bad;
     };
     let mut current = None;

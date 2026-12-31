@@ -9,6 +9,7 @@ use std::panic::AssertUnwindSafe;
 
 use tokio::io::DuplexStream;
 use tokio::sync::oneshot;
+use tokio::time::Instant;
 use vlie::daemon::{CHUNK, Outcome, RequestId};
 use vlie_ipc::StreamKind;
 use vlie_lsp::logging::Scope;
@@ -33,7 +34,28 @@ pub(super) enum Stop {
     /// Interrupt a script and its workspace analysis.
     Script(std::sync::Arc<std::sync::atomic::AtomicBool>),
     /// End the streams of an agent's session.
-    Mcp(tokio::sync::watch::Sender<bool>),
+    Mcp(tokio::sync::watch::Sender<McpStop>),
+}
+
+/// Distinguishes closing the session from a server-initiated shutdown whose
+/// subscription streams have terminal protocol messages to send.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum McpStop {
+    Running,
+    Interrupted,
+    Shutdown { deadline: Instant },
+}
+
+impl McpStop {
+    /// Give an active relay a bounded chance to finish terminal frames. The
+    /// deadline belongs to the whole session, including its stderr stream,
+    /// so partial writes cannot renew the shutdown budget.
+    pub(super) fn shutdown() -> Self {
+        const DRAIN: std::time::Duration = std::time::Duration::from_secs(1);
+        Self::Shutdown {
+            deadline: Instant::now() + DRAIN,
+        }
+    }
 }
 
 impl Session {
@@ -96,6 +118,15 @@ impl Session {
 
     /// Ends the session where it stands.
     pub(super) fn stop(&mut self) {
+        self.stop_with(McpStop::Interrupted);
+    }
+
+    /// Ends the session during daemon shutdown.
+    pub(super) fn shutdown(&mut self) {
+        self.stop_with(McpStop::shutdown());
+    }
+
+    fn stop_with(&mut self, reason: McpStop) {
         match self.stop.take() {
             Some(Stop::Lsp(sender)) => drop(sender),
             Some(Stop::Check(cancellation)) => cancellation.cancel(),
@@ -103,7 +134,7 @@ impl Session {
                 cancelled.store(true, std::sync::atomic::Ordering::Release);
             }
             Some(Stop::Mcp(stop)) => {
-                stop.send_replace(true);
+                stop.send_replace(reason);
             }
             None => {}
         }
@@ -226,10 +257,14 @@ mod tests {
         let mut script = session(Stop::Script(cancelled.clone()));
         script.stop();
         assert!(cancelled.load(Ordering::Acquire));
-        let (stop, stopped) = tokio::sync::watch::channel(false);
+        let (stop, stopped) = tokio::sync::watch::channel(McpStop::Running);
         let mut mcp = session(Stop::Mcp(stop));
         mcp.stop();
-        assert!(*stopped.borrow());
+        assert_eq!(*stopped.borrow(), McpStop::Interrupted);
+        let (stop, stopped) = tokio::sync::watch::channel(McpStop::Running);
+        let mut shutting_down = session(Stop::Mcp(stop));
+        shutting_down.shutdown();
+        assert!(matches!(*stopped.borrow(), McpStop::Shutdown { .. }));
         for session in [&mut lsp, &mut check, &mut script, &mut mcp] {
             assert!(session.stop.is_none());
             session.stop();

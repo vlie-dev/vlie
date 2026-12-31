@@ -110,7 +110,6 @@ impl Comparer<'_> {
                     Some(Outcome::Unchanged(UnchangedFileStats {
                         base_mtime: before.mtime,
                         target_mtime: after.mtime,
-                        len: after.len,
                         target_symlink: after.is_symlink,
                     }))
                 } else {

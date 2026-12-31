@@ -222,7 +222,7 @@ pub(crate) struct LoadTimings {
 /// is active.
 pub(crate) struct LoadedSharing {
     pub(crate) repo_group: vlie_workspace::RepoGroupId,
-    pub(crate) sibling_base: Arc<vlie_workspace::SiblingBase>,
+    pub(crate) sibling_base: Option<Arc<vlie_workspace::SiblingBase>>,
     pub(crate) retention: vlie_workspace::SessionRetention,
     pub(crate) delta_files: Option<usize>,
 }
@@ -366,7 +366,8 @@ pub(crate) fn load_with_sharing(
         .is_some_and(|state| state.delta_files.is_some());
     let generated_roots_rel = loaded_sharing
         .as_ref()
-        .map(|state| state.sibling_base.generated_roots_rel().to_vec())
+        .and_then(|state| state.sibling_base.as_ref())
+        .map(|base| base.generated_roots_rel().to_vec())
         .unwrap_or_default();
     let mut warnings = Vec::new();
     record_model_warning(&report, &mut warnings, on_warning);

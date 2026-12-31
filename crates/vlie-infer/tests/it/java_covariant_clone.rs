@@ -12,7 +12,7 @@ fn covariant_clone_on_recursively_bounded_wildcard_receiver() {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    vlie_stubs::open_stub_cache();
+    let _library_cache = vlie_stubs::open_stub_cache();
     let source = include_str!(
         "../../../../tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_negative.java"
     );

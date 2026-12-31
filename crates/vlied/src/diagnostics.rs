@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, Severity};
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
@@ -154,7 +155,49 @@ pub(crate) struct Reporter<'a> {
     pub(crate) formats: &'a vlie_project::FormatConfigs,
 }
 
+/// Physical files whose analyzed compilation views cannot safely offer fixes.
+pub(crate) fn incomplete_physical_files(
+    db: &VlieDatabase,
+    vfs: &Vfs,
+    reports: &[vlie_analysis::UnitReport],
+) -> FxHashSet<FileId> {
+    reports
+        .iter()
+        .filter(|report| report.partial || report.capped)
+        .map(|report| vfs.file_of(report.unit.file_id(db)))
+        .collect()
+}
+
 impl Reporter<'_> {
+    /// Render a complete batch of compilation views and collect its class
+    /// file completion records. An incomplete sibling suppresses fixes for
+    /// the physical file even when it reports no matching diagnostic.
+    pub(crate) fn collect_reports(
+        &self,
+        reports: &[vlie_analysis::UnitReport],
+    ) -> (
+        Vec<(FileId, FileDiagnostic)>,
+        vlie_analysis::CompletedClassFiles,
+    ) {
+        let incomplete = if self.fixes {
+            incomplete_physical_files(self.db, self.vfs, reports)
+        } else {
+            FxHashSet::default()
+        };
+        let mut completed = vlie_analysis::CompletedClassFiles::new();
+        let mut found = Vec::new();
+        for report in reports {
+            completed.record_report(self.db, report);
+            let reporter = Self {
+                fixes: self.fixes
+                    && !incomplete.contains(&self.vfs.file_of(report.unit.file_id(self.db))),
+                ..*self
+            };
+            reporter.append(report, &mut found);
+        }
+        (found, completed)
+    }
+
     /// Resolves display severity and locations for a driver's file report.
     pub(crate) fn append(
         &self,
@@ -231,7 +274,7 @@ pub(crate) fn name_stdin_edits(fixes: &mut [serde_json::Value], document: &str) 
 /// level. `None` when no stale anchor exists or `min_severity` filters it.
 pub fn stale_model_diagnostic(
     project_root: &Path,
-    changed: &[PathBuf],
+    changed: &[vlie_project::StaleInput],
     min_severity: Option<Severity>,
 ) -> Option<FileDiagnostic> {
     let kind = DiagnosticKind::ProjectModelStale;

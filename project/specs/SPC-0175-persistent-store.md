@@ -32,7 +32,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `maintenance.rs`, `open.rs`, `read.rs`, `reclaim.rs`, `references.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                                                   |
+| Owning crate         | `vlie-store` (`lib.rs`, `lease.rs`, `lock.rs`, `maintenance.rs`, `open.rs`, `read.rs`, `reclaim.rs`, `references.rs`, `registry.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                        |
 | Related crates       | `vlie-def` (`persist.rs`, `persist/batch.rs`, `persist/checkout.rs`, `persist/handles.rs`, `persist/workspace.rs`), `vlie-project` (`cache_identity.rs`, `repo_group.rs`), `vlie-service` (`lib.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `portable.rs`, `usages.rs`), `vlie-resolve` (`word_filter.rs`, `subtype_edges.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
 
 ## Scope
@@ -51,15 +51,22 @@ prefetching are specified in SPC-0170.
 
 Vlie opens two LMDB environments through `vlie_store::Store::shared`
 (`heed` 0.23.1, `INITIAL_MAP_SIZE = 1 GiB`, dynamically doubled on
-`MapFull`), each placed in a `format-2` (`STORE_FORMAT_VERSION = 2`)
+`MapFull`), each placed in a `format-3` (`STORE_FORMAT_VERSION = 3`)
 subdirectory. LMDB (`heed`) is selected over `redb` (which copies values
 onto the heap on read) and SQLite (page-cache overhead), providing
 memory-mapped reads and non-blocking cross-process readers.
 
+A confined worker analyzes without persistent stores. LMDB opens its
+environment and locks by pathname, so it cannot use the authorized
+filesystem handles of the workspace. Its store boundary refuses opens
+and maintenance before any directory or file is touched. Missing caches
+are handled as ordinary cache misses, and the classpath scan skips the
+reconciliation of the library caches without a warning.
+
 | Environment          | Directory                                                                                               | Purpose                                                                                                                                          |
 | -------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Workspace store      | `$XDG_CACHE_HOME/vlie/repos/<repo-group-id>/<salt>/format-2` (`vlie_def::persist::workspace_store_dir`) | Per-file workspace indexes shared by `vlie check` and `vlie lsp` in every worktree of a repository.                                              |
-| Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-2` (`vlie_stubs::disk_cache::default_cache_dir(None)`)               | Library `ClassStub`s, archive `JarClassIndex`es, archive `LibrarySymbolIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
+| Workspace store      | `$XDG_CACHE_HOME/vlie/repos/<repo-group-id>/<salt>/format-3` (`vlie_def::persist::workspace_store_dir`) | Per-file workspace indexes shared by `vlie check` and `vlie lsp` in every worktree of a repository.                                              |
+| Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-3` (`vlie_stubs::disk_cache::default_cache_dir(None)`)               | Library `ClassStub`s, archive `JarClassIndex`es, archive `LibrarySymbolIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
 
 Each store format has its own environment and its own recovery and
 writer locks. Two builds using different formats can retain and update
@@ -95,19 +102,52 @@ every other store of the group. Opening and retention serialize through
 seconds to acquire the lock, then proceeds without the store. Pruning
 skips any directory whose format has an open recovery lease. Such a
 store counts toward no checkout's four, and a later opening prunes it
-once it is closed. The process-local shared-store registry keeps opened
-environments live until explicit maintenance closes an environment with
-no outstanding handles or the process exits. Each registry entry owns
-the environment and its borrowing table handles together, so closing it
-releases the LMDB mapping before the recovery lease. The project-local
-`.vlie/cache/index` and the stores in `<cache>/index` keyed by a project
-directory are not read. A successful open removes the recognized unused
-LMDB format directories of both that belong to the project, and each
-index directory once empty. It leaves a store in `<cache>/index` until
-no build has opened or written it for a week, because a build of an
-earlier format may run beside this one and still use it (REQ-0772).
-Redirected paths, open formats and unrelated files are preserved. No
-entries are copied.
+once it is closed. The process-local shared-store registry
+(`registry.rs`) holds environments weakly (`Live(Weak<Store>)`,
+alongside `Busy` and `Closing` states synchronized with a condition
+variable) rather than retaining a strong `Arc` for the life of the
+process. Every open environment is owned strictly through explicit
+leases (`lease.rs`):
+
+- `StoreLease` (`LeaseKind::Session` or `LeaseKind::Worktree`): held by
+  live sessions (`vlied` `WorkspaceSession` / `Loaded`, `vlie-lsp`
+  `WorkspaceData` and `VlieDatabase` library-cache lease from
+  `vlie-workspace::scan_classpath` / `apply_classpath`, `vlie-stubs`
+  `LibraryCacheLease` and active `Prefetch` workers) and workspace
+  checkouts (`vlie-def::persist::CheckoutStore`).
+- `ReaderLease`: held by concurrent live readers (`vlie-def::persist`
+  `CheckoutReader` attached to `SourceFile::persisted`, `vlie-stubs`
+  query-time reads in `disk_cache` and `symbol_cache`, and live
+  `vlie_store::inspect` scans). Dropping a worktree's `CheckoutStore` or
+  a session lease leaves concurrent readers valid until their last
+  `ReaderLease` drops. `vlie-def::persist::detach` releases persisted
+  reader handles on reload, and `vlie-workspace::with_temporary_sources`
+  restores saved persisted handles on return or unwind without leaking
+  leases.
+- `PublisherLease`: held by archive content publishers from the moment
+  they begin producing content until they publish or give up
+  (`vlie-stubs` queries, `Prefetch`, and `cache_writer`).
+- `RecoveryLease`: OS-level lock on `recovery.lock`, held shared by
+  every open `Store` and by `inspect`, and acquired exclusively by
+  corruption recovery, `compact`, `clear`, and unused-format pruning.
+
+When the last lease on an environment drops, `Store::drop` marks the
+registry entry `Closing`, closes the LMDB mapping and its borrowing
+table handles before releasing `RecoveryLease`, and removes the entry
+from the registry while waking any thread waiting to reopen that path. A
+failed open or write drops any temporary lease on error or unwind and
+leaves no lease or registry entry behind. Retiring closed idle handles
+releases their `RecoveryLease`, allowing repository-group retention and
+explicit maintenance within the same process to prune or replace idle
+stores while leaving live environments and stores of other format
+versions intact. The project-local `.vlie/cache/index` and the stores in
+`<cache>/index` keyed by a project directory are not read. A successful
+open removes the recognized unused LMDB format directories of both that
+belong to the project, and each index directory once empty. It leaves a
+store in `<cache>/index` until no build has opened or written it for a
+week, because a build of an earlier format may run beside this one and
+still use it (REQ-0772). Redirected paths, open formats and unrelated
+files are preserved. No entries are copied.
 
 `vlie doctor` reports both environment directories and the sum of
 regular-file sizes without opening LMDB. It skips nested symbolic links
@@ -122,7 +162,7 @@ and, except the `body_cost` table's raw integers, serialized with
 
 | Table (`Table` variant)                | Key format                                                                                                                                                                                                                                                                                                                                           | Value                                                                                                                                                                                                                                                                                                                                              | Populated by                                                                        |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `meta`                                 | `format`, `writer`, `last-compaction`, `used:<table>:<ver>`, archive registry, `checkout:<id:16>`, `ref:<id:16><identity:16>`, `touch:<content_hash:16>`, `reclaimed`, `reclaiming`                                                                                                                                                                  | Format, writer, compaction and version timestamps, archive ownership and retirement, and the content each checkout holds                                                                                                                                                                                                                           | `vlie-store`                                                                        |
+| `meta`                                 | `format`, `writer`, `last-compaction`, `used:<table>:<ver>`, archive registry (`archive:`, `content:`, `retired:`, `retire-seq`), `checkout:<id:16>`, `ref:<id:16><identity:16>`, `touch:<content_hash:16>`, `reclaimed`, `reclaiming`                                                                                                               | Format, writer, compaction and version timestamps, archive ownership, retirement sequence and markers, and the content each checkout holds                                                                                                                                                                                                         | `vlie-store`                                                                        |
 | `item_tree` (`ItemTree`)               | `<ver:4><content_hash:16><reading:1>` (`content_key`)                                                                                                                                                                                                                                                                                                | `ItemTree` (`FORMAT_VERSION = 26`)                                                                                                                                                                                                                                                                                                                 | `vlie-def::persist::ItemTreeIndex` (`content_indexes`)                              |
 | `word_index` (`WordIndex`)             | `content_key`                                                                                                                                                                                                                                                                                                                                        | Per-file identifier `WordFilter`                                                                                                                                                                                                                                                                                                                   | `vlie-resolve::word_filter::WordFilterIndex` (`content_indexes`)                    |
 | `trigrams` (`Trigrams`)                | `content_key`                                                                                                                                                                                                                                                                                                                                        | Per-file trigram set for text search                                                                                                                                                                                                                                                                                                               | `vlie-service::text_search::TrigramIndex` (`content_indexes`)                       |
@@ -187,18 +227,41 @@ the worktree directory its keys are relative to.
   share one list.
 - **Reclaim.** `Store::reclaim(limit)` removes every entry, of any table
   version, that no checkout references and whose content was last taken
-  up or given up at least `limit` ago (`touch:`). A path entry needs a
+  up or given up at least `limit` ago (`touch:`). Each checkout records
+  forward references under `ref:<checkout><identity>` alongside an
+  atomic reverse index `cref:<content><identity><checkout>` in `meta`,
+  so content ownership, path-entry ownership, and per-file checkout
+  holders are answered directly by bounded prefix probes without
+  materializing all live references or checkouts. A path entry needs a
   reference to its identity and content, a content entry one to its
-  content. A checkout whose directory is gone first gives up its
-  references as of its last load. An entry without a recorded time
-  counts from the pass that finds it. An entry that stays loses, by the
-  same limit, the claims of checkouts that gave its content up, through
-  the function `Store::retire_claims_with` registers for its table. Only
-  values of the process's own table version are rewritten.
-- **Races.** The scan runs in a read transaction and only finds
-  candidates. Removal runs in transactions of 4,096 entries, and each
-  reads the references and the time again. The transaction that releases
-  a checkout reads its record and looks for its directory again.
+  content. Gone checkouts are discovered in bounded cursor steps over
+  `checkout:`, and each gone checkout gives up its references as of its
+  last load in bounded batches of 4,096 keys, rechecking the checkout
+  record and directory presence in each write transaction and deleting
+  the checkout record only after its final batch. Malformed `checkout:`
+  or `ref:` records fail the step with `StoreError::Corrupt` rather than
+  stalling cursor progress. An entry without a recorded time counts from
+  the pass that finds it. An entry that stays loses, by the same limit,
+  the claims of checkouts that gave its content up, through the function
+  `Store::retire_claims_with` registers for its table. Only values of
+  the process's own table version are rewritten.
+- **Bounded steps and races.** Reclaim does not materialize every
+  candidate key, live reference, or checkout up front. It walks
+  `checkout:`, each file-keyed table, and the `touch:` prefix in bounded
+  cursor steps (`RECLAIM_BATCH = 4096` candidates per step, with read
+  scans capped at `16 * RECLAIM_BATCH` keys per step and resumed
+  strictly after the last scanned key via `Bound::Excluded` range
+  cursors guarded by `sys::try_read`). Each step runs one bounded read
+  pass followed by one write transaction that rechecks ownership via
+  `cref:` and touch timestamps for every key it deletes or rewrites, so
+  an entry or touch record a checkout took up between the read and write
+  stays. Stale `touch:` records are pruned in bounded steps before any
+  newly observed untimed entries are stamped in bounded steps, so an
+  untimed entry survives the pass that finds it even at
+  `Duration::ZERO`. `reclaimed` is recorded only after every phase
+  finishes; a step failure leaves earlier committed steps intact, rolls
+  back the failed write transaction atomically, and lets the next pass
+  finish from the start.
 - **Schedule.** `Store::reclaim_if_due` runs the pass at most once a day
   with a limit of seven days (`UNREFERENCED_RETENTION`), after
   `vlie check`, the benchmark or the language server writes its indexes.
@@ -258,11 +321,16 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   that moves or changes its compilation reads nothing stored for what it
   was. `Store::access` and `with_archived` copy the payload out of the
   mapping, verify its checksum, and validate the owned copy with
-  `bytecheck`, including range ordering. Their callbacks finish before
-  the read transaction ends. Only owned names and coordinates cross into
-  Salsa constructors. `stored` and `Store::get` deserialize on demand
-  for callers that require owned values, and `stored` adopts the value
-  to the current file: its ID, and the name of an implicit class.
+  `bytecheck`, including range ordering (`ArchivedRange`) and
+  non-reserved `FileId` bounds (`ArchivedStoredFileId`, rejecting
+  `FileId::INVALID` and high-bit-reserved values). `vlie-store` also
+  re-exports `SnapshotIdentityNamespace` and `SnapshotIdentityError`
+  from `vlie-common` for multi-entry snapshot identity validation. Their
+  callbacks finish before the read transaction ends. Only owned names
+  and coordinates cross into Salsa constructors. `stored` and
+  `Store::get` deserialize on demand for callers that require owned
+  values, and `stored` adopts the value to the current file: its ID, and
+  the name of an implicit class.
 - **Batched atomic write-back (`persist`)**: After probing the current
   keys with `present_masks`, `persist` encodes only missing or
   non-current entries (checking `I::is_current` when
@@ -316,11 +384,49 @@ updates both directions before testing which digests lost their last
 path.
 
 The same transaction deletes the retired digest's stubs and release
-indexes and records `retired:<digest>`. Writers check that marker inside
-the transaction that publishes a stub or index. Registering the digest
-again clears its marker. This lets standalone archive lookups cache
-unregistered content while preventing delayed writes from undoing
-eviction.
+indexes, advances the monotonic little-endian `u64` counter `retire-seq`
+in `meta` from `disk_seq` to `new_seq = disk_seq + 1`, and always
+records `retired:<digest> = new_seq` for each newly retired digest. That
+retiring transaction caps its marker-pruning cutoff at `disk_seq`, so it
+may prune only markers from earlier retirements and never its own
+`new_seq` markers before `txn.commit()` publishes `new_seq` to
+concurrent local or peer publishers; a newly recorded marker can first
+be pruned by a subsequent write transaction once every pre-retirement
+local and peer publisher lease has ended. Legacy empty `retired:`
+markers are treated as sequence `1`; malformed non-8-byte `retire-seq`
+or non-empty, non-8-byte `retired:` values fail with
+`StoreError::Corrupt`. Writers check `Writer::archive_publishable`
+inside the commit transaction, rejecting a write whenever
+`archive_retired(content)` is true or the archive's `archive:<location>`
+entry is already registered to a different content hash, while keeping
+unregistered standalone archives cacheable; registering a digest again
+clears its marker.
+
+Every open store maintains a per-process liveness lock file
+(`publishers/p-<pid>-<nonce>.lock`, exclusively locked for the lifetime
+of the environment) and a 16-byte complemented epoch file
+(`publishers/p-<pid>-<nonce>.seq`, encoding `(min_seq, !min_seq)` or
+`u64::MAX` when idle). Opening creates and exclusively locks a temporary
+staging file (`t-<pid>-<nonce>.lock`) ignored by peer scans, initializes
+`p-<pid>-<nonce>.seq` to `u64::MAX`, and atomically renames the locked
+file to `p-<pid>-<nonce>.lock`, so a concurrent peer scan can never
+unlink a live opener's lock file. Acquiring a `PublisherLease` pins a
+provisional lower bound in memory and in the process's `.seq` file
+before reading the committed `retire-seq` from LMDB (without taking
+`writer.lock` or writing LMDB), then refines the lease and `.seq` file
+to the observed committed sequence; registration fails cleanly if the
+store is corrupt or the epoch file cannot be updated. Dropping or
+committing a lease updates the process's `.seq` file, and a crashed
+peer's unlocked `p-*.lock` and `.seq` files are cleaned up automatically
+by later writers. Inside write transactions (`Writer::update_archives`,
+`PublisherLease::publish`, `Store::publish_with_leases`,
+`Writer::prune_retired_archives`, and `Store::compact`), the store
+validates that all batch leases belong to the same environment, computes
+the minimum active start sequence across remaining local leases and all
+live peer `.seq` files under `writer.lock`, and prunes every eligible
+`retired:<digest>` marker with `retired_at <= cutoff` in that same write
+transaction. Overlapping post-retirement peer leases therefore do not
+pin older retirement markers once pre-retirement leases end.
 
 - **Database rebuilds between waves (REQ-9897).** Before the first
   rebuild, `collect_with_timings_sweeping` calls `carry_item_trees` for
@@ -360,14 +466,19 @@ eviction.
 - **Version prefixing and retention**: Every read, write, `delete`,
   `delete_prefix`, `retain`, and `clear` prefixes keys with the table's
   4-byte big-endian version (`Writer::retain` strips the 4-byte version
-  prefix before passing keys to the caller predicate). Entries written
-  by another version are invisible (treated as misses) and left
+  prefix before passing keys to the caller predicate). Retention and
+  prefix deletion remove keys through a write cursor without loading
+  payloads or collecting a separate list of every doomed key. Entries
+  written by another version are invisible (treated as misses) and left
   untouched, so multiple Vlie builds safely share one store (REQ-0772,
   REQ-1162). `use_table_version` timestamps each declared version in
   `meta` (`used:<table>:<ver>`) and retains the 4 most recently declared
   versions (`RETAINED_VERSIONS = 4`), pruning entries of older versions.
-  A shared store therefore holds up to four versions of each table, plus
-  4 bytes per key.
+  Each declaration record must contain exactly a four-byte version
+  suffix and an eight-byte timestamp. Inspection or pruning that finds a
+  malformed record marks the store corrupt; pruning never uses an
+  incomplete version as a deletion prefix. A shared store therefore
+  holds up to four versions of each table, plus 4 bytes per key.
 
 ### Explicit maintenance
 
@@ -375,20 +486,25 @@ eviction.
   and total file lengths, entry counts by table and retained version,
   each version's last declaration time, the last writer version and the
   last physical compaction time. An absent data file reports a missing
-  store without creating its directory or files. The probe takes a
-  shared recovery lease, probes the writer lock without waiting, and
-  releases the writer lock before scanning an LMDB read transaction. A
-  held writer lock returns `StoreError::ReadOnly` with its holder. Live
+  store without creating its directory or files. On an environment that
+  is already live in this process, inspection acquires a `ReaderLease`
+  without holding the registry busy slot; otherwise it takes the busy
+  slot for a transient read-only open. The probe takes a shared
+  `RecoveryLease`, probes the writer lock without waiting, and releases
+  the writer lock before scanning an LMDB read transaction. A held
+  writer lock returns `StoreError::ReadOnly` with its holder. Live
   environments use the guarded store read path, including resize
   adoption and corruption quarantine. Transient reads check the extent
   before and after starting the transaction. Inspection skips symbolic
   links and reports empty data files and corruption markers as corrupt,
   without clearing the store or declaring a new writer or version.
-- `vlie_store::compact` takes the nonblocking exclusive writer and
-  recovery locks. It closes and evicts an idle process-local environment
-  from the registry. A live handle or peer lease prevents replacement
-  and returns a read-only error. The operation copies the environment
-  with LMDB copy-compaction into a temporary directory beside the format
+- `vlie_store::compact` acquires the exclusive registry slot, refusing
+  with `StoreError::ReadOnly` whenever any live lease holds the
+  environment open in this process (or waiting for a closing handle to
+  finish), then takes the nonblocking exclusive writer lock and
+  exclusive `RecoveryLease`. A peer lease also prevents replacement and
+  returns a read-only error. The operation copies the environment with
+  LMDB copy-compaction into a temporary directory beside the format
   directory, records `last-compaction` in the copy's `meta` as a
   little-endian `u64` nanosecond timestamp since the Unix epoch,
   synchronizes the copy, preserves the data file's permissions, and
@@ -413,12 +529,13 @@ eviction.
   LMDB `RwTxn` and commits atomically; a process killed mid-write leaves
   the last committed state intact.
 - **Integrity checks** cover each payload with a little-endian
-  xxHash3-64 checksum before structural validation. Failure sets the
-  process corruption flag and writes `format-2/corrupt` without entering
-  LMDB. Reads then miss and writes fail. Each process holds a shared
-  lock on `recovery.lock`. The next open takes an exclusive lock to
-  discard the marked data and lock files before reopening. If a peer
-  still holds a shared lock, analysis proceeds without the store.
+  xxHash3-64 checksum before structural validation. A checksum,
+  structural validation, or deserialization failure sets the process
+  corruption flag and writes `format-3/corrupt` without entering LMDB.
+  Reads then miss and writes fail. Each process holds a shared lock on
+  `recovery.lock`. The next open takes an exclusive lock to discard the
+  marked data and lock files before reopening. If a peer still holds a
+  shared lock, analysis proceeds without the store.
 - **Opening damaged files** (`REQ-8628`, `REQ-8632`). If LMDB rejects
   the header with `Invalid` or `Corrupted`, the opener writes the same
   marker and returns the error. It checks the mapping before retaining
@@ -504,18 +621,23 @@ eviction.
   recorded format metadata.
 - **Cross-process concurrency (REQ-9899)**: `Store::shared` enforces one
   open LMDB `Env` per canonical directory per process. `record_format`
-  runs once under the registry mutex, recording the store format and
-  writer in advisory metadata. The format directory identifies the
-  layout, and missing or differing format metadata never clears tables
-  or other metadata. If a peer holds the write lock, the metadata update
-  waits for a later opening. Corruption recovery uses the filesystem
-  marker before LMDB opens. A long-lived process keeps its environment
-  and declared table versions while handles remain live. Explicit
-  maintenance can close an idle environment before replacement. Across
-  processes, LMDB allows non-blocking concurrent readers and serializes
-  writers automatically, and each process adopts a map size another
-  process set, so `vlie lsp` and `vlie check` safely share the same
-  store however either one grows it.
+  runs once under a per-directory guard, recording the store format and
+  writer in advisory metadata. The same guard serializes explicit
+  maintenance and transient opens for that directory. The registry mutex
+  covers only access to initialized handles, so opening or inspecting
+  one directory cannot hold up an unrelated directory. The format
+  directory identifies the layout, and missing or differing format
+  metadata never clears tables or other metadata. If a peer holds the
+  write lock, the metadata update waits for a later opening. Corruption
+  recovery uses the filesystem marker before LMDB opens. The
+  process-local registry holds environments weakly through active leases
+  (`StoreLease`, `ReaderLease`, `PublisherLease`) and retires an
+  environment as soon as its last lease drops, closing LMDB before
+  releasing its `RecoveryLease`. Across processes, LMDB allows
+  non-blocking concurrent readers and serializes writers automatically,
+  and each process adopts a map size another process set. A map that
+  cannot double within the address space reports `MapFull`. `vlie lsp`
+  and `vlie check` safely share the same store as either one grows it.
 
 ## Failure paths
 

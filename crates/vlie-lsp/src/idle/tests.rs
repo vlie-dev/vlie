@@ -317,7 +317,7 @@ async fn an_idle_tick_waits_for_every_snapshot() {
 async fn an_idle_tick_waits_for_a_sync() {
     let mut state = ServerState::for_test();
     let later = state.workspace.idle.quiet_since + FLUSH_AFTER;
-    state.syncs.start("/w".into());
+    state.syncs.start(std::path::Path::new("/w"));
     assert_eq!(tick(&mut state, later), None);
 }
 

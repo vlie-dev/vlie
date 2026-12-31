@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! IPC between Vlie processes: per-user local endpoints, and addresses a daemon listens on for
-//! clients of other builds and containers.
+//! clients of other builds and containers. [`jsonrpc`] frames the editor's messages those channels
+//! carry.
 //!
 //! # Testing
 //!
@@ -31,8 +32,43 @@
 //! | A full Linux backlog stays live and connection attempts retry. | concurrency or cancellation | REQ-0771 | `sys::unix::tests::full_backlog_is_live_and_connect_retries` |
 //! | A protocol mismatch is surfaced as a refusal by both peers. | error path that no source file can reach | — | `tests::protocol_refusal_reaches_both_peers` |
 //! | A silent peer times out without delaying a second handshake. | concurrency or cancellation | — | `tests::silent_client_does_not_delay_a_second_handshake` |
+//! | A message is cut from the stream with work linear in its bytes, wherever the stream is split. | a pure data structure or algorithm | REQ-9810 | `jsonrpc::frame::tests::framing_work_is_linear_across_chunk_boundaries` |
+//! | Fragmented and coalesced frames scan and parse each header once. | a pure data structure or algorithm | REQ-0767 | `jsonrpc::frame::tests::fragmented_frames_scan_and_parse_each_header_once` |
+//! | A header that breaks the framing or a limit ends the stream. | an error path that no source file can reach | REQ-9810 | `jsonrpc::frame::tests::a_broken_header_ends_the_stream` |
+//! | A declared length reserves no memory ahead of the body. | an error path that no source file can reach | REQ-9810 | `jsonrpc::frame::tests::a_declared_length_allocates_nothing_ahead_of_the_body` |
+//! | The header limit holds at every split of the delimiter. | a pure data structure or algorithm | REQ-9810 | `jsonrpc::frame::tests::the_longest_header_is_found_at_every_split_of_its_delimiter` |
+//! | A content type other than UTF-8 is recognized. | an error path that no source file can reach | REQ-9810 | `jsonrpc::frame::tests::a_content_type_may_only_name_utf8` |
+//! | A valid envelope leaves its payloads untouched. | a pure data structure or algorithm | REQ-9810 | `jsonrpc::envelope::tests::valid_messages_keep_their_members_as_written` |
+//! | Text that is no JSON is a parse error. | an error path that no source file can reach | REQ-9810 | `jsonrpc::envelope::tests::text_that_is_no_json_is_a_parse_error_without_an_id` |
+//! | An invalid request is answered with the ID it has. | an error path that no source file can reach | REQ-9810 | `jsonrpc::envelope::tests::an_invalid_request_is_answered_with_the_id_it_has` |
+//! | An invalid response ends the request it names. | an error path that no source file can reach | REQ-9810 | `jsonrpc::envelope::tests::an_invalid_response_fails_the_request_it_names` |
+//! | A peer's report of an unreadable message isn't answered. | an error path that no source file can reach | REQ-9810 | `jsonrpc::envelope::tests::an_error_without_a_request_is_a_report` |
 //! | A client times out when a server fails to answer Hello. | concurrency or cancellation | — | `tests::client_times_out_without_a_handshake_reply` |
 //! | Any bytes decode to messages or to an error. | error path that no source file can reach | REQ-0769 | `wire::tests::any_bytes_are_messages_or_an_error` |
+//! | Address forms parse and print, and malformed names and ports fail. | configuration, project-model or command-line parsing | REQ-6222 | `address::tests::the_address_forms_parse_and_print` |
+//! | Invalid host syntax, bracketed non-IPv6 hosts, NUL paths, and directory-form socket paths fail early. | configuration, project-model or command-line parsing | REQ-6222 | `address::tests::address_syntax_rejects_malformed_hosts_and_nul_paths` |
+//! | Tokens are trimmed, compared in full, hidden from debug output, and invalid token files fail. | error path that no source file can reach | REQ-0770 | `address::tests::a_token_is_trimmed_hidden_and_compared_whole` |
+//! | A TCP client with the token can exchange messages. | error path that no source file can reach | REQ-6222 | `tests/it/remote.rs::a_connection_with_the_token_exchanges_messages` |
+//! | A Windows addressed pipe admits a different build and keeps a live listener exclusive. | concurrency or cancellation | REQ-6222 | `tests/it/remote.rs::a_named_pipe_address_admits_a_client_of_another_build` |
+//! | A Windows runtime directory comes from the user's profile and is private. | error path that no source file can reach | REQ-0770 | `sys::windows::tests::the_platforms_run_directory_is_the_profiles_and_private` |
+//! | Named Unix sockets retry a full listen queue before checking the peer. | concurrency or cancellation | REQ-0771 | `sys::unix::tests::addressed_socket_retries_a_full_backlog` |
+//! | A competing named Unix listener cannot remove a stale or live socket while the path lock is held, even through an alias. | concurrency or cancellation | REQ-0771 | `sys::unix::tests::addressed_socket_replacement_is_serialized_by_path` |
+//! | Explicit Unix listener lock files cannot be symlinks or accessible by group or others, and the parent must be trusted. | error path that no source file can reach | REQ-0770 | `sys::unix::tests::named_socket_refuses_unsafe_lock_files_and_ancestors` |
+//! | Named Unix sockets cannot claim local endpoint or sidecar names even through an alias, before startup or after a crash. | error path that no source file can reach | REQ-0768 | `tests/it/remote.rs::explicit_listeners_cannot_claim_a_generated_local_endpoint` |
+//! | Explicit pipe names cannot claim the generated SID and build digest namespace, including case aliases and custom runtime directories. | error path that no source file can reach | REQ-0768 | `tests/it/remote.rs::generated_pipe_names_are_reserved_at_the_shared_bind_boundary` |
+//! | Both constructed and parsed addresses reject malformed paths, nonlocal pipes and malformed hosts before transport access. | error path that no source file can reach | REQ-0770 | `tests/it/remote.rs::constructed_addresses_obey_the_same_syntax_as_parsed_addresses` |
+//! | Version range intersection is inclusive, symmetric and chooses the highest common version. | a pure data structure or algorithm | REQ-6222 | `wire::tests::version_ranges_share_their_highest_common_version` |
+//! | The 4 KiB Hello limit is enforced before admission, and an immediately following message survives admission. | error path that no source file can reach | REQ-6222 | `wire::tests::hello_limit_is_enforced_before_admission` |
+//! | Both client handshake frames are bounded, and a larger coalesced application message survives admission. | error path that no source file can reach | REQ-6222 | `wire::tests::clients_bound_both_handshake_frames` |
+//! | TCP tokens exceeding the handshake budget are refused before listening or connecting. | error path that no source file can reach | REQ-0770 | `tests/it/remote.rs::oversized_tokens_are_rejected_before_io` |
+//! | Token files and trimmed token lengths are bounded independently. | error path that no source file can reach | REQ-0770 | `address::tests::token_file_contents_have_a_bounded_size` |
+//!
+//! The transport tests exercise kernel peer checks, permissions, stale and
+//! busy endpoints, malformed frames and handshake deadlines. Native failures
+//! in socket allocation, DNS, Win32 credential and security descriptor APIs,
+//! and resource exhaustion propagate as transport or peer errors; forcing
+//! those APIs to fail portably requires platform fault injection. The
+//! platform-specific tests run on the operating systems that own the APIs.
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -47,6 +83,7 @@ use tokio::net::TcpListener;
 use tokio::time::{Instant, timeout, timeout_at};
 
 mod address;
+pub mod jsonrpc;
 mod remote;
 mod sys;
 mod wire;

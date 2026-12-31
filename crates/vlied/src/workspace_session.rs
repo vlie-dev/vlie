@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::Mutex;
+use rustc_hash::FxHashSet;
 use salsa::Setter as _;
 pub use vlie_salsa::CallCancellation;
 
@@ -23,6 +24,11 @@ use crate::{LoadTimings, Loaded, Sources, load_with_sharing};
 pub(crate) mod editor;
 mod script;
 pub use script::{EditorRun, RunSource, run_script_with_editor};
+
+#[cfg(test)]
+thread_local! {
+    static HOOK_CANONICALIZATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// Lookup callback finding a warm sibling base snapshot in `partition` whose
 /// root differs from `root`.
@@ -59,7 +65,7 @@ impl AsyncWatcher {
         let ready = Arc::new(Mutex::new(None));
         let cancel_flag = Arc::clone(&cancelled);
         let ready_slot = Arc::clone(&ready);
-        let _ = std::thread::Builder::new()
+        let started = std::thread::Builder::new()
             .name("vlie-watch-init".to_owned())
             .spawn(move || {
                 if cancel_flag.load(Ordering::Acquire) {
@@ -67,11 +73,15 @@ impl AsyncWatcher {
                 }
                 let (sender, receiver) =
                     vlie_vfs::disk_channel(vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY);
-                let Ok(mut watcher) =
-                    NativeWatcher::forwarding(sender, move |path| reader.concerns(path))
-                else {
-                    return;
-                };
+                let mut watcher =
+                    match NativeWatcher::forwarding(sender, move |path| reader.concerns(path)) {
+                        Ok(watcher) => watcher,
+                        Err(error) => {
+                            tracing::warn!(%error, "cannot initialize the workspace watcher; \
+                             calls verify disk state by scanning");
+                            return;
+                        }
+                    };
                 for root in &roots {
                     if cancel_flag.load(Ordering::Acquire) {
                         return;
@@ -84,10 +94,15 @@ impl AsyncWatcher {
                         );
                     }
                 }
+                let mut ready = ready_slot.lock();
                 if !cancel_flag.load(Ordering::Acquire) {
-                    *ready_slot.lock() = Some((watcher, receiver));
+                    *ready = Some((watcher, receiver));
                 }
             });
+        if let Err(error) = started {
+            tracing::warn!(%error, "cannot start the workspace watcher; \
+                 calls verify disk state by scanning");
+        }
         Self { cancelled, ready }
     }
 
@@ -190,13 +205,10 @@ impl WorkspaceSession {
     /// Discard any loaded database, watcher, and interner references while
     /// preserving this session's daemon sharing hooks.
     pub fn reset_retained(&mut self) {
-        self.loaded = None;
+        self.hibernate();
         self.settings = None;
-        self.watcher = None;
-        self.archive_stamps.clear();
         self.cancellation = None;
         self.probe = None;
-        self.release_interned();
     }
 
     /// Release all interner references held by this session and prune dead
@@ -225,13 +237,11 @@ impl WorkspaceSession {
     }
 
     /// Attach the CLI call to an editor's main loop when it serves this root.
+    /// Ending the attachment also releases any temporary disk fallback.
     pub fn set_editor(&mut self, editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>) {
-        if editor.is_some() {
-            self.loaded = None;
+        if editor.is_some() || (self.editor.is_some() && self.is_loaded()) {
+            self.hibernate();
             self.settings = None;
-            self.watcher = None;
-            self.archive_stamps.clear();
-            self.release_interned();
         }
         self.editor = editor;
     }
@@ -263,42 +273,42 @@ impl WorkspaceSession {
         paths: &[PathBuf],
         supplied: &[(PathBuf, Arc<str>)],
     ) -> Vec<(PathBuf, Arc<str>)> {
-        let mut buffers = supplied.to_vec();
+        let canonical = |path: &Path| {
+            #[cfg(test)]
+            HOOK_CANONICALIZATIONS.with(|count| count.set(count.get() + 1));
+            Vfs::canonical_path(path)
+        };
+        let mut buffers: Vec<_> = supplied
+            .iter()
+            .map(|(path, text)| (canonical(path), Arc::clone(text)))
+            .collect();
+        let mut seen: FxHashSet<_> = buffers.iter().map(|(path, _)| path.clone()).collect();
         let root = Vfs::canonical_path(project_root);
-        if let Some(loaded) = &self.loaded
-            && loaded.project_root == root
-        {
-            for path in paths {
-                let path = Vfs::canonical_path(path);
-                if buffers.iter().any(|(existing, _)| existing == &path) {
+        let loaded = self
+            .loaded
+            .as_ref()
+            .filter(|loaded| loaded.project_root == root);
+        let mut missing = FxHashSet::default();
+        for path in paths {
+            let path = canonical(path);
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            if let Some(loaded) = loaded
+                && let Some(id) = loaded.vfs.lookup(&path)
+                && !loaded.vfs.has_overlay(id)
+                && let Some(file) = loaded.db.lookup_file(id)
+            {
+                let text = file.content(&loaded.db);
+                if !loaded.vfs.disk_reader().read(&path)
+                    .is_ok_and(|disk| matches!(disk, vlie_vfs::DiskRead::Loaded { content, .. } if content == *text))
+                {
+                    buffers.push((path, Arc::clone(text)));
                     continue;
                 }
-                if let Some(id) = loaded.vfs.lookup(&path)
-                    && !loaded.vfs.has_overlay(id)
-                    && let Some(file) = loaded.db.lookup_file(id)
-                {
-                    let text = file.content(&loaded.db);
-                    if loaded
-                        .vfs
-                        .disk_reader()
-                        .read(&path)
-                        .is_ok_and(|disk| matches!(disk, vlie_vfs::DiskRead::Loaded { content, .. } if content == *text))
-                    {
-                        continue;
-                    }
-                    buffers.push((path, Arc::clone(text)));
-                }
             }
+            missing.insert(path);
         }
-        let missing: Vec<_> = paths
-            .iter()
-            .filter(|path| {
-                !buffers
-                    .iter()
-                    .any(|(existing, _)| existing == &Vfs::canonical_path(path))
-            })
-            .cloned()
-            .collect();
         if !missing.is_empty()
             && let Some(from_git) = crate::scope::hook_baseline_buffers(project_root, &missing)
         {
@@ -502,7 +512,7 @@ impl WorkspaceSession {
                     },
                 );
                 self.retention = Some(retention);
-                (sharing.publish_sibling)(Some(base));
+                (sharing.publish_sibling)(base);
                 sharing.interner.prune(partition);
             }
             // Reload the validated extension sources and configuration. The
@@ -586,9 +596,9 @@ impl WorkspaceSession {
                 warm: true,
             });
         }
-        // Release any previous database and interner references before a cold load.
-        self.loaded = None;
-        self.release_interned();
+        // Release the previous workspace's resources even if the cold load fails.
+        self.hibernate();
+        self.settings = None;
         let hashes = vlie_workspace::ArchiveStamp::before_load(&settings.root);
         let (loaded, timings, shared_state) = load_with_sharing(
             root,
@@ -607,7 +617,7 @@ impl WorkspaceSession {
             self.delta_files = shared_state.delta_files;
             self.retention = Some(shared_state.retention);
             if let Some(sharing) = &self.sharing {
-                (sharing.publish_sibling)(Some(shared_state.sibling_base));
+                (sharing.publish_sibling)(shared_state.sibling_base);
             }
         }
         if self.retain_watcher {
@@ -730,11 +740,6 @@ impl WorkspaceSession {
         self.delta_files
     }
 
-    /// Repository group identifier of this session, once loaded.
-    pub fn repo_group(&self) -> Option<vlie_workspace::RepoGroupId> {
-        self.repo_group
-    }
-
     /// Drop the database and the watcher. The session keeps its root and the
     /// identities of its project model and configuration, and the next call
     /// loads it again from disk, the workspace store and the stub cache.
@@ -756,8 +761,7 @@ impl WorkspaceSession {
 
 impl Drop for WorkspaceSession {
     fn drop(&mut self) {
-        self.loaded = None;
-        self.release_interned();
+        self.hibernate();
     }
 }
 

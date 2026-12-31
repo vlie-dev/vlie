@@ -3,164 +3,27 @@
 
 //! The editor-owned state that survives the daemon connection.
 
-use std::collections::BTreeMap;
-use std::io;
+use std::collections::{BTreeMap, VecDeque};
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
+use vlie_ipc::jsonrpc::{Frame, Id, encode};
 
-/// Buffers partial frames until a complete wire message is available.
-#[derive(Default)]
-pub(super) struct Frames {
-    bytes: Vec<u8>,
-}
-
-/// The envelope of an LSP message. Raw values skip nested JSON without
-/// constructing a recursive tree or imposing the Value recursion limit.
-#[derive(serde::Deserialize)]
-pub(super) struct Envelope<'a> {
-    jsonrpc: String,
-    /// An absent method identifies a response.
-    pub(super) method: Option<String>,
-    #[serde(borrow, default, deserialize_with = "present_raw")]
-    id: Option<&'a serde_json::value::RawValue>,
-    #[serde(borrow, default, deserialize_with = "present_raw")]
-    /// Untouched request or notification parameters.
-    pub(super) params: Option<&'a serde_json::value::RawValue>,
-    #[serde(borrow, default, deserialize_with = "present_raw")]
-    /// Untouched successful-response payload.
-    pub(super) result: Option<&'a serde_json::value::RawValue>,
-    #[serde(borrow, default, deserialize_with = "present_raw")]
-    /// Untouched error-response payload.
-    pub(super) error: Option<&'a serde_json::value::RawValue>,
-}
-
-fn present_raw<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<&'de serde_json::value::RawValue>, D::Error> {
-    serde::Deserialize::deserialize(deserializer).map(Some)
-}
-
-impl Envelope<'_> {
-    /// Decode the small JSON-RPC identifier, preserving its value.
-    pub(super) fn id(&self) -> io::Result<Option<Value>> {
-        self.id
-            .map(|id| serde_json::from_str(id.get()).map_err(io::Error::other))
-            .transpose()
-    }
-}
-
-/// Owns the exact frame, including its original headers and body.
-#[derive(Debug)]
-pub(super) struct WireMessage {
-    bytes: Vec<u8>,
-    body_start: usize,
-}
-
-impl WireMessage {
-    /// Read the shallow envelope without decoding the nested values.
-    pub(super) fn envelope(&self) -> io::Result<Envelope<'_>> {
-        let envelope: Envelope<'_> = serde_json::from_slice(&self.bytes[self.body_start..])?;
-        if envelope.jsonrpc != "2.0" {
-            return Err(io::Error::other("invalid LSP JSON-RPC version"));
-        }
-        Ok(envelope)
-    }
-
-    /// Deserialize only the select messages whose contents the bridge owns.
-    pub(super) fn value(&self) -> io::Result<Value> {
-        Ok(serde_json::from_slice(&self.bytes[self.body_start..])?)
-    }
-
-    /// Forward the frame unchanged.
-    pub(super) fn into_bytes(self) -> Vec<u8> {
-        self.bytes
-    }
-
-    /// Rewrite just the top-level ID, keeping every other JSON byte intact.
-    pub(super) fn with_id(&self, replacement: &Value) -> io::Result<Vec<u8>> {
-        let envelope = self.envelope()?;
-        let id = envelope
-            .id
-            .ok_or_else(|| io::Error::other("missing request ID"))?
-            .get();
-        // RawValue borrows its original JSON substring from the frame.
-        let start = id.as_ptr() as usize - self.bytes.as_ptr() as usize;
-        let end = start + id.len();
-        let replacement = replacement.to_string();
-        let mut body = Vec::new();
-        body.extend_from_slice(&self.bytes[self.body_start..start]);
-        body.extend_from_slice(replacement.as_bytes());
-        body.extend_from_slice(&self.bytes[end..]);
-        let headers =
-            std::str::from_utf8(&self.bytes[..self.body_start - 4]).map_err(io::Error::other)?;
-        let mut bytes = Vec::new();
-        for header in headers.split("\r\n") {
-            let (name, _) = header
-                .split_once(": ")
-                .ok_or_else(|| io::Error::other("invalid LSP frame header"))?;
-            if name.eq_ignore_ascii_case("Content-Length") {
-                bytes.extend_from_slice(format!("{name}: {}\r\n", body.len()).as_bytes());
-            } else {
-                bytes.extend_from_slice(header.as_bytes());
-                bytes.extend_from_slice(b"\r\n");
-            }
-        }
-        bytes.extend_from_slice(b"\r\n");
-        bytes.extend_from_slice(&body);
-        Ok(bytes)
-    }
-}
-
-impl Frames {
-    /// Append the next transport chunk.
-    pub(super) fn extend(&mut self, bytes: &[u8]) {
-        self.bytes.extend_from_slice(bytes);
-    }
-
-    /// Extract one complete frame, retaining any unfinished frame.
-    pub(super) fn next(&mut self) -> io::Result<Option<WireMessage>> {
-        let Some(end) = self.bytes.windows(4).position(|bytes| bytes == b"\r\n\r\n") else {
-            return Ok(None);
-        };
-        let headers = std::str::from_utf8(&self.bytes[..end]).map_err(io::Error::other)?;
-        let mut length = None;
-        for header in headers.split("\r\n") {
-            let (name, value) = header
-                .split_once(": ")
-                .ok_or_else(|| io::Error::other("invalid LSP frame header"))?;
-            if name.eq_ignore_ascii_case("Content-Length") {
-                if length.is_some() {
-                    return Err(io::Error::other("duplicate LSP content length"));
-                }
-                length = Some(value.parse::<usize>().map_err(io::Error::other)?);
-            }
-        }
-        let length = length.ok_or_else(|| io::Error::other("missing LSP content length"))?;
-        let start = end + 4;
-        let end = start
-            .checked_add(length)
-            .ok_or_else(|| io::Error::other("invalid LSP length"))?;
-        if self.bytes.len() < end {
-            return Ok(None);
-        }
-        let bytes = self.bytes.drain(..end).collect();
-        Ok(Some(WireMessage {
-            bytes,
-            body_start: start,
-        }))
-    }
-}
-
-/// Frame JSON bytes for the LSP stream.
-pub(super) fn frame_bytes(body: &[u8]) -> Vec<u8> {
-    let mut bytes = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
-    bytes.extend_from_slice(body);
-    bytes
+/// The frame around `message` with only its ID rewritten, which `envelope_id` was read from. Every
+/// other JSON byte stays as it is, however deeply the payloads nest.
+pub(super) fn with_id(message: &Frame, envelope_id: Id<'_>, replacement: &Value) -> Vec<u8> {
+    let id = envelope_id.raw();
+    // The ID borrows its text from the message.
+    let start = id.as_ptr() as usize - message.body.as_ptr() as usize;
+    let mut body = message.body[..start].to_vec();
+    body.extend_from_slice(replacement.to_string().as_bytes());
+    body.extend_from_slice(&message.body[start + id.len()..]);
+    encode(&body)
 }
 
 /// Frame a JSON message for the LSP stream.
 pub(super) fn frame(message: &Value) -> Vec<u8> {
-    frame_bytes(message.to_string().as_bytes())
+    encode(message.to_string().as_bytes())
 }
 
 /// Build a notification with its owned parameters.
@@ -168,6 +31,59 @@ pub(super) fn notification(method: &str, params: Value) -> Value {
     let mut message = json!({"jsonrpc":"2.0","method":method});
     message["params"] = params;
     message
+}
+
+/// Active JSON-RPC identifiers, retired once in their activation order.
+#[derive(Default)]
+pub(super) struct ActiveIds {
+    ids: FxHashMap<Value, VecDeque<u64>>,
+    next: u64,
+}
+
+impl ActiveIds {
+    /// Activate an identifier once until removed or drained.
+    pub(super) fn insert(&mut self, id: &Value) {
+        if !self.ids.contains_key(id) {
+            self.push(id.clone());
+        }
+    }
+
+    /// Track every request occurrence, including an ID repeated in flight.
+    pub(super) fn push(&mut self, id: Value) {
+        self.ids.entry(id).or_default().push_back(self.next);
+        self.next += 1;
+    }
+
+    /// Retire the oldest answered request or an ended progress token.
+    pub(super) fn remove(&mut self, id: &Value) {
+        if let Some(active) = self.ids.get_mut(id) {
+            active.pop_front();
+            if active.is_empty() {
+                self.ids.remove(id);
+            }
+        }
+        if self.ids.is_empty() {
+            self.next = 0;
+        }
+    }
+
+    /// Retire the remaining identifiers in activation order.
+    pub(super) fn drain(&mut self) -> impl Iterator<Item = Value> + use<> {
+        // Only disconnect needs ordering; ordinary replies and progress
+        // updates use indexed membership.
+        let mut ordered: Vec<_> = self
+            .ids
+            .drain()
+            .flat_map(|(id, sequences)| {
+                sequences
+                    .into_iter()
+                    .map(move |sequence| (id.clone(), sequence))
+            })
+            .collect();
+        ordered.sort_unstable_by_key(|(_, sequence)| *sequence);
+        self.next = 0;
+        ordered.into_iter().map(|(id, _)| id)
+    }
 }
 
 #[derive(Default)]
@@ -186,14 +102,16 @@ pub(super) struct Mirror {
     initial_folders: Vec<Value>,
     folders: Vec<Value>,
     configuration: Option<Value>,
-    pending: Vec<Value>,
+    pending: ActiveIds,
+    #[cfg(test)]
+    folder_checks: std::cell::Cell<usize>,
 }
 
 impl Mirror {
     /// Record a complete editor message before forwarding any of its bytes.
     pub(super) fn record(&mut self, message: &Value) {
         if let (Some(_), Some(id)) = (message.get("method"), message.get("id")) {
-            self.pending.push(id.clone());
+            self.await_answer(id.clone());
         }
         let params = &message["params"];
         let document = &params["textDocument"];
@@ -239,23 +157,42 @@ impl Mirror {
             }
             Some("workspace/didChangeWorkspaceFolders") => {
                 let event = &params["event"];
-                for folder in event["removed"].as_array().into_iter().flatten() {
-                    if let Some(uri) = folder["uri"].as_str() {
-                        self.folders.retain(|active| active["uri"] != uri);
-                    }
-                }
-                for folder in event["added"].as_array().into_iter().flatten() {
-                    if let Some(uri) = folder["uri"].as_str()
-                        && folder["name"].is_string()
-                        && !self.folders.iter().any(|active| active["uri"] == uri)
-                    {
-                        self.folders.push(folder.clone());
-                    }
-                }
+                let removed: FxHashSet<_> = event["removed"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|folder| folder["uri"].as_str())
+                    .collect();
+                self.folders.retain(|folder| {
+                    folder["uri"]
+                        .as_str()
+                        .is_none_or(|uri| !removed.contains(uri))
+                });
+                let mut active: FxHashSet<_> = self
+                    .folders
+                    .iter()
+                    .filter_map(|folder| folder["uri"].as_str())
+                    .collect();
+                let added: Vec<_> = event["added"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|&folder| {
+                        folder["name"].is_string()
+                            && folder["uri"].as_str().is_some_and(|uri| active.insert(uri))
+                    })
+                    .cloned()
+                    .collect();
+                self.folders.extend(added);
             }
             Some("workspace/didChangeConfiguration") => self.configuration = Some(message.clone()),
             _ => {}
         }
+    }
+
+    /// Expect an answer to the editor's request `id`.
+    pub(super) fn await_answer(&mut self, id: Value) {
+        self.pending.push(id);
     }
 
     /// Whether this response is the original initialization result.
@@ -268,21 +205,22 @@ impl Mirror {
                 == Some(id)
     }
 
-    /// Retire an answered request and learn the negotiated encoding.
+    /// Retire an answered request and learn the negotiated encoding. A refused
+    /// initialization is forgotten, because the editor can send another.
     pub(super) fn answer(&mut self, message: &Value) {
         if message.get("method").is_some() {
             return;
         }
         if let Some(id) = message.get("id") {
-            self.pending.retain(|pending| pending != id);
-            if self
-                .initialize
-                .as_ref()
-                .and_then(|initialize| initialize.get("id"))
-                == Some(id)
-                && !self.initialize_answered
-                && message.get("result").is_some()
-            {
+            self.pending.remove(id);
+            if !self.initializing(id) {
+                return;
+            }
+            if message.get("error").is_some_and(|error| !error.is_null()) {
+                self.initialize = None;
+                self.initial_folders.clear();
+                self.folders.clear();
+            } else if message.get("result").is_some() {
                 self.initialize_answered = true;
                 self.encoding = match message["result"]["capabilities"]["positionEncoding"].as_str()
                 {
@@ -297,7 +235,7 @@ impl Mirror {
     /// End every outstanding editor request exactly once.
     pub(super) fn cancel_pending(&mut self) -> Vec<Value> {
         self.pending
-            .drain(..)
+            .drain()
             .map(|id| {
                 json!({"jsonrpc":"2.0","id":id,
             "error":{"code":-32801,"message":"The daemon connection was lost"}})
@@ -331,13 +269,17 @@ impl Mirror {
             .iter()
             .take_while(|folder| initial.any(|original| original["uri"] == folder["uri"]))
             .count();
+        let kept_uris: FxHashSet<_> = self.folders[..kept]
+            .iter()
+            .map(|folder| &folder["uri"])
+            .collect();
         let removed = self
             .initial_folders
             .iter()
             .filter(|original| {
-                !self.folders[..kept]
-                    .iter()
-                    .any(|folder| folder["uri"] == original["uri"])
+                #[cfg(test)]
+                self.folder_checks.set(self.folder_checks.get() + 1);
+                !kept_uris.contains(&original["uri"])
             })
             .collect();
         (&self.folders[kept..], removed)
@@ -387,8 +329,15 @@ enum Encoding {
 // The bridge has no dependency on the engine. Resolve LSP code units in the
 // mirrored text, clamping positions to line ends and character boundaries.
 fn offset(text: &str, position: &Value, encoding: Encoding) -> Option<usize> {
-    let line = usize::try_from(position["line"].as_u64()?).ok()?;
-    let character = usize::try_from(position["character"].as_u64()?).ok()?;
+    // The server drops a change with a number outside the range of LSP's `uinteger`.
+    let coordinate = |name| {
+        let number = position[name]
+            .as_i64()
+            .and_then(|number| i32::try_from(number).ok())?;
+        usize::try_from(number).ok()
+    };
+    let line = coordinate("line")?;
+    let character = coordinate("character")?;
     let mut breaks = text
         .match_indices(['\r', '\n'])
         .filter(|(index, ch)| *ch == "\n" || text.as_bytes().get(index + 1) != Some(&b'\n'));
@@ -457,6 +406,7 @@ fn apply_changes(document: &mut Value, params: &Value, encoding: Encoding) {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
+    use vlie_ipc::jsonrpc::{Envelope, FrameDecoder};
 
     use super::*;
 
@@ -546,20 +496,32 @@ mod tests {
     #[test]
     fn only_outstanding_requests_are_rejected_after_loss() {
         let mut mirror = Mirror::default();
-        for id in [json!(17), json!("hover"), json!("finished")] {
+        for id in [
+            json!(17),
+            json!("finished"),
+            json!("17"),
+            json!("hover"),
+            json!(17),
+        ] {
             mirror.record(&json!({"jsonrpc":"2.0","id":id,"method":"textDocument/hover"}));
         }
         mirror.answer(&json!({"jsonrpc":"2.0","id":"finished","result":null}));
         let rejected = mirror.cancel_pending();
-        assert_eq!(rejected.len(), 2);
+        assert_eq!(rejected.len(), 4);
         assert_eq!(rejected[0]["id"], 17);
-        assert_eq!(rejected[1]["id"], "hover");
+        assert_eq!(rejected[1]["id"], "17");
+        assert_eq!(rejected[2]["id"], "hover");
+        assert_eq!(rejected[3]["id"], 17);
         assert!(
             rejected
                 .iter()
                 .all(|message| message["error"]["code"] == -32801)
         );
         assert!(mirror.cancel_pending().is_empty());
+        mirror.await_answer(json!(17));
+        mirror.await_answer(json!(17));
+        mirror.answer(&json!({"jsonrpc":"2.0","id":17,"result":null}));
+        assert_eq!(mirror.cancel_pending().len(), 1);
     }
 
     #[test]
@@ -609,21 +571,86 @@ mod tests {
         );
     }
 
+    /// REQ-9810: the mirror leaves out a change the server drops.
+    #[test]
+    fn replay_folder_removals_use_one_lookup_per_initial_folder() {
+        let folders: Vec<_> = (0..256)
+            .map(|index| json!({"uri":format!("file:///folder{index}"),"name":format!("folder{index}")}))
+            .collect();
+        let mut mirror = Mirror::default();
+        mirror.record(&json!({"id":1,"method":"initialize","params":{"workspaceFolders":folders}}));
+        let removed = [folders[1].clone(), folders[128].clone()];
+        let added = [
+            folders[1].clone(),
+            folders[1].clone(),
+            folders[2].clone(),
+            json!({"uri":"file:///invalid", "name":42}),
+        ];
+        mirror.record(&notification(
+            "workspace/didChangeWorkspaceFolders",
+            json!({"event":{
+                "removed":[&removed[0], &removed[1], &removed[0], {"uri":42}],
+                "added":added
+            }}),
+        ));
+        let replay = mirror.replay();
+        assert_eq!(replay[0]["params"]["event"]["removed"], json!(removed));
+        assert_eq!(replay[0]["params"]["event"]["added"], json!([folders[1]]));
+        assert_eq!(mirror.folder_checks.get(), 256);
+    }
+
     #[test]
     fn frames_survive_arbitrary_chunk_boundaries() {
         let message = notification("test", json!("😀"));
         let bytes = frame(&message);
-        let mut frames = Frames::default();
+        let mut frames = FrameDecoder::default();
         for byte in &bytes[..bytes.len() - 1] {
-            frames.extend(&[*byte]);
-            assert!(frames.next().unwrap().is_none());
+            frames.push(&[*byte]);
+            assert!(frames.next_frame().unwrap().is_none());
         }
-        frames.extend(&bytes[bytes.len() - 1..]);
-        frames.extend(&bytes);
-        assert_eq!(frames.next().unwrap().unwrap().into_bytes(), bytes);
-        assert_eq!(frames.next().unwrap().unwrap().value().unwrap(), message);
-        assert!(frames.next().unwrap().is_none());
+        frames.push(&bytes[bytes.len() - 1..]);
+        frames.push(&bytes);
+        assert_eq!(
+            frames.next_frame().unwrap().unwrap().body,
+            message.to_string().as_bytes()
+        );
+        assert_eq!(
+            frames.next_frame().unwrap().unwrap().body,
+            message.to_string().as_bytes()
+        );
+        assert!(frames.next_frame().unwrap().is_none());
     }
+
+    #[test]
+    fn a_change_past_the_range_of_a_uinteger_is_not_mirrored() {
+        for (character, text) in [
+            (i32::MAX.unsigned_abs(), "AB"),
+            (1 << 31, "A"),
+            (u32::MAX, "A"),
+        ] {
+            let mut mirror = Mirror::default();
+            mirror.record(&notification(
+                "textDocument/didOpen",
+                json!({"textDocument":{
+                    "uri":"file:///A.java","languageId":"java","version":1,"text":"A"
+                }}),
+            ));
+            let position = json!({"line": 0, "character": character});
+            mirror.record(&notification(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": {"uri": "file:///A.java", "version": 2},
+                    "contentChanges": [{"range": {"start": position, "end": position}, "text": "B"}]
+                }),
+            ));
+            assert_eq!(
+                mirror.replay()[0]["params"]["textDocument"]["text"],
+                text,
+                "{character}"
+            );
+        }
+    }
+
     #[test]
     fn trace_null_range_and_refresh_capabilities_are_mirrored() {
         let mut mirror = Mirror::default();
@@ -650,23 +677,25 @@ mod tests {
         let body = format!(
             r#"{{ "jsonrpc":"2.0", "id":7, "method":"workspace/test", "params":{nested} }}"#
         );
-        let bytes = frame_bytes(body.as_bytes());
-        let mut frames = Frames::default();
-        frames.extend(&bytes);
-        let message = frames.next().unwrap().unwrap();
-        assert_eq!(message.envelope().unwrap().id().unwrap(), Some(json!(7)));
+        let mut frames = FrameDecoder::default();
+        frames.push(&encode(body.as_bytes()));
+        let message = frames.next_frame().unwrap().unwrap();
+        let Envelope::Request { id, .. } = Envelope::read(&message).unwrap() else {
+            panic!("a request");
+        };
+        assert_eq!(id.to_value(), 7);
+        let rewritten = body.replacen("\"id\":7", "\"id\":\"replacement\"", 1);
         assert_eq!(
-            message.with_id(&json!("replacement")).unwrap(),
-            frame_bytes(
-                body.replacen("\"id\":7", "\"id\":\"replacement\"", 1)
-                    .as_bytes()
-            )
+            with_id(&message, id, &json!("replacement")),
+            encode(rewritten.as_bytes())
         );
-        assert_eq!(message.into_bytes(), bytes);
+        assert_eq!(message.body, body.as_bytes());
     }
 
     #[test]
     fn malformed_frames_are_rejected() {
+        use vlie_ipc::jsonrpc::MAX_HEADER;
+
         for bad in [
             b"Content-Type: application/vscode-jsonrpc\r\n\r\n{}".as_slice(),
             b"Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}".as_slice(),
@@ -674,9 +703,26 @@ mod tests {
             b"Content-Length: 18446744073709551615\r\n\r\n{}".as_slice(),
             b"BadHeader\r\n\r\n{}".as_slice(),
         ] {
-            let mut frames = Frames::default();
-            frames.extend(bad);
-            assert!(frames.next().is_err(), "{bad:?}");
+            let mut frames = FrameDecoder::default();
+            frames.push(bad);
+            assert!(frames.next_frame().is_err(), "{bad:?}");
+        }
+        let mut frames = FrameDecoder::default();
+        frames.push(&vec![b'x'; MAX_HEADER + 4]);
+        assert!(frames.next_frame().is_err());
+        let mut frames = FrameDecoder::default();
+        frames.push(b"Content-Length: 67108865\r\n\r\n");
+        assert!(frames.next_frame().is_err());
+
+        let mut header = b"Content-Length: 2\r\nX-Test: ".to_vec();
+        header.resize(MAX_HEADER, b'x');
+        header.extend_from_slice(b"\r\n\r\n{}");
+        for split in MAX_HEADER..MAX_HEADER + 4 {
+            let mut frames = FrameDecoder::default();
+            frames.push(&header[..split]);
+            assert!(frames.next_frame().unwrap().is_none());
+            frames.push(&header[split..]);
+            assert_eq!(frames.next_frame().unwrap().unwrap().body, b"{}");
         }
     }
 
@@ -687,9 +733,9 @@ mod tests {
             bodies in proptest::collection::vec("[a-zA-Z0-9 _é中😀]{0,32}", 1..5),
             chunk_sizes in proptest::collection::vec(1usize..17usize, 1..32),
         ) {
-            let mut probe = Frames::default();
-            probe.extend(&arbitrary);
-            while let Ok(Some(_)) = probe.next() {}
+            let mut probe = FrameDecoder::default();
+            probe.push(&arbitrary);
+            while let Ok(Some(_)) = probe.next_frame() {}
 
             let messages: Vec<Value> = bodies
                 .iter()
@@ -700,24 +746,22 @@ mod tests {
                 stream.extend_from_slice(&frame(message));
             }
 
-            let mut whole = Frames::default();
-            whole.extend(&stream);
-            let mut expected = Vec::new();
-            while let Some(msg) = whole.next().unwrap() {
-                expected.push(msg.into_bytes());
-            }
+            let expected: Vec<_> = messages
+                .iter()
+                .map(|message| message.to_string().into_bytes())
+                .collect();
 
-            let mut chunked = Frames::default();
+            let mut chunked = FrameDecoder::default();
             let mut actual = Vec::new();
             let mut pos = 0;
             let mut step = 0;
             while pos < stream.len() {
                 let len = chunk_sizes[step % chunk_sizes.len()].min(stream.len() - pos);
-                chunked.extend(&stream[pos..pos + len]);
+                chunked.push(&stream[pos..pos + len]);
                 pos += len;
                 step += 1;
-                while let Some(msg) = chunked.next().unwrap() {
-                    actual.push(msg.into_bytes());
+                while let Some(message) = chunked.next_frame().unwrap() {
+                    actual.push(message.body);
                 }
             }
             prop_assert_eq!(actual, expected);

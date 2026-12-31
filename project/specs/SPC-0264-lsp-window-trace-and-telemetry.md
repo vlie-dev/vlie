@@ -2,7 +2,7 @@
 id: SPC-0264
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-31
 states:
   [
     REQ-8796,
@@ -27,10 +27,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                      |
-| Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `sync.rs`, `crates/vlie-common/src/context.rs`, and `crates/vlied/src/logging.rs` (`init`) |
+| Field          | Value                                                                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                          |
+| Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/vlie-common/src/context.rs`, and `crates/vlied/src/logging.rs` (`init`) |
 
 All LSP window channels (`window/logMessage`, `window/showMessage`,
 `window/showMessageRequest`, `window/showDocument`, work-done progress,
@@ -38,6 +38,19 @@ All LSP window channels (`window/logMessage`, `window/showMessage`,
 stderr/`ClientLog` tracing pipeline are implemented.
 
 ## Scope
+
+LSP 3.18 wire definitions:
+[window features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#windowFeatures),
+[work-done progress](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workDoneProgress),
+[set trace](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#setTrace),
+[log trace](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#logTrace),
+[telemetry/event](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#telemetry_event),
+[window/showMessage](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessage),
+[window/showMessageRequest](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessageRequest),
+[window/logMessage](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_logMessage),
+[window/showDocument](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showDocument),
+[window/workDoneProgress/create](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_workDoneProgress_create),
+[window/workDoneProgress/cancel](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_workDoneProgress_cancel).
 
 This specification defines how `vlie lsp` communicates out-of-band
 status, failures, prompts, progress, logs, traces, and opt-in telemetry
@@ -61,7 +74,7 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 | ------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `window/logMessage`                        | `log_error`, `log_warning`, `log_debug`                      | Logs recovered failures (`Error`, `REQ-9822`, including internal-error diagnostics `J90001` and `K90001` emitted by `delivery::log_internal_errors`), non-fatal warnings (`Warning`), and trace-gated debug lines (`Debug`, only when trace != `Off`)                                                                                |
 | `window/showMessage`                       | `show_once`, `show_warning`, `show_error`, `clear_condition` | Shows session-degrading and incomplete-sync warnings once per condition (`REQ-9823`). Reports rejected active sync failure requests and notification or event handler panics at `Error` (`REQ-9823`, `REQ-9942`). Limits snapshot-guard warnings when the guard cancels analysis three or more times within 60 seconds (`REQ-8796`). |
-| `window/showMessageRequest`                | `ask_to_sync`, `ask_to_first_sync`                           | Prompts **Sync** / **Not now** on build-file changes in ask mode, deduplicated by `(path, ContentHash)` (`REQ-9824`), for never-synced folders (REQ-9953), and **Show Log** / **Retry** on failed syncs (`REQ-9822`, `REQ-9823`).                                                                                                    |
+| `window/showMessageRequest`                | `build_sync::changed`, `ask_to_first_sync`                   | Prompts **Sync** / **Not now** on build-file changes in ask mode, deduplicated by physical build-input observation (`REQ-9824`), for never-synced folders (REQ-9953), and **Show Log** / **Retry** on failed syncs (`REQ-9822`, `REQ-9823`).                                                                                         |
 | `window/showDocument`                      | `show_document`                                              | Requests the editor to open and focus a URI returned by a command such as `vlie.openBuildFile` (`REQ-9825`)                                                                                                                                                                                                                          |
 | `window/workDoneProgress/*` & `$/progress` | `start_progress`, `Progress`                                 | Creates cancellable `vlie/<n>` progress tokens when the client declares `window.workDoneProgress` and handles `window/workDoneProgress/cancel` (`REQ-9826`)                                                                                                                                                                          |
 | `$/logTrace` & `$/setTrace`                | `trace`, `SharedTrace`, `ClientLog`                          | Follows `initialize.trace` and `$/setTrace` (`Off`, `Messages`, `Verbose`), silent at `Off` (`REQ-9821`)                                                                                                                                                                                                                             |
@@ -85,9 +98,9 @@ The LSP bridge logs reconnects to its own stderr and ends work-done
 progress from a lost daemon connection before replaying the editor state
 (SPC-0755).
 
-- **Sessions of one process (`logging.rs::Scope`)**: The daemon serves
-  several sessions in one process (`SPC-0755`). Each session has a
-  `Scope`, which carries the session's stderr and is the context
+- **Sessions of one process (`logging/scope.rs::Scope`)**: The daemon
+  serves several sessions in one process (`SPC-0755`). Each session has
+  a `Scope`, which carries the session's stderr and is the context
   (`vlie_common::context`) of the threads that work for it. Work that a
   session hands to another thread takes the context along: each poll of
   a session task on the shared runtime, executor jobs, the analysis
@@ -149,16 +162,20 @@ progress from a lost daemon connection before replaying the editor state
   also run during subscriber delivery.
 - **Trace forwarding (`logging.rs::ClientLog`, `REQ-9956`)**: Every
   other tracing event admitted by the filter — except targets starting
-  with `async_lsp`, which would infinitely re-log `$/logTrace` itself,
-  and the daemon's — is forwarded to the session it belongs to when that
-  session's `SharedTrace` is `Messages` or `Verbose`. Logs forward to
-  `$/logTrace` rather than `window/logMessage` because debug logs would
-  bury `REQ-9822` recovered-failure messages and could not be silenced
-  by the client's trace level. A thread-local `SENDING` guard prevents
+  with `async_lsp` or `vlie_lsp::wire`, which carry each message and
+  would infinitely re-log `$/logTrace` itself, and the daemon's — is
+  forwarded to the session it belongs to when that session's
+  `SharedTrace` is `Messages` or `Verbose`. Logs forward to `$/logTrace`
+  rather than `window/logMessage` because debug logs would bury
+  `REQ-9822` recovered-failure messages and could not be silenced by the
+  client's trace level. A thread-local `SENDING` guard prevents
   recursive logging.
 - `ClientLog` skips event formatting entirely when the event's session
   traces at `Off`, and detaches closed sessions via `Attached` drop
-  because `Off` sessions never attempt or fail a send.
+  because `Off` sessions never attempt or fail a send. Logging takes
+  owned handles to matching sessions before it formats or delivers an
+  event. It releases the session registry before any client send or
+  fallback stderr write.
 - `message` formats as `<LEVEL> <message>`.
 - At `Verbose`, `verbose` carries `<target>` followed by `name=value`
   event fields; at `Messages`, `verbose` is omitted.
@@ -195,32 +212,57 @@ progress from a lost daemon connection before replaying the editor state
   `vlie/syncStatus`, including on cancellation and for clients without
   work-done progress support. The payload and editor handling are
   defined in `SPC-0880`.
-- **Build-file sync (`workspace.rs`, `window.rs`, `sync.rs`, `REQ-9824`,
-  `REQ-0756`, `REQ-0757`)**: Every build-file sync path checks
-  `ServerState::is_folder_trusted` before prompting or spawning a sync
-  job. For an untrusted folder (either
-  `initializationOptions.trusted: false` or omitted and absent from
-  `trust.toml`), the server logs the refusal via `window/logMessage`
-  (`Error`), with its remedy (`SPC-0160`), and neither prompts nor
-  spawns a build process. For a trusted folder, when a watched build
-  file changes on disk and `vlie.sync` is `"ask"` (default),
-  `window::ask_to_sync` prompts once per `(path, ContentHash)`;
-  accepting `"Sync"` emits `SyncAccepted(root)`, while declining or
-  ignoring leaves the hash recorded so the server does not re-prompt
-  until the file changes again. On receipt of `SyncAccepted`, the server
-  checks that the folder still belongs to the workspace and is trusted;
-  a progress reply for a superseded or removed sync ends with
-  "Cancelled" without running its build. When `vlie.sync` is
-  `"automatic"` in a trusted folder, `workspace.rs` emits
-  `SyncAccepted(root)` immediately. Whatever the user answers, and in an
-  untrusted folder, the changed build file carries the stale-model
-  diagnostic until a sync (`SPC-0262`, `REQ-1132`). `sync.rs` forwards
-  `ServerState::client_trust` into `SyncOptions::with_trust_policy` so
-  `vlie_project::sync` enforces the same trust gate before running
-  Gradle, Maven, or Bazel. All sync requests read the workspace `[sync]`
-  settings (`SPC-0770`), including offline mode and the build timeout.
-  Bazel re-sync uses the shared incremental extraction mechanism in
-  `SPC-0160` when the published model and changed build files permit it.
+- **Build-file sync (`workspace.rs`, `window/build_sync.rs`, `sync.rs`,
+  `REQ-9824`, `REQ-0756`, `REQ-0757`)**: Watcher reports schedule an
+  owned disk-only check through `executor::on_disk` (SPC-0260). The
+  worker resolves physical paths, verifies admission through build
+  discovery and its directory rules, probes folder trust and streams
+  raw-byte hashes of the reported regular files using
+  `vlie_project::hash_build_input` (SPC-0160). An untrusted folder
+  (either `initializationOptions.trusted: false` or omitted and absent
+  from `trust.toml`) logs the refusal via `window/logMessage` (`Error`),
+  with its remedy, and neither prompts nor spawns a build process.
+  Delivery validates the connection, workspace and watch generation,
+  folder membership and trust policy. For a trusted folder the current
+  `vlie.sync` setting decides the effect: `"ask"` (default) sends
+  **Sync** / **Not now**, and `"automatic"` emits `SyncAccepted(root)`.
+  The shared workspace owns the most recent observation per folder and
+  physical build-input path. Duplicate observations of the same regular
+  bytes or of an absent file produce one effect. A missing input prompts
+  once when its earlier membership or observation establishes a
+  deletion. Recreation, even with identical bytes, starts a new digest
+  history. An unreadable input logs a warning and preserves the last
+  known content; a non-regular input logs a warning and ends that digest
+  history. Ordinary directory reports in build plugin trees are ignored,
+  including on directory creation. A known file replaced by a directory
+  is a non-regular input. Neither read failure is treated as empty
+  content. Accepted discovery of the live build inputs retires
+  observations for paths that leave membership, and folder removal
+  releases its entries. An older check of a retired path cannot recreate
+  an entry, even if that path joins again. A deletion already in flight
+  can be announced once without retaining the retired path. A newer
+  report from the same connection invalidates older checks, which cannot
+  overwrite the observation. The disconnect of one connection releases
+  its checks and removes departing folders from the scopes of surviving
+  checks. When indexing advances the watch generation, live reports
+  enter new disk admission through their original connections and
+  surviving root scopes, keeping the report's order and retirement
+  fences. Results from different connections are ordered by the shared
+  physical-path observation. A refusal on one connection does not
+  supersede another connection's authorized check (SPC-0266). Accepting
+  `"Sync"` emits `SyncAccepted(root)`; declining or ignoring leaves the
+  observation recorded. On receipt of `SyncAccepted`, the server checks
+  that the folder still belongs to the workspace and is trusted; a
+  progress reply for a superseded or removed sync ends with "Cancelled"
+  without running its build. Whatever the user answers, and in an
+  untrusted folder, the model's stale diagnostic remains until a sync
+  (SPC-0262, REQ-1132). `sync.rs` forwards `ServerState::client_trust`
+  into `SyncOptions::with_trust_policy` so `vlie_project::sync` enforces
+  the same trust gate before running Gradle, Maven, or Bazel. All sync
+  requests read the workspace `[sync]` settings (SPC-0770), including
+  offline mode and the build timeout. Bazel re-sync uses the shared
+  incremental extraction mechanism in SPC-0160 when the published model
+  and changed build files permit it.
 - **First sync (`sync.rs::offer_first_syncs`, `REQ-9953`)**: The folders
   of the session at `initialized`, and each folder
   `workspace/didChangeWorkspaceFolders` adds, are checked as they join,
@@ -252,7 +294,12 @@ progress from a lost daemon connection before replaying the editor state
   token's `AtomicBool`, which long-running loops (such as workspace
   indexing in `server/indexing.rs`) poll between phases. If the client
   lacks work-done progress support or refuses token creation, the work
-  runs with a silent `Progress`.
+  runs with a silent `Progress`. The active cancellation registry also
+  covers silent work. A completed progress removes its cancellation
+  entry immediately. Reporting and ending a progress serialize on its
+  registration, so a stale worker cannot enqueue a report after its end.
+  Dropping the final owner of unfinished progress releases the entry.
+  Session teardown cancels all remaining entries.
 - **Telemetry privacy by type (`window.rs::TelemetryEvent`, `REQ-9828`,
   `REQ-9829`)**: `TelemetryEvent` contains only four fields —
   `event: &'static str`, `version: &'static str`,
@@ -265,11 +312,11 @@ progress from a lost daemon connection before replaying the editor state
 
 ## Failure paths
 
-| Source                                          | Current behavior                                                                       |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Client refuses `window/workDoneProgress/create` | Work runs immediately with a silent `Progress` (`token: None`)                         |
-| Client lacks `window.workDoneProgress`          | Work runs immediately without progress notifications                                   |
-| Build-file sync prompt unanswered or declined   | The server records `(path, ContentHash)` and asks again when the file content changes. |
-| Failure prompt unanswered or dismissed          | The folder stays in the failed condition until a later sync publishes a model.         |
-| `window/showDocument` fails or is rejected      | Logged as a warning via `tracing::warn!`; command already returned `null`              |
-| Invalid `VLIE_LOG` / `RUST_LOG` filter          | Warning printed once to stderr; falls back to `warn`                                   |
+| Source                                                               | Current behavior                                                                                                        |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Client refuses `window/workDoneProgress/create`                      | Work runs immediately with a silent `Progress` (`token: None`)                                                          |
+| Client lacks `window.workDoneProgress`                               | Work runs immediately without progress notifications                                                                    |
+| Build-file sync prompt unanswered or declined                        | The workspace retains the last observation of a live physical build input and asks again on a distinct observed change. |
+| Failure prompt unanswered or dismissed                               | The folder stays in the failed condition until a later sync publishes a model.                                          |
+| `window/showDocument` fails, is rejected or returns `success: false` | Reported through `window/logMessage` at Warning; command already returned `null`                                        |
+| Invalid `VLIE_LOG` / `RUST_LOG` filter                               | Warning printed once to stderr; falls back to `warn`                                                                    |

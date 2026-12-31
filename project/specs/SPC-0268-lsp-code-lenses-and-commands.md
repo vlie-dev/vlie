@@ -16,6 +16,7 @@ states:
     REQ-9939,
     REQ-9941,
     REQ-0756,
+    REQ-9825,
   ]
 ---
 
@@ -34,6 +35,13 @@ registry (`workspace/executeCommand`), and server-applied edits
 (`workspace/applyEdit`) via `vlie.applyCodeAction` are all implemented.
 
 ## Scope
+
+LSP 3.18 wire definitions:
+[code lenses](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeLens),
+[execute command](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_executeCommand),
+[apply edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_applyEdit),
+[codeLens/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_resolve),
+[workspace/codeLens/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_refresh).
 
 This specification defines the code lenses `vlie-lsp` displays above
 Java and Kotlin declarations, the commands advertised through
@@ -90,9 +98,11 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
   (`Negotiated::code_lens_resolve_command`), `textDocument/codeLens`
   returns each lens with its `range` and a `ResolveData` payload
   (`ResolveItem::Lens { symbol: SymbolId, counts: LensKind }`), and
-  `codeLens/resolve` computes the locations and attaches the command.
-  Lazy resolution avoids running hundreds of workspace searches before
-  rendering a large file.
+  `codeLens/resolve` computes the locations and attaches the command. A
+  lens with an existing command or a client without command resolve
+  support returns unchanged from the resolve request. Lazy resolution
+  avoids running hundreds of workspace searches before rendering a large
+  file.
 - Otherwise, `textDocument/codeLens` computes counts eagerly in the
   initial response.
 - Every resolved lens attaches command `vlie.showReferences` with title
@@ -107,12 +117,15 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
   payload, it computes the current count directly. After an edit, the
   `SymbolId` must resolve and the current list from
   `vlie_service::lenses::code_lenses` or `library_code_lenses` must
-  contain that symbol at the lens's range in the negotiated position
-  encoding. Otherwise the server returns `-32801 ContentModified` and
-  the client requests a fresh lens list. The
+  contain that symbol with the same lens kind at the lens's range in the
+  negotiated position encoding. Otherwise the server returns
+  `-32801 ContentModified` and the client requests a fresh lens list.
+  The
   [Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs)
   `code_lens_resolve_checks_the_declaration_range_after_edits` covers
   moved and deleted declarations and edits that preserve the range.
+  `code_lens_resolve_rejects_kind_removed_by_edit` covers an
+  implementation lens that disappears while the reference lens remains.
 - **Refresh (`REQ-9840`)**: `vlie_lsp::refresh::Refresh` sends
   `workspace/codeLens/refresh` (coalesced over 50 ms) after
   `Cause::Indexed`, `Cause::ConfigurationChanged`,
@@ -137,7 +150,7 @@ Editor-specific commands belong to each editor integration under
 | `vlie.sync`                | `[documentUri?]`             | Checks `ServerState::is_folder_trusted` for each target folder: logs the trust refusal with its remedy (`SPC-0160`) and starts no build for untrusted folders (`REQ-0756`); emits `SyncAccepted` for trusted folders and reloads once all syncs finish if at least one publishes a model. Completion notices and retry are defined in `SPC-0264`. |
 | `vlie.restart`             | none                         | Emits `RestartRequested` to re-index from disk on the main loop, preserving open-document overlays                                                                                                                                                                                                                                                |
 | `vlie.showReferences`      | `[uri, position, locations]` | Returns `arguments[2]` (the location array) when invoked on the server                                                                                                                                                                                                                                                                            |
-| `vlie.openBuildFile`       | `[documentUri?]`             | Finds the folder's Gradle/Maven build file and opens it via `window/showDocument` (or fails with `RequestFailed`)                                                                                                                                                                                                                                 |
+| `vlie.openBuildFile`       | `[documentUri?]`             | Finds the folder's Gradle, Maven, or Bazel build descriptor on a disk-only job and opens it via `window/showDocument` or returns its location (REQ-9825)                                                                                                                                                                                          |
 | `vlie.explainActionKind`   | `[codeActionKind]`           | Displays the kind's explanation via `window/showMessage` (`Info`), or returns `InvalidParams` if unsupported                                                                                                                                                                                                                                      |
 | `vlie.applyCodeAction`     | `[ResolveData]`              | Recomputes the validated edit on the current document and sends `workspace/applyEdit` (`REQ-9941`)                                                                                                                                                                                                                                                |
 | `vlie.refactorWithOptions` | `[ResolveData]`              | Asks for the action's options, computes the edit on the current document and sends `workspace/applyEdit` (`SPC-0370`)                                                                                                                                                                                                                             |
@@ -145,6 +158,29 @@ Editor-specific commands belong to each editor integration under
 
 The main-loop handler for `RestartRequested` calls `ServerState::reload`
 (`REQ-1305`).
+
+`vlie.sync` and `vlie.openBuildFile` accept an omitted document URI or
+one file URI. A supplied non-file URI, non-string argument or extra
+argument returns `-32602 InvalidParams` before selecting any folder.
+Only the omitted argument selects folders without a document.
+
+The disk worker uses the project crate's `folder_holding` helper, also
+used by `vlie.sync`, to resolve a supplied document to the deepest
+containing folder by physical path. With an omitted argument it searches
+folders in their given order. The preferred regular-file names within
+each folder, in order, are `build.gradle.kts`, `build.gradle`,
+`pom.xml`, `settings.gradle.kts`, `settings.gradle`, `MODULE.bazel`,
+`WORKSPACE.bazel`, `WORKSPACE`, `BUILD.bazel`, and `BUILD`. `WORKSPACE`
+requires an exact-case directory entry. The project crate owns discovery
+and the returned path retains the folder's spelling. A missing
+descriptor answers `RequestFailed`. A capable client receives
+`window/showDocument` and the command answers `null`. Other clients
+receive a location with a zero range. Read-only opening is available in
+untrusted folders. The worker checks trust before and after discovery,
+and the delivery turn validates the captured settings and membership
+without filesystem I/O. A changed trust decision or membership, or
+request cancellation, invalidates the disk result and prevents opening a
+document (`SPC-0260`).
 
 ### Server-applied edits (`crates/vlie-lsp/src/actions.rs::apply`, `REQ-9871`, `REQ-9872`)
 

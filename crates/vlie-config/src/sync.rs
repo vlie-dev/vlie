@@ -48,10 +48,7 @@ pub fn valid_profile(profile: &str) -> bool {
 
 /// Validate a build property name and value.
 pub fn valid_property(name: &str, value: &str) -> bool {
-    !name.is_empty()
-        && !name.contains('=')
-        && !name.chars().any(|c| c.is_whitespace() || c.is_control())
-        && !value.contains('\0')
+    valid_variable(name) && !value.contains('\0')
 }
 
 /// Validate the name of an environment variable.
@@ -67,7 +64,7 @@ pub fn valid_variable(name: &str) -> bool {
 /// Returns the reason the path is not a portable workspace-relative file path.
 pub fn validate_init_script(raw: &str) -> Result<(), &'static str> {
     validate_workspace_relative_path(raw)?;
-    if raw.ends_with(['/', '\\']) || Path::new(raw).file_name().is_none() {
+    if matches!(raw.rsplit(['/', '\\']).next(), None | Some("" | ".")) {
         return Err("expected a file path");
     }
     Ok(())
@@ -143,16 +140,16 @@ pub fn validate_bazel_target_pattern(pattern: &str) -> Result<(), &'static str> 
         if pkg.starts_with('/') || pkg.ends_with('/') {
             return Err("package path must not have leading or trailing '/'");
         }
-        let segments: Vec<&str> = pkg.split('/').collect();
-        for (idx, seg) in segments.iter().enumerate() {
+        let mut segments = pkg.split('/').peekable();
+        while let Some(seg) = segments.next() {
             if seg.is_empty() {
                 return Err("package path must not contain empty segments");
             }
-            if *seg == "." || *seg == ".." {
+            if seg == "." || seg == ".." {
                 return Err("package path must not contain '.' or '..' segments");
             }
-            if *seg == "..." {
-                if idx + 1 != segments.len() {
+            if seg == "..." {
+                if segments.peek().is_some() {
                     return Err("'...' wildcard must be the final package segment");
                 }
                 recursive = true;
@@ -220,6 +217,62 @@ fn validate_bazel_target_name(target: &str) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn init_script_paths_name_files_on_either_platform() {
+        for path in [
+            "init.gradle",
+            "gradle/init.gradle",
+            r"gradle\init.gradle",
+            "./init.gradle",
+        ] {
+            assert_eq!(validate_init_script(path), Ok(()), "{path}");
+        }
+        for path in [
+            "",
+            ".",
+            "gradle/.",
+            r"gradle\.",
+            "gradle/",
+            "gradle\\",
+            "../init.gradle",
+            r"gradle\..\init.gradle",
+            "/init.gradle",
+            r"C:\init.gradle",
+            "init\0.gradle",
+        ] {
+            assert!(validate_init_script(path).is_err(), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn build_arguments_reject_ambiguous_names_and_nul_values() {
+        for name in ["", "a b", "a\n", "a\0", "a=b"] {
+            assert!(!valid_variable(name), "{name:?}");
+            assert!(!valid_property(name, "value"), "{name:?}");
+        }
+        for profile in ["", "a b", "a,b", "a\n", "a\0"] {
+            assert!(!valid_profile(profile), "{profile:?}");
+        }
+        assert!(valid_profile("ci-profile"));
+        assert!(valid_variable("JAVA_HOME"));
+        for value in ["", "two words", "value=other", "line\nline"] {
+            assert!(valid_property("build.property", value));
+        }
+        assert!(!valid_property("build.property", "value\0"));
+        assert!(validate_workspace_relative_path(".").is_ok());
+        assert!(validate_workspace_relative_path("a/../b").is_err());
+        assert!(validate_workspace_relative_path(r"a\..\b").is_err());
+    }
+
+    #[test]
+    fn long_bazel_package_paths_preserve_final_wildcard_rules() {
+        let pkg = "package/".repeat(4096);
+        assert!(validate_bazel_target_pattern(&format!("//{pkg}...:all")).is_ok());
+        assert!(validate_bazel_target_pattern(&format!("//{pkg}.../child")).is_err());
+        assert!(validate_bazel_target_pattern(&format!("//{pkg}...:single")).is_err());
+        assert!(validate_bazel_target_pattern(&format!("//{pkg}/child")).is_err());
+    }
 
     #[test]
     fn accepts_valid_bazel_target_patterns() {

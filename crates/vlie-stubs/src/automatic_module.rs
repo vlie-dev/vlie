@@ -68,7 +68,7 @@ pub(crate) fn identified_jar_module(
 
 /// The module the class directory at `path` is, if it holds a descriptor.
 pub(crate) fn exploded_module(path: &Path) -> Option<JarModule> {
-    let file = std::fs::File::open(path.join("module-info.class")).ok()?;
+    let file = vlie_common::filesystem::open_read(&path.join("module-info.class")).ok()?;
     let bytes = read_entry(file, MAX_ENTRY_BYTES).ok()?;
     module_descriptor_from_class_bytes(&bytes).map(explicit_module)
 }
@@ -126,11 +126,11 @@ fn file_name_module(path: &Path) -> Option<JarModule> {
 /// the name its file name gives, which Gradle's module detector leaves on
 /// the class path (ADR-0678).
 pub fn declared_module(path: &Path) -> Option<JarModule> {
-    match crate::jar::open_archive(path) {
-        Ok(mut archive) => archive_module(&mut archive, None, None).ok().flatten(),
-        Err(_) if path.is_dir() => exploded_module(path),
-        Err(_) => None,
-    }
+    let Ok(file) = vlie_common::filesystem::open_read(path) else {
+        return exploded_module(path);
+    };
+    let mut archive = crate::jar::open_archive_file(file).ok()?;
+    archive_module(&mut archive, None, None).ok().flatten()
 }
 
 /// The module name a classpath JAR is known under, or `None` if it cannot be
@@ -231,13 +231,17 @@ mod tests {
         assert_eq!(derive_from_filename("some_lib--v2-1.0.jar"), "some.lib.v2");
     }
 
+    /// The module name the manifest of the archive at `path` gives.
+    fn manifest_module_name(path: &Path) -> Option<SmolStr> {
+        let mut archive = crate::jar::open_archive(path).ok()?;
+        crate::jar::manifest_attribute_from(&mut archive, "Automatic-Module-Name")
+            .map(SmolStr::from)
+    }
+
     #[test]
     fn manifest_automatic_module_name_missing_jar_returns_none() {
         assert_eq!(
-            crate::jar::manifest_attribute(
-                Path::new("/nonexistent/path.jar"),
-                "Automatic-Module-Name"
-            ),
+            manifest_module_name(Path::new("/nonexistent/path.jar")),
             None
         );
     }
@@ -395,16 +399,27 @@ mod tests {
     }
 
     #[test]
+    fn manifest_class_path_uses_the_open_archive_after_recreation() {
+        let dir = tempfile::tempdir().unwrap();
+        let jar =
+            write_manifest_only_jar(dir.path(), "Manifest-Version: 1.0\nClass-Path: old.jar\n");
+        let file = vlie_common::filesystem::open_read(&jar).unwrap();
+        std::fs::rename(&jar, dir.path().join("old-archive.jar")).unwrap();
+        write_manifest_only_jar(dir.path(), "Manifest-Version: 1.0\nClass-Path: new.jar\n");
+        assert_eq!(
+            crate::manifest_class_path_from_file(&jar, file),
+            [dir.path().join("old.jar")]
+        );
+    }
+
+    #[test]
     fn reads_automatic_module_name_from_a_real_manifest() {
         let dir = tempfile::TempDir::new().unwrap();
         let jar = write_manifest_only_jar(
             dir.path(),
             "Manifest-Version: 1.0\nAutomatic-Module-Name: org.slf4j\n",
         );
-        assert_eq!(
-            crate::jar::manifest_attribute(&jar, "Automatic-Module-Name").map(SmolStr::from),
-            Some(SmolStr::new("org.slf4j"))
-        );
+        assert_eq!(manifest_module_name(&jar), Some(SmolStr::new("org.slf4j")));
         assert_eq!(automatic_module_name(&jar), Some(SmolStr::new("org.slf4j")));
     }
 
@@ -425,12 +440,17 @@ mod tests {
         let plain = tempfile::TempDir::new().unwrap();
         let jar = write_manifest_only_jar(plain.path(), "Manifest-Version: 1.0\n");
         assert_eq!(declared_module(&jar), None);
+        assert!(declared_module(&plain.path().join("missing.jar")).is_none());
         let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/modules");
         assert_eq!(
             declared_module(&modules.join("api")).map(|m| m.name),
             Some(SmolStr::new("api"))
         );
         assert_eq!(declared_module(&modules.join("classes-only")), None);
+        assert_eq!(
+            declared_module(&modules.join("api")),
+            jar_module(&modules.join("api"))
+        );
     }
 
     #[test]
@@ -444,6 +464,18 @@ mod tests {
         let descriptor = exploded.descriptor.unwrap();
         assert!(descriptor.exports.is_empty());
         assert_eq!(jar_module(&modules.join("classes-only")), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let copied = dir.path().join("module-info.class");
+        std::fs::copy(modules.join("api/module-info.class"), &copied).unwrap();
+        assert_eq!(declared_module(dir.path()).unwrap().name, "api");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&copied)
+            .unwrap()
+            .set_len(MAX_ENTRY_BYTES + 1)
+            .unwrap();
+        assert!(jar_module(dir.path()).is_none());
     }
 
     #[test]
@@ -458,10 +490,7 @@ mod tests {
         std::io::Write::write_all(&mut writer, b"Manifest-Version: 1.0\n").unwrap();
         writer.finish().unwrap();
 
-        assert_eq!(
-            crate::jar::manifest_attribute(&jar_path, "Automatic-Module-Name").map(SmolStr::from),
-            None
-        );
+        assert_eq!(manifest_module_name(&jar_path), None);
         assert_eq!(
             automatic_module_name(&jar_path),
             Some(SmolStr::new("guava"))

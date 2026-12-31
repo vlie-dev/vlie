@@ -111,9 +111,10 @@ fun implicit() = Plain(5)
         let label = signature["label"].as_str().expect("signature label");
         assert!(label.contains(&format!("{parameter}:")), "{call}: {help}");
         assert_eq!(
-            signature["activeParameter"], active_parameter,
+            result["activeParameter"], active_parameter,
             "{call}: {help}"
         );
+        assert!(signature.get("activeParameter").is_none(), "{call}: {help}");
     }
 
     let prepared = client

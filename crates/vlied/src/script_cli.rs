@@ -168,30 +168,9 @@ fn check_root(root: &Path) -> Result<(), i32> {
     )))
 }
 
-/// The script file at `path`. One that lies in an untrusted workspace came
-/// with it, so it doesn't run (REQ-0792).
+/// The script file at `path`, or the reported refusal to run it.
 fn script_file(root: &Path, path: &Path, directory: &Path) -> Result<Script, i32> {
-    let file = directory.join(path).canonicalize().map_err(|e| {
-        report_failure(format_args!(
-            "can't read the script {}: {e}",
-            path.display()
-        ))
-    })?;
-    let workspace = root.canonicalize().map_err(|e| {
-        report_failure(format_args!(
-            "cannot resolve workspace directory {}: {e}",
-            root.display()
-        ))
-    })?;
-    if file.starts_with(&workspace) && !vlie_project::is_workspace_trusted(root) {
-        return Err(report_failure(format_args!(
-            "{} is in this workspace, which isn't trusted, so it doesn't run; run 'vlie sync \
-             --trust' to trust it",
-            path.display()
-        )));
-    }
-    let text = vlie_workspace::read_source_file(&file).map_err(report_failure)?;
-    Ok(Script::text(path.display().to_string(), text))
+    vlied::script::read_script_file(root, path, directory).map_err(report_failure)
 }
 
 fn evaluate(
@@ -374,7 +353,6 @@ fn finish_transform(
     let diff = vlied::transaction::render_unified_diff(db, tx, Some(&root))
         .map_err(|error| raised(&error))?;
     if let Some(path) = &options.diff {
-        vlie_common::filesystem::check_workspace(path).map_err(|error| raised(&error))?;
         let destination = Vfs::canonical_path(path);
         if vfs.lookup(&destination).is_some()
             || tx
@@ -394,9 +372,9 @@ fn finish_transform(
                 path.display()
             )));
         }
-        vlie::atomic_output::write(path, diff.as_bytes()).map_err(|error| {
-            ScriptError::Raised(format!("can't write diff {}: {error}", path.display()))
-        })?;
+        vlie_common::filesystem::publish_workspace_file(path, diff.as_bytes()).map_err(
+            |error| ScriptError::Raised(format!("can't write diff {}: {error}", path.display())),
+        )?;
         return Ok(String::new());
     }
     let chars = diff.chars().count();

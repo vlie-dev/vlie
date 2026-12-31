@@ -5,6 +5,7 @@
 //! archives that decides which library entries may exist.
 
 use heed::RwTxn;
+use heed::types::DecodeIgnore;
 use rkyv::Serialize;
 use rkyv::api::high::HighSerializer;
 use rkyv::rancor::Error;
@@ -13,7 +14,7 @@ use rkyv::util::AlignedVec;
 use rustc_hash::FxHashSet;
 
 use crate::read::unframe_copy;
-use crate::{Store, StoreError, Table, frame};
+use crate::{Db, Store, StoreError, Table, frame};
 
 /// The meta key prefix of a classpath location's content: the location's
 /// 16-byte identity, then the content hash it held when last scanned.
@@ -21,10 +22,15 @@ const META_LOCATION: &[u8] = b"archive:";
 /// The meta key prefix listing the locations that hold one content: the
 /// content hash, then the location, with an empty value.
 const META_CONTENT: &[u8] = b"content:";
-/// Content removed after its last path changed. Standalone archive reads
-/// can populate the cache without a classpath scan, so absence alone
-/// cannot distinguish them from late writes for a replaced archive.
+/// Content removed after its last path changed. Each value stores the
+/// little-endian `u64` retirement sequence at which the content was retired.
+/// A marker stays while a publisher lease that began before that sequence is
+/// still held and is pruned once no such lease remains.
 const META_RETIRED: &[u8] = b"retired:";
+/// Monotonic little-endian `u64` sequence counter incremented on every archive
+/// retirement so publisher leases can decide which retirement markers are safe
+/// to prune.
+const META_RETIRE_SEQ: &[u8] = b"retire-seq";
 
 /// The writes of one transaction.
 pub struct Writer<'s, 't> {
@@ -45,6 +51,31 @@ fn retired_key(content: &[u8; 16]) -> Vec<u8> {
 }
 
 impl Store {
+    pub(crate) fn read_retire_seq_strict(&self) -> Result<u64, StoreError> {
+        self.read(|txn| {
+            let Some(bytes) = self.db_get_copied(self.meta(), txn, META_RETIRE_SEQ)? else {
+                return Ok(0);
+            };
+            let Ok(exact) = <[u8; 8]>::try_from(bytes.as_slice()) else {
+                return Err(StoreError::Corrupt { table: "meta" });
+            };
+            Ok(u64::from_le_bytes(exact))
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn count_retired_archives(
+        &self,
+        txn: &heed::RoTxn<'_>,
+    ) -> Result<usize, StoreError> {
+        let mut iter = self.prefix_cursor(self.meta(), txn, META_RETIRED)?;
+        let mut count = 0;
+        while self.step_prefix(&mut iter)?.is_some() {
+            count += 1;
+        }
+        Ok(count)
+    }
+
     /// Whether every one of `archives`, each a classpath location's identity
     /// and the content hash it holds, is registered as given, so
     /// [`Writer::update_archives`] would change nothing.
@@ -90,17 +121,61 @@ impl Writer<'_, '_> {
             meta.put(self.txn, &content_key(content, location), &[])?;
             meta.delete(self.txn, &retired_key(content))?;
         }
+        let mut newly_retired = Vec::new();
         for content in replaced {
             if !self.holds_archive(&content)? {
                 self.delete_prefix(Table::Stubs, &content)?;
                 self.delete_prefix(Table::DeclIndex, &content)?;
-                meta.put(self.txn, &retired_key(&content), &[])?;
+                newly_retired.push(content);
             }
+        }
+        let disk_seq = read_retire_seq_in_txn(meta, self.txn)?;
+        let prune_cutoff = self.store.publishers.retirement_cutoff(&[]);
+        if !newly_retired.is_empty() {
+            let new_seq = disk_seq.saturating_add(1);
+            meta.put(self.txn, META_RETIRE_SEQ, &new_seq.to_le_bytes())?;
+            let seq_bytes = new_seq.to_le_bytes();
+            for content in &newly_retired {
+                meta.put(self.txn, &retired_key(content), &seq_bytes)?;
+            }
+            // Cap pruning at `disk_seq` so the retiring transaction never
+            // prunes its own `new_seq` markers before `txn.commit()` publishes
+            // `new_seq` to any local or peer publisher registering concurrently.
+            prune_retired_before(meta, self.txn, prune_cutoff.min(disk_seq))?;
+        } else {
+            prune_retired_before(meta, self.txn, prune_cutoff)?;
         }
         Ok(())
     }
 
-    fn holds_archive(&self, content: &[u8; 16]) -> Result<bool, StoreError> {
+    /// Prune every `retired:` marker in `meta` whose retirement sequence has
+    /// no remaining live publisher lease that began before it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the LMDB error if reading or deleting markers fails.
+    pub fn prune_retired_archives(&mut self) -> Result<usize, StoreError> {
+        self.prune_retired_archives_excluding(&[])
+    }
+
+    /// Prune every `retired:` marker eligible once the publisher leases in
+    /// `excluding` finish with this transaction.
+    pub(crate) fn prune_retired_archives_excluding(
+        &mut self,
+        excluding: &[u64],
+    ) -> Result<usize, StoreError> {
+        let meta = self.store.meta();
+        let _ = read_retire_seq_in_txn(meta, self.txn)?;
+        let prune_cutoff = self.store.publishers.retirement_cutoff(excluding);
+        prune_retired_before(meta, self.txn, prune_cutoff)
+    }
+
+    /// Whether any registered classpath location currently holds `content`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the LMDB error if reading the archive registry fails.
+    pub fn holds_archive(&self, content: &[u8; 16]) -> Result<bool, StoreError> {
         let prefix = [META_CONTENT, content].concat();
         let mut holders = self.store.meta().prefix_iter(self.txn, &prefix)?;
         Ok(holders.next().transpose()?.is_some())
@@ -118,6 +193,35 @@ impl Writer<'_, '_> {
             .meta()
             .get(self.txn, &retired_key(content))?
             .is_some())
+    }
+
+    /// Whether `content` from optional classpath `location` may be published in
+    /// this transaction (REQ-1155, REQ-3108).
+    ///
+    /// Returns `Ok(false)` when `content` carries an active `retired:` marker
+    /// or when `location` is already registered in `archive:<location>` under
+    /// a different content hash, preventing both delayed publishers and stale
+    /// snapshots whose marker was already pruned from resurrecting retired
+    /// entries while keeping unregistered standalone archives cacheable.
+    ///
+    /// # Errors
+    ///
+    /// Returns the LMDB error if reading the archive registry fails.
+    pub fn archive_publishable(
+        &self,
+        location: Option<&[u8; 16]>,
+        content: &[u8; 16],
+    ) -> Result<bool, StoreError> {
+        if self.archive_retired(content)? {
+            return Ok(false);
+        }
+        if let Some(location) = location
+            && let Some(registered) = self.store.meta().get(self.txn, &location_key(location))?
+            && registered != content.as_slice()
+        {
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     /// Store `value` under `key`, encoded and checksummed.
@@ -196,13 +300,7 @@ impl Writer<'_, '_> {
     pub fn delete_prefix(&mut self, table: Table, prefix: &[u8]) -> Result<(), StoreError> {
         let db = self.store.tables()[table.index()];
         let prefix = self.store.versioned(table, prefix);
-        let keys: Vec<Vec<u8>> = db
-            .prefix_iter(self.txn, &prefix)?
-            .map(|entry| entry.map(|(key, _)| key.to_vec()))
-            .collect::<Result<_, _>>()?;
-        for key in keys {
-            db.delete(self.txn, &key)?;
-        }
+        retain_prefix(db, self.txn, &prefix, |_| false)?;
         Ok(())
     }
 
@@ -219,16 +317,7 @@ impl Writer<'_, '_> {
     ) -> Result<(), StoreError> {
         let db = self.store.tables()[table.index()];
         let version = self.store.versioned(table, &[]);
-        let mut doomed = Vec::new();
-        for entry in db.prefix_iter(self.txn, &version)? {
-            let (key, _) = entry?;
-            if !keep(&key[version.len()..]) {
-                doomed.push(key.to_vec());
-            }
-        }
-        for key in doomed {
-            db.delete(self.txn, &key)?;
-        }
+        retain_prefix(db, self.txn, &version, |key| keep(&key[version.len()..]))?;
         Ok(())
     }
 
@@ -254,4 +343,69 @@ impl Writer<'_, '_> {
         self.store.tables()[table.index()].put(self.txn, &key, payload)?;
         Ok(())
     }
+}
+
+/// Read the current retirement sequence inside an active write transaction,
+/// rejecting any malformed non-8-byte value as corruption.
+fn read_retire_seq_in_txn(meta: Db<'_>, txn: &RwTxn<'_>) -> Result<u64, StoreError> {
+    let Some(bytes) = meta.get(txn, META_RETIRE_SEQ)? else {
+        return Ok(0);
+    };
+    let Ok(exact) = <[u8; 8]>::try_from(bytes) else {
+        return Err(StoreError::Corrupt { table: "meta" });
+    };
+    Ok(u64::from_le_bytes(exact))
+}
+
+/// Delete every `retired:` marker with `retired_at <= cutoff`, rejecting any
+/// malformed value that is neither empty (legacy sequence 1) nor 8 bytes.
+fn prune_retired_before(
+    meta: Db<'_>,
+    txn: &mut RwTxn<'_>,
+    cutoff: u64,
+) -> Result<usize, StoreError> {
+    let mut entries = meta.prefix_iter_mut(txn, META_RETIRED)?;
+    let mut pruned = 0;
+    while let Some(entry) = entries.next() {
+        let (_, value) = entry?;
+        let retired_at = if value.is_empty() {
+            // Legacy empty markers are treated as sequence 1 so publishers that
+            // began before sequence 1 keep them alive until they finish.
+            1
+        } else if let Ok(exact) = <[u8; 8]>::try_from(value) {
+            u64::from_le_bytes(exact)
+        } else {
+            return Err(StoreError::Corrupt { table: "meta" });
+        };
+        if retired_at <= cutoff {
+            // SAFETY: `value` is not used after reading `retired_at`, and the
+            // cursor exclusively borrows the write transaction.
+            unsafe { entries.del_current()? };
+            pruned += 1;
+        }
+    }
+    Ok(pruned)
+}
+
+/// Filter a raw key prefix in one cursor traversal. Only unmodified key
+/// bytes are borrowed by the predicate; payloads are never decoded.
+pub(crate) fn retain_prefix(
+    db: Db<'_>,
+    txn: &mut RwTxn<'_>,
+    prefix: &[u8],
+    mut keep: impl FnMut(&[u8]) -> bool,
+) -> Result<(), StoreError> {
+    let mut keys = db
+        .remap_data_type::<DecodeIgnore>()
+        .prefix_iter_mut(txn, prefix)?;
+    while let Some(entry) = keys.next() {
+        let (key, ()) = entry?;
+        if !keep(key) {
+            // SAFETY: the predicate's borrow and this iteration's key are
+            // finished before mutation; the cursor exclusively borrows the
+            // write transaction, so no mapped references survive deletion.
+            unsafe { keys.del_current()? };
+        }
+    }
+    Ok(())
 }

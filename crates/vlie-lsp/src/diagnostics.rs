@@ -9,22 +9,26 @@
 //! is a hash of its items, so an unchanged report is recognized whatever
 //! revision produced it (REQ-9855).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+mod descriptors;
+mod message;
+
+pub(crate) use descriptors::descriptor_reports_in;
+pub use descriptors::{Descriptors, compilation_reports, descriptor_reports};
+pub use message::markdown_message;
 
 use gen_lsp_types::{
     Code, CodeDescription, Diagnostic as LspDiagnostic, DiagnosticRelatedInformation,
-    DiagnosticSeverity, DiagnosticTag as LspDiagnosticTag, Location, MarkupContent, MarkupKind,
-    Message,
+    DiagnosticSeverity, DiagnosticTag as LspDiagnosticTag, MarkupContent, MarkupKind, Message,
 };
 use salsa::Database;
 use vlie_analysis::UnitReport;
-use vlie_common::{Diagnostic, DiagnosticKind, DiagnosticTag, Severity};
+use vlie_common::{Diagnostic, DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
-use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
+use vlie_salsa::{SourceFile, VlieDatabase};
 
+use crate::convert::Converter;
 use crate::position::{Encoding, PositionCodec};
-use crate::server::{ModuleWorkingSets, UriMapper};
+use crate::server::UriMapper;
 
 /// How the client wants diagnostics rendered.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -199,14 +203,14 @@ pub fn file_diagnostics_from_reports(
         let mut keep = keep.into_iter();
         merged.retain(|_| keep.next() == Some(true));
     }
+    let mut locations = Converter::new(db, uris, rendering.encoding);
     let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = merged
         .into_iter()
         .map(|merged| {
             let (diagnostic, severity) = merged.finding;
             let compilations = merged.compilations;
             let mut item = convert(&diagnostic, severity, &codec, rendering.markup);
-            item.related_information =
-                related_information(db, &diagnostic, rendering.encoding, uris);
+            item.related_information = related_information(&mut locations, &diagnostic);
             let message = match &mut item.message {
                 Message::String(text) => text,
                 Message::MarkupContent(markup) => &mut markup.value,
@@ -229,185 +233,6 @@ pub fn file_diagnostics_from_reports(
         partial,
         result_id,
     }
-}
-
-/// The diagnostics of each build module's compilation as a whole, by the
-/// build descriptor that shows them, each at the descriptor's start
-/// (ADR-0545, REQ-9997). A module with no descriptor, the default
-/// compilation's, has no file to show them on. `-Werror`'s diagnostic isn't
-/// among them, because the server analyzes open files only and can't tell
-/// whether a compilation has a warning.
-pub fn compilation_reports(
-    db: &VlieDatabase,
-    rendering: Rendering,
-) -> Vec<(std::path::PathBuf, FileReport)> {
-    compilation_reports_in(db, rendering, &ModuleWorkingSets::default())
-}
-
-/// Like [`compilation_reports`], scoped to the modules admitted by
-/// `working_sets` (`REQ-9907`).
-pub(crate) fn compilation_reports_in(
-    db: &VlieDatabase,
-    rendering: Rendering,
-    working_sets: &ModuleWorkingSets,
-) -> Vec<(std::path::PathBuf, FileReport)> {
-    if db.availability() < AvailabilityLevel::FullSemantic {
-        return Vec::new();
-    }
-    let Some(options) = db.compiler_options() else {
-        return Vec::new();
-    };
-    let descriptors = options.descriptors(db);
-    let mut by_descriptor: BTreeMap<_, Vec<_>> = descriptors
-        .iter()
-        .filter(|(module, path)| {
-            let model_id = options.model_module_id(db, module.as_str());
-            working_sets.contains_module(Some(model_id), Some(path.as_path()))
-        })
-        .map(|(_, path)| (path.clone(), Vec::new()))
-        .collect();
-    for found in
-        vlie_service::diagnostics::report_compilations(db, [], None, None, |module, descriptor| {
-            working_sets.contains_module(module, descriptor)
-        })
-    {
-        if let Some(path) = found.descriptor {
-            by_descriptor
-                .entry(path)
-                .or_default()
-                .push((found.diagnostic, found.severity));
-        }
-    }
-    let lines = LineIndex::new("");
-    let codec = PositionCodec::new(rendering.encoding, "", &lines);
-    by_descriptor
-        .into_iter()
-        .map(|(path, mut diagnostics)| {
-            if let Some(mut remaining) = vlie_salsa::diagnostics_config_for_path(db, &path)
-                .and_then(|config| config.baseline(db))
-                .and_then(|baseline| baseline.file_matcher(&path))
-            {
-                let mut order: Vec<usize> = (0..diagnostics.len()).collect();
-                order.sort_by(|&a, &b| {
-                    let (da, db_diag) = (&diagnostics[a].0, &diagnostics[b].0);
-                    da.code()
-                        .cmp(db_diag.code())
-                        .then_with(|| da.message().cmp(&db_diag.message()))
-                });
-                let mut keep = vec![true; diagnostics.len()];
-                for index in order {
-                    let diagnostic = &diagnostics[index].0;
-                    if remaining.suppress(diagnostic.code(), &diagnostic.message()) {
-                        keep[index] = false;
-                    }
-                }
-                let mut keep = keep.into_iter();
-                diagnostics.retain(|_| keep.next() == Some(true));
-            }
-            let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = diagnostics
-                .into_iter()
-                .map(|(diagnostic, severity)| {
-                    (
-                        convert(&diagnostic, severity, &codec, rendering.markup),
-                        diagnostic,
-                    )
-                })
-                .unzip();
-            let result_id = result_id(&items);
-            let report = FileReport {
-                items,
-                sources,
-                partial: false,
-                result_id,
-            };
-            (path, report)
-        })
-        .collect()
-}
-
-/// What goes on a build file rather than in source: each build module's
-/// compilation diagnostics, and the notice that a folder's model is stale
-/// (REQ-1132) on each file of `stale`.
-#[must_use]
-pub fn descriptor_reports(
-    db: &VlieDatabase,
-    rendering: Rendering,
-    stale: &BTreeSet<PathBuf>,
-) -> Descriptors {
-    descriptor_reports_in(db, rendering, stale, &ModuleWorkingSets::default())
-}
-
-/// Like [`descriptor_reports`], scoped to the modules admitted by
-/// `working_sets` (`REQ-9907`).
-#[must_use]
-pub(crate) fn descriptor_reports_in(
-    db: &VlieDatabase,
-    rendering: Rendering,
-    stale: &BTreeSet<PathBuf>,
-    working_sets: &ModuleWorkingSets,
-) -> Descriptors {
-    let mut reports: BTreeMap<PathBuf, FileReport> =
-        compilation_reports_in(db, rendering, working_sets)
-            .into_iter()
-            .collect();
-    let lines = LineIndex::new("");
-    let codec = PositionCodec::new(rendering.encoding, "", &lines);
-    let diagnostic = Diagnostic::of_compilation(DiagnosticKind::ProjectModelStale, []);
-    for path in stale {
-        if let Some(mut remaining) = vlie_salsa::diagnostics_config_for_path(db, path)
-            .and_then(|config| config.baseline(db))
-            .and_then(|baseline| baseline.file_matcher(path))
-            && remaining.suppress(diagnostic.code(), &diagnostic.message())
-        {
-            continue;
-        }
-        let key = reports
-            .keys()
-            .find(|held| same_file(held, path))
-            .unwrap_or(path)
-            .clone();
-        let report = reports.entry(key).or_insert_with(FileReport::empty);
-        let severity = diagnostic.kind.default_severity();
-        let item = convert(&diagnostic, severity, &codec, rendering.markup);
-        report.append(vec![item], vec![diagnostic.clone()]);
-    }
-    Descriptors(reports)
-}
-
-/// The reports of [`descriptor_reports`], by build file.
-#[derive(Default)]
-pub struct Descriptors(BTreeMap<PathBuf, FileReport>);
-
-impl Descriptors {
-    /// Take the report of the file at `path`, however the path spells it.
-    pub fn take(&mut self, path: &Path) -> Option<FileReport> {
-        let key = self.0.keys().find(|held| same_file(held, path))?.clone();
-        self.0.remove(&key)
-    }
-
-    /// Add to `report`, the diagnostics of the source file at `path`, what
-    /// goes on it as a build file, because a client holds one list per file.
-    pub fn merge_into(&mut self, path: &Path, report: &mut FileReport) {
-        if let Some(found) = self.take(path) {
-            report.append(found.items, found.sources);
-        }
-    }
-
-    /// The reports left, by build file.
-    pub fn into_reports(self) -> impl Iterator<Item = (PathBuf, FileReport)> {
-        self.0.into_iter()
-    }
-}
-
-/// Whether `a` and `b` name one file. A build file that is also a Kotlin
-/// script is named by the editor's path and by the workspace's.
-pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
-    a == b
-        || (a.file_name() == b.file_name()
-            && matches!(
-                (a.canonicalize(), b.canonicalize()),
-                (Ok(a), Ok(b)) if a == b
-            ))
 }
 
 /// `diagnostic` in protocol form at `severity`, with its code's tag and
@@ -461,91 +286,21 @@ fn convert(
 /// database holds it in, or `None` when it has none. A location whose file
 /// the database no longer holds is dropped.
 fn related_information(
-    db: &VlieDatabase,
+    converter: &mut Converter<'_>,
     diagnostic: &Diagnostic,
-    encoding: Encoding,
-    uris: &UriMapper,
 ) -> Option<Vec<DiagnosticRelatedInformation>> {
     let related: Vec<DiagnosticRelatedInformation> = diagnostic
         .related()
         .iter()
         .filter_map(|location| {
-            let source = db.lookup_file(location.file)?;
-            let text = source.content(db);
-            let lines = LineIndex::new(text);
-            let codec = PositionCodec::new(encoding, text, &lines);
-            let range = codec.range(
-                u32::from(location.range.start()),
-                u32::from(location.range.end()),
-            );
-            let uri = uris.uri_in(db, location.file)?;
+            let target = converter.range(location.file, location.range).ok()?;
             Some(DiagnosticRelatedInformation {
-                location: Location { uri, range },
+                location: target,
                 message: location.message.to_string(),
             })
         })
         .collect();
     (!related.is_empty()).then_some(related)
-}
-
-/// The message with each argument, the code it quotes, as a Markdown code
-/// span, and the template's own text escaped (REQ-9877).
-///
-/// A template that wraps a placeholder in quotes, `'{0}'`, loses the quotes,
-/// because the code span already marks the code.
-pub fn markdown_message(diagnostic: &Diagnostic) -> String {
-    let template = diagnostic.kind.message();
-    let mut out = String::with_capacity(template.len() + 16);
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        let after = &rest[open + 1..];
-        let Some(close) = after.find('}') else {
-            break;
-        };
-        let Ok(index) = after[..close].parse::<usize>() else {
-            out.push_str(&escape_markdown(&rest[..=open]));
-            rest = after;
-            continue;
-        };
-        let mut before = &rest[..open];
-        let mut tail = &after[close + 1..];
-        if before.ends_with('\'') && tail.starts_with('\'') {
-            before = &before[..before.len() - 1];
-            tail = &tail[1..];
-        }
-        out.push_str(&escape_markdown(before));
-        match diagnostic.args.get(index) {
-            Some(arg) => out.push_str(&code_span(arg)),
-            None => out.push_str(&escape_markdown(&rest[open..open + close + 2])),
-        }
-        rest = tail;
-    }
-    out.push_str(&escape_markdown(rest));
-    out
-}
-
-/// `text` as a Markdown code span, with a fence longer than any backtick run
-/// inside it.
-fn code_span(text: &str) -> String {
-    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-    let fence = "`".repeat(longest + 1);
-    let pad = if text.starts_with('`') || text.ends_with('`') {
-        " "
-    } else {
-        ""
-    };
-    format!("{fence}{pad}{text}{pad}{fence}")
-}
-
-fn escape_markdown(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if matches!(c, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
 }
 
 /// A stable id for `items`: the xxHash3 of their JSON, in hex.
@@ -650,32 +405,6 @@ mod tests {
                     .any(|d| d.kind == DiagnosticKind::TypeMismatch)
             );
         }
-    }
-
-    #[test]
-    fn a_code_span_survives_backticks_inside() {
-        assert_eq!(code_span("List<T>"), "`List<T>`");
-        assert_eq!(code_span("a`b"), "``a`b``");
-        assert_eq!(code_span("`x"), "`` `x ``");
-    }
-
-    /// REQ-9877: the quoted code becomes a code span, its quotes go, and
-    /// the template's text is escaped.
-    #[test]
-    fn a_markdown_message_quotes_its_arguments_as_code() {
-        let kind = DiagnosticKind::ALL
-            .iter()
-            .copied()
-            .find(|k| k.message().contains("'{0}'"))
-            .expect("some message quotes its first argument");
-        let diagnostic = Diagnostic::with_args(
-            kind,
-            rowan::TextRange::new(0.into(), 1.into()),
-            [smol_str::SmolStr::from("Map<K, V>")],
-        );
-        let rendered = markdown_message(&diagnostic);
-        assert!(rendered.contains("`Map<K, V>`"), "{rendered}");
-        assert!(!rendered.contains("'`"), "{rendered}");
     }
 
     /// A code's tag and documentation page travel with it, for the
@@ -917,7 +646,7 @@ mod tests {
             let stripped = text.strip_prefix(r"\\?\").unwrap_or(&text);
             let mut chars = stripped.chars();
             let drive = chars.next().unwrap().to_ascii_lowercase();
-            PathBuf::from(format!("{drive}{}", chars.as_str()))
+            std::path::PathBuf::from(format!("{drive}{}", chars.as_str()))
         };
 
         let mut state = crate::server::ServerState::for_test();

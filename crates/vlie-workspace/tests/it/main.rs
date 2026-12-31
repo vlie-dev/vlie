@@ -12,6 +12,7 @@ mod delta;
 mod extensions;
 mod kotlin_compilations;
 mod lazy_text;
+mod snapshot_identity;
 mod source_paths;
 mod test_sources;
 mod wasm_extensions;

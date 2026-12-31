@@ -10,13 +10,44 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | The user file is optional and unknown keys fail loading | configuration, project-model or command-line parsing | REQ-0763 | `tests::the_file_is_optional_and_a_misspelled_key_is_an_error` |
+//! | The user file is optional and unknown keys fail loading | configuration, project-model or command-line parsing | REQ-3316 | `tests::the_file_is_optional_and_a_misspelled_key_is_an_error` |
 //! | Environment values override daemon settings | configuration, project-model or command-line parsing | REQ-3316 | `tests::daemon_keys_load_and_environment_overrides_each` |
 //! | User roots are absolute | configuration, project-model or command-line parsing | REQ-3316 | `path::tests::user_config_dir_ignores_empty_and_relative_values` |
 //! | A release lookup selects the latest version in each channel and shares the daily result without duplicate notices | a pure data structure or algorithm | REQ-0797 | `release::tests::release_notice_uses_channel_and_is_once_per_version` |
+//! | Nightly builds are ignored and leave room for twenty versioned releases in the feed. | a pure data structure or algorithm | REQ-0797 | `release::tests::release_notice_ignores_nightly_builds_and_sees_past_them` |
 //! | User and environment opt-outs prevent release lookups | configuration, project-model or command-line parsing | REQ-0797 | `release::tests::release_notice_opt_outs_are_absolute` |
 //! | Upgrade notices identify common installation paths | a pure data structure or algorithm | REQ-0797 | `release::tests::release_notice_upgrade_commands` |
 //! | Concurrent checks do not wait for the lookup, and a failed attempt is not retried that day | concurrency or cancellation | REQ-0797 | `release::tests::release_notice_concurrent_check_does_not_wait_for_network` |
+//! | Every daemon log level loads and can be overridden. | configuration, project-model or command-line parsing | REQ-3316 | `tests::all_daemon_log_levels_load_and_override` |
+//! | Syntax errors name the position without quoting build property values. | configuration, project-model or command-line parsing | REQ-3302 | `tests::a_parse_error_names_the_position_and_never_a_property_value` |
+//! | Wrong user setting types report their full keys. | configuration, project-model or command-line parsing | REQ-3316 | `tests::wrong_user_key_types_identify_the_configured_key` |
+//! | Invalid UTF-8 and a directory in place of the user file report its path. | error path that no source file can reach | REQ-3316 | `tests::unreadable_user_files_report_the_input_path` |
+//! | Invalid numeric, boolean and level overrides leave file values in force and name the variable. | configuration, project-model or command-line parsing | REQ-3316 | `tests::invalid_environment_values_keep_the_file_settings` |
+//! | Non-Unicode address overrides leave the lower layer in force. | configuration, project-model or command-line parsing | REQ-3316 | `tests::invalid_address_overrides_keep_the_lower_layer` |
+//! | Defaults, aliases, and invalid overrides preserve the enabled, address and idle policy. | configuration, project-model or command-line parsing | REQ-3316 | `tests::daemon_defaults_aliases_and_invalid_overrides` |
+//! | Memory budgets accept zero and unsigned values, and invalid values warn. | configuration, project-model or command-line parsing | REQ-3316 | `tests::memory_budget_environment_overrides_file` |
+//! | Legacy idle and opt-out values preserve their meaning. | configuration, project-model or command-line parsing | REQ-0763 | `tests::legacy_idle_and_opt_out_values_keep_their_meaning` |
+//! | The absolute XDG root takes precedence over home. | configuration, project-model or command-line parsing | REQ-3316 | `path::tests::user_config_dir_prefers_xdg_config_home` |
+//! | An absent or unusable XDG root falls back to home. | configuration, project-model or command-line parsing | REQ-3316 | `path::tests::user_config_dir_falls_back_to_home_dot_config` |
+//! | Windows falls back to USERPROFILE only when HOME is unusable. | configuration, project-model or command-line parsing | REQ-3316 | `path::tests::user_config_dir_uses_userprofile_on_windows_when_home_unset` |
+//! | Explicit configuration wins over an ancestor, which wins over the user file. | configuration, project-model or command-line parsing | REQ-8853 | `../../tests/it/smoke.rs::configuration_discovery_check_precedence` |
+//! | Formatting obeys the same precedence for both languages. | configuration, project-model or command-line parsing | REQ-8853 | `../../tests/it/smoke.rs::configuration_discovery_fmt_precedence` |
+//! | Init-script paths end in a file name on both path syntaxes. | configuration, project-model or command-line parsing | REQ-1140 | `sync::tests::init_script_paths_name_files_on_either_platform` |
+//! | Build argument names, values, and relative paths enforce portable syntax. | configuration, project-model or command-line parsing | REQ-1140 | `sync::tests::build_arguments_reject_ambiguous_names_and_nul_values` |
+//! | Long Bazel package paths enforce the final recursive wildcard rule. | property over generated input | REQ-9521 | `sync::tests::long_bazel_package_paths_preserve_final_wildcard_rules` |
+//! | Bazel target patterns accept supported package, target and repository forms. | configuration, project-model or command-line parsing | REQ-9521 | `sync::tests::accepts_valid_bazel_target_patterns` |
+//! | Malformed Bazel target patterns are refused. | configuration, project-model or command-line parsing | REQ-9521 | `sync::tests::rejects_invalid_bazel_target_patterns` |
+//! | A rejected notice can be delivered from the cache, with another lookup after one day. | a pure data structure or algorithm | REQ-0797 | `release::tests::failed_notice_delivery_reuses_the_cached_result` |
+//! | A release lookup requires recording the attempt first. | error path that no source file can reach | REQ-0797 | `release::tests::release_state_failure_prevents_a_lookup` |
+//! | A response at the byte limit is accepted and a longer one is refused even when its prefix is valid. | error path that no source file can reach | REQ-0797 | `release::tests::oversized_release_response_is_not_a_valid_prefix` |
+//!
+//! The daemon reader delegates workspace defaults to the project schema,
+//! including newer schema-version errors. CLI and LSP integration tests
+//! exercise selection, command-line overrides, and report delivery. The
+//! release worker's real DNS, TLS, system clock and OS storage failures
+//! are deliberately silent as it must preserve ordinary command outcomes.
+//! Tests inject local response, lock and persistence failures without
+//! external network access or changes to the process environment.
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -32,6 +63,7 @@ use serde::{Deserialize, Serialize};
 mod path;
 /// Release notices and their user-scoped state.
 pub mod release;
+/// Build argument validation shared by workspace configuration and the CLI.
 pub mod sync;
 
 pub use path::user_config_dir;
@@ -116,8 +148,13 @@ pub enum ConfigError {
 /// What `error` says of `text`, and where, without the line that its own
 /// display quotes.
 fn toml_message(text: &str, error: &toml::de::Error) -> String {
+    let Some(span) = error.span() else {
+        // Deserializing the filtered table has no source span. Its display
+        // still identifies the nested key without quoting a source line.
+        return error.to_string().trim_end().to_owned();
+    };
     let message = error.message();
-    let Some(before) = error.span().and_then(|span| text.get(..span.start)) else {
+    let Some(before) = text.get(..span.start) else {
         return message.to_owned();
     };
     let line = before.matches('\n').count() + 1;
@@ -289,6 +326,83 @@ mod tests {
         let shown = format!("{error} {error:?}");
         assert!(shown.contains("at line 2, column "), "{shown}");
         assert!(!shown.contains("hunter2"), "{shown}");
+    }
+
+    #[test]
+    fn wrong_user_key_types_identify_the_configured_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(USER_CONFIG_FILE_NAME);
+        for (text, key) in [
+            ("[daemon]\nenabled = 12", "daemon.enabled"),
+            (
+                "[daemon]\nidle_timeout_secs = -1",
+                "daemon.idle_timeout_secs",
+            ),
+            ("[daemon]\nmax_memory_mb = 'large'", "daemon.max_memory_mb"),
+            ("[daemon]\naddress = false", "daemon.address"),
+            ("[daemon]\nlog_level = 'verbose'", "daemon.log_level"),
+            ("release_check = 1", "release_check"),
+        ] {
+            fs::write(&path, text).unwrap();
+            let error = load_in(dir.path()).unwrap_err().to_string();
+            assert!(error.contains(USER_CONFIG_FILE_NAME), "{error}");
+            assert!(error.contains(key), "{key}: {error}");
+        }
+    }
+
+    #[test]
+    fn unreadable_user_files_report_the_input_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(USER_CONFIG_FILE_NAME);
+        fs::write(&path, [0xff]).unwrap();
+        assert!(matches!(
+            load_in(dir.path()),
+            Err(ConfigError::Io { path: failed, source })
+                if failed == path && source.kind() == ErrorKind::InvalidData
+        ));
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(
+            matches!(load_in(dir.path()), Err(ConfigError::Io { path: failed, .. }) if failed == path)
+        );
+    }
+
+    #[test]
+    fn invalid_environment_values_keep_the_file_settings() {
+        let lower = DaemonConfig {
+            enabled: Some(false),
+            idle_timeout_secs: Some(20),
+            max_memory_mb: Some(1024),
+            address: Some("unix:///file".into()),
+            log_level: Some(LogLevel::Warn),
+        };
+        let mut warnings = Vec::new();
+        let effective = lower.clone().with_environment(
+            |key| match key {
+                "VLIE_DAEMON_ENABLED" => Some("yes".into()),
+                "VLIE_DAEMON_IDLE_TIMEOUT_SECS" => Some("18446744073709551616".into()),
+                "VLIE_DAEMON_MAX_MEMORY_MB" => Some("-1".into()),
+                "VLIE_DAEMON_LOG_LEVEL" => Some("warning".into()),
+                _ => None,
+            },
+            |warning| warnings.push(warning),
+        );
+        assert_eq!(effective, lower);
+        for key in [
+            "VLIE_DAEMON_ENABLED",
+            "VLIE_DAEMON_IDLE_TIMEOUT_SECS",
+            "VLIE_DAEMON_MAX_MEMORY_MB",
+            "VLIE_DAEMON_LOG_LEVEL",
+        ] {
+            assert_eq!(
+                warnings
+                    .iter()
+                    .filter(|warning| warning.contains(key))
+                    .count(),
+                1
+            );
+        }
+        assert_eq!(warnings.len(), 4);
     }
 
     #[test]

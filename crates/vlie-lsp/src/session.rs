@@ -218,7 +218,7 @@ impl SessionEndpoint {
         let admitted = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let running = admitted.clone();
         let context = vlie_common::context::current();
-        crate::executor::workspace_turn(&client, move |state| {
+        let turn = crate::executor::workspace_turn(&client, move |state| {
             running.store(true, std::sync::atomic::Ordering::Release);
             if cancelled.is_cancelled() {
                 let _ = sender.send(Err(SessionError::Cancelled));
@@ -254,7 +254,11 @@ impl SessionEndpoint {
             let _ = sender.send(answer);
         })
         .map_err(|_| SessionError::Closed)?;
-        Ok(Pending { receiver, admitted })
+        Ok(Pending {
+            receiver,
+            admitted,
+            _turn: turn,
+        })
     }
 }
 
@@ -262,6 +266,7 @@ impl SessionEndpoint {
 struct Pending<T> {
     receiver: mpsc::Receiver<Result<T, SessionError>>,
     admitted: Arc<std::sync::atomic::AtomicBool>,
+    _turn: crate::executor::PendingTurn,
 }
 
 impl<T> Pending<T> {
@@ -574,7 +579,6 @@ impl ServerState {
         let layout = private.then(|| self.workspace.layout.clone());
         // Selecting the text can change the revision, so both are read again
         // once it stands.
-        let gate = self.workspace.gates.mark();
         let mut snapshot = self.with_workspace(source, floor, |view| {
             let db = if private {
                 view.db.rebuild_into(VlieDatabase::new())
@@ -591,7 +595,7 @@ impl ServerState {
                 warnings: view.warnings.to_vec(),
                 revision: 0,
                 private: layout,
-                gate,
+                gate: GateMark::default(),
             }
         })?;
         snapshot.layout = self.workspace.layout.clone();
@@ -648,7 +652,9 @@ impl ServerState {
             .iter()
             .find(|folder| Vfs::canonical_path(folder) == canonical)
             .ok_or(SessionError::Closed)?;
-        let trusted = vlie_project::is_workspace_trusted(&canonical);
+        // The command follows the user's list, whatever policy the editor set.
+        let trusted =
+            vlie_project::is_workspace_trusted_in(&canonical, self.trust_config_dir().as_deref());
         // The editor and the command may name the folder by different paths.
         let of_folder = self
             .workspace
@@ -707,12 +713,7 @@ impl ServerState {
         let mut restore = Vec::new();
         let mut disk = Vec::new();
         let mut missing = rustc_hash::FxHashSet::default();
-        let open: Vec<_> = self
-            .workspace
-            .vfs
-            .all_files()
-            .filter(|&file| self.workspace.vfs.has_overlay(file))
-            .collect();
+        let open: Vec<_> = self.workspace.vfs.overlay_files().collect();
         for file in open {
             let path = self.workspace.vfs.file_path(file).to_path_buf();
             let Some(input) = self.workspace.db.lookup_file(file) else {
@@ -867,6 +868,30 @@ mod tests {
             "cancelled".into(),
         );
         assert!(!state.command_index_ready());
+    }
+
+    /// A command and an editor that both follow the user's trust list agree
+    /// on a folder, trusted or not. A policy the editor sets in its place can
+    /// differ, and then nothing is shared.
+    #[tokio::test]
+    async fn a_command_shares_a_folder_the_users_list_decides() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        std::fs::write(root.join(".vlie.toml"), "[lint]\n").unwrap();
+        let config = vlie_project::load_from(&root).unwrap();
+        // No directory is set, as in a server an editor starts.
+        let mut state = ServerState::for_test();
+        state.roots = vec![root.clone()];
+        assert!(state.validate_command_config(&root, &config).is_ok());
+        vlie_project::trust_workspace(&root).unwrap();
+        assert!(state.is_folder_trusted(&root));
+        assert!(state.validate_command_config(&root, &config).is_ok());
+        state.client_trust = vlie_project::TrustPolicy::ClientUntrusted;
+        assert!(matches!(
+            state.validate_command_config(&root, &config),
+            Err(SessionError::Configuration)
+        ));
+        vlie_project::revoke_workspace(&root).unwrap();
     }
 
     /// REQ-3988: a usage collection holds no snapshot while it waits on a

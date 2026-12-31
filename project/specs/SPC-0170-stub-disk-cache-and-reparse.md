@@ -30,10 +30,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                            |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                                                      |
-| Owning crates        | `vlie-common` (`fs.rs`), `vlie-stubs` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`), `vlie-store` (`lib.rs`), `vlie-parser` (`parser/reparse.rs`, `queries.rs`) |
+| Field                | Value                                                                                                                                                                                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                                                                                       |
+| Owning crates        | `vlie-common` (`fs.rs`), `vlie-stubs` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`, `cache_writer.rs`, `symbol_cache.rs`), `vlie-store` (`lib.rs`, `lease.rs`, `registry.rs`), `vlie-parser` (`parser/reparse.rs`, `queries.rs`) |
 
 ## Scope
 
@@ -58,16 +58,16 @@ supplied. Windows falls back to `LOCALAPPDATA`, then
 `USERPROFILE/.cache`. Other platforms use `HOME/.cache`. Empty and
 relative environment paths are ignored. The final fallback is
 `std::env::temp_dir()`. Vlie appends `vlie/stubs` to the chosen user
-cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
-(`STORE_FORMAT_VERSION = 2`).
+cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-3`
+(`STORE_FORMAT_VERSION = 3`).
 
-| Surface                                                        | Owning module            | Role                                                                                                                                                                                                 |
-| -------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_class_stub_from_cache` / `write_class_stubs_to_cache`    | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 92`). Reading a missing directory returns `Ok(None)` without creating it.                              |
-| `read_archive_index` / `write_archive_indexes`                 | `vlie-stubs::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                                                      |
-| `read_jdk_module_descriptors` / `write_jdk_module_descriptors` | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                         |
-| `invalidate_stale_cache` / `clear_cache`                       | `vlie-stubs::disk_cache` | Drops stubs whose archive hash is absent from `valid_hashes` (REQ-1155) or clears the current store format under exclusive maintenance locks (SPC-0175).                                             |
-| `prefetch_archives` / `Prefetch::replace`                      | `vlie-stubs::prefetch`   | Warms archive class indexes in classpath order on a dedicated I/O thread pool (up to `MAX_PREFETCH_THREADS = 4`, capped by `analysis_jobs`); cancellable, and a replacement list reuses the workers. |
+| Surface                                                                   | Owning module            | Role                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read_class_stub_from_cache` / `write_class_stubs_with_leases`            | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 92`). Reading a missing directory returns `Ok(None)` without creating it.                              |
+| `read_archive_index` / `write_archive_indexes_with_leases`                | `vlie-stubs::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                                                      |
+| `read_jdk_module_descriptors` / `write_jdk_module_descriptors_with_lease` | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                         |
+| `invalidate_stale_cache` / `clear_library_cache`                          | `vlie-stubs::disk_cache` | Drops stubs whose archive hash is absent from `valid_hashes` (REQ-1155) or clears the current store format under exclusive maintenance locks (SPC-0175).                                             |
+| `prefetch_archives` / `Prefetch::replace`                                 | `vlie-stubs::prefetch`   | Warms archive class indexes in classpath order on a dedicated I/O thread pool (up to `MAX_PREFETCH_THREADS = 4`, capped by `analysis_jobs`); cancellable, and a replacement list reuses the workers. |
 
 ### Incremental reparse API (`vlie-parser::parser::reparse` and `vlie-parser::queries`)
 
@@ -172,15 +172,24 @@ replacement is visible but its durability is uncertain.
   before admitting a newly decoded result to these shared caches. A
   transient result for replacement bytes cannot be persisted under the
   old identity (SPC-0740).
-- **Explicit maintenance**: `library_cache_status`,
-  `clear_library_cache`, and `compact_library_cache` resolve the shared
-  library directory and delegate to the persistent store (SPC-0175). The
-  readiness registry holds weak handles and discards expired entries.
-  Maintenance performs disk operations outside the readiness mutex.
-  Refused maintenance that closes an idle local environment restores its
-  readiness through the regular opener when the store is available.
-  Successful maintenance releases readiness for the closed environment;
-  the next regular open registers its table versions.
+- **Explicit maintenance and store leases**: `open_stub_cache` and
+  `open_stub_cache_at` return an explicit `LibraryCacheLease` (wrapping
+  a `vlie_store::StoreLease` with `LeaseKind::Session`) managed in
+  `vlie-stubs::cache_lifecycle`. Query-time reads in `disk_cache` and
+  `symbol_cache` upgrade the readiness registry into a short-lived
+  `ReaderLease` without creating directories or writing to disk; once
+  every session, prefetch, reader, and publisher lease drops, the
+  environment closes and retires from the store registry and the
+  readiness registry discards expired weak handles. `Prefetch::replace`
+  upgrades an already-open library store in memory without synchronous
+  disk I/O on the caller's thread (opening on a background worker thread
+  when no lease is open yet) and drops the `LibraryCacheLease` once the
+  last worker exits, unwinds, or the pool becomes idle or cancelled.
+  `library_cache_status`, `clear_library_cache`, and
+  `compact_library_cache` resolve the shared library directory and
+  delegate to the persistent store (SPC-0175), running disk operations
+  outside the readiness mutex and refusing replacement whenever any live
+  lease or peer recovery lease remains.
 - **Format versioning**: Each process registers `CACHE_FORMAT_VERSION`
   and `DECL_INDEX_FORMAT_VERSION` through `Store::use_table_version`.
   Keys are prefixed by their declared table version, so entries from
@@ -316,17 +325,30 @@ place (REQ-9883).
 ### Asynchronous stub cache writer
 
 The background cache writer admits at most 4,096 pending writes and
-commits batches of at most 1,024 messages. It commits stubs in one
-transaction per cache directory and indexes in a separate transaction in
-the shared store. Both paths check archive retirement in the write
-transaction. A full queue refuses further cache writes without waiting
-for the store; their decoded values remain usable. A flush waits until
-the accepted write count it captured has been processed, without adding
-a message to the queue. `flush_stub_cache` waits up to two seconds and
-`drain_stub_cache` waits without a deadline. The checker calls the
-former after analysis and the server calls it at exit. The same writer
-queues and persists JDK module descriptors. It serializes the shared
+commits batches of at most 1,024 messages: class stubs, archive indexes,
+symbol indexes, class references, Kotlin class-presence facts, and JDK
+module descriptors. A full queue refuses further cache writes without
+waiting for the store; their decoded values remain usable.
+
+Every queued message carries a mandatory `PublisherLease` acquired from
+the open library store before the artifact is decoded. Every message for
+an archive also carries the archive's location identity. When no open
+store or tracked publisher lease is available, the producer skips
+queueing rather than admitting an unleased write. The writer groups the
+stubs, the archive indexes, and the archive values of a batch by open
+store instance and commits each group in its own transaction through
+`publish_with_leases`. The transaction checks
+`Writer::archive_publishable`, which rejects both retired hashes and
+stale snapshots whose `archive:<location>` entry has moved on to other
+content, and prunes eligible retirement markers. The writer drops all
+leases on completion or error. It serializes the shared JDK module
 descriptor slice directly in the vector layout used by the reader.
+
+A flush waits until the accepted write count it captured has been
+processed, without adding a message to the queue. `flush_stub_cache`
+waits up to two seconds and `drain_stub_cache` waits without a deadline.
+The checker calls the former after analysis and the server calls it at
+exit.
 
 ## Failure paths
 

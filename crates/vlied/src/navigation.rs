@@ -3,12 +3,14 @@
 
 //! Symbol, location and type queries over a loaded workspace.
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 use vlie::cli::{KindFilter, NavigationOperation, SymbolScope};
+use vlie_parser::LineIndex;
 use vlie_salsa::Db;
 use vlie_service::navigation::{Destination, declaration_for_target, destination, symbol_at};
 use vlie_service::target::{TargetError, canonical_target, resolve_target, target_path};
@@ -234,11 +236,12 @@ fn answer(db: &dyn Db, root: &Path, request: &Request) -> Answer {
         db,
         directory: root,
         root: &logical_root,
+        positions: RefCell::new(FxHashMap::default()),
     };
     match &request.query {
         Query::Navigate { operation, target } => match workspace.resolve(target) {
             Ok(symbol) => {
-                let mut locations = navigate(db, *operation, symbol);
+                let mut locations = navigate(&workspace, *operation, symbol);
                 locations.iter_mut().for_each(|found| workspace.show(found));
                 locations.sort();
                 locations.dedup();
@@ -270,18 +273,16 @@ fn answer(db: &dyn Db, root: &Path, request: &Request) -> Answer {
     }
 }
 
-/// Cut `locations` to `limit`, counting what goes.
+/// Cut the sorted `locations` to `limit`, counting what goes.
 fn omit(locations: &mut Vec<Location>, limit: Option<NonZeroUsize>) -> Omitted {
     let shown = limit.map_or(locations.len(), |limit| limit.get().min(locations.len()));
-    let left = locations.split_off(shown);
-    Omitted {
+    let left = &locations[shown..];
+    let omitted = Omitted {
         results: left.len(),
-        files: left
-            .iter()
-            .map(|location| &location.path)
-            .collect::<BTreeSet<_>>()
-            .len(),
-    }
+        files: left.chunk_by(|a, b| a.path == b.path).count(),
+    };
+    locations.truncate(shown);
+    omitted
 }
 
 /// The loaded workspace a query reads, and how it names paths.
@@ -291,6 +292,8 @@ struct Workspace<'a> {
     directory: &'a Path,
     /// The logical path of its root.
     root: &'a str,
+    /// Line indices for documents encountered in this database revision.
+    positions: RefCell<FxHashMap<String, LineIndex>>,
 }
 
 impl<'a> Workspace<'a> {
@@ -337,13 +340,23 @@ impl<'a> Workspace<'a> {
             .map_err(|error| self.failure(error))
     }
 
+    fn position(
+        &self,
+        path: String,
+        text: &str,
+        offset: rowan::TextSize,
+        target: String,
+    ) -> Option<Location> {
+        position(&mut self.positions.borrow_mut(), path, text, offset, target)
+    }
+
     fn failure(&self, error: TargetError<'a>) -> Answer {
         match error {
             TargetError::Ambiguous(candidates) => {
                 let mut locations: Vec<Location> = candidates
                     .into_iter()
                     .filter_map(|candidate| {
-                        located_symbol(self.db, candidate.declaration, candidate.target)
+                        located_symbol(self, candidate.declaration, candidate.target)
                     })
                     .collect();
                 locations.iter_mut().for_each(|found| self.show(found));
@@ -393,15 +406,16 @@ fn map_target_path(target: &str, map: impl FnOnce(&str) -> String) -> String {
 }
 
 fn navigate<'db>(
-    db: &'db dyn Db,
+    workspace: &Workspace<'db>,
     operation: NavigationOperation,
     symbol: DefKind<'db>,
 ) -> Vec<Location> {
     use NavigationOperation::*;
+    let db = workspace.db;
     match operation {
         Definition => canonical_target(db, symbol)
             .ok()
-            .and_then(|target| located_symbol(db, symbol, target))
+            .and_then(|target| located_symbol(workspace, symbol, target))
             .into_iter()
             .collect(),
         TypeDefinition => {
@@ -419,14 +433,14 @@ fn navigate<'db>(
                 }
             }
             .into_iter()
-            .filter_map(|nav| location(db, nav))
+            .filter_map(|nav| location(workspace, nav))
             .collect()
         }
         Implementations => {
             let symbol = expanded_type(db, symbol).map_or(symbol, DefKind::Type);
             implementation::implementations(db, vlie_def::ClassViewKey::POOL, &symbol)
                 .into_iter()
-                .filter_map(|nav| location(db, Destination::Workspace(nav)))
+                .filter_map(|nav| location(workspace, Destination::Workspace(nav)))
                 .collect()
         }
         References => references::find_references(db, &symbol, false)
@@ -436,7 +450,7 @@ fn navigate<'db>(
                 let target = symbol_at(db, file, reference.range.start())
                     .and_then(|found| canonical_target(db, found).ok())
                     .or_else(|| canonical_target(db, symbol).ok())?;
-                position(
+                workspace.position(
                     file.path(db).to_string(),
                     file.content(db),
                     reference.range.start(),
@@ -452,7 +466,7 @@ fn navigate<'db>(
             };
             calls
                 .into_iter()
-                .filter_map(|call| location(db, call.item.target))
+                .filter_map(|call| location(workspace, call.item.target))
                 .collect()
         }
         Subtypes | Supertypes => {
@@ -468,7 +482,7 @@ fn navigate<'db>(
                 .into_iter()
                 .filter_map(|ty| {
                     let symbol = DefKind::Type(ty);
-                    located_symbol(db, symbol, canonical_target(db, symbol).ok()?)
+                    located_symbol(workspace, symbol, canonical_target(db, symbol).ok()?)
                 })
                 .collect()
         }
@@ -488,31 +502,37 @@ fn expanded_type<'db>(db: &'db dyn Db, symbol: DefKind<'db>) -> Option<vlie_sals
     }
 }
 
-fn located_symbol(db: &dyn Db, symbol: DefKind<'_>, target: String) -> Option<Location> {
-    destination(db, None, &symbol).and_then(|nav| position_of(db, nav, target))
+fn located_symbol(
+    workspace: &Workspace<'_>,
+    symbol: DefKind<'_>,
+    target: String,
+) -> Option<Location> {
+    destination(workspace.db, None, &symbol).and_then(|nav| position_of(workspace, nav, target))
 }
 
-fn location(db: &dyn Db, nav: Destination) -> Option<Location> {
+fn location(workspace: &Workspace<'_>, nav: Destination) -> Option<Location> {
+    let db = workspace.db;
     let symbol = match &nav {
         Destination::Workspace(nav) => declaration_for_target(db, nav)?,
         Destination::Library(nav) => nav.symbol.as_ref()?.resolve(db)?,
     };
     let target = canonical_target(db, symbol).ok()?;
-    position_of(db, nav, target)
+    position_of(workspace, nav, target)
 }
 
-fn position_of(db: &dyn Db, nav: Destination, target: String) -> Option<Location> {
+fn position_of(workspace: &Workspace<'_>, nav: Destination, target: String) -> Option<Location> {
+    let db = workspace.db;
     match nav {
         Destination::Workspace(nav) => {
             let file = db.lookup_file(nav.file)?;
-            position(
+            workspace.position(
                 file.path(db).to_string(),
                 file.content(db),
                 nav.focus_range.start(),
                 target,
             )
         }
-        Destination::Library(nav) => position(
+        Destination::Library(nav) => workspace.position(
             nav.document.path(),
             &nav.document.text,
             nav.focus_range.start(),
@@ -521,14 +541,21 @@ fn position_of(db: &dyn Db, nav: Destination, target: String) -> Option<Location
     }
 }
 
-fn position(path: String, text: &str, offset: rowan::TextSize, target: String) -> Option<Location> {
-    let prefix = text.get(..usize::from(offset))?;
-    let line = prefix.bytes().filter(|&byte| byte == b'\n').count() + 1;
-    let column = prefix.rsplit('\n').next()?.chars().count() + 1;
+fn position(
+    indices: &mut FxHashMap<String, LineIndex>,
+    path: String,
+    text: &str,
+    offset: rowan::TextSize,
+    target: String,
+) -> Option<Location> {
+    let index = indices
+        .entry(path.clone())
+        .or_insert_with(|| LineIndex::new(text));
+    let (line, column) = index.scalar_line_col(text, offset.into())?;
     Some(Location {
         path,
-        line,
-        column,
+        line: line as usize + 1,
+        column: column as usize + 1,
         target,
     })
 }
@@ -536,6 +563,59 @@ fn position(path: String, text: &str, offset: rowan::TextSize, target: String) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_limit_preserves_prefix_and_counts_distinct_omitted_paths() {
+        let all: Vec<_> = (0..128)
+            .map(|index| Location {
+                path: format!("source{:03}.java", index / 8),
+                line: index + 1,
+                column: 1,
+                target: format!("target{index}"),
+            })
+            .collect();
+        for (limit, shown, omitted_files) in [
+            (None, 128, 0),
+            (NonZeroUsize::new(200), 128, 0),
+            (NonZeroUsize::new(128), 128, 0),
+            (NonZeroUsize::new(1), 1, 16),
+            (NonZeroUsize::new(8), 8, 15),
+            (NonZeroUsize::new(127), 127, 1),
+        ] {
+            let mut locations = all.clone();
+            assert_eq!(
+                omit(&mut locations, limit),
+                Omitted {
+                    results: all.len() - shown,
+                    files: omitted_files,
+                }
+            );
+            assert_eq!(locations, all[..shown]);
+        }
+        assert_eq!(
+            omit(&mut Vec::new(), NonZeroUsize::new(1)),
+            Omitted::default()
+        );
+    }
+
+    #[test]
+    fn scalar_locations_recognize_cr_crlf_and_lf() {
+        let text = "α\r😀b\r\nç\nx";
+        let mut indices = FxHashMap::default();
+        for (needle, line, column) in [("😀", 2, 1), ("b", 2, 2), ("ç", 3, 1), ("x", 4, 1)] {
+            let offset = rowan::TextSize::from(text.find(needle).unwrap() as u32);
+            let location = position(
+                &mut indices,
+                "source.kt".into(),
+                text,
+                offset,
+                "target".into(),
+            )
+            .unwrap();
+            assert_eq!((location.line, location.column), (line, column), "{needle}");
+        }
+        assert_eq!(indices.len(), 1);
+    }
 
     #[test]
     fn verbatim_windows_logical_paths_are_relative() {

@@ -318,24 +318,27 @@ impl WorkspaceSession {
             stats.jar_bytes,
         );
 
-        // Group analyzed views by logical VFS file, sorted by relative path
-        // for deterministic processing and diff ordering.
-        let mut by_logical: BTreeMap<String, Vec<FileId>> = BTreeMap::new();
+        // Group compilation views by their native path, sorting first by the
+        // logical path for deterministic diff order. A literal backslash or
+        // a lossy spelling must never merge distinct physical files.
+        let mut by_logical: BTreeMap<_, Vec<FileId>> = BTreeMap::new();
         for &id in &analyzed {
             let abs = vfs.file_path(id);
             let rel = relativize(abs, project_root);
-            let norm = rel.to_string_lossy().replace('\\', "/");
-            by_logical.entry(norm).or_default().push(id);
+            by_logical
+                .entry((vlie_common::logical_path(&rel), rel))
+                .or_default()
+                .push(id);
         }
 
         let formats = FormatConfigs::new(config_path)?;
         let mut fix_targets: Vec<FixpointTarget> = Vec::new();
         let mut originals: Vec<(Vec<FileId>, Arc<str>)> = Vec::new();
-        for (norm_rel, views) in &by_logical {
-            if !options.include.is_empty() && !include_set.is_match(norm_rel) {
+        for ((_, relative), views) in &by_logical {
+            if !options.include.is_empty() && !include_set.is_match(relative) {
                 continue;
             }
-            if !options.exclude.is_empty() && exclude_set.is_match(norm_rel) {
+            if !options.exclude.is_empty() && exclude_set.is_match(relative) {
                 continue;
             }
             let Some(&first_id) = views.first() else {
@@ -369,32 +372,7 @@ impl WorkspaceSession {
                     db,
                     &fix_targets,
                     &FixpointOptions::default(),
-                    |db, file_id| {
-                        let Some(sf) = db.lookup_file(file_id) else {
-                            return AnalyzedDiagnostics::default();
-                        };
-                        let report = vlie_analysis::compute_file_diagnostics(
-                            db,
-                            sf,
-                            vlie_salsa::AvailabilityLevel::FullSemantic,
-                        );
-                        let origin = vlie_salsa::source_origin(db, file_id);
-                        let config = installed_diagnostics_config(db).for_file(db, file_id);
-                        let diagnostics = report
-                            .diagnostics
-                            .iter()
-                            .filter_map(|d| {
-                                let base = vlie_salsa::diagnostic_level(db, file_id, d.kind);
-                                let sev =
-                                    reported_severity(db, Some(&config), d.kind, base, origin)?;
-                                Some((d.clone(), sev))
-                            })
-                            .collect();
-                        AnalyzedDiagnostics {
-                            diagnostics,
-                            partial: report.partial,
-                        }
-                    },
+                    analyzed_fixpoint_view,
                 );
 
                 let waves = Waves {
@@ -543,6 +521,39 @@ impl WorkspaceSession {
     }
 }
 
+/// The diagnostics of one compilation view used for the fixpoint decision.
+fn analyzed_fixpoint_view(db: &vlie_salsa::VlieDatabase, file_id: FileId) -> AnalyzedDiagnostics {
+    let Some(sf) = db.lookup_file(file_id) else {
+        return AnalyzedDiagnostics::default();
+    };
+    let report = vlie_analysis::compute_file_diagnostics(
+        db,
+        sf,
+        vlie_salsa::AvailabilityLevel::FullSemantic,
+    );
+    if report.partial || report.capped {
+        return AnalyzedDiagnostics {
+            partial: true,
+            ..AnalyzedDiagnostics::default()
+        };
+    }
+    let origin = vlie_salsa::source_origin(db, file_id);
+    let config = installed_diagnostics_config(db).for_file(db, file_id);
+    let diagnostics = report
+        .diagnostics
+        .iter()
+        .filter_map(|d| {
+            let base = vlie_salsa::diagnostic_level(db, file_id, d.kind);
+            let sev = reported_severity(db, Some(&config), d.kind, base, origin)?;
+            Some((d.clone(), sev))
+        })
+        .collect();
+    AnalyzedDiagnostics {
+        diagnostics,
+        partial: false,
+    }
+}
+
 fn restore_originals(db: &mut vlie_salsa::VlieDatabase, originals: &[(Vec<FileId>, Arc<str>)]) {
     for (views, original_text) in originals {
         let changed = views
@@ -556,189 +567,4 @@ fn restore_originals(db: &mut vlie_salsa::VlieDatabase, originals: &[(Vec<FileId
 }
 
 #[cfg(test)]
-mod tests {
-    use vlie_common::ContentHash;
-
-    use super::*;
-    use crate::Measure;
-
-    /// A check with fixes keeps its baseline and restores its overlays even
-    /// when the final diagnostic collection rebuilds the database.
-    #[test]
-    fn dry_run_reports_and_restores_overlays_after_rebuild() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path();
-        let original = "import p.Unused;\nclass C0 {}\n";
-        std::fs::write(root.join("C0.java"), original).unwrap();
-        std::fs::create_dir(root.join("p")).unwrap();
-        std::fs::write(
-            root.join("p/Unused.java"),
-            "package p; public class Unused {}",
-        )
-        .unwrap();
-        for i in 1..Waves::CHECK_SIZE.get() {
-            std::fs::write(root.join(format!("C{i}.kt")), format!("class C{i}")).unwrap();
-        }
-
-        let mut session = WorkspaceSession::retained();
-        let baseline = Arc::new(vlie_salsa::Baseline::new(root, root));
-        session.set_baseline_override(Some(baseline.clone()));
-        let prepared = session
-            .prepare(root, None, Some(2), None, Sources::Project, &mut |_| {})
-            .unwrap();
-        let loaded = prepared.loaded;
-        loaded.store = None;
-        let file = loaded.vfs.lookup(&root.join("C0.java")).unwrap();
-        crate::waves::seed_rebuild_pressure(&loaded.db);
-
-        let dry = session
-            .check_fix(
-                CheckRequest {
-                    project_dir: root,
-                    config_path: None,
-                    jobs_flag: Some(2),
-                    scope: CheckScope::WorkingSet,
-                    min_severity: None,
-                    reporting: CheckReporting {
-                        strict: false,
-                        measure: Measure::default(),
-                        format: OutputFormat::Compact,
-                    },
-                },
-                CheckFixOptions {
-                    dry_run: true,
-                    include: &["C0.java".into()],
-                    exclude: &[],
-                    allow_dirty: false,
-                },
-                |_| {},
-            )
-            .unwrap();
-        assert!(dry.check.timings.warm);
-        assert_eq!(dry.check.file_timings.len(), Waves::CHECK_SIZE.get() + 1);
-        assert_eq!(dry.check.baseline, Some(baseline));
-        assert_eq!(dry.fixed_count, 1);
-        assert!(dry.diff.contains("-import p.Unused;"));
-        let loaded = session.loaded().unwrap();
-        let source = loaded.db.lookup_file(file).unwrap();
-        assert_eq!(source.content(&loaded.db).as_ref(), original);
-        assert_eq!(source.content_hash(&loaded.db), ContentHash::of(original));
-        assert_eq!(
-            std::fs::read_to_string(root.join("C0.java")).unwrap(),
-            original,
-        );
-        assert!(
-            loaded
-                .files_indexed
-                .iter()
-                .filter(|&&id| id != file)
-                .all(|&id| {
-                    loaded
-                        .db
-                        .lookup_file(id)
-                        .unwrap()
-                        .persisted(&loaded.db)
-                        .is_some()
-                }),
-            "the final check must have carried the unchanged item trees across a rebuild"
-        );
-    }
-
-    /// A retained `WorkspaceSession` restores all in-memory overlays and
-    /// content hashes on `--dry-run` and on write failure (refusal without
-    /// `--allow-dirty`).
-    #[test]
-    fn retained_session_restores_overlays_on_dry_run_and_write_error() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path();
-        let model = serde_json::json!({
-            "version": 2,
-            "modules": [{
-                "id": ":app",
-                "path": ".",
-                "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
-                "dependencies": []
-            }]
-        });
-        std::fs::create_dir_all(root.join(".vlie")).unwrap();
-        std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
-        std::fs::create_dir_all(root.join("p")).unwrap();
-        std::fs::write(
-            root.join("p/Unused.java"),
-            "package p;\npublic class Unused {}\n",
-        )
-        .unwrap();
-        let target_path = root.join("A.java");
-        let original = "import p.Unused;\nclass A {}\n";
-        std::fs::write(&target_path, original).unwrap();
-
-        let mut session = WorkspaceSession::default();
-        let request = CheckRequest {
-            project_dir: root,
-            config_path: None,
-            jobs_flag: Some(1),
-            scope: CheckScope::WorkingSet,
-            min_severity: None,
-            reporting: CheckReporting {
-                strict: false,
-                measure: Measure::default(),
-                format: OutputFormat::Text,
-            },
-        };
-
-        // 1. Dry-run finds a fix, emits diff, and restores DB overlay.
-        let dry = session
-            .check_fix(
-                request,
-                CheckFixOptions {
-                    dry_run: true,
-                    include: &[],
-                    exclude: &[],
-                    allow_dirty: false,
-                },
-                |_| {},
-            )
-            .expect("dry-run succeeds");
-        assert_eq!(dry.fixed_count, 1);
-        assert!(dry.diff.contains("-import p.Unused;"));
-        let unused_src = "package p;\npublic class Unused {}\n";
-        assert_eq!(
-            dry.check.stats.bytes,
-            original.len() + unused_src.len(),
-            "check --fix stats must reflect the pre-fix source bytes"
-        );
-        assert_eq!(
-            dry.check.stats.lines,
-            original.lines().count() + unused_src.lines().count(),
-            "check --fix stats must reflect the pre-fix source line count, not post-fix timings"
-        );
-        let loaded = session.loaded().expect("session remains loaded");
-        let file_id = loaded
-            .vfs
-            .lookup(&Vfs::canonical_path(&target_path))
-            .expect("file indexed");
-        let sf = loaded.db.lookup_file(file_id).unwrap();
-        assert_eq!(sf.content(&loaded.db).as_ref(), original);
-        assert_eq!(sf.content_hash(&loaded.db), ContentHash::of(original));
-
-        // 2. Write refusal without `--allow-dirty` in non-git dir restores DB overlay.
-        let err = session
-            .check_fix(
-                request,
-                CheckFixOptions {
-                    dry_run: false,
-                    include: &[],
-                    exclude: &[],
-                    allow_dirty: false,
-                },
-                |_| {},
-            )
-            .err()
-            .expect("expected dirty/non-git write refusal");
-        assert!(matches!(err, CheckFixError::Write(_)));
-        let loaded = session.loaded().expect("session remains loaded");
-        let sf = loaded.db.lookup_file(file_id).unwrap();
-        assert_eq!(sf.content(&loaded.db).as_ref(), original);
-        assert_eq!(sf.content_hash(&loaded.db), ContentHash::of(original));
-    }
-}
+mod tests;

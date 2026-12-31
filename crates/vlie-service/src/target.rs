@@ -14,6 +14,7 @@ use rowan::TextSize;
 use rustc_hash::FxHashSet;
 use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
+use vlie_parser::LineIndex;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 use crate::navigation::{NavTarget, def_name, def_target, symbol_at};
@@ -392,13 +393,12 @@ fn files(db: &dyn Db) -> impl Iterator<Item = SourceFile> + '_ {
 }
 
 fn position_offset(text: &str, line: usize, column: usize) -> Option<TextSize> {
-    let line = line.checked_sub(1)?;
-    let column = column.checked_sub(1)?;
-    let mut lines = text.split_inclusive('\n');
-    let start: usize = lines.by_ref().take(line).map(str::len).sum();
-    let content = lines.next()?.trim_end_matches(['\r', '\n']);
-    let (offset, _) = content.char_indices().nth(column)?;
-    Some(TextSize::from(u32::try_from(start + offset).ok()?))
+    let line = u32::try_from(line.checked_sub(1)?).ok()?;
+    let column = u32::try_from(column.checked_sub(1)?).ok()?;
+    let offset = LineIndex::new(text).scalar_offset(text, line, column)?;
+    // A declaration target must point at an actual source character.
+    let ch = text.get(offset as usize..)?.chars().next()?;
+    (!matches!(ch, '\r' | '\n')).then(|| TextSize::from(offset))
 }
 
 /// The offset at which a position target names `decl`, declared at `target`.
@@ -417,9 +417,9 @@ fn position_target<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Option<String> 
     let target = def_target(db, &decl)?;
     let file = db.lookup_file(target.file)?;
     let offset = position_start(db, decl, &target);
-    let prefix = file.content(db).get(..usize::from(offset))?;
-    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
-    let column = prefix.rsplit('\n').next()?.chars().count() + 1;
+    let text = file.content(db);
+    let (line, column) = LineIndex::new(text).scalar_line_col(text, offset.into())?;
+    let (line, column) = (line + 1, column + 1);
     Some(format!("{}:{line}:{column}", file.path(db)))
 }
 

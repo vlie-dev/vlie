@@ -109,6 +109,7 @@ impl WorkspaceSession {
         let settings = CheckSettings {
             project_root: loaded.project_root.clone(),
             config_path: None,
+            formats: vlie_project::FormatConfigs::default(),
             jobs: loaded.jobs,
             is_base: false,
             editor: self.editor.clone(),
@@ -274,6 +275,7 @@ pub fn run_script_with_editor(
     let settings = CheckSettings {
         project_root: Vfs::canonical_path(root),
         config_path: None,
+        formats: vlie_project::FormatConfigs::default(),
         jobs,
         is_base: false,
         editor: Some(Arc::clone(editor)),

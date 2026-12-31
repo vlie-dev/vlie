@@ -9,15 +9,15 @@
 //! `vlie lsp` each turn them into formatter options, so both produce the same
 //! layout for a file.
 
-use std::fs;
 use std::num::NonZeroU16;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
-use vlie_common::{AliasImports, IndentStyle, Language, StaticImports};
+use vlie_common::{AliasImports, ContentHash, FileStamp, IndentStyle, Language, StaticImports};
 
 use crate::config::{self, ConfigError};
 
@@ -55,6 +55,12 @@ pub struct FormatOverrides {
     pub indent_style: Option<IndentStyle>,
     pub indent_width: Option<u8>,
     pub line_width: Option<u16>,
+    /// Trim trailing layout trivia in whole-document formatting.
+    pub trim_trailing_whitespace: Option<bool>,
+    /// Insert a final newline in a nonempty complete document.
+    pub insert_final_newline: Option<bool>,
+    /// Trim extra newlines at the end of a complete document.
+    pub trim_final_newlines: Option<bool>,
     /// `static_imports` (Java).
     pub static_imports: Option<StaticImports>,
     /// `alias_imports` (Kotlin).
@@ -73,6 +79,11 @@ impl FormatOverrides {
             indent_style: higher.indent_style.or(self.indent_style),
             indent_width: higher.indent_width.or(self.indent_width),
             line_width: higher.line_width.or(self.line_width),
+            trim_trailing_whitespace: higher
+                .trim_trailing_whitespace
+                .or(self.trim_trailing_whitespace),
+            insert_final_newline: higher.insert_final_newline.or(self.insert_final_newline),
+            trim_final_newlines: higher.trim_final_newlines.or(self.trim_final_newlines),
             static_imports: higher.static_imports.or(self.static_imports),
             alias_imports: higher.alias_imports.or(self.alias_imports),
             on_demand_threshold: higher.on_demand_threshold.or(self.on_demand_threshold),
@@ -103,6 +114,12 @@ pub struct FormatSettings {
     pub indent_style: IndentStyle,
     pub indent_width: u8,
     pub line_width: u16,
+    /// Whether whole-document formatting trims trailing layout trivia.
+    pub trim_trailing_whitespace: bool,
+    /// Whether to insert a final newline in a nonempty complete document.
+    pub insert_final_newline: bool,
+    /// Whether to trim extra final newlines in a complete document.
+    pub trim_final_newlines: bool,
     /// Where Java `import static` declarations sort.
     pub static_imports: StaticImports,
     /// Where Kotlin aliased imports sort.
@@ -120,6 +137,9 @@ impl Default for FormatSettings {
             indent_style: IndentStyle::Spaces,
             indent_width: DEFAULT_INDENT_WIDTH,
             line_width: DEFAULT_LINE_WIDTH,
+            trim_trailing_whitespace: true,
+            insert_final_newline: true,
+            trim_final_newlines: true,
             static_imports: StaticImports::default(),
             alias_imports: AliasImports::default(),
             on_demand_threshold: None,
@@ -168,6 +188,15 @@ impl FormatSection {
             indent_style: layered.indent_style.unwrap_or(defaults.indent_style),
             indent_width: layered.indent_width.unwrap_or(defaults.indent_width),
             line_width: layered.line_width.unwrap_or(defaults.line_width),
+            trim_trailing_whitespace: layered
+                .trim_trailing_whitespace
+                .unwrap_or(defaults.trim_trailing_whitespace),
+            insert_final_newline: layered
+                .insert_final_newline
+                .unwrap_or(defaults.insert_final_newline),
+            trim_final_newlines: layered
+                .trim_final_newlines
+                .unwrap_or(defaults.trim_final_newlines),
             static_imports: layered.static_imports.unwrap_or(defaults.static_imports),
             alias_imports: layered.alias_imports.unwrap_or(defaults.alias_imports),
             on_demand_threshold: layered.on_demand_threshold,
@@ -351,7 +380,20 @@ fn overrides(table_name: &str, table: &toml::Table) -> Result<FormatOverrides, F
                 .ok_or_else(|| invalid("alias_imports", value, "\"sorted\" or \"last\"".to_owned()))
         })
         .transpose()?;
+    let boolean = |key: &str| {
+        table
+            .get(key)
+            .map(|value| {
+                value
+                    .as_bool()
+                    .ok_or_else(|| invalid(key, value, "a boolean".to_owned()))
+            })
+            .transpose()
+    };
     Ok(FormatOverrides {
+        trim_trailing_whitespace: boolean("trim_trailing_whitespace")?,
+        insert_final_newline: boolean("insert_final_newline")?,
+        trim_final_newlines: boolean("trim_final_newlines")?,
         indent_style,
         static_imports,
         alias_imports,
@@ -383,36 +425,45 @@ pub fn normalize_path(path: &Path) -> PathBuf {
     out
 }
 
-/// The identity of a configuration file as last read: a change to either field
-/// makes [`FormatConfigs`] read the file again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Stamp {
-    modified: Option<SystemTime>,
-    len: u64,
-}
-
-impl Stamp {
-    fn of(path: &Path) -> Self {
-        let metadata = fs::metadata(path).ok();
-        Self {
-            modified: metadata.as_ref().and_then(|m| m.modified().ok()),
-            len: metadata.map_or(0, |m| m.len()),
-        }
-    }
+/// A stamp is a reliable identity only after its change time has settled.
+fn settled_stamp(path: &Path, started: SystemTime) -> Option<FileStamp> {
+    let metadata = vlie_common::filesystem::workspace_metadata(path).ok()?;
+    FileStamp::of(&metadata).filter(|stamp| stamp.settled_before(started))
 }
 
 /// Finds the configuration of each file (or uses an explicit file) and
-/// keeps its parsed `[format]` tables, so `vlie fmt` and `vlie lsp` give a file the same
-/// settings whichever workspace folder or directory it sits in. An edited
-/// configuration is read again on the next lookup. Clones share one cache.
+/// shares parsed format sections across requests.
 #[derive(Clone, Default)]
 pub struct FormatConfigs {
-    loaded: Arc<Mutex<FxHashMap<PathBuf, Loaded>>>,
+    loaded: Arc<Mutex<FxHashMap<PathBuf, SharedSlot>>>,
     explicit: Option<PathBuf>,
+    observations: Arc<AtomicU64>,
 }
 
-/// A parsed configuration and the stamp it was read at.
-type Loaded = (Stamp, Arc<FormatSection>, bool);
+#[derive(Clone)]
+struct Loaded {
+    stamp: Option<FileStamp>,
+    section: Arc<FormatSection>,
+    ignored: bool,
+}
+
+/// Identity of the text and its configuration scope, even when malformed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Generation {
+    hash: ContentHash,
+    is_user: bool,
+}
+
+/// The revision protects publication when verification needs an unlocked
+/// content read. The mutex only protects complete cache entries.
+#[derive(Default)]
+struct Slot {
+    revision: u64,
+    generation: Option<Generation>,
+    loaded: Option<Loaded>,
+}
+
+type SharedSlot = Arc<Mutex<Slot>>;
 
 impl FormatConfigs {
     /// Uses an explicit configuration file for all target paths, or discovers
@@ -449,62 +500,183 @@ impl FormatConfigs {
     ///
     /// Returns the [`ConfigError`] of a malformed configuration.
     pub fn section_for(&self, path: &Path) -> Result<Arc<FormatSection>, ConfigError> {
-        self.section_for_observing(path, |_, _| {})
+        self.section_for_observing(path, |_, _, _| {})
     }
 
     /// Resolve the nearest format section and report whether its file contains
-    /// ignored daemon settings. The observer sees cached and freshly read
-    /// entries alike, in the order they are read. It must not re-enter this
-    /// resolver while the cache is locked.
+    /// ignored daemon settings. The observer receives the accepted snapshot
+    /// after all cache locks have been released, with an observation order
+    /// that lets a consumer discard an older callback delivered late.
     ///
     /// # Errors
     /// Returns the configuration error of a malformed file.
     pub fn section_for_observing(
         &self,
         path: &Path,
-        observe: impl FnOnce(&Path, bool),
+        observe: impl FnOnce(&Path, bool, u64),
     ) -> Result<Arc<FormatSection>, ConfigError> {
-        let Some(config_path) = self.config_path_for(path) else {
-            return Ok(Arc::default());
-        };
-        vlie_common::filesystem::check_workspace(&config_path).map_err(|source| {
-            ConfigError::Io {
-                path: config_path.to_path_buf(),
-                source,
+        self.section_with_loader(path, observe, config::parse_loaded)
+    }
+
+    fn section_with_loader(
+        &self,
+        path: &Path,
+        observe: impl FnOnce(&Path, bool, u64),
+        load: impl Fn(&str, &Path, bool) -> Result<config::Config, ConfigError>,
+    ) -> Result<Arc<FormatSection>, ConfigError> {
+        self.section_with_clock(path, observe, load, SystemTime::now)
+    }
+
+    fn section_with_clock(
+        &self,
+        path: &Path,
+        observe: impl FnOnce(&Path, bool, u64),
+        load: impl Fn(&str, &Path, bool) -> Result<config::Config, ConfigError>,
+        now: impl Fn() -> SystemTime,
+    ) -> Result<Arc<FormatSection>, ConfigError> {
+        loop {
+            let Some(config_path) = self.config_path_for(path) else {
+                return Ok(Arc::default());
+            };
+            let slot = Arc::clone(self.loaded.lock().entry(config_path.clone()).or_default());
+            let is_user = config::is_user_config(&config_path);
+            let (stamp, revision, cached, cached_generation) = {
+                let current = slot.lock();
+                let stamp = settled_stamp(&config_path, now());
+                if let Some(entry) = current.loaded.as_ref()
+                    && stamp.is_some()
+                    && entry.stamp == stamp
+                    && current
+                        .generation
+                        .is_some_and(|generation| generation.is_user == is_user)
+                {
+                    let (section, ignored) = (Arc::clone(&entry.section), entry.ignored);
+                    let order = self.observation_order();
+                    drop(current);
+                    observe(&config_path, ignored, order);
+                    return Ok(section);
+                }
+                (
+                    stamp,
+                    current.revision,
+                    current.loaded.clone(),
+                    current.generation,
+                )
+            };
+
+            let (source, mut result) = match config::read_config(&config_path) {
+                Ok(source) => {
+                    let generation = Generation {
+                        hash: ContentHash::of(&source),
+                        is_user,
+                    };
+                    let result = match cached {
+                        Some(entry) if cached_generation == Some(generation) => {
+                            Ok((entry.section, entry.ignored))
+                        }
+                        _ => load(&source, &config_path, is_user)
+                            .map(|config| (Arc::new(config.format), config.daemon_ignored)),
+                    };
+                    (Some((source, generation)), result)
+                }
+                Err(error) => (None, Err(error)),
+            };
+
+            // A stable status stamp suffices for an unchanged file. For a
+            // recent change or a platform without a reliable stamp, compare
+            // the actual bounded text again, without holding either lock.
+            let stamp = if stamp.is_some() && settled_stamp(&config_path, now()) == stamp {
+                stamp
+            } else {
+                match (source.as_ref(), config::read_config(&config_path)) {
+                    (Some((source, _)), Ok(current)) if *source == current => {}
+                    (None, Err(error)) => result = Err(error),
+                    _ => continue,
+                }
+                None
+            };
+            if self.config_path_for(path).as_ref() != Some(&config_path)
+                || config::is_user_config(&config_path) != is_user
+            {
+                continue;
             }
-        })?;
-        let stamp = Stamp::of(&config_path);
-        let mut loaded = self.loaded.lock();
-        if let Some((seen, section, ignored)) = loaded.get(&config_path)
-            && *seen == stamp
-        {
-            observe(&config_path, *ignored);
-            return Ok(Arc::clone(section));
+
+            let order = {
+                let mut current = slot.lock();
+                if stamp.is_some() && settled_stamp(&config_path, now()) != stamp {
+                    continue;
+                }
+                let generation = source.as_ref().map(|(_, generation)| *generation);
+                // A concurrent reader may have accepted the same verified
+                // bytes. Reuse its section without invalidating its revision.
+                if generation.is_some()
+                    && current.generation == generation
+                    && let Some(entry) = current.loaded.as_mut()
+                {
+                    if stamp.is_some() {
+                        entry.stamp = stamp;
+                    }
+                    result = Ok((Arc::clone(&entry.section), entry.ignored));
+                } else {
+                    if current.revision != revision {
+                        continue;
+                    }
+                    if current.generation != generation {
+                        current.revision = current.revision.wrapping_add(1);
+                    }
+                    current.generation = generation;
+                    current.loaded = match (generation, &result) {
+                        (Some(_), Ok((section, ignored))) => Some(Loaded {
+                            stamp,
+                            section: Arc::clone(section),
+                            ignored: *ignored,
+                        }),
+                        _ => None,
+                    };
+                }
+                self.observation_order()
+            };
+            observe(
+                &config_path,
+                result.as_ref().is_ok_and(|(_, ignored)| *ignored),
+                order,
+            );
+            return result.map(|(section, _)| section);
         }
-        let config = match config::load(&config_path) {
-            Ok(config) => config,
-            Err(error) => {
-                loaded.remove(&config_path);
-                observe(&config_path, false);
-                return Err(error);
-            }
-        };
-        observe(&config_path, config.daemon_ignored);
-        let section = Arc::new(config.format);
-        loaded.insert(
-            config_path,
-            (stamp, Arc::clone(&section), config.daemon_ignored),
-        );
-        Ok(section)
+    }
+
+    /// Reserve an observation order for a configuration notice from another
+    /// consumer, such as a workspace-root load or a watched deletion.
+    /// Orders are comparable across all clones of this resolver.
+    #[must_use]
+    pub fn observation_order(&self) -> u64 {
+        self.observations.fetch_add(1, Ordering::Relaxed)
     }
 
     /// Warnings for workspace configuration files read by this resolver.
     pub fn daemon_warnings(&self) -> Vec<String> {
-        let loaded = self.loaded.lock();
-        let mut paths: Vec<_> = loaded
+        let slots: Vec<_> = self
+            .loaded
+            .lock()
             .iter()
-            .filter(|(_, (_, _, ignored))| *ignored)
-            .map(|(path, _)| path)
+            .map(|(path, slot)| (path.clone(), Arc::clone(slot)))
+            .collect();
+        let mut paths: Vec<_> = slots
+            .into_iter()
+            .filter_map(|(path, slot)| {
+                let (generation, entry) = {
+                    let current = slot.lock();
+                    (current.generation?, current.loaded.clone()?)
+                };
+                if !entry.ignored {
+                    return None;
+                }
+                let current = (entry.stamp.is_some()
+                    && settled_stamp(&path, SystemTime::now()) == entry.stamp)
+                    || config::read_config(&path)
+                        .is_ok_and(|source| ContentHash::of(&source) == generation.hash);
+                (current && !config::is_user_config(&path)).then_some(path)
+            })
             .collect();
         paths.sort_unstable();
         paths

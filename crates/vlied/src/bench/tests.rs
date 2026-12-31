@@ -199,6 +199,34 @@ fn run_workspace_rejects_missing_project_dir_without_creating_cache() {
 }
 
 #[test]
+fn run_workspace_rejects_zero_runs_before_setting_up_the_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    // A missing workspace ensures this test never starts a measurement,
+    // including before the validation is added.
+    let missing = dir.path().join("missing-project");
+    let error = run_workspace(&missing, 0, 10, false, vlie::cli::LogFormat::Human).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(error.to_string().contains("--runs"), "{error}");
+    assert!(!missing.exists());
+}
+
+#[test]
+fn retained_report_round_trips_samples_with_zero_source_bytes() {
+    let sample = QueryRetained::from_sample("item_tree", 2, 0, 1024);
+    let encoded = serde_json::to_string(&sample).unwrap();
+    let decoded: QueryRetained = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(decoded.mean_bytes, 512.0);
+    assert!(render_report(&[], Some(&[decoded])).contains("n/a B per KiB of source"));
+
+    let empty = QueryRetained::from_sample("item_tree", 0, 0, 0);
+    assert!(render_report(&[], Some(&[empty])).contains("n/a B per KiB of source"));
+
+    let nonempty = QueryRetained::from_sample("item_tree", 2, 2048, 1024);
+    let value = serde_json::to_value(nonempty).unwrap();
+    assert_eq!(value["bytes_per_source_kib"], 512.0);
+}
+
+#[test]
 fn run_child_rejects_unknown_mode() {
     let dir = tempfile::tempdir().unwrap();
     let err = run_child(dir.path(), "bogus", 10).unwrap_err();
@@ -214,7 +242,7 @@ fn render_report_handles_empty_runs_and_retained_queries() {
         query: "item_tree".into(),
         files: 4,
         mean_bytes: 128.0,
-        bytes_per_source_kib: 64.0,
+        bytes_per_source_kib: Some(64.0),
     }];
     let report = render_report(&[], Some(&retained));
     assert!(

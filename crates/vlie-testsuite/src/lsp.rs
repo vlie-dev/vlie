@@ -114,8 +114,18 @@ impl LspClient {
     /// Panics when the server's input is closed.
     pub fn send(&mut self, message: &Value) {
         let body = message.to_string();
+        self.send_bytes(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+    }
+
+    /// Sends `bytes` as they are, for input that isn't a framed message.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the server's input is closed.
+    pub fn send_bytes(&mut self, bytes: &[u8]) {
         let stdin = self.stdin.as_mut().expect("the input is open");
-        write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len())
+        stdin
+            .write_all(bytes)
             .and_then(|()| stdin.flush())
             .expect("the server reads its input");
     }

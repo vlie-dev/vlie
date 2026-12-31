@@ -8,7 +8,7 @@
 //! expected [`ContentHash`], and reports mismatches or failures through a
 //! [`DiskSender`] into the VFS change pipeline (`SPC-0140`).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -135,19 +135,9 @@ impl DiskTextSource {
         })
     }
 
-    /// Canonical filesystem path this source reads from.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Content hash the decoded text must match.
-    pub fn expected_hash(&self) -> ContentHash {
-        self.expected_hash
-    }
-
-    /// Read and decode the file from disk, verify its hash against
-    /// [`Self::expected_hash`], and report any mismatch or failure through the
-    /// attached [`DiskSender`].
+    /// Read and decode the file from disk, verify its hash against its expected
+    /// hash, and report any mismatch or failure through the attached
+    /// [`DiskSender`].
     pub fn load(&self) -> TextLoad {
         self.load_expected(self.expected_hash)
     }
@@ -155,8 +145,8 @@ impl DiskTextSource {
     /// Read and decode the file from disk and verify its hash against
     /// `expected_hash`.
     ///
-    /// If `expected_hash` is [`ContentHash::UNKNOWN`] or differs from
-    /// [`Self::expected_hash`], reports `ChangeKind::Modified` through the
+    /// If `expected_hash` is [`ContentHash::UNKNOWN`] or differs from this
+    /// source's expected hash, reports `ChangeKind::Modified` through the
     /// change pipeline so the stale input can be repaired.
     pub fn load_expected(&self, expected_hash: ContentHash) -> TextLoad {
         if expected_hash.is_unknown() || expected_hash != self.expected_hash {
@@ -190,7 +180,12 @@ impl DiskTextSource {
                 self.report_change(ChangeKind::Deleted);
                 TextLoad::Deleted
             }
-            Err(_) => {
+            Err(error) => {
+                tracing::debug!(
+                    path = %self.path.display(),
+                    %error,
+                    "lazy source file could not be read from disk"
+                );
                 self.report_change(ChangeKind::Modified);
                 TextLoad::Unreadable
             }

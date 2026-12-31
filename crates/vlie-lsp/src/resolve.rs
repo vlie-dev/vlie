@@ -113,7 +113,7 @@ impl ResolveData {
     /// of this version's: the client sends it as it was given, so anything
     /// else names nothing.
     pub fn from_value(data: Option<&Value>) -> Option<Self> {
-        let found: ResolveData = serde_json::from_value(data?.clone()).ok()?;
+        let found = ResolveData::deserialize(data?).ok()?;
         (found.version == VERSION).then_some(found)
     }
 

@@ -121,6 +121,9 @@ mod tests {
             // Unset by default, so the template can't write them as a value.
             on_demand_threshold: d.on_demand_threshold,
             static_on_demand_threshold: d.static_on_demand_threshold,
+            trim_trailing_whitespace: Some(d.trim_trailing_whitespace),
+            insert_final_newline: Some(d.insert_final_newline),
+            trim_final_newlines: Some(d.trim_final_newlines),
         }
     }
 

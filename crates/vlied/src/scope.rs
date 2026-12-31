@@ -14,6 +14,11 @@ use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::{FileLanguage, Vfs};
 use vlie_workspace::{GitChangeKind, GitChangeScope, GitScope};
 
+#[cfg(test)]
+thread_local! {
+    static PATH_TARGET_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The name every report gives source text read from standard input.
 pub const STDIN_NAME: &str = "<stdin>";
 
@@ -181,18 +186,22 @@ pub(crate) fn path_targets(
     config: DiagnosticsConfig,
     paths: &[PathBuf],
 ) -> Vec<FileId> {
-    let canonical: Vec<PathBuf> = paths.iter().map(|p| Vfs::canonical_path(p)).collect();
+    let canonical: FxHashSet<PathBuf> = paths.iter().map(|p| Vfs::canonical_path(p)).collect();
     let working: FxHashSet<FileId> = working_set_targets(db, working_set, files_indexed, config)
         .into_iter()
         .collect();
+    let matches = |path: &Path| {
+        #[cfg(test)]
+        PATH_TARGET_LOOKUPS.with(|count| count.set(count.get() + 1));
+        canonical.contains(path)
+    };
     files_indexed
         .iter()
         .copied()
         .filter(|&id| {
             let file_path = vfs.file_path(id);
-            canonical.iter().any(|target| {
-                file_path == target || (working.contains(&id) && file_path.starts_with(target))
-            })
+            matches(file_path)
+                || (working.contains(&id) && file_path.ancestors().skip(1).any(matches))
         })
         .collect()
 }
@@ -216,10 +225,9 @@ pub(crate) enum ChangedSelection {
 /// Only revert the edited files, keeping other working-tree changes in place.
 pub(crate) fn hook_baseline_buffers(
     project: &Path,
-    paths: &[PathBuf],
+    paths: &FxHashSet<PathBuf>,
 ) -> Option<Vec<(PathBuf, Arc<str>)>> {
     let git = GitScope::new(project).ok()?;
-    let paths: FxHashSet<_> = paths.iter().map(|path| Vfs::canonical_path(path)).collect();
     let mut buffers = Vec::new();
     for change in git.changes(GitChangeScope::WorkingTree).ok()? {
         let path = Vfs::canonical_path(&git.root().join(&change.path));
@@ -408,8 +416,7 @@ pub(crate) fn select_targets(
             None,
         ),
         CheckScope::Hook { paths, before } => {
-            let paths: Vec<_> = paths.iter().map(|path| Vfs::canonical_path(path)).collect();
-            let mut selected = path_targets(db, vfs, working_set, files_indexed, config, &paths);
+            let mut selected = path_targets(db, vfs, working_set, files_indexed, config, paths);
             if !before.is_empty() {
                 let changes: Vec<_> = before
                     .iter()
@@ -532,6 +539,61 @@ pub(crate) fn select_targets(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_scope_work_depends_on_path_depth_not_target_count() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let model = serde_json::json!({"version":2,"working_set":[":app"],"modules":[
+            {"id":":app","path":".","source_roots":[{"path":"app","kind":"source","language":"java"}],"dependencies":[]},
+            {"id":":lib","path":".","source_roots":[{"path":"lib","kind":"source","language":"java"}],"dependencies":[]}
+        ]});
+        std::fs::create_dir(root.join(".vlie")).unwrap();
+        std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+        for (path, text) in [
+            ("app/p/A.java", "package p; class A {}\n"),
+            ("lib/q/B.java", "package q; class B {}\n"),
+            ("lib/q/C.java", "package q; class C {}\n"),
+        ] {
+            let file = root.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let (loaded, _) = crate::load(&root, None, Some(1), None, &mut |_| {}).unwrap();
+        assert_eq!(loaded.files_indexed.len(), 3);
+        let mut paths: Vec<_> = (0..64).map(|i| root.join(format!("missing{i}"))).collect();
+        paths.extend([
+            root.join("lib"),
+            root.join("app"),
+            root.join("lib/q/B.java"),
+            root.join("app/."),
+        ]);
+        PATH_TARGET_LOOKUPS.with(|count| count.set(0));
+        let selected = path_targets(
+            &loaded.db,
+            &loaded.vfs,
+            &loaded.working_set,
+            &loaded.files_indexed,
+            crate::installed_diagnostics_config(&loaded.db),
+            &paths,
+        );
+        let expected: Vec<_> = loaded
+            .files_indexed
+            .iter()
+            .copied()
+            .filter(|&id| {
+                let path = loaded.vfs.file_path(id);
+                path.ends_with("A.java") || path.ends_with("B.java")
+            })
+            .collect();
+        assert_eq!(selected, expected);
+        let depth: usize = loaded
+            .files_indexed
+            .iter()
+            .map(|&id| loaded.vfs.file_path(id).ancestors().count())
+            .sum();
+        assert!(PATH_TARGET_LOOKUPS.with(std::cell::Cell::get) <= depth);
+    }
 
     #[test]
     fn source_is_read_without_its_byte_order_mark() {

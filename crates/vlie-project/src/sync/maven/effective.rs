@@ -173,10 +173,17 @@ impl DetailedListEntry {
 }
 
 fn dependency_list_detailed(text: &str) -> Vec<DetailedListEntry> {
-    let Ok(line) = regex_lite::Regex::new(concat!(
-        r"^([^:\s]+):([^:\s]+):([^:\s]+):(?:([^:\s]+):)?([^:\s]+):",
-        r"(compile|provided|runtime|test|system):(.+)$",
-    )) else {
+    static LINE: std::sync::OnceLock<Option<regex_lite::Regex>> = std::sync::OnceLock::new();
+    let Some(line) = LINE
+        .get_or_init(|| {
+            regex_lite::Regex::new(concat!(
+                r"^([^:\s]+):([^:\s]+):([^:\s]+):(?:([^:\s]+):)?([^:\s]+):",
+                r"(compile|provided|runtime|test|system):(.+)$",
+            ))
+            .ok()
+        })
+        .as_ref()
+    else {
         return Vec::new();
     };
     text.lines()
@@ -228,13 +235,21 @@ pub(super) fn effective_pom_classpaths(
     trees: &FxHashMap<usize, Vec<PomDependency>>,
     repository: &LocalRepository,
 ) -> Result<Vec<ModuleClasspath>, SyncError> {
+    let mut siblings_by_ga: FxHashMap<(&str, &str), Vec<usize>> = FxHashMap::default();
+    for (idx, p) in reactor.iter().enumerate() {
+        if !p.coordinates.0.is_empty() {
+            siblings_by_ga
+                .entry((p.coordinates.0.as_str(), p.coordinates.1.as_str()))
+                .or_default()
+                .push(idx);
+        }
+    }
     let find_sibling = |dep: &PomDependency| -> Option<usize> {
-        reactor.iter().position(|p| {
-            !p.coordinates.0.is_empty()
-                && p.coordinates.0 == dep.group
-                && p.coordinates.1 == dep.artifact
-                && (dep.version.is_empty() || p.coordinates.2 == dep.version)
-        })
+        let candidates = siblings_by_ga.get(&(dep.group.as_str(), dep.artifact.as_str()))?;
+        candidates
+            .iter()
+            .copied()
+            .find(|&idx| dep.version.is_empty() || reactor[idx].coordinates.2 == dep.version)
     };
 
     struct ModulePlan<'a> {
@@ -385,6 +400,7 @@ pub(super) fn effective_pom_classpaths(
     // the same artifact to different versions. Modules with equal management
     // share one set of children.
     let mut managements: Vec<Vec<&PomDependency>> = Vec::new();
+    let mut management_ids: FxHashMap<Vec<&PomDependency>, usize> = FxHashMap::default();
     let mut management_of: Vec<usize> = Vec::with_capacity(plans.len());
     for plan in &plans {
         let managed = if plan.exact {
@@ -392,13 +408,14 @@ pub(super) fn effective_pom_classpaths(
         } else {
             managed_dependencies_of(&reactor[plan.module_idx])
         };
-        let id = managements
-            .iter()
-            .position(|known| *known == managed)
-            .unwrap_or_else(|| {
-                managements.push(managed);
-                managements.len() - 1
-            });
+        let id = if let Some(&existing) = management_ids.get(&managed) {
+            existing
+        } else {
+            let next = managements.len();
+            managements.push(managed.clone());
+            management_ids.insert(managed, next);
+            next
+        };
         management_of.push(id);
     }
     let mut unique_deps: Vec<(&PomDependency, usize)> = Vec::new();
@@ -615,7 +632,8 @@ pub(super) fn effective_pom_classpaths(
         }
 
         recovered.push(ModuleClasspath {
-            entries: (!entries.is_empty()).then_some(entries),
+            entries: (!entries.is_empty() || (proven && mod_unresolved.is_empty()))
+                .then_some(entries),
             unresolved: mod_unresolved,
             proven,
         });

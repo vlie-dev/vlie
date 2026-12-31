@@ -15,9 +15,11 @@ workspace = true
 parking_lot = { workspace = true }
 serde_json = { workspace = true }
 thiserror = "2"
+tracing = { workspace = true }
 vlie-common = { path = "../vlie-common" }
 
 [dev-dependencies]
+tracing-subscriber = { workspace = true }
 vlie-test-support = { path = "../vlie-test-support" }
 
 [[test]]

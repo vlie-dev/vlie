@@ -38,11 +38,22 @@ impl McpClient {
     /// # Panics
     /// Panics when the process cannot be started.
     #[must_use]
-    pub fn launch(mut vlie: Command) -> Self {
+    pub fn launch(vlie: Command) -> Self {
+        Self::launch_with_stderr(vlie, Stdio::null())
+    }
+
+    /// Starts a command with its separate print and diagnostic output routed
+    /// to the supplied stderr sink.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the process cannot be started.
+    #[must_use]
+    pub fn launch_with_stderr(mut vlie: Command, stderr: Stdio) -> Self {
         let mut child = vlie
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .expect("vlie mcp starts");
         let stdin = child.stdin.take();

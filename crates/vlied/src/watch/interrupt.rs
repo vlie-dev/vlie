@@ -5,10 +5,48 @@
 //! exits `0`: `SIGINT` on Unix, the console's Ctrl+C and Ctrl+Break on
 //! Windows.
 
+use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Owns the process-wide handler until its previous disposition is restored.
+struct HandlerLease;
+
+impl HandlerLease {
+    fn acquire() -> io::Result<Self> {
+        ACTIVE
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| Self)
+            .map_err(|_| io::Error::other("another watch owns the process interrupt handler"))
+    }
+}
+
+impl Drop for HandlerLease {
+    fn drop(&mut self) {
+        ACTIVE.store(false, Ordering::Release);
+    }
+}
+
 #[cfg(unix)]
 pub(super) use unix::Guard;
 #[cfg(windows)]
 pub(super) use windows::Guard;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_one_watch_owns_the_process_interrupt_handler() {
+        let _serial = crate::watch::TEST_INTERRUPT_LOCK.lock();
+        let first = Guard::install().unwrap();
+        assert!(Guard::install().is_err());
+        drop(first);
+        let replacement = Guard::install().unwrap();
+        assert!(!replacement.is_interrupted());
+    }
+}
 
 #[cfg(unix)]
 mod unix {
@@ -25,10 +63,12 @@ mod unix {
     /// on drop.
     pub(in crate::watch) struct Guard {
         previous: libc::sighandler_t,
+        _lease: super::HandlerLease,
     }
 
     impl Guard {
         pub(in crate::watch) fn install() -> std::io::Result<Self> {
+            let lease = super::HandlerLease::acquire()?;
             INTERRUPTED.store(false, Ordering::SeqCst);
             // SAFETY: `handle_sigint` is an `extern "C"` function that performs
             // only an async-signal-safe atomic store to `INTERRUPTED` and never
@@ -42,7 +82,10 @@ mod unix {
             if previous == libc::SIG_ERR {
                 return Err(std::io::Error::last_os_error());
             }
-            Ok(Self { previous })
+            Ok(Self {
+                previous,
+                _lease: lease,
+            })
         }
 
         pub(in crate::watch) fn is_interrupted(&self) -> bool {
@@ -54,8 +97,11 @@ mod unix {
         fn drop(&mut self) {
             // SAFETY: `self.previous` is the valid `sighandler_t` returned by
             // `libc::signal` in `Guard::install`, so restoring it is sound.
-            unsafe {
-                libc::signal(libc::SIGINT, self.previous);
+            if unsafe { libc::signal(libc::SIGINT, self.previous) } == libc::SIG_ERR {
+                tracing::warn!(
+                    error = %std::io::Error::last_os_error(),
+                    "could not restore the interrupt handler"
+                );
             }
         }
     }
@@ -87,17 +133,20 @@ mod windows {
 
     /// Catches the console's Ctrl+C and Ctrl+Break for the watch and removes
     /// its handler on drop.
-    pub(in crate::watch) struct Guard;
+    pub(in crate::watch) struct Guard {
+        _lease: super::HandlerLease,
+    }
 
     impl Guard {
         pub(in crate::watch) fn install() -> std::io::Result<Self> {
+            let lease = super::HandlerLease::acquire()?;
             INTERRUPTED.store(false, Ordering::SeqCst);
             // SAFETY: `handle_ctrl` matches `PHANDLER_ROUTINE`, performs only
             // an atomic store to a static flag, and never unwinds.
             if unsafe { SetConsoleCtrlHandler(Some(handle_ctrl), 1) } == 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            Ok(Self)
+            Ok(Self { _lease: lease })
         }
 
         pub(in crate::watch) fn is_interrupted(&self) -> bool {
@@ -111,8 +160,11 @@ mod windows {
         fn drop(&mut self) {
             // SAFETY: removes the handler `install` added, by the same
             // function pointer.
-            unsafe {
-                SetConsoleCtrlHandler(Some(handle_ctrl), 0);
+            if unsafe { SetConsoleCtrlHandler(Some(handle_ctrl), 0) } == 0 {
+                tracing::warn!(
+                    error = %std::io::Error::last_os_error(),
+                    "could not remove the interrupt handler"
+                );
             }
         }
     }

@@ -90,10 +90,11 @@ impl Editors {
     /// Which of `paths` any session holds with unsaved changes. Reads disk, so
     /// it blocks.
     fn served_overlays(&self, paths: &[OsString]) -> Vec<(OsString, String)> {
-        self.served_writers()
-            .iter()
-            .flat_map(|writer| vlied::editor_session::among(writer.unsaved_overlays(), paths))
-            .collect()
+        let writers = self.served_writers();
+        vlied::editor_session::among(
+            writers.iter().flat_map(|writer| writer.unsaved_overlays()),
+            paths,
+        )
     }
 
     /// Ask every session which of `paths` it holds with unsaved changes.
@@ -158,6 +159,7 @@ impl Editors {
         };
         let mut deadline = None;
         let mut probes = tokio::time::interval(PROBE_INTERVAL);
+        probes.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 query = incoming.recv() => {
@@ -228,10 +230,14 @@ impl Connection<'_> {
             id: self.id,
             payload,
         };
-        if let Err(error) = self.sender.send(&query).await {
-            return (!error.is_unserved()).then(|| Err(unusable(&error.to_string())));
-        }
         let deadline = Instant::now() + self.patience;
+        match tokio::time::timeout_at(deadline, self.sender.send(&query)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                return (!error.is_unserved()).then(|| Err(unusable(&error.to_string())));
+            }
+            Err(_) => return Some(Err("an editor session didn't accept the query".to_owned())),
+        }
         loop {
             let Ok(message) = tokio::time::timeout_at(deadline, self.receiver.receive()).await
             else {
@@ -256,15 +262,16 @@ impl Connection<'_> {
         }
     }
 
-    /// Whether the worker still takes a message, which it ignores.
+    /// Whether the worker may still hold buffers. A timed-out probe leaves the
+    /// registration intact until a disconnect.
     async fn probe(&mut self) -> bool {
         let probe = Message::Progress {
             id: self.id,
             payload: Vec::new(),
         };
-        match self.sender.send(&probe).await {
-            Ok(()) => true,
-            Err(error) => !error.is_unserved(),
+        match tokio::time::timeout(self.patience, self.sender.send(&probe)).await {
+            Ok(Err(error)) => !error.is_unserved(),
+            Ok(Ok(())) | Err(_) => true,
         }
     }
 }
@@ -401,6 +408,48 @@ mod tests {
 
         assert!(refused.contains("didn't answer"), "{refused}");
         assert_answers(&mut registration).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worker_that_stops_reading_cannot_block_a_query_or_probe() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let directory = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")
+            .unwrap();
+        let endpoint =
+            vlie_ipc::Endpoint::in_directory("overlay-backpressure", directory.path()).unwrap();
+        let listener = endpoint.bind().unwrap();
+        let (server, worker) = tokio::join!(
+            async { listener.accept().await.unwrap().handshake().await.unwrap() },
+            endpoint.connect(),
+        );
+        let worker = worker.unwrap();
+        let (mut sender, mut receiver) = server.split();
+        let mut connection = Connection {
+            id: 1,
+            sender: &mut sender,
+            receiver: &mut receiver,
+            patience: Duration::from_millis(100),
+            broken: None,
+        };
+        // The worker is alive but does not drain its socket. A frame well
+        // within the wire limit exceeds the Unix socket's send buffer.
+        let path = OsString::from("a".repeat(3 * 1024 * 1024));
+        let refused = tokio::time::timeout(Duration::from_secs(2), connection.ask(vec![path]))
+            .await
+            .expect("the query deadline includes sending")
+            .unwrap()
+            .unwrap_err();
+        assert!(refused.contains("didn't accept"), "{refused}");
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), connection.probe())
+                .await
+                .expect("probing is bounded")
+        );
+        drop(worker);
+        assert!(!connection.probe().await);
     }
 
     #[tokio::test(flavor = "multi_thread")]

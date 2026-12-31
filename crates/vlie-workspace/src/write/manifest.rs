@@ -4,14 +4,14 @@
 //! Transaction backup directory, workspace coordination lock, and durable
 //! manifest persistence under `.vlie/transactions/<run>/`.
 
-use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::fs::File;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use vlie_common::ContentHash;
+use vlie_common::{ContentHash, filesystem};
 use vlie_vfs::SourceEncoding;
 
 use super::FaultHook;
@@ -40,11 +40,11 @@ pub(crate) struct WorkspaceLock {
 }
 
 /// Check a recovery path against the workspace even in a standalone process.
-fn check_recovery_path(workspace_root: &Path, path: &Path) -> io::Result<()> {
+pub(crate) fn check_recovery_path(workspace_root: &Path, path: &Path) -> io::Result<()> {
     let root = workspace_root.canonicalize()?;
-    let canonical = vlie_common::filesystem::canonical_target(&std::path::absolute(path)?)?;
-    vlie_common::filesystem::require_under(&canonical, [&*root])?;
-    vlie_common::filesystem::check_workspace(path)
+    let canonical = vlie_common::canonical_target(&std::path::absolute(path)?)?;
+    vlie_common::require_under(&canonical, [&*root])?;
+    filesystem::validate_workspace_target(path)
 }
 
 /// Acquire the exclusive workspace transaction lock at
@@ -52,18 +52,13 @@ fn check_recovery_path(workspace_root: &Path, path: &Path) -> io::Result<()> {
 pub(crate) fn acquire_lock(workspace_root: &Path) -> io::Result<WorkspaceLock> {
     let tx_root = transactions_root(workspace_root);
     check_recovery_path(workspace_root, &tx_root)?;
-    fs::create_dir_all(&tx_root)?;
+    filesystem::create_directories(&tx_root)?;
     check_recovery_path(workspace_root, &tx_root.join(GITIGNORE_FILE))?;
     ensure_gitignore(&tx_root)?;
 
     let lock_path = tx_root.join(LOCK_FILE);
     check_recovery_path(workspace_root, &lock_path)?;
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(&lock_path)?;
+    let file = filesystem::open_write(&lock_path)?;
     file.lock()?;
     Ok(WorkspaceLock { _file: file })
 }
@@ -71,11 +66,7 @@ pub(crate) fn acquire_lock(workspace_root: &Path) -> io::Result<WorkspaceLock> {
 /// Ensure `<tx_root>/.gitignore` exists and contains `*\n`, synced to disk.
 fn ensure_gitignore(tx_root: &Path) -> io::Result<()> {
     let gitignore = tx_root.join(GITIGNORE_FILE);
-    match OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&gitignore)
-    {
+    match filesystem::create_new(&gitignore) {
         Ok(mut file) => write_and_sync(&mut file, b"*\n"),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
         Err(error) => Err(error),
@@ -155,7 +146,7 @@ pub(crate) struct Manifest {
 
 /// Path to `<workspace_root>/.vlie/transactions`.
 pub(crate) fn transactions_root(workspace_root: &Path) -> PathBuf {
-    workspace_root.join(TRANSACTIONS_DIR)
+    vlie_common::join_path(workspace_root, Path::new(TRANSACTIONS_DIR))
 }
 
 /// Path to `<workspace_root>/.vlie/transactions/<run_id>`.
@@ -187,19 +178,18 @@ pub(crate) fn generate_run_id() -> String {
 pub(crate) fn list_runs(workspace_root: &Path) -> io::Result<Vec<String>> {
     let root = transactions_root(workspace_root);
     check_recovery_path(workspace_root, &root)?;
-    let read_dir = match fs::read_dir(&root) {
+    let read_dir = match filesystem::read_directory(&root) {
         Ok(rd) => rd,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => return Err(err),
     };
     let mut runs = Vec::new();
     for entry in read_dir {
-        let entry = entry?;
-        let name = entry.file_name();
+        let name = entry.name;
         if name == GITIGNORE_FILE || name == LOCK_FILE {
             continue;
         }
-        if entry.file_type()?.is_dir() {
+        if entry.kind == filesystem::EntryKind::Directory {
             runs.push(name.to_string_lossy().into_owned());
         }
     }
@@ -212,30 +202,29 @@ pub(crate) fn list_runs(workspace_root: &Path) -> io::Result<Vec<String>> {
 pub(crate) fn init_run_dir(workspace_root: &Path, run_id: &str) -> io::Result<PathBuf> {
     let tx_root = transactions_root(workspace_root);
     check_recovery_path(workspace_root, &tx_root)?;
-    fs::create_dir_all(&tx_root)?;
+    filesystem::create_directories(&tx_root)?;
     check_recovery_path(workspace_root, &tx_root.join(GITIGNORE_FILE))?;
     ensure_gitignore(&tx_root)?;
 
     let dir = tx_root.join(run_id);
     check_recovery_path(workspace_root, &dir)?;
-    fs::create_dir_all(files_dir(&dir))?;
+    filesystem::create_directories(&files_dir(&dir))?;
     Ok(dir)
 }
 
-/// Copy `src` into `<run_dir>/files/<backup_name>` with original permissions
-/// and `sync_all()` so the backup copy is durable before source mutation.
-pub(crate) fn copy_backup<H: FaultHook>(
-    src: &Path,
+/// Write already-verified `bytes` and `perms` into
+/// `<run_dir>/files/<backup_name>` with `sync_all()` so the backup copy is
+/// durable before source mutation without re-reading disk.
+pub(crate) fn write_backup_bytes<H: FaultHook>(
+    bytes: &[u8],
+    perms: &std::fs::Permissions,
     dir: &Path,
     backup_name: &str,
     hook: &mut H,
 ) -> io::Result<()> {
-    vlie_common::filesystem::check_read(src)?;
-    let bytes = vlie_vfs::read_bytes(src)?;
-    let perms = fs::metadata(src)?.permissions();
     let dst = backup_path(dir, backup_name);
     let mut file = open_exclusive_temp(&dst)?;
-    write_and_sync_temp(&mut file, &bytes, &perms)?;
+    write_and_sync_temp(&mut file, bytes, perms)?;
     hook.on_backup_synced(&dst);
     Ok(())
 }
@@ -271,8 +260,8 @@ pub(crate) fn write_manifest_and_flush_tree<H: FaultHook>(
 /// Read `<run_dir>/manifest.json`.
 pub(crate) fn read_manifest(dir: &Path) -> io::Result<Manifest> {
     let path = dir.join(MANIFEST_FILE);
-    vlie_common::filesystem::check_read(&path)?;
-    let bytes = vlie_vfs::read_bytes(&path)?;
+    let mut bytes = Vec::new();
+    filesystem::open_workspace_read(&path)?.read_to_end(&mut bytes)?;
     serde_json::from_slice(&bytes)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err.to_string()))
 }
@@ -284,6 +273,18 @@ pub(crate) fn validate_run_id(run_id: &str) -> io::Result<()> {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("invalid transaction run id: {run_id}"),
+        ));
+    }
+    Ok(())
+}
+
+/// Validate that a manifest `backup` filename is a single normal path component
+/// inside `<run>/files/`.
+pub(crate) fn validate_backup_name(backup: &str) -> io::Result<()> {
+    if backup.is_empty() || backup == "." || backup == ".." || backup.contains(['/', '\\', '\0']) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid manifest backup filename: {backup}"),
         ));
     }
     Ok(())

@@ -37,9 +37,9 @@ pub(super) struct Batch {
     pub(super) affected: Vec<FileId>,
     /// The files and views that left the workspace.
     pub(super) removed: Vec<FileId>,
-    /// Whether changes reverted all modified files back to HEAD, clearing the
-    /// changed-file scope.
-    pub(super) reverted: bool,
+    /// Whether a working-set transition or reversion changes the report scope,
+    /// even if no selected file remains.
+    pub(super) scope_changed: bool,
     /// Summary of scoped target selection or whole-workspace fallback.
     pub(super) scope_report: Option<CheckScopeReport>,
 }
@@ -437,7 +437,8 @@ impl WatchSession {
                     }
                     return Batch {
                         unread: summary.unread,
-                        reverted: files.is_empty() && had_findings && !summary.modified.is_empty(),
+                        scope_changed: working_set_changed
+                            || (files.is_empty() && had_findings && !summary.modified.is_empty()),
                         affected: files,
                         removed: summary.removed,
                         scope_report: Some(CheckScopeReport::Changed {
@@ -459,7 +460,7 @@ impl WatchSession {
                         unread: summary.unread,
                         affected,
                         removed: summary.removed,
-                        reverted: false,
+                        scope_changed: working_set_changed,
                         scope_report: Some(CheckScopeReport::WholeWorkspaceFallback(reason)),
                     };
                 }
@@ -474,7 +475,7 @@ impl WatchSession {
             unread: summary.unread,
             affected,
             removed: summary.removed,
-            reverted: false,
+            scope_changed: working_set_changed,
             scope_report: None,
         }
     }
@@ -1239,7 +1240,7 @@ mod tests {
 
     /// REQ-0734: in the default `WatchScope::Changed` mode inside a trusted Git
     /// repository, initial checks honor `synced`, edits recompute changed files
-    /// and dependents, reverting to `HEAD` sets `reverted`, and transitioning
+    /// and dependents, reverting to `HEAD` changes the scope, and transitioning
     /// from a scoped batch into a whole-workspace fallback analyzes the whole
     /// working set even on a body-only edit.
     #[test]
@@ -1355,14 +1356,14 @@ mod tests {
         let diagnostics = check(&mut session, &batch.affected);
         assert!(!kinds_in(&diagnostics, "Callee.java").is_empty());
 
-        // 5. Reverting Callee.java back to HEAD clears the scope with `reverted = true`.
+        // 5. Reverting Callee.java back to HEAD clears the scope and publishes a batch.
         let batch = edit(
             &mut session,
             &callee,
             "class Callee { int greet() { return 1; } }\n",
         );
         assert!(batch.affected.is_empty());
-        assert!(batch.reverted);
+        assert!(batch.scope_changed);
         assert!(session.findings.is_empty());
 
         // 6. Transitioning from scoped into a whole-workspace fallback via a
@@ -1482,6 +1483,45 @@ mod tests {
         assert_eq!(after_comp.len(), 1);
         assert!(after_comp[0].path.ends_with("web/pom.xml"));
         assert!(after_comp[0].diagnostic.message().contains("BAD_WEB"));
+    }
+
+    #[test]
+    fn a_working_set_that_becomes_empty_still_publishes_a_batch() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let model = |working: &str| {
+            serde_json::json!({"version":2,"working_set":[working],"modules":[
+                {"id":":app","path":".","source_roots":[{"path":"app","kind":"source","language":"java"}],"dependencies":[]},
+                {"id":":lib","path":".","source_roots":[{"path":"lib","kind":"source","language":"java"}],"dependencies":[]}
+            ]})
+        };
+        std::fs::create_dir(root.join("lib")).unwrap();
+        let file = write(
+            root,
+            "app/p/A.java",
+            "package p; class A { int x = true; }\n",
+        );
+        write(root, ".vlie/project.json", &model(":app").to_string());
+        let (mut session, _, files) = start(root);
+        assert_eq!(files.len(), 1);
+        assert!(
+            check(&mut session, &files)
+                .iter()
+                .any(|d| d.diagnostic.kind == DiagnosticKind::TypeMismatch)
+        );
+        write(root, ".vlie/project.json", &model(":lib").to_string());
+        let batch = edit(
+            &mut session,
+            &file,
+            "package p; class A { int x = false; }\n",
+        );
+        assert!(batch.affected.is_empty());
+        assert!(batch.removed.is_empty());
+        assert!(
+            batch.scope_changed,
+            "the previous report must be replaced even when no file remains in scope"
+        );
+        assert!(check(&mut session, &batch.affected).is_empty());
     }
 
     #[test]

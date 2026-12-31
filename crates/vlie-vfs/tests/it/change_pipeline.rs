@@ -29,6 +29,33 @@ fn pipeline_over_dir(tmp: &TempDir) -> ChangePipeline {
     pipeline
 }
 
+/// A queued edit for an unregistered identity must not produce an overlay
+/// or a change, and the next valid edit must still be processed.
+#[test]
+fn review_pipeline_ignores_unknown_overlay_identity() {
+    let tmp = TempDir::new().unwrap();
+    let mut pipeline = pipeline_over_dir(&tmp);
+    let missing = vlie_vfs::FileId::new(u32::MAX);
+    pipeline.submit(ChangeEvent::Overlay(OverlayEdit::Set {
+        file: missing,
+        content: Arc::from("invalid"),
+    }));
+    assert!(pipeline.drain().is_empty());
+    assert!(!pipeline.vfs().has_overlay(missing));
+    assert!(pipeline.vfs_mut().load_file(missing).is_err());
+
+    let file = pipeline
+        .vfs_mut()
+        .intern_file(tmp.path().join("Valid.kt"), FileLanguage::Kotlin);
+    pipeline.submit(ChangeEvent::Overlay(OverlayEdit::Set {
+        file,
+        content: Arc::from("class Valid"),
+    }));
+    let changes = pipeline.drain();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].file, file);
+}
+
 // ── Disk Modified ─────────────────────────────────────────────────────────────
 
 #[test]
@@ -762,4 +789,62 @@ fn a_dropped_disk_event_is_repaired_by_the_next_scanner_pass() {
     let repaired = passes.find(&mut pipeline, |c| c.file == id);
     assert_eq!(repaired.new_content.as_ref(), "class Lost { int x; }");
     passes.handle.stop();
+}
+
+/// Clearing an overlay whose on-disk file exceeds `max_file_size` marks the
+/// VFS entry deleted alongside emitting `ChangeKind::Deleted`, so a subsequent
+/// oversized disk event emits no duplicate deletion and shrinking the file
+/// recreates it with `ChangeKind::Created`.
+#[test]
+fn clearing_an_oversized_overlay_marks_vfs_deleted_and_recreates_when_shrunk() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("Big.java");
+    std::fs::write(&path, "class Big {}").unwrap();
+
+    let mut vfs = Vfs::new().with_max_file_size(32);
+    let file = vfs.intern_file(&path, FileLanguage::Java);
+    vfs.load_file(file).unwrap();
+
+    let mut registry = SourceRootRegistry::new();
+    registry.add(
+        tmp.path().to_path_buf(),
+        SourceRootId::new(0),
+        FileDurability::Medium,
+    );
+    let (mut pipeline, senders) = ChangePipeline::new(vfs, registry);
+
+    senders.overlay.send(OverlayEdit::Set {
+        file,
+        content: Arc::from("class Big { int x; }"),
+    });
+    assert_eq!(pipeline.drain().len(), 1);
+
+    std::fs::write(&path, format!("class Big {{ /* {} */ }}", "x".repeat(64))).unwrap();
+    senders.overlay.send(OverlayEdit::Clear { file });
+    let cleared = pipeline.drain();
+    assert_eq!(cleared.len(), 1);
+    assert_eq!(cleared[0].file, file);
+    assert_eq!(cleared[0].kind, ChangeKind::Deleted);
+    assert!(pipeline.vfs().is_deleted(file));
+    assert_eq!(pipeline.vfs().file_count(), 0);
+
+    // Another disk event while still oversized must not emit a duplicate Deleted.
+    pipeline.submit(ChangeEvent::Disk(RawFileEvent {
+        path: path.clone(),
+        kind: ChangeKind::Modified,
+    }));
+    assert!(pipeline.drain().is_empty());
+
+    // Shrinking back within the limit must emit Created under the same FileId.
+    std::fs::write(&path, "class Big { int ok; }").unwrap();
+    pipeline.submit(ChangeEvent::Disk(RawFileEvent {
+        path,
+        kind: ChangeKind::Modified,
+    }));
+    let shrunk = pipeline.drain();
+    assert_eq!(shrunk.len(), 1);
+    assert_eq!(shrunk[0].file, file);
+    assert_eq!(shrunk[0].kind, ChangeKind::Created);
+    assert_eq!(shrunk[0].new_content.as_ref(), "class Big { int ok; }");
+    assert!(!pipeline.vfs().is_deleted(file));
 }

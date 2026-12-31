@@ -44,15 +44,20 @@ pub(crate) fn options_or_default(
 
 /// The formatter options a file's resolved settings give.
 fn options_of(settings: FormatSettings) -> FormatOptions {
-    FormatOptions::new(
-        settings.indent_style,
-        settings.indent_width,
-        settings.line_width,
-    )
-    .with_imports(
-        ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(
-            settings.on_demand_threshold,
-            settings.static_on_demand_threshold,
-        ),
-    )
+    FormatOptions {
+        trim_trailing_whitespace: settings.trim_trailing_whitespace,
+        insert_final_newline: settings.insert_final_newline,
+        trim_final_newlines: settings.trim_final_newlines,
+        ..FormatOptions::new(
+            settings.indent_style,
+            settings.indent_width,
+            settings.line_width,
+        )
+        .with_imports(
+            ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(
+                settings.on_demand_threshold,
+                settings.static_on_demand_threshold,
+            ),
+        )
+    }
 }

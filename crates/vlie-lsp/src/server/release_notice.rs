@@ -18,9 +18,9 @@ impl ServerState {
 }
 
 pub(super) fn start(client: Client, roots: Vec<PathBuf>) {
-    let _ = std::thread::Builder::new()
+    let spawned = std::thread::Builder::new()
         .name("release-notice".into())
-        .spawn(move || {
+        .spawn(vlie_common::context::carry(move || {
             if roots
                 .iter()
                 .any(|root| !vlie_project::config::release_online(root, None))
@@ -35,5 +35,8 @@ pub(super) fn start(client: Client, roots: Vec<PathBuf>) {
                     })
                     .is_ok()
             });
-        });
+        }));
+    if let Err(error) = spawned {
+        tracing::warn!("release notice check could not start: {error}");
+    }
 }

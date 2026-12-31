@@ -58,6 +58,13 @@ pub fn detect_kotlin_stdlib() -> Option<PathBuf> {
     None
 }
 
+/// Open the archive [`detect_kotlin_stdlib`] located. It belongs to the
+/// toolchain of this process, so it is opened outside the files a confined
+/// request may read.
+pub fn open_kotlin_stdlib(path: &Path) -> Option<std::fs::File> {
+    std::fs::File::open(path).ok()
+}
+
 /// Filesystem availability of a JVM Kotlin standard-library JAR.
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub enum StdlibAvailability {

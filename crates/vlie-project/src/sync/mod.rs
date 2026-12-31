@@ -17,6 +17,7 @@ mod flight;
 mod freshness;
 mod gradle;
 mod hashes;
+mod input_hash;
 mod inputs;
 mod inspection;
 mod jdk;
@@ -39,7 +40,7 @@ mod tool;
 
 use std::path::{Path, PathBuf};
 
-pub use build_inputs::BuildInputs;
+pub use build_inputs::{BuildInputs, build_file_for, folder_holding, resolved as build_input_path};
 pub use capture_policy::last_capture_mode;
 pub use config::{
     ClasspathItem, CompilationConfig, CompilationReference, CompilerConfig, CompilerOutput,
@@ -50,9 +51,9 @@ pub use config::{
 pub use download::{DownloadFailure, DownloadFailureKind};
 pub use environment::{EnvironmentError, EnvironmentImport, SyncEnvironment};
 pub use first::needs_first_sync;
-pub use freshness::{Freshness, check_model, model_freshness, stale_anchors};
-pub use gradle::{InitScript, bundled_gradle_init_script};
+pub use freshness::{Freshness, StaleInput, check_model, model_freshness, stale_anchors};
 pub use hashes::{collect_build_file_hashes, is_build_input, referenced_build_inputs};
+pub use input_hash::{BuildInput, InputChange, hash_build_input};
 pub use inspection::{
     Launcher, LauncherInspection, ModelInspection, inspect_launcher, inspect_model,
     needs_automatic_sync,
@@ -163,24 +164,24 @@ pub enum ModelSyncOutcome {
         /// Reason the sync failed, and why the failure couldn't be recorded
         /// when it couldn't.
         error: String,
-        /// Stale-model diagnostic paths, none for a first sync.
-        stale: Vec<PathBuf>,
+        /// Stale-model diagnostic inputs, none for a first sync.
+        stale: Vec<StaleInput>,
     },
     /// Build files still match the hashes of a previously failed sync; no new
     /// sync ran and callers can answer with the available classpath.
     FailedSyncCached {
         /// Reason recorded from the failed sync.
         error: String,
-        /// Stale-model diagnostic paths, none for a first sync.
-        stale: Vec<PathBuf>,
+        /// Stale-model diagnostic inputs, none for a first sync.
+        stale: Vec<StaleInput>,
     },
 }
 
 impl ModelSyncOutcome {
-    /// The stale-model diagnostic paths when the caller answers from a
+    /// The stale-model diagnostic inputs when the caller answers from a
     /// stale model without a successful sync. Empty otherwise.
     #[must_use]
-    pub fn stale_build_files(&self) -> &[PathBuf] {
+    pub fn stale_build_files(&self) -> &[StaleInput] {
         match self {
             Self::Skipped(freshness) => freshness.changed(),
             Self::SyncFailed { stale, .. } | Self::FailedSyncCached { stale, .. } => stale,
@@ -221,6 +222,9 @@ pub(crate) fn ensure_workspace_trusted(
     options: &SyncOptions,
     build_tool: &'static str,
 ) -> Result<(), SyncError> {
+    if vlie_common::filesystem::is_confined() {
+        return Err(SyncError::Untrusted { build_tool });
+    }
     let in_user_list = |candidate: &Path| -> bool {
         match options.trust_config_dir.as_deref() {
             Some(dir) => crate::trust::is_workspace_trusted_in(candidate, Some(dir)),
@@ -338,7 +342,7 @@ pub fn ensure_model_current(
         locked => locked?,
     };
     let published = load_project_config(root)?;
-    let current = hashes::collect_build_file_hashes(root, published.as_ref());
+    let current = hashes::collect_build_file_states(root, published.as_ref());
     // What a failure reports is what differs from the model it leaves in
     // use, which another sync may have published during the wait.
     let stale = match published.as_ref() {
@@ -381,15 +385,17 @@ pub fn ensure_model_current(
             }
         }
     }
-    if let Some(RunRecord {
-        build_files,
-        request,
-        state: RunState::Failed { error },
-        ..
-    }) = run::load_run(root)
-        && build_files == current
-        && request.same_build(&SyncRequest::of(build_system, &configured))
+    if let Some(last) = run::load_run(root)
+        && let RunState::Failed { error } = &last.state
+        && last.ran_on(
+            &hashes::digests(&current),
+            hashes::holds_unreadable(&current),
+        )
+        && last
+            .request
+            .same_build(&SyncRequest::of(build_system, &configured))
     {
+        let error = error.clone();
         return Ok(ModelSyncOutcome::FailedSyncCached { error, stale });
     }
 
@@ -443,7 +449,7 @@ pub fn try_reuse_template(root: &Path, options: &SyncOptions) -> Result<bool, Sy
     };
     let published = load_project_config(root)?;
     if let Some(latest) = published.as_ref() {
-        let current = hashes::collect_build_file_hashes(root, Some(latest));
+        let current = hashes::collect_build_file_states(root, Some(latest));
         if matches!(
             freshness::compare(root, latest, &current),
             Freshness::Current
@@ -723,14 +729,15 @@ fn build_model(
                 && raw_output.is_file()
                 && last.state != RunState::Published
                 && last.request == request
-                && last.build_files == inputs.hashes
+                && last.ran_on(&inputs.hashes, inputs.unreadable)
     );
     // The raw model goes before the record names this run's build files, so
     // no record ever vouches for a file another run wrote.
     if !recover && let Some(raw_output) = &raw_output {
         gradle::clear_raw_files(raw_output)?;
     }
-    let record = RunRecord::starting(request, inputs.hashes.clone());
+    let mut record = RunRecord::starting(request, inputs.hashes.clone());
+    record.unreadable_inputs = inputs.unreadable;
     run::write_run(root, &record).map_err(SyncError::RunUnrecorded)?;
     flight.recovered |= recover;
     let is_nested = lock.is_some();

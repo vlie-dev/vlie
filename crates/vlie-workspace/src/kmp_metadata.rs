@@ -8,7 +8,7 @@
 //! library. The classpath pool holds one entry per source set it holds
 //! ([`vlie_salsa::JarEntry::source_set`]), and a metadata compilation, one
 //! whose target is common, ranks the entries of the source sets it sees,
-//! as [`vlie_stubs::ProjectStructure::visible_source_sets`] decides from
+//! as [`vlie_stubs::ProjectStructure::visible_source_sets_for`] decides from
 //! the variants its platform compilations resolved the library to.
 
 use std::collections::BTreeMap;
@@ -64,22 +64,28 @@ pub(crate) fn kmp_source_sets(
     if compilation.target_platform != TargetPlatform::Common {
         return BTreeMap::new();
     }
-    let platforms = depending_platforms(compilations, compilation);
-    let libraries = library_ids(config, module);
     let mut views = BTreeMap::new();
+    let mut platforms: Option<Vec<&CompilationConfig>> = None;
+    let mut libraries: Option<FxHashMap<&str, (&str, &str, String)>> = None;
+    let mut concrete_cache: PlatformCoordPaths<'_> = FxHashMap::default();
+    let visibility = compilation.kmp_metadata_visibility.unwrap_or_default();
     for path in archives {
         let Some(composite) = composites.get(path) else {
             continue;
         };
+        let platforms =
+            platforms.get_or_insert_with(|| depending_platforms(compilations, compilation));
+        let libraries = libraries.get_or_insert_with(|| library_ids(config, module));
         let library = path.to_str().and_then(|p| libraries.get(p));
         let visible = library_source_sets(
             config,
             module,
             &composite.structure,
-            &platforms,
-            library.map(String::as_str),
-            compilation.kmp_metadata_visibility.unwrap_or_default(),
+            platforms,
+            library.map(|(g, a, id)| (*g, *a, id.as_str())),
+            visibility,
             composites,
+            &mut concrete_cache,
         );
         views.insert(path.clone(), visible.into());
     }
@@ -97,14 +103,19 @@ pub(crate) fn kmp_source_sets(
 /// (such as a plain Java POM JAR on JVM whose Gradle variant carries no
 /// `org.jetbrains.kotlin.platform.type`), the platform instead contributes
 /// [`PlatformResolution::ConcreteArtifact`].
-fn library_source_sets(
-    config: &ProjectConfig,
-    module: &ModuleConfig,
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper threading per-module lookup caches without wrapping"
+)]
+fn library_source_sets<'a>(
+    config: &'a ProjectConfig,
+    module: &'a ModuleConfig,
     structure: &vlie_stubs::ProjectStructure,
-    platforms: &[&CompilationConfig],
-    library: Option<&str>,
+    platforms: &[&'a CompilationConfig],
+    library: Option<(&str, &str, &str)>,
     visibility: KmpMetadataVisibility,
     composites: &mut CompositeArchives,
+    concrete_cache: &mut PlatformCoordPaths<'a>,
 ) -> Vec<SmolStr> {
     let resolved: Vec<PlatformResolution<'_, String>> = platforms
         .iter()
@@ -112,13 +123,19 @@ fn library_source_sets(
             let Some(recorded) = platform.kmp_variants.as_ref() else {
                 return PlatformResolution::Unrecorded;
             };
-            let Some(library) = library else {
+            let Some((group, artifact, full_id)) = library else {
                 return PlatformResolution::Unrecorded;
             };
-            match recorded.get(library) {
+            match recorded.get(full_id) {
                 Some(variants) => PlatformResolution::Variants(variants.as_slice()),
                 None if platform_has_concrete_library(
-                    config, module, platform, library, composites,
+                    config,
+                    module,
+                    platform,
+                    group,
+                    artifact,
+                    composites,
+                    concrete_cache,
                 ) =>
                 {
                     PlatformResolution::ConcreteArtifact
@@ -127,44 +144,41 @@ fn library_source_sets(
             }
         })
         .collect();
-    if resolved
-        .iter()
-        .any(|r| matches!(r, PlatformResolution::ConcreteArtifact))
-    {
-        structure.visible_source_sets_for(&resolved, visibility)
-    } else {
-        let resolved: Vec<Option<&[String]>> = resolved
-            .into_iter()
-            .map(|r| match r {
-                PlatformResolution::Variants(variants) => Some(variants),
-                PlatformResolution::Unrecorded | PlatformResolution::ConcreteArtifact => None,
-            })
-            .collect();
-        structure.visible_source_sets(&resolved, visibility)
-    }
+    structure.visible_source_sets_for(&resolved, visibility)
 }
 
+type CoordPaths<'a> = FxHashMap<(&'a str, &'a str), Vec<&'a str>>;
+type PlatformCoordPaths<'a> = FxHashMap<&'a str, CoordPaths<'a>>;
+
 /// Whether `platform`'s compilation classpath contains a concrete
-/// (non-composite) dependency archive with Maven coordinates `group:artifact`
-/// matching `library`.
-fn platform_has_concrete_library(
-    config: &ProjectConfig,
-    module: &ModuleConfig,
-    platform: &CompilationConfig,
-    library: &str,
+/// (non-composite) dependency archive with Maven coordinates `(group, artifact)`.
+fn platform_has_concrete_library<'a>(
+    config: &'a ProjectConfig,
+    module: &'a ModuleConfig,
+    platform: &'a CompilationConfig,
+    group: &str,
+    artifact: &str,
     composites: &mut CompositeArchives,
+    concrete_cache: &mut PlatformCoordPaths<'a>,
 ) -> bool {
-    let Some((group, artifact)) = library.split_once(':') else {
-        return false;
-    };
-    module
-        .compilation_dependencies(config, platform)
-        .into_iter()
-        .any(|dep| {
-            dep.group == group
-                && dep.artifact == artifact
-                && composites.get(Path::new(&dep.path)).is_none()
-        })
+    let by_coords = concrete_cache
+        .entry(platform.name.as_str())
+        .or_insert_with(|| {
+            let mut map: FxHashMap<(&'a str, &'a str), Vec<&'a str>> = FxHashMap::default();
+            for dep in module.compilation_dependencies(config, platform) {
+                if !dep.group.is_empty() && !dep.artifact.is_empty() {
+                    map.entry((dep.group.as_str(), dep.artifact.as_str()))
+                        .or_default()
+                        .push(dep.path.as_str());
+                }
+            }
+            map
+        });
+    by_coords.get(&(group, artifact)).is_some_and(|paths| {
+        paths
+            .iter()
+            .any(|path| composites.get(Path::new(path)).is_none())
+    })
 }
 
 /// The platform compilations of `compilations` that compile `compilation`,
@@ -208,12 +222,12 @@ fn depending_platforms<'a>(
         .collect()
 }
 
-/// The `group:module` of each dependency archive of `module` with
-/// coordinates, by path.
+/// The `(group, artifact, "group:artifact")` of each dependency archive of
+/// `module` with coordinates, by path.
 fn library_ids<'a>(
     config: &'a ProjectConfig,
     module: &'a ModuleConfig,
-) -> FxHashMap<&'a str, String> {
+) -> FxHashMap<&'a str, (&'a str, &'a str, String)> {
     module
         .dependency_refs
         .iter()
@@ -230,7 +244,16 @@ fn library_ids<'a>(
         )
         .chain(&module.dependencies)
         .filter(|dep| !dep.group.is_empty() && !dep.artifact.is_empty())
-        .map(|dep| (dep.path.as_str(), format!("{}:{}", dep.group, dep.artifact)))
+        .map(|dep| {
+            (
+                dep.path.as_str(),
+                (
+                    dep.group.as_str(),
+                    dep.artifact.as_str(),
+                    format!("{}:{}", dep.group, dep.artifact),
+                ),
+            )
+        })
         .collect()
 }
 
@@ -364,14 +387,20 @@ mod tests {
         let platforms = depending_platforms(&build, consumer);
         assert_eq!(platforms.len(), 2);
         let mut composites = CompositeArchives::default();
+        let mut concrete_cache = FxHashMap::default();
         let mut visible = library_source_sets(
             &empty_config,
             &empty_module,
             &kotlin_test(),
             &platforms,
-            Some("org.jetbrains.kotlin:kotlin-test"),
+            Some((
+                "org.jetbrains.kotlin",
+                "kotlin-test",
+                "org.jetbrains.kotlin:kotlin-test",
+            )),
             KmpMetadataVisibility::AllPlatforms,
             &mut composites,
+            &mut concrete_cache,
         );
         visible.sort();
         assert_eq!(
@@ -414,15 +443,17 @@ mod tests {
         }))
         .unwrap();
         let mut composites = CompositeArchives::default();
+        let mut concrete_cache = FxHashMap::default();
         assert_eq!(
             library_source_sets(
                 &empty_config,
                 &empty_module,
                 &structure,
                 &[&jvm, &native],
-                Some(library),
+                Some(("fixture", "library", library)),
                 KmpMetadataVisibility::ResolvedPlatforms,
                 &mut composites,
+                &mut concrete_cache,
             ),
             ["sharedMain", "commonMain"]
         );
@@ -432,9 +463,10 @@ mod tests {
                 &empty_module,
                 &structure,
                 &[&jvm, &native],
-                Some(library),
+                Some(("fixture", "library", library)),
                 KmpMetadataVisibility::AllPlatforms,
                 &mut composites,
+                &mut concrete_cache,
             )
             .is_empty()
         );
@@ -444,9 +476,10 @@ mod tests {
                 &empty_module,
                 &structure,
                 &[&native],
-                Some(library),
+                Some(("fixture", "library", library)),
                 KmpMetadataVisibility::ResolvedPlatforms,
                 &mut composites,
+                &mut concrete_cache,
             )
             .is_empty()
         );
@@ -499,14 +532,17 @@ mod tests {
                             .any(|a| a.as_str() == Some(set.as_str()))
                     };
                     let mut composites = CompositeArchives::default();
+                    let mut concrete_cache = FxHashMap::default();
+                    let (group, artifact) = library.split_once(':').unwrap_or((library, ""));
                     let mut ours: Vec<SmolStr> = library_source_sets(
                         &empty_config,
                         &empty_module,
                         &structure(id),
                         &platforms,
-                        Some(library),
+                        Some((group, artifact, library)),
                         compilation.kmp_metadata_visibility.unwrap_or_default(),
                         &mut composites,
+                        &mut concrete_cache,
                     );
                     ours.retain(archived);
                     ours.sort();

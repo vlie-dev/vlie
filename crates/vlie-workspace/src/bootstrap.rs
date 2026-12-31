@@ -43,8 +43,9 @@ pub use apply::apply_workspace_scan;
 pub(crate) use apply::{apply_workspace_scan_with_interner, intern_into_db_with_shared};
 pub(crate) use archives::processor_archives;
 use archives::{
-    after_boot_companions, compute_file_hash, gradle_module_path, missing_manifest_class_path,
-    module_path_archives, parse_javac, patch_archives,
+    ArchiveMetadataCache, after_boot_companions, compute_authorized_file_hash, compute_file_hash,
+    gradle_module_path, missing_manifest_class_path, module_path_archives, parse_javac,
+    patch_archives,
 };
 pub use classpath::{
     ClasspathScan, apply_classpath, bootstrap_classpath, bootstrap_classpath_roots, scan_classpath,
@@ -56,8 +57,8 @@ pub use discovery::{
     DiscoveredWorkspace, bootstrap_without_sources, discover_workspace, scan_workspace,
 };
 pub(crate) use discovery::{
-    discover_workspace_with_ref_overlay, discover_workspace_with_seeds,
-    discover_workspace_with_snapshot,
+    discover_workspace_for_read, discover_workspace_with_ref_overlay,
+    discover_workspace_with_seeds, discover_workspace_with_snapshot,
 };
 pub(crate) use inputs::{WorkspaceInputs, install_workspace_inputs};
 #[cfg(test)]
@@ -72,15 +73,15 @@ use model::{
 pub(crate) use platform::detected_compiler;
 pub use platform::{ClasspathWarning, UnreadableToolchain};
 use platform::{
-    jar_release, java_compilation_platform, jdk_view_release_across, kotlin_compilation_platform,
-    platform_view, push_jdk_companion, push_platform_archive, release_ct_sym, toolchain_compiler,
+    PlatformCache, jar_release, java_compilation_platform, jdk_view_release_across,
+    kotlin_compilation_platform, platform_view, push_jdk_companion, push_platform_archive,
     toolchain_system,
 };
 pub(crate) use scan::{FileView, SeededScanEntry, VirtualRefOverlay};
 pub use scan::{ReadFile, WorkspaceScan};
 use synced::synced_modules;
 use walk::walk_source_files_with_overlay;
-pub(crate) use walk::{map_language, walk_source_files};
+pub(crate) use walk::{map_language, walk_source_files, walk_source_files_pruned};
 
 /// Result of an initial [`bootstrap_workspace`] call.
 #[derive(Debug, Clone)]

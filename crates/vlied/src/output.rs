@@ -77,7 +77,8 @@ pub(crate) fn line_col_utf16(index: &LineIndex, source: &str, offset: u32) -> (u
     (line, col)
 }
 
-fn cached_line_index<'c>(
+/// Reuse the index of a source whose backing allocation remains alive for the cache lifetime.
+pub(crate) fn cached_line_index<'c>(
     cache: &'c mut FxHashMap<(usize, usize), LineIndex>,
     source: &str,
 ) -> &'c LineIndex {
@@ -380,22 +381,14 @@ fn source_record(path: &str, source: vlie_lsp::session::TextSource) -> serde_jso
     })
 }
 
-/// Publish a diagnostic report to `--output`, after checking the worker's
-/// filesystem scope and translating paths to the client's spelling.
+/// Publish a diagnostic report to `--output`, with paths translated to the
+/// client's spelling. Publication authorizes the destination as it opens it.
 ///
 /// # Errors
-/// Returns an error if path validation, translation, or atomic publication fails.
+/// Returns an error if translation or atomic publication fails.
 pub fn write_report(path: &Path, rendered: &str) -> std::io::Result<()> {
-    vlie_common::filesystem::check_workspace(path)?;
-    // Atomic replacement also writes to the parent directory. Validate it
-    // separately, including when the destination is a symbolic link.
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    vlie_common::filesystem::check_workspace(parent)?;
     let rendered = path_translation::in_worker(rendered)?;
-    vlie::atomic_output::write(path, rendered.as_bytes())
+    vlie_common::filesystem::publish_workspace_file(path, rendered.as_bytes())
 }
 
 fn check_document(

@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-pub use vlie_common::filesystem::{canonical_target, require_under};
+pub use vlie_common::{canonical_target, require_under};
 
 use crate::trust::strip_verbatim_prefix;
 
@@ -86,7 +86,7 @@ impl PathMap {
         let path = normalize_client(path)?;
         for entry in &self.entries {
             if let Ok(suffix) = path.strip_prefix(&entry.client) {
-                let target = canonical_target(&entry.daemon.join(suffix))?;
+                let target = canonical_target(&vlie_common::join_path(&entry.daemon, suffix))?;
                 require_under(&target, std::iter::once(entry.daemon.as_path()))?;
                 return Ok(target);
             }
@@ -110,22 +110,22 @@ impl PathMap {
         if self.is_empty() {
             return Ok(path.to_path_buf());
         }
-        // A file URI spells a daemon path without the verbatim prefix of its canonical root.
-        let plain = strip_verbatim_prefix(path);
+        // Resolve symlinks / `.` / `..` first so non-canonical daemon paths
+        // match declared canonical roots cleanly.
+        let resolved = canonical_target(path)?;
+        let plain = strip_verbatim_prefix(&resolved);
         let client = self
             .entries
             .iter()
             .filter_map(|entry| {
-                plain
-                    .strip_prefix(strip_verbatim_prefix(&entry.daemon))
-                    .ok()
-                    .map(|suffix| (entry, suffix))
+                let root = strip_verbatim_prefix(&entry.daemon);
+                plain.strip_prefix(&root).ok().map(|suffix| (entry, suffix))
             })
             .max_by_key(|(entry, _)| entry.daemon.components().count())
             .map(|(entry, suffix)| entry.client.join(suffix))
             .ok_or_else(|| invalid(format!("unmapped daemon path {}", path.display())))?;
         let client = normalize_client(&client)?;
-        if self.to_daemon(&client)? != canonical_target(path)? {
+        if self.to_daemon(&client)? != resolved {
             return Err(invalid(format!(
                 "daemon path {} is shadowed by another mapping",
                 path.display()
@@ -216,12 +216,26 @@ impl SessionPaths {
         let target = if client_is_absolute(path) {
             self.map.to_daemon(path)?
         } else if self.map.is_empty() {
-            canonical_target(&model_root.join(path))?
+            canonical_target(&vlie_common::join_path(model_root, path))?
         } else {
             let client_root = self.map.to_client(model_root)?;
             self.map.to_daemon(&join_client(&client_root, path))?
         };
         self.check_target(&target)?;
+        Ok(target)
+    }
+
+    /// Translate a model path that must name the workspace itself, rather
+    /// than a dependency library. Opening the result still requires a handle.
+    /// # Errors
+    /// Returns an error if translation or workspace containment fails.
+    pub(crate) fn workspace_model_target(
+        &self,
+        model_root: &Path,
+        path: &Path,
+    ) -> io::Result<PathBuf> {
+        let target = self.model_target(model_root, path)?;
+        require_under(&target, std::iter::once(self.root.as_path()))?;
         Ok(target)
     }
 
@@ -480,6 +494,17 @@ mod tests {
                 .model_target(&root, Path::new("../m2/lib.jar"))
                 .unwrap(),
             cache_root.join("lib.jar")
+        );
+        assert_eq!(
+            session
+                .workspace_model_target(&root, Path::new("src/A.java"))
+                .unwrap(),
+            root.join("src/A.java")
+        );
+        assert!(
+            session
+                .workspace_model_target(&root, Path::new("../m2/lib.jar"))
+                .is_err()
         );
         assert!(
             session

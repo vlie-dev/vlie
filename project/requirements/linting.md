@@ -188,10 +188,11 @@ every declaration's comment whatever its access.
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   crates/vlie-lsp/src/server/project_config.rs,
   crates/vlie-project/src/config/lint.rs,
+  crates/vlie-project/src/config.rs,
   crates/vlie-salsa/src/lint_scope.rs,
   crates/vlie-service/src/diagnostics.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/vlied/src/check/tests.rs]
+  crates/vlied/src/check/tests.rs, tests/it/list_groups.rs]
 
 Project configuration in `.vlie.toml` MUST support enabling, disabling,
 and setting severities for diagnostics by named groups (including broad

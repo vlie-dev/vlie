@@ -321,9 +321,15 @@ fn set_jdk_classpath(
     jdk_home: Option<&std::path::Path>,
     archives: &[vlie_salsa::JarEntry],
 ) {
+    use vlie_salsa::Db as _;
+
     // The library cache opens outside every query, as the bootstrap opens
-    // it, so the fixture's queries read the stubs other runs cached.
-    vlie_stubs::open_stub_cache();
+    // it, and stays leased on the database while the fixture's queries run.
+    let library_cache = vlie_stubs::open_stub_cache();
+    db.db_mut()
+        .set_library_cache_lease(library_cache.map(|lease| {
+            std::sync::Arc::new(lease) as std::sync::Arc<dyn std::any::Any + Send + Sync>
+        }));
     let image = if let Some(home) = jdk_home {
         let source = vlie_stubs::jdk_at(home);
         source.path().map(|path| {

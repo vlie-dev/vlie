@@ -35,10 +35,10 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                                                                                                                                                                                             |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                      |
-| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project` (`user_config.rs`) |
+| Field         | Value                                                                                                                                                                                                                                                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                |
+| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project` (`path_map.rs`, `config.rs`) |
 
 ## Scope
 
@@ -265,16 +265,42 @@ foreground daemon keeps them, and the command stays attached until it
 ends. The daemon serves that address and its local endpoint, so the
 host's own commands and remote ones share one daemon. Compatible
 unconfined calls also share retained workspace sessions. The idle time
-counts clients of both.
+counts clients of both. The daemon binds the requested address before its
+local endpoint. If the local bind fails, it closes the partial addressed
+listener, removing its socket when it still owns the path.
 
-An address has one of three forms:
+An address is UTF-8 text and has one of three forms:
 
 - `unix:///path/vlied.sock`, a Unix domain socket, on Linux and macOS.
   The daemon creates it with mode `0600` and replaces a socket of its
-  user that no process listens on, never another file. It works through
-  a socket bind-mounted into a container.
-- `npipe://\\.\pipe\name`, a named pipe, on Windows.
-- `tcp://host:port`, with an IPv6 host in brackets.
+  user that no process listens on, never another file. The listener
+  resolves the parent directory and requires trusted ancestors by the
+  same ownership and sticky-bit rules as the local transport. It holds
+  an exclusive lock on a user-owned regular file at the socket path with
+  `.vlied.lock` appended, from before probing for a stale socket until
+  closing the listener. The lock file cannot be a symbolic link or
+  accessible by group or others. The lock file persists across restarts
+  so different builds cannot race to replace the same named socket. It
+  works through a socket bind-mounted into a container.
+- `npipe://\\.\pipe\name`, a local named pipe, on Windows. The pipe
+  prefix is case insensitive, and the name is a single nonempty
+  component.
+- `tcp://host:port`, with an IPv6 address in brackets (an optional
+  nonempty zone identifier follows `%`). NUL bytes, directory-form Unix
+  paths, malformed brackets, and whitespace or delimiters in a TCP host
+  are invalid address syntax. Parsing, listening and connecting enforce
+  the same address rules.
+
+Explicit listeners cannot claim generated local endpoint names. On Unix
+the `vlied-` prefix followed by the 32 hexadecimal build-digest digits,
+with any file extension, is reserved for the local endpoint and its
+sidecar files. On Windows the pipe name containing the SID and build
+digest, including the optional runtime-directory digest, is reserved.
+Both reservations are case insensitive. This keeps explicit listeners
+outside the local startup lock and build-matching handshake namespace.
+
+A client retries a full Unix listen queue for either socket address form
+within its connection and handshake deadline.
 
 A daemon of the build that already runs without the address doesn't take
 it on: the start fails and says to run `vlie daemon stop` first. When
@@ -295,10 +321,12 @@ code `2`, or `1` for `lsp`. The client needs no engine beside it.
 Over `unix://` and `npipe://` each side checks that its peer is the same
 user. A TCP listener needs a bearer token, from `--token-file`, else
 `VLIE_DAEMON_TOKEN_FILE`, or else `VLIE_DAEMON_TOKEN`, without
-surrounding white space; `vlied` binds no TCP address without one. The
-client sends the token from the same sources. A connection whose first
-frame doesn't carry it is closed without an answer. TCP is not
-encrypted.
+surrounding white space; `vlied` binds no TCP address without one. Token
+files must be regular files and are limited to 4 KiB before UTF-8
+decoding. The trimmed token is limited to 3 KiB to leave room in the
+handshake for build identity and version information. The client sends
+the token from the same sources. A connection whose first frame doesn't
+carry it is closed without an answer. TCP is not encrypted.
 
 A call that arrives at an address may come from another file system, so
 it runs with the daemon's own engine, environment, and umask. The client
@@ -335,19 +363,34 @@ admits external mapped library directories only under the
 administrator's `--allow-library-root` grants when workspace admission
 is restricted. Libraries grant reads. Each confined call has one
 canonical workspace root and accepts request paths under that root or
-its authorized mapped library directories, after resolving symlinks.
-Writes and LSP workspace folder attachments must stay under the
-workspace root. Access to an outside path or an unresolved symlink is
-refused.
+its authorized mapped library directories. Writes and LSP workspace
+folder attachments stay under the workspace root. Path translation
+resolves the symlinks of the names a request gives and refuses a name
+outside those roots or with an unresolved symlink. A translated name
+grants nothing: the worker authorizes each file as it opens it.
 
 The attached root is the command's workspace argument, or the client's
 working directory for LSP and formatting. The daemon uses its existing
 worker boundary for an attachment with an explicit map or workspace root
-policy. It passes the validated scope to the worker, which checks model
-and configuration paths and request-derived filesystem reads and writes
-at their access boundaries. The worker operates on daemon-side paths and
-uses native filesystem watching. Its workspace state cannot be reused by
-an attachment with different grants. Confined calls accept analysis
+policy. It passes the validated scope to the worker, which pins the
+canonical grants as directory handles. A read or write of a
+request-derived path walks from a grant one component at a time and
+refuses parent traversal, symlinks and reparse points, so a component
+replaced after its name was resolved is refused. The type of the opened
+object is checked on its handle, and a FIFO or other special file is
+refused without blocking. VFS reads (SPC-0140), the workspace writer,
+bootstrap archive readers, extension source and configuration readers
+(SPC-0150, SPC-0350) and the model and configuration readers use this
+boundary, and so do the commands' own files: the formatter rewrites a
+source through one write handle and truncates it only after the type
+check, an `--overlay` input is read through one read handle, and a
+`check --output` report or `run --diff` file is published by creating,
+writing and renaming its temporary file relative to one opened parent
+directory. The names of overlay and script transaction targets are
+resolved under the workspace root; the VFS and the writer authorize what
+they then open. The worker operates on daemon-side paths and uses native
+filesystem watching. Its workspace state cannot be reused by an
+attachment with different grants. Confined calls accept analysis
 (`check`, `run`, `eval`, `mcp`, `lsp`), formatter (`fmt`), fix (`fix`),
 and query requests. They read the project model produced in the client's
 container, skip automatic build sync, and treat the workspace as
@@ -383,25 +426,37 @@ strings. It translates and forwards complete newline-terminated records
 as they arrive. An unfinished final record is translated at EOF. Records
 are limited to 64 MiB including their line terminator. Output files
 written by `check` carry the client's paths too. A confined worker
-translates the `--baseline` path and checks read authority before
-opening the report. Baseline matching uses the same client-side path and
-message spelling as JSON output. It validates both the output report
-path and its parent directory before atomic replacement. For LSP the
-daemon assembles complete `Content-Length` frames even when an IPC chunk
-ends inside a header or body. Headers hold up to 8 KiB excluding the
-delimiter, and message bodies hold up to 64 MiB. The same limits apply
-when the delimiter spans IPC chunks. The framing cursor scans each
-header delimiter candidate once, retains the decoded length until its
-body is complete, and compacts the unread suffix once per input chunk.
-It maps file URIs in both message values and object keys, including
-workspace edit maps, and recomputes the frame length. Legacy
-initialization `rootPath` is mapped. The scoped transport uses the
-connection to monitor the client and clears `initialize.processId`,
-because a container's process ID belongs to its own process namespace. A
-malformed or unauthorized path terminates the confined LSP session with
-an error. Virtual `vlie-lib:` URIs retain their library document
-identity. A confined client without `workspace.textDocumentContent`
-receives no library cache location.
+translates the `--baseline` path and reads the report through the handle
+boundary. Baseline matching uses the same client-side path and message
+spelling as JSON output. An output report is published atomically
+relative to its authorized parent directory. For LSP the daemon
+assembles complete messages with the framing, the limits and the
+envelope check of every language server session
+([SPC-0260](SPC-0260-lsp-server.md)), even when an IPC chunk ends inside
+a header or body. The framing cursor scans each header delimiter
+candidate once, retains the decoded length until its body is complete,
+and compacts the unread suffix once per input chunk. An invalid message
+of the client isn't passed on. The client gets the answer a direct
+session gives, between two messages of the server, and if the message is
+a response, the server gets an error for its request. An error report
+with ID `null` that can't be decoded is dropped. An invalid message of
+the server is reported in the daemon log, and if it is a response, the
+client gets `InternalError` for its request. Broken framing on either
+side ends the session with an error. The translator maps file URIs,
+including case variants of the file scheme, in both message values and
+URI-keyed maps such as workspace edit changes and diagnostic related
+documents, and recomputes the frame length. Known URI fields and
+URI-keyed maps reject malformed file URIs. Elsewhere, absolute
+URI-shaped strings can name paths, including in extension payloads,
+while text fields, opaque identifiers and annotation keys retain their
+content. A structured inlay label still translates the URI of its
+location. Legacy initialization `rootPath` is mapped. The scoped
+transport uses the connection to monitor the client and clears
+`initialize.processId`, because a container's process ID belongs to its
+own process namespace. A malformed or unauthorized path terminates the
+confined LSP session with an error. Virtual `vlie-lib:` URIs retain
+their library document identity. A confined client without
+`workspace.textDocumentContent` receives no library cache location.
 
 ## Idle exit
 
@@ -457,7 +512,10 @@ memo state. A command session goes through these states:
   once the sweeps weren't enough. The session drops its database and its
   source watcher. It keeps its root and what it recorded of the project
   model and configuration. Its next call is a cold load from disk, the
-  workspace store and the stub cache, and answers as any first call.
+  workspace store and the stub cache, and answers as any first call. A
+  cold reload releases the previous database, watcher, archive stamps,
+  and interner retention before attempting to bootstrap the replacement,
+  including when loading fails.
 
 The decoded stubs of a library archive that nothing has read for fifteen
 minutes leave the stub memo. Over the budget the daemon sweeps the
@@ -489,7 +547,10 @@ served.
   `/proc/pressure/memory` every two seconds. A tenth of the time since
   the last reading spent stalled is a warning. A kernel without pressure
   stall information gives none. `VLIE_DAEMON_PRESSURE_FILE` in the
-  daemon's environment names another file of that format.
+  daemon's environment names another file of that format. Each sample is
+  read from a regular file and limited to 4 KiB. Unreadable, malformed
+  and oversized samples are ignored, and opening an override does not
+  wait for a FIFO writer.
 - **macOS.** A `DISPATCH_SOURCE_TYPE_MEMORYPRESSURE` source reports the
   warning and critical levels.
 - **Windows.** The budget applies, and no warning is watched.
@@ -511,10 +572,11 @@ bytes or code units.
 
 - **Output.** The daemon sends standard output and standard error as
   stream chunks of at most 64 KiB and the client writes each as it
-  arrives. The LSP bridge buffers complete stdout messages before
-  writing them to its editor. When the client's two streams are one
-  file, as after `2>&1`, the call writes both into one stream, so its
-  lines keep their order. A confined LSP session retains separate
+  arrives. Four of them wait for the connection, and sixteen for the
+  client's own output. The LSP bridge buffers complete stdout messages
+  before writing them to its editor. When the client's two streams are
+  one file, as after `2>&1`, the call writes both into one stream, so
+  its lines keep their order. A confined LSP session retains separate
   streams for message framing. A client that stops reading stops the
   call, as a full pipe does. Shared command workers install a
   thread-local stdout writer for the duration of a call; dropping its
@@ -530,7 +592,9 @@ bytes or code units.
   chunk the call took. A call that never started therefore leaves the
   client's input whole for the run without the daemon, and the daemon
   always reads the connection, so an interrupt or a lost client reaches
-  it while the call reads nothing.
+  it while the call reads nothing. Input goes on while the client is
+  behind with its output: the grants it is owed wait and are sent as one
+  when there is room.
 - **End.** The response (`vlie::daemon::Outcome`) is the call's exit
   code, the signal that ended it, the reason it never started, a root
   policy refusal, or a request to reconnect an editor during a daemon
@@ -627,20 +691,25 @@ concurrently when batch permits are available. They queue for batch
 admission when the lane is full. When the root has attached editors,
 their workspace actor owns a single writable database. The command
 submits admission and refresh turns through a live endpoint. It verifies
-filesystem and bootstrap inputs off the writer, then admits a snapshot
-only if the revision still matches. A source read or discovery failure
-reports the affected path and fails the call. If indexing failed, the
-endpoint closed, or the configuration or trust decision differs, the
-command uses a disk session and reports disk provenance for divergent
-editor buffers. The configurations are the same when their settings are
-equal and come from the same folder, whatever path names it: an editor
-may open the root through a symbolic link, and on Windows it names the
-root without the verbatim prefix of the canonical path. The same holds
-between `--config` and the configuration of the root (`REQ-6222`). Where
-the configuration lies above two links to one root and its path globs
-tell them apart, an editor on one link doesn't serve a command on the
-other. A command searches for the configuration upward from the root as
-its caller names it, on a disk session too. `vlie check --fix` always
+filesystem and bootstrap inputs off the writer. Checks and queries also
+read the command's configuration there. The writer applies the verified
+refresh only if its revision still matches, compares the caller's
+configuration with the editor's refreshed configuration and trust, then
+admits a snapshot. A source read or discovery failure reports the
+affected path and fails the call. If indexing failed, the endpoint
+closed, or the configuration or trust decision differs, the command uses
+a disk session and reports disk provenance for divergent editor buffers.
+Both sides read the per-user trust list from the same directory. An
+editor that sets its own trust policy can decide differently from it.
+The configurations are the same when their settings are equal and come
+from the same folder, whatever path names it: an editor may open the
+root through a symbolic link, and on Windows it names the root without
+the verbatim prefix of the canonical path. The same holds between
+`--config` and the configuration of the root (`REQ-6222`). Where the
+configuration lies above two links to one root and its path globs tell
+them apart, an editor on one link doesn't serve a command on the other.
+A command searches for the configuration upward from the root as its
+caller names it, on a disk session too. `vlie check --fix` always
 analyzes and modifies saved disk files on a disk session, reports
 `text_source=disk` provenance for unsaved editor buffers under the
 workspace root, and restores any in-memory overlays and content hashes
@@ -685,36 +754,39 @@ and the daemon's for a call that arrives at an address.
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor
 attachment releases any idle retained command database. An admitted
-command finishes under its existing lock. After the last editor
-detaches, the next finite call bootstraps the command session. Before a
-warm call it verifies every known file using the VFS scanner's stamp and
-decoded-content comparison and applies validated disk changes. The
-scanner walks source names using the roots and filters discovery
-recorded, checking omitted copies against their recorded content
-identities. The session runs full discovery when membership or content
-changes, reusing validated VFS hashes during copy detection (`SPC-0140`,
-`REQ-0766`). A source or directory that cannot be read for a reason
-other than confirmed absence marks the layout incomplete. A finite check
-reports the path and exits `2`, and a later call rediscovers the
-incomplete layout to pick up restored access. Changes to the project
-model, source-root location, captured compilation record, configuration
-path or applied workspace settings, trust, classpath content
-fingerprints, or extension lock invalidate the bootstrap. Calls that
-name the root or its configuration by different paths share the warm
-session when the settings apply to the same files (`SPC-0150`). Ignored
-workspace daemon table edits leave the bootstrap warm, and each check
-reports the current warning. Classpath fingerprints include directories
-of classes, archives (even replacements with equal size and modification
-time), processor paths, captured generated classes, and missing entries
-that may arrive later. The session keeps the fingerprints the bootstrap
-used before reading class metadata. `--jobs` sets each call's batch-lane
-share ceiling and memo capacities, and `--min-severity` updates the
-diagnostics configuration input. Neither discards the session. The
-extension loader checks trust before each warm call, rereads permitted
-manifests, entry scripts and their configuration files, and updates only
-changed inputs (`REQ-0664`, `REQ-0792`, `SPC-0330`). The native watcher
-can drop events or fail to start without invalidating the synchronous
-freshness check.
+command finishes under its existing lock. A disk fallback while attached
+releases its temporary command database and watcher at the end of the
+call. After the last editor detaches, the next finite call bootstraps
+the command session. Before a warm call it verifies every known file
+using the VFS scanner's stamp and decoded-content comparison and applies
+validated disk changes. The scanner walks source names using the roots
+and filters discovery recorded, checking omitted copies against their
+recorded content identities. The session runs full discovery when
+membership or content changes, reusing validated VFS hashes during copy
+detection (`SPC-0140`, `REQ-0766`). A source or directory that cannot be
+read for a reason other than confirmed absence marks the layout
+incomplete. A finite check reports the path and exits `2`, and a later
+call rediscovers the incomplete layout to pick up restored access.
+Changes to the project model, source-root location, captured compilation
+record, configuration path or applied workspace settings, trust,
+classpath content fingerprints, or extension lock invalidate the
+bootstrap. Calls that name the root or its configuration by different
+paths share the warm session when the settings apply to the same files
+(`SPC-0150`). Ignored workspace daemon table edits leave the bootstrap
+warm, and each check reports the current warning. Classpath fingerprints
+include directories of classes, archives (even replacements with equal
+size and modification time), processor paths, captured generated
+classes, and missing entries that may arrive later. The session keeps
+the fingerprints the bootstrap used before reading class metadata.
+Processor, patch, generated-class, and refused archive fingerprints are
+rechecked through the authorized reader. `--jobs` sets each call's
+batch-lane share ceiling and memo capacities, and `--min-severity`
+updates the diagnostics configuration input. Neither discards the
+session. The extension loader checks trust before each warm call,
+rereads permitted manifests, entry scripts and their configuration
+files, and updates only changed inputs (`REQ-0664`, `REQ-0792`,
+`SPC-0330`). The native watcher can drop events or fail to start without
+invalidating the synchronous freshness check.
 
 The command-only call boundary catches unwinds under the session lock,
 discards the affected workspace's state and reports exit `2` for an
@@ -750,43 +822,73 @@ daemon's process, after the same Ctrl+C.
 `vlie lsp` relays complete LSP messages through the call's streams. The
 bridge reads only the JSON-RPC envelope of messages it does not mirror
 and preserves their payload bytes even when nested deeply. It rewrites
-connection-local server request IDs and their responses. The bridge owns
-the editor connection and mirrors the initialize parameters, initialized
-notification, latest trace level, workspace folder changes in editor
-order, latest configuration notification and configuration response, and
-open Java and Kotlin documents with their latest text, language and
-version. Incremental changes use the negotiated position encoding,
-applying each change to the result of the preceding one. The bridge and
-server ignore changes whose document version does not increase, so
-replay preserves the last accepted text. Closing a document removes its
-mirror; a subsequent open records the new version.
+connection-local server request IDs and their responses. It splits and
+checks both streams as a direct session does its own
+([SPC-0260](SPC-0260-lsp-server.md)), with the same limits, scanning
+each delimiter candidate once, retaining the decoded body length across
+chunks and compacting consumed bytes after taking the available frames.
+It answers an invalid message of the editor with what a direct session
+answers, and fails the server's request that an invalid response names.
+It logs an invalid message of the server and fails the editor's request
+that it names with `InternalError`. When the editor breaks the framing,
+the bridge names the reason on standard error, ends the server's input
+and exits `1`. When the server does, the connection counts as lost,
+unless the server has ended as the editor asked it to.
+
+An editor that sends but doesn't read is held back at every step. The
+bridge passes messages both ways, a cancellation among them, until 16
+MiB of output wait for the editor, or more by one message. It then takes
+nothing more from the daemon, whose server holds its output within its
+own limits, and the editor's input stops with the last chunk granted.
+The bridge's own answers to invalid messages count apart from that
+output, and the input also stops while 64 KiB of them wait. During a
+replay the bridge reads ahead up to 16 MiB of input. Every request gets
+one answer: when the connection is lost, the editor gets what waited for
+it, and then `ContentModified` for each request without an answer.
+
+The bridge owns the editor connection and mirrors the initialize
+parameters, initialized notification, latest trace level, workspace
+folder changes in editor order (indexed by URI for additions, removals
+and replay), latest configuration notification and configuration
+response, and open Java and Kotlin documents with their latest text,
+language and version. Incremental changes use the negotiated position
+encoding, applying each change to the result of the preceding one. The
+bridge and server ignore changes whose document version does not
+increase, so replay preserves the last accepted text. Closing a document
+removes its mirror; a subsequent open records the new version. A message
+that can't be decoded changes nothing in the mirror, because the server
+refuses it. After a refused `initialize`, the bridge mirrors the next
+one.
 
 When the daemon connection ends after initialization, the bridge answers
 outstanding editor requests with `ContentModified` and discards late
 responses from the old daemon. It cancels outstanding server requests,
 retires dynamic registrations and ends work-done progress from the lost
-connection. It finds or starts a matching daemon under the normal
-startup lock, waiting for a draining daemon to finish its admitted
-finite calls. It replays `initialize` and consumes its response, then
-replays `initialized`, workspace folder changes, configuration, and one
-`didOpen` per open document. Configuration requests for the same items
-can use the mirrored configuration response until the configuration or
-folders change. The bridge holds editor traffic during replay and sends
-diagnostic, semantic token and inlay hint refresh requests for the
-capabilities the editor declares after the replacement processes the
-replay. A normal editor shutdown or exit ends the bridge. Lost editor
-input or the exit of the process named by `initialize.processId` ends
-the bridge with code `1` within five seconds, including while
-connecting, draining or replaying. The bridge logs once when waiting for
-a drain and logs actual reconnect attempts to stderr. It exits `1` after
-three failed reconnects within a rolling minute. A reconnect fails if
-replay fails or the replacement connection is lost within one minute of
-completing replay. A replacement that stays live for a full minute ends
-the recovery. This recovery is the local daemon's alone: a session with
-a daemon at an address ends when that connection does, because the
-client starts no daemon. Exhaustion reports the daemon's log path. The
-replacement daemon counts admitted reconnect calls in its status and
-logs them.
+connection. Active editor request IDs and progress tokens are indexed by
+their JSON values and retired in activation order, including each
+occurrence of a repeated in-flight request ID. It finds or starts a
+matching daemon under the normal startup lock, waiting for a draining
+daemon to finish its admitted finite calls. It replays `initialize` and
+consumes its response, then replays `initialized`, workspace folder
+changes, configuration, and one `didOpen` per open document.
+Configuration requests for the same items can use the mirrored
+configuration response until the configuration or folders change. The
+bridge holds editor traffic during replay and sends diagnostic, semantic
+token and inlay hint refresh requests for the capabilities the editor
+declares after the replacement processes the replay. A normal editor
+shutdown or exit ends the bridge. Lost editor input or the exit of the
+process named by `initialize.processId` ends the bridge with code `1`
+within five seconds, including while connecting, draining or replaying.
+The bridge logs once when waiting for a drain and logs actual reconnect
+attempts to stderr. It exits `1` after three failed reconnects within a
+rolling minute. A reconnect fails if replay fails, also for an invalid
+response of the replacement, or the replacement connection is lost
+within one minute of completing replay. A replacement that stays live
+for a full minute ends the recovery. This recovery is the local daemon's
+alone: a session with a daemon at an address ends when that connection
+does, because the client starts no daemon. Exhaustion reports the
+daemon's log path. The replacement daemon counts admitted reconnect
+calls in its status and logs them.
 
 The daemon serves a compatible unconfined session itself with
 `vlie_lsp::serve_scoped`: a connection-local protocol state on the
@@ -845,22 +947,32 @@ connection's buffer holds with text that differs from disk, with a
 description of the session: the editor's `clientInfo` name, its process
 ID, and its folders. The daemon asks every session it serves, with or
 without folders. Endpoints attached to the same in-process workspace
-writer share one overlay lookup in registration order. A connection's
-buffers go when it closes, so a lost language server leaves nothing
-behind.
+writer share one overlay lookup in registration order. The requested
+paths are indexed by canonical identity once for all in-process writers,
+and replies retain the first requested spelling of each path and each
+holding session. An inspection holds an owned reference to the published
+buffer snapshot and releases its lock before reading disk. It reads a
+physical file's saved text once, comparing every connection's buffer to
+that same decoded hash. Unreadable or undecodable disk text cannot
+establish that a buffer is saved. A connection's buffers go when it
+closes, so a lost language server leaves nothing behind.
 
 A language server that runs in a worker holds its own buffers. Before it
 reads the editor's first message, it opens a connection to its daemon
 and sends `EditorSession`. The daemon acknowledges with an empty
 progress message, then asks over that connection, one progress message
 for each query and one for each answer, numbered. The registration ends
-with the connection. A worker that doesn't answer within ten seconds
-fails the query with an error, as does a query or an answer that can't
-be sent or read. After a protocol error on the connection, every query
-fails until the worker is gone. Only a disconnect counts as a session
-that left. A stopping daemon takes no new registration and drops the
-ones it has ten seconds later, after it has ended its workers. A worker
-that can't register logs a warning and serves its editor unregistered.
+with the connection. A worker query has ten seconds in total to send the
+request and receive its answer. A query or answer that can't be sent or
+read fails with an error. A probe of a broken connection also has a
+bounded send deadline. A missed probe tick delays the next probe and
+avoids a burst. A timed-out query or probe retains the session
+registration because the worker may still hold unsaved buffers. After a
+protocol error on the connection, every query fails until the worker is
+gone. Only a disconnect counts as a session that left. A stopping daemon
+takes no new registration and drops the ones it has ten seconds later,
+after it has ended its workers. A worker that can't register logs a
+warning and serves its editor unregistered.
 
 A finite check uses selected overlays by default. With `--disk`, the
 writer prepares a private revision containing saved text for diverging
@@ -919,15 +1031,19 @@ and proposed overlay paths in client coordinates, checking that they
 stay within its workspace. Declaration targets in `tx.rename_symbol`,
 `tx.change_signature`, and `tx.add_parameter` use the same path policy
 as `workspace.find` and `arg.target`. Workspace globs use relative
-paths. Results, diagnostic messages and logs carry the client's paths.
-`base` and `commit` receive individual tool errors; untrusted workspace
-extensions are unavailable. The session remains open after a refused
-call.
+paths. Results, diagnostic messages and script print output carry the
+client's paths. `base` and `commit` receive individual tool errors;
+untrusted workspace extensions are unavailable. The session remains open
+after a refused call.
 
 Each in-process session has a thread that reads its input and one that
 evaluates its calls, so a script occupies none of the shared analysis
-workers. A call resolves its root's slot anew and reads one of these
-states:
+workers. Requested modern script print output passes to the calling
+client's stderr through an interruptible stream separate from protocol
+stdout and daemon operational logging. During server shutdown both
+streams can drain until a shared one-second deadline, while an
+interrupted session stops immediately. A call resolves its root's slot
+anew and reads one of these states:
 
 - **An attached editor's workspace.** The call takes a snapshot through
   the endpoint as a finite check does, without the root's admission
@@ -1048,15 +1164,17 @@ of retained memo bytes, its canonical repository group identifier
 (`repo_group`), the count of interned entries shared across sibling
 sessions in that group (`shared_entries`), and its per-worktree attach
 delta size (`delta_files`, present when attached to a warm sibling). A
-hibernated session has no file count or memo bytes. An attached editor
-root reports kind LSP, an active state, its indexed file count when
-known, its workspace actor's last measured memo bytes, its `repo_group`,
-`shared_entries`, and `delta_files`. Editors sharing an actor share its
-memory link and receive one relief request per budget-pressure episode.
-Each canonical root appears once, including when a finite command uses
-its editor endpoint. Unmeasured metrics are unavailable. Inspection
-prunes sessions whose roots have disappeared using `try_lock` and does
-not wait for an active session lock.
+hibernated session has no file count or memo bytes. A failed cold reload
+retires its previous watcher and settings and is not reported as
+hibernated. An attached editor root reports kind LSP, an active state,
+its indexed file count when known, its workspace actor's last measured
+memo bytes, its `repo_group`, `shared_entries`, and `delta_files`.
+Editors sharing an actor share its memory link and receive one relief
+request per budget-pressure episode. Each canonical root appears once,
+including when a finite command uses its editor endpoint. Unmeasured
+metrics are unavailable. Inspection prunes sessions whose roots have
+disappeared using `try_lock` and does not wait for an active session
+lock.
 
 Eviction and GC take each root's admission lock before acquiring a
 background permit. Eviction clears the retained command state under its
@@ -1089,10 +1207,11 @@ prints the two rotated files and the current one, oldest first, and
 `--lines N` keeps their last N lines. It reads them under a shared lock
 on `<log>.writers`, so no rotation happens in between. `--follow` (`-f`)
 prints the last 10 lines, or N, then looks every 100 ms for what was
-added. It knows the file it read last by its identity, and reads the
-rest of it and every newer file, so records are lost only when more
-rotations happen between two looks than files are kept. Without a log it
-says so on standard error and exits `0`.
+added. For `--lines 0` it seeks to the newest file's end under the same
+lock and reads no history. It knows the file it read last by its
+identity, and reads the rest of it and every newer file, so records are
+lost only when more rotations happen between two looks than files are
+kept. Without a log it says so on standard error and exits `0`.
 
 ## Request tracing
 
@@ -1215,9 +1334,9 @@ path still leads to it.
 ## Wire protocol
 
 Each frame is a four-byte unsigned big-endian payload length followed by
-one postcard value. Payloads are limited to 8 MiB, and to 4 KiB before a
-listener has admitted the peer. The decoder rejects trailing payload
-bytes.
+one postcard value. Payloads are limited to 8 MiB, and to 4 KiB in both
+directions until the handshake succeeds. The decoder rejects trailing
+payload bytes.
 
 The first client frame is
 `Hello { build_id, versions: { min, max }, token }`, with an empty token
@@ -1242,9 +1361,13 @@ to connect and finish the handshake, and the server gives each accepted
 connection five seconds to finish its handshake. A peer that closes the
 connection before the handshake ends is reported apart from an invalid
 frame. The listener returns a connection before the handshake so the
-caller can process concurrent clients. It reports credential rejection
-separately from listener failure. Application messages are available
-once the handshake succeeds.
+caller can process concurrent clients. The daemon admits at most 64
+pending handshakes per listener. The local and addressed listeners have
+independent limits, and excess peers wait in the kernel listen queue
+within the client's existing deadline. A handshake releases its slot as
+soon as it finishes or the accepted connection is dropped. The listener
+reports credential rejection separately from listener failure.
+Application messages are available once the handshake succeeds.
 
 Requests carry a caller-assigned `u64` ID, a method name, and
 method-specific bytes. Responses, cancellation, and progress correlate

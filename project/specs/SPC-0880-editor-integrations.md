@@ -201,7 +201,7 @@ compatible release pair. System and project discovery are disabled in
 untrusted roots.
 
 Candidates are inspected with `vlie version --json` and require the
-sibling engine. The client range is protocol 2 through 12 inclusive.
+sibling engine. The client range is protocol 2 through 13 inclusive.
 Missing, malformed or unsupported protocols are skipped, with an
 incompatibility notice identifying the candidate. A compatible different
 release is accepted. `vlie.daemon.address` (Neovim `daemon.address`),
@@ -283,18 +283,20 @@ Wrong-typed values are ignored in favor of defaults.
 `vlie lsp --settings-schema` emits draft 2020-12 JSON Schema for this
 exact table (`REQ-9951`, `REQ-9952`).
 
-The server checks the folder's trust before it reads `vlie.sync`
-(`files_changed` in `crates/vlie-lsp/src/workspace.rs`). A build-file
-change in an untrusted folder sends no prompt and starts no sync under
-either setting: the server logs
+The server checks the folder's trust in a disk-only watcher job and uses
+the current `vlie.sync` setting when its result is delivered (SPC-0264).
+A build-file change in an untrusted folder sends no prompt and starts no
+sync under either setting: the server logs
 `project sync of <root> refused: <refusal>` through `window/logMessage`
 at `Error`, with the refusal text of `SPC-0160`, and goes on answering
 from the last synced model (`REQ-0756`, `REQ-0757`). In a trusted folder
 with `vlie.sync` set to `"ask"`, a build-file change sends
 `window/showMessageRequest` with message
 `<file name> changed. Sync the project model?` and action items `Sync`
-and `Not now` (`crates/vlie-lsp/src/window.rs`), and the server syncs
-only when the client replies with `Sync` (`REQ-9824`).
+and `Not now` (`crates/vlie-lsp/src/window/build_sync.rs`), and the
+server syncs when the client replies with `Sync` (`REQ-9824`). Duplicate
+reports of one observed change share the same prompt; a deletion and
+recreation with identical bytes are distinct changes.
 
 A workspace folder that holds a Maven, Gradle, or Bazel descriptor and
 no `.vlie/project.json`, whether present at `initialized` or added
@@ -318,16 +320,16 @@ file-watcher support invoke `vlie.restart`.
 `executeCommandProvider` advertises eight commands
 (`crates/vlie-lsp/src/commands.rs`):
 
-| Command                    | Arguments                         | Server behavior                                                                                                                   | Client handling                                                                             |
-| -------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `vlie.sync`                | optional document URI             | Refuses untrusted folders without running a build (`REQ-0756`); syncs trusted folders and re-indexes on completion.               | Forward `initializationOptions.trusted`; optional client-side trust gate before forwarding. |
-| `vlie.restart`             | none                              | Re-indexes the workspace from disk, preserving open overlays (does not restart the OS process).                                   | None (plugins provide a separate process-restart command).                                  |
-| `vlie.showReferences`      | document URI, position, locations | Returns `arguments[2]` (locations array) unchanged if invoked on the server.                                                      | **Required**: open the editor's references UI locally without calling the server.           |
-| `vlie.openBuildFile`       | optional document URI             | Sends `window/showDocument` for the folder's build file (`build.gradle.kts`, `build.gradle`, `pom.xml`, `settings.gradle(.kts)`). | None.                                                                                       |
-| `vlie.explainActionKind`   | code action kind string           | Sends an info `window/showMessage` describing the code action kind.                                                               | None.                                                                                       |
-| `vlie.applyCodeAction`     | resolve data payload              | Resolves the action's edit on the current text and sends `workspace/applyEdit`.                                                   | None.                                                                                       |
-| `vlie.refactorWithOptions` | resolve data payload              | Asks for a refactoring's options, computes its edit and sends `workspace/applyEdit` (`SPC-0370`).                                 | Answer `vlie/inputRequest` and declare `experimental.vlieInputRequest`.                     |
-| `vlie.completion.accepted` | symbol id                         | Records the accepted completion's symbol in the session recency list (`SPC-0300`); writes no database input.                      | Run through `workspace/executeCommand` as a completion item's `command`.                    |
+| Command                    | Arguments                         | Server behavior                                                                                                             | Client handling                                                                             |
+| -------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `vlie.sync`                | optional document URI             | Refuses untrusted folders without running a build (`REQ-0756`); syncs trusted folders and re-indexes on completion.         | Forward `initializationOptions.trusted`; optional client-side trust gate before forwarding. |
+| `vlie.restart`             | none                              | Re-indexes the workspace from disk, preserving open overlays (does not restart the OS process).                             | None (plugins provide a separate process-restart command).                                  |
+| `vlie.showReferences`      | document URI, position, locations | Returns `arguments[2]` (locations array) unchanged if invoked on the server.                                                | **Required**: open the editor's references UI locally without calling the server.           |
+| `vlie.openBuildFile`       | optional document URI             | Opens the folder's Gradle, Maven, or Bazel build descriptor via `window/showDocument` or returns its location (`SPC-0268`). | None.                                                                                       |
+| `vlie.explainActionKind`   | code action kind string           | Sends an info `window/showMessage` describing the code action kind.                                                         | None.                                                                                       |
+| `vlie.applyCodeAction`     | resolve data payload              | Resolves the action's edit on the current text and sends `workspace/applyEdit`.                                             | None.                                                                                       |
+| `vlie.refactorWithOptions` | resolve data payload              | Asks for a refactoring's options, computes its edit and sends `workspace/applyEdit` (`SPC-0370`).                           | Answer `vlie/inputRequest` and declare `experimental.vlieInputRequest`.                     |
+| `vlie.completion.accepted` | symbol id                         | Records the accepted completion's symbol in the session recency list (`SPC-0300`); writes no database input.                | Run through `workspace/executeCommand` as a completion item's `command`.                    |
 
 ### Refactoring input
 
@@ -554,7 +556,7 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   ships (`REQ-9965`), verified against `serverInfo.version` and
   `vlie version`.
 - The server exposes the Vlie client protocol under
-  `capabilities.experimental.vlie.protocol` (currently 12). Features are
+  `capabilities.experimental.vlie.protocol` (currently 13). Features are
   identified by the advertised `requests`, `serverRequests`,
   `notifications`, `commands`, `settings`, `initializationOptions`, and
   `uriSchemes` lists. `vlie version --json` provides the local sibling's

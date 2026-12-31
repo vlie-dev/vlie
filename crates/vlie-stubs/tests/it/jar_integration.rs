@@ -1732,8 +1732,10 @@ fn a_composite_archive_declares_its_structure() {
             .expect("a composite metadata archive");
     assert_eq!(archive.source_sets, ["webMain", "nonJvmMain", "commonMain"]);
     assert_eq!(
-        archive.structure.visible_source_sets(
-            &[Some(&["jsApiElements-published"][..])],
+        archive.structure.visible_source_sets_for(
+            &[vlie_stubs::PlatformResolution::Variants(
+                &["jsApiElements-published"][..]
+            )],
             vlie_common::KmpMetadataVisibility::AllPlatforms
         ),
         ["webMain", "nonJvmMain", "commonMain"]

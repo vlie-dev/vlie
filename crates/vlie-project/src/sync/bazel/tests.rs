@@ -122,7 +122,8 @@ fn parses_bep_ndjson_target_files_and_failures() {
         "\n",
     );
 
-    let summary = bep::parse_bep(ndjson, exec_root).unwrap();
+    let summary =
+        bep::parse_bep_reader(std::io::Cursor::new(ndjson.as_bytes()), exec_root).unwrap();
     assert_eq!(
         summary.target_files,
         vec![
@@ -1029,7 +1030,8 @@ fn parses_captured_bazel_8_9_bep_and_target_payloads() {
         r#"{"id":{"targetCompleted":{"label":"//app:app","configuration":{"id":"5e9fafa5"}}},"completed":{"success":true}}"#,
         "\n",
     );
-    let summary = bep::parse_bep(captured_bep, exec_root).unwrap();
+    let summary =
+        bep::parse_bep_reader(std::io::Cursor::new(captured_bep.as_bytes()), exec_root).unwrap();
     assert_eq!(summary.target_files.len(), 4);
     assert!(summary.failed_targets.is_empty());
 

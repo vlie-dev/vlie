@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use gen_lsp_types::{
     ApplyWorkspaceEditParams, ApplyWorkspaceEditRequest, CreateFilesParams, RenameFilesParams, Uri,
@@ -77,39 +78,31 @@ impl FileOpsGuard {
 pub(super) struct SeedFinished(pub(super) Vec<(PathBuf, u64)>);
 
 /// The package a source file at `path` belongs to, from the deepest source
-/// root that holds it, canonicalizing both the candidate roots and `path` so
-/// symlinked workspace folders, Windows 8.3 short paths, verbatim prefixes,
-/// and differing drive-letter cases all resolve consistently.
+/// root that holds it, using pre-canonicalized candidate roots alongside
+/// canonicalized `path` so symlinked workspace folders, Windows 8.3 short
+/// paths, verbatim prefixes, and differing drive-letter cases all resolve
+/// consistently.
 fn checked_package_of(
     source_roots: &[PathBuf],
+    canonical_roots: &[PathBuf],
     path: &Path,
     release: JavaVersion,
 ) -> Option<PackageName> {
     let canonical_path = Vfs::canonical_path(path);
     let language = source_language(path)?;
-    if let Some((_, root)) = source_roots
+    if let Some((_, root)) = canonical_roots
         .iter()
-        .filter_map(|root| {
-            let canonical_root = Vfs::canonical_path(root);
-            canonical_path
-                .starts_with(&canonical_root)
-                .then_some((canonical_root.components().count(), canonical_root))
-        })
+        .filter(|canonical_root| canonical_path.starts_with(canonical_root))
+        .map(|canonical_root| (canonical_root.components().count(), canonical_root))
         .max_by_key(|(depth, _)| *depth)
     {
-        return package_under(&root, &canonical_path, language, release);
+        return package_under(root, &canonical_path, language, release);
     }
     let root = source_roots
         .iter()
         .filter(|root| path.starts_with(root))
         .max_by_key(|root| root.components().count())?;
     package_under(root, path, language, release)
-}
-
-/// The semantic package of a path under the deepest source root, using
-/// the default supported language level when no compilation is supplied.
-pub fn package_of(source_roots: &[PathBuf], path: &Path) -> Option<String> {
-    checked_package_of(source_roots, path, JavaVersion::LATEST).map(|name| name.raw().to_owned())
 }
 
 fn source_language(path: &Path) -> Option<Language> {
@@ -142,6 +135,14 @@ fn destination_package(
     state: &ServerState,
     path: &Path,
 ) -> Option<(PackageName, Vec<JavaVersion>)> {
+    destination_package_with_roots(state, path, &mut None)
+}
+
+fn destination_package_with_roots(
+    state: &ServerState,
+    path: &Path,
+    canonical_roots: &mut Option<Vec<PathBuf>>,
+) -> Option<(PackageName, Vec<JavaVersion>)> {
     let db = &state.workspace.db;
     let default = db
         .language_versions()
@@ -154,7 +155,16 @@ fn destination_package(
             .source_targets_at(path, FileLanguage::from_path(path), default);
     let language = source_language(path)?;
     if targets.is_empty() {
-        let package = checked_package_of(&state.workspace.source_roots, path, default.java)?;
+        let canonical = canonical_roots.get_or_insert_with(|| {
+            state
+                .workspace
+                .source_roots
+                .iter()
+                .map(|root| Vfs::canonical_path(root))
+                .collect()
+        });
+        let package =
+            checked_package_of(&state.workspace.source_roots, canonical, path, default.java)?;
         return Some((package, vec![default.java]));
     }
     let mut packages = targets.into_iter().map(|(root, versions)| {
@@ -203,13 +213,6 @@ fn starting_text(path: &Path, package: &PackageName, releases: &[JavaVersion]) -
         _ => return None,
     }
     Some(text)
-}
-
-/// Starting text for a new file under the deepest source root at the
-/// default supported language level.
-pub fn new_file_text(source_roots: &[PathBuf], path: &Path) -> Option<String> {
-    let package = checked_package_of(source_roots, path, JavaVersion::LATEST)?;
-    starting_text(path, &package, &[JavaVersion::LATEST])
 }
 
 fn new_file_text_in_workspace(state: &ServerState, path: &Path) -> Option<String> {
@@ -342,15 +345,13 @@ pub(super) fn seed_created_files(state: &mut ServerState, uris: &[Uri]) {
     };
     let client = state.client.clone();
     vlie_common::context::spawn(async move {
-        match client
-            .request::<ApplyWorkspaceEditRequest>(ApplyWorkspaceEditParams {
-                label: Some("Initialize new file".to_owned()),
-                edit,
-                metadata: None,
-            })
-            .await
-        {
-            Ok(applied) if !applied.applied => {
+        let request = client.request::<ApplyWorkspaceEditRequest>(ApplyWorkspaceEditParams {
+            label: Some("Initialize new file".to_owned()),
+            edit,
+            metadata: None,
+        });
+        match tokio::time::timeout(Duration::from_secs(5), request).await {
+            Ok(Ok(applied)) if !applied.applied => {
                 let reason = applied
                     .failure_reason
                     .as_deref()
@@ -360,12 +361,15 @@ pub(super) fn seed_created_files(state: &mut ServerState, uris: &[Uri]) {
                     "editor rejected starting-text edit for newly created file(s)"
                 );
             }
-            Ok(_) => {}
-            Err(error) => {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
                 tracing::warn!(
                     %error,
                     "workspace/applyEdit for newly created file(s) failed"
                 );
+            }
+            Err(_) => {
+                tracing::warn!("workspace/applyEdit for newly created file(s) timed out");
             }
         }
         let _ = client.emit(SeedFinished(seeded));
@@ -437,6 +441,7 @@ pub(super) fn file_moves(state: &ServerState, params: &RenameFilesParams) -> Opt
         }
     }
     targets.sort_by_key(|(id, _)| *id);
+    let mut canonical_roots = None;
     let mut moves = Vec::new();
     for (id, target) in targets {
         let source = vfs.file_path(id);
@@ -452,7 +457,7 @@ pub(super) fn file_moves(state: &ServerState, params: &RenameFilesParams) -> Opt
             None
         };
         let package = if source.parent() != target.parent() {
-            Some(destination_package(state, &target)?.0)
+            Some(destination_package_with_roots(state, &target, &mut canonical_roots)?.0)
         } else {
             None
         };
@@ -568,32 +573,35 @@ mod tests {
     /// and a Java file with a class named after it.
     #[test]
     fn a_new_file_starts_with_its_package_and_class() {
-        let roots = [
+        let mut state = ServerState::for_test();
+        state.workspace.source_roots = vec![
             PathBuf::from("/w/src/main/java"),
             PathBuf::from("/w/src/main/kotlin"),
         ];
         assert_eq!(
-            new_file_text(&roots, Path::new("/w/src/main/java/com/acme/Foo.java")).as_deref(),
+            new_file_text_in_workspace(&state, Path::new("/w/src/main/java/com/acme/Foo.java"))
+                .as_deref(),
             Some("package com.acme;\n\npublic class Foo {\n}\n")
         );
         assert_eq!(
-            new_file_text(&roots, Path::new("/w/src/main/java/Top.java")).as_deref(),
+            new_file_text_in_workspace(&state, Path::new("/w/src/main/java/Top.java")).as_deref(),
             Some("public class Top {\n}\n")
         );
         assert_eq!(
-            new_file_text(&roots, Path::new("/w/src/main/kotlin/com/acme/Util.kt")).as_deref(),
+            new_file_text_in_workspace(&state, Path::new("/w/src/main/kotlin/com/acme/Util.kt"))
+                .as_deref(),
             Some("package com.acme\n")
         );
         assert_eq!(
-            package_of(&roots, Path::new("/w/src/main/java/1bad/X.java")),
+            new_file_text_in_workspace(&state, Path::new("/w/src/main/java/1bad/X.java")),
             None
         );
         // A file whose name is no class name gets its package alone, so the
         // new file parses.
         for stem in ["bad-name", "class"] {
             assert_eq!(
-                new_file_text(
-                    &roots,
+                new_file_text_in_workspace(
+                    &state,
                     &PathBuf::from(format!("/w/src/main/java/com/acme/{stem}.java"))
                 )
                 .as_deref(),
@@ -603,7 +611,7 @@ mod tests {
         }
     }
 
-    /// REQ-9867: `package_of` resolves symlinked workspace paths through their
+    /// REQ-9867: package lookup resolves symlinked workspace paths through their
     /// canonical source root.
     #[cfg(unix)]
     #[test]
@@ -617,17 +625,21 @@ mod tests {
 
         let canonical_root = Vfs::canonical_path(&real_root);
         let aliased_file = link.join("src/main/java/com/acme/Foo.java");
+        let mut state = ServerState::for_test();
+        state.workspace.source_roots = vec![canonical_root];
         assert_eq!(
-            package_of(std::slice::from_ref(&canonical_root), &aliased_file).as_deref(),
+            destination_package(&state, &aliased_file)
+                .map(|(name, _)| name.raw().to_owned())
+                .as_deref(),
             Some("com.acme")
         );
         assert_eq!(
-            new_file_text(&[canonical_root], &aliased_file).as_deref(),
+            new_file_text_in_workspace(&state, &aliased_file).as_deref(),
             Some("package com.acme;\n\npublic class Foo {\n}\n")
         );
     }
 
-    /// REQ-9867: `package_of` canonicalizes candidate source roots too, so a
+    /// REQ-9867: package lookup canonicalizes candidate source roots too, so a
     /// deeper non-canonical source root wins over a shallower canonical
     /// workspace catch-all root.
     #[cfg(unix)]
@@ -641,18 +653,21 @@ mod tests {
         let link = dir.path().join("alias");
         std::os::unix::fs::symlink(&real_workspace, &link).unwrap();
 
-        let roots = [
+        let mut state = ServerState::for_test();
+        state.workspace.source_roots = vec![
             link.join("src/main/java"),
             Vfs::canonical_path(&real_workspace),
         ];
         let canonical_file = Vfs::canonical_path(&real_root).join("com/acme/Foo.java");
         assert_eq!(
-            package_of(&roots, &canonical_file).as_deref(),
+            destination_package(&state, &canonical_file)
+                .map(|(name, _)| name.raw().to_owned())
+                .as_deref(),
             Some("com.acme")
         );
     }
 
-    /// REQ-9867: `package_of` matches Windows short-name, ordinary, verbatim,
+    /// REQ-9867: package lookup matches Windows short-name, ordinary, verbatim,
     /// and differently cased drive-letter paths against non-canonical roots.
     #[cfg(windows)]
     #[test]
@@ -680,7 +695,8 @@ mod tests {
             PathBuf::from(format!("{toggled}{}", chars.as_str()))
         };
 
-        let roots = [ordinary_root.clone(), verbatim_ws.clone()];
+        let mut state = ServerState::for_test();
+        state.workspace.source_roots = vec![ordinary_root.clone(), verbatim_ws];
         let verbatim_file = java_root
             .canonicalize()
             .unwrap()
@@ -692,11 +708,15 @@ mod tests {
             .join("acme")
             .join("New.java");
         assert_eq!(
-            package_of(&roots, &verbatim_file).as_deref(),
+            destination_package(&state, &verbatim_file)
+                .map(|(name, _)| name.raw().to_owned())
+                .as_deref(),
             Some("com.acme")
         );
         assert_eq!(
-            package_of(&roots, &flipped_file).as_deref(),
+            destination_package(&state, &flipped_file)
+                .map(|(name, _)| name.raw().to_owned())
+                .as_deref(),
             Some("com.acme")
         );
     }

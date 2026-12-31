@@ -19,8 +19,8 @@ impl Repo {
         repo
     }
 
-    fn git(&self, args: &[&str]) {
-        let output = Command::new("git")
+    fn git_output(&self, args: &[&str]) -> std::process::Output {
+        Command::new("git")
             .current_dir(self.root.path())
             .args(args)
             .env("GIT_AUTHOR_NAME", "Test")
@@ -28,7 +28,11 @@ impl Repo {
             .env("GIT_COMMITTER_NAME", "Test")
             .env("GIT_COMMITTER_EMAIL", "test@example.com")
             .output()
-            .unwrap();
+            .unwrap()
+    }
+
+    fn git(&self, args: &[&str]) {
+        let output = self.git_output(args);
         assert!(
             output.status.success(),
             "{args:?}: {}",
@@ -375,4 +379,93 @@ fn batch_failure_preserves_git_error_when_input_pipe_closes() {
         reader.head_blobs(std::iter::repeat_n(oid, 100_000)),
         Err(GitFallback::GitFailed(message)) if message == "fixture git error"
     ));
+}
+
+#[test]
+fn merge_conflict_and_copy_detection_and_build_inputs_are_handled() {
+    // 1. Referenced build input edit AND deletion both trigger BuildInputChanged.
+    let repo = Repo::new();
+    repo.write(
+        "A.java",
+        "public class A { int x = 1; int y = 2; int z = 3; }\n",
+    );
+    repo.write(
+        "settings.gradle.kts",
+        "dependencyResolutionManagement { versionCatalogs { create(\"libs\") { from(files(\"deps.toml\")) } } }\n",
+    );
+    repo.write("deps.toml", "[versions]\na = \"1\"\n");
+    repo.commit();
+    repo.write("deps.toml", "[versions]\na = \"2\"\n");
+    let err = repo
+        .reader()
+        .changes(GitChangeScope::WorkingTree)
+        .unwrap_err();
+    assert!(
+        matches!(err, GitFallback::BuildInputChanged(ref p) if p == Path::new("deps.toml")),
+        "{err:?}"
+    );
+    assert!(
+        !err.to_string()
+            .contains("check the whole workspace instead"),
+        "fallback reason should not repeat caller advice: {err}"
+    );
+    // Deleting the referenced catalog must still be recognized as a build input.
+    std::fs::remove_file(repo.root.path().join("deps.toml")).unwrap();
+    let del_err = repo
+        .reader()
+        .changes(GitChangeScope::WorkingTree)
+        .unwrap_err();
+    assert!(
+        matches!(del_err, GitFallback::BuildInputChanged(ref p) if p == Path::new("deps.toml")),
+        "{del_err:?}"
+    );
+
+    // 2. Merge conflict (`u ` in status) reports clear GitFailed.
+    let conflict = Repo::new();
+    conflict.write("Conflict.java", "class Conflict { int v = 0; }\n");
+    conflict.commit();
+    conflict.git(&["checkout", "-qb", "side"]);
+    conflict.write("Conflict.java", "class Conflict { int v = 1; }\n");
+    conflict.commit();
+    conflict.git(&["checkout", "-q", "-"]);
+    conflict.write("Conflict.java", "class Conflict { int v = 2; }\n");
+    conflict.commit();
+    let merge = conflict.git_output(&["merge", "--no-gpg-sign", "side"]);
+    let merge_stdout = String::from_utf8_lossy(&merge.stdout);
+    let merge_stderr = String::from_utf8_lossy(&merge.stderr);
+    assert!(
+        !merge.status.success() && merge_stdout.contains("CONFLICT"),
+        "expected merge conflict; stdout={merge_stdout:?} stderr={merge_stderr:?}"
+    );
+
+    let wt_err = conflict
+        .reader()
+        .changes(GitChangeScope::WorkingTree)
+        .unwrap_err();
+    assert!(
+        matches!(wt_err, GitFallback::GitFailed(ref msg) if msg.contains("conflict")),
+        "{wt_err:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_in_head_replaced_by_regular_file_has_no_head_blob() {
+    let repo = Repo::new();
+    repo.write("Real.java", "class Real {}\n");
+    std::os::unix::fs::symlink("Real.java", repo.root.path().join("Link.java")).unwrap();
+    repo.commit();
+
+    std::fs::remove_file(repo.root.path().join("Link.java")).unwrap();
+    repo.write("Link.java", "class Link {}\n");
+
+    let changes = repo.reader().changes(GitChangeScope::WorkingTree).unwrap();
+    let link = changes
+        .iter()
+        .find(|c| c.path == Path::new("Link.java"))
+        .expect("Link.java change");
+    assert_eq!(
+        link.head, None,
+        "symlink target text must not be treated as HEAD Java source"
+    );
 }

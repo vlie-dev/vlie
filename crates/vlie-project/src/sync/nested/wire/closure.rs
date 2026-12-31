@@ -275,14 +275,15 @@ pub(super) fn insert_in_maven_order(
             ClasspathItem::Archive { index } => Some(index),
             ClasspathItem::Compilation { .. } => None,
         };
-        let mut cursor = pos;
-        let mut inserted = 0usize;
-        for item in items {
-            if !comp.classpath.contains(item) {
-                comp.classpath.insert(cursor, item.clone());
-                cursor += 1;
-                inserted += 1;
-            }
+        let mut seen: FxHashSet<ClasspathItem> = comp.classpath.iter().cloned().collect();
+        let new_items: Vec<ClasspathItem> = items
+            .iter()
+            .filter(|item| seen.insert((*item).clone()))
+            .cloned()
+            .collect();
+        let inserted = new_items.len();
+        if inserted > 0 {
+            comp.classpath.splice(pos..pos, new_items);
         }
         let delta = inserted as isize - 1;
         if delta != 0 {
@@ -319,23 +320,22 @@ pub(super) fn insert_in_maven_order(
                 .map(|pos| pos + 1)
         });
         if let Some(start) = anchor {
-            let mut cursor = start;
-            let mut inserted = 0usize;
-            for item in items {
-                if !comp.classpath.contains(item) {
-                    comp.classpath.insert(cursor, item.clone());
-                    cursor += 1;
-                    inserted += 1;
-                }
-            }
+            let mut seen: FxHashSet<ClasspathItem> = comp.classpath.iter().cloned().collect();
+            let new_items: Vec<ClasspathItem> = items
+                .iter()
+                .filter(|item| seen.insert((*item).clone()))
+                .cloned()
+                .collect();
+            let inserted = new_items.len();
             if inserted > 0 {
+                comp.classpath.splice(start..start, new_items);
                 for (key, val) in sibling_cursors.iter_mut() {
                     if key != sib_id && *val >= start {
                         *val += inserted;
                     }
                 }
             }
-            sibling_cursors.insert(sib_id.to_string(), cursor);
+            sibling_cursors.insert(sib_id.to_string(), start + inserted);
             return None;
         }
     }
@@ -355,14 +355,15 @@ pub(super) fn insert_in_maven_order(
     });
 
     if let Some(start) = insert_at {
-        let mut cursor = start;
-        let mut inserted = 0usize;
-        for item in items {
-            if !comp.classpath.contains(item) {
-                comp.classpath.insert(cursor, item.clone());
-                cursor += 1;
-                inserted += 1;
-            }
+        let mut seen: FxHashSet<ClasspathItem> = comp.classpath.iter().cloned().collect();
+        let new_items: Vec<ClasspathItem> = items
+            .iter()
+            .filter(|item| seen.insert((*item).clone()))
+            .cloned()
+            .collect();
+        let inserted = new_items.len();
+        if inserted > 0 {
+            comp.classpath.splice(start..start, new_items);
         }
         if inserted > 0 {
             for val in sibling_cursors.values_mut() {

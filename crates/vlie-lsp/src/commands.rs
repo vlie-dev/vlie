@@ -116,26 +116,53 @@ pub fn options() -> ExecuteCommandOptions {
     }
 }
 
-/// The workspace folder that holds the document `arguments[0]` names, or
-/// every folder when it names none.
-fn folders_of(state: &ServerState, arguments: &[Value]) -> Vec<std::path::PathBuf> {
-    let document = arguments
-        .first()
-        .and_then(Value::as_str)
-        .and_then(|uri| crate::uri::to_path(&Uri::from(uri)));
-    match document {
-        Some(path) => crate::workspace::folder_holding(&state.roots, &path)
-            .into_iter()
-            .collect(),
-        None => state.roots.clone(),
-    }
+/// The workspace folder holding the optional document argument. Only
+/// omitting the argument requests every folder.
+fn folders_of(
+    state: &ServerState,
+    arguments: &[Value],
+) -> Result<Vec<std::path::PathBuf>, ResponseError> {
+    let Some(path) = command_document(arguments)? else {
+        return Ok(state.roots.clone());
+    };
+    Ok(vlie_project::folder_holding(&state.roots, &path)
+        .into_iter()
+        .collect())
+}
+
+/// Validate the optional document argument without inspecting the disk.
+fn command_document(arguments: &[Value]) -> Result<Option<std::path::PathBuf>, ResponseError> {
+    let argument = match arguments {
+        [] => return Ok(None),
+        [argument] => argument,
+        _ => {
+            return Err(ResponseError::new(
+                ErrorCode::INVALID_PARAMS,
+                "expected at most one document URI",
+            ));
+        }
+    };
+    argument
+        .as_str()
+        .and_then(|uri| crate::uri::to_path(&Uri::from(uri)))
+        .map(Some)
+        .ok_or_else(|| {
+            ResponseError::new(
+                ErrorCode::INVALID_PARAMS,
+                "the command's document must be a file URI",
+            )
+        })
 }
 
 /// `vlie.sync [document]`: sync the project model of the folder holding
 /// the document, or of every folder. Untrusted folders are refused without
 /// starting a build process (REQ-0756).
 fn sync(state: &mut ServerState, arguments: &[Value]) -> Ran {
-    for root in folders_of(state, arguments) {
+    let roots = match folders_of(state, arguments) {
+        Ok(roots) => roots,
+        Err(error) => return done(Err(error)),
+    };
+    for root in roots {
         crate::sync::request(state, root);
     }
     done(Ok(Value::Null))
@@ -164,62 +191,41 @@ fn show_references(_: &mut ServerState, arguments: &[Value]) -> Ran {
 }
 
 /// `vlie.openBuildFile [document]`: show the build file of the folder
-/// holding the document, or of the first folder (REQ-9825). A client that
-/// declares `window.showDocument` is asked to open it and the command
-/// answers `null`; any other gets the file's location as the command's
-/// result, for it to open itself.
+/// holding the document, or the first folder with a build file (REQ-9825).
+/// A client that declares `window.showDocument` is asked to open it and
+/// the command answers `null`; any other gets the file's location as the
+/// command's result, for it to open itself.
 fn open_build_file(state: &mut ServerState, arguments: &[Value]) -> Ran {
-    let names = [
-        "build.gradle.kts",
-        "build.gradle",
-        "pom.xml",
-        "settings.gradle.kts",
-        "settings.gradle",
-        "MODULE.bazel",
-        "WORKSPACE.bazel",
-        "WORKSPACE",
-        "BUILD.bazel",
-        "BUILD",
-    ];
-    let found = folders_of(state, arguments).into_iter().find_map(|root| {
-        names.iter().find_map(|name| {
-            let path = root.join(name);
-            if !path.is_file() {
-                return None;
-            }
-            if *name == "WORKSPACE" {
-                let exact = std::fs::read_dir(&root)
-                    .ok()
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .any(|entry| entry.file_name() == std::ffi::OsStr::new("WORKSPACE"));
-                if !exact {
-                    return None;
-                }
-            }
-            Some(path)
-        })
-    });
-    let Some(path) = found else {
-        return done(Err(ResponseError::new(
-            ErrorCode::REQUEST_FAILED,
-            "no build file in the workspace folder",
-        )));
+    let document = match command_document(arguments) {
+        Ok(document) => document,
+        Err(error) => return done(Err(error)),
     };
-    let uri = crate::uri::from_path(&path);
-    if state.client.filter().negotiated().show_document {
-        crate::window::show_document(&state.client, uri);
-        return done(Ok(Value::Null));
-    }
-    let location = gen_lsp_types::Location {
-        uri,
-        range: gen_lsp_types::Range::default(),
-    };
-    done(
-        serde_json::to_value(location)
-            .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e.to_string())),
+    let roots = state.roots.clone();
+    crate::executor::on_disk(
+        state,
+        &state.roots,
+        move || vlie_project::build_file_for(&roots, document.as_deref()),
+        |state, found| {
+            let Some(path) = found else {
+                return Err(ResponseError::new(
+                    ErrorCode::REQUEST_FAILED,
+                    "no build file in the workspace folder",
+                ));
+            };
+            let uri = crate::uri::from_path(&path);
+            if state.client.filter().negotiated().show_document {
+                crate::window::show_document(&state.client, uri);
+                return Ok(Value::Null);
+            }
+            let location = gen_lsp_types::Location {
+                uri,
+                range: gen_lsp_types::Range::default(),
+            };
+            serde_json::to_value(location)
+                .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e.to_string()))
+        },
     )
+    .boxed()
 }
 
 /// Register the command handler.
@@ -243,7 +249,6 @@ pub fn register(router: &mut Router<ServerState>) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use serde_json::json;
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
@@ -251,6 +256,31 @@ mod tests {
     use vlie_salsa::{VfsChange, apply_vfs_changes};
 
     use super::*;
+
+    #[tokio::test]
+    async fn malformed_folder_commands_do_not_select_all_folders() {
+        let mut state = ServerState::for_test();
+        state.roots.push("/workspace".into());
+        for arguments in [
+            vec![Value::Null],
+            vec![json!(true)],
+            vec![json!("https://example.invalid/Document.java")],
+            vec![json!("file:///workspace/A.java"), json!("extra")],
+        ] {
+            assert_eq!(
+                sync(&mut state, &arguments).await.unwrap_err().code,
+                ErrorCode::INVALID_PARAMS
+            );
+            assert_eq!(
+                open_build_file(&mut state, &arguments)
+                    .await
+                    .unwrap_err()
+                    .code,
+                ErrorCode::INVALID_PARAMS
+            );
+        }
+        assert_eq!(folders_of(&state, &[]).unwrap(), state.roots);
+    }
 
     /// REQ-1305: `workspace/executeCommand` for `vlie.restart` leaves the
     /// database untouched (neither cancelled nor replaced) and defers the
@@ -294,9 +324,8 @@ mod tests {
         let snapshot_tx = parking_lot::Mutex::new(Some(snapshot_tx));
         let (client_io, server_io) = tokio::io::duplex(1 << 16);
         let (server_read, server_write) = tokio::io::split(server_io);
-        let (main_loop, socket) = async_lsp::MainLoop::new_server(|socket| {
-            let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-            let client = crate::bridge::Client::new(socket, filter.clone());
+        let (session, client) = crate::transport::Session::new(|client| {
+            let filter = client.filter().clone();
             let mut state = ServerState::new(client);
             apply_vfs_changes(
                 &mut state.workspace.db,
@@ -333,7 +362,7 @@ mod tests {
             router
         });
         let loop_task = tokio::spawn(async move {
-            let _ = main_loop
+            let _ = session
                 .run(
                     futures::io::BufReader::new(server_read.compat()),
                     server_write.compat_write(),
@@ -357,7 +386,7 @@ mod tests {
         });
 
         let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-        socket.emit(RunRestart(done_tx)).unwrap();
+        client.emit(RunRestart(done_tx)).unwrap();
         let (internal_after, file_present, building) =
             tokio::time::timeout(std::time::Duration::from_secs(10), done_rx)
                 .await
@@ -378,27 +407,5 @@ mod tests {
         );
         drop(client_io);
         let _ = loop_task.await;
-    }
-
-    #[tokio::test]
-    async fn open_build_file_finds_bazel_workspace_descriptor_and_ignores_workspace_dir() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        std::fs::create_dir(root.join("workspace")).unwrap();
-        let mut state = ServerState::for_test();
-        state.roots = vec![root.to_path_buf()];
-
-        assert!(open_build_file(&mut state, &[]).await.is_err());
-
-        std::fs::write(root.join("MODULE.bazel"), "").unwrap();
-        let loc = open_build_file(&mut state, &[])
-            .await
-            .expect("MODULE.bazel should open");
-        assert!(
-            loc["uri"]
-                .as_str()
-                .is_some_and(|u| u.ends_with("/MODULE.bazel")),
-            "{loc}"
-        );
     }
 }

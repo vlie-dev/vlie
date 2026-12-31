@@ -61,18 +61,18 @@ impl<'a> Converter<'a> {
 
     /// The URI and text of the workspace file `file`.
     pub(crate) fn file(&mut self, file: FileId) -> Result<&(Uri, Text), ResponseError> {
-        if !self.files.contains_key(&file) {
-            let source = self.db.lookup_file(file).ok_or_else(|| {
-                unconvertible("a result names a file the workspace no longer has")
-            })?;
-            let uri = self
-                .uris
-                .uri_in(self.db, file)
-                .ok_or_else(|| unconvertible("a result names a file with no URI"))?;
-            self.files
-                .insert(file, (uri, Text::of(self.db, source, self.encoding)));
-        }
-        Ok(&self.files[&file])
+        use std::collections::hash_map::Entry;
+        let entry = match self.files.entry(file) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let source = self.db.lookup_file(file).ok_or_else(|| {
+                    unconvertible("a result names a file the workspace no longer has")
+                })?;
+                let uri = self.uris.source_uri(self.db, source);
+                entry.insert((uri, Text::of(self.db, source, self.encoding)))
+            }
+        };
+        Ok(entry)
     }
 
     /// The URI and text of the library document `document`.
@@ -147,6 +147,20 @@ impl<'a> Converter<'a> {
                     selection: text.range(location.focus_range),
                 }))
             }
+        }
+    }
+
+    /// The content hash of the exact document used to convert a place.
+    /// A request naming many declarations in one file hashes it once.
+    pub(crate) fn content_hash(
+        &mut self,
+        destination: &Destination,
+    ) -> Result<Option<vlie_common::ContentHash>, ResponseError> {
+        match destination {
+            Destination::Workspace(target) => Ok(Some(self.file(target.file)?.1.content_hash())),
+            Destination::Library(location) => Ok(self
+                .document(&location.document)?
+                .map(|(_, text)| text.content_hash())),
         }
     }
 

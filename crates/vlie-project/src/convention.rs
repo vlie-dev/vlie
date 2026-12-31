@@ -82,7 +82,7 @@ pub fn detect_source_roots(module_path: &Path) -> Vec<SourceRootEntry> {
         .iter()
         .filter_map(|(dir, kind, lang)| {
             let path = vlie_common::join_path(module_path, Path::new(dir));
-            (vlie_common::filesystem::check_workspace(&path).is_ok() && path.is_dir())
+            vlie_common::filesystem::workspace_directory_exists(&path)
                 .then(|| SourceRootEntry::new(path, *kind, *lang))
         })
         .collect()

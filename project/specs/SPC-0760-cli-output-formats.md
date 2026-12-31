@@ -42,10 +42,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning modules | `crates/vlie-service/src/diagnostics.rs` (shared reporting and plain labelled messages), `crates/vlie-salsa/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`), `src/atomic_output.rs` (atomic file replacement). `crates/vlied`: `crates/vlied/src/output/baseline.rs` (`suppress_baseline`), `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/vlied/src/output/gitlab.rs` (GitLab Code Quality), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/diagnostics.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`, re-exported from `crates/vlied/src/lib.rs`), and `crates/vlied/src/command.rs`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Owning modules | `crates/vlie-service/src/diagnostics.rs` (shared reporting and plain labelled messages), `crates/vlie-salsa/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/vlie-common/src/filesystem/publish.rs` (`publish_workspace_file`, atomic file replacement relative to one opened parent directory). `crates/vlied`: `crates/vlied/src/output/baseline.rs` (`suppress_baseline`), `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/vlied/src/output/gitlab.rs` (GitLab Code Quality), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/diagnostics.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`, re-exported from `crates/vlied/src/lib.rs`), and `crates/vlied/src/command.rs`. |
 
 ## Scope
 
@@ -134,16 +134,19 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
 - **Report publication (`REQ-9501`, `REQ-3227`, `REQ-0768`)**:
   `--output` writes the complete rendered report to a temporary file in
   the destination directory, then atomically renames it over the
-  requested file. Each watch batch replaces the report in the same way
-  after applying its result limit. Readers opening the report see either
-  the previous complete payload or the new one. On Unix, a new report
-  uses ordinary file creation with the call's effective umask.
-  Replacement of an existing regular report retains its read, write, and
-  execute permission bits. Special files such as devices or sockets
-  cannot be report destinations. Failure to publish exits `2` with
-  `Error:` on stderr. On stdout, each watch batch of a document format
-  (SARIF or GitLab) is one compact JSON document terminated by a
-  newline. Line-oriented formats retain their framing.
+  requested file. A confined worker does both relative to one opened
+  parent directory and refuses a linked destination (SPC-0755). Each
+  watch batch replaces the report in the same way after applying its
+  result limit, including an empty report when the working set changes
+  to an empty scope. Readers opening the report see either the previous
+  complete payload or the new one. On Unix, a new report uses ordinary
+  file creation with the call's effective umask. Replacement of an
+  existing regular report retains its read, write, and execute
+  permission bits. Special files such as devices or sockets cannot be
+  report destinations. Failure to publish exits `2` with `Error:` on
+  stderr. On stdout, each watch batch of a document format (SARIF or
+  GitLab) is one compact JSON document terminated by a newline.
+  Line-oriented formats retain their framing.
 - **Text provenance (`REQ-0767`)**: A daemon check with attached editor
   buffers labels divergent files with `text_source` set to `overlay` or
   `disk`. A proposed-text check labels each proposed path `overlay` and
@@ -358,7 +361,9 @@ One compact JSON object per line (`format_json` in
   each compilation file view (`SPC-0370`). The service reuses identical
   fixes and shares validation of independent sites. Workspace edit
   conversion shares the file's URI and line index. Each diagnostic
-  carries its own fix entries.
+  carries its own fix entries. If any analyzed view of the physical file
+  is partial or capped, no view of that file offers quick fixes. The
+  rule also applies across separate check waves.
 - `reportedAt` (optional): 0-indexed `{ line, character }`, included
   only when a Java diagnostic's `reported_at` differs from
   `range.start`.
@@ -377,7 +382,10 @@ the workspace unsaved, the diagnostics of that file carry `text_source`,
 `{"file": ..., "text_source": ...}` for each such file, a file without
 diagnostics included (`REQ-0767`). The output bound never omits or cuts
 that block: it omits other items first, and a bound too small for the
-block makes the result an error.
+block makes the result an error. An oversized script value does not
+discard fitting provenance. When the metadata and required provenance
+cannot fit together, the tool and the shared evaluation both report an
+error.
 
 Daemon-hosted CLI commits from `vlie run` and `vlie eval` report each
 file whose editor text differs from disk on stderr as
@@ -389,7 +397,13 @@ The MCP evaluation also carries the bounded `ok`, `result`, `tx`,
 `truncated`, and `stats` fields in `structuredContent`. The same
 evaluation object is the CLI JSON result for `vlie eval` and `vlie run`.
 Its transaction diff is a string with UTF-8-safe truncation and its
-status survives truncation (SPC-0750).
+status survives truncation (SPC-0750). Trailing introduced diagnostics
+are removed in order from the end of the list using their encoded byte
+lengths, preserving the order of the surviving prefix. If the MCP
+envelope and remaining metadata exhaust the byte limit, the output omits
+empty lists and optional statistics as needed. A metadata-only overflow
+yields a compact error report preserving the transaction status and
+counts as described in SPC-0750.
 
 Check JSON output consists of diagnostic objects and, when workspace
 extensions are skipped for lack of trust, one notice object with
@@ -478,9 +492,11 @@ One compact JSON object per line (`format_agent` in
 `crates/vlied/src/agent.rs`, `REQ-3230`, `REQ-3218`). Context extraction
 runs strictly inside `format_agent` by re-parsing
 `FileDiagnostic::source` for files with complete reports once per call
-(cached by path and source fingerprint) with `ParseMode::Full`, imposing
-zero runtime or memory cost when other formats are requested
-(`REQ-8879`).
+(cached by path, language, and live source allocation) with
+`ParseMode::Full`. Each source allocation shares a line index, and each
+parsed tree shares a preorder recovery-span index across its
+diagnostics, imposing zero runtime or memory cost when other formats are
+requested (`REQ-8879`).
 
 When a Maven or Gradle build has no model and the workspace is
 untrusted, stderr carries one JSON record with `schema_version` (`1`),
@@ -508,7 +524,8 @@ does not launch a build tool and emits its plain-text warning on stderr.
 Each diagnostic line includes `schema_version` (`1`), `file`, `range`
 (0-indexed), `severity`, `code`, `message`, `fixes`, optional `module`,
 and four agent-context fields (all CST byte ranges encoded as
-`[start, end]`):
+`[start, end]`). `partial_ast`, `enclosing_scope` and `recovery` are
+null when the diagnostic range lies outside the tree:
 
 - `partial_ast`: CST subtree rooted at the parent of
   `root.covering_element(range)` using `{ kind, range, children, text }`

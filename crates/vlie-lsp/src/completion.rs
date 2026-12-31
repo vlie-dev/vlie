@@ -6,7 +6,8 @@
 //! Each item replaces the typed prefix through a text edit and carries its
 //! import as an additional edit. A postfix template also deletes the
 //! expression before its dot through an additional edit, so its text edit
-//! stays on the cursor's line and matches its filter text. Its [`ResolveData`] names the symbol it
+//! stays on the cursor's line and matches its filter text. Its
+//! [`ResolveData`](crate::resolve::ResolveData) names the symbol it
 //! inserts, or a local's declaration in the same text, so
 //! `completionItem/resolve` fills the documentation lazily, in the
 //! requesting document's language.
@@ -18,298 +19,29 @@
 //! Inline completion offers the first-ranked candidate as inline text
 //! (REQ-9836), through `vlie_service::inline_suggestion` on the same boosted list.
 
-use gen_lsp_types::{
-    Command, CompletionItem, CompletionItemKind, CompletionItemTag, CompletionItemTextEdit,
-    CompletionList, CompletionRequest, CompletionResolveRequest, CompletionResponse, Documentation,
-    InlineCompletionItem, InlineCompletionRequest, InlineCompletionResponse, InsertText,
-    InsertTextFormat, InsertTextMode, MarkupContent, MarkupKind, TextEdit,
-};
-use vlie_service::CompletionKind;
+use gen_lsp_types::Range;
 
-use crate::convert::Converter;
-use crate::executor::{on_document, on_document_superseding};
-use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
 
-fn kind(kind: CompletionKind) -> CompletionItemKind {
-    match kind {
-        CompletionKind::Method => CompletionItemKind::Method,
-        CompletionKind::Function => CompletionItemKind::Function,
-        CompletionKind::Field => CompletionItemKind::Field,
-        CompletionKind::Property => CompletionItemKind::Property,
-        CompletionKind::Variable | CompletionKind::Parameter => CompletionItemKind::Variable,
-        CompletionKind::Class | CompletionKind::TypeAlias => CompletionItemKind::Class,
-        CompletionKind::Interface => CompletionItemKind::Interface,
-        CompletionKind::Enum => CompletionItemKind::Enum,
-        CompletionKind::EnumMember => CompletionItemKind::EnumMember,
-        CompletionKind::Module => CompletionItemKind::Module,
-        CompletionKind::Keyword => CompletionItemKind::Keyword,
-        CompletionKind::Snippet => CompletionItemKind::Snippet,
-    }
+mod inline;
+mod list;
+mod resolve;
+
+/// LSP text edits can touch at either end, but they cannot overlap or
+/// insert two strings at the same position. Normalize ranges returned by
+/// the client before checking either case.
+fn overlaps(a: Range, b: Range) -> bool {
+    let a = Range::new(a.start.min(a.end), a.start.max(a.end));
+    let b = Range::new(b.start.min(b.end), b.start.max(b.end));
+    a == b || (a.start < b.end && b.start < a.end)
 }
 
 /// Register the completion handlers.
 pub fn register(router: &mut Router<ServerState>) {
-    router.request::<InlineCompletionRequest, _>(|state, params| {
-        let at = params.text_document_position_params;
-        let boosts = state.recency.boosts();
-        on_document::<InlineCompletionRequest, _, _>(
-            state,
-            &at.text_document.uri,
-            None,
-            move |db, document, text| {
-                let file = document.workspace()?;
-                let mut found = vlie_service::completion(db, file, text.offset(at.position));
-                boosts.apply(&mut found.items);
-                let found = vlie_service::inline_suggestion(found)?;
-                Some(InlineCompletionResponse::InlineCompletionItemList(vec![
-                    InlineCompletionItem {
-                        insert_text: InsertText::String(found.text),
-                        filter_text: None,
-                        range: Some(text.range(found.replace)),
-                        command: None,
-                    },
-                ]))
-            },
-        )
-    });
-
-    router.request::<CompletionRequest, _>(|state, params| {
-        let at = params.text_document_position_params;
-        let snippets = state.client.filter().negotiated().completion_snippets;
-        let lazy_imports = state
-            .client
-            .filter()
-            .negotiated()
-            .completion_resolve_imports;
-        let uri = at.text_document.uri.clone();
-        let uris = state.uri_mapper();
-        let boosts = state.recency.boosts();
-        let format = crate::formatting::FormatRequest::new(state, &uri, None);
-        let ticket = state.completions.begin(&at.text_document.uri);
-        #[cfg(test)]
-        let hold = parking_lot::Mutex::new(state.completions.hold_next.take());
-        let completed = on_document_superseding::<CompletionRequest, _, _>(
-            state,
-            &at.text_document.uri,
-            Ok(None),
-            ticket,
-            move |db, document, text, cancel| {
-                // A library document is read-only, so nothing is typed in it.
-                let Some(file) = document.workspace() else {
-                    return Ok(None);
-                };
-                #[cfg(test)]
-                tests::hold_first_run(&hold, db, cancel);
-                if cancel.is_cancelled() {
-                    return Ok(None);
-                }
-                let mut found = vlie_service::completion(db, file, text.offset(at.position));
-                // Recency is applied after scoring, outside the queries.
-                boosts.apply(&mut found.items);
-                if cancel.is_cancelled() {
-                    return Ok(None);
-                }
-                let content = file.content(db);
-                let hash = vlie_common::ContentHash::of(content);
-                // Read only for an import made now.
-                let options = std::cell::LazyCell::new(|| format.options());
-                let replace = text.range(found.replace);
-                let mut convert = Converter::new(db, &uris, text.encoding);
-                let mut items = Vec::with_capacity(found.items.len());
-                for (rank, mut item) in found.items.into_iter().enumerate() {
-                    if cancel.is_cancelled() {
-                        return Ok(None);
-                    }
-                    let accepted = item.symbol.as_ref().and_then(|symbol| {
-                        Some(Command {
-                            title: "Remember the accepted completion".to_owned(),
-                            command: crate::recency::ACCEPTED.to_owned(),
-                            arguments: Some(vec![serde_json::to_value(symbol).ok()?]),
-                            tooltip: None,
-                        })
-                    });
-                    // An override stub is laid out by the file's settings.
-                    let stub = item.stub.is_some().then(|| {
-                        vlie_service::override_insertion(db, file, found.replace, &item, &options)
-                    });
-                    if let Some(Some(stub)) = &stub {
-                        item.snippet = Some(stub.snippet.clone());
-                        item.insert = Some(stub.text.clone());
-                    }
-                    let snippet = item.snippet.filter(|_| snippets);
-                    let new_text = snippet
-                        .clone()
-                        .or_else(|| item.insert.clone())
-                        .unwrap_or_else(|| item.label.to_string());
-                    // The import is a validated transaction of this one
-                    // file. A client that resolves additional edits gets
-                    // it on resolve, for the item the user picks; any
-                    // other gets it now, and an item whose import the
-                    // transaction refuses isn't offered, since its name
-                    // alone wouldn't resolve.
-                    let lazy_import = item
-                        .import
-                        .as_ref()
-                        .filter(|_| lazy_imports)
-                        .map(|fqn| fqn.to_string());
-                    let import = match item.import.as_ref().filter(|_| !lazy_imports) {
-                        Some(fqn) => {
-                            match vlie_service::import_transaction(db, file, fqn, &options) {
-                                Ok(transaction) => match transaction.file_edits.first() {
-                                    Some(edit) => {
-                                        Some(crate::edits::text_edits(&mut convert, edit)?)
-                                    }
-                                    None => None,
-                                },
-                                Err(_) => continue,
-                            }
-                        }
-                        None => None,
-                    };
-                    // A template also deletes the expression it wraps.
-                    let mut edits = import.unwrap_or_default();
-                    if let Some(removed) = item.remove {
-                        edits.insert(
-                            0,
-                            TextEdit {
-                                range: text.range(removed),
-                                new_text: String::new(),
-                            },
-                        );
-                    }
-                    // A local's declaration is in this text; any other
-                    // item is named by its symbol.
-                    let local = item
-                        .target
-                        .as_ref()
-                        .filter(|_| item.symbol.is_none())
-                        .filter(|target| target.file == file.file_id(db))
-                        .map(|target| u32::from(target.focus_range.start()));
-                    let data = (item.symbol.is_some() || local.is_some() || lazy_import.is_some())
-                        .then(|| {
-                            ResolveData::new(
-                                &uri,
-                                &hash,
-                                ResolveItem::Completion {
-                                    symbol: item.symbol.clone(),
-                                    local,
-                                    import: lazy_import,
-                                },
-                            )
-                            .to_value()
-                        })
-                        .flatten();
-                    items.push(CompletionItem {
-                        label: item.label.to_string(),
-                        kind: Some(kind(item.kind)),
-                        tags: item.deprecated.then(|| vec![CompletionItemTag::Deprecated]),
-                        detail: item.detail,
-                        // The server's own order, which the client keeps.
-                        sort_text: Some(format!("{rank:04}")),
-                        filter_text: Some(item.label.to_string()),
-                        insert_text_format: Some(if snippet.is_some() {
-                            InsertTextFormat::Snippet
-                        } else {
-                            InsertTextFormat::PlainText
-                        }),
-                        text_edit: Some(CompletionItemTextEdit::TextEdit(TextEdit {
-                            range: replace,
-                            new_text,
-                        })),
-                        additional_text_edits: (!edits.is_empty()).then_some(edits),
-                        command: accepted,
-                        // A stub's continuation lines are relative to the
-                        // line it starts.
-                        insert_text_mode: stub.map(|_| InsertTextMode::AdjustIndentation),
-                        data,
-                        ..CompletionItem::default()
-                    });
-                }
-                Ok(Some(CompletionResponse::CompletionList(CompletionList {
-                    is_incomplete: found.incomplete,
-                    item_defaults: None,
-                    items,
-                    ..CompletionList::default()
-                })))
-            },
-        );
-        async move { completed.await? }
-    });
-
-    router.request::<CompletionResolveRequest, _>(|state, mut item| {
-        let data = ResolveData::from_value(item.data.as_ref());
-        let uris = state.uri_mapper();
-        let format = data
-            .as_ref()
-            .map(|data| crate::formatting::FormatRequest::new(state, &data.document(), None));
-        let resolved = data.zip(format).map(|(data, format)| {
-            on_document::<CompletionResolveRequest, _, _>(
-                state,
-                &data.document(),
-                None,
-                move |db, document, text| {
-                    let file = document.workspace()?;
-                    let ResolveItem::Completion {
-                        symbol,
-                        local,
-                        import,
-                    } = &data.item
-                    else {
-                        return None;
-                    };
-                    let documentation = if let Some(symbol) = symbol {
-                        // A symbol resolves on any text, until it's gone.
-                        symbol
-                            .view(db)
-                            .zip(symbol.resolve(db))
-                            .and_then(|(view, symbol)| {
-                                vlie_service::hover::symbol_documentation(
-                                    db,
-                                    view,
-                                    &symbol,
-                                    file.language(db),
-                                )
-                            })
-                    } else {
-                        // A local's offset means nothing on a changed text.
-                        local
-                            .filter(|_| data.is_current(file.content(db)))
-                            .and_then(|offset| vlie_service::hover(db, file, offset.into()))
-                            .map(|found| found.markdown)
-                    };
-                    // The import is made on the text as it is now, which the
-                    // client applies the edit to.
-                    let import = import.as_ref().and_then(|fqn| {
-                        let transaction =
-                            vlie_service::import_transaction(db, file, fqn, &format.options())
-                                .ok()?;
-                        let edit = transaction.file_edits.first()?;
-                        let mut convert = Converter::new(db, &uris, text.encoding);
-                        crate::edits::text_edits(&mut convert, edit).ok()
-                    });
-                    Some((documentation, import))
-                },
-            )
-        });
-        async move {
-            if let Some(resolved) = resolved
-                && let Some((documentation, import)) = resolved.await?
-            {
-                if let Some(markdown) = documentation {
-                    item.documentation = Some(Documentation::MarkupContent(MarkupContent {
-                        kind: MarkupKind::Markdown,
-                        value: markdown,
-                    }));
-                }
-                if import.is_some() {
-                    item.additional_text_edits = import;
-                }
-            }
-            Ok(item)
-        }
-    });
+    inline::register(router);
+    list::register(router);
+    resolve::register(router);
 }
 
 #[cfg(test)]
@@ -328,6 +60,20 @@ mod tests {
     use crate::guard::tests::Wire;
     use crate::router::Router;
     use crate::server::ServerState;
+
+    #[test]
+    fn overlapping_completion_edits_normalize_reversed_endpoints() {
+        let at = |character| gen_lsp_types::Position::new(0, character);
+        let forward = gen_lsp_types::Range::new(at(1), at(3));
+        let reversed = gen_lsp_types::Range::new(at(3), at(1));
+        let interior = gen_lsp_types::Range::new(at(2), at(2));
+        let boundary = gen_lsp_types::Range::new(at(1), at(1));
+        assert!(super::overlaps(reversed, interior));
+        assert!(super::overlaps(interior, reversed));
+        assert!(super::overlaps(reversed, forward));
+        assert!(!super::overlaps(reversed, boundary));
+        assert!(super::overlaps(boundary, boundary));
+    }
 
     /// How long a test waits for the held completion to reach its thread.
     const ENTERED_WITHIN: Duration = Duration::from_secs(10);
@@ -695,7 +441,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_override_stub_inserts_the_declaration() {
         let mut wire = Wire::serve(|_| {});
-        wire.initialize_full(json!({})).await;
+        wire.initialize_full(json!({"textDocument": {"completion": {"completionItem": {
+            "insertTextModeSupport": {"valueSet": [2]}
+        }}}}))
+        .await;
         let text = "class A implements Runnable {\n    public ru\n}\n";
         open(&mut wire, "file:///comp/A.java", "java", text).await;
         wire.wait_for_usage_collection().await;

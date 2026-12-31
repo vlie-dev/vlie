@@ -187,9 +187,8 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
 
     let (client_io, server_io) = tokio::io::duplex(1 << 16);
     let (server_read, server_write) = tokio::io::split(server_io);
-    let (main_loop, socket) = async_lsp::MainLoop::new_server(|socket| {
-        let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-        let client = Client::new(socket, filter.clone());
+    let (session, client) = crate::transport::Session::new(|client| {
+        let filter = client.filter().clone();
         let mut router = Router::new(ServerState::new(client), filter);
         crate::executor::register(&mut router);
         crate::executor::on_job::<Scanned>(&mut router, ServerState::scanned);
@@ -228,7 +227,7 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
         router
     });
     let loop_task = tokio::spawn(async move {
-        let _ = main_loop
+        let _ = session
             .run(
                 futures::io::BufReader::new(server_read.compat()),
                 server_write.compat_write(),
@@ -242,7 +241,7 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
         (true, async_lsp::ErrorCode::INTERNAL_ERROR),
     ] {
         let (answer, waited) = oneshot::channel();
-        socket.emit(Reindex { panics, answer }).unwrap();
+        client.emit(Reindex { panics, answer }).unwrap();
         let waited = tokio::time::timeout(patience, waited)
             .await
             .expect("the waiting rename hung")
@@ -260,7 +259,7 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
         }
 
         let (answer, later) = oneshot::channel();
-        socket.emit(Rename(answer)).unwrap();
+        client.emit(Rename(answer)).unwrap();
         let (building, later) = tokio::time::timeout(patience, later)
             .await
             .expect("the later rename hung")
@@ -723,9 +722,9 @@ async fn background_usage_collection_runs_no_full_parses() {
     std::fs::write(root.path().join("K.kt"), "class K { fun f() = 1 }").unwrap();
     let (client_io, server_io) = tokio::io::duplex(1 << 16);
     let (server_read, server_write) = tokio::io::split(server_io);
-    let (main_loop, socket) = async_lsp::MainLoop::new_server(|socket| {
-        let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-        let mut state = ServerState::new(Client::new(socket, filter.clone()));
+    let (session, client) = crate::transport::Session::new(|client| {
+        let filter = client.filter().clone();
+        let mut state = ServerState::new(client);
         let logs = log_queries(&mut state);
         let mut router = Router::new(state, filter);
         register(&mut router);
@@ -755,18 +754,18 @@ async fn background_usage_collection_runs_no_full_parses() {
         router
     });
     let task = tokio::spawn(async move {
-        let _ = main_loop
+        let _ = session
             .run(
                 futures::io::BufReader::new(server_read.compat()),
                 server_write.compat_write(),
             )
             .await;
     });
-    socket.emit(Begin(root.path().to_path_buf())).unwrap();
+    client.emit(Begin(root.path().to_path_buf())).unwrap();
     let parsed = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             let (answer, received) = oneshot::channel();
-            socket.emit(Check(answer)).unwrap();
+            client.emit(Check(answer)).unwrap();
             if let Some(parsed) = received.await.unwrap() {
                 break parsed;
             }
@@ -1016,13 +1015,19 @@ fn uri_mapper_maps_database_logical_paths_under_client_roots() {
     let mapper = state.uri_mapper();
     // Outer file chooses `connection_roots` spelling over `state.roots` on tie.
     assert_eq!(
-        mapper.uri_in(&state.workspace.db, outer_id),
-        Some(uri::from_path(&client_outer.join("Outer.java")))
+        mapper.source_uri(
+            &state.workspace.db,
+            state.workspace.db.lookup_file(outer_id).unwrap()
+        ),
+        uri::from_path(&client_outer.join("Outer.java"))
     );
     // Inner file chooses the deepest matching root (`client_inner`), not `client_outer`.
     assert_eq!(
-        mapper.uri_in(&state.workspace.db, inner_id),
-        Some(uri::from_path(&client_inner.join("src").join("App.java")))
+        mapper.source_uri(
+            &state.workspace.db,
+            state.workspace.db.lookup_file(inner_id).unwrap()
+        ),
+        uri::from_path(&client_inner.join("src").join("App.java"))
     );
 
     // A not-yet-existing `CreateFile` target and its paired initial text edit
@@ -1052,4 +1057,104 @@ fn uri_mapper_maps_database_logical_paths_under_client_roots() {
         }
         other => panic!("expected TextDocumentEdit, got {other:?}"),
     }
+}
+
+#[test]
+fn explicit_workspace_folder_selection_takes_precedence_over_legacy_roots() {
+    use serde_json::json;
+
+    let root = tempfile::tempdir().unwrap();
+    let uri = uri::from_path(root.path());
+    for folders in [json!([]), serde_json::Value::Null] {
+        let params: InitializeParams = serde_json::from_value(json!({
+            "processId": null, "capabilities": {},
+            "rootUri": uri, "workspaceFolders": folders
+        }))
+        .unwrap();
+        assert!(initialization_roots(&params).is_empty());
+    }
+    let params: InitializeParams = serde_json::from_value(json!({
+        "processId": null, "capabilities": {}, "rootPath": root.path()
+    }))
+    .unwrap();
+    assert_eq!(
+        initialization_roots(&params),
+        vec![root.path().to_path_buf()]
+    );
+}
+
+/// Reloading and tearing down an LSP `ServerState` releases workspace store
+/// leases, persisted `ReaderLease` handles on `SourceFile`s, and the session's
+/// library cache lease so idle environments retire cleanly.
+#[tokio::test]
+async fn reload_and_teardown_retire_workspace_persisted_reader_and_library_leases() {
+    use vlie_salsa::Db as _;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("workspace");
+    let ws_store_dir = tmp.path().join("ws-store");
+    let lib_cache_dir = tmp.path().join("lib-cache");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let source_path = root.join("src/A.java");
+    std::fs::write(&source_path, "class A {}\n").unwrap();
+
+    let mut state = ServerState::for_test();
+    let ws_store = vlie_def::persist::CheckoutStore::from_lease(
+        vlie_store::Store::open_lease(&ws_store_dir, vlie_store::LeaseKind::Worktree).unwrap(),
+        &root,
+    );
+    let ws_weak = Arc::downgrade(ws_store.shared());
+    open(&mut state, &source_path, "class A {}\n");
+    let file_id = state.workspace.vfs.lookup(&source_path).unwrap();
+    let source = state.workspace.db.lookup_file(file_id).unwrap();
+    let indexes = vlie_service::workspace_indexes();
+    let _ = vlie_def::persist::persist(&state.workspace.db, &ws_store, &[source], &indexes);
+    let presence = vlie_def::persist::probe(&state.workspace.db, &ws_store, &[source], &indexes);
+    vlie_def::persist::attach(&mut state.workspace.db, &ws_store, &[source], &presence);
+    state
+        .workspace
+        .usages
+        .add_store(&root, ws_store, vec![file_id]);
+
+    let lib_lease = vlie_stubs::open_stub_cache_at(&lib_cache_dir).unwrap();
+    let lib_weak = Arc::downgrade(lib_lease.store());
+    state
+        .workspace
+        .db
+        .set_library_cache_lease(Some(Arc::new(lib_lease)));
+
+    assert!(ws_weak.upgrade().is_some());
+    assert!(lib_weak.upgrade().is_some());
+    assert!(vlie_store::Store::live_reader(&ws_store_dir).is_some());
+    assert!(vlie_store::Store::live_reader(&lib_cache_dir).is_some());
+
+    // Reloading replaces the database and clears workspace usages, retiring
+    // both persisted ReaderLeases, the CheckoutStore lease, and the library lease.
+    state.reload();
+    assert!(
+        lib_weak.upgrade().is_none(),
+        "reload must retire the previous library cache lease"
+    );
+    assert!(
+        ws_weak.upgrade().is_none(),
+        "reload must retire the previous workspace store and persisted reader leases"
+    );
+    assert!(vlie_store::Store::live_reader(&lib_cache_dir).is_none());
+    assert!(vlie_store::Store::live_reader(&ws_store_dir).is_none());
+
+    // Re-attach a fresh library lease and verify teardown/drop retires it.
+    let lib_lease2 = vlie_stubs::open_stub_cache_at(&lib_cache_dir).unwrap();
+    let lib_weak2 = Arc::downgrade(lib_lease2.store());
+    state
+        .workspace
+        .db
+        .set_library_cache_lease(Some(Arc::new(lib_lease2)));
+    assert!(lib_weak2.upgrade().is_some());
+    drop(state.flush_workspace_stores());
+    drop(state);
+    assert!(
+        lib_weak2.upgrade().is_none(),
+        "dropping ServerState must retire the library cache store"
+    );
+    assert!(vlie_store::Store::live_reader(&lib_cache_dir).is_none());
 }

@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-6951,
@@ -26,10 +26,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                            |
-| -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                      |
-| Owning modules | `crates/vlie-lsp/src/workspace.rs` (`workspace/{settings,file_ops}.rs`), `crates/vlie-service/src/file_moves.rs` |
+| Field          | Value                                                                                                                                                                                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                                                                 |
+| Owning modules | `crates/vlie-lsp/src/workspace.rs` (`workspace/{settings,file_ops,protocol,replay}.rs`), `crates/vlie-lsp/src/disk_sync.rs` (`disk_sync/{command,membership,rescan}.rs`), `crates/vlie-lsp/src/watch.rs` (`watch/registration.rs`), `crates/vlie-service/src/file_moves.rs` |
 
 Workspace folder updates, editor settings (`workspace/configuration` +
 `vlie lsp --settings-schema`), dynamic and native fallback file
@@ -38,6 +38,21 @@ file-operation handlers (`willCreate`, `willRename`, `willDelete`,
 `didCreate`, `didRename`, `didDelete`) are implemented.
 
 ## Scope
+
+LSP 3.18 wire definitions:
+[workspace features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceFeatures),
+[configuration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_configuration),
+[watched files](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeWatchedFiles),
+[workspace/workspaceFolders](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_workspaceFolders),
+[workspace/didChangeWorkspaceFolders](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeWorkspaceFolders),
+[workspace/didChangeConfiguration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeConfiguration),
+[workspace/willCreateFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willCreateFiles),
+[workspace/didCreateFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didCreateFiles),
+[workspace/willRenameFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willRenameFiles),
+[workspace/didRenameFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didRenameFiles),
+[workspace/willDeleteFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willDeleteFiles),
+[workspace/didDeleteFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didDeleteFiles),
+[workspace/applyEdit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_applyEdit).
 
 This specification defines how `vlie-lsp` keeps its workspace model,
 settings, file watchers, and source files synchronized with the editor's
@@ -69,7 +84,9 @@ configuration across a daemon restart (SPC-0755).
   (`SPC-0260`). The server reindexes all active folders into a fresh
   `VlieDatabase`, preserves open-document overlays, loads each folder's
   persisted LMDB store, re-requests editor configuration, and
-  re-registers file watchers without restarting.
+  re-registers file watchers without restarting. Folder attachment
+  changes invalidate connection-bound disk work, as do changes to the
+  shared workspace's folder union (`SPC-0260`).
 - Outgoing URIs are mapped back under the client's workspace folder
   paths via `UriMapper` (`server.rs`), which converts stored
   `/`-separated logical paths back into native OS paths
@@ -77,19 +94,20 @@ configuration across a daemon restart (SPC-0755).
   matching canonical workspace root (`Vfs::canonical_path`, keeping this
   connection's spelling on ties) for existing files, diagnostic
   `relatedInformation` locations, and newly created paths
-  (`UriMapper::path_uri`). VFS comparisons and workspace-folder
-  ownership lookups (`folder_holding`) similarly compare all candidate
-  folders canonically via the longest existing ancestor
-  (`Vfs::canonical_path`) and select the deepest match, so symlinks
-  (such as `/var` vs. `/private/var`), Windows verbatim or 8.3
-  short-path aliases, and differing drive-letter cases match cleanly
-  even when roots overlap or target files do not yet exist.
+  (`UriMapper::path_uri`). Workspace-folder ownership lookups use
+  `vlie_project::folder_holding`, which resolves the longest existing
+  ancestor of the path and each candidate folder. It normalizes parent
+  segments below a missing directory and selects the deepest match. VFS
+  comparisons use `Vfs::canonical_path`. Both handle symlinks (such as
+  `/var` vs. `/private/var`), Windows verbatim or 8.3 short-path
+  aliases, and differing drive-letter cases, including overlapping roots
+  and missing target files.
 
 ### Editor settings and `.vlie.toml` (`REQ-9863`, `REQ-9864`, `REQ-9950`, `REQ-9951`)
 
 - **Settings schema
   (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`, `REQ-9951`)**:
-  All eight editor settings live in one static `SETTINGS` table read by
+  All ten editor settings live in one static `SETTINGS` table read by
   `EditorSettings::from_sections` and exported as a JSON Schema (draft
   2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). The same table
   supplies the dotted key list in `experimental.vlie.settings`
@@ -98,8 +116,8 @@ configuration across a daemon restart (SPC-0755).
   keys, letting plugins compare key by key without flattening, while
   `Setting::value` splits on `.` when reading `workspace/configuration`.
   `EditorSettings::from_sections` reads fields exclusively through
-  `Setting::flag` and `Setting::choice` to prevent drift between the
-  schema and server parsing, enforced by the unit test
+  `Setting::flag`, `Setting::choice` and `Setting::text` to prevent
+  drift between the schema and server parsing, enforced by the unit test
   `the_settings_table_is_what_the_server_reads`.
 
 | Key                               | Type / values            | Default | Refresh on change                                                                                |
@@ -125,16 +143,27 @@ configuration across a daemon restart (SPC-0755).
   `workspace/didChangeConfiguration`, the server requests the `vlie`
   section per folder via `workspace/configuration` (or reads
   `params.settings.vlie` directly for clients without
-  `workspace/configuration`). The first folder setting a key wins;
-  unknown keys and wrong-typed values are ignored. Project settings in
-  `.vlie.toml` govern analysis. The server loads the nearest
-  `.vlie.toml` found upward from each workspace folder as named by the
-  client, falling back to the user configuration when no ancestor file
-  exists. Each file takes its diagnostic configuration from the deepest
-  workspace folder containing its canonical path, using workspace order
-  to break ties and falling back to the first folder for files outside
-  all folders (`REQ-9944`). Language versions, extensions and analysis
-  settings come from the first folder.
+  `workspace/configuration`). A client declaring dynamic configuration
+  notifications receives one empty `workspace/didChangeConfiguration`
+  registration, independently of configuration pull support. A pull
+  client waits for registration to settle before the initial pull;
+  changes received during registration coalesce into that pull. A push
+  client processes settings notifications and offers first syncs without
+  waiting for the registration response. Rejection or a five-second
+  timeout is logged; a pull client then proceeds with the pull. Later
+  configuration changes never register again. The first folder setting a
+  key wins; unknown keys and wrong-typed values are ignored. A
+  configuration response must return one section per requested item in
+  request order, including null for an unavailable section. A response
+  of a different length is logged and leaves the current settings in
+  force. Project settings in `.vlie.toml` govern analysis. The server
+  loads the nearest `.vlie.toml` found upward from each workspace folder
+  as named by the client, falling back to the user configuration when no
+  ancestor file exists. Each file takes its diagnostic configuration
+  from the deepest workspace folder containing its canonical path, using
+  workspace order to break ties and falling back to the first folder for
+  files outside all folders (`REQ-9944`). Language versions, extensions
+  and analysis settings come from the first folder.
 - **Live configuration and extension-config reload (`REQ-9950`)**: A
   watched `.vlie.toml` change reloads each workspace folder whose
   ancestor chain reaches that file with no nearer configuration. A
@@ -171,11 +200,14 @@ configuration across a daemon restart (SPC-0755).
   `SPC-0770`). Root configuration, per-document formatting and import
   layout lookup share a warning for an ignored workspace `[daemon]`
   table, once per configuration file until the file or table is removed.
-  A malformed selected configuration is shown once per configuration
-  file via `window/showMessage`, including when several folders share
-  it. Defaults apply to the affected folders and a successful load
-  clears the notice. When client trust is unspecified, the server checks
-  the first folder’s per-user trust decision each second in a background
+  Checking for removed configurations reads their paths outside the
+  notice mutex and clears only the generation observed before the check,
+  leaving any replacement notice active. A malformed selected
+  configuration is shown once per configuration file via
+  `window/showMessage`, including when several folders share it.
+  Defaults apply to the affected folders and a successful load clears
+  the notice. When client trust is unspecified, the server checks the
+  first folder’s per-user trust decision each second in a background
   task, waking the main loop only when the installed extension trust
   differs. A changed decision reloads extensions in place, refreshes
   configuration watchers and diagnostics, and warns once per folder and
@@ -196,16 +228,23 @@ configuration across a daemon restart (SPC-0755).
   compares the extension configuration names and files and the active
   project and user configuration files with the shared watch coverage.
   Folder globs cover `.vlie.toml` files inside workspace folders. A
-  newly active external project configuration or selected user file
-  gains explicit coverage using its filename, which persists for the
-  watch generation, including when the file is deleted or shadowed.
-  Reindexing the same roots retains these paths and previously known
-  extension imports until the new configuration is read. Named import
-  paths include missing files, so their creation is observable. Covered
-  import paths and incoming file and ancestor notifications compare in
-  canonical native filesystem form, including symlink aliases. Changes
-  to the covered set advance the desired watch revision and update
-  physical native watch targets.
+  folder without its own `.vlie.toml` gains explicit coverage of every
+  place it can inherit a configuration from: the `.vlie.toml` of each
+  directory above it and the user file, whether or not the file exists.
+  That coverage persists for the watch generation, so deleting,
+  recreating or shadowing one of these files leaves it unchanged. When
+  the directory of the user file doesn't exist, the deepest missing
+  ancestor is watched in its place, and a report of it rereads the
+  configuration. Reindexing the same roots retains these paths and
+  previously known extension imports until the new configuration is
+  read. Named import paths include missing files, so their creation is
+  observable. Covered import paths and incoming file and ancestor
+  notifications compare in canonical native filesystem form, including
+  symlink aliases. The client's watchers are the distinct patterns that
+  the configurations and the build inputs need together. Only a change
+  to that set advances the desired watch revision. Physical native watch
+  targets follow each change while the client hasn't confirmed the
+  desired revision.
 - **Client dynamic watchers**: When the client declares
   `workspace.didChangeWatchedFiles.dynamicRegistration`, the server
   registers watchers (replacing any prior registration under
@@ -248,20 +287,29 @@ configuration across a daemon restart (SPC-0755).
   watch targets are recomputed when coverage changes or a freshness
   check finds a newly available external build directory.
 - **Build inputs (`watch_inputs`, `REQ-1132`)**: Each freshness check
-  returns the folder's `BuildInputs` (`SPC-0160`), which name files of
-  any name and places outside the folders. The server covers what the
-  standing patterns miss: a client registers again with a watcher for
-  each such file, for each build directory outside the folders, and for
-  the sources of each included build's plugin project, whose files can
-  have any name, with the same conventional build patterns as workspace
-  folders. Native coverage of external files and build tree roots
-  watches their parents so replacement and recreation remain observable.
-  When the covered set changes, every folder is checked once more, so a
-  change made before the watch began is seen. A reported path triggers a
-  check of every folder whose inputs it affects (`staleness::changed`):
-  an input file, a directory that holds one, or a new build file or
-  directory in a build tree. Watched-file events and the `didCreate`,
-  `didRename` and `didDelete` file operations all go through it.
+  returns the folder's `BuildInputs` (`SPC-0160`), even without a
+  published model. They name files of any name and places outside the
+  folders. The server covers what the standing patterns miss: a client
+  registers again with a watcher for each such file, for each build
+  directory outside the folders, and for the sources of each included
+  build's plugin project, whose files can have any name, with the same
+  conventional build patterns as workspace folders. Native coverage of
+  external files and build tree roots watches their parents so
+  replacement and recreation remain observable. When the covered set
+  changes, every folder is checked once more, so a change made before
+  the watch began is seen. A reported path triggers a check of every
+  folder whose inputs it affects (`staleness::changed`): an input file,
+  a directory that holds one, or a new build file or directory in a
+  build tree. Watched-file events and the `didCreate`, `didRename` and
+  `didDelete` file operations all go through it. `window::build_sync`
+  uses this same discovery to identify build inputs and retire its
+  prompt observations when an accepted check removes paths from
+  membership. The workspace holds the observations across native and
+  client watch reports and across reloads of live folders. Removing a
+  folder releases its observations and removes that folder from pending
+  check scopes. A disconnected editor loses its own checks. Live reports
+  enter new disk admission through their originating connections if
+  indexing advances the watch generation (SPC-0264).
 - **Watch before the walk (`REQ-8633`)**: `ServerState::index` calls
   `watch::begin` before it starts the source scan, so the native watcher
   and disk batcher run while `discover_workspace` and the file reads run
@@ -295,9 +343,9 @@ configuration across a daemon restart (SPC-0755).
   the same watch generation and configuration revision. Installing
   extension configuration when project settings change supersedes any
   pending recovery read, even when the configuration names are
-  unchanged. Model freshness results also carry the watch generation and
-  cannot update coverage after it is superseded. Source rescans preserve
-  open overlays and later settled disk reports.
+  unchanged. A model freshness check (`SPC-0260`) cannot update coverage
+  after its watch generation is superseded. Source rescans preserve open
+  overlays and later settled disk reports.
 - **Background scanner and batching**: In both dynamic-watcher and
   native-watcher modes, `watch::indexed` spawns, once indexing has
   installed the classpath, `vlie_vfs::BackgroundScanner` over
@@ -328,50 +376,66 @@ configuration across a daemon restart (SPC-0755).
   generation gets no snapshot and stops. A connection-owned registration
   request can remain pending across generations, but its superseded
   coverage cannot become current.
-- **Dispatch (`disk_sync.rs::files_changed`)**: Each report is coalesced
-  per path first. Build-file changes prompt or run `vlie sync` for the
-  deepest containing folder (`REQ-9824`); `.vlie.toml` and extension
-  config changes reload configuration; source and directory changes go
-  to `disk_sync.rs::sync_paths`, which validates the files a report
-  names with `Vfs::validate_disk_events`, so each file is read once
-  whatever chain of events names it and neither an excluded path nor a
-  file over the size limit is ever interned, and applies them as one
-  batch through `vlie_workspace::apply_disk_changes`, which classifies
-  each file by whether the workspace lists it (`SPC-0140`), preserving
-  open-document overlays, skipping rereads whose decoded `ContentHash`
-  and `Undecodable` record are unchanged (`REQ-1094`), and ignoring
-  repeated deletions. A created directory, such as a watched root the
-  server's watcher reports after an error, is never walked on the main
-  loop: it is walked and read on a `"rescan"` disk job with the VFS's
-  `DiskReader` (`DiskStage::read`), and the latest rescan of the current
-  watch generation is applied with `Vfs::apply_disk_stage`, which keeps
-  the editor text of a file opened since and leaves a path a later
-  report settled as that report read it (`REQ-6049`, `REQ-8255`). A new
-  file joins the workspace at once, under the module of the nearest file
-  beside or above it (`vlie_workspace::place_arrivals`), and a batch
-  that brings or removes a file, or edits a member into or out of a
-  group of copies that decode to the same text, starts a background
-  discovery of the folders, and the latest one of the current watch
-  generation places new files as indexing would, views included, retires
-  what a copy that decodes to the same text displaces, and rejects what
-  indexing would skip (`SPC-0150`), off the main loop. A discovery
-  result that changes membership, rejects a file, or only changes the
-  order of the workspace's list or a file's metadata calls
-  `delivery::files_changed`, because the list's order decides which of
-  two declarations of one type is the duplicate (`REQ-9857`,
-  `REQ-9927`). A member discovery displaces while an editor holds it
-  stays until the editor closes it. Closing a document the workspace
-  doesn't list, or one that discovery left waiting while it was open,
-  waits on the same discovery. Every applied background or finite
-  discovery replaces the source layout in workspace folder order,
-  clearing resolved unread paths. Rereading paths settled during
-  indexing also preserves overlays held by any attached editor. A disk
-  batch records unread file or directory paths in the layout and logs
-  the read failure, so discovery can retry them. A finite command that
-  refreshes that workspace reports an error if verification or discovery
-  cannot read a source file or directory for a reason other than
-  confirmed absence. The next refresh discovers an incomplete layout
-  again (`SPC-0140`, `SPC-0755`).
+- **Dispatch (`workspace.rs::files_changed`)**: Each report is coalesced
+  per path first. A client watched-file event with an unknown change
+  type is ignored. Workspace, user, and extension configuration changes
+  go through their configuration reload handlers before build prompt
+  selection. Extension reloads coalesce into one reload per batch.
+  Conventional build files and discovered build inputs are candidates
+  for a disk-only prompt check (`window::build_sync`, `REQ-9824`). The
+  worker verifies admission using the same build-tree and VCS-root
+  boundary rules as discovery. It resolves physical identity and selects
+  the deepest containing folder whose build admits the input, or the
+  first folder in workspace order whose build names an external input.
+  It probes trust and hashes only the reported build files. The check
+  has no database snapshot and its delivery validates the originating
+  connection and watch generation (SPC-0260, SPC-0264). Source and
+  directory changes go to `disk_sync.rs::sync_paths`, which validates
+  the files a report names with `Vfs::validate_disk_events`, so each
+  file is read once whatever chain of events names it and neither an
+  excluded path nor a file over the size limit is ever interned, and
+  applies them as one batch through
+  `vlie_workspace::apply_disk_changes`, which classifies each file by
+  whether the workspace lists it (`SPC-0140`), preserving open-document
+  overlays, skipping rereads whose decoded `ContentHash` and
+  `Undecodable` record are unchanged (`REQ-1094`), and ignoring repeated
+  deletions. A created directory, such as a watched root the server's
+  watcher reports after an error, is never walked on the main loop: the
+  VFS prepares a `DiskStagePlan` with the held paths and its
+  `DiskReader`; the `"rescan"` disk job walks and reads the plan's
+  admitted or already held files (`DiskStagePlan::read`). The latest
+  rescan of the current watch generation is applied with
+  `Vfs::apply_disk_stage`, which keeps the editor text of a file opened
+  since and leaves a path a later report settled as that report read it
+  (`REQ-6049`, `REQ-8255`). A new file joins the workspace at once,
+  under the module of the nearest file beside or above it
+  (`vlie_workspace::place_arrivals`), and a batch that brings or removes
+  a file, or edits a member into or out of a group of copies that decode
+  to the same text, starts a background discovery of the folders, and
+  the latest one of the current watch generation places new files as
+  indexing would, views included, retires what a copy that decodes to
+  the same text displaces, and rejects what indexing would skip
+  (`SPC-0150`), off the main loop. A discovery result that changes
+  membership, rejects a file, or only changes the order of the
+  workspace's list or a file's metadata calls `delivery::files_changed`,
+  because the list's order decides which of two declarations of one type
+  is the duplicate (`REQ-9857`, `REQ-9927`). A member discovery
+  displaces while an editor holds it stays until the editor closes it.
+  Closing a document the workspace doesn't list, or one that discovery
+  left waiting while it was open, waits on the same discovery. Every
+  applied background or finite discovery replaces the source layout in
+  workspace folder order, clearing resolved unread paths. Rereading
+  paths settled during indexing uses the same VFS batch validator,
+  including exclusions, size limits, decoding and unread-path recording,
+  and preserves overlays held by any attached editor. The replay
+  restores compilation membership lost during indexing as needed, and
+  checks for input changes before canceling snapshots. A disk batch
+  records unread file or directory paths in the layout and logs the read
+  failure, so discovery can retry them. A finite command that refreshes
+  that workspace reports an error if verification or discovery cannot
+  read a source file or directory for a reason other than confirmed
+  absence. The next refresh discovers an incomplete layout again
+  (`SPC-0140`, `SPC-0755`).
 
 ### File operations (`REQ-9865`–`REQ-9869`)
 

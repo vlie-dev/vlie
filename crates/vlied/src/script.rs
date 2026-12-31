@@ -36,6 +36,38 @@ pub use self::transaction::evaluation_result;
 pub(crate) use self::transaction::finish_staged;
 use crate::{CheckError, Loaded, load_ref_overlay_until, load_until};
 
+/// Read the script file `path` names from `directory`. One that lies in an
+/// untrusted workspace came with it, so it doesn't run (REQ-0792).
+///
+/// A confined worker resolves no link in the name: it refuses a file it can't
+/// open under its workspace grant, and every file it can open there belongs
+/// to a workspace it doesn't trust.
+///
+/// # Errors
+/// Returns the reason the script can't be read or must not run.
+pub fn read_script_file(root: &Path, path: &Path, directory: &Path) -> Result<Script, String> {
+    let unreadable = |e: std::io::Error| format!("can't read the script {}: {e}", path.display());
+    let confined = vlie_common::filesystem::is_confined();
+    let mut file = directory.join(path);
+    if confined {
+        vlie_common::filesystem::open_workspace_read(&file).map_err(unreadable)?;
+    } else {
+        file = file.canonicalize().map_err(unreadable)?;
+    }
+    let workspace = root
+        .canonicalize()
+        .map_err(|e| format!("cannot resolve workspace directory {}: {e}", root.display()))?;
+    if (confined || file.starts_with(&workspace)) && !vlie_project::is_workspace_trusted(root) {
+        return Err(format!(
+            "{} is in this workspace, which isn't trusted, so it doesn't run; run 'vlie sync \
+             --trust' to trust it",
+            path.display()
+        ));
+    }
+    let text = vlie_workspace::read_source_file(&file)?;
+    Ok(Script::text(path.display().to_string(), text))
+}
+
 /// Why a packaged script can't be run by its name.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ScriptLookupError {
@@ -177,6 +209,9 @@ pub struct ScriptWorkspace {
 pub(crate) struct CheckSettings {
     pub(crate) project_root: PathBuf,
     pub(crate) config_path: Option<PathBuf>,
+    /// Formatted edits and fixes use the same explicit or discovered settings
+    /// in base and staged analyses. Clones share parsed format tables.
+    pub(crate) formats: vlie_project::FormatConfigs,
     pub(crate) jobs: vlie_analysis::Jobs,
     pub(crate) is_base: bool,
     pub(crate) editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>,
@@ -254,7 +289,6 @@ pub(crate) fn run_on<E>(
                 layout,
                 config,
                 settings: settings.clone(),
-                formats: vlie_project::FormatConfigs::default(),
                 prepared: Arc::clone(&prepared),
                 editor_snapshot,
                 turns,
@@ -322,6 +356,7 @@ impl ScriptWorkspace {
             check: CheckSettings {
                 project_root: loaded.project_root,
                 config_path: config_path.map(Path::to_path_buf),
+                formats: vlie_project::FormatConfigs::new(config_path).map_err(CheckError::from)?,
                 jobs: loaded.jobs,
                 is_base: false,
                 editor: None,
@@ -364,6 +399,7 @@ impl ScriptWorkspace {
             check: CheckSettings {
                 project_root: loaded.project_root,
                 config_path: config_path.map(Path::to_path_buf),
+                formats: vlie_project::FormatConfigs::new(config_path).map_err(CheckError::from)?,
                 jobs: loaded.jobs,
                 is_base: true,
                 editor: None,

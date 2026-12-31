@@ -67,6 +67,7 @@
 //! | The stub memo remembers that a stub was stored across its generations. | pure data structure or algorithm | REQ-8624 | `stub_memo::tests::a_stored_stub_stays_stored` |
 //! | A malformed class entry retains its binary name and parse failure while its healthy sibling loads. | bytecode decoding | REQ-6042 | `tests/it/jar_integration.rs::corrupt_class_entry_retains_its_name_and_healthy_sibling` |
 //! | Class entry paths retain the binary name across archive formats. | bytecode decoding | REQ-6040 | `queries::tests::archive_entry_binary_names_preserve_class_identity` |
+//! | Class directories require a readable module descriptor within the entry size limit. | bytecode decoding | REQ-6928 | `automatic_module::tests::a_class_directory_is_a_module_only_with_a_descriptor` |
 //! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::unreadable_class_stubs_round_trip` |
 //! | A class file whose annotation values or attributes nest too deep is refused before the class reader recurses. | error path that no source file can reach | REQ-9442 | `tests/it/class_reader_properties.rs::a_deeply_nested_attribute_is_refused` |
 //! | A mutated real class file is read or refused without a panic. | error path that no source file can reach | REQ-9441 | `tests/it/class_reader_properties.rs::reader_never_panics_on_a_mutated_real_class` |
@@ -107,11 +108,16 @@
 //! | Manifest class-path references name decoded local paths. | configuration, project-model or command-line parsing | REQ-6966 | `jar::tests::manifest_class_path_decodes_local_uri_references` |
 //! | Only a valid module class header can declare a module. | bytecode decoding | REQ-3108 | `jdk_modules::descriptor::tests::only_a_single_module_attribute_of_module_info_defines_a_descriptor` |
 //! | Expanded descriptor names share a limit. | bytecode decoding | REQ-3108 | `jdk_modules::descriptor::tests::repeated_pool_names_cannot_expand_a_module_descriptor_without_bound` |
+//! | Library cache leases keep the shared store open for readers and retire it when dropped. | concurrency or cancellation | REQ-6214 | `disk_cache::tests::library_cache_lease_retires_when_dropped_and_reopens_cleanly` |
+//! | Delayed queued publishers keep retired archive stubs rejected and prune markers on commit. | concurrency or cancellation | REQ-1155 | `cache_writer::tests::delayed_queued_stub_stays_retired_and_prunes_marker_on_commit` |
+//! | A stale `JarId` lookup after archive retirement and marker pruning stores nothing under the old hash. | concurrency or cancellation | REQ-1155, REQ-3108 | `queries::tests::stale_jar_id_lookup_after_retirement_and_pruning_stores_nothing_under_old_hash` |
+//! | Prefetch holds a library cache lease only while workers are active and releases it on cancel or unwind. | concurrency or cancellation | REQ-3121 | `prefetch::tests::prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_unwind` |
 
 #[cfg(test)]
 use vlie_test_support as _;
 
 mod automatic_module;
+mod cache_lifecycle;
 mod cache_writer;
 mod class_parser;
 mod class_references;
@@ -174,8 +180,9 @@ pub use kotlin_project_structure::{
 
 /// JAR reading and class indexing.
 pub use jar::{
-    JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar, manifest_class_path,
-    open_archive,
+    JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar,
+    is_multi_release_jar_file, manifest_class_path, manifest_class_path_from_file, open_archive,
+    open_archive_file,
 };
 pub use nullability::is_null_unmarked_fqn;
 pub use prefetch::{Prefetch, prefetch_archives};
@@ -209,7 +216,9 @@ pub use jdk_modules::{
 
 /// Kotlin standard-library JAR detection.
 pub use jimage::JImageError;
-pub use kotlin_stdlib::{StdlibAvailability, detect_kotlin_stdlib, inspect_kotlin_stdlib};
+pub use kotlin_stdlib::{
+    StdlibAvailability, detect_kotlin_stdlib, inspect_kotlin_stdlib, open_kotlin_stdlib,
+};
 
 /// Salsa tracked queries for bytecode stubs.
 pub use library_callables::{ANY_RECEIVER, LibraryCallable, LibraryCallableKind, LibraryCallables};
@@ -227,8 +236,9 @@ pub use stub_memo::{clear_stub_memo, evict_cold_stub_archives, stub_memo_size};
 /// Disk cache for parsed stubs.
 pub use cache_writer::{drain_stub_cache, flush_stub_cache};
 pub use disk_cache::{
-    CacheError, clear_library_cache, compact_library_cache, default_cache_dir,
-    invalidate_stale_cache, library_cache_status, open_stub_cache, record_archives,
+    CacheError, LibraryCacheLease, clear_library_cache, compact_library_cache, default_cache_dir,
+    invalidate_stale_cache, library_cache_status, open_stub_cache, open_stub_cache_at,
+    record_archives,
 };
 
 /// Error type for stub parsing failures.

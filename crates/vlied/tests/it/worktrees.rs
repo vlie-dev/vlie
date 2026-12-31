@@ -224,3 +224,88 @@ fn synced_worktrees_open_one_store_and_read_what_a_cold_start_computes() {
         0
     );
 }
+
+/// Worktree and configuration churn through `WorkspaceSession` bounds open
+/// workspace store environments to live sessions and releases workspace and
+/// library session leases on hibernation, reload, and drop.
+#[test]
+fn workspace_session_churn_releases_workspace_and_library_store_leases() {
+    let dir = tempfile::tempdir().unwrap();
+    let [main, linked] = worktrees(dir.path());
+    let mut session = vlied::WorkspaceSession::retained();
+    fn request(root: &Path) -> vlied::CheckRequest<'_> {
+        vlied::CheckRequest {
+            project_dir: root,
+            config_path: None,
+            jobs_flag: Some(1),
+            scope: vlied::CheckScope::WorkingSet,
+            min_severity: None,
+            reporting: vlied::CheckReporting {
+                strict: false,
+                measure: vlied::Measure::default(),
+                format: vlie::cli::OutputFormat::Text,
+            },
+        }
+    }
+    let workspace_store_path = vlie_def::persist::workspace_store_dir;
+
+    let main_store = workspace_store_path(&main);
+    session.check(request(&main), |_| {}).unwrap();
+    let main_weak = std::sync::Arc::downgrade(
+        vlie_store::Store::live_reader(&main_store)
+            .expect("live session holds its workspace store open")
+            .store(),
+    );
+    let lib_cache_dir = vlie_stubs::default_cache_dir(None);
+    assert!(
+        vlie_store::Store::live_reader(&lib_cache_dir).is_some(),
+        "live session holds a session lease on the shared library store"
+    );
+
+    // Hibernating immediately retires this session's workspace store.
+    session.hibernate();
+    assert!(
+        main_weak.upgrade().is_none(),
+        "hibernated session must retire its workspace store handle"
+    );
+    assert!(
+        vlie_store::Store::live_reader(&main_store).is_none(),
+        "hibernated session must retire its workspace store"
+    );
+
+    // Switching worktrees and reloading configuration retires each replaced
+    // salted workspace store immediately without leaving old handles live.
+    let mut seen_stores: Vec<std::path::PathBuf> = Vec::new();
+    for version in [17u8, 21, 25] {
+        std::fs::write(
+            linked.join(".vlie.toml"),
+            format!("[project]\njava_version = {version}\n"),
+        )
+        .unwrap();
+        let current_store = workspace_store_path(&linked);
+        session.check(request(&linked), |_| {}).unwrap();
+        assert!(
+            vlie_store::Store::live_reader(&current_store).is_some(),
+            "active salted workspace store for Java {version} must be open"
+        );
+        for old_store in &seen_stores {
+            if old_store != &current_store {
+                assert!(
+                    vlie_store::Store::live_reader(old_store).is_none(),
+                    "replaced workspace store {} must retire on config churn",
+                    old_store.display()
+                );
+            }
+        }
+        seen_stores.push(current_store);
+    }
+
+    drop(session);
+    for store_dir in &seen_stores {
+        assert!(
+            vlie_store::Store::live_reader(store_dir).is_none(),
+            "dropping the session must retire workspace store {}",
+            store_dir.display()
+        );
+    }
+}

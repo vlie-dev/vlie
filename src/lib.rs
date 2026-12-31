@@ -74,11 +74,12 @@
 //! | Mirrored LSP edits use the negotiated position encoding and latest document version | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::edits_use_negotiated_code_units_and_latest_version` |
 //! | Only outstanding LSP requests are rejected with `-32801` after daemon loss | concurrency or cancellation | REQ-0767 | `client::relay::mirror::tests::only_outstanding_requests_are_rejected_after_loss` |
 //! | LSP bridge replay keeps workspace folder order, latest configuration, and open documents | concurrency or cancellation | REQ-0767 | `client::relay::mirror::tests::replay_keeps_folder_order_latest_configuration_and_open_documents` |
+//! | Workspace folder replay preserves order and indexes removed and added folder membership | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::replay_folder_removals_use_one_lookup_per_initial_folder` |
 //! | Daemon replay preserves the last accepted document version and text | incremental recomputation | REQ-0761 | `client::relay::mirror::tests::replay_ignores_stale_changes_and_accepts_reopened_documents` |
 //! | LSP bridge frames survive arbitrary transport chunk boundaries | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::frames_survive_arbitrary_chunk_boundaries` |
+//! | LSP bridge framing rejects oversized headers and declared bodies and handles split maximum-sized headers | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::malformed_frames_are_rejected` |
 //! | LSP trace level, null-range full edits, and refresh capabilities are mirrored | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::trace_null_range_and_refresh_capabilities_are_mirrored` |
 //! | Deeply nested LSP payloads forward intact while rewriting only the top-level ID | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::nested_payload_is_forwarded_and_only_the_id_is_rewritten` |
-//! | Malformed LSP bridge frames are rejected without corrupting framing | an error path that no source file can reach | REQ-0767 | `client::relay::mirror::tests::malformed_frames_are_rejected` |
 //! | LSP bridge frame parser never panics on arbitrary bytes and reconstructs frames across any split | generated-input property | REQ-0767 | `client::relay::mirror::tests::frames_never_panic_on_arbitrary_bytes_and_reconstruct_across_any_split` |
 //! | LSP bridge `apply_changes` matches plain string edits in UTF-8, UTF-16, and UTF-32 encodings | generated-input property | REQ-0767 | `client::relay::mirror::tests::apply_changes_matches_plain_string_edit_in_every_encoding` |
 //! | Three failed LSP reconnect attempts end the bridge | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::three_failed_reconnects_end_the_bridge` |
@@ -89,9 +90,23 @@
 //! | In-flight editor requests receive one `-32801` rejection when the daemon drops | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::in_flight_request_is_answered_to_the_editor_on_loss` |
 //! | Queued daemon outcomes survive a closed daemon input stream during LSP shutdown | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::queued_outcome_survives_closed_daemon_input` |
 //! | Daemon loss after request transmission rejects the pending request deterministically | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::daemon_loss_rejects_a_transmitted_request` |
+//! | A change past the range of an LSP `uinteger` is not mirrored | an error path that no source file can reach | REQ-9810 | `client::relay::mirror::tests::a_change_past_the_range_of_a_uinteger_is_not_mirrored` |
+//! | An invalid message of the editor is answered and not passed on | an error path that no source file can reach | REQ-9810 | `client::relay::lsp::tests::an_invalid_message_of_the_editor_is_answered_and_not_passed_on` |
+//! | An invalid message of the server ends the request it answers | an error path that no source file can reach | REQ-9810 | `client::relay::lsp::tests::an_invalid_message_of_the_server_ends_the_request_it_answers` |
+//! | Each of two requests with one ID is answered after daemon loss | concurrency or cancellation | REQ-9812 | `client::relay::lsp::tests::a_repeated_request_id_leaves_the_other_request_pending` |
+//! | Output waits in order for an editor that does not read | concurrency or cancellation | REQ-9812 | `client::relay::lsp::tests::output_waits_for_an_editor_that_does_not_read` |
+//! | A message that cannot be decoded leaves the replay state unchanged | an error path that no source file can reach | REQ-0767 | `client::relay::lsp::tests::an_undecodable_message_is_not_mirrored` |
+//! | A configuration response that cannot be decoded is not kept for a replacement | an error path that no source file can reach | REQ-0767 | `client::relay::lsp::tests::an_undecodable_configuration_is_not_kept` |
+//! | A replacement gets the `initialize` request that was accepted, not a refused one | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::a_refused_initialize_request_is_not_replayed` |
+//! | A long server message past the output limit does not hold back a cancellation | concurrency or cancellation | REQ-9812 | `client::relay::lsp::tests::a_long_message_past_the_output_limit_lets_a_cancellation_pass` |
+//! | Unread answers of the bridge hold back the editor that causes them | concurrency or cancellation | REQ-9812 | `client::relay::lsp::tests::unread_answers_of_the_bridge_hold_the_editor_back` |
+//! | An invalid answer to the replay loses the replacement and does not reach the editor | an error path that no source file can reach | REQ-0767 | `client::relay::lsp::tests::an_invalid_answer_to_the_replay_loses_the_replacement` |
+//! | Input that ends during a replay is not reported as broken | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::input_that_ends_during_a_replay_is_not_reported_as_broken` |
+//! | A server that ends inside a message is lost unless the editor asked it to end | an error path that no source file can reach | REQ-9810 | `client::relay::lsp::tests::a_server_that_ends_inside_a_message_is_lost` |
 //! | Log tail slicing preserves trailing newline boundaries | pure data structure or algorithm | — | `client::management::logs::tests::the_last_lines_keep_their_ends` |
 //! | Daemon log reader follows every retained generation across multiple rotations | concurrency or cancellation | — | `client::management::logs::tests::a_reader_follows_every_retained_generation` |
 //! | Daemon log reader follows rotated generations without repeating records | concurrency or cancellation | — | `client::management::logs::tests::a_reader_beside_a_rotating_writer_repeats_nothing` |
+//! | Zero initial log lines seek to the newest generation without reading history and follow records through rotation | pure data structure or algorithm | — | `client::management::logs::tests::zero_initial_lines_skip_history_and_follow_new_records` |
 //! | Session table formatting truncates non-ASCII repo group labels on UTF-8 boundaries | an error path that no source file can reach | — | `client::management::tests::write_sessions_handles_non_ascii_repo_group_without_panicking` |
 //! | Explicit daemon administration refuses remote addresses with exit code 2 | an error path that no source file can reach | REQ-0762 | `client::management::tests::remote_daemon_administration_is_refused` |
 //! | Administration `ask` and `record_trace` report missing or premature daemon replies | an error path that no source file can reach | REQ-0762 | `client::management::tests::ask_and_record_trace_report_missing_daemon_replies` |
@@ -101,11 +116,6 @@
 //! | Agent hook formats post-edit responses for each supported coding agent | pure data structure or algorithm | REQ-6225 | `hook::tests::adapter_events_and_responses` |
 //! | Agent hook reverses unambiguous prior edits and rejects ambiguous replacements | pure data structure or algorithm | REQ-6225 | `hook::tests::prior_text_reverses_edits_and_rejects_ambiguous_replacements` |
 //! | On Windows a build tool that starts during an interrupt ends with its call | concurrency or cancellation | REQ-0768 | `tests/it/daemon/ends.rs::a_tool_that_starts_during_an_interrupt_ends_too` |
-//! | Atomic replacement leaves the previous report intact | concurrency or cancellation | REQ-9501 | `atomic_output::tests::replacement_keeps_the_previous_file_intact` |
-//! | A report is replaced while a reader holds the previous one open | concurrency or cancellation | REQ-9501 | `atomic_output::tests::replacement_leaves_an_open_reader_its_report` |
-//! | Atomic replacement retains the existing report access mode | pure data structure or algorithm | REQ-0768 | `atomic_output::tests::replacement_preserves_existing_access_mode` |
-//! | Failed publication cleans up the temporary file | an error path that no source file can reach | REQ-3227 | `atomic_output::tests::publication_failure_leaves_no_temporary_file` |
-//! | Report publication preserves a special file at the destination | an error path that no source file can reach | REQ-3227 | `atomic_output::tests::publication_does_not_replace_a_socket` |
 //! | Format-preserving patching keeps comments and unrelated entries across JSON, JSONC, TOML, and YAML, is idempotent, and round-trips on remove | configuration, project-model or command-line parsing | REQ-6225 | `tests/it/agent_setup_patch.rs::golden_patch_upsert_idempotency_and_remove_roundtrip_for_every_format` |
 //! | All 15 coding-agent adapters pass golden patch, idempotency, and unpatch round-trips | configuration, project-model or command-line parsing | REQ-6225 | `tests/it/agent_setup_agents.rs::golden_patch_idempotency_and_unpatch_roundtrip_for_all_15_agents` |
 //! | All 15 coding-agent adapters detect over fake `HOME` and `PATH` probes, aliases, and Windows executable suffixes | configuration, project-model or command-line parsing | REQ-6225 | `tests/it/agent_setup_agents.rs::detection_over_fake_home_and_path` |
@@ -119,6 +129,7 @@
 //! | Dangling symlink resolution stops at the symlink depth limit with an I/O error | an error path that no source file can reach | REQ-6225 | `agent_setup::patch::tests::dangling_symlink_cycle_returns_io_error` |
 //! | Skill relative-path validation accepts generated safe paths and rejects traversal, metadata names, and Windows reserved names | property over generated input | REQ-6225 | `agent_setup::skills::tests::validate_relative_path_property_accepts_safe_and_rejects_unsafe_paths` |
 //! | Skill version comparison obeys SemVer precedence, total order, and build-metadata invariance | property over generated input | REQ-6225 | `agent_setup::skills::tests::compare_versions_property_satisfies_total_order_and_ignores_build_metadata` |
+//! | Skill version precedence compares arbitrary-length numeric prerelease identifiers and falls back for malformed versions | configuration, project-model or command-line parsing | REQ-6225 | `agent_setup::skills::tests::compare_versions_handles_prerelease_lengths_types_and_lexical_fallback` |
 //! | Concurrent skill file replacement before publish returns a conflict and preserves the competing bytes | concurrency or cancellation | REQ-6225 | `agent_setup::skills::tests::concurrent_modification_before_persist_returns_conflict_and_keeps_writer_bytes` |
 //! | Mid-install skill failures checkpoint the manifest so already-written files stay tracked | an error path that no source file can reach | REQ-6225 | `agent_setup::skills::tests::mid_install_failure_preserves_manifest_tracking_for_already_written_files` |
 //! | Forced skill updates replace non-UTF-8 modified tracked files when unchanged since preview | an error path that no source file can reach | REQ-6225 | `agent_setup::skills::tests::apply_update_force_replaces_non_utf8_modified_tracked_file` |
@@ -126,6 +137,7 @@
 //! | Forced skill pruning rejects non-UTF-8 edits made between preview and apply | concurrency or cancellation | REQ-6225 | `agent_setup::skills::tests::reconcile_force_prune_rejects_non_utf8_edit_between_preview_and_apply` |
 //! | Forced skill pruning rejects concurrent file replacement during locked deletion | concurrency or cancellation | REQ-6225 | `agent_setup::skills::tests::reconcile_force_prune_rejects_concurrent_edit_during_deletion` |
 //! | Skill uninstall rejects concurrent file replacement during locked deletion | concurrency or cancellation | REQ-6225 | `agent_setup::skills::tests::uninstall_rejects_concurrent_edit_during_deletion` |
+//! | Skill directory locks retain their identity across uninstall and subsequent install | concurrency or cancellation | REQ-6225 | `agent_setup::skills::tests::uninstall_preserves_stable_lock_identity` |
 //! | Shared-owner skill uninstall preserves skills for remaining owners and rejects post-preview conflicts | concurrency or cancellation | REQ-6225 | `agent_setup::skills::tests::preview_and_apply_detect_conflicts_and_manage_shared_owners` |
 //! | Agent setup records reverse only unbroken chains of Vlie writes | configuration, project-model or command-line parsing | REQ-6225 | `agent_setup::record::tests::only_an_unbroken_chain_of_writes_is_reversed` |
 //! | Agent setup records reject malformed JSON and unsupported schema versions | an error path that no source file can reach | REQ-6225 | `agent_setup::record::tests::parse_rejects_malformed_json_and_unsupported_schema_version` |
@@ -150,7 +162,7 @@
 use vlie_test_support as _;
 
 pub mod agent_setup;
-pub mod atomic_output;
+mod atomic_output;
 pub mod cli;
 pub mod daemon;
 pub mod handoff;

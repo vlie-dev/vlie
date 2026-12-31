@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use vlie_common::{Diagnostic, DiagnosticKind};
@@ -544,4 +545,119 @@ fn enclosing_scope_covers_kotlin_properties_constructors_companions_and_destruct
         "decode",
         "fun decode() { val (a, b) = missing }",
     );
+}
+
+#[test]
+fn agent_indexes_shared_source_and_recovery_once() {
+    let source = "class C { int x = missing; }\n";
+    let offset = source.find("missing").unwrap() as u32;
+    let fd = diag(
+        "C.java",
+        source,
+        Language::Java,
+        (offset, offset + 7),
+        Diagnostic::new(
+            DiagnosticKind::UnresolvedName,
+            TextRange::new(offset.into(), (offset + 7).into()),
+        ),
+    );
+    let diagnostics = vec![fd; 64];
+    let visits = parse_root("C.java", source, Language::Java)
+        .unwrap()
+        .descendants()
+        .count();
+    AGENT_LINE_INDEX_BUILDS.with(|builds| builds.set(0));
+    RECOVERY_VISITS.with(|count| count.set(0));
+    let out = format_agent(&diagnostics);
+    assert_eq!(out.lines().count(), diagnostics.len());
+    AGENT_LINE_INDEX_BUILDS.with(|builds| assert_eq!(builds.get(), 1));
+    RECOVERY_VISITS.with(|count| assert_eq!(count.get(), visits));
+}
+
+#[test]
+fn agent_context_distinguishes_the_language_of_shared_text() {
+    let source = "class C {}";
+    let java = diag(
+        "C.java",
+        source,
+        Language::Java,
+        (6, 7),
+        Diagnostic::new(
+            DiagnosticKind::UnresolvedName,
+            TextRange::new(6.into(), 7.into()),
+        ),
+    );
+    let mut kotlin = java.clone();
+    kotlin.language = Language::Kotlin;
+    let out = format_agent(&[java, kotlin]);
+    let values: Vec<serde_json::Value> = out
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(values[0]["enclosing_scope"]["kind"], "CLASS_DECL");
+    assert_eq!(values[1]["enclosing_scope"]["kind"], "KT_CLASS_DECL");
+}
+
+#[test]
+fn agent_context_is_null_for_a_range_outside_its_source() {
+    for (path, source, language) in [
+        ("C.java", "class C {}", Language::Java),
+        ("C.kt", "class C", Language::Kotlin),
+    ] {
+        let fd = diag(
+            path,
+            source,
+            language,
+            (99, 100),
+            Diagnostic::new(
+                DiagnosticKind::UnresolvedName,
+                TextRange::new(99.into(), 100.into()),
+            ),
+        );
+        let value: serde_json::Value = serde_json::from_str(format_agent(&[fd]).trim()).unwrap();
+        for field in ["partial_ast", "enclosing_scope", "recovery"] {
+            assert!(value[field].is_null(), "{value}");
+        }
+    }
+}
+
+#[test]
+fn indexed_recovery_matches_the_preorder_tree_walk() {
+    for (name, source, language) in [
+        (
+            "A.java",
+            "class A { @@@ int x = ; void f( { } }",
+            Language::Java,
+        ),
+        (
+            "A.kt",
+            "class A { fun f() { val x = -; @@@ } }",
+            Language::Kotlin,
+        ),
+    ] {
+        let root = parse_root(name, source, language).unwrap();
+        let ranges = recovery_ranges(&root);
+        assert!(
+            root.descendants()
+                .any(|node| node.kind() == SyntaxKind::ERROR)
+        );
+        for offset in 0..=source.len() as u32 {
+            let expected = root
+                .descendants()
+                .filter(|node| node.kind() == SyntaxKind::ERROR)
+                .find(|node| {
+                    let range = node.text_range();
+                    range.contains(offset.into()) || range.end() == offset.into()
+                })
+                .map(|node| node.text_range());
+            let actual = recovery_span(&ranges, TextRange::empty(offset.into())).map(|value| {
+                let span = value["range"].as_array().unwrap();
+                TextRange::new(
+                    (span[0].as_u64().unwrap() as u32).into(),
+                    (span[1].as_u64().unwrap() as u32).into(),
+                )
+            });
+            assert_eq!(actual, expected, "{name} at {offset}");
+        }
+    }
 }

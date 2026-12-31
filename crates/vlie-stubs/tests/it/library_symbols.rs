@@ -315,6 +315,8 @@ fn a_renamed_facade_without_a_module_file_is_found() {
 /// the archive's own classes, and a second database reads the stored set.
 #[test]
 fn an_archives_class_files_name_outside_classes() {
+    // Queries read only a cache that someone holds open.
+    let _lease = vlie_stubs::open_stub_cache();
     let entry = entry_of("java-fixtures.jar");
     let read = || {
         let db = VlieDatabase::new();

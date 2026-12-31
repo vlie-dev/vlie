@@ -34,15 +34,10 @@ impl TenantId {
     pub const LOCAL: Self = Self(0);
 
     /// Construct a tenant identifier for an explicit multi-user tenant.
+    #[cfg(test)]
     #[must_use]
-    pub const fn new(id: u64) -> Self {
+    pub(crate) const fn new(id: u64) -> Self {
         Self(id)
-    }
-
-    /// Numeric tenant identifier.
-    #[must_use]
-    pub const fn raw(self) -> u64 {
-        self.0
     }
 }
 
@@ -65,11 +60,11 @@ impl InternerPartition {
 
 /// Content-addressed key within one [`InternerPartition`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct InternerKey {
+pub(crate) struct InternerKey {
     /// xxHash3-128 of the decoded UTF-8 text.
-    pub content_hash: ContentHash,
+    pub(crate) content_hash: ContentHash,
     /// Source language of the file.
-    pub language: Language,
+    pub(crate) language: Language,
 }
 
 /// One content-addressed file entry held in the daemon interner.
@@ -77,7 +72,7 @@ pub struct InternerKey {
 /// The text and cached artifacts are immutable once populated and are pure
 /// functions of `(content_hash, language)`, with a separate item-tree slot
 /// for the Java module descriptor entry point.
-pub struct InternedFile {
+pub(crate) struct InternedFile {
     key: InternerKey,
     content: Arc<str>,
     item_tree: OnceLock<Arc<dyn Any + Send + Sync>>,
@@ -101,19 +96,19 @@ impl InternedFile {
 
     /// Content key of this entry.
     #[must_use]
-    pub fn key(&self) -> InternerKey {
+    pub(crate) fn key(&self) -> InternerKey {
         self.key
     }
 
     /// Shared immutable source text.
     #[must_use]
-    pub fn content(&self) -> Arc<str> {
+    pub(crate) fn content(&self) -> Arc<str> {
         Arc::clone(&self.content)
     }
 
     /// Build a [`SharedContent`] handle to attach to a Salsa `SourceFile`.
     #[must_use]
-    pub fn shared_content(self: &Arc<Self>) -> SharedContent {
+    pub(crate) fn shared_content(self: &Arc<Self>) -> SharedContent {
         SharedContent {
             content_hash: self.key.content_hash,
             language: self.key.language,
@@ -124,7 +119,7 @@ impl InternedFile {
     /// Whether an `Arc<ItemTree>` for the parser entry point selected by
     /// the file at `path` has already been cached on this entry.
     #[must_use]
-    pub fn has_item_tree(&self, path: &Path) -> bool {
+    pub(crate) fn has_item_tree(&self, path: &Path) -> bool {
         let module_info = self.key.language == Language::Java
             && path
                 .file_name()
@@ -141,15 +136,8 @@ impl InternedFile {
         }
     }
 
-    /// Whether an `Arc<WordFilter>` has already been cached on this entry.
-    #[must_use]
-    pub fn has_word_filter(&self) -> bool {
-        self.word_filter.get().is_some()
-    }
-
     /// Number of distinct live sessions currently retaining this entry.
-    #[must_use]
-    pub fn session_ref_count(&self) -> usize {
+    fn session_ref_count(&self) -> usize {
         self.session_refs.load(Ordering::Relaxed)
     }
 }
@@ -182,7 +170,7 @@ pub struct PartitionStats {
 }
 
 /// Per-session retention table keeping strong references to every distinct
-/// [`InternedFile`] used by one workspace session.
+/// interned entry used by one workspace session.
 ///
 /// Dropping a [`SessionRetention`] decrements `session_refs` without taking any
 /// lock, and once the session's `VlieDatabase` and `Vfs` also drop, any entry
@@ -195,7 +183,7 @@ pub struct SessionRetention {
 impl SessionRetention {
     /// Start an empty retention table for `partition`.
     #[must_use]
-    pub fn new(partition: InternerPartition) -> Self {
+    pub(crate) fn new(partition: InternerPartition) -> Self {
         Self {
             partition,
             entries: FxHashMap::default(),
@@ -209,7 +197,7 @@ impl SessionRetention {
     }
 
     /// Retain `entry` for this session if not already retained.
-    pub fn retain(&mut self, entry: Arc<InternedFile>) {
+    pub(crate) fn retain(&mut self, entry: Arc<InternedFile>) {
         let key = entry.key();
         if let std::collections::hash_map::Entry::Vacant(slot) = self.entries.entry(key) {
             entry.session_refs.fetch_add(1, Ordering::Relaxed);
@@ -217,30 +205,8 @@ impl SessionRetention {
         }
     }
 
-    /// Number of distinct interned entries retained by this session.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// Whether this session retains no interned entries.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    /// Number of entries in this session that are also retained by at least one
-    /// other session in the same partition.
-    #[must_use]
-    pub fn shared_count(&self) -> usize {
-        self.entries
-            .values()
-            .filter(|entry| entry.session_ref_count() >= 2)
-            .count()
-    }
-
     /// Release all retained entries from this session.
-    pub fn clear(&mut self) {
+    fn clear(&mut self) {
         for (_, entry) in self.entries.drain() {
             entry.session_refs.fetch_sub(1, Ordering::Relaxed);
         }
@@ -268,20 +234,10 @@ impl ContentInterner {
         Self::default()
     }
 
-    /// Look up an existing live entry for `(partition, key)`.
-    #[must_use]
-    pub fn get(&self, partition: InternerPartition, key: InternerKey) -> Option<Arc<InternedFile>> {
-        let partitions = self.partitions.lock();
-        partitions
-            .get(&partition)
-            .and_then(|table| table.get(&key))
-            .and_then(Weak::upgrade)
-    }
-
     /// Return the existing live entry for `(partition, content_hash, language)`
     /// or insert a new one holding `content`.
     #[must_use]
-    pub fn intern(
+    pub(crate) fn intern(
         &self,
         partition: InternerPartition,
         content_hash: ContentHash,
@@ -318,19 +274,6 @@ impl ContentInterner {
         removed
     }
 
-    /// Prune dead weak entries across every partition.
-    pub fn prune_all(&self) -> usize {
-        let mut partitions = self.partitions.lock();
-        let mut removed = 0;
-        partitions.retain(|_, table| {
-            let before = table.len();
-            table.retain(|_, weak| weak.strong_count() > 0);
-            removed += before - table.len();
-            !table.is_empty()
-        });
-        removed
-    }
-
     /// Live and shared entry counts for `partition`.
     #[must_use]
     pub fn partition_stats(&self, partition: InternerPartition) -> PartitionStats {
@@ -358,17 +301,6 @@ impl ContentInterner {
             .lock()
             .get(&partition)
             .map_or(0, FxHashMap::len)
-    }
-
-    /// Total live entries across all partitions.
-    #[must_use]
-    pub fn total_live_entries(&self) -> usize {
-        let partitions = self.partitions.lock();
-        partitions
-            .values()
-            .flat_map(|table| table.values())
-            .filter(|weak| weak.strong_count() > 0)
-            .count()
     }
 }
 
@@ -464,21 +396,13 @@ mod tests {
                 shared_entries: 0,
             }
         );
-        assert!(
-            interner
-                .get(
-                    partition,
-                    InternerKey {
-                        content_hash: ContentHash::of(only_b_text),
-                        language: Language::Java,
-                    }
-                )
-                .is_none()
-        );
 
         drop(session_a);
         assert_eq!(interner.prune(partition), 1);
         assert_eq!(interner.slot_count(partition), 0);
-        assert_eq!(interner.total_live_entries(), 0);
+        assert_eq!(
+            interner.partition_stats(partition),
+            PartitionStats::default()
+        );
     }
 }
