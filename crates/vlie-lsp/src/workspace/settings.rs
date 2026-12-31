@@ -287,7 +287,7 @@ pub(super) struct SettingsArrived {
 }
 
 /// The initial configuration-change registration has settled, successfully
-/// or otherwise. Configuration pulls can now start.
+/// or otherwise. For a pull client, configuration pulls can now start.
 pub(super) struct ConfigurationRegistered;
 
 fn register_configuration_changes(state: &mut ServerState) {
@@ -324,15 +324,19 @@ fn register_configuration_changes(state: &mut ServerState) {
 pub fn request_configuration(state: &mut ServerState) {
     state.configuration_requests += 1;
     let request = state.configuration_requests;
+    // Notification registration and configuration pull are independent
+    // client capabilities. The first request starts registration even
+    // for a client that pushes settings.
+    if request == 1 && state.client.filter().negotiated().configuration_registration {
+        register_configuration_changes(state);
+    }
     if !state.client.filter().negotiated().configuration {
+        // A push client has no configuration response to wait for. Offer
+        // first syncs while the registration is still outstanding.
         let _ = state.client.emit(SettingsArrived {
             request,
             sections: None,
         });
-        return;
-    }
-    if request == 1 && state.client.filter().negotiated().configuration_registration {
-        register_configuration_changes(state);
         return;
     }
     if state.configuration_registration_pending {
@@ -395,6 +399,84 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn push_configuration_registers_changes_without_delaying_first_sync() {
+        use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+
+        enum ConfigurationState {}
+        impl Request for ConfigurationState {
+            type Params = Value;
+            type Result = (bool, bool, u64);
+            const METHOD: LspRequestMethod<'static> =
+                LspRequestMethod::Custom("test/configurationState");
+            const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+        }
+
+        for (pull, refused) in [(None, false), (Some(false), true)] {
+            let workspace = tempfile::tempdir().unwrap();
+            let root = workspace.path().canonicalize().unwrap();
+            std::fs::write(root.join("pom.xml"), concat!(
+                "<project><modelVersion>4.0.0</modelVersion><groupId>example</groupId>",
+                "<artifactId>app</artifactId><version>1</version></project>"
+            )).unwrap();
+            let mut capabilities = json!({"workspace": {
+                "didChangeConfiguration": {"dynamicRegistration": true}
+            }});
+            if let Some(pull) = pull {
+                capabilities["workspace"]["configuration"] = json!(pull);
+            }
+            let mut wire = crate::guard::tests::Wire::serve(|router| {
+                router.request::<ConfigurationState, _>(|state, _| {
+                    std::future::ready(Ok((state.configuration_registration_pending,
+                        state.settings.telemetry, state.configuration_requests)))
+                });
+            });
+            wire.initialize_with(json!({"processId": null, "rootUri": uri::from_path(&root),
+                "capabilities": capabilities, "initializationOptions": {"trusted": true}
+            })).await;
+            let first_sync = |message: &Value| message["method"] == "window/showMessageRequest"
+                && message["params"]["message"].as_str().is_some_and(|text| text.contains("has not been synced"));
+            let first = wire.until(|message| first_sync(message)
+                || message["method"] == "client/registerCapability").await;
+            let (registration, prompt) = if first_sync(&first) {
+                (wire.until(|message| message["method"] == "client/registerCapability").await, first)
+            } else {
+                (first, wire.until(first_sync).await)
+            };
+            assert_eq!(registration["params"]["registrations"], json!([{
+                "id": "vlie:workspace/didChangeConfiguration",
+                "method": "workspace/didChangeConfiguration"
+            }]), "pull={pull:?} refused={refused}");
+            assert_eq!(prompt["params"]["actions"], json!([{"title": "Sync"}, {"title": "Not now"}]),
+                "pull={pull:?} refused={refused}");
+            wire.send(json!({"jsonrpc": "2.0", "id": prompt["id"], "result": null})).await;
+            wire.notify("workspace/didChangeConfiguration", json!({"settings": {"vlie": {"telemetry": true}}})).await;
+            wire.send_request(1, "test/configurationState", Value::Null).await;
+            assert_eq!(wire.response(1).await["result"], json!([true, true, 1]),
+                "push settings and first sync must precede registration settlement: {pull:?}/{refused}");
+            wire.send(if refused {
+                json!({"jsonrpc": "2.0", "id": registration["id"],
+                    "error": {"code": -32603, "message": "refused"}})
+            } else {
+                json!({"jsonrpc": "2.0", "id": registration["id"], "result": null})
+            }).await;
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    wire.send_request(2, "test/configurationState", Value::Null).await;
+                    let result = wire.response(2).await;
+                    if result["result"][0] == false {
+                        assert_eq!(result["result"], json!([false, true, 1]),
+                            "pull={pull:?} refused={refused}: {result}");
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }).await.expect("registration settled");
+            assert!(wire.seen().iter().all(|message| !matches!(message["method"].as_str(),
+                Some("workspace/configuration" | "client/registerCapability"))), "pull={pull:?} refused={refused}");
+        }
+    }
+
+    #[tokio::test]
     async fn review_sync_registers_configuration_changes_before_pulling() {
         use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
 
@@ -422,11 +504,12 @@ mod tests {
             assert_eq!(registration["params"]["registrations"], json!([{
                 "id": "vlie:workspace/didChangeConfiguration",
                 "method": "workspace/didChangeConfiguration"
-            }]));
+            }]), "refused={refused}");
             wire.notify("workspace/didChangeConfiguration", json!({"settings": null})).await;
             wire.send_request(1, "test/configPending", Value::Null).await;
-            assert_eq!(wire.response(1).await["result"], true);
-            assert!(wire.seen().iter().all(|message| message["method"] != "workspace/configuration"));
+            assert_eq!(wire.response(1).await["result"], true, "refused={refused}");
+            assert!(wire.seen().iter().all(|message| message["method"] != "workspace/configuration"),
+                "refused={refused}: pull started before registration settled");
             let reply = if refused {
                 json!({"jsonrpc": "2.0", "id": registration["id"],
                     "error": {"code": -32603, "message": "refused"}})
@@ -438,8 +521,9 @@ mod tests {
             wire.send(json!({"jsonrpc": "2.0", "id": configuration["id"], "result": [null]})).await;
             wire.notify("workspace/didChangeConfiguration", json!({"settings": null})).await;
             let next = wire.until(|message| message["method"] == "workspace/configuration").await;
-            assert_ne!(configuration["id"], next["id"]);
-            assert!(wire.seen().iter().all(|message| message["method"] != "client/registerCapability"));
+            assert_ne!(configuration["id"], next["id"], "refused={refused}");
+            assert!(wire.seen().iter().all(|message| message["method"] != "client/registerCapability"),
+                "refused={refused}: configuration registered more than once");
         }
     }
 

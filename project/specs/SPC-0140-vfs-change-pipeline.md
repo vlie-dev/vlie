@@ -414,34 +414,42 @@ flowchart LR
   each watched root, watched parent directory, or explicitly watched
   file, so a receiver rescans that directory or rereads that file.
 - **Disk validation (`crates/vlie-vfs/src/validate.rs`)**: The pipeline
-  and the language server validate disk events by one rule, in two
-  steps. `DiskStage::read(reader, events)` does all of a batch's disk
-  work with a `DiskReader` and no `Vfs`, so it runs on any thread: it
-  canonicalizes each path, walks each created directory and reads each
-  candidate file once, including a non-source file the VFS may hold
-  because an editor opened it. A directory replacing a file produces
-  a staged non-regular-file error.
+  and the language server validate disk events by one rule.
+  `Vfs::prepare_disk_stage(events)` captures each canonical event path,
+  whether the VFS holds it, and the `DiskReader`. The returned
+  `DiskStagePlan::read()` walks created directories and reads each
+  admitted source candidate or held file once, including a non-source
+  file the VFS holds because an editor opened it. It skips unheld
+  excluded and non-source files before reading content. The plan owns
+  this information, so reading can run on a worker without borrowing
+  the VFS. A directory replacing a held file produces a staged
+  non-regular-file error.
   `Vfs::apply_disk_stage(stage, durability)` then reads nothing: it
   expands each staged event to the files it names, coalesces the result
   to one event per file, drops every event for a file an editor overlay
   holds when the stage is applied, whatever it held when the stage was
   read (`REQ-1085`), and for a path `DiskStage::leave` named, which a
   caller uses for a path it validated after the stage was read, and
-  compares what was read with what the VFS held.
-  `Vfs::validate_disk_events(events, durability)` runs both steps in one
+  compares what was read with what the VFS holds. A nonadmitted path
+  that wasn't held when planning began cannot be treated as an unread
+  held file merely because it was interned later.
+  `Vfs::validate_disk_events(events, durability)` runs these steps in one
   call for a caller that may read the disk on the thread that owns the
   VFS, as the pipeline does:
   - A `Created` event for a directory rescans it: the walk skips each
     subdirectory `DiskReader::prunes`, a file the VFS knows becomes
     `Modified`, an admitted file it doesn't know becomes `Created`, and,
-    when the walk read every directory without an error, each file the
-    VFS knows under the directory that the walk didn't find becomes
-    `Deleted`, so a rescan of a root after a watcher error or a burst of
-    directory creation brings every file under it into line with the
+    when the walk read every admitted directory without an error, each
+    admitted source file the VFS knows under the directory that the walk
+    didn't find becomes `Deleted`. Excluded and non-source held files
+    are not inferred absent by a source walk that skips them. An
+    explicit deletion of those files or their directory still retires
+    them. A rescan of a root after a watcher error or a burst of
+    directory creation brings the admitted sources into line with the
     disk, missed deletions included.
   - A `Modified` event for an unheld directory changes no file's text
     and is ignored; when a held source file has been replaced by a
-    directory, `DiskStage::read` preserves the staged event for
+    directory, `DiskStagePlan::read` preserves the staged event for
     validation so `Vfs::validate` records the path in
     `DiskValidation::unread` without deleting the entry. A `Deleted`
     event for a path the VFS doesn't know as a file deletes every known

@@ -162,6 +162,12 @@ impl DiskReader {
         self.admits(path, self.trusted.holds(path))
     }
 
+    /// Whether a path already classified as a file is admitted. Uses its
+    /// known type without querying current filesystem metadata.
+    pub(crate) fn admits_file_path(&self, path: &Path) -> bool {
+        self.trusted.holds(path) || !self.exclusion_set.is_excluded_with_type(path, false)
+    }
+
     /// Whether a walk for source files skips the directory `dir`: an
     /// exclusion covers it, and neither a trusted root nor generated source
     /// can lie under it.

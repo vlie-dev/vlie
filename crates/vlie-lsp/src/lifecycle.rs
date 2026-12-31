@@ -275,13 +275,11 @@ mod tests {
     #[tokio::test]
     async fn review_initialize_accepts_nullable_and_optional_fields() {
         use gen_lsp_types::{InitializeResult, ServerInfo};
-        use std::sync::Mutex as StdMutex;
-
-        let accepted = Arc::new(StdMutex::new(None));
+        let accepted = Arc::new(Mutex::new(None));
         let captured = accepted.clone();
         let mut wire = crate::guard::tests::Wire::serve(move |router| {
             router.request::<InitializeRequest, _>(move |_, params| {
-                *captured.lock().unwrap() = Some(serde_json::to_value(params).unwrap());
+                *captured.lock() = Some(serde_json::to_value(params).unwrap());
                 ready(Ok(InitializeResult {
                     capabilities: Default::default(),
                     server_info: Some(ServerInfo {
@@ -313,7 +311,7 @@ mod tests {
             assert_eq!(response["error"]["code"], -32602, "{response}");
             assert!(response.get("result").is_none(), "{response}");
         }
-        assert!(accepted.lock().unwrap().is_none());
+        assert!(accepted.lock().is_none());
         let params = json!({
             "processId": null,
             "rootUri": null,
@@ -337,7 +335,7 @@ mod tests {
         assert!(response.get("error").is_none(), "{response}");
         let mut expected = params.as_object().unwrap().clone();
         expected.remove("unknown");
-        assert_eq!(*accepted.lock().unwrap(), Some(Value::Object(expected)));
+        assert_eq!(*accepted.lock(), Some(Value::Object(expected)));
 
         // Omitting the nullable historical fields remains accepted by a
         // separate connection. The real server supplies its own identity.

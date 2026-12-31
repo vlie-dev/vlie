@@ -5,11 +5,14 @@
 //! a header or a JSON body, and workspace edits can put file URIs in object keys.
 
 use std::io;
-use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
 use vlie_project::path_map::SessionPaths;
+
+mod translate;
+
+use self::translate::translate_message;
 
 /// The maximum buffered LSP message, including large document contents.
 const MAX_MESSAGE: usize = 64 * 1024 * 1024;
@@ -284,115 +287,14 @@ impl DisplayStream {
     }
 }
 
-fn translate_message(
-    message: &mut Value,
-    paths: &SessionPaths,
-    direction: Direction,
-) -> io::Result<()> {
-    let workspace = matches!(direction, Direction::Incoming)
-        && matches!(
-            message.get("method").and_then(Value::as_str),
-            Some("initialize" | "workspace/didChangeWorkspaceFolders")
-        );
-    if matches!(direction, Direction::Incoming)
-        && message.get("method").and_then(Value::as_str) == Some("initialize")
-    {
-        // A container's process ID belongs to its own process namespace. The daemon monitors
-        // the connection and closes the worker when the proxy leaves.
-        if let Some(params) = message.get_mut("params").and_then(Value::as_object_mut) {
-            params.insert("processId".into(), Value::Null);
-        }
-    }
-    translate_value(message, paths, direction, workspace)
-}
-
-fn translate_value(
-    value: &mut Value,
-    paths: &SessionPaths,
-    direction: Direction,
-    workspace: bool,
-) -> io::Result<()> {
-    match value {
-        Value::String(text) => {
-            if vlie_lsp::uri::is_file_uri(text) {
-                *text = translate_uri(text, paths, direction, workspace)?;
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                translate_value(value, paths, direction, workspace)?;
-            }
-        }
-        Value::Object(object) => {
-            let previous = std::mem::take(object);
-            for (key, mut value) in previous {
-                let key = if vlie_lsp::uri::is_file_uri(&key) {
-                    translate_uri(&key, paths, direction, workspace)?
-                } else {
-                    key
-                };
-                if key == "rootPath" && workspace {
-                    if let Some(path) = value.as_str() {
-                        let path = paths.client_target(Path::new(path))?;
-                        paths.check_workspace(&path)?;
-                        value = Value::String(path.to_string_lossy().into_owned());
-                    }
-                } else if !matches!(
-                    key.as_str(),
-                    "text"
-                        | "newText"
-                        | "insertText"
-                        | "message"
-                        | "documentation"
-                        | "label"
-                        | "detail"
-                ) {
-                    translate_value(&mut value, paths, direction, workspace)?;
-                }
-                if object.insert(key, value).is_some() {
-                    return Err(invalid("path mapping produced duplicate LSP object keys"));
-                }
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn translate_uri(
-    uri: &str,
-    paths: &SessionPaths,
-    direction: Direction,
-    workspace: bool,
-) -> io::Result<String> {
-    let uri = uri.into();
-    let path = match direction {
-        Direction::Incoming => vlie_lsp::uri::to_client_path(&uri),
-        Direction::Outgoing => vlie_lsp::uri::to_path(&uri),
-    }
-    .ok_or_else(|| invalid("invalid file URI"))?;
-    let translated = match direction {
-        Direction::Incoming => {
-            let target = paths.client_target(&path)?;
-            if workspace {
-                paths.check_workspace(&target)?;
-            }
-            target
-        }
-        Direction::Outgoing => {
-            paths.check_target(&path)?;
-            paths.map().to_client(&path)?
-        }
-    };
-    Ok(vlie_lsp::uri::from_path(&translated).0)
-}
-
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use vlie_project::path_map::PathMap;
 
@@ -698,6 +600,90 @@ mod tests {
         let canonical = vlie_lsp::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
         assert_eq!(message["uri"], canonical);
         assert!(message["changes"].get(&canonical).is_some());
+    }
+
+    #[test]
+    fn file_scheme_translation_preserves_text_and_opaque_ids() {
+        let directory = tempfile::tempdir().unwrap();
+        let daemon = directory.path().canonicalize().unwrap();
+        let client = if cfg!(windows) {
+            Path::new(r"C:\workspace")
+        } else {
+            Path::new("/workspace")
+        };
+        let map = PathMap::new(&[format!("{}:{}", client.display(), daemon.display())]).unwrap();
+        let paths = Arc::new(SessionPaths::attach(
+            map, client.to_path_buf(), Path::new("."), &[], &[],
+        ).unwrap());
+        let client_uri = vlie_lsp::uri::from_path(&client.join("A b.java")).0;
+        let daemon_uri = vlie_lsp::uri::from_path(&daemon.join("A b.java")).0;
+        for (direction, source, target) in [
+            (Direction::Incoming, &client_uri, &daemon_uri),
+            (Direction::Outgoing, &daemon_uri, &client_uri),
+        ] {
+            let alternate = source.replacen("file:", "File:", 1);
+            let message = serde_json::json!({
+                "id": alternate,
+                "token": alternate,
+                "title": "File: A b.java",
+                "name": alternate,
+                "data": {"File: display key": "File: ordinary display text"},
+                "uri": alternate,
+                "changes": {(alternate.as_str()): [{"annotationId": alternate}]},
+                "changeAnnotations": {(alternate.as_str()): {"label": "File: label"}},
+                "label": [{"value": alternate, "location": {
+                    "uri": alternate, "range": {}
+                }}]
+            });
+            let expected = serde_json::json!({
+                "id": alternate,
+                "token": alternate,
+                "title": "File: A b.java",
+                "name": alternate,
+                "data": {"File: display key": "File: ordinary display text"},
+                "uri": target,
+                "changes": {(target): [{"annotationId": alternate}]},
+                "changeAnnotations": {(alternate.as_str()): {"label": "File: label"}},
+                "label": [{"value": alternate, "location": {
+                    "uri": target, "range": {}
+                }}]
+            });
+            let body = serde_json::to_vec(&message).unwrap();
+            let mut input = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+            input.extend(body);
+            let mut stream = LspStream::new(paths.clone(), direction);
+            let mut frames = Vec::new();
+            for chunk in input.chunks(3) {
+                frames.extend(stream.push(chunk).unwrap());
+            }
+            stream.finish().unwrap();
+            let [frame] = frames.as_slice() else {
+                panic!("expected a translated frame for {source}");
+            };
+            let frame = std::str::from_utf8(frame).unwrap();
+            let (header, body) = frame.split_once("\r\n\r\n").unwrap();
+            assert_eq!(header, format!("Content-Length: {}", body.len()));
+            let decoded: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(decoded, expected, "source {source}");
+        }
+    }
+
+    #[test]
+    fn malformed_file_uris_in_path_fields_and_maps_are_rejected() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = unmapped_paths(directory.path());
+        for direction in [Direction::Incoming, Direction::Outgoing] {
+            for mut message in [
+                serde_json::json!({"uri": "File:relative.java"}),
+                serde_json::json!({"targetUri": "File:relative.java"}),
+                serde_json::json!({"changes": {"File:relative.java": []}}),
+                serde_json::json!({"relatedDocuments": {"File:relative.java": {}}}),
+                serde_json::json!({"data": {"uri": "File:///bad%ZZ.java"}}),
+            ] {
+                let error = translate_message(&mut message, &paths, direction).unwrap_err();
+                assert!(error.to_string().contains("invalid file URI"), "{error}");
+            }
+        }
     }
 
     #[test]

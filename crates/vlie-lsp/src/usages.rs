@@ -81,7 +81,9 @@ impl StoreFiles {
             self.ordered.remove(&position);
             // Return high-water capacity after a deletion burst. Geometric
             // shrinking keeps total allocation work proportional to churn.
-            if self.positions.len().saturating_mul(4) < self.positions.capacity() {
+            if self.positions.capacity() > 64
+                && self.positions.len().saturating_mul(4) < self.positions.capacity()
+            {
                 self.positions.shrink_to_fit();
             }
         }

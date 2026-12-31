@@ -58,12 +58,15 @@ requests, cancellation, and internal failures.
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/driver/longest_first.rs,
   crates/vlie-analysis/src/driver/unit.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/delivery/push.rs,
+  crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/delivery/push.rs,
   crates/vlie-lsp/src/diagnostics.rs,
   crates/vlie-service/src/diagnostics.rs,
   crates/vlied/src/diagnostics/tests.rs,
-  crates/vlied/src/fmt/organize.rs, crates/vlied/src/output/tests.rs,
-  crates/vlied/src/watch/session.rs]
+  crates/vlied/src/fmt/organize.rs,
+  crates/vlied/src/output/tests.rs,
+  crates/vlied/src/watch/session.rs,
+  crates/vlie-lsp/src/delivery/pull.rs]
 
 When one diagnostic category panics, the service layer MUST return the
 diagnostics of the categories that completed and mark the response

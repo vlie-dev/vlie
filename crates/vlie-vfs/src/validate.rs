@@ -4,10 +4,11 @@
 //! Validating disk events against the VFS: the one rule every disk route
 //! follows, the change pipeline's and the language server's alike.
 //!
-//! Validation has two steps, so a caller with requests to answer does the
-//! first away from the thread that owns the VFS. [`DiskStage::read`] does
-//! all of a batch's disk work with a [`DiskReader`] alone: it walks each
-//! created directory and reads each source file the events name.
+//! Validation captures event identities on the VFS owner, then does the
+//! directory walks and file reads away from that thread when needed.
+//! [`Vfs::prepare_disk_stage`] canonicalizes event paths and captures which
+//! of them are held. [`DiskStagePlan::read`] walks each created directory
+//! and reads admitted or already-held files the events name.
 //! [`Vfs::apply_disk_stage`] then reads nothing: it expands the events to
 //! the files they affect (an excluded path or a file over the size limit is
 //! never interned), coalesces them to one per canonical path, drops those
@@ -61,6 +62,8 @@ pub struct DiskValidation {
 /// thread that owns the [`Vfs`], which [`Vfs::apply_disk_stage`] validates
 /// without reading the disk again.
 pub struct DiskStage {
+    /// The admission policy used for the walk and direct reads.
+    reader: DiskReader,
     /// The events in arrival order, by canonical path, each created
     /// directory walked.
     events: Vec<Staged>,
@@ -72,7 +75,7 @@ pub struct DiskStage {
     settled: FxHashSet<PathBuf>,
 }
 
-/// One raw event as [`DiskStage::read`] prepared it.
+/// One raw event as [`DiskStagePlan::read`] prepared it.
 enum Staged {
     /// A created or modified file, or a deleted path.
     Path {
@@ -80,64 +83,77 @@ enum Staged {
         /// Whether the path is a source file the reader admits, so the VFS
         /// takes it when it doesn't hold it yet.
         admitted: bool,
+        /// Whether the VFS held this path when the stage was planned.
+        held: bool,
     },
     /// A created directory with what a walk of it found.
     Rescan { dir: PathBuf, walk: Walk },
 }
 
-impl DiskStage {
-    /// Do the disk work of validating `events`, in arrival order, with
-    /// `reader` alone: canonicalize each path, walk each created directory
-    /// without following links or entering a directory `reader` prunes, and
-    /// read each source file once.
-    ///
-    /// It needs no [`Vfs`], so it runs on any thread. A read made here is
-    /// as old as this call, so the caller applies stages in the order it
-    /// made them.
-    pub fn read(reader: &DiskReader, events: &[RawFileEvent]) -> Self {
+/// The event-specific path identities and reader needed to prepare a disk
+/// stage on any thread. Captured by the VFS owner without reading contents
+/// or walking a directory.
+pub struct DiskStagePlan {
+    reader: DiskReader,
+    events: Vec<(RawFileEvent, bool)>,
+}
+
+impl DiskStagePlan {
+    /// Walk each created directory without following links or entering a
+    /// pruned directory, and read each admitted or held file once.
+    pub fn read(self) -> DiskStage {
+        let Self { reader, events } = self;
         let mut stage = DiskStage {
+            reader,
             events: Vec::with_capacity(events.len()),
             reads: FxHashMap::default(),
             settled: FxHashSet::default(),
         };
-        for RawFileEvent { path, kind } in events {
-            let path = Vfs::canonical_path(path);
+        for (RawFileEvent { path, kind }, held) in events {
             match kind {
                 ChangeKind::Created if path.is_dir() => {
-                    let walk = source_files_under(&path, reader);
+                    let walk = source_files_under(&path, &stage.reader);
                     for file in &walk.files {
-                        stage.read_once(reader, file);
+                        stage.read_once(file);
                     }
                     stage.events.push(Staged::Rescan { dir: path, walk });
                 }
                 ChangeKind::Modified if path.is_dir() => {
-                    // Keep `Modified` directory events for validation as
-                    // non-admitted paths: ordinary directories are unheld and
-                    // dropped by `Vfs::expand`, while a held source file
-                    // replaced by a directory routes into `DiskValidation::unread`.
-                    stage.read_once(reader, &path);
+                    // A directory that replaced a held file must report a
+                    // read failure. Ordinary modified directories require
+                    // no content read.
+                    if held {
+                        stage.read_once(&path);
+                    }
                     stage.events.push(Staged::Path {
                         admitted: false,
-                        event: RawFileEvent { path, kind: *kind },
+                        held,
+                        event: RawFileEvent { path, kind },
                     });
                 }
                 ChangeKind::Deleted => stage.events.push(Staged::Path {
-                    event: RawFileEvent { path, kind: *kind },
+                    event: RawFileEvent { path, kind },
                     admitted: false,
+                    held,
                 }),
                 ChangeKind::Created | ChangeKind::Modified => {
-                    let source = FileLanguage::from_path(&path) != FileLanguage::Unknown;
-                    stage.read_once(reader, &path);
+                    let admitted = admitted_source(&stage.reader, &path);
+                    if admitted || held {
+                        stage.read_once(&path);
+                    }
                     stage.events.push(Staged::Path {
-                        admitted: source && reader.admits_path(&path),
-                        event: RawFileEvent { path, kind: *kind },
+                        admitted,
+                        held,
+                        event: RawFileEvent { path, kind },
                     });
                 }
             }
         }
         stage
     }
+}
 
+impl DiskStage {
     /// Leave every file at or under `path` as the VFS holds it when this
     /// stage is applied: a caller that validated a later event for `path`
     /// while the stage waited calls this, because what the stage read
@@ -146,24 +162,37 @@ impl DiskStage {
         self.settled.insert(Vfs::canonical_path(path));
     }
 
-    fn read_once(&mut self, reader: &DiskReader, path: &Path) {
+    fn read_once(&mut self, path: &Path) {
         if !self.reads.contains_key(path) {
-            self.reads.insert(path.to_path_buf(), reader.read(path));
+            self.reads.insert(path.to_path_buf(), self.reader.read(path));
         }
     }
 }
 
 impl Vfs {
+    /// Capture canonical event paths, whether each is held and live, and the
+    /// reader. Only event paths are looked up; no whole-VFS snapshot or
+    /// directory walk is needed on the writer. Read the resulting plan with
+    /// [`DiskStagePlan::read`] on the disk worker.
+    pub fn prepare_disk_stage(&self, events: &[RawFileEvent]) -> DiskStagePlan {
+        let events = events.iter().map(|event| {
+            let path = Self::canonical_path(&event.path);
+            let held = self.held(&path).is_some_and(|file| !self.is_deleted(file));
+            (RawFileEvent { path, kind: event.kind }, held)
+        }).collect();
+        DiskStagePlan { reader: self.disk_reader(), events }
+    }
+
     /// Validate a batch of raw disk `events`, in arrival order, into the
     /// changes it makes, each file's durability given by `durability`:
-    /// [`DiskStage::read`] followed by [`Self::apply_disk_stage`], for a
-    /// caller that may read the disk on the thread that owns the VFS.
+    /// [`Self::prepare_disk_stage`], [`DiskStagePlan::read`] and
+    /// [`Self::apply_disk_stage`] for a caller that can read on the writer.
     pub fn validate_disk_events(
         &mut self,
         events: &[RawFileEvent],
         durability: impl Fn(&Path) -> FileDurability,
     ) -> DiskValidation {
-        let stage = DiskStage::read(&self.disk_reader(), events);
+        let stage = self.prepare_disk_stage(events).read();
         self.apply_disk_stage(stage, durability)
     }
 
@@ -174,9 +203,9 @@ impl Vfs {
     ///   watcher error reports it, names every source file the walk found
     ///   under it: a file the VFS holds is verified as `Modified`, any
     ///   other is `Created`. When the walk completed without an error, a
-    ///   file the VFS holds under the directory that the walk didn't find
-    ///   is `Deleted`, so a rescan repairs a missed deletion. A modified
-    ///   directory changes no file's text.
+    ///   admitted source file the VFS holds under the directory that the
+    ///   walk didn't find is `Deleted`, so a rescan repairs a missed deletion.
+    ///   A modified directory changes no file's text.
     /// - A deleted path the VFS holds no file at names every file the VFS
     ///   holds under it.
     /// - A created or modified file the VFS doesn't hold is taken only when
@@ -198,6 +227,7 @@ impl Vfs {
         durability: impl Fn(&Path) -> FileDurability,
     ) -> DiskValidation {
         let DiskStage {
+            reader,
             events,
             mut reads,
             settled,
@@ -211,7 +241,7 @@ impl Vfs {
             .filter(|path| !path.ancestors().any(|ancestor| settled.contains(ancestor)))
             .cloned()
             .collect();
-        let expanded = self.expand(events);
+        let expanded = self.expand(events, &reader);
         let count = expanded.len() as u64;
         let events = coalesce(expanded);
         let mut validation = DiskValidation {
@@ -242,15 +272,15 @@ impl Vfs {
 
     /// Each staged event as the file events it stands for, a path the VFS
     /// must not intern left out.
-    fn expand(&self, events: Vec<Staged>) -> Vec<RawFileEvent> {
+    fn expand(&self, events: Vec<Staged>, reader: &DiskReader) -> Vec<RawFileEvent> {
         let mut out = Vec::with_capacity(events.len());
         for staged in events {
-            let (event, admitted) = match staged {
+            let (event, admitted, held_at_plan) = match staged {
                 Staged::Rescan { dir, walk } => {
-                    self.rescan(&dir, &walk, &mut out);
+                    self.rescan(&dir, &walk, reader, &mut out);
                     continue;
                 }
-                Staged::Path { event, admitted } => (event, admitted),
+                Staged::Path { event, admitted, held } => (event, admitted, held),
             };
             let held = self.held(&event.path);
             match event.kind {
@@ -262,7 +292,7 @@ impl Vfs {
                 }
                 ChangeKind::Deleted => out.push(event),
                 ChangeKind::Created | ChangeKind::Modified => {
-                    if admitted || held.is_some_and(|f| !self.is_deleted(f)) {
+                    if admitted || (held_at_plan && held.is_some_and(|f| !self.is_deleted(f))) {
                         out.push(event);
                     }
                 }
@@ -272,14 +302,16 @@ impl Vfs {
     }
 
     /// The events a rescan of the directory `dir` makes: every admitted
-    /// source file `walk` found under it, and a deletion of each file the
-    /// VFS holds under it that a complete walk didn't find.
-    fn rescan(&self, dir: &Path, walk: &Walk, out: &mut Vec<RawFileEvent>) {
+    /// source file `walk` found under it, and a deletion of each admitted
+    /// file the VFS holds under it that a complete walk didn't find. A
+    /// source-only walk cannot prove absence of an excluded or non-source
+    /// path that it skipped.
+    fn rescan(&self, dir: &Path, walk: &Walk, reader: &DiskReader, out: &mut Vec<RawFileEvent>) {
         let found: FxHashSet<&Path> = walk.files.iter().map(PathBuf::as_path).collect();
         if walk.complete {
             out.extend(
                 self.known_under(dir)
-                    .filter(|path| !found.contains(path.as_path()))
+                    .filter(|path| admitted_source(reader, path) && !found.contains(path.as_path()))
                     .map(|path| RawFileEvent {
                         path,
                         kind: ChangeKind::Deleted,
@@ -319,8 +351,9 @@ impl Vfs {
         if kind == ChangeKind::Deleted {
             return Ok(self.delete(&path, durability));
         }
-        // Every non-deletion was read in the stage, including paths the VFS
-        // may hold despite their extension. Never read a newer revision here.
+        // Every expanded non-deletion was read in the stage, including
+        // live paths held when the stage was planned despite their extension
+        // or exclusion. Never read a newer revision here.
         let Some(read) = read else { return Err(path) };
         let read = match read {
             Ok(read) => read,
@@ -395,7 +428,7 @@ impl Vfs {
 /// Whether the file at `path` is a Java, Kotlin or Groovy source file the
 /// reader admits.
 fn admitted_source(reader: &DiskReader, path: &Path) -> bool {
-    FileLanguage::from_path(path) != FileLanguage::Unknown && reader.admits_path(path)
+    FileLanguage::from_path(path) != FileLanguage::Unknown && reader.admits_file_path(path)
 }
 
 /// What walking a directory for source files found.
@@ -475,11 +508,129 @@ mod tests {
         let file = vfs.intern_file(&path, FileLanguage::Unknown);
         vfs.load_file(file).unwrap();
         std::fs::write(&path, "staged").unwrap();
-        let stage = DiskStage::read(&vfs.disk_reader(), &[event(&path, ChangeKind::Modified)]);
+        let stage = vfs.prepare_disk_stage(&[event(&path, ChangeKind::Modified)]).read();
         std::fs::write(&path, "later").unwrap();
         let changes = vfs.apply_disk_stage(stage, |_| FileDurability::Medium).changes;
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].new_content.as_ref(), "staged");
+    }
+
+    #[test]
+    fn staging_reads_only_admitted_or_held_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let normal = java(root, "Normal.java", "class Normal {}");
+        let hidden = java(root, ".git/Hidden.kt", "class Hidden");
+        let excluded = java(root, ".git/Held.java", "class Held {}");
+        let unrelated = java(root, "notes.txt", "not source");
+        let held = java(root, "held.txt", "previous");
+        let directory = root.join("directory");
+        std::fs::create_dir(&directory).unwrap();
+        let mut vfs = Vfs::new();
+        let held_id = vfs.intern_file(&held, FileLanguage::Unknown);
+        let excluded_id = vfs.intern_file(&excluded, FileLanguage::Java);
+        vfs.load_file(held_id).unwrap();
+        vfs.load_file(excluded_id).unwrap();
+        std::fs::write(&held, "staged").unwrap();
+        std::fs::write(&excluded, "class Staged {}").unwrap();
+        let events: Vec<_> = [&normal, &hidden, &excluded, &unrelated, &held, &directory]
+            .into_iter()
+            .map(|path| event(path, ChangeKind::Modified))
+            .collect();
+        let stage = vfs.prepare_disk_stage(&events).read();
+        assert_eq!(stage.reads.len(), 3);
+        for path in [&normal, &excluded, &held] {
+            assert!(stage.reads.contains_key(path), "missing staged read for {path:?}");
+        }
+        for path in [&hidden, &unrelated] {
+            assert!(!stage.reads.contains_key(path), "unadmitted read for {path:?}");
+        }
+        std::fs::write(&held, "later").unwrap();
+        let validation = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
+        assert!(validation.unread.is_empty());
+        assert_eq!(validation.changes.len(), 3);
+        assert_eq!(vfs.content(held_id).as_ref(), "staged");
+        assert_eq!(vfs.content(excluded_id).as_ref(), "class Staged {}");
+        assert!(vfs.lookup(&hidden).is_none());
+        assert!(vfs.lookup(&unrelated).is_none());
+    }
+
+    #[test]
+    fn rescan_does_not_infer_deletion_of_unadmitted_held_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let excluded = java(root, ".git/Held.java", "class Held {}");
+        let unrelated = java(root, "held.txt", "previous");
+        let missing = java(root, "Gone.kt", "class Gone");
+        let mut vfs = Vfs::new();
+        let excluded_id = loaded(&mut vfs, &excluded);
+        let unrelated_id = vfs.intern_file(&unrelated, FileLanguage::Unknown);
+        vfs.load_file(unrelated_id).unwrap();
+        let missing_id = vfs.intern_file(&missing, FileLanguage::Kotlin);
+        vfs.load_file(missing_id).unwrap();
+        std::fs::remove_file(&missing).unwrap();
+        let changes = vfs.validate_disk_events(&[event(root, ChangeKind::Created)], |_| FileDurability::Medium).changes;
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].file, missing_id);
+        assert_eq!(changes[0].kind, ChangeKind::Deleted);
+        assert!(!vfs.is_deleted(excluded_id));
+        assert!(!vfs.is_deleted(unrelated_id));
+        // An explicit deletion of the containing directory still applies to
+        // every held file, including those outside source discovery.
+        std::fs::remove_dir_all(root).unwrap();
+        let deleted = vfs.validate_disk_events(&[event(root, ChangeKind::Deleted)], |_| FileDurability::Medium).changes;
+        assert_eq!(deleted.len(), 2);
+        assert!(vfs.is_deleted(excluded_id));
+        assert!(vfs.is_deleted(unrelated_id));
+    }
+
+    #[test]
+    fn rescan_applies_captured_file_admission_without_rechecking_path_type() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let path = java(root, "Gone.java", "class Gone {}");
+        let mut exclusions = ExclusionSet::new();
+        exclusions.add_project_ignores(["Gone.java/".to_owned()]);
+        let mut vfs = Vfs::new().with_exclusion_set(exclusions);
+        let file = loaded(&mut vfs, &path);
+        assert!(vfs.disk_reader().admits_file_path(&path));
+        std::fs::remove_file(&path).unwrap();
+        let stage = vfs.prepare_disk_stage(&[event(root, ChangeKind::Created)]).read();
+        // A later type change cannot determine which absent file paths this
+        // earlier source-only walk had admitted.
+        std::fs::create_dir(&path).unwrap();
+        assert!(!vfs.disk_reader().admits_path(&path));
+        let validation = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
+        assert!(validation.unread.is_empty());
+        assert_eq!(validation.changes.len(), 1);
+        assert_eq!(validation.changes[0].file, file);
+        assert_eq!(validation.changes[0].kind, ChangeKind::Deleted);
+    }
+
+    #[test]
+    fn staging_leaves_unadmitted_paths_interned_after_planning() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = [
+            java(tmp.path(), ".git/Hidden.kt", "class Hidden"),
+            java(tmp.path(), "notes.txt", "old"),
+        ];
+        let mut vfs = Vfs::new();
+        let events: Vec<_> = paths.iter().map(|path| event(path, ChangeKind::Modified)).collect();
+        let plan = vfs.prepare_disk_stage(&events);
+        let stage = plan.read();
+        assert!(stage.reads.is_empty());
+        let files: Vec<_> = paths.iter().map(|path| {
+            let file = vfs.intern_file(path, FileLanguage::from_path(path));
+            std::fs::write(path, "new").unwrap();
+            vfs.load_file(file).unwrap();
+            file
+        }).collect();
+        let validation = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
+        assert!(validation.unread.is_empty());
+        assert!(validation.changes.is_empty());
+        for file in files {
+            assert_eq!(vfs.content(file).as_ref(), "new", "late file {file:?}");
+        }
     }
 
     fn validate(vfs: &mut Vfs, events: impl AsRef<[RawFileEvent]>) -> Vec<(PathBuf, ChangeKind)> {
@@ -569,6 +720,7 @@ mod tests {
         let mut vfs = Vfs::new();
         let id = loaded(&mut vfs, &file);
         let stage = DiskStage {
+            reader: vfs.disk_reader(),
             events: vec![Staged::Rescan {
                 dir: root,
                 walk: Walk {
@@ -635,7 +787,7 @@ mod tests {
         std::fs::write(&opened, "class Opened { int disk; }").unwrap();
         std::fs::write(&saved, "class Saved { int disk; }").unwrap();
 
-        let stage = DiskStage::read(&vfs.disk_reader(), &[event(root, ChangeKind::Created)]);
+        let stage = vfs.prepare_disk_stage(&[event(root, ChangeKind::Created)]).read();
         vfs.set_overlay(opened_id, "class Opened { int editor; }");
         let validation = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
 
@@ -662,7 +814,7 @@ mod tests {
         loaded(&mut vfs, &other);
         std::fs::write(&edited, "class Edited { int staged; }").unwrap();
         std::fs::write(&other, "class Other { int staged; }").unwrap();
-        let mut stage = DiskStage::read(&vfs.disk_reader(), &[event(root, ChangeKind::Created)]);
+        let mut stage = vfs.prepare_disk_stage(&[event(root, ChangeKind::Created)]).read();
 
         std::fs::write(&edited, "class Edited { int later; }").unwrap();
         let created = java(root, "src/Created.java", "class Created {}");

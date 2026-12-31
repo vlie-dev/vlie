@@ -125,7 +125,10 @@ fn folders_of(
     let argument = match arguments {
         [] => return Ok(state.roots.clone()),
         [argument] => argument,
-        _ => return Err(ResponseError::new(ErrorCode::INVALID_PARAMS, "expected at most one document URI")),
+        _ => return Err(ResponseError::new(
+            ErrorCode::INVALID_PARAMS,
+            "expected at most one document URI",
+        )),
     };
     let path = argument
         .as_str()

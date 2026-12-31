@@ -7,9 +7,10 @@
 //! A handler that unwinds while it applies a document change may have applied
 //! none, some or all of it, so the server no longer knows that the text it
 //! holds is the client's. A document is therefore poisoned before its change
-//! starts and cleared only once the change has finished: a panic, a
-//! cancellation leave it poisoned, and a `didOpen` whose parameters don't
-//! decode cannot clear a poisoned document. While it is, its requests are answered `-32801 ContentModified`
+//! starts and cleared only once the change has finished. A panic,
+//! cancellation, or rejected malformed edit leaves it poisoned. A
+//! `didOpen` whose parameters don't decode cannot clear a poisoned
+//! document. While it is poisoned, requests receive `-32801 ContentModified`
 //! and its `didChange` is dropped, because a ranged change means nothing
 //! against an unknown text. `didClose` still runs, and only a finished
 //! `didOpen` clears the document.

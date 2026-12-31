@@ -243,6 +243,65 @@ fn resolved_actions_filter_diagnostics_and_preference_like_offered_actions() {
 }
 
 #[test]
+fn diagnostic_markup_is_downgraded_to_plain_text_for_unsupported_clients() {
+    let markup = json!({"kind": "markdown", "value": "**name** `value`"});
+    let plain = json!({"kind": "plaintext", "value": "**literal**"});
+    let messages = json!([
+        {"message": markup},
+        {"message": plain},
+        {"message": "already plain"}
+    ]);
+    let expected = json!([
+        {"message": "name value"},
+        {"message": "**literal**"},
+        {"message": "already plain"}
+    ]);
+
+    let pushed = filtered(
+        None,
+        "textDocument/publishDiagnostics",
+        json!({"diagnostics": messages}),
+    );
+    assert_eq!(pushed["diagnostics"], expected);
+
+    for markup_support in [false, true] {
+        let capabilities = json!({"textDocument": {
+            "diagnostic": {"markupMessageSupport": markup_support, "relatedDocumentSupport": true},
+            "codeAction": {"codeActionLiteralSupport": {}}
+        }});
+        let expected = if markup_support { &messages } else { &expected };
+        let pulled = filtered(
+            Some(capabilities.clone()),
+            "textDocument/diagnostic",
+            json!({"kind": "full", "items": messages,
+                "relatedDocuments": {"file:///B.java": {"kind": "full", "items": messages}}
+            }),
+        );
+        assert_eq!(pulled["items"], *expected, "markup support {markup_support}");
+        assert_eq!(pulled["relatedDocuments"]["file:///B.java"]["items"], *expected,
+            "markup support {markup_support}");
+        let workspace = filtered(
+            Some(capabilities.clone()),
+            "workspace/diagnostic",
+            json!({"items": [{"kind": "full", "items": messages}]}),
+        );
+        assert_eq!(workspace["items"][0]["items"], *expected, "markup support {markup_support}");
+        let action = filtered(
+            Some(capabilities.clone()),
+            "textDocument/codeAction",
+            json!([{"title": "Fix", "diagnostics": messages}]),
+        );
+        assert_eq!(action[0]["diagnostics"], *expected, "markup support {markup_support}");
+        let resolved = filtered(
+            Some(capabilities),
+            "codeAction/resolve",
+            json!({"title": "Fix", "diagnostics": messages}),
+        );
+        assert_eq!(resolved["diagnostics"], *expected, "markup support {markup_support}");
+    }
+}
+
+#[test]
 fn dynamic_registration_is_scoped_to_the_actual_feature_path() {
     let negotiated = Negotiated::of(&json!({"textDocument.hover": {"dynamicRegistration": true}}));
     assert!(!negotiated.registers_dynamically(&["textDocument", "hover"]));

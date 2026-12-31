@@ -318,7 +318,7 @@ Only the LSP main loop or the CLI main thread mutates inputs via
 bootstrap, and project reloads); read-only request handlers clone
 `VlieDatabase` directly rather than using a `Snapshot<T>` wrapper
 (`REQ-1031`, `REQ-8302`). LSP request handlers
-(`crates/vlie-lsp/src/executor.rs::on_snapshot` taking
+(`crates/vlie-lsp/src/executor/requests.rs::on_snapshot` taking
 `Fn(&VlieDatabase)`) and service functions (`vlie-service` taking
 `&dyn Db`) receive immutable references, enforcing `REQ-1031` and
 `REQ-1230` at compile time while only the LSP main loop or CLI main

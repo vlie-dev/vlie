@@ -97,9 +97,10 @@ impl Drop for Registered {
     fn drop(&mut self) {
         let mut handles = self.ongoing.0.lock();
         handles.remove(&self.id);
-        // Reclaim the capacity of a burst as its requests finish, with
-        // geometrically spaced shrinks so the total work stays linear.
-        if handles.len().saturating_mul(4) < handles.capacity() {
+        // Retain a small allocation for ordinary sequential requests.
+        // Reclaim the capacity of a burst with geometrically spaced
+        // shrinks so the total work stays linear.
+        if handles.capacity() > 64 && handles.len().saturating_mul(4) < handles.capacity() {
             handles.shrink_to_fit();
         }
     }
@@ -154,12 +155,17 @@ where
     fn notify(&mut self, notification: AnyNotification) -> ControlFlow<async_lsp::Result<()>> {
         if notification.method == "$/cancelRequest" {
             if !notification.params.is_object() {
-                tracing::warn!("ignored malformed $/cancelRequest; supply an object with a request ID");
+                tracing::warn!(
+                    "ignored malformed $/cancelRequest; supply an object with a request ID"
+                );
                 return ControlFlow::Continue(());
             }
             match serde_json::from_value::<CancelParams>(notification.params) {
                 Ok(params) => self.ongoing.cancel(&params.id),
-                Err(error) => tracing::warn!(%error, "ignored malformed $/cancelRequest; supply a request ID"),
+                Err(error) => tracing::warn!(
+                    %error,
+                    "ignored malformed $/cancelRequest; supply a request ID"
+                ),
             }
             return ControlFlow::Continue(());
         }
@@ -207,6 +213,15 @@ mod tests {
     #[test]
     fn finished_requests_release_their_registrations() {
         let ongoing = Ongoing::default();
+        let (handle, _) = AbortHandle::new_pair();
+        drop(ongoing.track(async_lsp::RequestId::Number(0), handle));
+        let capacity = ongoing.0.lock().capacity();
+        assert!(capacity > 0, "a completed request discarded its small allocation");
+        for id in 1..16 {
+            let (handle, _) = AbortHandle::new_pair();
+            drop(ongoing.track(async_lsp::RequestId::Number(id), handle));
+            assert_eq!(ongoing.0.lock().capacity(), capacity, "request {id}");
+        }
         let mut live = Vec::new();
         for id in 0..1_000 {
             let (handle, registration) = AbortHandle::new_pair();
@@ -223,7 +238,7 @@ mod tests {
         drop(live);
         let handles = ongoing.0.lock();
         assert!(handles.is_empty());
-        assert_eq!(handles.capacity(), 0);
+        assert!(handles.capacity() > 0 && handles.capacity() <= 64);
     }
 
     /// A duplicate ID is malformed; it must not dispatch another handler

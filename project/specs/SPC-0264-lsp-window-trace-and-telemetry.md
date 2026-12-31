@@ -30,7 +30,7 @@ states:
 | Field          | Value                                                                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                                      |
-| Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `sync.rs`, `crates/vlie-common/src/context.rs`, and `crates/vlied/src/logging.rs` (`init`) |
+| Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/vlie-common/src/context.rs`, and `crates/vlied/src/logging.rs` (`init`) |
 
 All LSP window channels (`window/logMessage`, `window/showMessage`,
 `window/showMessageRequest`, `window/showDocument`, work-done progress,
@@ -41,7 +41,16 @@ stderr/`ClientLog` tracing pipeline are implemented.
 
 LSP 3.18 wire definitions:
 [window features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#windowFeatures),
-[work-done progress](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workDoneProgress).
+[work-done progress](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workDoneProgress),
+[set trace](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#setTrace),
+[log trace](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#logTrace),
+[telemetry/event](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#telemetry_event),
+[window/showMessage](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessage),
+[window/showMessageRequest](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessageRequest),
+[window/logMessage](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_logMessage),
+[window/showDocument](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showDocument),
+[window/workDoneProgress/create](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_workDoneProgress_create),
+[window/workDoneProgress/cancel](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_workDoneProgress_cancel).
 
 This specification defines how `vlie lsp` communicates out-of-band
 status, failures, prompts, progress, logs, traces, and opt-in telemetry
@@ -89,7 +98,7 @@ The LSP bridge logs reconnects to its own stderr and ends work-done
 progress from a lost daemon connection before replaying the editor state
 (SPC-0755).
 
-- **Sessions of one process (`logging.rs::Scope`)**: The daemon serves
+- **Sessions of one process (`logging/scope.rs::Scope`)**: The daemon serves
   several sessions in one process (`SPC-0755`). Each session has a
   `Scope`, which carries the session's stderr and is the context
   (`vlie_common::context`) of the threads that work for it. Work that a

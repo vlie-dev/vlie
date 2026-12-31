@@ -56,6 +56,12 @@ generated code-action edits and override stubs.
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[textDocument/formatting](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_formatting),
+[range and multiple-range formatting](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_rangeFormatting),
+[textDocument/onTypeFormatting](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_onTypeFormatting),
+[textDocument/willSaveWaitUntil](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_willSaveWaitUntil).
+
 This specification defines Vlie's formatter architecture: the
 `FormatElement` intermediate representation, lossless comment
 attachment, the language-agnostic Wadler-Lindig printer, the Java and

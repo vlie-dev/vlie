@@ -57,7 +57,9 @@ states:
 ## Scope
 
 LSP 3.18 wire definitions:
-[code actions](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
+[code actions](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction),
+[codeAction/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeAction_resolve),
+[workspace edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceEdit).
 
 This specification defines the code-action and quick-fix engine: the
 `FixProvider` registry in `vlie-service`, the shared `ImportBlock` model

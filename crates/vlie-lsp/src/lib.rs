@@ -5,9 +5,10 @@
 //!
 //! Requests pass eight middleware layers before the router, in this order:
 //! tracing, lifecycle, the client-process monitor, partial results,
-//! catch-unwind, concurrency, Salsa cancellation, and priority. Tracing, the client-process monitor, and
-//! catch-unwind come from `async-lsp`; lifecycle, concurrency, cancellation,
-//! priority, and the typed router are Vlie's own.
+//! catch-unwind, concurrency, Salsa cancellation, and priority. Tracing,
+//! the client-process monitor, and catch-unwind come from `async-lsp`;
+//! lifecycle, partial results, concurrency, cancellation, priority, and
+//! the typed router are Vlie's own.
 //!
 //! # Testing
 //!
@@ -22,7 +23,7 @@
 //! | Canonical paths share a usage collection permit. | concurrency or cancellation | REQ-0773 | `usages::tests::collectors_share_a_permit_for_canonical_workspace_roots` |
 //! | A second process waits for a held workspace collection permit. | concurrency or cancellation | REQ-0773 | `usages::tests::collectors_wait_for_the_same_workspace_across_processes` |
 //! | Interactive requests answer while shared background permits are occupied by snapshot and disk jobs. | concurrency or cancellation | REQ-1300 | `priority::tests::interactive_requests_answer_while_jobs_and_a_disk_job_run` |
-//! | A descriptorless platform fault is announced once until it clears. | a pure data structure or algorithm | REQ-7514 | `delivery::tests::missing_platform_notice_is_delivered_once_until_the_fault_clears` |
+//! | A descriptorless platform fault is announced once until it clears. | a pure data structure or algorithm | REQ-7514 | `delivery::configuration::tests::missing_platform_notice_is_delivered_once_until_the_fault_clears` |
 //! | A slow parse in warm-up or declaration hashing stays capped on a subsequent pull. | incremental recomputation | REQ-8742 | `delivery::tests::pull_after_slow_warm_keeps_syntax_cap` |
 //! | A shutdown flush waits for pending membership discovery before taking its snapshot. | concurrency or cancellation | REQ-9895 | `executor::reruns::tests::a_shutdown_flush_waits_for_membership_discovery` |
 //! | Storage replacement ends an in-run snapshot sequence and permits fresh work. | concurrency or cancellation | REQ-9897 | `executor::resuming::tests::a_storage_rebuild_refuses_in_run_reads_but_allows_fresh_work` |
@@ -35,7 +36,7 @@
 //! | Loss of watch events recovers external configuration, build freshness, and source membership. | concurrency or cancellation | REQ-8633 | `watch::tests::watch_coverage_overflow_rereads_external_configuration` |
 //! | A connection reattaching to an orphaned workspace reestablishes coverage. | concurrency or cancellation | REQ-9862 | `server::membership::tests::watch_coverage_reattaches_orphaned_workspace` |
 //! | Partial push diagnostic reports carry the marker on their items. | an error path that no source file can reach | REQ-1228 | `delivery::push::tests::partial_diagnostic_delivery_marks_published_items` |
-//! | Partial pull reports differ from complete reports even when their findings agree. | an error path that no source file can reach | REQ-1228 | `delivery::tests::partial_diagnostic_delivery_marks_each_item_and_changes_result_identity` |
+//! | Partial pull reports differ from complete reports even when their findings agree. | an error path that no source file can reach | REQ-1228 | `delivery::pull::tests::partial_diagnostic_delivery_marks_each_item_and_changes_result_identity` |
 //! | Precomputed reports respect the severity floor. | configuration, project-model or command-line parsing | REQ-3200 | `diagnostics::tests::precomputed_findings_respect_the_configured_severity_floor` |
 //! | A partial view marks the combined file report. | an error path that no source file can reach | REQ-1228 | `diagnostics::tests::one_partial_view_marks_the_entire_file_report` |
 //! | The one edit a notification's changes reduce to gives the text they give one by one. | a pure data structure or algorithm | REQ-8019 | `document::tests::a_batch_of_changes_reduces_to_one_edit` |
@@ -72,8 +73,8 @@
 //! | A compilation view's edit carries the physical document's version and encoded ranges. | a pure data structure or algorithm | REQ-8761 | `edits::tests::edit_context_versions_every_compilation_view` |
 //! | Byte positions inside characters and CRLF map to valid protocol coordinates. | a pure data structure or algorithm | REQ-9815 | `position::tests::byte_positions_inside_characters_and_crlf_clamp` |
 //! | Unread disk events are retained for discovery. | an error path that no source file can reach | REQ-9868 | `disk_sync::tests::unread_disk_events_are_retained_for_discovery` |
-//! | File-operation notifications obey the same validated disk rules as watcher events. | incremental recomputation | REQ-9868 | `workspace::tests::file_operations_share_disk_validation` |
-//! | Post-index disk rereads keep another connection's overlay authoritative. | concurrency or cancellation | REQ-1085 | `workspace::tests::resync_after_indexing_preserves_another_connections_overlay` |
+//! | File-operation notifications obey the same validated disk rules as watcher events. | incremental recomputation | REQ-9868 | `workspace::protocol::tests::file_operations_share_disk_validation` |
+//! | Post-index disk rereads keep another connection's overlay authoritative. | concurrency or cancellation | REQ-1085 | `workspace::replay::tests::resync_after_indexing_preserves_another_connections_overlay` |
 //! | A delayed sync acceptance after folder removal starts no build. | concurrency or cancellation | REQ-9824 | `sync::tests::a_delayed_sync_acceptance_cannot_start_after_folder_removal` |
 //! | A pending file operation defers the whole request handler and releases it on settlement. | concurrency or cancellation | REQ-9868 | `session::actor::tests::a_file_operation_barrier_defers_the_whole_handler` |
 //! | A failed rescan releases waiting requests only for its generation. | an error path that no source file can reach | REQ-9868 | `disk_sync::rescan::tests::a_failed_rescan_releases_only_requests_of_its_generation` |

@@ -226,7 +226,10 @@ fn multiline(state: &ServerState) -> bool {
 
 fn unsupported_format(state: &ServerState) -> Option<ResponseError> {
     state.client.filter().negotiated().semantic_format_unsupported.then(|| {
-        ResponseError::new(ErrorCode::REQUEST_FAILED, "the client declares no supported semantic token format")
+        ResponseError::new(
+            ErrorCode::REQUEST_FAILED,
+            "the client declares no supported semantic token format",
+        )
     })
 }
 

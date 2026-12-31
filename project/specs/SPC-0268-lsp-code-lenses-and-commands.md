@@ -38,7 +38,9 @@ registry (`workspace/executeCommand`), and server-applied edits
 LSP 3.18 wire definitions:
 [code lenses](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeLens),
 [execute command](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_executeCommand),
-[apply edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_applyEdit).
+[apply edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_applyEdit),
+[codeLens/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_resolve),
+[workspace/codeLens/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_refresh).
 
 This specification defines the code lenses `vlie-lsp` displays above
 Java and Kotlin declarations, the commands advertised through

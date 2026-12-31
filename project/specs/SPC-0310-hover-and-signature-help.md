@@ -85,9 +85,12 @@ the requesting file's `ClassViewKey` (`symbol_view` / `view_of`), while
 Both `textDocument/hover` and `textDocument/signatureHelp` register
 dynamically at `AvailabilityLevel::OpenFilesParsed`
 (`crates/vlie-lsp/src/registration.rs`). `CapabilityFilter::apply`
-downgrades Markdown `MarkupContent` to plain text when the client omits
-`"markdown"` from `textDocument.hover.contentFormat` or
-`textDocument.signatureHelp.signatureInformation.documentationFormat`.
+selects the first supported markup format in the client's
+`textDocument.hover.contentFormat` or
+`textDocument.signatureHelp.signatureInformation.documentationFormat`
+list, independently for each feature. If the first supported format is
+`plaintext`, or the client lists no supported format, Markdown content
+is rendered as plain text with its Markdown syntax removed.
 
 ## Behaviour
 

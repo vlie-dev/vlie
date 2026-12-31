@@ -143,10 +143,16 @@ impl Drop for StreamGuard {
         let mut streams = self.streams.0.lock();
         streams.tokens.remove(&self.token);
         streams.requests.remove(&self.id);
-        if streams.tokens.len().saturating_mul(4) < streams.tokens.capacity() {
+        // Keep small allocations for later sequential requests and shrink
+        // geometrically only once a burst has made either map large.
+        if streams.tokens.capacity() > 64
+            && streams.tokens.len().saturating_mul(4) < streams.tokens.capacity()
+        {
             streams.tokens.shrink_to_fit();
         }
-        if streams.requests.len().saturating_mul(4) < streams.requests.capacity() {
+        if streams.requests.capacity() > 64
+            && streams.requests.len().saturating_mul(4) < streams.requests.capacity()
+        {
             streams.requests.shrink_to_fit();
         }
     }
@@ -318,6 +324,35 @@ mod tests {
         type Result = Value;
         const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/stream");
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+    }
+
+    #[test]
+    fn finished_streams_reuse_small_allocations_and_reclaim_bursts() {
+        use super::{ProgressToken, RequestId, Streams};
+
+        let streams = Streams::default();
+        let register = |id| {
+            streams.register(
+                ProgressToken::Int(id), "textDocument/references", RequestId::Number(id),
+            ).unwrap()
+        };
+        drop(register(0));
+        let capacities = {
+            let active = streams.0.lock();
+            (active.tokens.capacity(), active.requests.capacity())
+        };
+        assert!(capacities.0 > 0 && capacities.1 > 0, "{capacities:?}");
+        for id in 1..16 {
+            drop(register(id));
+            let active = streams.0.lock();
+            assert_eq!((active.tokens.capacity(), active.requests.capacity()), capacities, "stream {id}");
+        }
+        let burst: Vec<_> = (0..1000).map(register).collect();
+        drop(burst);
+        let active = streams.0.lock();
+        assert!(active.tokens.is_empty() && active.requests.is_empty());
+        assert!((1..=64).contains(&active.tokens.capacity()));
+        assert!((1..=64).contains(&active.requests.capacity()));
     }
 
     /// Completing the handler releases its cancellation handle before the

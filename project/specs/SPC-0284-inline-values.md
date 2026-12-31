@@ -17,6 +17,10 @@ states: [REQ-9853, REQ-9854, REQ-1358]
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[textDocument/inlineValue](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlineValue),
+[workspace/inlineValue/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_inlineValue_refresh).
+
 This specification owns the LSP inline-value feature
 (`textDocument/inlineValue` and `workspace/inlineValue/refresh`), which
 identifies local variables and parameters in scope for a debugger to

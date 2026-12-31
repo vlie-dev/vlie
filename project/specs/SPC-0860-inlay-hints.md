@@ -29,7 +29,9 @@ states:
 ## Scope
 
 LSP 3.18 wire definitions:
-[inlay hints](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlayHint).
+[inlay hints](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlayHint),
+[inlayHint/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#inlayHint_resolve),
+[workspace/inlayHint/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_inlayHint_refresh).
 
 This specification defines `textDocument/inlayHint` and
 `inlayHint/resolve` for Java and Kotlin: inferred type hints on untyped

@@ -28,7 +28,7 @@ states:
 | Field          | Value                                                                                                                                                       |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                 |
-| Owning modules | `crates/vlie-service/src/diagnostics.rs`, `crates/vlie-service/src/diagnostics/cache.rs`, `crates/vlie-lsp/src/delivery.rs`, `diagnostics.rs`, `refresh.rs` |
+| Owning modules | `crates/vlie-service/src/diagnostics.rs`, `crates/vlie-service/src/diagnostics/cache.rs`, `crates/vlie-lsp/src/delivery.rs`, `delivery/`, `diagnostics.rs`, `diagnostics/`, `refresh.rs` |
 
 Pull diagnostics (`textDocument/diagnostic`, `workspace/diagnostic`,
 `workspace/diagnostic/refresh`), debounced push diagnostics
@@ -42,7 +42,9 @@ implemented in `crates/vlie-lsp`.
 LSP 3.18 wire definitions:
 [push diagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics),
 [document diagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_diagnostic),
-[workspace diagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_diagnostic).
+[workspace diagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_diagnostic),
+[pull diagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_pullDiagnostics),
+[workspace/diagnostic/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#diagnostic_refresh).
 
 This specification defines how `vlie-lsp` delivers diagnostics to LSP
 3.18.0 clients in pull or push mode from one shared diagnostic
@@ -154,10 +156,13 @@ flowchart LR
   same `resultId`.
 - **Markdown messages (`REQ-9877`)**: When the pull client declares
   `textDocument.diagnostic.markupMessageSupport`,
-  `diagnostics::markdown_message` escapes template prose
+  `diagnostics::message::markdown_message` escapes template prose
   and wraps each interpolated argument in a CommonMark code span
   (stripping surrounding single quotes from placeholders such as
-  `'{0}'`). Push reports carry plain-text messages.
+  `'{0}'`). Push reports and pull clients without markup support carry
+  plain-text messages. The capability filter renders the Markdown content
+  of a diagnostic to plain text, including diagnostics listed in code
+  actions, while preserving literal plaintext messages.
 
 ### Working-set scope
 
@@ -338,7 +343,8 @@ module is in the working set (`ServerState::file_in_working_set`,
   schedules a publish of the open documents, which replaces that report
   with the merged one.
 - **Compilation-level diagnostics
-  (`diagnostics.rs::compilation_reports`, `REQ-9997`, `REQ-9907`)**:
+  (`diagnostics/descriptors.rs::compilation_reports`, `REQ-9997`,
+  `REQ-9907`)**:
   Position-less module diagnostics from
   `vlie_service::diagnostics::report_compilations` are delivered on each
   module's build descriptor (`pom.xml`, Gradle build file, or
@@ -368,7 +374,7 @@ module is in the working set (`ServerState::file_in_working_set`,
   modes. `-Werror` (`J33002`) is intentionally omitted because delivery
   does not evaluate compilation-wide warning totals.
 - **Stale-model diagnostic (`staleness.rs`,
-  `diagnostics.rs::descriptor_reports`, `REQ-1132`)**: A
+  `diagnostics/descriptors.rs::descriptor_reports`, `REQ-1132`)**: A
   `"model freshness"` disk job computes each workspace folder's
   `check_model` (`SPC-0160`) when indexing installs a scan, when a path
   its build inputs cover changes, after complete watch coverage recovery

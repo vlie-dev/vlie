@@ -17,6 +17,10 @@ states: [REQ-9844, REQ-9845]
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[textDocument/documentColor](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_documentColor),
+[textDocument/colorPresentation](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_colorPresentation).
+
 This specification owns `textDocument/documentColor` and
 `textDocument/colorPresentation` for Java and Kotlin source files.
 

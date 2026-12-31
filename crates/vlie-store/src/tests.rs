@@ -98,6 +98,48 @@ fn review_malformed_version_record_quarantines_store_before_pruning() {
     assert!(store.is_corrupt());
 }
 
+/// A malformed timestamp is corruption even when its version suffix is valid.
+#[test]
+fn malformed_version_timestamp_quarantines_store_before_pruning() {
+    for value in [vec![], vec![0; 7], vec![0; 9]] {
+        let (_dir, store) = store();
+        for version in 1..=4u32 {
+            store.use_table_version(Table::Stubs, version).unwrap();
+            store.write(|w| w.put(Table::Stubs, b"entry", &version)).unwrap();
+        }
+        let prefix = format!("{META_USED}{}:", Table::Stubs.name());
+        let key = [prefix.as_bytes(), &1u32.to_be_bytes()].concat();
+        store.write(|w| {
+            store.meta().put(w.txn, &key, &value)?;
+            Ok(())
+        }).unwrap();
+        assert!(matches!(store.use_table_version(Table::Stubs, 5), Err(StoreError::Corrupt { table: "meta" })), "timestamp length {}", value.len());
+        assert!(store.is_corrupt(), "timestamp length {}", value.len());
+    }
+}
+
+/// Live inspection must report malformed metadata as corruption, without
+/// publishing partial table counts or version timestamps.
+#[test]
+fn inspect_reports_malformed_version_metadata_as_corrupt() {
+    for (suffix, value) in [(vec![], 0u64.to_le_bytes().to_vec()), (1u32.to_be_bytes().to_vec(), vec![0; 7])] {
+        let (dir, store) = store();
+        store.use_table_version(Table::Stubs, 1).unwrap();
+        store.write(|w| w.put(Table::Stubs, b"entry", &1u32)).unwrap();
+        let prefix = format!("{META_USED}{}:", Table::Stubs.name());
+        let key = [prefix.as_bytes(), &suffix].concat();
+        store.write(|w| {
+            store.meta().put(w.txn, &key, &value)?;
+            Ok(())
+        }).unwrap();
+        let status = inspect(dir.path()).unwrap();
+        assert!(status.corrupt, "suffix length {}, timestamp length {}", suffix.len(), value.len());
+        assert!(status.tables.is_empty(), "suffix length {}, timestamp length {}", suffix.len(), value.len());
+        assert!(status.writer_version.is_none() && status.last_compaction.is_none(), "suffix length {}, timestamp length {}", suffix.len(), value.len());
+        assert!(store.is_corrupt(), "suffix length {}, timestamp length {}", suffix.len(), value.len());
+    }
+}
+
 #[test]
 fn invalid_archive_with_valid_checksum_quarantines_store() {
     let (_dir, store) = store();

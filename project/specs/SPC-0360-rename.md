@@ -29,6 +29,12 @@ states:
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[textDocument/prepareRename](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_prepareRename),
+[textDocument/rename](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_rename),
+[workspace edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceEdit),
+[workspace/willRenameFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willRenameFiles).
+
 This specification defines symbol rename across Java and Kotlin source
 files in a workspace: validating eligibility and target names, detecting
 declaration and shadowing collisions, rewriting declarations and

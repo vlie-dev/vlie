@@ -103,7 +103,17 @@ LSP 3.18 wire definitions:
 [server lifecycle](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#lifeCycleMessages),
 [position](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#position),
 [partial results](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#partialResults),
-[text document synchronization](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_synchronization).
+[text document synchronization](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_synchronization),
+[cancellation](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#cancelRequest),
+[progress](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#progress),
+[capabilities](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#capabilities),
+[client/registerCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#client_registerCapability),
+[client/unregisterCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#client_unregisterCapability),
+[textDocument/documentSymbol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_documentSymbol),
+[textDocument/foldingRange](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_foldingRange),
+[workspace/foldingRange/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_foldingRange_refresh),
+[textDocument/documentHighlight](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_documentHighlight),
+[notebook synchronization](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#notebookDocument_synchronization).
 
 This specification covers the `vlie-lsp` protocol shell: JSON-RPC
 transport, middleware layers, initialization and capability
@@ -552,7 +562,9 @@ is the only caller of `registration::level_reached`. It registers the
 features the level unlocks and requests `Cause::LevelReached` refreshes,
 so a client holding answers from a lower level asks again (`REQ-1383`).
 
-Capability registration follows `crates/vlie-lsp/src/registration.rs`.
+Capability registration follows `crates/vlie-lsp/src/registration.rs`
+and the feature table in `registration/features.rs`. The negotiated
+client capability data is constructed in `capabilities/negotiated.rs`.
 Each `Feature` states its options once (`options: fn -> Value`),
 deriving both `advertised` (for `initialize`) and `register_options`
 (for `client/registerCapability`) from the negotiated option shape.
@@ -621,7 +633,7 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   request handler answers cleanly for an empty file, a cursor at EOF,
   and no results, enforced by `PositionCodec::offset` clamping
   out-of-bounds and EOF positions (`crates/vlie-lsp/src/position.rs`)
-  and `on_document` empty fallbacks (`crates/vlie-lsp/src/executor.rs`).
+  and `on_document` empty fallbacks (`crates/vlie-lsp/src/executor/requests.rs`).
 - **Document lifecycle (`document.rs`, `REQ-8797`–`REQ-8802`)**:
 - `didOpen` interns the file, sets its VFS overlay, writes it to Salsa
   at `Durability::LOW`, records its version, and calls
@@ -641,7 +653,8 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   types.
 - `didChange` applies the changes of one notification in order, reading
   each range in the text the earlier changes left (`REQ-8798`). Ranged
-  changes are coalesced into one edit of the original text (`REQ-8019`),
+  changes are coalesced into one edit of the original text in
+  `document/edits.rs` (`REQ-8019`),
   from the first changed byte to the last: characters that the replaced
   range and its replacement share at either end are left out. The server
   passes that edit to `vlie_parser::queries::edit_open_document` once
@@ -901,7 +914,7 @@ a private scheduler and transport runtime:
   the index fail explicitly (`-32803 RequestFailed` on cancellation,
   `-32603 InternalError` on failure) until a later reload installs a
   usable index.
-- **Snapshot mutation guard (`guard.rs`, `REQ-8796`)**: Every snapshot
+- **Snapshot mutation guard (`guard.rs`, `guard/snapshots.rs`, `REQ-8796`)**: Every snapshot
   handed to the analysis scheduler waits in a `Claim` slot the worker
   takes it from when the run starts. Before a main-loop write of an
   input, `ServerState::before_db_mutation` checks
@@ -915,12 +928,14 @@ a private scheduler and transport runtime:
   handles only after the write, once every snapshot of the old revision
   has dropped. The guard keeps weak slots and purges expired slots when
   the list doubles what its last purge kept (at least 16), so a burst
-  of handoffs does linear total bookkeeping. Dropping the guard releases
+  of handoffs does linear total bookkeeping. Small allocations are
+  retained across sequential handoffs; large underused allocations are
+  reclaimed. Dropping the guard releases
   the queued snapshots without waiting for analysis threads. Document
   and disk changes check before they write:
   `set_text`/`set_disk_text` (`didChange`, existing-file `didOpen`,
   `didClose`) filter with `VfsChange::writes`, and
-  `workspace::sync_sources` admits files through the shared VFS disk
+  `workspace::replay::sync_sources` admits files through the shared VFS disk
   boundary and checks `vlie_workspace::PendingChanges::writes` across every compilation view
   and the workspace file list before it advances `internal_changes`. A
   change that leaves every view's text hash and `undecodable` record as
@@ -1003,7 +1018,7 @@ a private scheduler and transport runtime:
   Timers and awaits on client replies stay ordinary async tasks.
 - **Background usage collection (`usages::Collector`)**: Uses an `Idle`
   / `Running` / `Pending` state machine. Document edits
-  (`delivery.rs::document_changed`) transition the collector to
+  (`delivery/documents.rs::document_changed`) transition the collector to
   `Pending` and arm the 200 ms `DebounceElapsed` timer in both push and
   pull modes. `usages::edits_paused` restarts `usages::collect` when
   `Pending`, and `didSave` runs it immediately. Opening and closing

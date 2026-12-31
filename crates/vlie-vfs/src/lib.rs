@@ -41,7 +41,7 @@ pub use text_source::{DiskTextSource, LazyTextError, TextLoad};
 pub use types::{
     ChangeEvent, ChangeKind, FileLanguage, OverlayEdit, RawFileEvent,
 };
-pub use validate::{DiskStage, DiskValidation, ValidatedChange};
+pub use validate::{DiskStage, DiskStagePlan, DiskValidation, ValidatedChange};
 pub use vfs::{OverlayRemoval, Vfs};
 pub use vlie_common::{ContentHash, FileId};
 pub use watcher::NativeWatcher;

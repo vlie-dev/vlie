@@ -78,6 +78,26 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
     use serde_json::json;
     use vlie_vfs::ChangeKind;
 
+    let mut membership = StoreFiles::default();
+    membership.insert(FileId::new(0));
+    let capacity = membership.positions.capacity();
+    membership.remove(FileId::new(0));
+    for id in 1..16 {
+        membership.insert(FileId::new(id));
+        membership.remove(FileId::new(id));
+        assert_eq!(membership.positions.capacity(), capacity);
+    }
+    for id in 0..1_000 {
+        membership.insert(FileId::new(id));
+    }
+    assert!(membership.positions.capacity() >= 1_000);
+    for id in 0..1_000 {
+        membership.remove(FileId::new(id));
+    }
+    assert!(membership.iter().next().is_none());
+    assert!(membership.positions.is_empty());
+    assert!(membership.positions.capacity() > 0 && membership.positions.capacity() <= 64);
+
     for extension in ["java", "kt"] {
         let root = tempfile::tempdir().unwrap();
         let src = root.path().join("src");

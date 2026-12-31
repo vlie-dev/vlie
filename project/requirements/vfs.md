@@ -17,7 +17,8 @@ revised: 2026-12-20
   crates/vlie-vfs/src/validate.rs,
   crates/vlie-lsp/src/disk_sync/rescan.rs,
   crates/vlie-lsp/src/workspace.rs,
-  crates/vlie-lsp/tests/it/lifecycle.rs]
+  crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/src/workspace/replay.rs]
 
 While a file has an editor overlay, the VFS MUST ignore disk events for
 the overlaid file. An overlay edit for an unregistered identity MUST
@@ -67,10 +68,13 @@ without debouncing.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/workspace.rs,
-  crates/vlie-vfs/src/validate.rs, crates/vlie-vfs/src/exclusion.rs,
-  crates/vlie-vfs/src/reader.rs, crates/vlie-vfs/src/vfs.rs,
+  crates/vlie-vfs/src/validate.rs,
+  crates/vlie-vfs/src/exclusion.rs,
+  crates/vlie-vfs/src/reader.rs,
+  crates/vlie-vfs/src/vfs.rs,
   crates/vlie-vfs/tests/it/vfs.rs,
-  crates/vlie-workspace/tests/it/changes.rs]
+  crates/vlie-workspace/tests/it/changes.rs,
+  crates/vlie-lsp/src/workspace/replay.rs]
 
 The VFS MUST NOT intern files under VCS directories, build outputs,
 dependency caches, or `.vlie/cache`, or files above the configured size
@@ -83,7 +87,8 @@ MUST match complete path components.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/src/exclusion.rs]
+- tests: [crates/vlie-vfs/src/exclusion.rs,
+  crates/vlie-vfs/src/validate.rs, crates/vlie-lsp/src/workspace/replay.rs]
 
 The VFS MUST NOT intern a file excluded by `.gitignore`, `.vlieignore`,
 or a configured exclusion glob.
@@ -283,7 +288,9 @@ checkout cause no redundant work.
   crates/vlie-vfs/src/validate.rs,
   crates/vlie-vfs/tests/it/pipeline_ordering.rs,
   crates/vlie-workspace/tests/it/changes.rs,
-  crates/vlied/src/watch/session.rs, crates/vlied/src/watch/tests.rs]
+  crates/vlied/src/watch/session.rs,
+  crates/vlied/src/watch/tests.rs,
+  crates/vlie-lsp/src/disk_sync/membership.rs]
 
 A change to a file on disk MUST propagate end to end to the
 corresponding Salsa input, whether reported by the native watcher, LSP
@@ -368,7 +375,9 @@ without the daemon, including while it waits for standard input.
 - tests: [crates/vlied/src/watch/session.rs,
   crates/vlie-vfs/src/validate.rs,
   crates/vlie-workspace/tests/it/changes.rs,
-  crates/vlie-lsp/src/disk_sync.rs, tests/it/smoke.rs]
+  crates/vlie-lsp/src/disk_sync.rs,
+  tests/it/smoke.rs,
+  crates/vlie-lsp/src/disk_sync/membership.rs]
 
 In watch mode, external file changes, additions, and deletions MUST
 update the workspace without a restart, indexing new files and removing
@@ -383,7 +392,8 @@ deleted ones.
 - elaborates: [REQ-8254]
 - tests: [crates/vlie-lsp/src/workspace.rs,
   crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
-  crates/vlie-vfs/src/reader.rs]
+  crates/vlie-vfs/src/reader.rs,
+  crates/vlie-lsp/src/workspace/replay.rs]
 
 Whenever the VFS reads a Java source file from disk, for the workspace
 scan, a watcher event, a created file or a closed editor buffer, it MUST

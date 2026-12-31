@@ -1559,7 +1559,7 @@ async fn watch_coverage_disconnect_rehomes_shared_workspace() {
 /// Valid shutdown before the startup notification must complete for a
 /// fresh workspace, and still flush a previously started shared writer.
 #[tokio::test]
-async fn review_shutdown_before_initialized_and_on_started_shared_workspace() {
+async fn shutdown_before_initialized_and_on_started_shared_workspace() {
     use std::sync::Arc;
     use vlie_lsp::session::{SessionEndpoint, WorkspaceActor};
 

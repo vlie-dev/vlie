@@ -446,7 +446,8 @@ backdating.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [crates/vlie-lsp/src/cancellation.rs,
-  crates/vlie-lsp/src/executor.rs]
+  crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/src/executor/requests.rs]
 
 While a document is unchanged, a diagnostics pull for it MUST return an
 answer other than a cancellation within one retry, even after a cycle in

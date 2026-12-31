@@ -49,14 +49,15 @@ states:
 
 | Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/`, `crates/vlie-service/src/member_stub.rs`, `crates/vlie-analysis/src/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/usages/`, `crates/vlie-lsp/src/registration.rs` |
+| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/`, `crates/vlie-service/src/member_stub.rs`, `crates/vlie-analysis/src/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/completion/`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/usages/`, `crates/vlie-lsp/src/registration.rs` |
 | Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## Scope
 
 LSP 3.18 wire definitions:
 [completion](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_completion),
-[inline completion](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlineCompletion).
+[inline completion](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlineCompletion),
+[completionItem/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#completionItem_resolve).
 
 This specification defines context classification, candidate gathering,
 expected-type and usage-weighted scoring, import-on-accept edits, inline
@@ -823,8 +824,10 @@ collecting external telemetry:
   present in the incoming item. Additional edits must not overlap the
   main edit, including insertions at the same position. An eager
   candidate with an overlapping edit is omitted. If a lazy import's
-  edit overlaps the incoming item's replacement, resolve returns
+  edit overlaps the incoming item's text edit, including either the
+  insert or replacement range of an `InsertReplaceEdit`, resolve returns
   `ContentModified`, so the client requests a fresh completion list.
+  Both ranges are normalized before the overlap check.
 - **Capability downgrading**: both `textDocument/completion` and
   `completionItem/resolve` pass through `CapabilityFilter::apply`.
   A deprecated candidate carries the deprecated flag for a legacy

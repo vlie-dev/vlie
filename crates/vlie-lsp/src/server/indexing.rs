@@ -123,7 +123,7 @@ impl FileProgress {
             total,
             read: 0,
             folder_index,
-            folder_count,
+            folder_count: folder_count.max(1),
             reported: None,
         }
     }
@@ -137,7 +137,8 @@ impl FileProgress {
         };
         // Sibling attachment discovers each folder's size independently.
         // Count completed folders and the fraction of the current folder.
-        ((self.folder_index as u128 * 100 + within_folder) / self.folder_count as u128) as u32
+        ((self.folder_index as u128 * 100 + within_folder) / self.folder_count as u128)
+            .min(100) as u32
     }
 
     /// Report the count as it stands.
@@ -148,7 +149,7 @@ impl FileProgress {
             format!("Indexing: {}/{} files", self.read, self.total)
         } else {
             format!("Indexing: {}/{} files (folder {}/{})", self.read, self.total,
-                self.folder_index + 1, self.folder_count)
+                self.folder_index.saturating_add(1).min(self.folder_count), self.folder_count)
         };
         self.progress.report(message, Some(percentage));
     }
@@ -706,6 +707,11 @@ mod tests {
         files.total = 1;
         assert_eq!(files.percentage(), 100);
         files.total = 0;
+        assert_eq!(files.percentage(), 100);
+
+        let files = FileProgress::new(Progress::unreported(state.client.clone()), 1, 0, 0);
+        assert_eq!(files.percentage(), 0);
+        let files = FileProgress::new(Progress::unreported(state.client.clone()), 0, usize::MAX, 2);
         assert_eq!(files.percentage(), 100);
     }
 }

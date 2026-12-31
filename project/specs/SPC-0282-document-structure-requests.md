@@ -17,6 +17,12 @@ states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[textDocument/selectionRange](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_selectionRange),
+[textDocument/linkedEditingRange](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_linkedEditingRange),
+[textDocument/documentLink](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_documentLink),
+[documentLink/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#documentLink_resolve).
+
 This specification owns the LSP document-structure requests backed by a
 single document's syntax tree: `textDocument/selectionRange`,
 `textDocument/linkedEditingRange`, `textDocument/documentLink`, and

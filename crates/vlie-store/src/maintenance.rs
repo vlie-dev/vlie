@@ -439,7 +439,8 @@ pub fn compact(dir: &Path) -> Result<CompactReport, StoreError> {
             match result {
                 Err(heed::Error::Mdb(heed::MdbError::MapFull)) => {
                     let size = doubled_map_size(env.info().map_size)?;
-                    // SAFETY: the failed transaction has ended and the temporary environment has no other users.
+                    // SAFETY: the failed transaction has ended and the temporary
+                    // environment has no other users.
                     unsafe { env.resize(size)? };
                 }
                 other => {

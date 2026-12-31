@@ -29,7 +29,7 @@ states:
 | Field          | Value                                                                                                            |
 | -------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                      |
-| Owning modules | `crates/vlie-lsp/src/workspace.rs` (`workspace/{settings,file_ops}.rs`), `crates/vlie-service/src/file_moves.rs` |
+| Owning modules | `crates/vlie-lsp/src/workspace.rs` (`workspace/{settings,file_ops,protocol,replay}.rs`), `crates/vlie-service/src/file_moves.rs` |
 
 Workspace folder updates, editor settings (`workspace/configuration` +
 `vlie lsp --settings-schema`), dynamic and native fallback file
@@ -42,7 +42,17 @@ file-operation handlers (`willCreate`, `willRename`, `willDelete`,
 LSP 3.18 wire definitions:
 [workspace features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceFeatures),
 [configuration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_configuration),
-[watched files](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeWatchedFiles).
+[watched files](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeWatchedFiles),
+[workspace/workspaceFolders](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_workspaceFolders),
+[workspace/didChangeWorkspaceFolders](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeWorkspaceFolders),
+[workspace/didChangeConfiguration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeConfiguration),
+[workspace/willCreateFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willCreateFiles),
+[workspace/didCreateFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didCreateFiles),
+[workspace/willRenameFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willRenameFiles),
+[workspace/didRenameFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didRenameFiles),
+[workspace/willDeleteFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willDeleteFiles),
+[workspace/didDeleteFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didDeleteFiles),
+[workspace/applyEdit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_applyEdit).
 
 This specification defines how `vlie-lsp` keeps its workspace model,
 settings, file watchers, and source files synchronized with the editor's
@@ -130,12 +140,15 @@ configuration across a daemon restart (SPC-0755).
   `workspace/didChangeConfiguration`, the server requests the `vlie`
   section per folder via `workspace/configuration` (or reads
   `params.settings.vlie` directly for clients without
-  `workspace/configuration`). A client declaring both configuration pull
-  and dynamic configuration notifications receives one empty
-  `workspace/didChangeConfiguration` registration before the initial
-  pull. Changes received during registration coalesce into the first
-  pull. Rejection or a five-second timeout is logged and proceeds with
-  the pull; later configuration changes never register again. The first
+  `workspace/configuration`). A client declaring dynamic configuration
+  notifications receives one empty `workspace/didChangeConfiguration`
+  registration, independently of configuration pull support. A pull
+  client waits for registration to settle before the initial pull;
+  changes received during registration coalesce into that pull. A push
+  client processes settings notifications and offers first syncs without
+  waiting for the registration response. Rejection or a five-second
+  timeout is logged; a pull client then proceeds with the pull. Later
+  configuration changes never register again. The first
   folder setting a key wins;
   unknown keys and wrong-typed values are ignored. A configuration
   response must return one section per requested item in request order,
@@ -360,8 +373,10 @@ configuration across a daemon restart (SPC-0755).
   and `Undecodable` record are unchanged (`REQ-1094`), and ignoring
   repeated deletions. A created directory, such as a watched root the
   server's watcher reports after an error, is never walked on the main
-  loop: it is walked and read on a `"rescan"` disk job with the VFS's
-  `DiskReader` (`DiskStage::read`), and the latest rescan of the current
+  loop: the VFS prepares a `DiskStagePlan` with the held paths and its
+  `DiskReader`; the `"rescan"` disk job walks and reads the plan's
+  admitted or already held files (`DiskStagePlan::read`). The latest
+  rescan of the current
   watch generation is applied with `Vfs::apply_disk_stage`, which keeps
   the editor text of a file opened since and leaves a path a later
   report settled as that report read it (`REQ-6049`, `REQ-8255`). A new
