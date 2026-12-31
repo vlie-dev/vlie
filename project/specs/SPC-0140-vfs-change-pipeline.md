@@ -64,26 +64,26 @@ text, classpaths, or environments and add no Salsa reads.
 
 ## Boundary
 
-| Type                 | Purpose                                                                                                                                                                       |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FileId`                    | Opaque `u32` in `0..=FileId::MAX_INDEX` (`0..=2^31 - 1`), with `FileId::RESERVED_BIT` (`0x8000_0000`) reserved (including `FileId::INVALID = u32::MAX`), stable within a session (`REQ-8253`)                                                                                       |
+| Type                        | Purpose                                                                                                                                                                                                                                                         |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FileId`                    | Opaque `u32` in `0..=FileId::MAX_INDEX` (`0..=2^31 - 1`), with `FileId::RESERVED_BIT` (`0x8000_0000`) reserved (including `FileId::INVALID = u32::MAX`), stable within a session (`REQ-8253`)                                                                   |
 | `SnapshotIdentityNamespace` | Checked snapshot preferred-`FileId` namespace defined in `vlie-common` and re-exported by `vlie-store` and `vlie-vfs`, validating uniqueness, non-reserved status, supported ceiling, and density relative to `file_count` before any VFS allocator advancement |
-| `ContentHash`        | xxHash3-128 of decoded UTF-8 content                                                                                                                                          |
-| `FileLanguage`       | `Java`, `Kotlin`, `KotlinScript`, `Groovy`, or `Unknown`                                                                                                                      |
-| `Vfs`                | Maps canonical paths to `FileId`s (plus multi-compilation views via `add_view`), content, overlays, and per-root encodings                                                    |
-| `SourceRootRegistry` | Longest-prefix mapping from paths to `(SourceRootId, FileDurability)`                                                                                                         |
-| `ChangePipeline`     | Dual-channel event router: immediate overlays, debounced/deduplicated/hash-validated disk batches                                                                             |
-| `DiskSender`         | Bounded disk-event sender shared by the watcher and scanner; counts every event a full channel drops                                                                          |
-| `OverlaySender`      | Unbounded overlay sender that wakes a pipeline waiting on disk events                                                                                                         |
-| `ScanSnapshot`       | What the scanner checks the disk against: each known file's path, mtime, hash, undecodable record and overlay state                                                           |
-| `KnownFileScan`      | Known-file verification: disk events and unread source paths                                                                                                                  |
-| `DiskReader`         | Reads and decodes a file off the VFS writer (or decodes raw blob bytes with `decode_bytes`), and says which paths the size limit, exclusions and trusted roots admit          |
-| `DiskTextSource`     | Reads and decodes a lazy file on first use through `DiskReader`, verifies its hash against an expected `ContentHash`, and reports mismatches or failures through `DiskSender` |
-| `TextLoad`           | Outcome of a lazy load: `Loaded`, `HashMismatch`, `Deleted`, `TooLarge`, or `Unreadable`                                                                                      |
-| `read_bytes`         | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads settings and diagnostic baseline reports                                         |
-| `DiskValidation`     | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s, the deduplicated count, and unread paths                                        |
-| `DiskStage`          | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read                                                     |
-| `OverlayEdit`        | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`                                                               |
+| `ContentHash`               | xxHash3-128 of decoded UTF-8 content                                                                                                                                                                                                                            |
+| `FileLanguage`              | `Java`, `Kotlin`, `KotlinScript`, `Groovy`, or `Unknown`                                                                                                                                                                                                        |
+| `Vfs`                       | Maps canonical paths to `FileId`s (plus multi-compilation views via `add_view`), content, overlays, and per-root encodings                                                                                                                                      |
+| `SourceRootRegistry`        | Longest-prefix mapping from paths to `(SourceRootId, FileDurability)`                                                                                                                                                                                           |
+| `ChangePipeline`            | Dual-channel event router: immediate overlays, debounced/deduplicated/hash-validated disk batches                                                                                                                                                               |
+| `DiskSender`                | Bounded disk-event sender shared by the watcher and scanner; counts every event a full channel drops                                                                                                                                                            |
+| `OverlaySender`             | Unbounded overlay sender that wakes a pipeline waiting on disk events                                                                                                                                                                                           |
+| `ScanSnapshot`              | What the scanner checks the disk against: each known file's path, mtime, hash, undecodable record and overlay state                                                                                                                                             |
+| `KnownFileScan`             | Known-file verification: disk events and unread source paths                                                                                                                                                                                                    |
+| `DiskReader`                | Reads and decodes a file off the VFS writer (or decodes raw blob bytes with `decode_bytes`), and says which paths the size limit, exclusions and trusted roots admit                                                                                            |
+| `DiskTextSource`            | Reads and decodes a lazy file on first use through `DiskReader`, verifies its hash against an expected `ContentHash`, and reports mismatches or failures through `DiskSender`                                                                                   |
+| `TextLoad`                  | Outcome of a lazy load: `Loaded`, `HashMismatch`, `Deleted`, `TooLarge`, or `Unreadable`                                                                                                                                                                        |
+| `read_bytes`                | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads settings and diagnostic baseline reports                                                                                                                           |
+| `DiskValidation`            | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s, the deduplicated count, and unread paths                                                                                                                          |
+| `DiskStage`                 | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read                                                                                                                                       |
+| `OverlayEdit`               | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`                                                                                                                                                 |
 
 `vlie-vfs` depends only on `vlie-common` (never `vlie-salsa`). The Salsa
 bridge in `crates/vlie-salsa/src/vfs_bridge.rs` applies batches via:
@@ -168,10 +168,9 @@ this restores the backslashes required by verbatim paths.
   `MAX_FILE_ID = (1 << 26) - 1` (`67_108_863`, preserving over two
   billion fresh IDs below `FileId::MAX_INDEX`), (4) every preferred ID
   is strictly below `max_id_exclusive(file_count)` (`0` when
-  `file_count == 0`, else
-  `min(file_count * 16 + 1024, MAX_FILE_ID + 1)` with
-  `SPAN_FACTOR = 16` and `SLACK = 1024`), (5) preferred IDs are unique,
-  and (6) the preferred ID count does not exceed `file_count`.
+  `file_count == 0`, else `min(file_count * 16 + 1024, MAX_FILE_ID + 1)`
+  with `SPAN_FACTOR = 16` and `SLACK = 1024`), (5) preferred IDs are
+  unique, and (6) the preferred ID count does not exceed `file_count`.
   `Vfs::reserve_snapshot_namespace` is the only entry point that
   advances `next_id` for preferred snapshot IDs.
   `Vfs::intern_known_canonical` and `Vfs::intern_file_with_id` reuse a
@@ -189,21 +188,22 @@ this restores the backslashes required by verbatim paths.
   live-path index in `Vfs` supports exact and component subtree
   selection via `files_at_or_under`, yielding each physical file once
   without walking unrelated members. Directory-event validation uses
-  this index, and `file_count` takes its length in constant time. It excludes tombstones without
-  overlays and includes files restored by an overlay or disk reload.
-  `Vfs::notify_disk_change` emits a `ChangeEvent::Disk` without mutating
-  VFS deletion state; deletion state transitions and duplicate-deletion
-  deduplication occur at a single boundary
-  (`Vfs::validate_disk_events` / `Vfs::apply_disk_stage`, shared by
-  `ChangePipeline`, LSP disk reports, and post-index rereads). Recreating a deleted file with
-  identical bytes reuses its `FileId` without false content-hash
-  deduplication (with a `Modified` event on a deleted entry upgraded to
+  this index, and `file_count` takes its length in constant time. It
+  excludes tombstones without overlays and includes files restored by an
+  overlay or disk reload. `Vfs::notify_disk_change` emits a
+  `ChangeEvent::Disk` without mutating VFS deletion state; deletion
+  state transitions and duplicate-deletion deduplication occur at a
+  single boundary (`Vfs::validate_disk_events` /
+  `Vfs::apply_disk_stage`, shared by `ChangePipeline`, LSP disk reports,
+  and post-index rereads). Recreating a deleted file with identical
+  bytes reuses its `FileId` without false content-hash deduplication
+  (with a `Modified` event on a deleted entry upgraded to
   `ChangeKind::Created`).
 - **Max file size**: `Vfs` defaults to `DEFAULT_MAX_FILE_SIZE = 16 MiB`
-  (`FileContent::TooLarge`). The reader checks the opened file and limits
-  the read to the configured size plus one byte, so a file that grows
-  during the read cannot bypass the limit. An oversized installed file
-  has an unknown hash and no recorded modification time.
+  (`FileContent::TooLarge`). The reader checks the opened file and
+  limits the read to the configured size plus one byte, so a file that
+  grows during the read cannot bypass the limit. An oversized installed
+  file has an unknown hash and no recorded modification time.
 
 ### Lazy text loading
 
@@ -339,10 +339,9 @@ a file under no registered root, and every Kotlin file decode as UTF-8
 - For **editable sources**, `Vfs::read_for_edit` applies the registered
   decoder and requires the decoded text to encode back to the original
   bytes. It rejects non-regular files, binary files, unsupported
-  encodings and lossy input.
-  `EditableSource::encode` preserves the byte order and any byte order
-  mark, then checks that decoding the new bytes reproduces the edited
-  text before `vlie fmt` writes them.
+  encodings and lossy input. `EditableSource::encode` preserves the byte
+  order and any byte order mark, then checks that decoding the new bytes
+  reproduces the edited text before `vlie fmt` writes them.
 
 ### Change pipeline
 
@@ -368,13 +367,13 @@ flowchart LR
   for an unregistered identity. `Clear` removes it and reads the file
   again, because disk events for it were ignored meanwhile, yielding a
   `Modified` change with the disk's text and the file's source-root
-  durability, or a `Deleted`
-  change when the file is gone or over the size limit. A disk event for
-  a file whose overlay was set through the sender alone is therefore
-  ignored like any other overlaid file's (`REQ-1085`). Disk events enter
-  a bounded channel of `DISK_EVENT_CHANNEL_CAPACITY` (10 000) through
-  `DiskSender::send`, a `try_send` whose every drop on a full channel
-  increments one counter shared by all clones of the sender, which
+  durability, or a `Deleted` change when the file is gone or over the
+  size limit. A disk event for a file whose overlay was set through the
+  sender alone is therefore ignored like any other overlaid file's
+  (`REQ-1085`). Disk events enter a bounded channel of
+  `DISK_EVENT_CHANNEL_CAPACITY` (10 000) through `DiskSender::send`, a
+  `try_send` whose every drop on a full channel increments one counter
+  shared by all clones of the sender, which
   `PipelineMetrics::events_dropped_backpressure` reads. Each overlay
   send also puts a wake marker on the disk channel, which is never
   counted as an event or a drop, so a pipeline waiting on disk events
@@ -443,18 +442,18 @@ flowchart LR
   forwarding predicate selects the accepted events. The polling fallback
   preserves registration modes. `NativeWatcher::watch_children` watches
   a directory non-recursively, reporting the directory itself for
-  recovery. On a notify error or a notify rescan flag, the watcher
-  sends a `Created` event for
-  each watched root, watched parent directory, or explicitly watched
-  file, so a receiver rescans that directory or rereads that file.
+  recovery. On a notify error or a notify rescan flag, the watcher sends
+  a `Created` event for each watched root, watched parent directory, or
+  explicitly watched file, so a receiver rescans that directory or
+  rereads that file.
 - **Disk validation (`crates/vlie-vfs/src/validate.rs`)**: The pipeline
   and the language server validate disk events by one rule, in two
   steps. `DiskStage::read(reader, events)` does all of a batch's disk
   work with a `DiskReader` and no `Vfs`, so it runs on any thread: it
   canonicalizes each path, walks each created directory and reads each
   candidate file once, including a non-source file the VFS may hold
-  because an editor opened it. A directory replacing a file produces
-  a staged non-regular-file error.
+  because an editor opened it. A directory replacing a file produces a
+  staged non-regular-file error.
   `Vfs::apply_disk_stage(stage, durability)` then reads nothing: it
   expands each staged event to the files it names, coalesces the result
   to one event per file, drops every event for a file an editor overlay
@@ -569,11 +568,11 @@ excluded files do not leak into Salsa as false diagnostics:
   entries, on the `Vfs` as trusted roots (`Vfs::set_trusted_roots`), and
   `DiskReader` admits a path under one of them, and never prunes a
   directory that holds or lies under one, so a disk event or a rescan
-  admits what bootstrap admitted. Trusted roots use ordered path
-  lookups for descendants and ancestor probes for containment. Root
-  durability and Java encoding registers use ancestor-keyed lookups,
-  starting with the deepest matching root. Cloned readers keep the root
-  registrations they captured.
+  admits what bootstrap admitted. Trusted roots use ordered path lookups
+  for descendants and ancestor probes for containment. Root durability
+  and Java encoding registers use ancestor-keyed lookups, starting with
+  the deepest matching root. Cloned readers keep the root registrations
+  they captured.
 - `ExclusionSet::prunes_dir` answers whether a walk may skip a whole
   directory: an excluded directory that can't hold a generated-source
   directory. Both exclusion entry points give build configuration
@@ -976,11 +975,17 @@ disk-only `SiblingBase` (which excludes open editor overlays):
   reading them from disk, preserving their `FileId` via
   `Vfs::reserve_snapshot_namespace` and `Vfs::intern_known_canonical`.
   `apply_workspace_scan` validates seeded preferred IDs against
-  `discovered.len()` before reserving and allocates fresh identities if
-  validation fails. `build_sibling_base` and `refresh_sibling_base`
-  compact exported snapshot IDs to `0..files.len()` if heavy deletions
-  leave surviving live IDs outside the snapshot bound, without mutating
-  the live `Vfs`.
+  `discovered.len()` before mutating `Vfs`: a trusted shrunk subset
+  covered by a validated base namespace compacts to fresh IDs while
+  keeping its interned texts, whereas any corrupted or untrusted seeded
+  scan discards all untrusted scan data and rebuilds via cold
+  `discover_workspace` and `read`. `build_sibling_base`,
+  `apply_fast_attach`, and `refresh_sibling_base` compact exported
+  snapshot IDs to `0..files.len()` when `files.len() <= MAX_FILE_COUNT`
+  and live IDs exceed the density bound (without mutating the live
+  `Vfs`), and publish `Option<Arc<SiblingBase>>` only after full
+  validation succeeds, returning `None` for unrepresentable snapshots
+  (such as `files.len() > MAX_FILE_COUNT`).
 - When the project model fingerprint, source roots, and source encodings
   match and no file was added, deleted, or involved in copy
   deduplication, attach rebases the base scan layout onto the target
@@ -1036,16 +1041,16 @@ transaction staging requires the working-tree snapshot (`SPC-0750`).
 
 ## Failure paths
 
-| Failure                           | Recovery                                                                                                                                                            |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Platform watcher fails / OS limit | Fall back to `PollWatcher` (2 s poll interval)                                                                                                                      |
-| Watcher reports an error event    | Send `Created` for each watched root; the pipeline rescans the directory, and the language server rescans it on a disk job                                          |
-| Discovery can't read a directory  | The members under it stay and its arrivals wait; only a directory that is gone, or a complete walk, retires a file                                                  |
-| Oversized source file             | Never interned; one the VFS holds leaves as a deleted file does and returns as `Created` once it fits                                                               |
-| Watcher can't start at all        | `vlie check --watch` and `vlie-lsp` run on `BackgroundScanner` alone; with neither source, `vlie check --watch` fails to start                                      |
-| Client lacks watched-file support | `vlie-lsp` starts `NativeWatcher::forwarding` on workspace roots alongside `BackgroundScanner`                                                                      |
-| Bulk change (e.g. git checkout)   | Extend debounce window (500 ms, 2 s hard cap), dedup by path and content hash                                                                                       |
-| Bounded disk channel full (10K)   | `DiskSender` drops the event and counts it in `events_dropped_backpressure`; the next `BackgroundScanner` pass repairs the change                                   |
-| Reload while a batch is buffered  | The batch carries the previous watch generation and is dropped                                                                                                      |
-| Lazy load mismatch or failure      | `DiskTextSource` reports the disk event on `DiskSender` and `LazyText` unwinds with `salsa::Cancelled::Local`; the pipeline applies the change on the next revision |
-| Corrupted snapshot preferred IDs   | `prepare_sibling_attach` rejects the snapshot and rebuilds via cold discovery; `apply_workspace_scan` drops invalid seeded IDs and allocates fresh identities       |
+| Failure                           | Recovery                                                                                                                                                                            |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platform watcher fails / OS limit | Fall back to `PollWatcher` (2 s poll interval)                                                                                                                                      |
+| Watcher reports an error event    | Send `Created` for each watched root; the pipeline rescans the directory, and the language server rescans it on a disk job                                                          |
+| Discovery can't read a directory  | The members under it stay and its arrivals wait; only a directory that is gone, or a complete walk, retires a file                                                                  |
+| Oversized source file             | Never interned; one the VFS holds leaves as a deleted file does and returns as `Created` once it fits                                                                               |
+| Watcher can't start at all        | `vlie check --watch` and `vlie-lsp` run on `BackgroundScanner` alone; with neither source, `vlie check --watch` fails to start                                                      |
+| Client lacks watched-file support | `vlie-lsp` starts `NativeWatcher::forwarding` on workspace roots alongside `BackgroundScanner`                                                                                      |
+| Bulk change (e.g. git checkout)   | Extend debounce window (500 ms, 2 s hard cap), dedup by path and content hash                                                                                                       |
+| Bounded disk channel full (10K)   | `DiskSender` drops the event and counts it in `events_dropped_backpressure`; the next `BackgroundScanner` pass repairs the change                                                   |
+| Reload while a batch is buffered  | The batch carries the previous watch generation and is dropped                                                                                                                      |
+| Lazy load mismatch or failure     | `DiskTextSource` reports the disk event on `DiskSender` and `LazyText` unwinds with `salsa::Cancelled::Local`; the pipeline applies the change on the next revision                 |
+| Corrupted snapshot preferred IDs  | `prepare_sibling_attach` and `apply_workspace_scan` reject corrupted snapshots or seeds before mutating `Vfs` and rebuild via cold discovery; unpublishable snapshots return `None` |

@@ -656,6 +656,7 @@ pub(super) fn discover_modules(
             source_roots,
             discovered: Vec::new(),
             seeded: FxHashMap::default(),
+            seeded_namespace: None,
             shared_overrides: FxHashMap::default(),
             virtual_paths: overlay
                 .map(|overlay| overlay.files.keys().cloned().collect())

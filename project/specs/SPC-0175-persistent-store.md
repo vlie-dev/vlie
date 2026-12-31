@@ -368,8 +368,8 @@ eviction.
   `meta` (`used:<table>:<ver>`) and retains the 4 most recently declared
   versions (`RETAINED_VERSIONS = 4`), pruning entries of older versions.
   Each declaration record must contain exactly a four-byte version
-  suffix and an eight-byte timestamp. Inspection or pruning that finds
-  a malformed record marks the store corrupt; pruning never uses an
+  suffix and an eight-byte timestamp. Inspection or pruning that finds a
+  malformed record marks the store corrupt; pruning never uses an
   incomplete version as a deletion prefix. A shared store therefore
   holds up to four versions of each table, plus 4 bytes per key.
 
@@ -416,12 +416,12 @@ eviction.
   the last committed state intact.
 - **Integrity checks** cover each payload with a little-endian
   xxHash3-64 checksum before structural validation. A checksum,
-  structural validation, or deserialization failure sets the
-  process corruption flag and writes `format-2/corrupt` without entering
-  LMDB. Reads then miss and writes fail. Each process holds a shared
-  lock on `recovery.lock`. The next open takes an exclusive lock to
-  discard the marked data and lock files before reopening. If a peer
-  still holds a shared lock, analysis proceeds without the store.
+  structural validation, or deserialization failure sets the process
+  corruption flag and writes `format-2/corrupt` without entering LMDB.
+  Reads then miss and writes fail. Each process holds a shared lock on
+  `recovery.lock`. The next open takes an exclusive lock to discard the
+  marked data and lock files before reopening. If a peer still holds a
+  shared lock, analysis proceeds without the store.
 - **Opening damaged files** (`REQ-8628`, `REQ-8632`). If LMDB rejects
   the header with `Invalid` or `Corrupted`, the opener writes the same
   marker and returns the error. It checks the mapping before retaining
@@ -507,22 +507,22 @@ eviction.
   recorded format metadata.
 - **Cross-process concurrency (REQ-9899)**: `Store::shared` enforces one
   open LMDB `Env` per canonical directory per process. `record_format`
-  runs once under a per-directory guard, recording the store format
-  and writer in advisory metadata. The same guard serializes explicit
-  maintenance and transient opens for that directory. The registry
-  mutex covers only access to initialized handles, so opening or
-  inspecting one directory cannot hold up an unrelated directory. The format directory identifies the
-  layout, and missing or differing format metadata never clears tables
-  or other metadata. If a peer holds the write lock, the metadata update
-  waits for a later opening. Corruption recovery uses the filesystem
-  marker before LMDB opens. A long-lived process keeps its environment
-  and declared table versions while handles remain live. Explicit
-  maintenance can close an idle environment before replacement. Across
-  processes, LMDB allows non-blocking concurrent readers and serializes
-  writers automatically, and each process adopts a map size another
-  process set. A map that cannot double within the address space reports
-  `MapFull`. `vlie lsp` and `vlie check` safely share the same store as
-  either one grows it.
+  runs once under a per-directory guard, recording the store format and
+  writer in advisory metadata. The same guard serializes explicit
+  maintenance and transient opens for that directory. The registry mutex
+  covers only access to initialized handles, so opening or inspecting
+  one directory cannot hold up an unrelated directory. The format
+  directory identifies the layout, and missing or differing format
+  metadata never clears tables or other metadata. If a peer holds the
+  write lock, the metadata update waits for a later opening. Corruption
+  recovery uses the filesystem marker before LMDB opens. A long-lived
+  process keeps its environment and declared table versions while
+  handles remain live. Explicit maintenance can close an idle
+  environment before replacement. Across processes, LMDB allows
+  non-blocking concurrent readers and serializes writers automatically,
+  and each process adopts a map size another process set. A map that
+  cannot double within the address space reports `MapFull`. `vlie lsp`
+  and `vlie check` safely share the same store as either one grows it.
 
 ## Failure paths
 

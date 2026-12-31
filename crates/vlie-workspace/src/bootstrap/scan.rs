@@ -39,6 +39,10 @@ pub struct WorkspaceScan {
     pub(crate) discovered: Vec<(PathBuf, FileLanguage, std::io::Result<vlie_vfs::DiskRead>)>,
     /// Optional pre-interned entries keyed by discovered file path.
     pub(crate) seeded: FxHashMap<PathBuf, SeededScanEntry>,
+    /// Validated namespace of the warm sibling snapshot that produced
+    /// `seeded`, used to distinguish a trusted shrunk subset from a corrupted
+    /// seeded scan.
+    pub(crate) seeded_namespace: Option<vlie_common::SnapshotIdentityNamespace>,
     /// Optional shared-content handles keyed by discovered file path (used by
     /// read-only ref overlays to share unchanged artifacts with the working tree).
     pub(crate) shared_overrides: FxHashMap<PathBuf, vlie_salsa::SharedContent>,

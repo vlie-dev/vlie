@@ -15,9 +15,7 @@ use crate::encoding::SourceEncoding;
 use crate::exclusion::ExclusionSet;
 use crate::reader::{DiskRead, DiskReader};
 use crate::scanner::{KnownFile, ScanSnapshot};
-use crate::types::{
-    ChangeEvent, ChangeKind, FileContent, FileLanguage, RawFileEvent, VfsEntry,
-};
+use crate::types::{ChangeEvent, ChangeKind, FileContent, FileLanguage, RawFileEvent, VfsEntry};
 
 mod identity;
 
@@ -231,12 +229,14 @@ impl Vfs {
     /// the file is unregistered.
     pub fn set_overlay(&mut self, file: FileId, content: impl Into<Arc<str>>) -> bool {
         let file = self.file_of(file);
-        let Some(path) = self.entries.get(&file).map(|stored| stored.path.clone()) else {
+        let Some(stored) = self.entries.get(&file) else {
             return false;
         };
-        let was_deleted = self.is_deleted(file);
+        let restore_path = (stored.entry.content == FileContent::Deleted
+            && !self.overlays.contains_key(&file))
+        .then(|| stored.path.clone());
         self.overlays.insert(file, content.into());
-        if was_deleted {
+        if let Some(path) = restore_path {
             self.live_paths.insert(path, file);
         }
         true
@@ -794,60 +794,5 @@ mod tests {
             !vfs.is_deleted(id),
             "notify_disk_change must not mark deleted before pipeline processing"
         );
-    }
-
-    #[test]
-    fn sparse_validated_snapshot_keeps_sparse_entry_storage_and_order() {
-        let tmp = TempDir::new().unwrap();
-        let paths = [
-            tmp.path().join("A.java"),
-            tmp.path().join("B.java"),
-            tmp.path().join("C.java"),
-        ];
-        for path in &paths {
-            std::fs::write(path, "class X {}").unwrap();
-        }
-        let ids = [FileId::new(10), FileId::new(250), FileId::new(900)];
-        let namespace =
-            vlie_common::SnapshotIdentityNamespace::validate(paths.len(), ids).unwrap();
-
-        let mut vfs = Vfs::new();
-        vfs.reserve_snapshot_namespace(&namespace);
-        let interned: Vec<FileId> = paths
-            .iter()
-            .zip(ids)
-            .map(|(path, id)| vfs.intern_file_with_id(path, FileLanguage::Java, Some(id)))
-            .collect();
-
-        assert_eq!(interned, ids);
-        assert_eq!(vfs.entries.len(), 3, "sparse storage allocates only live entries");
-        assert_eq!(vfs.all_files().collect::<Vec<_>>(), ids);
-        let view = vfs.add_view(ids[1]);
-        assert_eq!(view, FileId::new(901));
-        assert_eq!(vfs.entries.len(), 3, "views do not allocate entry slots");
-        assert_eq!(vfs.file_path(view), vfs.file_path(ids[1]));
-    }
-
-    #[test]
-    fn unreserved_and_reserved_preferred_ids_never_advance_allocator() {
-        let tmp = TempDir::new().unwrap();
-        let mut vfs = Vfs::new();
-        for (idx, bad) in [
-            FileId::INVALID,
-            FileId::new(FileId::RESERVED_BIT),
-            FileId::new(FileId::RESERVED_BIT | 42),
-            FileId::new(500_000_000),
-            FileId::new(10),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let path = tmp.path().join(format!("F{idx}.java"));
-            std::fs::write(&path, "class F {}").unwrap();
-            let allocated = vfs.intern_file_with_id(&path, FileLanguage::Java, Some(bad));
-            assert_eq!(allocated, FileId::new(idx as u32));
-        }
-        assert_eq!(vfs.entries.len(), 5);
-        assert_eq!(vfs.next_id.load(std::sync::atomic::Ordering::Relaxed), 5);
     }
 }

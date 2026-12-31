@@ -47,7 +47,9 @@ pub struct SourceRootRegistry {
 impl SourceRootRegistry {
     /// Create an empty registry.
     pub fn new() -> Self {
-        Self { roots: FxHashMap::default() }
+        Self {
+            roots: FxHashMap::default(),
+        }
     }
 
     /// Register a source root with a durability classification.
@@ -59,7 +61,8 @@ impl SourceRootRegistry {
 
     /// Determine which source root a file belongs to (longest prefix match).
     pub fn classify(&self, path: &Path) -> Option<(SourceRootId, FileDurability)> {
-        path.ancestors().find_map(|ancestor| self.roots.get(ancestor).copied())
+        path.ancestors()
+            .find_map(|ancestor| self.roots.get(ancestor).copied())
     }
 }
 
@@ -76,11 +79,29 @@ mod tests {
     #[test]
     fn review_source_root_lookup_keeps_first_match_and_component_boundaries() {
         let mut registry = SourceRootRegistry::new();
-        registry.add(PathBuf::from("/project/src"), SourceRootId::new(1), FileDurability::High);
-        registry.add(PathBuf::from("/project/src"), SourceRootId::new(2), FileDurability::Low);
-        registry.add(PathBuf::from("/project"), SourceRootId::new(3), FileDurability::Medium);
-        assert_eq!(registry.classify(Path::new("/project/src/A.kt")), Some((SourceRootId::new(1), FileDurability::High)));
-        assert_eq!(registry.classify(Path::new("/project/src-other/B.java")), Some((SourceRootId::new(3), FileDurability::Medium)));
+        registry.add(
+            PathBuf::from("/project/src"),
+            SourceRootId::new(1),
+            FileDurability::High,
+        );
+        registry.add(
+            PathBuf::from("/project/src"),
+            SourceRootId::new(2),
+            FileDurability::Low,
+        );
+        registry.add(
+            PathBuf::from("/project"),
+            SourceRootId::new(3),
+            FileDurability::Medium,
+        );
+        assert_eq!(
+            registry.classify(Path::new("/project/src/A.kt")),
+            Some((SourceRootId::new(1), FileDurability::High))
+        );
+        assert_eq!(
+            registry.classify(Path::new("/project/src-other/B.java")),
+            Some((SourceRootId::new(3), FileDurability::Medium))
+        );
     }
 
     #[test]

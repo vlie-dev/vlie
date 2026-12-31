@@ -4,8 +4,6 @@
 //! Validated snapshot file-identity namespace shared across `vlie-store`,
 //! `vlie-vfs`, and `vlie-workspace`.
 
-use std::fmt;
-
 use super::FileId;
 
 /// Largest [`FileId`] index permitted inside a persisted or sibling snapshot.
@@ -27,10 +25,11 @@ const SNAPSHOT_ID_SLACK: u64 = 1024;
 
 /// Why a snapshot's preferred [`FileId`] set failed validation before
 /// allocation.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, thiserror::Error)]
 pub enum SnapshotIdentityError {
     /// The snapshot claims more files than the supported snapshot namespace can
     /// represent.
+    #[error("snapshot file count {file_count} exceeds maximum {max}")]
     FileCountOutOfRange {
         /// File count declared by the snapshot.
         file_count: usize,
@@ -39,8 +38,10 @@ pub enum SnapshotIdentityError {
     },
     /// A preferred ID is [`FileId::INVALID`] or has [`FileId::RESERVED_BIT`]
     /// set.
+    #[error("snapshot contains invalid or reserved file id {0}")]
     ReservedOrInvalid(FileId),
     /// A preferred ID exceeds [`SnapshotIdentityNamespace::MAX_FILE_ID`].
+    #[error("snapshot file id {id} exceeds supported range {max}")]
     OutOfRange {
         /// The offending preferred ID.
         id: FileId,
@@ -48,6 +49,7 @@ pub enum SnapshotIdentityError {
         max: u32,
     },
     /// A preferred ID is too sparse relative to the snapshot's file count.
+    #[error("snapshot file id {id} exceeds bound {limit_exclusive} for {file_count} files")]
     ExceedsFileCountBound {
         /// The offending preferred ID.
         id: FileId,
@@ -57,8 +59,10 @@ pub enum SnapshotIdentityError {
         limit_exclusive: u32,
     },
     /// Two snapshot entries claim the same preferred [`FileId`].
+    #[error("snapshot contains duplicate file id {0}")]
     Duplicate(FileId),
     /// The snapshot supplied more preferred IDs than its declared file count.
+    #[error("snapshot provides {count} preferred file ids for {file_count} files")]
     TooManyIds {
         /// Number of preferred IDs observed when the limit was exceeded.
         count: usize,
@@ -66,37 +70,6 @@ pub enum SnapshotIdentityError {
         file_count: usize,
     },
 }
-
-impl fmt::Display for SnapshotIdentityError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::FileCountOutOfRange { file_count, max } => {
-                write!(f, "snapshot file count {file_count} exceeds maximum {max}")
-            }
-            Self::ReservedOrInvalid(id) => {
-                write!(f, "snapshot contains invalid or reserved file id {id}")
-            }
-            Self::OutOfRange { id, max } => {
-                write!(f, "snapshot file id {id} exceeds supported range {max}")
-            }
-            Self::ExceedsFileCountBound {
-                id,
-                file_count,
-                limit_exclusive,
-            } => write!(
-                f,
-                "snapshot file id {id} exceeds bound {limit_exclusive} for {file_count} files"
-            ),
-            Self::Duplicate(id) => write!(f, "snapshot contains duplicate file id {id}"),
-            Self::TooManyIds { count, file_count } => write!(
-                f,
-                "snapshot provides {count} preferred file ids for {file_count} files"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SnapshotIdentityError {}
 
 /// A validated snapshot preferred-[`FileId`] namespace whose uniqueness,
 /// non-reserved status, supported range, and density relative to `file_count`

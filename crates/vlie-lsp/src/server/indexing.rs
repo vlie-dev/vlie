@@ -71,14 +71,18 @@ impl FolderScan {
         let Self::Interned(prepared) = self else {
             return None;
         };
-        Some(prepared.uncached_read_files().into_iter()
-            .map(|file| vlie_def::persist::StoreEntry {
-                path: file.path,
-                compilation: file.compilation,
-                language: file.language,
-                content_hash: file.content_hash,
-            })
-            .collect())
+        Some(
+            prepared
+                .uncached_read_files()
+                .into_iter()
+                .map(|file| vlie_def::persist::StoreEntry {
+                    path: file.path,
+                    compilation: file.compilation,
+                    language: file.language,
+                    content_hash: file.content_hash,
+                })
+                .collect(),
+        )
     }
 }
 
@@ -147,8 +151,13 @@ impl FileProgress {
         let message = if self.folder_count == 1 {
             format!("Indexing: {}/{} files", self.read, self.total)
         } else {
-            format!("Indexing: {}/{} files (folder {}/{})", self.read, self.total,
-                self.folder_index + 1, self.folder_count)
+            format!(
+                "Indexing: {}/{} files (folder {}/{})",
+                self.read,
+                self.total,
+                self.folder_index + 1,
+                self.folder_count
+            )
         };
         self.progress.report(message, Some(percentage));
     }
@@ -221,7 +230,12 @@ impl ServerState {
                             &sharing.interner,
                             partition,
                             |folder_total| {
-                                let mut tracker = FileProgress::new(progress.clone(), folder_total, folder_index, roots.len());
+                                let mut tracker = FileProgress::new(
+                                    progress.clone(),
+                                    folder_total,
+                                    folder_index,
+                                    roots.len(),
+                                );
                                 tracker.report();
                                 *files.borrow_mut() = Some(tracker);
                             },
@@ -436,13 +450,16 @@ impl ServerState {
                             model_fingerprint: attached.bootstrap.model_fingerprint,
                             generated_roots_rel: attached
                                 .sibling_base
-                                .generated_roots_rel()
-                                .to_vec(),
+                                .as_ref()
+                                .map(|base| base.generated_roots_rel().to_vec())
+                                .unwrap_or_default(),
                             delta_files: attached.delta_files,
                         });
                     (sharing.publish_sibling)(
                         &canonical,
-                        Some((attached.sibling_base, attached.delta_files)),
+                        attached
+                            .sibling_base
+                            .map(|base| (base, attached.delta_files)),
                     );
                     attached.bootstrap
                 }
@@ -663,7 +680,10 @@ impl ServerState {
             );
             new_retentions.push(retention);
             new_partitions.push(partition);
-            (sharing.publish_sibling)(&published.root, Some((base, published.delta_files)));
+            (sharing.publish_sibling)(
+                &published.root,
+                base.map(|base| (base, published.delta_files)),
+            );
         }
         self.workspace.retentions = new_retentions;
         for partition in old_partitions.into_iter().chain(new_partitions) {
@@ -698,7 +718,8 @@ mod tests {
     #[test]
     fn indexing_percentage_handles_large_counts_and_clamps() {
         let state = ServerState::for_test();
-        let mut files = FileProgress::new(Progress::unreported(state.client.clone()), usize::MAX, 0, 1);
+        let mut files =
+            FileProgress::new(Progress::unreported(state.client.clone()), usize::MAX, 0, 1);
         files.read = usize::MAX / 2;
         assert_eq!(files.percentage(), 49);
         files.read = usize::MAX;
@@ -733,19 +754,31 @@ mod wire_progress_tests {
                 publish_sibling: Arc::new(|_, _| {}),
             });
         });
-        wire.initialize_ready(json!({"processId": null, "rootUri": null, "trace": "messages",
-            "workspaceFolders": [
-                {"uri": crate::uri::from_path(&first), "name": "first"},
-                {"uri": crate::uri::from_path(&second), "name": "second"}
-            ], "capabilities": {"window": {"workDoneProgress": true}}
-        })).await;
-        let progress: Vec<_> = wire.seen().iter()
+        wire.initialize_ready(
+            json!({"processId": null, "rootUri": null, "trace": "messages",
+                "workspaceFolders": [
+                    {"uri": crate::uri::from_path(&first), "name": "first"},
+                    {"uri": crate::uri::from_path(&second), "name": "second"}
+                ], "capabilities": {"window": {"workDoneProgress": true}}
+            }),
+        )
+        .await;
+        let progress: Vec<_> = wire
+            .seen()
+            .iter()
             .filter(|message| message["method"] == "$/progress")
-            .map(|message| &message["params"]["value"]).collect();
+            .map(|message| &message["params"]["value"])
+            .collect();
         assert_eq!(progress.first().unwrap()["kind"], "begin");
         assert_eq!(progress.last().unwrap()["kind"], "end");
-        let percentages: Vec<_> = progress.iter().filter_map(|value| value["percentage"].as_u64()).collect();
+        let percentages: Vec<_> = progress
+            .iter()
+            .filter_map(|value| value["percentage"].as_u64())
+            .collect();
         assert_eq!(percentages.last(), Some(&100));
-        assert!(percentages.windows(2).all(|pair| pair[0] <= pair[1]), "{percentages:?}");
+        assert!(
+            percentages.windows(2).all(|pair| pair[0] <= pair[1]),
+            "{percentages:?}"
+        );
     }
 }

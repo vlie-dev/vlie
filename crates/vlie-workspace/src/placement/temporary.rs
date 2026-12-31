@@ -68,7 +68,9 @@ pub enum TemporarySourceError {
 /// before it returns. The VFS's original overlays and disk state are preserved.
 ///
 /// # Errors
-/// Refuses a missing source or a create at an occupied path.
+/// Refuses a missing workspace, a missing source, a create at an occupied
+/// path, or a create naming an invalid or reserved [`FileId`]
+/// ([`TemporarySourceError::InvalidFileId`]).
 ///
 /// # Panics
 /// Propagates an unwind from the callback after restoring the workspace.

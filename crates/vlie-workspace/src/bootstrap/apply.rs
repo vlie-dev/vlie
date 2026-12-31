@@ -45,6 +45,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         source_roots,
         discovered,
         mut seeded,
+        seeded_namespace,
         mut shared_overrides,
         virtual_paths,
         views,
@@ -68,6 +69,45 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         unread: _,
         working_set,
     } = scan;
+    let validated_namespace = if seeded.is_empty() {
+        None
+    } else {
+        let preferred_ids = seeded.values().filter_map(|seed| seed.preferred_id);
+        match vlie_common::SnapshotIdentityNamespace::validate(discovered.len(), preferred_ids) {
+            Ok(namespace) => Some(namespace),
+            Err(vlie_common::SnapshotIdentityError::ExceedsFileCountBound { .. })
+                if seeded_namespace.is_some_and(|base_ns| {
+                    vlie_common::SnapshotIdentityNamespace::validate(
+                        base_ns.file_count(),
+                        seeded.values().filter_map(|seed| seed.preferred_id),
+                    )
+                    .is_ok_and(|subset_ns| subset_ns.next_free_id() <= base_ns.next_free_id())
+                }) =>
+            {
+                // The base snapshot was already validated, and the target
+                // worktree deleted enough files that surviving IDs exceed the
+                // smaller target's density bound. Keep the trusted texts and
+                // compact to fresh dense IDs.
+                for seed in seeded.values_mut() {
+                    seed.preferred_id = None;
+                }
+                None
+            }
+            Err(error) => {
+                // Reject corrupted or untrusted seeded scan data completely and
+                // rebuild from disk through cold discovery without mutating the
+                // VFS with any part of the rejected scan.
+                tracing::warn!(
+                    root = %workspace_root.display(),
+                    %error,
+                    "rejected corrupted seeded workspace scan; rebuilding via cold discovery"
+                );
+                let reader = vfs.disk_reader();
+                let fresh_scan = discover_workspace(&workspace_root, &reader).read(&reader, || {});
+                return apply_workspace_scan_with_interner(db, vfs, fresh_scan, interner_ctx);
+            }
+        }
+    };
     // A file read again later, for a change on disk or a closed editor
     // buffer, decodes as the scan read it (REQ-8268), and one that arrives
     // under a root the build names as source passes the exclusions as the
@@ -75,21 +115,8 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
     vfs.set_source_encodings(encodings);
     vfs.set_trusted_roots(trusted_roots);
     vfs.reserve(discovered.len());
-    let preferred_ids = seeded.values().filter_map(|seed| seed.preferred_id);
-    match vlie_common::SnapshotIdentityNamespace::validate(discovered.len(), preferred_ids) {
-        Ok(namespace) => {
-            vfs.reserve_snapshot_namespace(&namespace);
-        }
-        Err(error) => {
-            tracing::warn!(
-                root = %workspace_root.display(),
-                %error,
-                "rejected invalid preferred file ids in workspace scan; allocating fresh identities"
-            );
-            for seed in seeded.values_mut() {
-                seed.preferred_id = None;
-            }
-        }
+    if let Some(namespace) = &validated_namespace {
+        vfs.reserve_snapshot_namespace(namespace);
     }
     let mut file_ids: Vec<FileId> = Vec::with_capacity(discovered.len());
     let mut interned_by_id: FxHashMap<FileId, Arc<crate::interner::InternedFile>> =

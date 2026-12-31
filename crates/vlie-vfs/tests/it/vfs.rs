@@ -569,10 +569,8 @@ fn concurrent_clones_allocate_disjoint_valid_file_ids() {
                 scope.spawn(move || {
                     let mut ids = Vec::new();
                     for i in 0..32 {
-                        let id = clone.intern_file(
-                            format!("Worker{worker}_{i}.java"),
-                            FileLanguage::Java,
-                        );
+                        let id = clone
+                            .intern_file(format!("Worker{worker}_{i}.java"), FileLanguage::Java);
                         let view = clone.add_view(id);
                         ids.push(id);
                         ids.push(view);
@@ -592,4 +590,41 @@ fn concurrent_clones_allocate_disjoint_valid_file_ids() {
     assert_eq!(unique.len(), allocated.len());
     assert!(!unique.contains(&base));
     assert!(unique.iter().all(|id| id.is_valid()));
+}
+
+/// REQ-1085: on sparse VFS storage, overlay edits targeting unregistered,
+/// reserved, or unoccupied gap IDs leave the VFS unchanged, while an overlay on
+/// a sparse primary or compilation view suppresses disk notifications.
+#[test]
+fn sparse_overlay_rejects_unregistered_ids_and_ignores_disk_events() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("Sparse.java");
+    std::fs::write(&path, "class Sparse {}").unwrap();
+
+    let namespace = vlie_vfs::SnapshotIdentityNamespace::validate(1, [FileId::new(200)]).unwrap();
+    let mut vfs = Vfs::new();
+    vfs.reserve_snapshot_namespace(&namespace);
+    let primary = vfs.intern_file_with_id(&path, FileLanguage::Java, Some(FileId::new(200)));
+    assert_eq!(primary, FileId::new(200));
+    let view = vfs.add_view(primary);
+
+    for missing in [
+        FileId::INVALID,
+        FileId::new(FileId::RESERVED_BIT),
+        FileId::new(199),
+        FileId::new(202),
+    ] {
+        assert!(!vfs.set_overlay(missing, "class Ignored {}"));
+        assert!(!vfs.has_overlay(missing));
+    }
+    assert_eq!(vfs.file_count(), 1);
+    assert_eq!(vfs.all_files().collect::<Vec<_>>(), vec![primary]);
+
+    assert!(vfs.set_overlay(view, "class Overlaid {}"));
+    assert!(vfs.has_overlay(primary));
+    assert!(vfs.has_overlay(view));
+    assert!(
+        vfs.notify_disk_change(&path, ChangeKind::Modified)
+            .is_none()
+    );
 }

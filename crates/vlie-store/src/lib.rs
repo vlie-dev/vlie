@@ -336,8 +336,13 @@ impl Store {
             .prefix_iter(w.txn, prefix.as_bytes())?
             .map(|entry| {
                 let (key, at) = entry?;
-                let version = key[prefix.len()..].try_into().map_err(|_| StoreError::Corrupt { table: "meta" })?;
-                let at = at.try_into().map(u64::from_le_bytes).map_err(|_| StoreError::Corrupt { table: "meta" })?;
+                let version = key[prefix.len()..]
+                    .try_into()
+                    .map_err(|_| StoreError::Corrupt { table: "meta" })?;
+                let at = at
+                    .try_into()
+                    .map(u64::from_le_bytes)
+                    .map_err(|_| StoreError::Corrupt { table: "meta" })?;
                 Ok((at, version))
             })
             .collect::<Result<_, StoreError>>()?;

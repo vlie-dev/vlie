@@ -159,10 +159,9 @@ fn a_temporary_create_rejects_invalid_and_reserved_ids_and_bounds_sparse_ids() {
         text: Arc::from("class B {}"),
         file: Some(vlie_salsa::FileId::new(500_000_000)),
     }];
-    let allocated = with_temporary_sources(&mut db, &vfs, &layout, &sparse_create, |_, _, ids| {
-        ids[0]
-    })
-    .expect("sparse unreserved ID falls back to fresh allocation");
+    let allocated =
+        with_temporary_sources(&mut db, &vfs, &layout, &sparse_create, |_, _, ids| ids[0])
+            .expect("sparse unreserved ID falls back to fresh allocation");
     assert!(
         allocated.index() < 16,
         "allocator must not advance to unreserved sparse id, got {allocated}"

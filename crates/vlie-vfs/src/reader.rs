@@ -95,12 +95,16 @@ impl TrustedRoots {
 
     /// Whether `path` lies at or under a trusted root.
     fn holds(&self, path: &Path) -> bool {
-        path.ancestors().any(|ancestor| self.roots.contains(ancestor))
+        path.ancestors()
+            .any(|ancestor| self.roots.contains(ancestor))
     }
 
     /// Whether a trusted root lies under the directory `dir`.
     fn below(&self, dir: &Path) -> bool {
-        self.roots.range::<Path, _>((Included(dir), Unbounded)).next().is_some_and(|root| root.starts_with(dir))
+        self.roots
+            .range::<Path, _>((Included(dir), Unbounded))
+            .next()
+            .is_some_and(|root| root.starts_with(dir))
     }
 }
 
@@ -217,7 +221,10 @@ impl DiskReader {
         let file = std::fs::File::open(path)?;
         let metadata = file.metadata()?;
         if !metadata.is_file() {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "not a regular file",
+            ));
         }
         if metadata.len() > self.max_file_size {
             return Ok(DiskRead::TooLarge);
@@ -257,7 +264,9 @@ impl DiskReader {
 /// that keeps producing bytes after its reported size.
 fn read_limited(reader: impl Read, limit: u64) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    reader.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    reader
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
@@ -321,12 +330,21 @@ mod tests {
     #[test]
     fn review_reader_clones_keep_their_own_registered_roots() {
         let mut reader = DiskReader::new(1024, ExclusionSet::default());
-        reader.set_source_encodings([(PathBuf::from("/w/src"), SourceEncoding::javac(Some("US-ASCII")))]);
+        reader.set_source_encodings([(
+            PathBuf::from("/w/src"),
+            SourceEncoding::javac(Some("US-ASCII")),
+        )]);
         let clone = reader.clone();
         reader.set_source_encodings([(PathBuf::from("/w/src"), SourceEncoding::utf8())]);
         reader.set_trusted_roots([PathBuf::from("/w/target/gen")]);
-        assert_eq!(clone.encoding_for(Path::new("/w/src/A.java")), SourceEncoding::javac(Some("US-ASCII")));
-        assert_eq!(reader.encoding_for(Path::new("/w/src/A.java")), SourceEncoding::utf8());
+        assert_eq!(
+            clone.encoding_for(Path::new("/w/src/A.java")),
+            SourceEncoding::javac(Some("US-ASCII"))
+        );
+        assert_eq!(
+            reader.encoding_for(Path::new("/w/src/A.java")),
+            SourceEncoding::utf8()
+        );
         assert!(!clone.admits_path(Path::new("/w/target/gen/A.kt")));
         assert!(reader.admits_path(Path::new("/w/target/gen/A.kt")));
     }

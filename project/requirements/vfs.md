@@ -12,13 +12,9 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-common/src/file_id/namespace.rs,
-  crates/vlie-vfs/tests/it/pipeline_ordering.rs,
+- tests: [crates/vlie-vfs/tests/it/pipeline_ordering.rs,
   crates/vlie-vfs/tests/it/change_pipeline.rs,
-  crates/vlie-vfs/src/validate.rs,
-  crates/vlie-vfs/src/vfs.rs,
-  crates/vlie-workspace/src/attach/identity_tests.rs,
-  crates/vlie-workspace/src/placement/tests.rs,
+  crates/vlie-vfs/tests/it/vfs.rs, crates/vlie-vfs/src/validate.rs,
   crates/vlie-lsp/src/disk_sync/rescan.rs,
   crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs]
@@ -149,7 +145,8 @@ application of a staged batch MUST use its staged reads.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/src/scanner.rs, crates/vlie-vfs/src/watcher.rs,
+- tests: [crates/vlie-vfs/src/scanner.rs,
+  crates/vlie-vfs/src/watcher.rs,
   crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlied/src/watch/session.rs]
@@ -236,10 +233,15 @@ CI MUST fail.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-common/src/file_id/namespace.rs,
-  crates/vlie-vfs/src/vfs.rs,
+  crates/vlie-vfs/src/vfs/identity.rs,
   crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-vfs/tests/it/vfs.rs,
-  crates/vlie-workspace/src/attach/identity_tests.rs]
+  crates/vlie-workspace/src/attach/fast.rs,
+  crates/vlie-workspace/src/attach/prepare.rs,
+  crates/vlie-workspace/src/attach/snapshot.rs,
+  crates/vlie-workspace/src/bootstrap/apply/tests.rs,
+  crates/vlie-workspace/src/placement/tests.rs,
+  crates/vlie-workspace/tests/it/snapshot_identity.rs]
 
 The VFS MUST give each file a stable `FileId` identity.
 
@@ -290,8 +292,8 @@ checkout cause no redundant work.
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-vfs/src/validate.rs,
   crates/vlie-vfs/tests/it/pipeline_ordering.rs,
-  crates/vlie-workspace/src/attach/identity_tests.rs,
   crates/vlie-workspace/tests/it/changes.rs,
+  crates/vlie-workspace/tests/it/snapshot_identity.rs,
   crates/vlied/src/watch/session.rs, crates/vlied/src/watch/tests.rs]
 
 A change to a file on disk MUST propagate end to end to the
