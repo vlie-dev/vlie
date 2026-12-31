@@ -3,7 +3,7 @@
 
 plugins { id 'java'; id 'org.jetbrains.kotlin.jvm' version '2.4.20' }
 repositories { mavenCentral() }
-dependencies { implementation 'org.apache.commons:commons-lang3:3.17.0' }
+dependencies { implementation 'org.apache.commons:commons-lang3:3.18.0' }
 java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
 tasks.withType(JavaCompile).configureEach { options.release = 21 }
 kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21 } }
