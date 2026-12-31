@@ -151,9 +151,9 @@ MUST print the group in break mode.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs,
+- tests: [crates/vlie-formatter/tests/it/formatting.rs,
   crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-project/src/format/tests.rs]
+  crates/vlie-project/src/format/tests.rs, crates/vlied/src/fmt.rs]
 
 The formatter MUST read an indent style (tabs or spaces), an indent
 width defaulting to 4, and a line width defaulting to 120 from the

@@ -1334,10 +1334,11 @@ GitHub into cache directories under the workspace root.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs,
+- tests: [crates/vlie-formatter/tests/it/formatting.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-project/src/format/editorconfig/tests.rs,
-  crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs]
+  crates/vlie-project/src/format/tests.rs, crates/vlied/src/fmt.rs,
+  tests/it/smoke.rs]
 
 The formatter MUST apply `indent_size`, `indent_style`, `tab_width`,
 `max_line_length`, `trim_trailing_whitespace`, and

@@ -10,14 +10,18 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs,
   crates/vlie-project/src/config.rs,
   crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs]
 
 `vlie check` MUST use the first `.vlie.toml` found walking upward from
-the checked project directory.
+the checked project directory. Unless an explicit configuration is
+selected, formatting MUST select the nearest configuration per target.
+The cache MUST publish a parsed section only for the current file
+generation. Shared cache locks MUST NOT cover file loading, parsing,
+or observer callbacks.
 
 ## REQ-3301
 

@@ -358,7 +358,12 @@ fn formatter_defines_no_salsa_query() {
 #[test]
 fn whole_document_whitespace_options_preserve_layout_trivia() {
     for language in [Language::Java, Language::Kotlin] {
-        let options = FormatOptions::default().with_whitespace(false, false, false);
+        let options = FormatOptions {
+            trim_trailing_whitespace: false,
+            insert_final_newline: false,
+            trim_final_newlines: false,
+            ..FormatOptions::default()
+        };
         for (source, expected) in [
             ("class A {}  \n", "class A {}  \n"),
             ("class A {}  \n\n", "class A {}  \n\n"),
@@ -367,8 +372,50 @@ fn whole_document_whitespace_options_preserve_layout_trivia() {
             let actual = format_source(source, language, &options).unwrap();
             assert_eq!(actual.code, expected, "{language:?}");
         }
+        let source = "class A {}  \nclass B {}";
+        let printed = format_source(source, language, &options).unwrap();
+        assert!(printed.code.contains("{}  \n"));
+        let start = source.find("class B").unwrap();
+        let out = printed.code.find("class B").unwrap();
+        assert!(printed.source_map.iter().any(|entry| {
+            usize::from(entry.source_offset) == start && usize::from(entry.output_offset) == out
+        }));
         let source = "class A {}\n\n";
-        let options = FormatOptions::default().with_whitespace(true, false, true);
+        let options = FormatOptions {
+            insert_final_newline: false,
+            ..FormatOptions::default()
+        };
         assert_eq!(format_source(source, language, &options).unwrap().code, "class A {}\n");
+    }
+}
+
+#[test]
+fn scoped_whitespace_options_keep_range_and_splice_layout() {
+    use text_size::{TextRange, TextSize};
+    use vlie_formatter::splice::{SplicedRegion, format_splices};
+
+    let source = "class  A {}  \n\n";
+    let span = TextRange::up_to(TextSize::of("class  A {}"));
+    let whole = TextRange::up_to(TextSize::of(source));
+    let defaults = FormatOptions::default();
+    let disabled = FormatOptions {
+        trim_trailing_whitespace: false,
+        insert_final_newline: false,
+        trim_final_newlines: false,
+        ..defaults
+    };
+    for name in ["A.java", "A.kt"] {
+        let root = parse(name, source);
+        let lang = language(name);
+        let range = |options| vlie_formatter::format_range(&root, source, whole, lang, options).unwrap();
+        let default_edit = range(&defaults);
+        assert!(default_edit.is_some());
+        assert_eq!(range(&disabled), default_edit);
+
+        let regions = [SplicedRegion { range: span, insertion: false }];
+        let splice = |options| format_splices(&root, source, &regions, lang, options).unwrap();
+        let default_edits = splice(&defaults);
+        assert!(default_edits[0].is_some());
+        assert_eq!(splice(&disabled), default_edits);
     }
 }

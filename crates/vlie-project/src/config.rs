@@ -437,8 +437,17 @@ fn interpret(
 
 /// Reads and parses the project or user configuration at `path`.
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
-    let mut config = parse(&read_config(path)?, path)?;
-    if user_config_path().is_some_and(|user| paths_refer_to_same_file(path, &user)) {
+    parse_loaded(&read_config(path)?, path, is_user_config(path))
+}
+
+/// Parses the exact text read by a configuration consumer.
+pub(crate) fn parse_loaded(
+    content: &str,
+    path: &Path,
+    is_user: bool,
+) -> Result<Config, ConfigError> {
+    let mut config = parse(content, path)?;
+    if is_user {
         // The user configuration belongs to no project folder, so its globs
         // are relative to the project's.
         config.daemon_ignored = false;
@@ -446,6 +455,10 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
         config.folder = path.parent().map(Path::to_path_buf);
     }
     Ok(config)
+}
+
+pub(crate) fn is_user_config(path: &Path) -> bool {
+    user_config_path().is_some_and(|user| paths_refer_to_same_file(path, &user))
 }
 
 fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
@@ -460,7 +473,7 @@ fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
 
 const MAX_CONFIG_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
-fn read_config(path: &Path) -> Result<String, ConfigError> {
+pub(crate) fn read_config(path: &Path) -> Result<String, ConfigError> {
     vlie_common::filesystem::check_workspace(path)
         .and_then(|()| {
             use std::io::Read as _;

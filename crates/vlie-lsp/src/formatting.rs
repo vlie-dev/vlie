@@ -19,7 +19,7 @@ use gen_lsp_types::{
 };
 use parking_lot::Mutex;
 use rowan::TextRange;
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
 use vlie_common::{IndentStyle, Language};
 use vlie_project::{FormatConfigs, FormatOverrides, FormatSection};
 use vlie_service::formatting::{FormatOptions, ImportLayout};
@@ -36,7 +36,14 @@ use crate::structure::Text;
 pub(crate) struct WorkspaceFormats {
     configs: FormatConfigs,
     client: Client,
-    warned: Arc<Mutex<FxHashSet<PathBuf>>>,
+    warned: Arc<Mutex<FxHashMap<PathBuf, Notice>>>,
+}
+
+/// The latest accepted observation of a configuration's daemon table.
+#[derive(Clone, Copy)]
+struct Notice {
+    order: u64,
+    ignored: bool,
 }
 
 impl WorkspaceFormats {
@@ -51,25 +58,34 @@ impl WorkspaceFormats {
 
     /// Forget notices for configuration files that have disappeared.
     pub(crate) fn clear_missing(&self) {
-        let paths: Vec<_> = self.warned.lock().iter().cloned().collect();
-        let missing: Vec<_> = paths.into_iter().filter(|path| !path.is_file()).collect();
-        let mut warned = self.warned.lock();
-        for path in missing {
-            warned.remove(&path);
+        let paths: Vec<_> = self.warned.lock().iter()
+            .filter(|(_, notice)| notice.ignored)
+            .map(|(path, _)| path.clone())
+            .collect();
+        for path in paths {
+            let order = self.configs.observation_order();
+            if !path.is_file() {
+                self.observe_daemon_ordered(&path, false, order);
+            }
         }
     }
 
     /// Announce a daemon table once per configuration file while it is present.
     pub(crate) fn observe_daemon(&self, path: &Path, ignored: bool) {
-        let path = vlie_vfs::Vfs::canonical_path(path);
+        let order = self.configs.observation_order();
+        self.observe_daemon_ordered(&vlie_vfs::Vfs::canonical_path(path), ignored, order);
+    }
+
+    fn observe_daemon_ordered(&self, path: &Path, ignored: bool, order: u64) {
         let announce = {
             let mut warned = self.warned.lock();
-            if ignored {
-                warned.insert(path.clone())
-            } else {
-                warned.remove(&path);
-                false
+            let previous = warned.get(path);
+            if previous.is_some_and(|notice| notice.order > order) {
+                return;
             }
+            let announce = ignored && !previous.is_some_and(|notice| notice.ignored);
+            warned.insert(path.to_path_buf(), Notice { order, ignored });
+            announce
         };
         if announce {
             let message = format!(
@@ -88,8 +104,8 @@ impl WorkspaceFormats {
     fn section_for(&self, path: &Path) -> Result<Arc<FormatSection>, vlie_project::ConfigError> {
         self.clear_missing();
         self.configs
-            .section_for_observing(path, |config, ignored| {
-                self.observe_daemon(config, ignored);
+            .section_for_observing(path, |config, ignored, order| {
+                self.observe_daemon_ordered(&vlie_vfs::Vfs::canonical_path(config), ignored, order);
             })
             .inspect_err(|error| {
                 let config = self.configs.config_path_for(path);
@@ -155,22 +171,22 @@ impl FormatRequest {
         let path = vlie_project::normalize_path(path);
         let section = self.configs.section_for(&path).unwrap_or_default();
         let settings = section.resolve(self.language, &path, self.editor);
-        FormatOptions::new(
-            settings.indent_style,
-            settings.indent_width,
-            settings.line_width,
-        )
-        .with_whitespace(
-            settings.trim_trailing_whitespace,
-            settings.insert_final_newline,
-            settings.trim_final_newlines,
-        )
-        .with_imports(
-            ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(
-                settings.on_demand_threshold,
-                settings.static_on_demand_threshold,
-            ),
-        )
+        FormatOptions {
+            trim_trailing_whitespace: settings.trim_trailing_whitespace,
+            insert_final_newline: settings.insert_final_newline,
+            trim_final_newlines: settings.trim_final_newlines,
+            ..FormatOptions::new(
+                settings.indent_style,
+                settings.indent_width,
+                settings.line_width,
+            )
+            .with_imports(
+                ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(
+                    settings.on_demand_threshold,
+                    settings.static_on_demand_threshold,
+                ),
+            )
+        }
     }
 }
 

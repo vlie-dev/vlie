@@ -2,7 +2,7 @@
 id: SPC-0340
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-9972,
@@ -359,8 +359,10 @@ source and created files, applies the whitespace policy.
 The project cache publishes parsed sections per configuration path only
 after verifying their file generation, with file reads and parsing
 outside cache locks and observers invoked after publication. Unrelated
-paths can load concurrently. The LSP warning registry and CLI consume
-the accepted sections (`SPC-0770`).
+paths can load concurrently. The LSP warning registry uses the
+publication observation order to discard callbacks delivered after a
+newer observation of the same path; the CLI collects warnings for
+current entries (`SPC-0770`).
 
 ### Range formatting and line indentation (`crates/vlie-formatter/src/range.rs`)
 

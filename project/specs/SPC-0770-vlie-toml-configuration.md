@@ -545,7 +545,8 @@ trailing-comma rule.
 `REQ-3308`, `REQ-8872`).** The effective settings of a file come from
 these layers, each property taken from the highest layer that sets it:
 
-1. Built-in defaults (four spaces, 120 columns).
+1. Built-in defaults (four spaces, 120 columns, and true for all three
+   whitespace properties).
 2. Editor-supplied options: `tabSize`, `insertSpaces`,
    `trimTrailingWhitespace`, `insertFinalNewline`, and
    `trimFinalNewlines` of an LSP formatting request. Absent optional
@@ -562,33 +563,42 @@ these layers, each property taken from the highest layer that sets it:
 5. The file's language table.
 
 `.vlie.toml` therefore wins over `.editorconfig`, and a project that
-sets a property gets the same layout from `vlie fmt`,
+sets a property gets the same effective settings from `vlie fmt`,
 `textDocument/formatting`, range and on-type formatting, and
-format-on-save, for every file: the nearest `.vlie.toml` is found per
-file after removing `.` and `..` components from its path, falling back
-to the user configuration, in any workspace folder and before indexing
-ends. `FormatConfigs` keeps each parsed configuration in a per-path
-publication slot. The shared map lock only locates slots. Loading and
-parsing run outside both locks. A slot verifies the file generation
-(modification time, length, creation time and Unix file identity) before
-publishing; a changed file or ancestry causes resolution of the current
-selection. Concurrent readers can reuse a publication of the same
-generation. Malformed results invalidate the slot and are reported to
-the caller. Observers receive the accepted snapshot after all locks are
-released. An edit applies to the next request without a restart. Where a
+format-on-save, for every file. The whitespace settings apply to
+whole-document formatting (`SPC-0340`). The nearest `.vlie.toml` is
+found per file after removing `.` and `..` components from its path,
+falling back to the user configuration, in any workspace folder and
+before indexing ends. `FormatConfigs` keeps each parsed configuration in
+a per-path publication slot. The shared map lock only locates slots.
+Loading and parsing run outside both locks. A settled `FileStamp`
+verifies the generation using Unix file identity and status-change time,
+size and modification time. For a recent change or a platform without a
+reliable stamp, the resolver reads the bounded contents again and
+verifies the slot revision before publishing. The content hash allows
+reuse of parsed sections even without a settled stamp. A changed file or
+ancestry causes resolution of the current selection. Concurrent readers
+can reuse a publication of the same generation. Malformed results
+invalidate the slot and are reported to the caller. Observers receive
+the accepted snapshot after all locks are released, with an order
+assigned while accepting the snapshot. The LSP warning registry ignores
+earlier observations delivered after a later observation of the same
+path. Workspace-root notices and missing file checks share that order;
+filesystem checks and notification delivery run outside the registry
+lock. An edit applies to the next request without a restart. Where a
 project sets no property, `vlie fmt` uses the default and an editor
-request uses its own `tabSize` and `insertSpaces` and optional
-whitespace fields, and format-on-save carries no editor options. Text
-that code actions and completion imports generate, and the quick fixes
-in the `fixes` of `vlie check --format json`, is normalized with the
-resolved settings of the file it edits, from the selected configuration
-and `.editorconfig` with no editor options. `vlie check --config`,
-including `--fix` and JSON quick fixes, `vlie fix --config`, and
-`vlie refactor --config` use the named file for every edit in the run. A
-malformed selected configuration stops `vlie fmt` or a `vlie check` that
-reads it for analysis (exit `2`). A malformed per-file configuration for
-a check fix or LSP formatting request logs a warning and uses the
-remaining format settings.
+request uses its own `tabSize`, `insertSpaces`, and optional whitespace
+fields; format-on-save carries no editor options. Text that code actions
+and completion imports generate, and the quick fixes in the `fixes` of
+`vlie check --format json`, is normalized with the resolved settings of
+the file it edits, from the selected configuration and `.editorconfig`
+with no editor options. `vlie check --config`, including `--fix` and
+JSON quick fixes, `vlie fix --config`, and `vlie refactor --config` use
+the named file for every edit in the run. A malformed selected
+configuration stops `vlie fmt` or a `vlie check` that reads it for
+analysis (exit `2`). A malformed per-file configuration for a check fix
+or LSP formatting request logs a warning and uses the remaining format
+settings.
 
 When the selected configuration has no format tables or no configuration
 exists, the format defaults and `.editorconfig` apply.

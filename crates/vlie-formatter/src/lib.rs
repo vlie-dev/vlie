@@ -57,6 +57,7 @@
 //! | A splice range that is no range of the text has no edit. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_region_that_is_no_range_of_the_text_gives_no_edit` |
 //! | Java static imports sort last, or first where the setting says so. | a pure data structure or algorithm | REQ-3313, REQ-9934 | `imports::tests::java_statics_can_sort_before_the_type_imports` |
 //! | Kotlin alias imports sort by path, or last where the setting says so. | a pure data structure or algorithm | REQ-3313 | `imports::tests::kotlin_aliases_can_sort_into_a_trailing_section` |
+//! | Whole-file whitespace options respect source line endings and keep mapped text. | a pure data structure or algorithm | REQ-8208 | `tests/it/formatting.rs::whole_document_whitespace_options_preserve_layout_trivia` |
 //! | Another language is an error that names it. | an error path that no source file can reach | — | `tests/it/formatting.rs::other_languages_are_an_error` |
 
 #[cfg(test)]
@@ -80,7 +81,7 @@ use vlie_parser::{ParseMode, SyntaxNode};
 pub use range::{format_range, line_indentation};
 pub use vlie_common::IndentStyle;
 
-/// Formatting options controlling indentation and line breaking (`REQ-8208`).
+/// Formatting options controlling layout and whole-document whitespace (`REQ-8208`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FormatOptions {
     /// Whether indentation uses spaces or tabs.
@@ -129,20 +130,6 @@ impl FormatOptions {
                 vlie_common::AliasImports::Sorted,
             ),
         }
-    }
-
-    /// Sets the whole-document whitespace policy.
-    #[must_use]
-    pub const fn with_whitespace(
-        mut self,
-        trim_trailing_whitespace: bool,
-        insert_final_newline: bool,
-        trim_final_newlines: bool,
-    ) -> Self {
-        self.trim_trailing_whitespace = trim_trailing_whitespace;
-        self.insert_final_newline = insert_final_newline;
-        self.trim_final_newlines = trim_final_newlines;
-        self
     }
 
     /// Returns these options with `imports` as the import layout.
@@ -238,7 +225,12 @@ pub fn format_node_with_source(
 ) -> Result<Printed, FormatError> {
     let comments = comments::Comments::from_root(root);
     let mut printed = format_with_comments(root, source, language, options, &comments)?;
-    if !printed.code.is_empty() && !cst::ends_open(root, language) {
+    if !(options.trim_trailing_whitespace
+        && options.insert_final_newline
+        && options.trim_final_newlines)
+        && !printed.code.is_empty()
+        && !cst::ends_open(root, language)
+    {
         apply_whitespace(source, &mut printed, options);
     }
     Ok(printed)
@@ -279,7 +271,7 @@ fn apply_whitespace(source: &str, printed: &mut Printed, options: &FormatOptions
                 let at = usize::from(entry.output_offset);
                 let before = shifts.partition_point(|(offset, _)| *offset < at);
                 if let Some((_, shift)) = before.checked_sub(1).and_then(|index| shifts.get(index)) {
-                    entry.output_offset += TextSize::try_from(*shift).expect("formatted text fits in a TextSize");
+                    entry.output_offset += TextSize::try_from(*shift).expect("invariant: formatted text fits in a TextSize");
                 }
             }
             printed.code = code;
@@ -293,19 +285,20 @@ fn apply_whitespace(source: &str, printed: &mut Printed, options: &FormatOptions
     let mapped_end = printed.source_map.iter()
         .map(|entry| usize::from(entry.output_offset))
         .max().unwrap_or(0);
-    let source_end = printed.source_map.iter()
-        .map(|entry| usize::from(entry.source_offset))
-        .max().unwrap_or(0);
-    let source_newlines = source[source_end..].bytes().filter(|byte| *byte == b'\n').count();
-    let output_newlines = printed.code[mapped_end..].bytes().filter(|byte| *byte == b'\n').count();
-    let mut desired = if options.trim_final_newlines { source_newlines.min(1) } else { source_newlines };
-    if options.insert_final_newline && !printed.code.is_empty() {
+    let trailing = &source[source.trim_end_matches([' ', '\t', '\r', '\n']).len()..];
+    let source_newlines = trailing.bytes().filter(|byte| *byte == b'\n').count();
+    let trailing_newlines = |text: &str| text.bytes().rev().take_while(|byte| *byte == b'\n').count();
+    let output_newlines = trailing_newlines(&printed.code[mapped_end..]);
+    let mut desired = if options.trim_final_newlines {
+        source_newlines.min(1)
+    } else {
+        source_newlines
+    };
+    if options.insert_final_newline {
         desired = desired.max(1);
     }
-    // A mapped verbatim region may already end with a newline.
-    if printed.code[..mapped_end].ends_with('\n') {
-        desired = desired.saturating_sub(1);
-    }
+    // A mapped verbatim region may already contain the file's line ending.
+    desired = desired.saturating_sub(trailing_newlines(&printed.code[..mapped_end]));
     if desired < output_newlines {
         printed.code.truncate(printed.code.len() - (output_newlines - desired));
     } else {

@@ -1059,7 +1059,8 @@ writer failure. Errors name the reason on stderr.
 - **Targets**: Files, directories, or quoted globs (default `.`) are
   formatted in place. `--check` exits `1` when a file would change,
   `--diff` prints unified diffs, `--no-cache` changes nothing because
-  `vlie fmt` keeps no cache, and `--changed-since <REF>` keeps the files
+  `vlie fmt` keeps no formatted-file cache, and `--changed-since <REF>`
+  keeps the files
   changed between `git merge-base HEAD <REF>` and HEAD using the trusted
   workspace Git scope (`SPC-0150`). Uncommitted build or project
   configuration changes do not affect this selection. A Git scope
@@ -1068,7 +1069,10 @@ writer failure. Errors name the reason on stderr.
 - **`--config <PATH>`**: Uses the named configuration file for every
   target, including standard input. Otherwise each target searches its
   directory and ancestors, then the user configuration (`SPC-0770`,
-  `REQ-8853`).
+  `REQ-8853`). Whole-document formatting uses the resolved
+  `trim_trailing_whitespace`, `insert_final_newline`, and
+  `trim_final_newlines` properties for both files and standard input
+  (`SPC-0340`).
 - **`--organize-imports`**: Runs the `OrganizeImports` edit (`SPC-0370`)
   on every selected Java and Kotlin file, with the file's resolved
   import layout, and formats the organized text, so `--check` and
