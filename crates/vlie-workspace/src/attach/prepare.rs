@@ -9,8 +9,8 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_vfs::{DiskRead, DiskReader, Vfs};
 
-use super::fast::{FastAttach, try_fast_rebase_attach};
-use super::snapshot::{scan_target_generated, seeded_discovery_scan};
+use super::fast::{FastAttach, FastRebaseArgs, try_fast_rebase_attach};
+use super::snapshot::{SeededDiscoveryArgs, scan_target_generated, seeded_discovery_scan};
 use super::{FileSeed, SiblingBase};
 use crate::bootstrap::{WorkspaceScan, discover_workspace, map_language};
 use crate::delta::{is_build_delta_path, worktree_delta_detailed};
@@ -228,16 +228,16 @@ pub fn prepare_sibling_attach_with_progress(
                 && base.scan_template.is_some();
 
             let (body, interned_hits, disk_reads) = if can_fast_rebase
-                && let Some((fast, hits, reads)) = try_fast_rebase_attach(
+                && let Some((fast, hits, reads)) = try_fast_rebase_attach(FastRebaseArgs {
                     base,
                     namespace,
-                    &canonical_root,
+                    target_root: &canonical_root,
                     reader,
-                    &detailed.delta.modified,
-                    &detailed.unchanged,
+                    modified_rels: &detailed.delta.modified,
+                    unchanged: &detailed.unchanged,
                     interner,
                     partition,
-                ) {
+                }) {
                 let count = fast.files.len();
                 on_total(count);
                 for _ in 0..count {
@@ -277,12 +277,14 @@ pub fn prepare_sibling_attach_with_progress(
                     }
                 }
                 let (scan, hits, reads) = seeded_discovery_scan(
-                    &canonical_root,
-                    reader,
-                    &seeds,
-                    namespace,
-                    interner,
-                    partition,
+                    SeededDiscoveryArgs {
+                        target_root: &canonical_root,
+                        reader,
+                        seeds: &seeds,
+                        base_namespace: namespace,
+                        interner,
+                        partition,
+                    },
                     on_total,
                     on_file,
                 );

@@ -71,20 +71,34 @@ pub(super) struct FastAttachContext {
     pub(super) partition: InternerPartition,
 }
 
+pub(super) struct FastRebaseArgs<'a> {
+    pub(super) base: &'a SiblingBase,
+    pub(super) namespace: SnapshotIdentityNamespace,
+    pub(super) target_root: &'a Path,
+    pub(super) reader: &'a DiskReader,
+    pub(super) modified_rels: &'a [PathBuf],
+    pub(super) unchanged: &'a FxHashMap<PathBuf, UnchangedFileStats>,
+    pub(super) interner: &'a ContentInterner,
+    pub(super) partition: InternerPartition,
+}
+
 /// Fast path when the target has the exact same build model, source roots, and
 /// file set as `base` with only modified files: avoids full seeded discovery
 /// and intermediate path-keyed maps while verifying that no unlisted source
 /// file (such as a Git-ignored source present only in the target) exists.
 pub(super) fn try_fast_rebase_attach(
-    base: &SiblingBase,
-    namespace: SnapshotIdentityNamespace,
-    target_root: &Path,
-    reader: &DiskReader,
-    modified_rels: &[PathBuf],
-    unchanged: &FxHashMap<PathBuf, UnchangedFileStats>,
-    interner: &ContentInterner,
-    partition: InternerPartition,
+    args: FastRebaseArgs<'_>,
 ) -> Option<(FastAttach, usize, usize)> {
+    let FastRebaseArgs {
+        base,
+        namespace,
+        target_root,
+        reader,
+        modified_rels,
+        unchanged,
+        interner,
+        partition,
+    } = args;
     let template = base.scan_template.as_ref()?;
     if !base.copy_keepers_rel.is_empty()
         || vlie_project::sync::capture::load_captured(target_root).is_some()

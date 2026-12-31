@@ -90,19 +90,31 @@ pub(super) struct SiblingBaseBuild<'a> {
     pub(super) scan_template: Option<ScanTemplate>,
 }
 
+pub(super) struct SeededDiscoveryArgs<'a> {
+    pub(super) target_root: &'a Path,
+    pub(super) reader: &'a DiskReader,
+    pub(super) seeds: &'a FxHashMap<PathBuf, FileSeed>,
+    pub(super) base_namespace: SnapshotIdentityNamespace,
+    pub(super) interner: &'a ContentInterner,
+    pub(super) partition: InternerPartition,
+}
+
 /// General delta-attach path: discovers the target workspace's file structure
 /// while reusing interned text and metadata for every unchanged file so disk
 /// reads happen only for files in the delta (or whose encoding changed).
 pub(super) fn seeded_discovery_scan(
-    target_root: &Path,
-    reader: &DiskReader,
-    seeds: &FxHashMap<PathBuf, FileSeed>,
-    base_namespace: SnapshotIdentityNamespace,
-    interner: &ContentInterner,
-    partition: InternerPartition,
+    args: SeededDiscoveryArgs<'_>,
     on_total: impl FnOnce(usize),
     mut on_file: impl FnMut(),
 ) -> (WorkspaceScan, usize, usize) {
+    let SeededDiscoveryArgs {
+        target_root,
+        reader,
+        seeds,
+        base_namespace,
+        interner,
+        partition,
+    } = args;
     let discovered = discover_workspace_with_seeds(target_root, reader, seeds);
     let crate::bootstrap::DiscoveredWorkspace { mut scan, files } = discovered;
     let mut target_reader = reader.clone();
