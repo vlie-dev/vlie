@@ -372,7 +372,9 @@ fn an_editor_is_cached_only_at_its_pins_and_when_asked() -> Result<()> {
     Ok(())
 }
 
-/// Where an editor keeps its programs is for mise to say.
+/// Where an editor keeps its programs is for mise to say. `mise exec` drops that
+/// directory from the `PATH`, so the job's own configuration has to name the
+/// editor too.
 #[test]
 fn an_editor_comes_from_the_directory_that_mise_names() -> Result<()> {
     let steps = setup_editor()?;
@@ -387,8 +389,9 @@ fn an_editor_comes_from_the_directory_that_mise_names() -> Result<()> {
         r#"#!/bin/sh
 root=${0%/*}
 case "$*" in
-    "-C editors/neovim bin-paths neovim") printf '%s\n' "$root/0.1/programs" "$root/0.2/programs" ;;
-    "-C editors/neovim bin-paths neovim@nightly") echo "$root/nightly/programs" ;;
+    "-C editors/neovim current neovim") echo "0.1 0.2" ;;
+    "-C editors/neovim bin-paths neovim@"*) echo "$root/${4#*@}/programs" ;;
+    "-C $RUNNER_TEMP use --global "*) echo "$5" > "$root/used" ;;
     *) exit 1 ;;
 esac
 "#,
@@ -398,20 +401,25 @@ esac
             ("DIRECTORY", "editors/neovim"),
             ("TOOL", "neovim"),
             ("RELEASE", release),
+            ("RUNNER_TEMP", "/the job's folder"),
         ];
         run_step(path, bin, "GITHUB_PATH", &env)
     };
     for (release, expected) in [("oldest", "0.1"), ("stable", "0.2"), ("nightly", "nightly")] {
         let (output, written) = run(release)?;
         assert!(output.status.success(), "{release}");
+        let used = fs::read_to_string(bin.join("used"))?;
+        assert_eq!(used.trim_end(), format!("neovim@{expected}"), "{release}");
         let expected = bin.join(expected).join("programs");
         assert_eq!(Path::new(written.trim_end()), expected, "{release}");
     }
-    // mise prints nothing for a release that isn't installed.
+    // mise prints nothing for a release that isn't pinned or installed.
     write_executable(bin.join("mise"), "#!/bin/sh\n")?;
-    let (output, written) = run("nightly")?;
-    assert!(!output.status.success());
-    assert_eq!(written, "");
+    for release in ["stable", "nightly"] {
+        let (output, written) = run(release)?;
+        assert!(!output.status.success(), "{release}");
+        assert_eq!(written, "", "{release}");
+    }
     Ok(())
 }
 

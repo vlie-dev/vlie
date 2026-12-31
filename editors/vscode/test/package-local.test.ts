@@ -24,7 +24,7 @@ import {
 
 import { useReleaseXtask } from "./release-xtask.ts";
 
-useReleaseXtask(true);
+const builtXtask = useReleaseXtask(true);
 
 const root = join(import.meta.dirname, "..");
 
@@ -185,7 +185,7 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
 
   it.each([
     ["the xtask that Cargo builds", "", "cargo --locked xtask"],
-    ["the xtask that VLIE_XTASK names", "/built/xtask", "/built/xtask"],
+    ["the xtask that VLIE_XTASK names", builtXtask, builtXtask],
   ])(
     "generates notices offline for a freshly built server with %s",
     (_, named, command) => {

@@ -1,4 +1,5 @@
-# Puts a pinned editor on the PATH. The editors come from a cache whose key
+# Puts a pinned editor on the PATH, and makes it the one that `mise exec` runs
+# in any folder of the job. The editors come from a cache whose key
 # holds their versions, in the editor's `mise.toml` and `mise.lock`, and the
 # runner image, so a run with a full cache downloads none of them. One job saves
 # each editor's cache, on `main` only: `guide.yml` that of Helix, and the
@@ -72,10 +73,17 @@ runs:
         RELEASE: ${{ inputs.release }}
       run: |
         case "$RELEASE" in
-          oldest) path=$(mise -C "$DIRECTORY" bin-paths "$TOOL" | sed -n 1p) ;;
-          stable) path=$(mise -C "$DIRECTORY" bin-paths "$TOOL" | sed -n 2p) ;;
-          nightly) path=$(mise -C "$DIRECTORY" bin-paths "$TOOL@nightly") ;;
+          oldest) version=$(mise -C "$DIRECTORY" current "$TOOL" | awk '{ print $1 }') ;;
+          stable) version=$(mise -C "$DIRECTORY" current "$TOOL" | awk '{ print $2 }') ;;
+          nightly) version=nightly ;;
           *) echo "::error::no release $RELEASE"; exit 1 ;;
         esac
+        path=
+        if [ -n "$version" ]; then path=$(mise -C "$DIRECTORY" bin-paths "$TOOL@$version"); fi
         test -d "$path" || { echo "::error::$TOOL has no $RELEASE release installed"; exit 1; }
+        # `mise exec` drops this path, and finds an editor only if a
+        # configuration names it. The one in the editor's folder doesn't apply
+        # elsewhere. In the checkout, this command would also update its lock
+        # file over the network.
+        mise -C "$RUNNER_TEMP" use --global "$TOOL@$version"
         echo "$path" >> "$GITHUB_PATH"

@@ -7,8 +7,11 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll } from "vitest";
 
-/** Build the real dispatcher once, before the packaging tests start timing their commands. */
-export function useReleaseXtask(offline = false): void {
+/**
+ * Builds the real dispatcher once, before the packaging tests start timing their commands, and
+ * returns its path.
+ */
+export function useReleaseXtask(offline = false): string {
   const messages = execFileSync(
     "cargo",
     ["build", "--locked", "-p", "vlie-xtask", "--message-format=json"],
@@ -44,4 +47,5 @@ exec ${quoted} "$@"
     else process.env.PATH = oldPath;
     rmSync(directory, { recursive: true, force: true });
   });
+  return executable;
 }
