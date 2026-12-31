@@ -1168,7 +1168,12 @@ recognized operator ends the spine and lowers as an ordinary operand, to
   (owned diagnostic ranges, offsets, names, type references, and the
   scope of each local class) on demand from the lowered body and CST, so
   `vlie-infer` holds zero `full_cst` dependencies and does not compete
-  for `full_cst` LRU capacity.
+  for `full_cst` LRU capacity. A search outward from a node for a range
+  a site records, such as the block of a local declaration, ends at the
+  lowered body. A declaration that no block of its body holds, such as
+  the subject of a `when` in an expression body, records none, and its
+  lexical scope alone bounds it. So a site holds no range of an outer
+  body, and text added before a body leaves its sites equal.
   `KotlinSites::anonymous_supertype_arguments_in_body` records the
   ranges of superclass argument lists of object literals, indexed by
   `Body::anonymous_classes`, whose expressions see inherited classifiers

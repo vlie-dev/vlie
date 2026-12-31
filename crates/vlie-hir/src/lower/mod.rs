@@ -7,6 +7,9 @@
 //! `lower_function_body`. Language-specific lowering is in `lower_java` and
 //! `lower_kotlin`.
 
+use text_size::TextSize;
+use vlie_parser::SyntaxNode;
+
 pub(crate) mod annotations;
 pub mod class_init;
 mod ctx;
@@ -55,4 +58,13 @@ pub fn lower_kotlin_default<'db>(
         return None;
     }
     Some(ctx.finish(params, Some(default)))
+}
+
+/// `node` and its ancestors that lie in the body at `body_base`, innermost
+/// first. A search outward for a range a body's site records ends here:
+/// what starts before the body belongs to an outer one, and a site never
+/// holds it.
+fn ancestors_in_body(node: &SyntaxNode, body_base: TextSize) -> impl Iterator<Item = SyntaxNode> {
+    node.ancestors()
+        .take_while(move |ancestor| ancestor.text_range().start() >= body_base)
 }
