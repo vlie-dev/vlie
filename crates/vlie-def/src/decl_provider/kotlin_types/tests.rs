@@ -347,7 +347,7 @@ fn raw_class_id_preserves_literal_interior_dollar_and_outer_arguments() {
 
     // Top-level class with literal interior `$`: `p/Foo$Bar`.
     let mut top = KotlinType::class("p.Foo$Bar");
-    top.raw_class_id = Some("p/Foo$Bar".into());
+    top.raw_class_id = Some(Box::new("p/Foo$Bar".into()));
     match declared(&top) {
         TypeRef::Named {
             qualifier, name, ..
@@ -363,12 +363,12 @@ fn raw_class_id_preserves_literal_interior_dollar_and_outer_arguments() {
 
     // Nested class where both outer and inner contain literal `$`, with outer type args.
     let mut outer = KotlinType::class("p.Outer$1");
-    outer.raw_class_id = Some("p/Outer$1".into());
+    outer.raw_class_id = Some(Box::new("p/Outer$1".into()));
     outer
         .arguments
         .push(invariant(KotlinType::class("kotlin.Int")));
     let mut inner = KotlinType::class("p.Outer$1$Inner$2");
-    inner.raw_class_id = Some("p/Outer$1.Inner$2".into());
+    inner.raw_class_id = Some(Box::new("p/Outer$1.Inner$2".into()));
     inner
         .arguments
         .push(invariant(KotlinType::class("kotlin.String")));

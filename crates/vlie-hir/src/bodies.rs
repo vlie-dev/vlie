@@ -342,7 +342,7 @@ pub fn body_syntax(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<row
         return None;
     }
     let node = if span.is_empty() {
-        root.token_at_offset(base)
+        vlie_parser::positioning::token_at_offset(&root, base)
             .right_biased()
             .and_then(|token| token.parent())?
     } else {

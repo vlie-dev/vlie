@@ -212,7 +212,7 @@ impl<'db> LibraryLowerCtx<'_, 'db> {
                     self.view,
                     self.from,
                     path,
-                    ty.raw_class_id.as_deref(),
+                    ty.raw_class_id(),
                 );
                 let args = self.lower_args(&ty.arguments, budget, visited)?;
                 let outer = match ty.outer.as_deref() {
@@ -232,7 +232,7 @@ impl<'db> LibraryLowerCtx<'_, 'db> {
                     self.view,
                     self.from,
                     path,
-                    ty.raw_class_id.as_deref(),
+                    ty.raw_class_id(),
                 ) else {
                     return Ok(Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
                 };

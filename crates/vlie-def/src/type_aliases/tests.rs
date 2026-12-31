@@ -514,7 +514,7 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
 
     // 1. Target top-level class with literal `$`: `p/Foo$Bar`.
     let mut top_kt = KotlinType::class("p.Foo$Bar");
-    top_kt.raw_class_id = Some(SmolStr::new_static("p/Foo$Bar"));
+    top_kt.raw_class_id = Some(Box::new(SmolStr::new_static("p/Foo$Bar")));
     let lowered_top =
         library::lower_kotlin_type_for_test(db.db(), view, file, outer_1, &[], &top_kt);
     assert!(matches!(
@@ -524,7 +524,7 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
 
     // 2. Target nested class with literal `$` in both segments: `p/Outer$1.Inner$2`.
     let mut nested_kt = KotlinType::class("p.Outer$1$Inner$2");
-    nested_kt.raw_class_id = Some(SmolStr::new_static("p/Outer$1.Inner$2"));
+    nested_kt.raw_class_id = Some(Box::new(SmolStr::new_static("p/Outer$1.Inner$2")));
     let lowered_nested =
         library::lower_kotlin_type_for_test(db.db(), view, file, outer_1, &[], &nested_kt);
     assert!(matches!(
@@ -534,7 +534,7 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
 
     // 3. Unresolved class with literal `$` preserves exact segments in fallback FQN.
     let mut unresolved_kt = KotlinType::class("p.Missing$1$Sub$2");
-    unresolved_kt.raw_class_id = Some(SmolStr::new_static("p/Missing$1.Sub$2"));
+    unresolved_kt.raw_class_id = Some(Box::new(SmolStr::new_static("p/Missing$1.Sub$2")));
     let lowered_unresolved =
         library::lower_kotlin_type_for_test(db.db(), view, file, outer_1, &[], &unresolved_kt);
     match lowered_unresolved.as_ref() {
@@ -549,7 +549,7 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
     // 4. Chaining to package-level typealias with literal `$`: `p/Alias$1`.
     let mut top_alias_kt = KotlinType {
         classifier: KotlinClassifier::TypeAlias(SmolStr::new_static("p.Alias$1")),
-        raw_class_id: Some(SmolStr::new_static("p/Alias$1")),
+        raw_class_id: Some(Box::new(SmolStr::new_static("p/Alias$1"))),
         ..KotlinType::class("")
     };
     let lowered_top_alias =
@@ -561,7 +561,7 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
 
     // 5. Chaining to nested member typealias with literal `$`: `p/Outer$1.Alias$2`.
     top_alias_kt.classifier = KotlinClassifier::TypeAlias(SmolStr::new_static("p.Outer$1$Alias$2"));
-    top_alias_kt.raw_class_id = Some(SmolStr::new_static("p/Outer$1.Alias$2"));
+    top_alias_kt.raw_class_id = Some(Box::new(SmolStr::new_static("p/Outer$1.Alias$2")));
     let lowered_nested_alias =
         library::lower_kotlin_type_for_test(db.db(), view, file, outer_1, &[], &top_alias_kt);
     assert!(matches!(

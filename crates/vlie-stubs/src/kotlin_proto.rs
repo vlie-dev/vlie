@@ -526,7 +526,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                     ty.classifier = self
                         .class_name(i)
                         .map_or(KotlinClassifier::Unresolved, KotlinClassifier::Class);
-                    ty.raw_class_id = self.raw_class_name(i);
+                    ty.raw_class_id = self.raw_class_name(i).map(Box::new);
                 }
                 7 => param_id = Some(r.index_field(field, wire)?),
                 9 => param_name = Some(r.index_field(field, wire)?),
@@ -535,7 +535,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                     ty.classifier = self
                         .class_name(i)
                         .map_or(KotlinClassifier::Unresolved, KotlinClassifier::TypeAlias);
-                    ty.raw_class_id = self.raw_class_name(i);
+                    ty.raw_class_id = self.raw_class_name(i).map(Box::new);
                 }
                 10 => outer = Some(r.message(field, wire)?),
                 11 => outer_id = Some(r.index_field(field, wire)?),
@@ -2365,7 +2365,8 @@ mod tests {
             ty.classifier,
             KotlinClassifier::Class("p.Outer$Inner".into())
         );
-        assert_eq!(ty.raw_class_id, None);
+        assert_eq!(ty.raw_class_id(), None);
+        assert!(std::mem::size_of::<KotlinTypeProjection>() <= 128);
 
         let mut nested_dollar = Vec::new();
         field_varint(6, 1, &mut nested_dollar);
@@ -2374,7 +2375,7 @@ mod tests {
             ty.classifier,
             KotlinClassifier::Class("p.Outer$1$Inner$2".into())
         );
-        assert_eq!(ty.raw_class_id.as_deref(), Some("p/Outer$1.Inner$2"));
+        assert_eq!(ty.raw_class_id(), Some("p/Outer$1.Inner$2"));
 
         let mut alias_dollar = Vec::new();
         field_varint(12, 2, &mut alias_dollar);
@@ -2383,6 +2384,6 @@ mod tests {
             ty.classifier,
             KotlinClassifier::TypeAlias("p.Foo$Bar".into())
         );
-        assert_eq!(ty.raw_class_id.as_deref(), Some("p/Foo$Bar"));
+        assert_eq!(ty.raw_class_id(), Some("p/Foo$Bar"));
     }
 }

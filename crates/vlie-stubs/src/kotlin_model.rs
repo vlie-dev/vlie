@@ -58,8 +58,9 @@ pub struct KotlinType {
     /// Raw Kotlin `ClassId` (`pkg/Outer$1.Inner$2`) preserved when any class
     /// segment contains a literal `$`, so downstream decoders can split
     /// package on `/` and nested classes strictly on `.` without splitting
-    /// literal `$` identifiers. `None` for normal types (zero heap allocation).
-    pub raw_class_id: Option<SmolStr>,
+    /// literal `$` identifiers. Boxed so `None` adds only 8 bytes to
+    /// `KotlinType` and keeps `KotlinTypeProjection` compact.
+    pub raw_class_id: Option<Box<SmolStr>>,
 }
 
 impl KotlinType {
@@ -78,6 +79,11 @@ impl KotlinType {
             is_raw: false,
             raw_class_id: None,
         }
+    }
+
+    /// Raw Kotlin `ClassId` when any class segment carries a literal `$`.
+    pub fn raw_class_id(&self) -> Option<&str> {
+        self.raw_class_id.as_deref().map(SmolStr::as_str)
     }
 
     /// The class this type names, or `None` for a type parameter or an

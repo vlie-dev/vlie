@@ -463,7 +463,7 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
     let (qualifier, simple): (Box<[Name]>, &str) = match &ty.classifier {
         KotlinClassifier::TypeParameter { name, .. } => (Box::default(), name.as_str()),
         KotlinClassifier::Class(path) | KotlinClassifier::TypeAlias(path) => {
-            if let Some(raw) = ty.raw_class_id.as_deref() {
+            if let Some(raw) = ty.raw_class_id() {
                 let Some((pkg_segments, mut class_segments)) = decode_raw_class_id(raw) else {
                     return TypeRef::Error;
                 };
