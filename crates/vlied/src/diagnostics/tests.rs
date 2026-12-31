@@ -558,6 +558,10 @@ fn stale_model_diagnostic_respects_anchors_and_min_severity() {
     let dir = tempfile::tempdir().expect("tempdir");
     let pom = dir.path().join("pom.xml");
     std::fs::write(&pom, "<project/>").expect("write pom");
+    let pom = vlie_project::StaleInput {
+        path: pom,
+        change: vlie_project::InputChange::Changed,
+    };
 
     assert!(stale_model_diagnostic(dir.path(), &[], None).is_none());
     assert!(

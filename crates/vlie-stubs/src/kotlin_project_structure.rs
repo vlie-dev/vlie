@@ -11,7 +11,7 @@
 //! published platform variant is compiled from.
 //!
 //! A consumer's metadata compilation reads source sets selected by its
-//! platform resolutions and its plugin's visibility rule. [`ProjectStructure::visible_source_sets`]
+//! platform resolutions and its plugin's visibility rule. [`ProjectStructure::visible_source_sets_for`]
 //! computes them as the Kotlin Gradle plugin's `SourceSetVisibilityProvider`
 //! does: for each platform compilation that compiles the consumer source set,
 //! the source sets of the variants the compilation resolved the library to,
@@ -158,34 +158,18 @@ impl ProjectStructure {
     /// which the structure metadata lists as `<name>`.
     ///
     /// Over the recorded platform compilations, this is the Kotlin Gradle
-    /// plugin's selected rule: an empty record hides the library under
-    /// `AllPlatforms` or is omitted under `ResolvedPlatforms`. The
-    /// result is the intersection of the source sets of the variants each
-    /// resolving compilation selected; a compilation whose variants the
-    /// structure metadata doesn't list is left out of the intersection. An unrecorded platform
-    /// compilation, such as one whose classpath the build couldn't resolve,
-    /// is left out too. When no platform compilation is recorded, the
-    /// consumer sees the source sets every platform variant includes,
-    /// leaving out feature variants that a consumer never resolves alone.
-    pub fn visible_source_sets<S: AsRef<str>>(
-        &self,
-        platforms: &[Option<&[S]>],
-        visibility: KmpMetadataVisibility,
-    ) -> Vec<SmolStr> {
-        let resolved: Vec<PlatformResolution<'_, S>> = platforms
-            .iter()
-            .map(|p| match p {
-                Some(variants) => PlatformResolution::Variants(variants),
-                None => PlatformResolution::Unrecorded,
-            })
-            .collect();
-        self.visible_source_sets_for(&resolved, visibility)
-    }
-
-    /// [`Self::visible_source_sets`] with an explicit [`PlatformResolution`]
-    /// per depending platform compilation, distinguishing a platform that
-    /// resolved a concrete non-KMP artifact ([`PlatformResolution::ConcreteArtifact`])
-    /// from one that omitted the library altogether.
+    /// plugin's selected rule: an empty variant list hides the library under
+    /// `AllPlatforms` or is omitted under `ResolvedPlatforms`. The result is
+    /// the intersection of the source sets of the variants each resolving
+    /// compilation selected; a compilation whose variants the structure
+    /// metadata doesn't list is left out of the intersection. An unrecorded
+    /// platform compilation (`PlatformResolution::Unrecorded`), such as one
+    /// whose classpath the build couldn't resolve, is left out too. A platform
+    /// resolving a concrete non-KMP artifact (`PlatformResolution::ConcreteArtifact`)
+    /// contributes the common source sets. When no platform compilation is
+    /// recorded, the consumer sees the source sets every platform variant
+    /// includes, leaving out feature variants that a consumer never resolves
+    /// alone.
     pub fn visible_source_sets_for<S: AsRef<str>>(
         &self,
         platforms: &[PlatformResolution<'_, S>],
@@ -399,9 +383,17 @@ mod tests {
             ),
         ];
         for (consumer, platforms, expected) in cases {
+            let resolved: Vec<PlatformResolution<'_, &str>> = platforms
+                .iter()
+                .map(|p| match p {
+                    Some(v) => PlatformResolution::Variants(v),
+                    None => PlatformResolution::Unrecorded,
+                })
+                .collect();
             assert_eq!(
                 names(
-                    &structure.visible_source_sets(platforms, KmpMetadataVisibility::AllPlatforms)
+                    &structure
+                        .visible_source_sets_for(&resolved, KmpMetadataVisibility::AllPlatforms)
                 ),
                 expected,
                 "consumer: {consumer}"
@@ -414,7 +406,13 @@ mod tests {
         let none: &[&str] = &[];
         assert!(
             kmplib()
-                .visible_source_sets(&[Some(JS), Some(none)], KmpMetadataVisibility::AllPlatforms)
+                .visible_source_sets_for(
+                    &[
+                        PlatformResolution::Variants(JS),
+                        PlatformResolution::Variants(none),
+                    ],
+                    KmpMetadataVisibility::AllPlatforms,
+                )
                 .is_empty()
         );
     }
@@ -424,17 +422,24 @@ mod tests {
         let none: &[&str] = &[];
         let structure = kmplib();
         assert_eq!(
-            names(&structure.visible_source_sets(
-                &[Some(JS), Some(none), None],
-                KmpMetadataVisibility::ResolvedPlatforms
+            names(&structure.visible_source_sets_for(
+                &[
+                    PlatformResolution::Variants(JS),
+                    PlatformResolution::Variants(none),
+                    PlatformResolution::Unrecorded,
+                ],
+                KmpMetadataVisibility::ResolvedPlatforms,
             )),
             ["webMain", "nonJvmMain", "commonMain"]
         );
         assert!(
             structure
-                .visible_source_sets(
-                    &[Some(none), None],
-                    KmpMetadataVisibility::ResolvedPlatforms
+                .visible_source_sets_for(
+                    &[
+                        PlatformResolution::Variants(none),
+                        PlatformResolution::Unrecorded,
+                    ],
+                    KmpMetadataVisibility::ResolvedPlatforms,
                 )
                 .is_empty()
         );
@@ -447,9 +452,12 @@ mod tests {
     fn an_unlisted_variant_does_not_narrow_the_intersection() {
         let fixtures: &[&str] = &["jvmTestFixturesApiElements-published"];
         assert_eq!(
-            names(&kmplib().visible_source_sets(
-                &[Some(JS), Some(fixtures)],
-                KmpMetadataVisibility::AllPlatforms
+            names(&kmplib().visible_source_sets_for(
+                &[
+                    PlatformResolution::Variants(JS),
+                    PlatformResolution::Variants(fixtures),
+                ],
+                KmpMetadataVisibility::AllPlatforms,
             )),
             ["webMain", "nonJvmMain", "commonMain"]
         );
@@ -459,9 +467,10 @@ mod tests {
     fn variants_of_one_platform_are_joined() {
         let both: &[&str] = &["jvmApiElements", "jsApiElements"];
         assert_eq!(
-            names(
-                &kmplib().visible_source_sets(&[Some(both)], KmpMetadataVisibility::AllPlatforms)
-            ),
+            names(&kmplib().visible_source_sets_for(
+                &[PlatformResolution::Variants(both)],
+                KmpMetadataVisibility::AllPlatforms,
+            )),
             ["webMain", "nonJvmMain", "commonMain"]
         );
     }
@@ -469,18 +478,19 @@ mod tests {
     #[test]
     fn without_recorded_variants_a_consumer_sees_what_every_variant_includes() {
         let structure = kmplib();
-        let none: &[Option<&[&str]>] = &[];
+        let none: &[PlatformResolution<'_, &str>] = &[];
         assert_eq!(
-            names(&structure.visible_source_sets(none, KmpMetadataVisibility::AllPlatforms)),
+            names(&structure.visible_source_sets_for(none, KmpMetadataVisibility::AllPlatforms)),
             ["commonMain"]
         );
         assert_eq!(
-            names(
-                &structure.visible_source_sets::<&str>(
-                    &[None, None],
-                    KmpMetadataVisibility::AllPlatforms
-                )
-            ),
+            names(&structure.visible_source_sets_for::<&str>(
+                &[
+                    PlatformResolution::Unrecorded,
+                    PlatformResolution::Unrecorded,
+                ],
+                KmpMetadataVisibility::AllPlatforms,
+            )),
             ["commonMain"]
         );
     }
@@ -491,10 +501,13 @@ mod tests {
     #[test]
     fn an_unrecorded_platform_leaves_the_recorded_ones_to_decide() {
         assert_eq!(
-            names(
-                &kmplib()
-                    .visible_source_sets(&[Some(JS), None], KmpMetadataVisibility::AllPlatforms)
-            ),
+            names(&kmplib().visible_source_sets_for(
+                &[
+                    PlatformResolution::Variants(JS),
+                    PlatformResolution::Unrecorded,
+                ],
+                KmpMetadataVisibility::AllPlatforms,
+            )),
             ["webMain", "nonJvmMain", "commonMain"]
         );
     }
@@ -528,7 +541,7 @@ mod tests {
     fn a_capability_variant_does_not_narrow_the_fallback() {
         let structure = ProjectStructure::parse(KOTLIN_TEST.as_bytes()).unwrap();
         let mut visible =
-            structure.visible_source_sets::<&str>(&[], KmpMetadataVisibility::AllPlatforms);
+            structure.visible_source_sets_for::<&str>(&[], KmpMetadataVisibility::AllPlatforms);
         visible.sort();
         assert_eq!(
             names(&visible),
@@ -540,8 +553,10 @@ mod tests {
         );
         // A jvm compilation that resolves kotlin-test-junit reads both.
         let junit: &[&str] = &["jvmApiElements", "jvmJUnitApiElements"];
-        let mut visible =
-            structure.visible_source_sets(&[Some(junit)], KmpMetadataVisibility::AllPlatforms);
+        let mut visible = structure.visible_source_sets_for(
+            &[PlatformResolution::Variants(junit)],
+            KmpMetadataVisibility::AllPlatforms,
+        );
         visible.sort();
         assert_eq!(
             names(&visible),
@@ -571,8 +586,10 @@ mod tests {
                 {"name":"linuxMain","dependsOn":["nativeMain"]},{"name":"appleMain","dependsOn":["nativeMain"]}]}}"#,
         )
         .unwrap();
-        let order =
-            structure.visible_source_sets(&[Some(&["a"][..])], KmpMetadataVisibility::AllPlatforms);
+        let order = structure.visible_source_sets_for(
+            &[PlatformResolution::Variants(&["a"][..])],
+            KmpMetadataVisibility::AllPlatforms,
+        );
         let at = |name: &str| order.iter().position(|s| s == name).unwrap();
         assert!(at("linuxMain") < at("nativeMain"), "{order:?}");
         assert!(at("appleMain") < at("nativeMain"), "{order:?}");
@@ -588,8 +605,10 @@ mod tests {
                 "sourceSets":[{"name":"x","dependsOn":["y"]},{"name":"y","dependsOn":["x"]}]}}"#,
         )
         .unwrap();
-        let mut order =
-            structure.visible_source_sets(&[Some(&["a"][..])], KmpMetadataVisibility::AllPlatforms);
+        let mut order = structure.visible_source_sets_for(
+            &[PlatformResolution::Variants(&["a"][..])],
+            KmpMetadataVisibility::AllPlatforms,
+        );
         order.sort();
         assert_eq!(names(&order), ["x", "y"]);
     }

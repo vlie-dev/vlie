@@ -125,6 +125,32 @@ impl Place {
             .try_fold(self, Self::enter)
     }
 
+    /// Whether the build walk enters this directory. A build tree's root
+    /// is admitted by its caller; nested repositories in the build are not.
+    pub(in crate::sync) fn enters_directory(self, directory: &Path, relative: &Path) -> bool {
+        match self.within(relative) {
+            Some(Self::Build { .. }) => !crate::trust::has_vcs_root_marker(directory),
+            Some(Self::BuildSrc | Self::PluginSources) => true,
+            None => false,
+        }
+    }
+
+    /// Whether the walk of `tree` can reach a file at `path`. This probes
+    /// the same directory boundaries as discovery, without walking siblings.
+    pub(in crate::sync) fn reaches_file(self, tree: &Path, path: &Path) -> bool {
+        let Ok(relative) = path.strip_prefix(tree) else {
+            return false;
+        };
+        !relative.as_os_str().is_empty()
+            && self.holds_input(relative)
+            && relative.parent().is_some_and(|parent| {
+                parent
+                    .ancestors()
+                    .take_while(|dir| !dir.as_os_str().is_empty())
+                    .all(|dir| self.enters_directory(&tree.join(dir), dir))
+            })
+    }
+
     /// Whether a file at `relative` below this directory is an input.
     pub(in crate::sync) fn holds_input(self, relative: &Path) -> bool {
         let dirs = relative.parent().unwrap_or(Path::new(""));
@@ -168,7 +194,7 @@ pub(super) fn is_named_input(path: &Path) -> bool {
             // `*.gradle` isn't Gradle's own `.gradle` directory.
             name.len() > end.len() && name.ends_with(end)
         } else if let Some(start) = file.strip_suffix('*') {
-            name.starts_with(start)
+            name.len() > start.len() && name.starts_with(start)
         } else {
             name == file
         };
@@ -201,5 +227,6 @@ pub(super) fn is_settings_gradle(name: &str) -> bool {
 }
 
 pub(super) fn is_gradle_script(name: &str) -> bool {
-    name.ends_with(".gradle") || name.ends_with(".gradle.kts")
+    (name.len() > ".gradle".len() && name.ends_with(".gradle"))
+        || (name.len() > ".gradle.kts".len() && name.ends_with(".gradle.kts"))
 }

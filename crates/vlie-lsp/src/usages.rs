@@ -16,14 +16,16 @@
 //! run at a time in a workspace, whichever session or process starts it
 //! (REQ-0773).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
 use salsa::Setter;
 use vlie_common::FileId;
 use vlie_def::persist::CheckoutStore;
-use vlie_salsa::{CompletionStats, UsageCounts};
+use vlie_salsa::{CompletionStats, UsageCounts, VlieDatabase};
 use vlie_vfs::Vfs;
 
 use self::turns::Turns;
@@ -50,11 +52,59 @@ pub struct Collector {
 }
 
 /// The files and store of one indexed workspace folder.
-#[derive(Clone)]
 struct WorkspaceStore {
     root: PathBuf,
     store: Arc<CheckoutStore>,
-    files: Vec<FileId>,
+    files: StoreFiles,
+}
+
+/// Live file membership with insertion order for writeback. The hash map
+/// makes repeated arrivals cheap, and the ordered map removes a retired ID
+/// without shifting all the still-live IDs.
+#[derive(Default)]
+struct StoreFiles {
+    positions: FxHashMap<FileId, u64>,
+    ordered: BTreeMap<u64, FileId>,
+}
+
+impl StoreFiles {
+    fn insert(&mut self, file: FileId) {
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.positions.entry(file) {
+            let position = self
+                .ordered
+                .last_key_value()
+                .map_or(0, |(&last, _)| last + 1);
+            self.ordered.insert(position, file);
+            entry.insert(position);
+        }
+    }
+
+    fn remove(&mut self, file: FileId) {
+        if let Some(position) = self.positions.remove(&file) {
+            self.ordered.remove(&position);
+            // Return high-water capacity after a deletion burst. Geometric
+            // shrinking keeps total allocation work proportional to churn.
+            if self.positions.capacity() > 64
+                && self.positions.len().saturating_mul(4) < self.positions.capacity()
+            {
+                self.positions.shrink_to_fit();
+            }
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &FileId> {
+        self.ordered.values()
+    }
+}
+
+impl FromIterator<FileId> for StoreFiles {
+    fn from_iter<T: IntoIterator<Item = FileId>>(files: T) -> Self {
+        let mut membership = Self::default();
+        for file in files {
+            membership.insert(file);
+        }
+        membership
+    }
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -94,8 +144,31 @@ impl Collector {
     pub(crate) fn track(&mut self, vfs: &Vfs, file: FileId) {
         let path = vfs.file_path(file);
         for folder in &mut self.stores {
-            if path.starts_with(&folder.root) && !folder.files.contains(&file) {
-                folder.files.push(file);
+            if path.starts_with(&folder.root) {
+                folder.files.insert(file);
+            }
+        }
+    }
+
+    /// Drop retired files from every store they belonged to. A rejected
+    /// arrival names a physical file, so consider all its compilation views.
+    /// A still-live input or an editor overlay retains its membership.
+    pub(crate) fn retire(
+        &mut self,
+        db: &VlieDatabase,
+        vfs: &Vfs,
+        summary: &vlie_workspace::ChangeSummary,
+    ) {
+        let retired = summary
+            .removed
+            .iter()
+            .copied()
+            .chain(summary.rejected.iter().flat_map(|&file| vfs.ids_of(file)));
+        for file in retired {
+            if db.lookup_file(file).is_none() && !vfs.has_overlay(file) {
+                for folder in &mut self.stores {
+                    folder.files.remove(file);
+                }
             }
         }
     }
@@ -110,7 +183,7 @@ impl Collector {
         self.stores.push(WorkspaceStore {
             root: Vfs::canonical_path(root),
             store,
-            files,
+            files: files.into_iter().collect(),
         });
     }
 

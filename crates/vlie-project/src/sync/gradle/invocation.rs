@@ -101,14 +101,15 @@ pub(super) fn build_warnings(stderr: &str) -> Vec<&str> {
 
 /// The bundled init script written to a directory of one sync's own, which
 /// is removed when the value is dropped.
-pub struct InitScript {
+pub(super) struct InitScript {
     dir: PathBuf,
     path: PathBuf,
 }
 
 impl InitScript {
     /// The script's path, to pass Gradle as `--init-script`.
-    pub fn path(&self) -> &Path {
+    #[cfg(test)]
+    pub(super) fn path(&self) -> &Path {
         &self.path
     }
 
@@ -152,7 +153,7 @@ impl Drop for InitScript {
 /// to a directory named by the process and a counter, because syncs that run
 /// at once, from one process or from binaries of different versions, would
 /// otherwise overwrite each other's script at one shared path.
-pub fn bundled_gradle_init_script() -> Result<InitScript, SyncError> {
+pub(super) fn bundled_gradle_init_script() -> Result<InitScript, SyncError> {
     let init_script = include_str!("vlie-gradle-init.gradle");
 
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

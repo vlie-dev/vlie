@@ -10,10 +10,12 @@ revised: 2026-12-30
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
-  crates/vlie-stubs/src/disk_cache.rs]
+- tests: [crates/vlie-store/src/tests.rs,
+  crates/vlie-stubs/src/cache_writer.rs,
+  crates/vlie-stubs/src/disk_cache.rs,
+  crates/vlie-workspace/src/bootstrap/classpath/tests.rs]
 
 When a JAR's content hash changes, the cache MUST remove the old hash's
 class stubs and archive indexes unless another registered path still
@@ -87,7 +89,8 @@ verified by hash.
 
 When two Vlie builds whose value formats differ open the same store,
 such as the shared stub cache or a project's index store, neither build
-MUST clear, overwrite or read the other's entries.
+MUST clear, overwrite or read the other's entries. A malformed version
+declaration MUST fail integrity validation before it can erase entries.
 
 ## REQ-8620
 
@@ -178,8 +181,8 @@ Linux.
   crates/vlie-store/src/rkyv_with.rs,
   crates/vlie-store/tests/it/processes.rs]
 
-A cache file with a bad checksum or truncated content MUST be detected
-and not used.
+A cache file with a bad checksum, truncated content, or a structurally
+invalid or undecodable archive MUST be detected and not used.
 
 ## REQ-8629
 
@@ -329,12 +332,13 @@ the session, and the user can't see the cause.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-store/tests/it/processes.rs,
-  tests/it/lsp_process.rs]
+- tests: [crates/vlie-store/src/tests.rs,
+  crates/vlie-store/tests/it/processes.rs, tests/it/lsp_process.rs]
 
 Two processes that use the persisted state of one workspace at the same
 time, such as an editor's server and a `vlie check` run, MUST both get
-correct results and leave the state readable.
+correct results and leave the state readable. Open and explicit
+maintenance operations on unrelated directories MUST be independent.
 
 ## REQ-9909
 

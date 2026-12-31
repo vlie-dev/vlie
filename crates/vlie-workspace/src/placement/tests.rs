@@ -120,3 +120,50 @@ fn a_temporary_create_keeps_the_id_it_is_given() {
         assert_eq!(*given.get_or_insert(id), id);
     }
 }
+
+/// Invalid and reserved preferred IDs are rejected by temporary creates, and
+/// an unallocated sparse ID allocates a fresh compact ID instead of advancing
+/// the VFS allocator.
+#[test]
+fn a_temporary_create_rejects_invalid_and_reserved_ids_and_bounds_sparse_ids() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical root");
+    std::fs::write(root.join("A.java"), "class A {}").expect("source");
+    let mut db = vlie_salsa::VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let layout = bootstrap_workspace(&mut db, &mut vfs, &root).layout;
+    let target = vlie_common::logical_path(&root.join("B.java"));
+
+    for bad in [
+        vlie_salsa::FileId::INVALID,
+        vlie_salsa::FileId::new(vlie_salsa::FileId::RESERVED_BIT),
+        vlie_salsa::FileId::new(vlie_salsa::FileId::RESERVED_BIT | 11),
+    ] {
+        let create = [TemporarySource::Create {
+            path: target.clone(),
+            text: Arc::from("class B {}"),
+            file: Some(bad),
+        }];
+        let err = with_temporary_sources(&mut db, &vfs, &layout, &create, |_, _, _| ())
+            .expect_err("invalid or reserved file id must be rejected");
+        assert!(
+            matches!(err, TemporarySourceError::InvalidFileId(id) if id == bad),
+            "expected InvalidFileId({bad:?}), got {err:?}"
+        );
+    }
+
+    // An unreserved sparse ID is never accepted into the allocator; a fresh
+    // compact ID is assigned instead.
+    let sparse_create = [TemporarySource::Create {
+        path: target,
+        text: Arc::from("class B {}"),
+        file: Some(vlie_salsa::FileId::new(500_000_000)),
+    }];
+    let allocated =
+        with_temporary_sources(&mut db, &vfs, &layout, &sparse_create, |_, _, ids| ids[0])
+            .expect("sparse unreserved ID falls back to fresh allocation");
+    assert!(
+        allocated.index() < 16,
+        "allocator must not advance to unreserved sparse id, got {allocated}"
+    );
+}

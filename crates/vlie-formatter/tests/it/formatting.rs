@@ -354,3 +354,180 @@ fn formatter_defines_no_salsa_query() {
         }
     }
 }
+
+#[test]
+fn whole_document_whitespace_options_preserve_layout_trivia() {
+    for language in [Language::Java, Language::Kotlin] {
+        let options = FormatOptions {
+            trim_trailing_whitespace: false,
+            insert_final_newline: false,
+            trim_final_newlines: false,
+            ..FormatOptions::default()
+        };
+        for (source, expected) in [
+            ("class A {}  \n", "class A {}  \n"),
+            ("class A {}  \n\n", "class A {}  \n\n"),
+            ("class A {}  ", "class A {}  "),
+        ] {
+            let actual = format_source(source, language, &options).unwrap();
+            assert_eq!(actual.code, expected, "{language:?}");
+        }
+        let members = match language {
+            Language::Java => ("int x;", "int y;"),
+            _ => ("val x = 1", "val y = 2"),
+        };
+        let source = format!(
+            "class A {{\n    {}\n  \n\t\n    {}\n}}  \n \t\n",
+            members.0, members.1
+        );
+        let expected = format!(
+            "class A {{\n    {}\n  \n    {}\n}}  \n \t\n",
+            members.0, members.1
+        );
+        assert_eq!(
+            format_source(&source, language, &options).unwrap().code,
+            expected,
+            "{language:?}"
+        );
+        for (source, expected) in [
+            ("\n\n", "\n\n"),
+            (" \r\n\t\r  \n", " \n\t\n  \n"),
+            ("class A {}  \r", "class A {}  \n"),
+            ("class A {}  \r\n \r\n", "class A {}  \n \n"),
+            ("class A {}\n \t", "class A {}\n \t"),
+            ("", ""),
+        ] {
+            let actual = format_source(source, language, &options).unwrap();
+            assert_eq!(
+                actual.code, expected,
+                "{language:?}: {source:?}, map {:?}",
+                actual.source_map
+            );
+        }
+        let insert = FormatOptions {
+            insert_final_newline: true,
+            ..options
+        };
+        assert_eq!(
+            format_source("class A {}\n \t", language, &insert)
+                .unwrap()
+                .code,
+            "class A {}\n \t\n"
+        );
+        let trim = FormatOptions {
+            trim_final_newlines: true,
+            ..insert
+        };
+        assert_eq!(
+            format_source("class A {}\n \t", language, &trim)
+                .unwrap()
+                .code,
+            "class A {}\n"
+        );
+        let source = "class A {}  \nclass B {}";
+        let printed = format_source(source, language, &options).unwrap();
+        assert!(printed.code.contains("{}  \n"));
+        let start = source.find("class B").unwrap();
+        let out = printed.code.find("class B").unwrap();
+        assert!(printed.source_map.iter().any(|entry| {
+            usize::from(entry.source_offset) == start && usize::from(entry.output_offset) == out
+        }));
+        let source = "class A {}\n\n";
+        let options = FormatOptions {
+            insert_final_newline: false,
+            ..FormatOptions::default()
+        };
+        assert_eq!(
+            format_source(source, language, &options).unwrap().code,
+            "class A {}\n"
+        );
+    }
+}
+
+#[test]
+fn scoped_whitespace_options_keep_range_and_splice_layout() {
+    use text_size::{TextRange, TextSize};
+    use vlie_formatter::splice::{SplicedRegion, format_splices};
+
+    let source = "class  A {}  \n\n";
+    let span = TextRange::up_to(TextSize::of("class  A {}"));
+    let whole = TextRange::up_to(TextSize::of(source));
+    let defaults = FormatOptions::default();
+    let disabled = FormatOptions {
+        trim_trailing_whitespace: false,
+        insert_final_newline: false,
+        trim_final_newlines: false,
+        ..defaults
+    };
+    for name in ["A.java", "A.kt"] {
+        let root = parse(name, source);
+        let lang = language(name);
+        let range =
+            |options| vlie_formatter::format_range(&root, source, whole, lang, options).unwrap();
+        let default_edit = range(&defaults);
+        assert!(default_edit.is_some());
+        assert_eq!(range(&disabled), default_edit);
+
+        let regions = [SplicedRegion {
+            range: span,
+            insertion: false,
+        }];
+        let splice = |options| format_splices(&root, source, &regions, lang, options).unwrap();
+        let default_edits = splice(&defaults);
+        assert!(default_edits[0].is_some());
+        assert_eq!(splice(&disabled), default_edits);
+    }
+}
+
+#[test]
+fn whitespace_options_preserve_literal_comment_and_recovery_spans() {
+    let options = FormatOptions {
+        trim_trailing_whitespace: false,
+        insert_final_newline: false,
+        trim_final_newlines: false,
+        ..FormatOptions::default()
+    };
+    for (language, source, protected) in [
+        (
+            Language::Java,
+            "class A { String s = \"\"\"\n  x  \n  \"\"\"; /* keep  \n  comment */ }\r\n",
+            "\"\"\"\n  x  \n  \"\"\"",
+        ),
+        (
+            Language::Kotlin,
+            "val s = \"\"\"\n  x  \n  \"\"\" /* keep  \n  comment */\r\n",
+            "\"\"\"\n  x  \n  \"\"\"",
+        ),
+        (
+            Language::Java,
+            "class A { String s = \"\"\"\r\n  x  \r\n  \"\"\"; }\r\n",
+            "\"\"\"\r\n  x  \r\n  \"\"\"",
+        ),
+        (
+            Language::Kotlin,
+            "val s = \"\"\"\r\n  x  \r\n  \"\"\"\r\n",
+            "\"\"\"\r\n  x  \r\n  \"\"\"",
+        ),
+        (Language::Java, "class B implements C   D  E{}\n", "D  E"),
+        (Language::Kotlin, "val x = 1   2  3\n", "2  3"),
+        (
+            Language::Java,
+            "class A { String s = \"\"\"\n  x  ",
+            "\"\"\"\n  x  ",
+        ),
+        (Language::Kotlin, "val s = \"\"\"\n  x  ", "\"\"\"\n  x  "),
+    ] {
+        let printed = format_source(source, language, &options).unwrap();
+        assert!(
+            printed.code.contains(protected),
+            "{language:?}: {source:?} -> {:?}",
+            printed.code
+        );
+        if source.contains("/* keep") {
+            assert!(printed.code.contains("/* keep  \n  comment */"));
+        }
+        if source.ends_with("x  ") {
+            assert!(printed.code.ends_with(protected), "{:?}", printed.code);
+        }
+    }
+}

@@ -1666,7 +1666,8 @@ method `String get(int)` so `del.get(0)` resolves.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-salsa/src/inputs.rs,
-  crates/vlie-workspace/src/extensions.rs]
+  crates/vlie-workspace/src/extensions.rs,
+  crates/vlie-workspace/tests/confined_writer.rs]
 
 A plugin MUST receive the text of each configuration file named in its
 manifest (such as `lombok.config`) found in a Java class's source
@@ -1898,7 +1899,8 @@ notices.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-salsa/src/inputs.rs,
-  crates/vlie-workspace/src/extensions.rs]
+  crates/vlie-workspace/src/extensions.rs,
+  crates/vlie-workspace/tests/confined_writer.rs]
 
 A configuration file's import line, as the extension's manifest names
 the keyword, MUST give the plugin the imported file's text before the

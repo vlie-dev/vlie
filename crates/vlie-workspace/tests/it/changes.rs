@@ -638,10 +638,10 @@ fn a_displaced_member_an_editor_holds_waits_and_leaves_once_closed() {
     assert!(db.lookup_file(z_id).is_some(), "an open member stays");
     assert_eq!(summary.arrived, vec![z_id], "{summary:?}");
 
-    assert!(matches!(
+    assert_eq!(
         pipeline.vfs_mut().remove_overlay(z_id).unwrap(),
-        vlie_vfs::OverlayRemoval::Reloaded(_)
-    ));
+        vlie_vfs::OverlayRemoval::Reloaded
+    );
     let discovery = Discovery::of(&[root.to_path_buf()], &pipeline.vfs().disk_reader());
     let closed = reconcile_membership(&mut db, pipeline.vfs_mut(), &discovery, &summary.arrived);
     assert_eq!(closed.removed, vec![z_id], "{closed:?}");
@@ -869,4 +869,136 @@ fn a_file_and_a_symlink_to_it_in_one_root_are_one_source_file() {
         .map(|d| format!("{} {}", d.code(), d.message()))
         .collect();
     assert_eq!(reported, Vec::<String>::new());
+}
+
+#[test]
+fn rejected_provisional_arrival_clears_metadata_and_overlay_keeps_low_durability() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("src/main/java/p")).unwrap();
+    std::fs::create_dir_all(root.join("src/test/resources")).unwrap();
+    std::fs::write(
+        root.join("src/main/java/p/Existing.java"),
+        "package p; class Existing {}",
+    )
+    .unwrap();
+    let (mut db, mut pipeline) = bootstrapped(root);
+
+    // Provisionally place an arriving file under an excluded resource directory,
+    // then reconcile and verify provisional module/compilation metadata is cleared.
+    let ignored = root.join("src/test/resources/Ignored.java");
+    std::fs::write(&ignored, "package p; class Ignored {}").unwrap();
+    submit(&pipeline, &ignored, ChangeKind::Created);
+    let changes = pipeline.drain();
+    let disk_summary = vlie_workspace::apply_disk_changes(&mut db, pipeline.vfs_mut(), changes);
+    assert_eq!(disk_summary.arrived.len(), 1);
+    let arrived_ignored = disk_summary.arrived[0];
+    let _ = vlie_workspace::place_arrivals(&mut db, pipeline.vfs_mut(), &disk_summary.arrived);
+    let discovery = vlie_workspace::Discovery::of(
+        std::slice::from_ref(&root.to_path_buf()),
+        &pipeline.vfs().disk_reader(),
+    );
+    let reconciled = vlie_workspace::reconcile_membership(
+        &mut db,
+        pipeline.vfs_mut(),
+        &discovery,
+        &disk_summary.arrived,
+    );
+    assert_eq!(reconciled.rejected, vec![arrived_ignored], "{reconciled:?}");
+    assert!(
+        db.module_assignments()
+            .unwrap()
+            .by_file(&db)
+            .get(&arrived_ignored)
+            .is_none()
+    );
+    assert!(
+        db.file_compilations()
+            .unwrap()
+            .by_file(&db)
+            .get(&arrived_ignored)
+            .is_none()
+    );
+
+    // Provisionally placed arrival in a shared two-compilation root that gains
+    // an editor overlay before `reconcile_membership` runs must still receive
+    // its second compilation view holding the overlay text.
+    let tmp2 = tempfile::TempDir::new().unwrap();
+    let root2 = tmp2.path();
+    synced_workspace(root2);
+    let shared_dir = root2.join("shared/p");
+    std::fs::write(
+        shared_dir.join("Existing.java"),
+        "package p; class Existing {}",
+    )
+    .unwrap();
+    let (mut db2, mut pipeline2) = bootstrapped(root2);
+    let arrived = shared_dir.join("Overlaid.java");
+    std::fs::write(&arrived, "package p; class Overlaid {}").unwrap();
+    submit(&pipeline2, &arrived, ChangeKind::Created);
+    let changes2 = pipeline2.drain();
+    let disk2 = vlie_workspace::apply_disk_changes(&mut db2, pipeline2.vfs_mut(), changes2);
+    assert_eq!(disk2.arrived.len(), 1);
+    let arrived_id = disk2.arrived[0];
+    let _ = vlie_workspace::place_arrivals(&mut db2, pipeline2.vfs_mut(), &disk2.arrived);
+    pipeline2.vfs_mut().set_overlay(
+        arrived_id,
+        Arc::from("package p; class Overlaid { int x; }"),
+    );
+    let discovery2 = vlie_workspace::Discovery::of(
+        std::slice::from_ref(&root2.to_path_buf()),
+        &pipeline2.vfs().disk_reader(),
+    );
+    let summary = vlie_workspace::reconcile_membership(
+        &mut db2,
+        pipeline2.vfs_mut(),
+        &discovery2,
+        &disk2.arrived,
+    );
+    let ids = pipeline2.vfs().ids_of(arrived_id);
+    assert_eq!(ids.len(), 2, "{summary:?}");
+    for id in ids {
+        assert!(db2.lookup_file(id).is_some());
+    }
+}
+
+#[test]
+fn temporary_sources_batch_delete_and_create_restores_workspace() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    synced_workspace(root);
+    let app_a = root.join("app/p/A.java");
+    let app_b = root.join("app/p/B.java");
+    std::fs::write(&app_a, "package p; class A {}").unwrap();
+    std::fs::write(&app_b, "package p; class B {}").unwrap();
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let layout = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, root).layout;
+    let before = facts(&db, &vfs);
+    let before_paths = listed_paths(&db, &vfs);
+    let id_a = vfs.lookup(&app_a).unwrap();
+    let id_b = vfs.lookup(&app_b).unwrap();
+
+    let extra = root.join("outside_root/Extra.java");
+    let edits = [
+        vlie_workspace::TemporarySource::Delete(id_a),
+        vlie_workspace::TemporarySource::Delete(id_b),
+        vlie_workspace::TemporarySource::Create {
+            path: vlie_common::logical_path(&extra),
+            text: Arc::from("class Extra {}"),
+            file: None,
+        },
+    ];
+    let inside_paths =
+        vlie_workspace::with_temporary_sources(&mut db, &vfs, &layout, &edits, |db, vfs, _| {
+            let paths = listed_paths(db, vfs);
+            assert!(!paths.contains(&Vfs::canonical_path(&app_a)));
+            assert!(!paths.contains(&Vfs::canonical_path(&app_b)));
+            assert!(paths.iter().any(|p| p.ends_with("Extra.java")));
+            paths
+        })
+        .unwrap();
+    assert!(inside_paths.iter().any(|p| p.ends_with("Extra.java")));
+    assert_eq!(listed_paths(&db, &vfs), before_paths);
+    assert_eq!(facts(&db, &vfs), before);
 }

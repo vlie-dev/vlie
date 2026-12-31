@@ -149,6 +149,7 @@ pub(super) fn slash_string(path: &Path) -> String {
 }
 
 fn join_classpath_paths(paths: &[PathBuf]) -> String {
+    let fallback_sep = if cfg!(windows) { ";" } else { ":" };
     std::env::join_paths(paths)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| {
@@ -156,7 +157,7 @@ fn join_classpath_paths(paths: &[PathBuf]) -> String {
                 .iter()
                 .map(|p| p.to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
-                .join(":")
+                .join(fallback_sep)
         })
 }
 
@@ -169,9 +170,8 @@ fn index_workspace_jars(execution_root: &Path, targets: &[AspectTarget]) -> Work
     let mut jar_to_compilation = FxHashMap::default();
     let mut target_compilations = FxHashMap::default();
     let mut auxiliary_jars: FxHashSet<&str> = FxHashSet::default();
-    let mut index = |jar: &str, target: &AspectTarget| {
-        let comp_name = if target.is_test { "test" } else { "main" };
-        let owner = (target.label.clone(), comp_name.to_owned());
+    let mut index = |jar: &str, label: &str, comp_name: &str| {
+        let owner = (label.to_owned(), comp_name.to_owned());
         jar_to_compilation
             .entry(jar.to_owned())
             .or_insert_with(|| owner.clone());
@@ -181,9 +181,28 @@ fn index_workspace_jars(execution_root: &Path, targets: &[AspectTarget]) -> Work
     // Actions establish ownership of actual source compiler outputs. Index
     // these before merged providers, which can re-expose a dependency's jar.
     for target in targets {
-        let comp_name = if target.is_test { "test" } else { "main" }.to_owned();
-        target_compilations.insert(target.label.clone(), comp_name);
-        let action_jars = target
+        let comp_name = if target.is_test { "test" } else { "main" };
+        target_compilations.insert(target.label.clone(), comp_name.to_owned());
+        let java_comp_name = if target.actions.kotlin.is_some()
+            || (target.is_kotlin
+                && target
+                    .srcs
+                    .iter()
+                    .chain(&target.generated_srcs)
+                    .any(|s| s.path.ends_with(".kt")))
+        {
+            format!("{comp_name}Java")
+        } else {
+            comp_name.to_owned()
+        };
+        let mut source_outputs: FxHashSet<&str> = FxHashSet::default();
+        if let Some(action) = &target.actions.java {
+            for jar in action.values("--output") {
+                source_outputs.insert(jar.as_str());
+                index(jar, &target.label, &java_comp_name);
+            }
+        }
+        let kotlin_jars = target
             .actions
             .kotlin
             .iter()
@@ -200,15 +219,9 @@ fn index_workspace_jars(execution_root: &Path, targets: &[AspectTarget]) -> Work
                     .iter()
                     .flat_map(|action| action.values("--kapt_generated_stub_jar")),
             );
-        let source_outputs: Vec<&String> = target
-            .actions
-            .java
-            .iter()
-            .flat_map(|action| action.values("--output"))
-            .chain(action_jars)
-            .collect();
-        for jar in &source_outputs {
-            index(jar, target);
+        for jar in kotlin_jars {
+            source_outputs.insert(jar.as_str());
+            index(jar, &target.label, comp_name);
         }
         auxiliary_jars.extend(
             target
@@ -231,17 +244,18 @@ fn index_workspace_jars(execution_root: &Path, targets: &[AspectTarget]) -> Work
             .chain(&target.compile_classpath)
             .collect();
         for jar in target.compile_jars.iter().chain(&target.class_jars) {
-            if consumed.contains(jar) && !source_outputs.contains(&jar) {
+            if consumed.contains(jar) && !source_outputs.contains(jar.as_str()) {
                 auxiliary_jars.insert(jar.as_str());
             }
         }
     }
     for target in targets {
+        let comp_name = if target.is_test { "test" } else { "main" };
         for jar in target.compile_jars.iter().chain(&target.class_jars) {
             // A resource jar consumed by one configured target remains an
             // archive even when another merged provider exposes the same jar.
             if !auxiliary_jars.contains(jar.as_str()) {
-                index(jar, target);
+                index(jar, &target.label, comp_name);
             }
         }
     }
@@ -387,6 +401,23 @@ fn build_target_classpath(
     } else {
         &[]
     };
+    let mut seen_cp_items: FxHashSet<ClasspathItem> = FxHashSet::default();
+    let mut push_cp = |item: ClasspathItem| {
+        if seen_cp_items.insert(item.clone()) {
+            classpath.push(item);
+        }
+    };
+    let own_comp_name = if target.is_test {
+        if !target.is_kotlin && target.actions.kotlin.is_some() {
+            "testJava"
+        } else {
+            "test"
+        }
+    } else if !target.is_kotlin && target.actions.kotlin.is_some() {
+        "mainJava"
+    } else {
+        "main"
+    };
     for raw_jar in android_boot.iter().chain(&target.compile_classpath) {
         let abs_path = resolve_execroot_path(execution_root, raw_jar);
         let abs_str = slash_string(&abs_path);
@@ -396,27 +427,22 @@ fn build_target_classpath(
             .or_else(|| index.jar_to_compilation.get(&abs_str));
         if let Some((dep_module, dep_comp)) = workspace_match {
             if dep_module == &target.label {
-                if !target.is_kotlin && target.actions.kotlin.is_some() {
-                    let item = ClasspathItem::Compilation {
+                if !target.is_kotlin && target.actions.kotlin.is_some() && dep_comp != own_comp_name
+                {
+                    push_cp(ClasspathItem::Compilation {
                         module: dep_module.clone(),
                         compilation: dep_comp.clone(),
-                    };
-                    if !classpath.contains(&item) {
-                        classpath.push(item);
-                    }
+                    });
                 }
                 continue;
             }
             if failed_targets.contains(dep_module) {
                 incomplete = true;
             }
-            let item = ClasspathItem::Compilation {
+            push_cp(ClasspathItem::Compilation {
                 module: dep_module.clone(),
                 compilation: dep_comp.clone(),
-            };
-            if !classpath.contains(&item) {
-                classpath.push(item);
-            }
+            });
             if seen_module_deps.insert(dep_module.clone()) {
                 module_deps.push(ModuleDepConfig {
                     id: dep_module.clone(),
@@ -430,10 +456,7 @@ fn build_target_classpath(
                 incomplete = true;
             }
             let idx = intern_jar(jar_pool, jar_index, &abs_path, scope);
-            let item = ClasspathItem::Archive { index: idx };
-            if !classpath.contains(&item) {
-                classpath.push(item);
-            }
+            push_cp(ClasspathItem::Archive { index: idx });
             if seen_dep_indices.insert(idx) {
                 dependency_refs.push(DependencyRef {
                     index: idx,
@@ -476,20 +499,26 @@ fn action_target(
     inputs: &CompilerInputs,
     kotlin: bool,
     execution_root: &Path,
+    ksp2_cache: &mut FxHashMap<PathBuf, Vec<String>>,
 ) -> AspectTarget {
     let mut variant = target.clone();
     variant.is_kotlin = kotlin;
     variant.srcs.clear();
     variant.generated_srcs.clear();
     variant.generated_srcjars.clear();
+    let mut file_by_path: FxHashMap<&str, &AspectFile> = FxHashMap::default();
+    for f in target
+        .srcs
+        .iter()
+        .chain(&target.generated_srcs)
+        .chain(&target.generated_srcjars)
+    {
+        file_by_path.entry(f.path.as_str()).or_insert(f);
+    }
     let file = |path: &String| {
-        target
-            .srcs
-            .iter()
-            .chain(&target.generated_srcs)
-            .chain(&target.generated_srcjars)
-            .find(|f| f.path == *path)
-            .cloned()
+        file_by_path
+            .get(path.as_str())
+            .map(|f| (*f).clone())
             .unwrap_or_else(|| AspectFile {
                 path: path.clone(),
                 short_path: path.clone(),
@@ -573,31 +602,31 @@ fn action_target(
         if let Some(ksp2) = &target.actions.ksp2 {
             for path in ksp2.values("--processor_classpath") {
                 let jar = resolve_execroot_path(execution_root, path);
-                let Ok(file) = std::fs::File::open(jar) else {
-                    continue;
-                };
-                let Ok(mut archive) = zip::ZipArchive::new(file) else {
-                    continue;
-                };
-                let Ok(mut service) = archive.by_name(
-                    "META-INF/services/com.google.devtools.ksp.processing.SymbolProcessorProvider",
-                ) else {
-                    continue;
-                };
-                let mut providers = String::new();
-                if service.read_to_string(&mut providers).is_ok() {
-                    for provider in providers
-                        .lines()
+                let providers = ksp2_cache.entry(jar).or_insert_with_key(|jar_path| {
+                    let Ok(file) = std::fs::File::open(jar_path) else {
+                        return Vec::new();
+                    };
+                    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+                        return Vec::new();
+                    };
+                    let Ok(mut service) = archive.by_name(
+                        "META-INF/services/com.google.devtools.ksp.processing.SymbolProcessorProvider",
+                    ) else {
+                        return Vec::new();
+                    };
+                    let mut text = String::new();
+                    if service.read_to_string(&mut text).is_err() {
+                        return Vec::new();
+                    }
+                    text.lines()
                         .map(|line| line.split('#').next().unwrap_or("").trim())
                         .filter(|line| !line.is_empty())
-                    {
-                        if !variant
-                            .annotation_processors
-                            .iter()
-                            .any(|name| name == provider)
-                        {
-                            variant.annotation_processors.push(provider.to_owned());
-                        }
+                        .map(str::to_owned)
+                        .collect()
+                });
+                for provider in providers.iter() {
+                    if !variant.annotation_processors.iter().any(|n| n == provider) {
+                        variant.annotation_processors.push(provider.clone());
                     }
                 }
             }
@@ -660,6 +689,7 @@ pub(super) fn prepare_project_config(
     let staging = StagingDirGuard::new(workspace_root)?;
     let mut jar_pool = Vec::new();
     let mut jar_index = FxHashMap::default();
+    let mut ksp2_cache: FxHashMap<PathBuf, Vec<String>> = FxHashMap::default();
     let mut modules = Vec::with_capacity(targets.len());
     let mut materialized_any = false;
 
@@ -672,12 +702,12 @@ pub(super) fn prepare_project_config(
         if let Some(inputs) = &target.actions.kotlin {
             variants.push((
                 comp_name.to_owned(),
-                action_target(target, inputs, true, execution_root),
+                action_target(target, inputs, true, execution_root, &mut ksp2_cache),
             ));
             if let Some(java) = &target.actions.java {
                 variants.push((
                     format!("{comp_name}Java"),
-                    action_target(target, java, false, execution_root),
+                    action_target(target, java, false, execution_root, &mut ksp2_cache),
                 ));
             }
         } else if let Some(java) = &target.actions.java {
@@ -695,12 +725,12 @@ pub(super) fn prepare_project_config(
                 variants.push((comp_name.to_owned(), missing));
                 variants.push((
                     format!("{comp_name}Java"),
-                    action_target(target, java, false, execution_root),
+                    action_target(target, java, false, execution_root, &mut ksp2_cache),
                 ));
             } else {
                 variants.push((
                     comp_name.to_owned(),
-                    action_target(target, java, false, execution_root),
+                    action_target(target, java, false, execution_root, &mut ksp2_cache),
                 ));
             }
         } else {
@@ -708,7 +738,9 @@ pub(super) fn prepare_project_config(
         }
         let mut source_roots: Vec<crate::sync::config::SourceRootConfig> = Vec::new();
         let mut dependency_refs = Vec::new();
+        let mut seen_target_dep_refs: FxHashSet<usize> = FxHashSet::default();
         let mut module_deps = Vec::new();
+        let mut seen_target_mod_deps: FxHashSet<String> = FxHashSet::default();
         let mut compilations = Vec::new();
         let mut module_compiler = None;
         for (name, variant) in &variants {
@@ -763,7 +795,7 @@ pub(super) fn prepare_project_config(
                 || variant
                     .processor_classpath
                     .iter()
-                    .any(|path| !resolve_execroot_path(execution_root, path).is_file());
+                    .any(|path| !resolve_execroot_path(execution_root, path).exists());
 
             let mut qualified_friends = Vec::new();
             if variant.is_kotlin {
@@ -779,6 +811,10 @@ pub(super) fn prepare_project_config(
                         .get(jar)
                         .or_else(|| index.jar_to_compilation.get(&absolute))
                     {
+                        // Never emit a self-referential friend compilation.
+                        if module == &target.label && compilation == name {
+                            continue;
+                        }
                         let friend = crate::sync::CompilationReference {
                             module: module.clone(),
                             compilation: compilation.clone(),
@@ -831,18 +867,12 @@ pub(super) fn prepare_project_config(
                 }
             }
             for dependency in cp.dependency_refs {
-                if !dependency_refs
-                    .iter()
-                    .any(|d: &DependencyRef| d.index == dependency.index)
-                {
+                if seen_target_dep_refs.insert(dependency.index) {
                     dependency_refs.push(dependency);
                 }
             }
             for dependency in cp.module_deps {
-                if !module_deps
-                    .iter()
-                    .any(|d: &ModuleDepConfig| d.id == dependency.id)
-                {
+                if seen_target_mod_deps.insert(dependency.id.clone()) {
                     module_deps.push(dependency);
                 }
             }

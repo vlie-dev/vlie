@@ -225,19 +225,7 @@ pub(super) fn load_project_config_with<T>(
     parse: impl FnOnce(&[u8]) -> Result<T, ModelError>,
 ) -> Result<Option<T>, ProjectConfigError> {
     let path = vlie_common::join_path(root, Path::new(PROJECT_CONFIG_PATH));
-    let session = SessionPaths::in_worker().map_err(|reason| ProjectConfigError::Unreadable {
-        path: path.clone(),
-        reason,
-    })?;
-    if let Some(session) = session {
-        session
-            .check_workspace(&path)
-            .map_err(|reason| ProjectConfigError::Unreadable {
-                path: path.clone(),
-                reason,
-            })?;
-    }
-    let contents = match std::fs::read_to_string(&path) {
+    let contents = match crate::regular_file::read_workspace_text(&path, u64::MAX) {
         Ok(contents) => contents,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(reason) => return Err(ProjectConfigError::Unreadable { path, reason }),
@@ -383,8 +371,7 @@ fn translate_model(
             .into_owned();
     }
     let source = |path: &mut String| -> std::io::Result<()> {
-        let target = session.model_target(root, Path::new(path))?;
-        session.check_workspace(&target)?;
+        let target = session.workspace_model_target(root, Path::new(path))?;
         let relative = target.strip_prefix(root).map_err(std::io::Error::other)?;
         *path = if relative.as_os_str().is_empty() {
             ".".into()

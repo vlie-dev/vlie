@@ -502,7 +502,7 @@ impl WorkspaceSession {
                     },
                 );
                 self.retention = Some(retention);
-                (sharing.publish_sibling)(Some(base));
+                (sharing.publish_sibling)(base);
                 sharing.interner.prune(partition);
             }
             // Reload the validated extension sources and configuration. The
@@ -607,7 +607,7 @@ impl WorkspaceSession {
             self.delta_files = shared_state.delta_files;
             self.retention = Some(shared_state.retention);
             if let Some(sharing) = &self.sharing {
-                (sharing.publish_sibling)(Some(shared_state.sibling_base));
+                (sharing.publish_sibling)(shared_state.sibling_base);
             }
         }
         if self.retain_watcher {

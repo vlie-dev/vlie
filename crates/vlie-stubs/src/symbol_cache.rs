@@ -10,11 +10,11 @@
 
 use std::sync::Arc;
 
-use vlie_store::{Table, Writer};
+use vlie_store::{PublisherLease, Table, Writer};
 
 use crate::class_references::ClassReferences;
 use crate::disk_cache::{
-    CACHE_FORMAT_VERSION, CacheError, default_cache_dir, open_library_store, opened_library_store,
+    CACHE_FORMAT_VERSION, CacheError, default_cache_dir, opened_library_store,
 };
 use crate::library_symbols::LibrarySymbolIndex;
 use crate::queries::INDEX_SCHEMA_VERSION;
@@ -44,9 +44,10 @@ pub(crate) enum ArchiveValue {
     References(Arc<ClassReferences>),
 }
 
-/// One archive's value to store: the archive's content hash, target release
-/// and source set, and the value built from it.
+/// One archive's value to store: the archive's optional location identity,
+/// content hash, target release and source set, and the value built from it.
 pub(crate) struct ArchiveEntry<'a> {
+    pub(crate) location: Option<[u8; 16]>,
     pub(crate) hash: [u8; 16],
     pub(crate) release: Option<u16>,
     pub(crate) source_set: Option<&'a str>,
@@ -60,8 +61,8 @@ pub(crate) fn read_archive_symbols(
     release: Option<u16>,
     source_set: Option<&str>,
 ) -> Option<LibrarySymbolIndex> {
-    let store = opened_library_store(&default_cache_dir(None))?;
-    let index: LibrarySymbolIndex = store.get(
+    let reader = opened_library_store(&default_cache_dir(None))?;
+    let index: LibrarySymbolIndex = reader.store().get(
         Table::DeclIndex,
         &archive_symbols_key(hash, release, source_set),
     )?;
@@ -75,17 +76,25 @@ pub(crate) fn read_archive_references(
     release: Option<u16>,
     source_set: Option<&str>,
 ) -> Option<ClassReferences> {
-    opened_library_store(&default_cache_dir(None))?.get(
+    opened_library_store(&default_cache_dir(None))?.store().get(
         Table::DeclIndex,
         &archive_references_key(hash, release, source_set),
     )
 }
 
-/// Write every one of `archives` to the shared user cache in one transaction
-/// (REQ-3114). A value of content a classpath scan retired is skipped.
-pub(crate) fn write_archive_values(archives: &[ArchiveEntry<'_>]) -> Result<(), CacheError> {
-    let store = open_library_store(&default_cache_dir(None))?;
-    store.write(|w| put_archive_values(w, archives))?;
+/// Write every one of `archives` under mandatory `publishers` (all belonging to
+/// one open library store) in one transaction (REQ-3114), pruning any
+/// retirement markers no remaining publisher lease can still need. A value of
+/// content a classpath scan retired is skipped.
+pub(crate) fn write_archive_values_with_leases(
+    archives: &[ArchiveEntry<'_>],
+    publishers: Vec<PublisherLease>,
+) -> Result<(), CacheError> {
+    let Some(first) = publishers.first() else {
+        return Ok(());
+    };
+    let store = Arc::clone(first.store());
+    store.publish_with_leases(publishers, |w| put_archive_values(w, archives))?;
     Ok(())
 }
 
@@ -94,7 +103,7 @@ fn put_archive_values(
     archives: &[ArchiveEntry<'_>],
 ) -> Result<(), vlie_store::StoreError> {
     for archive in archives {
-        if w.archive_retired(&archive.hash)? {
+        if !w.archive_publishable(archive.location.as_ref(), &archive.hash)? {
             continue;
         }
         let (hash, release, source_set) = (&archive.hash, archive.release, archive.source_set);
@@ -117,17 +126,40 @@ fn put_archive_values(
 /// Whether the archive with this content has a class with Kotlin metadata,
 /// as an earlier search of its class files found.
 pub(crate) fn read_kotlin_classes(hash: &[u8; 16]) -> Option<bool> {
-    opened_library_store(&default_cache_dir(None))?.get(Table::DeclIndex, &kotlin_classes_key(hash))
+    opened_library_store(&default_cache_dir(None))?
+        .store()
+        .get(Table::DeclIndex, &kotlin_classes_key(hash))
+}
+
+/// One Kotlin-class presence answer queued for persistence under its archive
+/// hash and optional classpath location identity.
+pub(crate) struct KotlinClassesEntry {
+    pub(crate) location: Option<[u8; 16]>,
+    pub(crate) hash: [u8; 16],
+    pub(crate) found: bool,
 }
 
 /// Write the answer of each search of an archive's class files for Kotlin
-/// metadata in one transaction. One about content a classpath scan retired
+/// metadata under mandatory `publishers` (all belonging to one open library
+/// store) in one transaction, pruning any retirement markers no remaining
+/// publisher lease can still need. One about content a classpath scan retired
 /// is skipped.
-pub(crate) fn write_kotlin_classes(answers: &[([u8; 16], bool)]) -> Result<(), CacheError> {
-    open_library_store(&default_cache_dir(None))?.write(|w| {
-        for (hash, found) in answers {
-            if !w.archive_retired(hash)? {
-                w.put(Table::DeclIndex, &kotlin_classes_key(hash), found)?;
+pub(crate) fn write_kotlin_classes_with_leases(
+    answers: &[KotlinClassesEntry],
+    publishers: Vec<PublisherLease>,
+) -> Result<(), CacheError> {
+    let Some(first) = publishers.first() else {
+        return Ok(());
+    };
+    let store = Arc::clone(first.store());
+    store.publish_with_leases(publishers, |w| {
+        for entry in answers {
+            if w.archive_publishable(entry.location.as_ref(), &entry.hash)? {
+                w.put(
+                    Table::DeclIndex,
+                    &kotlin_classes_key(&entry.hash),
+                    &entry.found,
+                )?;
             }
         }
         Ok(())
@@ -213,6 +245,7 @@ fn archive_value_key_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::disk_cache::open_library_store;
     use tempfile::TempDir;
 
     /// REQ-3526: a stored symbol index of another layout would decode into
@@ -339,7 +372,7 @@ mod tests {
         let hash = *vlie_common::ContentHash::of_archive(&path)
             .unwrap()
             .as_bytes();
-        crate::open_stub_cache();
+        let _lease = crate::open_stub_cache();
         assert!(read_archive_symbols(&hash, None, None).is_none());
 
         let entry = vlie_salsa::JarEntry::new(path, hash);
@@ -368,22 +401,28 @@ mod tests {
     fn retiring_an_archive_drops_its_symbol_indexes() {
         let tmp = TempDir::new().unwrap();
         let dir = tmp.path();
-        let store = open_library_store(dir).unwrap();
+        let lease = open_library_store(dir).unwrap();
+        let store = lease.store();
         let entry = |hash| vlie_salsa::JarEntry::new(dir.join("a"), [hash; 16]);
         crate::disk_cache::record_archives(dir, &[entry(1)]).unwrap();
         let value = ArchiveValue::Symbols(Arc::default());
         let variants = [(None, None), (Some(8), None), (None, Some("commonMain"))];
-        let write = |hash: u8| {
+        let write = |hash: u8, publisher: Option<PublisherLease>| {
             let archives: Vec<_> = variants
                 .iter()
                 .map(|&(release, source_set)| ArchiveEntry {
+                    location: None,
                     hash: [hash; 16],
                     release,
                     source_set,
                     value: &value,
                 })
                 .collect();
-            store.write(|w| put_archive_values(w, &archives)).unwrap();
+            store
+                .publish_with_leases(publisher.into_iter().collect(), |w| {
+                    put_archive_values(w, &archives)
+                })
+                .unwrap();
         };
         let present = |hash: u8| {
             variants.iter().all(|&(release, source_set)| {
@@ -395,11 +434,13 @@ mod tests {
                     .is_some()
             })
         };
-        write(1);
+        write(1, None);
         assert!(present(1));
+        let delayed = lease.publisher().unwrap();
         crate::disk_cache::record_archives(dir, &[entry(2)]).unwrap();
         assert!(!present(1));
-        write(1);
+        write(1, Some(delayed));
         assert!(!present(1));
+        assert!(!store.write(|w| w.archive_retired(&[1; 16])).unwrap());
     }
 }

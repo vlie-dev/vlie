@@ -24,12 +24,8 @@
 use std::any::Any;
 use std::cell::Cell;
 use std::fmt::Write as _;
-use std::io;
 use std::panic::Location;
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::Once;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gen_lsp_types::{
@@ -38,8 +34,13 @@ use gen_lsp_types::{
 use parking_lot::Mutex;
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer;
-use vlie_common::context::Context;
 
+mod scope;
+
+pub use self::scope::{
+    ProcessLog, RECORD_TARGET, Scope, Stderr, record_panics, set_process_log, set_process_origin,
+};
+pub(crate) use self::scope::{record_panic, report_workspaces};
 use crate::bridge::Client;
 use crate::window::{SharedTrace, Trace};
 
@@ -59,235 +60,6 @@ impl Session {
             (Some(own), Some(current)) => own.is(&current),
             (None, None) => true,
             _ => false,
-        }
-    }
-}
-
-/// Which session of a process the work on a thread belongs to, and where that
-/// session's stderr lines go. A process that serves one session needs none.
-///
-/// It is the thread's [`Context`], so work the session hands to other threads
-/// stays its own.
-#[derive(Clone)]
-pub struct Scope(Arc<ScopedStderr>);
-
-struct ScopedStderr {
-    writer: Mutex<Box<dyn io::Write + Send>>,
-    command: bool,
-    origin: Origin,
-    request_id: Option<Arc<str>>,
-}
-
-/// What the work of a session is for, as its records name it.
-struct Origin {
-    request: &'static str,
-    workspaces: Mutex<Vec<PathBuf>>,
-}
-
-impl Origin {
-    fn new(request: &'static str, workspaces: Vec<PathBuf>) -> Self {
-        Self {
-            request,
-            workspaces: Mutex::new(workspaces),
-        }
-    }
-}
-
-/// The origin of a process that serves one session and has no scope.
-static PROCESS_ORIGIN: OnceLock<Origin> = OnceLock::new();
-
-/// Name what this process serves, as a daemon's worker does.
-pub fn set_process_origin(request: &'static str, workspace: PathBuf) {
-    // A process is started for one call, so the first name stands.
-    drop(PROCESS_ORIGIN.set(Origin::new(request, vec![workspace])));
-}
-
-/// Calls `use_origin` with the origin of the calling thread's work.
-fn with_origin<R>(use_origin: impl FnOnce(Option<&Origin>) -> R) -> R {
-    match Scope::current() {
-        Some(scope) => use_origin(Some(&scope.0.origin)),
-        None => use_origin(PROCESS_ORIGIN.get()),
-    }
-}
-
-/// Take `roots` as the workspaces of the calling thread's session.
-pub(crate) fn report_workspaces(roots: &[PathBuf]) {
-    with_origin(|origin| {
-        if let Some(origin) = origin {
-            *origin.workspaces.lock() = roots.to_vec();
-        }
-    });
-}
-
-/// The target of the events a daemon's log keeps whatever the filter says,
-/// and that go nowhere else.
-pub const RECORD_TARGET: &str = "vlied::daemon::record";
-
-/// Record a panic of the calling thread's work, as the handler of `method`
-/// or at `location`, without its message.
-pub(crate) fn record_panic(method: Option<&str>, location: Option<&Location<'_>>) {
-    with_origin(|origin| {
-        let workspace = origin.map(|origin| {
-            let roots = origin.workspaces.lock();
-            let roots: Vec<_> = roots
-                .iter()
-                .map(|root| root.display().to_string())
-                .collect();
-            roots.join(", ")
-        });
-        let workspace = workspace.as_deref().filter(|roots| !roots.is_empty());
-        let request = method.or(origin.map(|origin| origin.request));
-        let location = location.map(ToString::to_string);
-        tracing::error!(
-            target: RECORD_TARGET,
-            workspace = workspace.unwrap_or("none"),
-            request = request.unwrap_or("none"),
-            location = location.as_deref().unwrap_or("unknown"),
-            "a panic"
-        );
-    });
-}
-
-/// Record every panic of this process from now on with the workspace and the
-/// request it happened in, then run the hook installed before. A daemon and
-/// its workers call this once, after [`log_panics`] if they serve sessions.
-pub fn record_panics() {
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if !info.payload().is::<salsa::Cancelled>() {
-            record_panic(None, info.location());
-        }
-        previous(info);
-    }));
-}
-
-/// The process-wide log: the sink [`set_process_log`] installed, or stderr.
-#[derive(Copy, Clone, Debug)]
-pub struct ProcessLog;
-
-static PROCESS_LOG: OnceLock<Mutex<Box<dyn io::Write + Send>>> = OnceLock::new();
-
-/// Send what belongs to no session to `log` in place of stderr.
-pub fn set_process_log(log: impl io::Write + Send + 'static) {
-    // One process has one log, so the first stands.
-    drop(PROCESS_LOG.set(Mutex::new(Box::new(log))));
-}
-
-impl io::Write for ProcessLog {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        match PROCESS_LOG.get() {
-            Some(log) => log.lock().write(bytes),
-            None => io::stderr().write(bytes),
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        match PROCESS_LOG.get() {
-            Some(log) => log.lock().flush(),
-            None => io::stderr().flush(),
-        }
-    }
-}
-
-impl Scope {
-    /// A new session's scope, whose log lines go to `stderr` in place of the
-    /// process's.
-    pub fn new(stderr: impl io::Write + Send + 'static) -> Self {
-        Self(Arc::new(ScopedStderr {
-            writer: Mutex::new(Box::new(stderr)),
-            command: false,
-            origin: Origin::new("lsp", Vec::new()),
-            request_id: None,
-        }))
-    }
-
-    /// A new session's scope carrying the daemon request's correlation ID.
-    pub fn with_request_id(
-        stderr: impl io::Write + Send + 'static,
-        request_id: impl Into<Arc<str>>,
-    ) -> Self {
-        Self(Arc::new(ScopedStderr {
-            writer: Mutex::new(Box::new(stderr)),
-            command: false,
-            origin: Origin::new("lsp", Vec::new()),
-            request_id: Some(request_id.into()),
-        }))
-    }
-
-    /// A finite CLI call uses its own stderr and the CLI's reporting filter.
-    pub fn for_command(
-        stderr: impl io::Write + Send + 'static,
-        request: &'static str,
-        workspace: PathBuf,
-    ) -> Self {
-        Self(Arc::new(ScopedStderr {
-            writer: Mutex::new(Box::new(stderr)),
-            command: true,
-            origin: Origin::new(request, vec![workspace]),
-            request_id: None,
-        }))
-    }
-
-    /// A finite CLI call scope carrying the daemon request's correlation ID.
-    pub fn for_command_with_request_id(
-        stderr: impl io::Write + Send + 'static,
-        request: &'static str,
-        workspace: PathBuf,
-        request_id: impl Into<Arc<str>>,
-    ) -> Self {
-        Self(Arc::new(ScopedStderr {
-            writer: Mutex::new(Box::new(stderr)),
-            command: true,
-            origin: Origin::new(request, vec![workspace]),
-            request_id: Some(request_id.into()),
-        }))
-    }
-
-    /// Whether this thread works for a finite CLI command.
-    pub fn is_command() -> bool {
-        Self::current().is_some_and(|scope| scope.0.command)
-    }
-
-    /// The daemon request correlation ID of the calling thread's session, if any.
-    #[must_use]
-    pub fn current_request_id() -> Option<Arc<str>> {
-        Self::current().and_then(|scope| scope.0.request_id.clone())
-    }
-
-    /// The scope of the calling thread.
-    fn current() -> Option<Self> {
-        vlie_common::context::current()?.get().map(Self)
-    }
-
-    /// Whether both are the scope of one session.
-    fn is(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-
-    /// The context of the threads that work for this session.
-    #[must_use]
-    pub fn context(&self) -> Context {
-        Context::new(Arc::clone(&self.0))
-    }
-}
-
-/// The stderr of the session the calling thread works for, or the process's
-/// for a thread without one.
-#[derive(Copy, Clone, Debug)]
-pub struct Stderr;
-
-impl io::Write for Stderr {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        match Scope::current() {
-            Some(scope) => scope.0.writer.lock().write(bytes),
-            None => ProcessLog.write(bytes),
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        match Scope::current() {
-            Some(scope) => scope.0.writer.lock().flush(),
-            None => ProcessLog.flush(),
         }
     }
 }
@@ -343,12 +115,17 @@ pub fn is_unscoped_panic(metadata: &tracing::Metadata<'_>) -> bool {
 /// in the daemon's log.
 pub const DAEMON_TARGET: &str = "vlied::daemon";
 
+/// Whether `target` is of the events the transport logs each message under.
+fn is_wire(target: &str) -> bool {
+    target.starts_with("async_lsp") || target == crate::transport::WIRE_TARGET
+}
+
 /// The `window/logMessage` type the log layer sends `metadata`'s event as,
 /// or `None` for an event that stays on stderr and the trace: below
 /// warning, the transport's own, a panic's and the daemon's.
 fn typed_kind(metadata: &tracing::Metadata<'_>) -> Option<MessageType> {
     let target = metadata.target();
-    if target.starts_with("async_lsp")
+    if is_wire(target)
         || target == PANIC_TARGET
         || target == DAEMON_TARGET
         || target == RECORD_TARGET
@@ -424,7 +201,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
         // client, each `$/logTrace` would be logged as written and sent
         // again without end, and the client has its own protocol trace.
         let metadata = event.metadata();
-        if metadata.target().starts_with("async_lsp")
+        if is_wire(metadata.target())
             || metadata.target() == crate::window::CLIENT_LOG_TARGET
             || metadata.target() == DAEMON_TARGET
             || metadata.target() == RECORD_TARGET
@@ -437,24 +214,36 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
             return;
         }
         let _sending = Sending;
-        let mut sessions = SESSIONS.lock();
-        if let Some(kind) = typed_kind(metadata)
-            && sessions.iter().any(Session::hears_this_thread)
-        {
-            let mut fields = Fields::default();
-            event.record(&mut fields);
+        let kind = typed_kind(metadata);
+        // Keep only owned handles while formatting or sending. A fallback
+        // stderr sink may block, and must not hold up other sessions.
+        let sessions: Vec<_> = SESSIONS
+            .lock()
+            .iter()
+            .filter(|session| session.hears_this_thread())
+            .filter(|session| kind.is_some() || session.trace.get() != Trace::Off)
+            .map(|session| (session.client.clone(), session.trace.clone()))
+            .collect();
+        if sessions.is_empty() {
+            return;
+        }
+        let mut fields = Fields::default();
+        event.record(&mut fields);
+        let mut disconnected = Vec::new();
+        if let Some(kind) = kind {
             let message = format!("{}{}", fields.message, fields.rest);
-            sessions.retain(|session| {
-                !session.hears_this_thread()
-                    || session
-                        .client
-                        .notify::<LogMessageNotification>(LogMessageParams {
-                            kind,
-                            message: message.clone(),
-                        })
-                        .is_ok()
-            });
-            if !sessions.iter().any(Session::hears_this_thread) {
+            for (client, trace) in &sessions {
+                if client
+                    .notify::<LogMessageNotification>(LogMessageParams {
+                        kind,
+                        message: message.clone(),
+                    })
+                    .is_err()
+                {
+                    disconnected.push(trace);
+                }
+            }
+            if disconnected.len() == sessions.len() {
                 write_stderr(&FallbackRecord {
                     level: *metadata.level(),
                     target: metadata.target(),
@@ -462,36 +251,31 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
                     human: format_args!("{} {message}", metadata.level()),
                 });
             }
-            return;
-        }
-        // No session wants the event, so it isn't formatted.
-        if sessions
-            .iter()
-            .all(|session| !session.hears_this_thread() || session.trace.get() == Trace::Off)
-        {
-            return;
-        }
-        let mut fields = Fields::default();
-        event.record(&mut fields);
-        let message = format!("{} {}", metadata.level(), fields.message);
-        let verbose = format!("{}{}", metadata.target(), fields.rest);
-        sessions.retain(|session| {
-            if !session.hears_this_thread() {
-                return true;
+        } else {
+            let message = format!("{} {}", metadata.level(), fields.message);
+            let verbose = format!("{}{}", metadata.target(), fields.rest);
+            for (client, trace) in &sessions {
+                let verbose = match trace.get() {
+                    Trace::Off => continue,
+                    Trace::Messages => None,
+                    Trace::Verbose => Some(verbose.clone()),
+                };
+                if client
+                    .notify::<LogTraceNotification>(LogTraceParams {
+                        message: message.clone(),
+                        verbose,
+                    })
+                    .is_err()
+                {
+                    disconnected.push(trace);
+                }
             }
-            let verbose = match session.trace.get() {
-                Trace::Off => return true,
-                Trace::Messages => None,
-                Trace::Verbose => Some(verbose.clone()),
-            };
-            session
-                .client
-                .notify::<LogTraceNotification>(LogTraceParams {
-                    message: message.clone(),
-                    verbose,
-                })
-                .is_ok()
-        });
+        }
+        if !disconnected.is_empty() {
+            SESSIONS
+                .lock()
+                .retain(|session| !disconnected.iter().any(|trace| session.trace.is(trace)));
+        }
     }
 }
 
@@ -572,6 +356,7 @@ impl Visit for Fields {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
     use std::sync::Arc;
 
     use super::*;
@@ -588,10 +373,7 @@ mod tests {
     /// the log when its state drops, not at a failed send.
     #[test]
     fn a_session_leaves_the_log_when_it_ends() {
-        let client = Client::new(
-            async_lsp::ClientSocket::new_closed(),
-            Arc::new(CapabilityFilter::new()),
-        );
+        let client = Client::closed(Arc::new(CapabilityFilter::new()));
         let trace = SharedTrace::default();
         let guard = attach(client, trace.clone());
         assert!(attached(&trace));
@@ -638,10 +420,7 @@ mod tests {
                 lines.lock().clone()
             };
             assert_eq!(emit(), ["window", "routine", "failure", "panic", "note"]);
-            let client = Client::new(
-                async_lsp::ClientSocket::new_closed(),
-                Arc::new(CapabilityFilter::new()),
-            );
+            let client = Client::closed(Arc::new(CapabilityFilter::new()));
             let guard = attach(client, SharedTrace::default());
             assert_eq!(emit(), ["panic", "note"]);
             drop(guard);
@@ -655,10 +434,7 @@ mod tests {
         if std::env::var_os(CHILD).is_some() {
             use tracing_subscriber::layer::SubscriberExt;
             enable_json_fallback();
-            let client = Client::new(
-                async_lsp::ClientSocket::new_closed(),
-                Arc::new(CapabilityFilter::new()),
-            );
+            let client = Client::closed(Arc::new(CapabilityFilter::new()));
             let _guard = attach(client.clone(), SharedTrace::default());
             let subscriber = tracing_subscriber::registry().with(ClientLog);
             tracing::subscriber::with_default(subscriber, || {
@@ -716,6 +492,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fallback_stderr_does_not_hold_the_session_registry() {
+        use tracing_subscriber::layer::SubscriberExt;
+
+        struct CheckRegistry;
+        impl io::Write for CheckRegistry {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                assert!(
+                    SESSIONS
+                        .try_lock_for(std::time::Duration::from_secs(5))
+                        .is_some()
+                );
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let _entered = Scope::new(CheckRegistry).context().enter();
+        let client = Client::closed(Arc::new(CapabilityFilter::new()));
+        let _attached = attach(client, SharedTrace::default());
+        let subscriber = tracing_subscriber::registry().with(ClientLog);
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::warn!("fallback");
+        });
+    }
+
     /// REQ-9956: with two sessions in one process, an event of one session's
     /// thread is sent to that session, and written to its stderr when it has
     /// gone. An event of the daemon is sent to neither.
@@ -729,10 +534,7 @@ mod tests {
             let entered = scope.context().enter();
             // A closed client takes no event, so one sent to it ends its
             // session's place in the log.
-            let client = Client::new(
-                async_lsp::ClientSocket::new_closed(),
-                Arc::new(CapabilityFilter::new()),
-            );
+            let client = Client::closed(Arc::new(CapabilityFilter::new()));
             let guard = attach(client, trace.clone());
             drop(entered);
             (scope, trace, guard)
@@ -799,10 +601,7 @@ mod tests {
             let stderr = Sink::default();
             let _entered = Scope::new(stderr.clone()).context().enter();
             // Its client is closed, so what it is sent goes to its stderr.
-            let client = Client::new(
-                async_lsp::ClientSocket::new_closed(),
-                Arc::new(CapabilityFilter::new()),
-            );
+            let client = Client::closed(Arc::new(CapabilityFilter::new()));
             let _attached = attach(client, SharedTrace::default());
             let mut db = vlie_salsa::TestDb::new();
             let units = ["A", "B", "C", "D"].map(|name| {

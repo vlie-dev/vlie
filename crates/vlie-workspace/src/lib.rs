@@ -14,6 +14,8 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Toolchain platform warnings are cached per home and compilation level. | configuration, project-model or command-line parsing | REQ-6038, REQ-6039 | `bootstrap::platform::selection_tests::platform_cache_keeps_toolchain_warnings_per_language_level` |
+//! | Source walks prune excluded untrusted descendants while retaining explicit and trusted roots. | configuration, project-model or command-line parsing | REQ-1089 | `bootstrap::walk::tests::source_walk_prunes_only_excluded_untrusted_descendants` |
 //! | Undetected roots inherit reloadable configuration even with an older detected JDK. | configuration, project-model or command-line parsing | REQ-3311 | `bootstrap::model::version_tests::undetected_root_inherits_configured_target_on_an_older_jdk` |
 //! | A generated source compiled by main and test has one visible declaration in the test compilation | configuration, project-model or command-line parsing | REQ-7028 | `tests/it/kotlin_compilations.rs::shared_generated_source_on_test_classpath_is_seen_once` |
 //! | The Git scope distinguishes staged and working-tree source changes and preserves HEAD bytes | pure data structure or algorithm | REQ-0734 | `git_scope::tests::working_tree_and_index_changes` |
@@ -51,8 +53,27 @@
 //! | `place_arrivals` skips unloaded lazy entries and `reconcile_membership` loads real disk text when admitting them | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::lazy_nonmember_loads_real_text_on_reconcile_and_place_arrivals_skips_unloaded` |
 //! | `intern_lazy_into_db` rejects invalid registrations and routes active overlays and replacements through `apply_vfs_changes` | an error path that no source file can reach | REQ-8304 | `tests/it/lazy_text.rs::intern_lazy_into_db_handles_active_overlays_and_rejects_invalid_registration` |
 //! | Temporary source revisions save and restore lazy files without reading disk | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::temporary_sources_preserve_lazy_file_without_loading_from_disk` |
+//! | Temporary source revisions preserve and release persisted store reader leases on return and unwind | concurrency or cancellation | REQ-6223 | `tests/it/lazy_text.rs::temporary_sources_preserve_and_release_persisted_reader_leases` |
 //! | A concurrent `PropagatedPanic` caused by a stale lazy load cancels cleanly without `J90001` | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::concurrent_propagated_panic_during_stale_lazy_load_cancels_cleanly` |
 //! | A damaged baseline is read or refused without a panic. | configuration, project-model or command-line parsing | REQ-3221 | `baseline::tests::a_damaged_baseline_is_read_or_refused` |
+//! | Write batches reject non-canonical duplicate paths, refuse overwriting move targets, reject tampered manifests, and spare move conflicts during restore | an error path that no source file can reach | REQ-0648 | `write::tests::restore_spares_move_conflict_even_when_hashes_match_and_normalizes_manifest_paths` |
+//! | Same-batch `Created` followed by `Modified` stays `Created` with the latest text and `Created` followed by `Deleted` leaves no member | incremental recomputation | REQ-8540 | `changes::tests::coalesced_create_then_delete_leaves_no_dangling_file_id_and_merge_clears_regrouped` |
+//! | Referenced build input edits and deletions trigger `BuildInputChanged` and merge conflicts fail cleanly | error path that no source file can reach | REQ-0734 | `git_scope::tests::merge_conflict_and_copy_detection_and_build_inputs_are_handled` |
+//! | Symlinked extension directories are refused in trusted and untrusted workspaces and non-regular archive paths are rejected | error path that no source file can reach | REQ-1459 | `extensions::tests::symlinked_extensions_dir_and_subdir_are_refused` |
+//! | Rule directory `CurDir` entries normalize cleanly and deduplicate | configuration, project-model or command-line parsing | REQ-1433 | `rules::tests::curdir_and_plain_rule_dir_entries_deduplicate` |
+//! | Unchanged `apply_language_versions` calls do not invalidate HIGH durability queries | incremental recomputation | REQ-3311 | `config::tests::diagnostics_config_is_medium_and_language_versions_is_high_durability` |
+//! | Compilationless Kotlin source roots in synced modules retain the configured Kotlin compiler version | configuration, project-model or command-line parsing | REQ-3311 | `bootstrap::model::version_tests::synced_module_with_compilationless_kotlin_root_sets_kotlin_compiler` |
+//! | Malformed sibling snapshots are rejected and recovered via cold discovery | an error path that no source file can reach | REQ-8253 | `attach::prepare::tests::malformed_sibling_snapshots_are_rejected_and_recovered_via_cold_discovery` |
+//! | Valid sparse sibling snapshots execute fast rebase attach and preserve preferred IDs and post-reservation allocation | pure data structure or algorithm | REQ-8253 | `attach::fast::tests::valid_sparse_sibling_snapshot_uses_fast_attach_and_preserves_identities` |
+//! | Fast attach compacts published snapshots when multi-root target IDs exceed the snapshot density bound | pure data structure or algorithm | REQ-8253 | `attach::fast::tests::fast_attach_compacts_published_snapshot_when_target_ids_exceed_bound` |
+//! | Snapshot publication rejects unrepresentable file counts and compacts sparse survivors in build and refresh without mutating live VFS IDs | an error path that no source file can reach | REQ-8253 | `attach::snapshot::tests::publish_rejects_unrepresentable_file_count_and_compacts_build_and_refresh` |
+//! | Sparse sibling attach preserves shared-source Kotlin multi-compilation views and Salsa placements | pure data structure or algorithm | REQ-8253 | `attach::prepare::tests::sparse_sibling_attach_preserves_kotlin_multi_compilation_views_and_salsa_placement` |
+//! | Corrupted seeded workspace scans discard stale seed data and recover real disk text through cold discovery | an error path that no source file can reach | REQ-8253 | `bootstrap::apply::tests::seeded_workspace_scan_rejects_corrupt_seeds_and_recovers_real_disk_text` |
+//! | Trusted shrunk-subset seeded scans compact surviving IDs without re-reading disk | pure data structure or algorithm | REQ-8253 | `bootstrap::apply::tests::trusted_shrunk_subset_seeded_scan_compacts_ids_without_rereading` |
+//! | Concurrent sibling attaches handle both valid sparse fast-path and corrupted snapshots | concurrency or cancellation | REQ-8253 | `attach::prepare::tests::concurrent_sibling_attach_handles_valid_sparse_fast_and_corrupted_snapshots` |
+//! | Multi-root attach avoids preferred-ID collisions with an existing workspace root | pure data structure or algorithm | REQ-8253 | `tests/it/snapshot_identity.rs::multi_root_attach_avoids_preferred_id_collisions_with_existing_root` |
+//! | Disk edits propagate end to end to Salsa inputs and compilation views after sibling attach | incremental recomputation | REQ-8259 | `tests/it/snapshot_identity.rs::disk_edits_propagate_to_salsa_after_sibling_attach_with_views` |
+//! | Temporary creates reject invalid and reserved IDs and bound sparse IDs | an error path that no source file can reach | REQ-8253 | `placement::tests::a_temporary_create_rejects_invalid_and_reserved_ids_and_bounds_sparse_ids` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -109,8 +130,7 @@ pub use extensions::{
     collect_extensions, read_extension_config, read_source_file, skipped_extensions_notice,
 };
 pub use interner::{
-    ContentInterner, InternedFile, InternerKey, InternerPartition, PartitionStats,
-    SessionRetention, TenantId,
+    ContentInterner, InternerPartition, PartitionStats, SessionRetention, TenantId,
 };
 pub use lint_listing::{LintListing, ListedCode, ListedSet, lint_listing};
 pub use working_set::{RootModules, WorkingSet};
@@ -122,8 +142,7 @@ pub use placement::{
     place_arrivals, reconcile_membership, with_temporary_sources,
 };
 pub use ref_overlay::{
-    RefOverlayReport, SharedWorkingFile, WorkingTreeSnapshot, bootstrap_ref_overlay,
-    bootstrap_ref_overlay_from_delta,
+    RefOverlayReport, WorkingTreeSnapshot, bootstrap_ref_overlay, bootstrap_ref_overlay_from_delta,
 };
 pub use rules::{
     CollectedRuleFiles, DiscoveredRuleFile, RefusedRuleFile, RuleOrigin, collect_rule_files,

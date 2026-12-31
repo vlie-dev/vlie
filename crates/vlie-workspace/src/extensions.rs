@@ -78,15 +78,14 @@ pub(crate) struct ProjectManifests {
 /// Read every manifest `project_root` holds, of any extension kind. Two
 /// extensions with the same ID are both refused.
 pub(crate) fn project_manifests(project_root: &Path, trust: ExtensionTrust) -> ProjectManifests {
-    let dirs = project_extension_dirs(project_root);
+    let (dirs, mut refused) = project_extension_dirs(project_root);
     if trust == ExtensionTrust::Untrusted {
         return ProjectManifests {
             by_id: BTreeMap::new(),
-            refused: Vec::new(),
+            refused,
             skipped: dirs,
         };
     }
-    let mut refused = Vec::new();
     let mut found: BTreeMap<SmolStr, Vec<ProjectManifest>> = BTreeMap::new();
     for dir in dirs {
         let read = read_regular_file(&dir.join(MANIFEST_FILE))
@@ -147,12 +146,9 @@ pub(crate) fn read_entry(dir: &Path, entry: &str) -> Result<String, String> {
 /// The text of the regular file `path`, refusing a symbolic link and a file
 /// over the size cap.
 pub(crate) fn read_regular_file(path: &Path) -> Result<String, String> {
-    let meta = std::fs::symlink_metadata(path)
+    let file = vlie_common::filesystem::open_read_no_follow(path)
         .map_err(|e| format!("can't read {}: {e}", path.display()))?;
-    if !meta.file_type().is_file() {
-        return Err(format!("{} isn't a regular file", path.display()));
-    }
-    read_source_file(path)
+    read_source_handle(path, file)
 }
 
 /// The text of the Starlark source `path` names, following a symbolic link.
@@ -163,41 +159,212 @@ pub(crate) fn read_regular_file(path: &Path) -> Result<String, String> {
 /// Says why the path can't be read, isn't a regular file, isn't UTF-8 or is
 /// larger than [`MAX_SOURCE_BYTES`].
 pub fn read_source_file(path: &Path) -> Result<String, String> {
+    let file = vlie_common::filesystem::open_read(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::InvalidInput {
+            format!("{} isn't a regular file", path.display())
+        } else {
+            format!("can't read {}: {error}", path.display())
+        }
+    })?;
+    read_source_handle(path, file)
+}
+
+fn read_source_handle(path: &Path, file: std::fs::File) -> Result<String, String> {
     let unreadable = |e: std::io::Error| format!("can't read {}: {e}", path.display());
-    // A pipe blocks the open itself, so the kind is checked before it.
-    vlie_common::filesystem::check_read(path).map_err(unreadable)?;
-    if !std::fs::metadata(path).map_err(unreadable)?.is_file() {
-        return Err(format!("{} isn't a regular file", path.display()));
-    }
-    let mut text = String::new();
-    std::fs::File::open(path)
-        .map_err(unreadable)?
-        .take(MAX_SOURCE_BYTES as u64 + 1)
-        .read_to_string(&mut text)
+    let mut bytes = Vec::new();
+    file.take(MAX_SOURCE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
         .map_err(unreadable)?;
-    if text.len() > MAX_SOURCE_BYTES {
+    if bytes.len() > MAX_SOURCE_BYTES {
         return Err(format!(
             "{} is larger than {MAX_SOURCE_BYTES} bytes",
             path.display()
         ));
     }
-    Ok(text)
+    String::from_utf8(bytes).map_err(|_| format!("{} isn't UTF-8", path.display()))
 }
 
 /// The directories under `root`'s `.vlie/extensions/` that hold a
-/// manifest, in path order so every run reads them alike.
-fn project_extension_dirs(root: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(root.join(PROJECT_EXTENSIONS_DIR)) else {
-        return Vec::new();
+/// manifest, in path order so every run reads them alike, alongside any
+/// symlink or I/O refusal encountered along `.vlie/extensions/`.
+fn project_extension_dirs(root: &Path) -> (Vec<PathBuf>, Vec<RefusedExtension>) {
+    if vlie_common::filesystem::is_confined() {
+        let base = root.join(PROJECT_EXTENSIONS_DIR);
+        let entries = match vlie_common::filesystem::read_directory(&base) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return (Vec::new(), Vec::new());
+            }
+            Err(err) => {
+                return (
+                    Vec::new(),
+                    vec![RefusedExtension::project(
+                        &base,
+                        format!("can't read {}: {err}", base.display()),
+                    )],
+                );
+            }
+        };
+        let mut dirs = Vec::new();
+        let mut refused = Vec::new();
+        for entry in entries {
+            let path = base.join(entry.name);
+            match entry.kind {
+                vlie_common::filesystem::EntryKind::Directory => {
+                    let manifest_path = path.join(MANIFEST_FILE);
+                    match vlie_common::filesystem::read_path_exists(&manifest_path) {
+                        Ok(true) => dirs.push(path),
+                        Ok(false) => {}
+                        Err(err) => {
+                            refused.push(RefusedExtension::project(
+                                &path,
+                                format!("can't read {}: {err}", manifest_path.display()),
+                            ));
+                        }
+                    }
+                }
+                vlie_common::filesystem::EntryKind::Other => {
+                    refused.push(RefusedExtension::project(
+                        &path,
+                        format!(
+                            "{} is a symbolic link, which an extension may not use",
+                            path.display()
+                        ),
+                    ));
+                }
+                vlie_common::filesystem::EntryKind::File => {}
+            }
+        }
+        dirs.sort();
+        refused.sort_by(|a, b| a.location.cmp(&b.location));
+        return (dirs, refused);
+    }
+
+    let mut walked = root.to_path_buf();
+    for segment in Path::new(PROJECT_EXTENSIONS_DIR).components() {
+        walked.push(segment);
+        let meta = match std::fs::symlink_metadata(&walked) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return (Vec::new(), Vec::new());
+            }
+            Err(err) => {
+                return (
+                    Vec::new(),
+                    vec![RefusedExtension::project(
+                        &walked,
+                        format!("can't read {}: {err}", walked.display()),
+                    )],
+                );
+            }
+        };
+        if meta.file_type().is_symlink() {
+            // If an intermediate directory (`.vlie`) is a symlink but
+            // `.vlie/extensions` does not exist behind it, a project without
+            // extensions should not get a warning on every load.
+            let target_dir = root.join(PROJECT_EXTENSIONS_DIR);
+            if walked != target_dir
+                && matches!(
+                    std::fs::symlink_metadata(&target_dir),
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound
+                )
+            {
+                return (Vec::new(), Vec::new());
+            }
+            return (
+                Vec::new(),
+                vec![RefusedExtension::project(
+                    &walked,
+                    format!(
+                        "{} is a symbolic link, which an extension may not use",
+                        walked.display()
+                    ),
+                )],
+            );
+        }
+        if !meta.file_type().is_dir() {
+            return (
+                Vec::new(),
+                vec![RefusedExtension::project(
+                    &walked,
+                    format!("{} isn't a directory", walked.display()),
+                )],
+            );
+        }
+    }
+    let entries = match std::fs::read_dir(&walked) {
+        Ok(entries) => entries,
+        Err(err) => {
+            return (
+                Vec::new(),
+                vec![RefusedExtension::project(
+                    &walked,
+                    format!("can't read {}: {err}", walked.display()),
+                )],
+            );
+        }
     };
-    let mut dirs: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| e.path())
-        .filter(|p| p.join(MANIFEST_FILE).exists())
-        .collect();
+    let mut dirs = Vec::new();
+    let mut refused = Vec::new();
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(err) => {
+                refused.push(RefusedExtension::project(
+                    &walked,
+                    format!("can't read {}: {err}", walked.display()),
+                ));
+                continue;
+            }
+        };
+        let path = entry.path();
+        let kind = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(err) => {
+                refused.push(RefusedExtension::project(
+                    &path,
+                    format!("can't read {}: {err}", path.display()),
+                ));
+                continue;
+            }
+        };
+        if kind.is_symlink() {
+            refused.push(RefusedExtension::project(
+                &path,
+                format!(
+                    "{} is a symbolic link, which an extension may not use",
+                    path.display()
+                ),
+            ));
+            continue;
+        }
+        if !kind.is_dir() {
+            continue;
+        }
+        let manifest_path = path.join(MANIFEST_FILE);
+        match std::fs::symlink_metadata(&manifest_path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                refused.push(RefusedExtension::project(
+                    &path,
+                    format!(
+                        "{} is a symbolic link, which an extension may not use",
+                        manifest_path.display()
+                    ),
+                ));
+            }
+            Ok(_) => dirs.push(path),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                refused.push(RefusedExtension::project(
+                    &path,
+                    format!("can't read {}: {err}", manifest_path.display()),
+                ));
+            }
+        }
+    }
     dirs.sort();
-    dirs
+    refused.sort_by(|a, b| a.location.cmp(&b.location));
+    (dirs, refused)
 }
 
 /// Whether workspace-supplied extensions may be evaluated.
@@ -251,7 +418,7 @@ pub struct ExtensionReport {
 /// Collect the bundled plugins and, for trusted workspaces, the project's.
 /// A trusted project extension replaces a bundled extension of the same ID.
 /// Two project extensions with the same ID are both refused. An extension
-/// that only holds a script is left to [`crate::scripts::collect_scripts`].
+/// that only holds a script is left to [`crate::collect_scripts`].
 pub fn collect_extensions(project_root: &Path, trust: ExtensionTrust) -> CollectedExtensions {
     let ProjectManifests {
         by_id,
@@ -361,17 +528,18 @@ pub fn apply_collected_extensions(
 /// Explain that skipped extensions can affect generated member diagnostics.
 pub fn skipped_extensions_notice(skipped: &[PathBuf], policy: vlie_project::TrustPolicy) -> String {
     let advice = match policy {
-        vlie_project::TrustPolicy::UserList => "Run `vlie trust --grant` in the workspace.",
-        vlie_project::TrustPolicy::ClientUntrusted => "Grant workspace trust in your editor.",
+        vlie_project::TrustPolicy::UserList => " Run `vlie trust --grant` in the workspace.",
+        vlie_project::TrustPolicy::ClientUntrusted => " Grant workspace trust in your editor.",
         vlie_project::TrustPolicy::ClientTrusted => "",
     };
     format!(
-        "Workspace extensions skipped until trusted: {}. {advice} Diagnostics about generated members may be wrong until then.",
+        "Workspace extensions skipped until trusted: {}.{} Diagnostics about generated members may be wrong until then.",
         skipped
             .iter()
             .map(|path| path.to_string_lossy().escape_debug().to_string())
             .collect::<Vec<_>>()
-            .join(", ")
+            .join(", "),
+        advice,
     )
 }
 
@@ -383,6 +551,21 @@ pub struct ConfigNames {
 }
 
 impl ConfigNames {
+    fn insert_keyword(
+        keywords: &mut BTreeMap<SmolStr, Option<SmolStr>>,
+        name: SmolStr,
+        import: Option<SmolStr>,
+    ) {
+        keywords
+            .entry(name)
+            .and_modify(|existing| {
+                if existing.is_none() {
+                    *existing = import.clone();
+                }
+            })
+            .or_insert(import);
+    }
+
     /// Configuration names of bundled manifests, before workspace discovery
     /// installs a host. Startup watchers use these to cover early changes.
     pub fn bundled() -> Self {
@@ -391,26 +574,43 @@ impl ConfigNames {
             let manifest = Manifest::parse(&source.manifest).ok();
             if let Some(plugin) = manifest.and_then(|m| m.plugin) {
                 for name in plugin.config {
-                    keywords.insert(name, plugin.config_import.clone());
+                    Self::insert_keyword(&mut keywords, name, plugin.config_import.clone());
                 }
             }
         }
         Self { keywords }
     }
 
-    /// Configuration names of bundled manifests plus any project extensions
-    /// under `project_root/.vlie/extensions/`.
-    pub(crate) fn for_workspace(project_root: &Path) -> Self {
-        let mut names = Self::bundled();
+    /// Configuration names of bundled manifests plus, when trusted, any project
+    /// extensions under `project_root/.vlie/extensions/`. A trusted project
+    /// extension overriding a bundled ID replaces its config names.
+    pub(crate) fn for_workspace(project_root: &Path, trust: ExtensionTrust) -> Self {
+        if trust == ExtensionTrust::Untrusted {
+            return Self::bundled();
+        }
         let manifests = project_manifests(project_root, ExtensionTrust::Trusted);
-        for manifest in manifests.by_id.into_values() {
-            if let Some(plugin) = manifest.manifest.plugin {
+        let mut keywords = BTreeMap::new();
+        for source in StarlarkHost::bundled_sources() {
+            let Some(manifest) = Manifest::parse(&source.manifest).ok() else {
+                continue;
+            };
+            if manifests.by_id.contains_key(&manifest.id) {
+                continue;
+            }
+            if let Some(plugin) = manifest.plugin {
                 for name in plugin.config {
-                    names.keywords.insert(name, plugin.config_import.clone());
+                    Self::insert_keyword(&mut keywords, name, plugin.config_import.clone());
                 }
             }
         }
-        names
+        for manifest in manifests.by_id.into_values() {
+            if let Some(plugin) = manifest.manifest.plugin {
+                for name in plugin.config {
+                    Self::insert_keyword(&mut keywords, name, plugin.config_import.clone());
+                }
+            }
+        }
+        Self { keywords }
     }
 
     /// The names of the database's loaded extensions.
@@ -418,7 +618,7 @@ impl ConfigNames {
         let mut keywords = BTreeMap::new();
         for extension in &*db.active_extensions().extensions {
             for name in &extension.config_files {
-                keywords.insert(name.clone(), extension.config_import.clone());
+                Self::insert_keyword(&mut keywords, name.clone(), extension.config_import.clone());
             }
         }
         ConfigNames { keywords }
@@ -466,13 +666,20 @@ impl ExtensionConfig {
 /// (REQ-1484, REQ-1498). The language server calls it again when one of
 /// them changes (REQ-1497).
 pub fn read_extension_config(project_root: &Path, names: &ConfigNames) -> ExtensionConfig {
-    let (mut files, mut skipped) =
-        collect_config_files(project_root, &names.names().cloned().collect());
-    let imported = read_imports(&mut files, names, &mut skipped);
+    read_extension_config_with_env(project_root, names, &|name| std::env::var(name))
+}
+
+fn read_extension_config_with_env(
+    project_root: &Path,
+    names: &ConfigNames,
+    env: &dyn Fn(&str) -> Result<String, std::env::VarError>,
+) -> ExtensionConfig {
+    let root = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
+    let (mut files, mut skipped) = collect_config_files(&root, &names.names().cloned().collect());
+    let imported = read_imports(&mut files, names, &mut skipped, env);
     for reason in &skipped {
         tracing::warn!(%reason, "extension configuration file refused");
     }
-    let root = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
     ExtensionConfig {
         root: vlie_common::logical_path(&root),
         files: Arc::from(files),
@@ -494,7 +701,10 @@ fn import_target<'a>(line: &'a str, keyword: &str) -> Option<&'a str> {
 
 /// `written` with each `<NAME>` replaced by the environment variable
 /// `NAME`, and a leading `~` by the home directory.
-fn expand(written: &str) -> Result<String, String> {
+fn expand(
+    written: &str,
+    env: &dyn Fn(&str) -> Result<String, std::env::VarError>,
+) -> Result<String, String> {
     let mut out = String::new();
     let mut rest = written;
     while let Some(start) = rest.find('<') {
@@ -502,8 +712,7 @@ fn expand(written: &str) -> Result<String, String> {
             break;
         };
         let name = &rest[start + 1..start + len];
-        let value =
-            std::env::var(name).map_err(|_| format!("environment variable `{name}` isn't set"))?;
+        let value = env(name).map_err(|_| format!("environment variable `{name}` isn't set"))?;
         out.push_str(&rest[..start]);
         out.push_str(&value);
         rest = &rest[start + len + 1..];
@@ -512,8 +721,7 @@ fn expand(written: &str) -> Result<String, String> {
     if let Some(tail) = out.strip_prefix('~')
         && (tail.is_empty() || tail.starts_with('/'))
     {
-        let home =
-            std::env::var("HOME").map_err(|_| "the home directory isn't known".to_string())?;
+        let home = env("HOME").map_err(|_| "the home directory isn't known".to_string())?;
         out = format!("{home}{tail}");
     }
     Ok(out)
@@ -526,13 +734,21 @@ struct ImportTarget {
 }
 
 impl ImportTarget {
-    fn resolve(dir: &Path, written: &str) -> Result<ImportTarget, String> {
-        let expanded = expand(written)?;
+    fn resolve(
+        dir: &Path,
+        written: &str,
+        env: &dyn Fn(&str) -> Result<String, std::env::VarError>,
+    ) -> Result<ImportTarget, String> {
+        let expanded = expand(written, env)?;
         let (disk, entry) = match expanded.split_once("!/") {
             Some((archive, entry)) if !entry.is_empty() => (archive, Some(entry.to_string())),
             _ => (expanded.as_str(), None),
         };
         let disk = vlie_common::join_path(dir, Path::new(disk));
+        // Enforce confined worker filesystem authorization before touching disk
+        // or recording the path in `watched_paths`.
+        vlie_common::filesystem::check_read(&disk)
+            .map_err(|e| format!("can't read {}: {e}", disk.display()))?;
         let disk = match std::fs::canonicalize(&disk) {
             Ok(canonical) => canonical,
             // A missing import has no text to deliver, but its path must
@@ -572,13 +788,19 @@ impl ImportTarget {
 
     fn read(&self) -> Result<String, String> {
         let Some(entry) = &self.entry else {
-            let kind = std::fs::metadata(&self.disk)
-                .map(|m| m.file_type())
-                .map_err(|e| format!("can't read {}: {e}", self.disk.display()))?;
-            return read_config_file(&self.disk, kind);
+            return read_config_file(&self.disk);
         };
-        use std::io::Read as _;
-        let mut archive = vlie_stubs::open_archive(&self.disk)
+        let file = vlie_common::filesystem::open_read(&self.disk).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::InvalidInput {
+                format!(
+                    "{} isn't a regular file, so no extension reads it",
+                    self.disk.display()
+                )
+            } else {
+                format!("can't read {}: {e}", self.disk.display())
+            }
+        })?;
+        let mut archive = vlie_stubs::open_archive_file(file)
             .map_err(|e| format!("can't read {}: {e}", self.disk.display()))?;
         let file = archive
             .by_name(entry)
@@ -593,6 +815,12 @@ impl ImportTarget {
         file.take(MAX_CONFIG_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|e| format!("can't read {entry} in {}: {e}", self.disk.display()))?;
+        if bytes.len() as u64 > MAX_CONFIG_BYTES {
+            return Err(format!(
+                "{entry} in {} is larger than {MAX_CONFIG_BYTES} bytes, so no extension reads it",
+                self.disk.display()
+            ));
+        }
         String::from_utf8(bytes).map_err(|_| {
             format!(
                 "{entry} in {} isn't UTF-8, so no extension reads it",
@@ -611,6 +839,7 @@ fn read_imports(
     files: &mut [ExtensionConfigFile],
     names: &ConfigNames,
     skipped: &mut Vec<String>,
+    env: &dyn Fn(&str) -> Result<String, std::env::VarError>,
 ) -> Vec<ExtensionConfigFile> {
     let mut reader = ImportReader {
         seen: files.iter().map(ExtensionConfigFile::path).collect(),
@@ -618,6 +847,7 @@ fn read_imports(
         imported: Vec::new(),
         pending: Vec::new(),
         skipped,
+        env,
     };
     for file in files.iter_mut() {
         let Some(Some(keyword)) = names.keywords.get(&file.name) else {
@@ -645,6 +875,7 @@ struct ImportReader<'a> {
     imported: Vec<ExtensionConfigFile>,
     pending: Vec<(PathBuf, SmolStr)>,
     skipped: &'a mut Vec<String>,
+    env: &'a dyn Fn(&str) -> Result<String, std::env::VarError>,
 }
 
 impl ImportReader<'_> {
@@ -653,7 +884,7 @@ impl ImportReader<'_> {
     fn imports_of(&mut self, dir: &Path, text: &str, keyword: &str) -> Box<[SmolStr]> {
         let mut out = Vec::new();
         for written in text.lines().filter_map(|l| import_target(l, keyword)) {
-            let target = match ImportTarget::resolve(dir, written) {
+            let target = match ImportTarget::resolve(dir, written, self.env) {
                 Ok(t) => t,
                 Err(reason) => {
                     self.skipped
@@ -670,7 +901,7 @@ impl ImportReader<'_> {
             };
             let path = file.path();
             out.push(path.clone());
-            if self.seen.contains(&path) {
+            if !self.seen.insert(path.clone()) {
                 continue;
             }
             if self.total >= MAX_CONFIG_FILES {
@@ -681,7 +912,6 @@ impl ImportReader<'_> {
             }
             match target.read() {
                 Ok(text) => {
-                    self.seen.insert(path);
                     self.total += 1;
                     file.text = Arc::from(text);
                     let parent = target
@@ -700,10 +930,10 @@ impl ImportReader<'_> {
 }
 
 /// The largest configuration file an extension may read (ADR-0687).
-pub const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
 /// The most configuration files a project may give its extensions.
-pub const MAX_CONFIG_FILES: usize = 1000;
+const MAX_CONFIG_FILES: usize = 1000;
 
 /// Directories never searched for configuration files: hidden ones and the
 /// usual build output and dependency caches.
@@ -716,7 +946,7 @@ fn skipped_dir(name: &str) -> bool {
 /// UTF-8, and any past the first [`MAX_CONFIG_FILES`] are left out, each
 /// with its reason (REQ-1484). Directories are read in name order, so every
 /// run finds the same files.
-pub fn collect_config_files(
+fn collect_config_files(
     root: &Path,
     names: &BTreeSet<SmolStr>,
 ) -> (Vec<ExtensionConfigFile>, Vec<String>) {
@@ -728,27 +958,23 @@ pub fn collect_config_files(
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut stack = vec![root];
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+        let Ok(mut entries) = vlie_common::filesystem::read_directory(&dir) else {
             continue;
         };
-        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
-        entries.sort_by_key(|e| e.file_name());
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
         let mut subdirs = Vec::new();
         for entry in entries {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if kind.is_dir() {
+            let name = entry.name.to_string_lossy().into_owned();
+            let path = dir.join(&entry.name);
+            if entry.kind == vlie_common::filesystem::EntryKind::Directory {
                 if !skipped_dir(&name) {
-                    subdirs.push(entry.path());
+                    subdirs.push(path);
                 }
                 continue;
             }
             if !names.contains(name.as_str()) {
                 continue;
             }
-            let path = entry.path();
             if files.len() >= MAX_CONFIG_FILES {
                 skipped.push(format!(
                     "{} is past the first {MAX_CONFIG_FILES} configuration files, so no extension reads it",
@@ -756,7 +982,7 @@ pub fn collect_config_files(
                 ));
                 continue;
             }
-            match read_config_file(&path, kind) {
+            match read_config_file(&path) {
                 Ok(text) => files.push(ExtensionConfigFile {
                     dir: vlie_common::logical_path(&dir),
                     name: name.into(),
@@ -772,14 +998,19 @@ pub fn collect_config_files(
     (files, skipped)
 }
 
-fn read_config_file(path: &Path, kind: std::fs::FileType) -> Result<String, String> {
-    if !kind.is_file() {
-        return Err(format!(
-            "{} isn't a regular file, so no extension reads it",
-            path.display()
-        ));
-    }
-    let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(u64::MAX);
+fn read_config_file(path: &Path) -> Result<String, String> {
+    let unreadable = |e: std::io::Error| format!("can't read {}: {e}", path.display());
+    let file = vlie_common::filesystem::open_read_no_follow(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::InvalidInput {
+            format!(
+                "{} isn't a regular file, so no extension reads it",
+                path.display()
+            )
+        } else {
+            unreadable(e)
+        }
+    })?;
+    let len = file.metadata().map_err(unreadable)?.len();
     if len > MAX_CONFIG_BYTES {
         return Err(format!(
             "{} is larger than {MAX_CONFIG_BYTES} bytes, so no extension reads it",
@@ -789,8 +1020,8 @@ fn read_config_file(path: &Path, kind: std::fs::FileType) -> Result<String, Stri
     // Read at most one byte past the cap, and refuse a file whose content
     // isn't the length its metadata states: a `/proc` file reports 0.
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(MAX_CONFIG_BYTES + 1).read_to_end(&mut bytes))
+    file.take(MAX_CONFIG_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|e| format!("can't read {}: {e}", path.display()))?;
     if bytes.len() as u64 != len {
         return Err(format!(
@@ -980,8 +1211,7 @@ always = true
     #[test]
     fn a_procfs_file_is_not_read_as_configuration() {
         let path = Path::new("/proc/self/environ");
-        let kind = std::fs::metadata(path).unwrap().file_type();
-        assert!(read_config_file(path, kind).is_err());
+        assert!(read_config_file(path).is_err());
     }
 
     /// A missing directory before a parent component must not turn `..`
@@ -1046,8 +1276,11 @@ always = true
         write(outside.path(), "env.config", "from = env\n");
         write(root, "shared/a.config", "import b.config\nfrom = a\n");
         write(root, "shared/b.config", "import a.config\nfrom = b\n");
-        // SAFETY: the test sets a variable no other test of this crate reads.
-        unsafe { std::env::set_var("VLIE_TEST_CONFIG_DIR", outside.path()) };
+        let outside_dir = outside.path().to_string_lossy().into_owned();
+        let env = |name: &str| match name {
+            "VLIE_TEST_CONFIG_DIR" => Ok(outside_dir.clone()),
+            _ => Err(std::env::VarError::NotPresent),
+        };
         write(
             root,
             "src/lombok.config",
@@ -1060,7 +1293,7 @@ always = true
         let names = ConfigNames {
             keywords: BTreeMap::from([(SmolStr::new("lombok.config"), Some("import".into()))]),
         };
-        let config = read_extension_config(root, &names);
+        let config = read_extension_config_with_env(root, &names, &env);
         let [file] = &config.files[..] else {
             panic!("{:?}", config.files);
         };
@@ -1092,7 +1325,7 @@ always = true
                 ))
         );
         write(root, "src/missing.config", "from = created\n");
-        let recovered = read_extension_config(root, &names);
+        let recovered = read_extension_config_with_env(root, &names, &env);
         assert!(
             recovered
                 .imported
@@ -1171,5 +1404,118 @@ always = true
         let before = validations.load(Ordering::Relaxed);
         assert_eq!(read_active_ext(&db), 1);
         assert_eq!(validations.load(Ordering::Relaxed) - before, 2);
+    }
+
+    #[test]
+    fn config_names_respects_trust_and_preserves_import_keyword() {
+        let tmp = tempfile::tempdir().unwrap();
+        let manifest = r#"
+[extension]
+id = "custom-ext"
+version = "0.1.0"
+api = ">=1.0, <2.0"
+kinds = ["plugin"]
+
+[plugin]
+entry = "main.star"
+config = ["custom.config", "lombok.config"]
+
+[enable]
+always = true
+"#;
+        write_extension(tmp.path(), "custom", manifest);
+        let untrusted = ConfigNames::for_workspace(tmp.path(), ExtensionTrust::Untrusted);
+        assert!(!untrusted.contains("custom.config"));
+        assert!(untrusted.contains("lombok.config"));
+
+        let trusted = ConfigNames::for_workspace(tmp.path(), ExtensionTrust::Trusted);
+        assert!(trusted.contains("custom.config"));
+        assert_eq!(
+            trusted
+                .keywords
+                .get("lombok.config")
+                .and_then(|v| v.as_deref()),
+            Some("import"),
+            "merging a None import keyword must not erase an existing Some(import)"
+        );
+
+        let notice = skipped_extensions_notice(
+            &[tmp.path().join(".vlie/extensions/custom")],
+            vlie_project::TrustPolicy::UserList,
+        );
+        assert!(
+            !notice.contains("  "),
+            "notice must not have double spaces: {notice}"
+        );
+    }
+
+    #[test]
+    fn oversized_multibyte_source_and_missing_config_error_messages_are_accurate() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Multi-byte UTF-8 file slightly over MAX_SOURCE_BYTES: truncating at
+        // MAX_SOURCE_BYTES + 1 splits a 3-byte char, yet must report "larger than".
+        let big = tmp.path().join("big.star");
+        let chunk = "€".repeat(vlie_starlark::manifest::MAX_SOURCE_BYTES / 3 + 2);
+        std::fs::write(&big, chunk).unwrap();
+        let err = read_source_file(&big).unwrap_err();
+        assert!(err.contains("larger than"), "{err}");
+
+        // Non-existent path passed to read_config_file reports "can't read", not "larger than".
+        let missing = tmp.path().join("missing.config");
+        let err = read_config_file(&missing).unwrap_err();
+        assert!(err.contains("can't read"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_extensions_dir_and_subdir_are_refused() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join(MANIFEST_FILE), MANIFEST).unwrap();
+        std::fs::write(
+            outside.path().join("main.star"),
+            "PLUGIN = plugin(annotations = [], members = lambda cls: [])\n",
+        )
+        .unwrap();
+
+        let ext_root = tmp.path().join(PROJECT_EXTENSIONS_DIR);
+        std::fs::create_dir_all(&ext_root).unwrap();
+        symlink(outside.path(), ext_root.join("linked-ext")).unwrap();
+
+        let collected = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
+        assert_eq!(collected.refused.len(), 1, "{:?}", collected.refused);
+        assert!(collected.refused[0].reason.contains("symbolic link"));
+
+        // Untrusted workspaces also report symlink refusals instead of dropping them.
+        let untrusted = collect_extensions(tmp.path(), ExtensionTrust::Untrusted);
+        assert_eq!(untrusted.refused.len(), 1, "{:?}", untrusted.refused);
+        assert!(untrusted.refused[0].reason.contains("symbolic link"));
+
+        // Symlinked `.vlie/extensions` directory itself is also refused.
+        let tmp2 = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp2.path().join(".vlie")).unwrap();
+        symlink(outside.path(), tmp2.path().join(PROJECT_EXTENSIONS_DIR)).unwrap();
+        let collected2 = collect_extensions(tmp2.path(), ExtensionTrust::Trusted);
+        assert_eq!(collected2.refused.len(), 1, "{:?}", collected2.refused);
+        assert!(collected2.refused[0].reason.contains("symbolic link"));
+
+        // A symlinked `.vlie` with no `extensions` subdirectory behind it does
+        // not emit a refusal warning.
+        let tmp3 = tempfile::tempdir().unwrap();
+        let empty_vlie = tempfile::tempdir().unwrap();
+        symlink(empty_vlie.path(), tmp3.path().join(".vlie")).unwrap();
+        let collected3 = collect_extensions(tmp3.path(), ExtensionTrust::Trusted);
+        assert!(collected3.refused.is_empty(), "{:?}", collected3.refused);
+
+        // Non-regular archive path (directory) fails the archive file-type check.
+        let dir_archive = tempfile::tempdir().unwrap();
+        let source = ImportTarget {
+            disk: dir_archive.path().to_path_buf(),
+            entry: Some("lombok.config".into()),
+        };
+        let err = source.read().unwrap_err();
+        assert!(err.contains("isn't a regular file"), "{err}");
     }
 }

@@ -186,10 +186,11 @@ unsaved overlay is open.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
-  tests/it/lsp_process/overlays.rs, src/client/relay/mirror.rs,
+- tests: [tests/it/lsp_process.rs, tests/it/lsp_process/backpressure.rs,
+  tests/it/lsp_process/recovery.rs, tests/it/lsp_process/overlays.rs,
+  src/client/relay/lsp/tests.rs, src/client/relay/mirror.rs,
   crates/vlie-lsp/src/session.rs, crates/vlied/src/daemon/editors.rs,
   crates/vlied/src/output/tests.rs, crates/vlied/src/worker_client.rs,
   tests/it/daemon_e2e.rs, crates/vlie-mcp/tests/it/conformance.rs,
@@ -300,8 +301,8 @@ cleaning it up, and starting a live daemon.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/daemon/upgrade.rs,
-  crates/vlie-store/tests/it/processes.rs]
+- tests: [crates/vlie-store/src/tests.rs,
+  crates/vlie-store/tests/it/processes.rs, tests/it/daemon/upgrade.rs]
 
 Two Vlie binaries whose store formats differ MUST NOT clear or misread
 each other's stored data in the same workspace.

@@ -27,26 +27,56 @@ use crate::server::{ServerState, WorkspaceData};
 
 /// One handler turn, boxed to cross to the writer's thread: one allocation
 /// for each protocol message or finite call, none within an analysis walk.
-type Turn = Box<dyn FnOnce(&mut Option<WorkspaceData>) + Send>;
+type Turn = Box<dyn FnOnce(&mut Option<WorkspaceData>, &mut Option<(u64, u64, u64)>) + Send>;
 
-#[derive(Clone)]
 struct BufferSnapshot {
     reader: vlie_vfs::DiskReader,
-    texts: Vec<(u64, PathBuf, Arc<str>)>,
-    /// How to name each attached connection to a user.
+    texts: Vec<(u64, PathBuf, Arc<str>, vlie_common::ContentHash)>,
     sessions: FxHashMap<u64, String>,
     open: Vec<super::OpenBuffer>,
+    #[cfg(test)]
+    disk_reads: std::sync::atomic::AtomicUsize,
 }
 
 impl BufferSnapshot {
-    /// Whether `text` differs from the file on disk, or can't be compared.
-    fn differs(&self, path: &Path, text: &str) -> bool {
+    fn new(workspace: &WorkspaceData) -> Self {
+        let sessions = workspace.session_names();
+        let open = workspace.commit_buffers_named(&sessions);
+        Self {
+            reader: workspace.vfs.disk_reader(),
+            texts: workspace.overlays.snapshot(),
+            sessions,
+            open,
+            #[cfg(test)]
+            disk_reads: Default::default(),
+        }
+    }
+
+    /// Hash of the saved text, or `None` when it cannot be compared.
+    fn saved_hash(&self, path: &Path) -> Option<vlie_common::ContentHash> {
+        #[cfg(test)]
+        self.disk_reads.fetch_add(1, Ordering::Relaxed);
         match self.reader.read(path) {
             Ok(vlie_vfs::DiskRead::Loaded {
-                hash, undecodable, ..
-            }) => hash != vlie_common::ContentHash::of(text) || undecodable.is_some(),
-            _ => true,
+                hash,
+                undecodable: None,
+                ..
+            }) => Some(hash),
+            _ => None,
         }
+    }
+
+    /// Each unsaved buffer across the connections, comparing a physical file
+    /// with the saved text read once for this inspection.
+    fn unsaved(&self) -> impl Iterator<Item = &(u64, PathBuf, Arc<str>, vlie_common::ContentHash)> {
+        let mut saved = FxHashMap::default();
+        self.texts.iter().filter(move |buffer| {
+            let (_, path, _, content_hash) = *buffer;
+            let hash = saved
+                .entry(path.as_path())
+                .or_insert_with(|| self.saved_hash(path));
+            hash.is_none_or(|hash| hash != *content_hash)
+        })
     }
 }
 
@@ -56,7 +86,7 @@ pub struct WorkspaceActor {
     host: Option<Arc<crate::HostLink>>,
     scheduler: Option<Scheduler>,
     sharing: Option<WorkspaceSharing>,
-    buffers: Arc<Mutex<Option<BufferSnapshot>>>,
+    buffers: Arc<Mutex<Option<Arc<BufferSnapshot>>>>,
     commits: Mutex<()>,
 }
 
@@ -67,14 +97,6 @@ impl WorkspaceActor {
     /// Returns an error if its thread cannot start.
     pub fn new() -> io::Result<Arc<Self>> {
         Self::start(None, None)
-    }
-
-    /// Start a daemon-hosted writer with one memory link for its database.
-    ///
-    /// # Errors
-    /// Returns an error if its thread cannot start.
-    pub fn hosted(link: Arc<crate::HostLink>) -> io::Result<Arc<Self>> {
-        Self::start(Some(link), None)
     }
 
     /// Start a daemon-hosted writer wired to the daemon's content interner.
@@ -104,8 +126,9 @@ impl WorkspaceActor {
             .stack_size(vlie_common::depth::stack_size())
             .spawn(move || {
                 let mut workspace = None;
+                let mut last_snapshot = None;
                 while let Ok(turn) = receiver.recv() {
-                    turn(&mut workspace);
+                    turn(&mut workspace, &mut last_snapshot);
                 }
                 if let Some(mut workspace) = workspace {
                     use salsa::Database as _;
@@ -145,14 +168,16 @@ impl WorkspaceActor {
         let Some(snapshot) = self.buffers.lock().clone() else {
             return Vec::new();
         };
-        // The snapshot holds the latest change last, so it replaces the others.
+        // The snapshot holds the latest change last, so it replaces the
+        // others. Borrow its paths and texts until the choice is complete.
         let mut chosen = BTreeMap::new();
-        for (_, path, text) in &snapshot.texts {
-            if snapshot.differs(path, text) {
-                chosen.insert(path.clone(), text.clone());
-            }
+        for (_, path, text, _) in snapshot.unsaved() {
+            chosen.insert(path, text);
         }
-        chosen.into_iter().collect()
+        chosen
+            .into_iter()
+            .map(|(path, text)| (path.clone(), text.clone()))
+            .collect()
     }
 
     /// Every connection's buffer that differs from disk, each with the
@@ -163,10 +188,8 @@ impl WorkspaceActor {
             return Vec::new();
         };
         snapshot
-            .texts
-            .iter()
-            .filter(|(_, path, text)| snapshot.differs(path, text))
-            .map(|(owner, path, _)| UnsavedBuffer {
+            .unsaved()
+            .map(|(owner, path, _, _)| UnsavedBuffer {
                 path: path.clone(),
                 session: snapshot
                     .sessions
@@ -179,10 +202,8 @@ impl WorkspaceActor {
 
     /// The latest published connection-owned buffer versions and text.
     pub fn open_buffers(&self) -> Vec<super::OpenBuffer> {
-        self.buffers
-            .lock()
-            .as_ref()
-            .map_or_else(Vec::new, |snapshot| snapshot.open.clone())
+        let snapshot = self.buffers.lock().clone();
+        snapshot.map_or_else(Vec::new, |snapshot| snapshot.open.clone())
     }
 
     /// Serialize split commits without occupying the workspace writer turn.
@@ -208,6 +229,7 @@ impl WorkspaceActor {
         let runtime = tokio::runtime::Handle::try_current().ok();
         let context = vlie_common::context::current();
         let background = crate::priority::carry_background();
+        let cancellation = crate::concurrency::request_cancellation();
         // Connection teardown can arrive outside the transport's polling
         // scope. Its writer still uses the same process analysis pool.
         let scheduler = Scheduler::current().or_else(|| {
@@ -217,8 +239,9 @@ impl WorkspaceActor {
         });
         let tasks = vlie_common::context::carry_tasks();
         self.turns
-            .send(Box::new(move |workspace| {
+            .send(Box::new(move |workspace, last_snapshot| {
                 let _background = background();
+                let _request = crate::concurrency::enter_request(cancellation);
                 let _scheduler = scheduler.map(|(scheduler, lane)| scheduler.enter(lane));
                 let _tasks = tasks();
                 let _runtime = runtime.as_ref().map(tokio::runtime::Handle::enter);
@@ -255,13 +278,17 @@ impl WorkspaceActor {
                     }
                     None => std::mem::take(&mut router.state_mut().workspace),
                 });
-                if let Some(workspace) = workspace.as_mut() {
-                    *buffers.lock() = Some(BufferSnapshot {
-                        reader: workspace.vfs.disk_reader(),
-                        texts: workspace.overlays.snapshot(),
-                        sessions: workspace.session_names(),
-                        open: workspace.commit_buffers(),
-                    });
+                if let Some(workspace) = workspace.as_ref() {
+                    let version = (
+                        workspace.overlays.sequence(),
+                        workspace.clients_generation,
+                        workspace.rebuilds.reloads(),
+                    );
+                    if *last_snapshot != Some(version) {
+                        let snapshot = Arc::new(BufferSnapshot::new(workspace));
+                        *buffers.lock() = Some(snapshot);
+                        *last_snapshot = Some(version);
+                    }
                 }
                 drop(sender.send(result));
             }))
@@ -364,6 +391,7 @@ impl Service<AnyRequest> for SessionRouter {
                 // acquire a permit for this waiting request. Dispatch it
                 // through the normal permit scope after the disk stage.
                 let background = crate::priority::claim_background_pool();
+                let cancellation = crate::concurrency::request_cancellation();
                 let router = self.router.clone();
                 Box::pin(async move {
                     let mut next = Dispatch::Waiting(wait, request);
@@ -387,6 +415,8 @@ impl Service<AnyRequest> for SessionRouter {
                                     ));
                                 }
                                 let pool = background.clone();
+                                let _request =
+                                    crate::concurrency::enter_request(cancellation.clone());
                                 next = actor
                                     .turn(router.clone(), move |router| {
                                         dispatch(router, request, pool)
@@ -437,6 +467,44 @@ impl Drop for SessionRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One disk read suffices for all owners of a physical file. Its most
+    /// recent unsaved editor wins over an even later saved buffer.
+    #[test]
+    fn inspecting_unsaved_buffers_reads_each_physical_file_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("A.java");
+        std::fs::write(&path, "saved").unwrap();
+        let mut state = ServerState::for_test();
+        for text in ["older", "newer", "saved"] {
+            let mut connection = ServerState::for_test();
+            std::mem::swap(&mut state.workspace, &mut connection.workspace);
+            connection.register_connection();
+            connection.workspace.overlays.set(
+                connection.connection_id,
+                path.clone(),
+                text.into(),
+                super::super::overlays::Document {
+                    uri: crate::uri::from_path(&path),
+                    version: 1,
+                    encoding: connection.encoding,
+                },
+            );
+            std::mem::swap(&mut state.workspace, &mut connection.workspace);
+        }
+        let snapshot = Arc::new(BufferSnapshot::new(&state.workspace));
+        let actor = WorkspaceActor::new().unwrap();
+        *actor.buffers.lock() = Some(snapshot.clone());
+        assert_eq!(
+            actor.unsaved_buffers(),
+            [(path.clone(), Arc::from("newer"))]
+        );
+        assert_eq!(snapshot.disk_reads.load(Ordering::Relaxed), 1);
+        let overlays = actor.unsaved_overlays();
+        assert_eq!(overlays.len(), 2);
+        assert!(overlays.iter().all(|buffer| buffer.path == path));
+        assert_eq!(snapshot.disk_reads.load(Ordering::Relaxed), 2);
+    }
 
     #[tokio::test]
     async fn a_closed_writer_answers_the_request_with_an_error() {

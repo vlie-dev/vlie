@@ -43,7 +43,7 @@ states:
 
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `exclude`, `severity`, `baseline`, `groups`, `categories`, `rules`, `overrides`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.                                                                                                                                                                                         |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `exclude`, `severity`, `baseline`, `groups`, `categories`, `rules`, `overrides`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`, `memory_limit`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.                                                                                                                                                                         |
 | Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/compiler.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` with `editorconfig/parser.rs` and `editorconfig/glob.rs` (`.editorconfig` core), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules) and `path_lints.rs` (path globs), `crates/vlie-salsa/src/lint_scope.rs` (configuration per file and per compilation), `crates/vlied/src/load/config.rs` and `crates/vlied/src/check.rs` (CLI consumer), and `crates/vlie-lsp/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
@@ -99,15 +99,21 @@ check, fmt, doctor, and the language server report a warning
 (`REQ-3316`). The language server shares the notice across root
 configuration loading, per-document formatting and import layout lookup,
 once per configuration file while the table is present. Reading the file
-without the table or observing its removal clears the notice.
+without the table or observing its removal clears the notice. Removal
+checks preserve a fresh notice installed concurrently for a replacement
+file (SPC-0266).
 
 ## Boundary
 
 In a confined daemon worker, `.vlie.toml` discovery and formatter
 configuration lookup stop at the attached workspace root. User-file
 fallback requires the file to be within the authorized workspace scope.
-File reads resolve symlinks against the daemon-side workspace scope
-(`SPC-0755`).
+`.vlie.toml` and `.editorconfig` are opened through authorized workspace
+handles (`SPC-0140`), which refuse symbolic links and decide the type
+and the authority on the opened file. A link or a FIFO that replaces a
+file after its lookup is refused, and lookup passes over a link. The
+formatter's configuration cache obtains each newly read file through the
+same boundary, including refreshes after a replacement.
 
 This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
@@ -139,7 +145,8 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
   `[project]` while preserving per-module overrides recorded from Gradle
   or Maven (`REQ-3311`, `SPC-0180`). Unset fields revert to built-in
   defaults so reloading a changed config drops removed overrides
-  (`REQ-9950`). The default compiler is the greater of the detected JDK
+  (`REQ-9950`). Reapplying equal defaults leaves the Salsa revision
+  unchanged. The default compiler is the greater of the detected JDK
   version and the resolved Java target. The original detected compiler
   remains available when the target is lowered or reset.
 - `apply_refactor_options` resolves `[refactor.rename]` and
@@ -186,6 +193,10 @@ its parsing reports no ignored daemon settings.
 | `DiagnosticsConfig`    | Set on `db` (`db.set_diagnostics_config`) so stages skip disabled checks, and applied during collection              | Set on `db` (`set_diagnostics_configs`) in workspace order. Stages and delivery select the deepest containing folder, with the first folder as fallback for outside files (REQ-9944).                                                              |
 | `[analysis]` tuning    | Applies `jobs`, `memo_scale`, and `diet_trees`. In the daemon, `jobs` caps the call's batch-lane share (`SPC-0755`). | Uses `jobs` as the most workers a push batch or workspace pull runs, which run only the workers the background budget has free (`SPC-0260`). `idle.rs` applies `memo_scale` to memo capacities and `diet_trees` to the closed-file diet CST cache. |
 
+A directory event affecting configured baseline files visits the folder
+configuration list once and applies the changed baseline handles under
+one database-change admission.
+
 The `vlie check` column describes a run that analyzes source.
 `vlie check --list-groups` uses the same lookup and error handling, but
 reads only the configuration: it sets a `DiagnosticsConfig` on a
@@ -213,18 +224,20 @@ workspace report without applying analysis settings.
 All keys use snake\_case (`serde` field names). The deserialization
 structs for top-level tables and fixed-schema sections in
 `crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`,
-`RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`,
-`RawStarlarkSection`, `RawFormatTable`) intentionally omit
-`#[serde(deny_unknown_fields)]`, relying on serde's default ignore
-behavior so unrecognized top-level tables and unrecognized structural
-fields (including hyphenated spellings such as `memo-scale`) load
-without error (`REQ-3303`). Unrecognized keys inside `[starlark]` are
-likewise accepted and ignored during loading while collected in
-`StarlarkSection::unknown_keys` so `vlie check` and `vlie lsp` warn
-about them. Dynamic map sections apply their own entry rules rather than
-ignoring keys: `[lint.categories]` validates slugs against
-`Category::from_slug` (`InvalidSetting::UnknownCategory`), built-in
-`[lint.rules."<code>"]` tables validate parameter keys against
+`RawAnalysisSection`, `RawExtensionsSection`),
+`crates/vlie-project/src/config/lint.rs` (`RawLintSection`), and
+`crates/vlie-project/src/config/starlark.rs` (`RawStarlarkSection`)
+intentionally omit `#[serde(deny_unknown_fields)]`, and `[format]`
+parsing in `crates/vlie-project/src/format.rs` (`parse_section`)
+likewise ignores unrecognized keys so unrecognized top-level tables and
+unrecognized structural fields (including hyphenated spellings such as
+`memo-scale`) load without error (`REQ-3303`). Unrecognized keys inside
+`[starlark]` are likewise accepted and ignored during loading while
+collected in `StarlarkSection::unknown_keys` so `vlie check` and
+`vlie lsp` warn about them. Dynamic map sections apply their own entry
+rules rather than ignoring keys: `[lint.categories]` validates slugs
+against `Category::from_slug` (`InvalidSetting::UnknownCategory`),
+built-in `[lint.rules."<code>"]` tables validate parameter keys against
 `DiagnosticKind::params` (`InvalidSetting::InvalidRuleParam`), and
 extension `[lint.rules."<code>"]` tables retain arbitrary parameter keys
 whose values map to `RuleParamValue` while rejecting unsupported TOML
@@ -476,6 +489,10 @@ ignored (`REQ-3303`) and recorded in `StarlarkSection::unknown_keys` so
 at least `1`. The maximum applies because an untrusted repository's
 `.vlie.toml` is read too.
 
+Every load of a configuration file, discovered or named explicitly,
+reads it only if it is a regular file (`SPC-0160`). A FIFO, pipe or
+device fails to load with `ConfigError::Io` without blocking.
+
 #### `[refactor.rename]`
 
 The first workspace folder supplies the rename settings for the whole
@@ -514,6 +531,9 @@ lower layer's value in force (`REQ-3313`).
 | `alias_imports`              | `"sorted"`, `"last"` | `"sorted"` | Where Kotlin aliased imports (`import a.B as C`) sit: among the other imports in path order (`"sorted"`) or after them, in a section of their own (`"last"`). Allowed in `[format]` and `[format.kotlin]`; `[format.java]` rejects it. Applies to the same import edits.                                                         |
 | `on_demand_threshold`        | integer `1`–`999`    | unset      | Organize imports collapses this many used Java single-type imports of one package or type into `.*`, and expands an on-demand import that supplies fewer (`SPC-0370`). Allowed in `[format]` and `[format.java]`; `[format.kotlin]` rejects it.                                                                                  |
 | `static_on_demand_threshold` | integer `1`–`999`    | unset      | The same for static imports of one type. Allowed in `[format]` and `[format.java]`; `[format.kotlin]` rejects it.                                                                                                                                                                                                                |
+| `trim_trailing_whitespace`   | bool                 | `true`     | Trim trailing layout trivia in whole-document formatting.                                                                                                                                                                                                                                                                        |
+| `insert_final_newline`       | bool                 | `true`     | Insert a final newline in a nonempty complete document.                                                                                                                                                                                                                                                                          |
+| `trim_final_newlines`        | bool                 | `true`     | Trim extra final newlines in whole-document formatting.                                                                                                                                                                                                                                                                          |
 | `use_editorconfig`           | `bool`               | `true`     | `false` ignores every `.editorconfig`. Allowed only in `[format]`; a language table that holds it is rejected.                                                                                                                                                                                                                   |
 
 Settings matrix: every layout key is shared, with a per-language
@@ -522,58 +542,79 @@ apply to one language's imports, so a value in `[format]` reaches only
 that language. An import key with a value outside its type or range, or
 that sits in the other language's table, fails loading with
 `InvalidSetting::Format`. Brace placement, continuation indentation,
-wrapping style, annotation placement, call-chain wrapping, lambda
-layout, `trim_trailing_whitespace`, and `insert_final_newline` are fixed
-by the canonical layout, because the formatter has one output for each
-syntax tree (`SPC-0340`). Star-import thresholds, custom import groups,
-and Kotlin trailing commas are not configurable. Collapsing imports into
-a star import, and grouping imports by whether a package belongs to the
-project, need semantic information (the names a package exports, the
-packages the project declares) that the formatter does not have, so no
-formatter option can offer them. Import order belongs to organize
-imports and the other import edits (`SPC-0370`), which follow
-`static_imports` and `alias_imports`; the formatter never reorders
-imports, and it has no trailing-comma rule.
+wrapping style, annotation placement, call-chain wrapping, and lambda
+layout are fixed by the canonical layout (`SPC-0340`). The three
+whitespace keys are booleans available in all format tables. Star-import
+thresholds, custom import groups, and Kotlin trailing commas are not
+configurable. Collapsing imports into a star import, and grouping
+imports by whether a package belongs to the project, need semantic
+information (the names a package exports, the packages the project
+declares) that the formatter does not have, so no formatter option can
+offer them. Import order belongs to organize imports and the other
+import edits (`SPC-0370`), which follow `static_imports` and
+`alias_imports`; the formatter never reorders imports, and it has no
+trailing-comma rule.
 
 **Resolution (`vlie_project::FormatConfigs::resolve`, `REQ-3313`,
 `REQ-3308`, `REQ-8872`).** The effective settings of a file come from
 these layers, each property taken from the highest layer that sets it:
 
-1. Built-in defaults (four spaces, 120 columns).
-2. Editor-supplied options: the `tabSize` and `insertSpaces` of an LSP
-   formatting request. `vlie fmt` and `textDocument/willSaveWaitUntil`
-   supply none.
+1. Built-in defaults (four spaces, 120 columns, and true for all three
+   whitespace properties).
+2. Editor-supplied options: `tabSize`, `insertSpaces`,
+   `trimTrailingWhitespace`, `insertFinalNewline`, and
+   `trimFinalNewlines` of an LSP formatting request. Absent optional
+   fields leave the lower layer in effect. `vlie fmt` and
+   `textDocument/willSaveWaitUntil` supply none.
 3. `.editorconfig` properties `indent_style`, `indent_size`,
-   `tab_width`, and `max_line_length`, unless
-   `use_editorconfig = false`, as resolved under
-   [EditorConfig](#editorconfig). `indent_size = tab` and tab
-   indentation without `indent_size` use `tab_width`. A value the
+   `tab_width`, `max_line_length`, `trim_trailing_whitespace`, and
+   `insert_final_newline`, unless `use_editorconfig = false`, as
+   resolved under [EditorConfig](#editorconfig). `indent_size = tab` and
+   tab indentation without `indent_size` use `tab_width`. A value the
    formatter cannot use (out of range, `off`, `unset`, unrecognized) is
    ignored.
 4. `[format]`.
 5. The file's language table.
 
 `.vlie.toml` therefore wins over `.editorconfig`, and a project that
-sets a property gets the same layout from `vlie fmt`,
+sets a property gets the same effective settings from `vlie fmt`,
 `textDocument/formatting`, range and on-type formatting, and
-format-on-save, for every file: the nearest `.vlie.toml` is found per
-file after removing `.` and `..` components from its path, falling back
-to the user configuration, in any workspace folder and before indexing
-ends. `FormatConfigs` keeps each parsed configuration and reads it again
-when its modification time or length changes, so an edit applies to the
-next request without a restart. Where a project sets no property,
-`vlie fmt` uses the default and an editor request uses its own `tabSize`
-and `insertSpaces`, and format-on-save carries no editor options. Text
-that code actions and completion imports generate, and the quick fixes
-in the `fixes` of `vlie check --format json`, is normalized with the
-resolved settings of the file it edits, from the selected configuration
-and `.editorconfig` with no editor options. `vlie check --config`,
-including `--fix` and JSON quick fixes, `vlie fix --config`, and
-`vlie refactor --config` use the named file for every edit in the run. A
-malformed selected configuration stops `vlie fmt` or a `vlie check` that
-reads it for analysis (exit `2`). A malformed per-file configuration for
-a check fix or LSP formatting request logs a warning and uses the
-remaining format settings.
+format-on-save, for every file. The whitespace settings apply to
+whole-document formatting (`SPC-0340`). The nearest `.vlie.toml` is
+found per file after removing `.` and `..` components from its path,
+falling back to the user configuration, in any workspace folder and
+before indexing ends. `FormatConfigs` keeps each parsed configuration in
+a per-path publication slot. The shared map lock only locates slots.
+Loading and parsing run outside both locks. A settled `FileStamp`
+verifies the generation using Unix file identity and status-change time,
+size and modification time. For a recent change or a platform without a
+reliable stamp, the resolver reads the bounded contents again and
+verifies the slot revision before publishing. The content hash allows
+reuse of parsed sections even without a settled stamp. A changed file or
+ancestry causes resolution of the current selection. Concurrent readers
+can reuse a publication of the same generation without advancing the
+slot revision. Malformed results invalidate the section and retain the
+content generation for revision checks. They are reported to the caller.
+Observers receive the accepted snapshot after all locks are released,
+with an order assigned while accepting the snapshot. The LSP warning
+registry ignores earlier observations delivered after a later
+observation of the same path. Workspace-root notices reserve an order
+before loading and missing file checks share that order; filesystem
+checks and notification delivery run outside the registry lock. An edit
+applies to the next request without a restart. Where a project sets no
+property, `vlie fmt` uses the default and an editor request uses its own
+`tabSize`, `insertSpaces`, and optional whitespace fields;
+format-on-save carries no editor options. Text that code actions and
+completion imports generate, and the quick fixes in the `fixes` of
+`vlie check --format json`, is normalized with the resolved settings of
+the file it edits, from the selected configuration and `.editorconfig`
+with no editor options. `vlie check --config`, including `--fix` and
+JSON quick fixes, `vlie fix --config`, and `vlie refactor --config` use
+the named file for every edit in the run. A malformed selected
+configuration stops `vlie fmt` or a `vlie check` that reads it for
+analysis (exit `2`). A malformed per-file configuration for a check fix
+or LSP formatting request logs a warning and uses the remaining format
+settings.
 
 When the selected configuration has no format tables or no configuration
 exists, the format defaults and `.editorconfig` apply.
@@ -603,10 +644,11 @@ formatter's typed view of that map. The reader is Salsa-free
 **Lookup.** Every `.editorconfig` from the file's directory upward
 applies until one whose preamble sets `root = true`. A nearer file, or a
 later section of one file, wins. The file and its directories need not
-exist. A confined daemon worker stops the search at its workspace root,
-and a file that cannot be read as UTF-8 is skipped. The file name is
-opened as `.editorconfig`, so a differently capitalized file is read
-only where the file system treats the names as one.
+exist. A confined daemon worker stops the search at its workspace root.
+A file that is not a regular file, is over 1 MiB, or cannot be read as
+UTF-8 is skipped. The file name is opened as `.editorconfig`, so a
+differently capitalized file is read only where the file system treats
+the names as one.
 
 **Lines.** A leading byte order mark is skipped, lines end in LF or
 CRLF, and each line is trimmed. A line starting with `#` or `;` is a
@@ -618,9 +660,10 @@ and ignored, as is a pair with an empty key. Property names are
 lowercased, non-ASCII letters included. `root` is read from the
 preamble, where no other pair takes effect.
 
-**Limits.** Section names and keys of up to 1024 characters and values
-of up to 4096 are accepted. A longer pair is skipped, and so is a longer
-section with all its pairs.
+**Limits.** `.editorconfig` files larger than 1 MiB are skipped. Section
+names and keys of up to 1024 characters and values of up to 4096 are
+accepted. A longer pair is skipped, and so is a longer section with all
+its pairs.
 
 **Values.** Every syntactically valid pair is reported, known or not.
 The values of `charset`, `end_of_line`, `indent_size`, `indent_style`,
@@ -629,8 +672,9 @@ lowercased; others keep their spelling. `unset` is reported as the
 value, and a consumer treats the property as not set, which removes what
 an earlier section or farther file set. After the files are applied,
 `indent_style = tab` without `indent_size` gives `indent_size = tab`,
-`indent_size = tab` takes the value of `tab_width` when there is one,
-and a missing `tab_width` takes a numeric `indent_size`.
+`indent_size = tab` takes `tab_width` when there is one, and a missing
+`tab_width` takes `indent_size` when it is not `tab` (including
+`unset`).
 
 **Globs.** `*` and `?` stop at `/`, `**` matches any characters,
 newlines included, and `/**/` also matches a single `/`, as does a run

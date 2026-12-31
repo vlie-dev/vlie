@@ -12,7 +12,7 @@ fn captured_wildcard_arguments_apply_to_overloaded_generic_calls() {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    vlie_stubs::open_stub_cache();
+    let _library_cache = vlie_stubs::open_stub_cache();
     let source = include_str!(
         "../../../../tests/diagnostics/java/11-call-application/NoApplicableOverload_captured_wildcard_arguments_negative.java"
     );
@@ -43,7 +43,7 @@ fn recursive_capture_bound_projects_into_implicit_java_lambda_parameter() {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    vlie_stubs::open_stub_cache();
+    let _library_cache = vlie_stubs::open_stub_cache();
     let source = r#"
 import java.util.function.Consumer;
 
@@ -87,7 +87,7 @@ fn an_exact_capture_is_its_bound_for_the_parameters_declared_after_it() {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    vlie_stubs::open_stub_cache();
+    let _library_cache = vlie_stubs::open_stub_cache();
     let source = "class Later<A, B extends A> {} class Earlier<B extends A, A> {} class Pair<X, Y> {}
         class C {
             <X, Y extends X> Pair<X, Y> later(Later<X, Y> l) { return null; }

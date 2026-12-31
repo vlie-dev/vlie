@@ -357,3 +357,136 @@ fn bootstrap_records_each_files_compilation() {
     );
     assert_eq!(table[&test].depends_on, [main]);
 }
+
+#[test]
+fn seeded_workspace_scan_rejects_corrupt_seeds_and_recovers_real_disk_text() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/A.java"), "class RealA {}\n").unwrap();
+    std::fs::write(root.join("src/B.java"), "class RealB {}\n").unwrap();
+
+    let interner = crate::interner::ContentInterner::new();
+    let partition = crate::interner::InternerPartition::new(
+        crate::interner::TenantId::LOCAL,
+        vlie_project::repo_group_id(&root),
+    );
+    let poison_text: Arc<str> = Arc::from("class STALE_POISON {}\n");
+    let poison_hash = ContentHash::of(&poison_text);
+    let poison_entry = interner.intern(
+        partition,
+        poison_hash,
+        vlie_common::Language::Java,
+        Arc::clone(&poison_text),
+    );
+
+    for bad_pair in [
+        [FileId::INVALID, FileId::new(1)],
+        [FileId::new(FileId::RESERVED_BIT), FileId::new(1)],
+        [FileId::new(3), FileId::new(3)],
+        [
+            FileId::new(0),
+            FileId::new(vlie_common::SnapshotIdentityNamespace::max_id_exclusive(2)),
+        ],
+    ] {
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let mut scan = scan_workspace(&root, &vfs.disk_reader());
+        assert_eq!(scan.discovered.len(), 2);
+        // Poison both `scan.discovered` and `scan.seeded` with stale content so
+        // only true cold discovery (`discover_workspace` + `read`) can recover
+        // the real on-disk source text.
+        for ((path, _, read), bad_id) in scan.discovered.iter_mut().zip(bad_pair) {
+            *read = Ok(vlie_vfs::DiskRead::Loaded {
+                content: Arc::clone(&poison_text),
+                hash: poison_hash,
+                mtime: None,
+                undecodable: None,
+            });
+            scan.seeded.insert(
+                path.clone(),
+                SeededScanEntry {
+                    preferred_id: Some(bad_id),
+                    interned: Arc::clone(&poison_entry),
+                    known_canonical: true,
+                },
+            );
+        }
+
+        let mut retention = crate::interner::SessionRetention::new(partition);
+        let (report, interned_by_id) = apply_workspace_scan_with_interner(
+            &mut db,
+            &mut vfs,
+            scan,
+            Some((&interner, partition, &mut retention)),
+        );
+        assert_eq!(
+            report.files_indexed,
+            vec![FileId::new(0), FileId::new(1)],
+            "corrupted seed {bad_pair:?} must recover fresh compact IDs"
+        );
+        for &id in &report.files_indexed {
+            let sf = db.lookup_file(id).expect("source file installed");
+            let text = sf.content(&db);
+            assert!(
+                !text.contains("STALE_POISON"),
+                "corrupted seed {bad_pair:?} must not leak stale text into Salsa"
+            );
+            assert!(text.contains("RealA") || text.contains("RealB"));
+            assert_eq!(
+                interned_by_id[&id].content().as_ref(),
+                text.as_ref(),
+                "recovered interner entry must hold real disk text"
+            );
+        }
+    }
+}
+
+#[test]
+fn trusted_shrunk_subset_seeded_scan_compacts_ids_without_rereading() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let path = root.join("Survivor.java");
+    std::fs::write(&path, "class Survivor {}\n").unwrap();
+
+    let interner = crate::interner::ContentInterner::new();
+    let partition = crate::interner::InternerPartition::new(
+        crate::interner::TenantId::LOCAL,
+        vlie_project::repo_group_id(&root),
+    );
+    let trusted_text: Arc<str> = Arc::from("class Survivor {}\n");
+    let entry = interner.intern(
+        partition,
+        ContentHash::of(&trusted_text),
+        vlie_common::Language::Java,
+        Arc::clone(&trusted_text),
+    );
+
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let mut scan = scan_workspace(&root, &vfs.disk_reader());
+    // Valid base snapshot had 2001 files; target kept only FileId(2000), which
+    // exceeds `max_id_exclusive(1)`.
+    let base_ns =
+        vlie_common::SnapshotIdentityNamespace::validate(2001, (0..2001).map(FileId::new)).unwrap();
+    scan.seeded_namespace = Some(base_ns);
+    scan.seeded.insert(
+        scan.discovered[0].0.clone(),
+        SeededScanEntry {
+            preferred_id: Some(FileId::new(2000)),
+            interned: Arc::clone(&entry),
+            known_canonical: true,
+        },
+    );
+
+    let mut retention = crate::interner::SessionRetention::new(partition);
+    let (report, _) = apply_workspace_scan_with_interner(
+        &mut db,
+        &mut vfs,
+        scan,
+        Some((&interner, partition, &mut retention)),
+    );
+    assert_eq!(report.files_indexed, vec![FileId::new(0)]);
+    let sf = db.lookup_file(FileId::new(0)).unwrap();
+    assert!(Arc::ptr_eq(&trusted_text, sf.content(&db)));
+}

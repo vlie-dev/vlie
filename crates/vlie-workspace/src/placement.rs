@@ -51,6 +51,12 @@ pub struct Discovery {
     roots: Vec<DiscoveredWorkspace>,
     /// The directories some root's walk couldn't read, by canonical path.
     unread: Vec<PathBuf>,
+    /// Canonical paths of kept files that displaced copies, computed off-loop.
+    copy_keepers: Vec<PathBuf>,
+    /// Canonical paths parallel to each root's `source_files()`, computed off-loop.
+    canonical_sources: Vec<Vec<PathBuf>>,
+    /// Canonical paths parallel to each root's `scan.views`, computed off-loop.
+    canonical_views: Vec<Vec<PathBuf>>,
 }
 
 impl Discovery {
@@ -92,7 +98,32 @@ impl Discovery {
             .flat_map(|root| &root.scan.unread)
             .map(|dir| Vfs::canonical_path(dir))
             .collect();
-        Self { roots, unread }
+        let copy_keepers = roots
+            .iter()
+            .flat_map(|root| &root.scan.copy_keepers)
+            .map(|path| Vfs::canonical_path(path))
+            .collect();
+        let canonical_sources = roots
+            .iter()
+            .map(|root| root.source_files().map(Vfs::canonical_path).collect())
+            .collect();
+        let canonical_views = roots
+            .iter()
+            .map(|root| {
+                root.scan
+                    .views
+                    .iter()
+                    .map(|view| Vfs::canonical_path(&view.path))
+                    .collect()
+            })
+            .collect();
+        Self {
+            roots,
+            unread,
+            copy_keepers,
+            canonical_sources,
+            canonical_views,
+        }
     }
 
     /// Whether leaving `file` unselected is no evidence that it is gone: the
@@ -105,11 +136,8 @@ impl Discovery {
 
     /// The canonical path of every kept file a byte-identical copy was left
     /// out for.
-    fn copy_keepers(&self) -> impl Iterator<Item = PathBuf> + '_ {
-        self.roots
-            .iter()
-            .flat_map(|root| &root.scan.copy_keepers)
-            .map(|path| Vfs::canonical_path(path))
+    fn copy_keepers(&self) -> &[PathBuf] {
+        &self.copy_keepers
     }
 
     /// Every selected source file, by the index of the root that selects it
@@ -119,6 +147,19 @@ impl Discovery {
             .iter()
             .enumerate()
             .flat_map(|(index, root)| root.source_files().map(move |path| (index, path)))
+    }
+
+    /// Every selected source file with its pre-canonicalized path, in bootstrap's order.
+    fn selected_canonical(&self) -> impl Iterator<Item = (usize, &Path, &Path)> {
+        self.roots
+            .iter()
+            .zip(&self.canonical_sources)
+            .enumerate()
+            .flat_map(|(index, (root, canon))| {
+                root.source_files()
+                    .zip(canon.iter().map(PathBuf::as_path))
+                    .map(move |(walked, canonical)| (index, walked, canonical))
+            })
     }
 }
 
@@ -187,6 +228,17 @@ impl Inputs {
         } else {
             set.remove(&file);
         }
+    }
+
+    /// Remove provisional neighbor entries for a file rejected by discovery.
+    fn clear_provisional(&mut self, file: FileId) {
+        self.overrides.remove(&file);
+        self.modules.remove(&file);
+        self.compilations.remove(&file);
+        self.placements.remove(&file);
+        self.incomplete.remove(&file);
+        self.unbuilt.remove(&file);
+        self.on_source_path.remove(&file);
     }
 
     /// Give `file` every entry `from` has, and none it lacks.
@@ -491,9 +543,10 @@ pub fn add_text_file<D: Db>(
 ///   metadata changed.
 ///
 /// A file an editor overlay holds is left as it is, member or not, unless
-/// it is an arrival the discovery selects: it is placed or retired once the
-/// editor closes it, and until then it waits in [`ChangeSummary::arrived`],
-/// whether it is an arrival or a member the discovery no longer selects.
+/// [`place_arrivals`] already placed it ahead of the overlay: otherwise it is
+/// placed or retired once the editor closes it, and until then it waits in
+/// [`ChangeSummary::arrived`], whether it is an arrival or a member the
+/// discovery no longer selects.
 ///
 /// A file under a directory the discovery couldn't read is never retired or
 /// rejected, because an unreadable directory is no evidence that its files
@@ -527,16 +580,19 @@ pub fn reconcile_membership<D: Db>(
         .filter(|file| members.contains(file))
         .collect();
     let mut resolved: FxHashSet<FileId> = FxHashSet::default();
+    let mut arrived_seen: FxHashSet<FileId> = FxHashSet::default();
+    let mut rejected_seen: FxHashSet<FileId> = FxHashSet::default();
 
-    // Each selected file by canonical path, which the VFS keys files by,
-    // with the root and path the walk found it at, which the scan keys
+    // Each selected file by pre-canonicalized path, which the VFS keys files
+    // by, with the root and path the walk found it at, which the scan keys
     // metadata by.
-    let mut selected: FxHashMap<PathBuf, (usize, &Path)> = FxHashMap::default();
-    let mut order: Vec<(usize, PathBuf)> = Vec::new();
-    for (index, walked) in discovery.selected() {
-        let canonical = Vfs::canonical_path(walked);
-        if !selected.contains_key(&canonical) {
-            selected.insert(canonical.clone(), (index, walked));
+    let mut selected: FxHashMap<&Path, (usize, &Path)> = FxHashMap::default();
+    let mut order_by_root: Vec<Vec<&Path>> = vec![Vec::new(); discovery.roots.len()];
+    let mut order: Vec<(usize, &Path)> = Vec::new();
+    for (index, walked, canonical) in discovery.selected_canonical() {
+        if !selected.contains_key(canonical) {
+            selected.insert(canonical, (index, walked));
+            order_by_root[index].push(canonical);
             order.push((index, canonical));
         }
     }
@@ -545,6 +601,7 @@ pub fn reconcile_membership<D: Db>(
     // One an editor holds stays until the editor closes it, and waits for
     // the reconciliation that follows the close.
     let mut deletions = Vec::new();
+    let mut rejected_provisional = Vec::new();
     let unselected: Vec<FileId> = before
         .iter()
         .copied()
@@ -555,26 +612,48 @@ pub fn reconcile_membership<D: Db>(
         .collect();
     for file in unselected {
         if vfs.has_overlay(file) {
-            if !summary.arrived.contains(&file) {
+            if arrived_seen.insert(file) {
                 summary.arrived.push(file);
             }
             continue;
         }
+        let was_provisional = provisional.contains(&file);
         for id in vfs.ids_of(file) {
             if members.remove(&id) {
                 summary.removed.push(id);
                 deletions.push(VfsChange::delete(id));
             }
         }
+        if was_provisional {
+            rejected_provisional.push(file);
+        }
         vfs.mark_deleted(file);
     }
     vlie_salsa::apply_vfs_changes(db, &deletions);
 
+    // Pre-index secondary compilation views by walked path so `place_views`
+    // is O(1) per placed file instead of O(A * V).
+    let views_by_root: Vec<FxHashMap<&Path, Vec<&crate::bootstrap::FileView>>> = discovery
+        .roots
+        .iter()
+        .map(|root| {
+            let mut by_path: FxHashMap<&Path, Vec<&crate::bootstrap::FileView>> =
+                FxHashMap::default();
+            for view in &root.scan.views {
+                by_path.entry(view.path.as_path()).or_default().push(view);
+            }
+            by_path
+        })
+        .collect();
+
     let read = Inputs::read(db);
     let mut inputs = read.clone();
+    for file in rejected_provisional {
+        inputs.clear_provisional(file);
+    }
     let mut creations = Vec::new();
-    for (_, canonical) in &order {
-        let known = vfs.lookup(canonical);
+    for &(_, canonical) in &order {
+        let known = vfs.lookup_canonical(canonical);
         let placed_ahead = known.is_some_and(|file| provisional.contains(&file));
         if !placed_ahead
             && known.is_some_and(|file| members.contains(&file) || vfs.has_overlay(file))
@@ -588,7 +667,7 @@ pub fn reconcile_membership<D: Db>(
                 Ok(None) => continue,
                 Err(error) if vlie_vfs::is_confirmed_absent(error.kind()) => continue,
                 Err(_) => {
-                    summary.unread.push(canonical.clone());
+                    summary.unread.push(canonical.to_path_buf());
                     continue;
                 }
             },
@@ -597,7 +676,11 @@ pub fn reconcile_membership<D: Db>(
         let scan = &discovery.roots[index].scan;
         inputs.place(file, walked, scan);
         let mut ids = vec![file];
-        ids.extend(place_views(vfs, &mut inputs, file, walked, scan));
+        let views = views_by_root[index]
+            .get(walked)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        ids.extend(place_views(vfs, &mut inputs, file, views));
         for id in ids {
             if members.insert(id) {
                 creations.push(create(vfs, id));
@@ -629,18 +712,18 @@ pub fn reconcile_membership<D: Db>(
                     .map(VfsChange::delete),
             );
             vfs.mark_deleted(file);
-            if !summary.rejected.contains(&file) {
+            if rejected_seen.insert(file) {
                 summary.rejected.push(file);
             }
             false
         };
-        if waits && !summary.arrived.contains(&file) {
+        if waits && arrived_seen.insert(file) {
             summary.arrived.push(file);
         }
     }
     vlie_salsa::apply_vfs_changes(db, &rejections);
 
-    let reordered = set_bootstrap_order(db, vfs, discovery, &order, &members);
+    let reordered = set_bootstrap_order(db, vfs, discovery, &order_by_root, &members);
     record_copy_keepers(db, vfs, discovery, &members);
     summary.rearranged = placed_anew || reordered;
     summary
@@ -651,7 +734,7 @@ pub fn reconcile_membership<D: Db>(
 /// that can't be read stays out, as bootstrap leaves out a file it can't
 /// read, and one over the size limit is never interned (REQ-1089).
 fn with_current_text(vfs: &mut Vfs, canonical: &Path) -> std::io::Result<Option<FileId>> {
-    let known = vfs.lookup(canonical);
+    let known = vfs.lookup_canonical(canonical);
     if let Some(file) = known
         && !vfs.is_deleted(file)
         && vfs.has_loaded_text(file)
@@ -662,8 +745,13 @@ fn with_current_text(vfs: &mut Vfs, canonical: &Path) -> std::io::Result<Option<
     if read == DiskRead::TooLarge {
         return Ok(None);
     }
-    let file =
-        known.unwrap_or_else(|| vfs.intern_file(canonical, FileLanguage::from_path(canonical)));
+    let file = known.unwrap_or_else(|| {
+        vfs.intern_known_canonical(
+            canonical.to_path_buf(),
+            FileLanguage::from_path(canonical),
+            None,
+        )
+    });
     vfs.install(file, read);
     Ok(Some(file))
 }
@@ -681,7 +769,8 @@ fn record_copy_keepers<D: Db>(
     };
     let keepers: BTreeSet<FileId> = discovery
         .copy_keepers()
-        .filter_map(|path| vfs.lookup(&path))
+        .iter()
+        .filter_map(|path| vfs.lookup_canonical(path))
         .filter(|file| members.contains(file))
         .collect();
     if *workspace.copy_keepers(db) != keepers {
@@ -697,7 +786,7 @@ fn set_bootstrap_order<D: Db>(
     db: &mut D,
     vfs: &Vfs,
     discovery: &Discovery,
-    order: &[(usize, PathBuf)],
+    order_by_root: &[Vec<&Path>],
     members: &FxHashSet<FileId>,
 ) -> bool {
     let Some(workspace) = db.workspace() else {
@@ -709,16 +798,21 @@ fn set_bootstrap_order<D: Db>(
         .unwrap_or_default();
     let mut listed: FxHashSet<FileId> = FxHashSet::default();
     let mut files: Vec<FileId> = Vec::with_capacity(members.len());
-    for (index, root) in discovery.roots.iter().enumerate() {
-        for (_, path) in order.iter().filter(|(at, _)| *at == index) {
-            if let Some(file) = vfs.lookup(path).filter(|f| members.contains(f))
+    for ((root, root_paths), view_canonicals) in discovery
+        .roots
+        .iter()
+        .zip(order_by_root)
+        .zip(&discovery.canonical_views)
+    {
+        for &path in root_paths {
+            if let Some(file) = vfs.lookup_canonical(path).filter(|f| members.contains(f))
                 && listed.insert(file)
             {
                 files.push(file);
             }
         }
-        for view in &root.scan.views {
-            let Some(file) = vfs.lookup(&Vfs::canonical_path(&view.path)) else {
+        for (view, canonical) in root.scan.views.iter().zip(view_canonicals) {
+            let Some(file) = vfs.lookup_canonical(canonical) else {
                 continue;
             };
             let id =
@@ -753,12 +847,14 @@ fn place_views(
     vfs: &mut Vfs,
     inputs: &mut Inputs,
     file: FileId,
-    walked: &Path,
-    scan: &WorkspaceScan,
+    file_views: &[&crate::bootstrap::FileView],
 ) -> Vec<FileId> {
+    if file_views.is_empty() {
+        return Vec::new();
+    }
     let mut spare: Vec<FileId> = vfs.ids_of(file).into_iter().skip(1).collect();
-    let mut views = Vec::new();
-    for file_view in scan.views.iter().filter(|v| v.path == walked) {
+    let mut views = Vec::with_capacity(file_views.len());
+    for file_view in file_views {
         let reused = spare
             .iter()
             .position(|view| inputs.compilations.get(view) == Some(&file_view.compilation))
@@ -780,12 +876,17 @@ fn place_views(
 
 /// The Salsa input that gives `id` the text the VFS holds for its file.
 fn create(vfs: &mut Vfs, id: FileId) -> VfsChange {
+    let durability = if vfs.has_overlay(id) {
+        Durability::LOW
+    } else {
+        Durability::MEDIUM
+    };
     VfsChange::create(
         id,
         vfs.content(id),
         map_language(vfs.language(id)),
         vlie_common::logical_path(vfs.file_path(id)),
-        Durability::MEDIUM,
+        durability,
     )
     .decoded_from_disk(vfs.undecodable(id))
 }

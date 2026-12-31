@@ -16,6 +16,16 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Unrelated formatting reads proceed and a replaced generation is discarded. | concurrency or cancellation | REQ-3300 | `format::tests::format_publication_rejects_replaced_generation_and_allows_other_readers` |
+//! | Malformed or removed formatting configurations invalidate the previous result. | configuration, project-model or command-line parsing | REQ-3300 | `format::tests::format_publication_rechecks_malformed_and_removed_configurations` |
+//! | Formatting observations are ordered before unlocked callbacks. | concurrency or cancellation | REQ-3300 | `format::tests::format_publication_orders_observations_before_unlocked_callbacks` |
+//! | Equal content reuses the winning section without changing revision. | concurrency or cancellation | REQ-3300 | `format::tests::format_publication_concurrent_equal_content_reuses_winner` |
+//! | Recent content is not reparsed. | configuration, project-model or command-line parsing | REQ-3300 | `format::tests::format_publication_reuses_recent_content_without_reparsing` |
+//! | Settled stamp hits bypass parsing and replaced stamps invalidate reads. | configuration, project-model or command-line parsing | REQ-3300 | `format::tests::format_publication_settled_stamp_hit_and_replacement` |
+//! | EditorConfig ancestor and section order preserves Java and Kotlin overrides. | configuration, project-model or command-line parsing | REQ-8872 | `format::editorconfig::tests::ancestor_and_section_order_preserve_formatter_overrides` |
+//! | A long impact query keeps its temporary expression file until the command exits. | configuration, project-model or command-line parsing | REQ-9519 | `sync::bazel::incremental::tests::impact_query_retains_long_expression_file_until_command_exits` |
+//! | A build input is read only as a regular file, its deleted, changed and unreadable states differ, and an unreadable one makes the model stale | an error path that no source file can reach | REQ-1132 | `sync::input_hash::tests::freshness_finds_an_unreadable_build_input_stale` |
+//! | A link or a FIFO that replaces a configuration, model, record or build descriptor after its lookup is refused in a confined worker | an error path that no source file can reach | REQ-6222 | `tests/confined_configuration.rs::a_link_or_fifo_that_replaces_a_found_file_is_refused` |
 //! | Local sync waiters keep arrival order and a cancelled waiter leaves the queue. | concurrency or cancellation | REQ-0678 | `sync::run::tests::local_waiters_keep_arrival_order_and_leave_when_cancelled` |
 //! | Task-backed Kotlin libraries are available without executing sibling archives or compiler prerequisites | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::kmp_export_tests::kmp_task_backed_libraries_are_available_in_model_run` |
 //! | Incompatible Kotlin model getters leave sibling task-backed libraries available and report affected elements | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::kotlin_model_tests::kotlin_extension_reports_source_sets_and_generated_roots_without_java` |
@@ -55,6 +65,25 @@
 //! | A damaged configuration is read or refused without a panic. | configuration, project-model or command-line parsing | — | `tests/it/readers.rs::a_damaged_configuration_is_read_or_refused` |
 //! | A damaged EditorConfig file never stops the lookup. | configuration, project-model or command-line parsing | — | `tests/it/readers.rs::a_damaged_editorconfig_never_stops_the_lookup` |
 //! | A damaged project model is read or refused without a panic. | configuration, project-model or command-line parsing | — | `tests/it/readers.rs::a_damaged_project_model_is_read_or_refused` |
+//! | Dangling trust-list symlinks and symlinked trust locks are refused | an error path that no source file can reach | REQ-0756 | `trust::tests::dangling_symlink_trust_file_and_symlinked_lock_are_rejected` |
+//! | A link replacing the checked trust directory cannot supply a trust list. | an error path that no source file can reach | REQ-0758 | `trust::tests::trust_read_refuses_a_directory_link_substituted_after_resolution` |
+//! | Directories named like build descriptors are ignored and dotted Java versions parse their major version | configuration, project-model or command-line parsing | REQ-8720 | `detector::tests::directory_named_like_descriptor_is_ignored_and_dotted_java_versions_parse_major` |
+//! | `.editorconfig` indentation derivation propagates `unset` per EditorConfig 0.17.2 while formatter overrides ignore it | configuration, project-model or command-line parsing | REQ-3314 | `format::editorconfig::tests::derive_indentation_propagates_unset_per_spec_while_overrides_ignore_it` |
+//! | `.vlie.toml` strips UTF-8 BOMs and compares user configuration paths canonically | configuration, project-model or command-line parsing | REQ-3300 | `config::tests::parse_strips_utf8_bom_and_compares_user_config_canonically` |
+//! | Worktree path relocation orders longer symlink spellings before shorter prefixes | configuration, project-model or command-line parsing | REQ-6223 | `cache_identity::tests::symlink_inside_worktree_produces_same_fingerprint_as_canonical_root` |
+//! | Maven `newest_modified` terminates on cyclic directory symlinks while still walking non-cyclic symlinked source directories | an error path that no source file can reach | REQ-9518 | `sync::maven::build::tests::newest_modified_does_not_recurse_on_cyclic_directory_symlink` |
+//! | Maven `bound_goals` ignores `<phase>none</phase>` and nested `<configuration><goal>` elements | configuration, project-model or command-line parsing | REQ-9760 | `sync::maven::compiler::tests::bound_goals_ignores_phase_none_and_configuration_goal_tags` |
+//! | Maven toolchain version matching normalizes trailing zeros without prefix-matching patch versions | configuration, project-model or command-line parsing | REQ-9985 | `sync::maven::toolchain::tests::version_meets_matches_normalized_minor_and_patch_versions` |
+//! | Bazel worker `--flag=value` tokens do not corrupt preceding multi-value flags | configuration, project-model or command-line parsing | REQ-9520 | `sync::bazel::actions::tests::worker_equals_flag_does_not_corrupt_preceding_multivalue_flag` |
+//! | Credential redaction hides secret assignments, proxy passwords with `/`, and proxy auth headers without corrupting JSON keys or Maven coordinates | an error path that no source file can reach | REQ-1140 | `sync::redact::tests::redacts_key_assignments_json_colons_proxy_at_in_path_and_non_secret_property_urls` |
+//! | Maven settings selection honors first-flag precedence, proxy parsing handles `/` in passwords and `@` in paths, and plain Gradle URL properties keep hosts visible | configuration, project-model or command-line parsing | REQ-1140 | `sync::network::tests::maven_settings_uses_first_flag_and_variable_proxy_handles_slash_in_password_and_at_in_path` |
+//! | Download classification recognizes Bazel fatal offline/404 errors and multiline Gradle search locations while ignoring warnings | an error path that no source file can reach | REQ-1140 | `sync::download::tests::bazel_404_offline_and_gradle_multiline_search_locations_are_classified` |
+//! | Empty `SyncEnvironment` does not leak the daemon host home directory and accepts tab-delimited `export` lines | an error path that no source file can reach | REQ-1140 | `sync::environment::tests::empty_sync_environment_does_not_leak_host_home_and_supports_export_tab` |
+//! | Directories named `pom.xml` or `build.gradle` are not selected as build systems | configuration, project-model or command-line parsing | REQ-8721 | `sync::selection::tests::directory_named_pom_or_build_gradle_is_not_selected_as_build_system` |
+//! | Non-standard compile tasks such as `compileJavaProto` and non-task Gradle failures are not dismissed as user compile errors | an error path that no source file can reach | REQ-8698 | `src/sync/gradle/generation_tests.rs::compile_java_proto_is_not_ignored_and_non_task_failure_fails_only_user_compile_check` |
+//! | Bare `.gradle` and bare `settings` prefixes are not matched as Gradle build inputs | configuration, project-model or command-line parsing | REQ-1132 | `sync::hashes::tests::dot_gradle_and_bare_settings_prefix_are_not_build_inputs` |
+//! | Named build inputs normalize parent references, including missing files. | configuration, project-model or command-line parsing | REQ-1132 | `sync::hashes::tests::referenced_build_inputs_normalizes_parent_references_for_existing_and_missing_files` |
+//! | Named build inputs retain symlink aliases for delta comparisons and notice directory link removal. | configuration, project-model or command-line parsing | REQ-1132 | `sync::hashes::tests::referenced_build_inputs_preserve_symlink_aliases_and_watch_removal` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -65,11 +94,11 @@ pub mod convention;
 pub mod detector;
 pub mod format;
 pub mod path_map;
+mod regular_file;
 mod repo_group;
 pub mod resolve;
 pub mod sync;
 pub mod trust;
-pub mod user_config;
 pub mod wrapper;
 
 pub use cache_identity::{
@@ -100,19 +129,21 @@ pub use resolve::{
     resolve_classpath,
 };
 pub use sync::{
-    BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
-    CompilationReference, CompilerOutput, DownloadFailure, DownloadFailureKind, EnvironmentError,
-    EnvironmentImport, FailedBuild, Freshness, JavaModulePlacement, MODEL_FEATURES,
-    ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates, ProjectConfig,
-    ProjectConfigError, Proxy, SyncCheckMode, SyncEnvironment, SyncError, SyncOptions, SyncStart,
-    check_model, collect_build_file_hashes, ensure_model_current, is_build_input,
-    load_project_config, model_freshness, needs_first_sync, referenced_build_inputs,
-    selected_jdk_in, settings_file, stale_anchors, sync, sync_bazel, sync_gradle, sync_maven,
-    tool_proxy, trust_grant_remedy, untrusted_refusal, variable_proxy, write_project_config,
+    BuildInput, BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem,
+    CompilationConfig, CompilationReference, CompilerOutput, DownloadFailure, DownloadFailureKind,
+    EnvironmentError, EnvironmentImport, FailedBuild, Freshness, InputChange, JavaModulePlacement,
+    MODEL_FEATURES, ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates,
+    ProjectConfig, ProjectConfigError, Proxy, StaleInput, SyncCheckMode, SyncEnvironment,
+    SyncError, SyncOptions, SyncStart, build_file_for, build_input_path, check_model,
+    collect_build_file_hashes, ensure_model_current, folder_holding, hash_build_input,
+    is_build_input, load_project_config, model_freshness, needs_first_sync,
+    referenced_build_inputs, selected_jdk_in, settings_file, stale_anchors, sync, sync_bazel,
+    sync_gradle, sync_maven, tool_proxy, trust_grant_remedy, untrusted_refusal, variable_proxy,
+    write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,
     is_workspace_trusted_in, list_trusted_workspaces, list_trusted_workspaces_in, revoke_workspace,
     revoke_workspace_in, trust_workspace, trust_workspace_in,
 };
-pub use wrapper::{BuildSystem, WrapperKind, find_wrapper};
+pub use wrapper::BuildSystem;

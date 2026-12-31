@@ -13,7 +13,7 @@ use regex_lite::Regex;
 /// prose, so a file in another encoding than UTF-8 is read too, with a
 /// replacement character for each byte that isn't UTF-8.
 pub(in crate::sync) fn read_text(path: &Path) -> Option<String> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = crate::regular_file::read(path).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 

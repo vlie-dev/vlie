@@ -1068,16 +1068,19 @@ writer failure. Errors name the reason on stderr.
 - **Targets**: Files, directories, or quoted globs (default `.`) are
   formatted in place. `--check` exits `1` when a file would change,
   `--diff` prints unified diffs, `--no-cache` changes nothing because
-  `vlie fmt` keeps no cache, and `--changed-since <REF>` keeps the files
-  changed between `git merge-base HEAD <REF>` and HEAD using the trusted
-  workspace Git scope (`SPC-0150`). Uncommitted build or project
-  configuration changes do not affect this selection. A Git scope
-  failure exits with status `2` (`REQ-3203`, `REQ-8202`, `REQ-8216`,
-  `REQ-8854`).
+  `vlie fmt` keeps no formatted-file cache, and `--changed-since <REF>`
+  keeps the files changed between `git merge-base HEAD <REF>` and HEAD
+  using the trusted workspace Git scope (`SPC-0150`). Uncommitted build
+  or project configuration changes do not affect this selection. A Git
+  scope failure exits with status `2` (`REQ-3203`, `REQ-8202`,
+  `REQ-8216`, `REQ-8854`).
 - **`--config <PATH>`**: Uses the named configuration file for every
   target, including standard input. Otherwise each target searches its
   directory and ancestors, then the user configuration (`SPC-0770`,
-  `REQ-8853`).
+  `REQ-8853`). Whole-document formatting uses the resolved
+  `trim_trailing_whitespace`, `insert_final_newline`, and
+  `trim_final_newlines` properties for both files and standard input
+  (`SPC-0340`).
 - **`--organize-imports`**: Runs the `OrganizeImports` edit (`SPC-0370`)
   on every selected Java and Kotlin file, with the file's resolved
   import layout, and formats the organized text, so `--check` and
@@ -1819,15 +1822,16 @@ Workspace file discovery is implemented in
    prunes non-`java`/`kotlin` subdirectories directly under `src/main/`
    and `src/test/`, and excludes build scripts (`*.gradle`,
    `*.gradle.kts`, `pom.xml`, `gradle.properties`).
-3. **VFS exclusions:** `Vfs::populate_from_walk_trusted` skips
-   exclusions for paths under trusted synced source roots and otherwise
-   applies `ExclusionSet::default`, which excludes built-in build/tool
-   directories (`build/`, `target/`, `.gradle/`, `node_modules/`,
-   `.idea/`, `.git/`, `out/`, `bin/`, `.vlie/`, `*.class`, `*.jar`,
-   `*.war`) while explicitly admitting generated-source subtrees
+3. **VFS exclusions:** `DiskReader::admits` skips exclusions for paths
+   under trusted synced source roots and otherwise applies
+   `ExclusionSet`, which excludes built-in build/tool directories
+   (`build/`, `target/`, `.gradle/`, `node_modules/`, `.idea/`, `.git/`,
+   `out/`, `bin/`, `.vlie/`, `*.class`, `*.jar`, `*.war`) while
+   explicitly admitting generated-source subtrees
    (`target/generated-sources/`, `target/generated-test-sources/`,
    `build/generated/`, `build/generated-src/`). Workspace discovery does
-   not load `.gitignore` files or apply `[project].exclude`.
+   not yet load `.gitignore` or `.vlieignore` files or apply
+   `[project].exclude` (`REQ-1090`, tracked by `#484`).
 
 ### Exit codes
 

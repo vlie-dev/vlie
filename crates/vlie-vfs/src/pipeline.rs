@@ -10,13 +10,13 @@
 //! The pipeline processes events on the VFS writer thread (LSP main loop in LSP mode).
 //! Watcher and scanner threads only push to channels; the main loop drains them.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{
     Arc,
-    atomic::{AtomicU32, AtomicU64, Ordering},
+    atomic::{AtomicU64, Ordering},
     mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError},
 };
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use vlie_common::ContentHash;
 
@@ -48,11 +48,6 @@ pub struct PipelineMetrics {
     /// [`DiskSender`] of the pipeline's channel.
     pub events_dropped_backpressure: Arc<AtomicU64>,
     pub events_applied: AtomicU64,
-    pub protocol_violations: AtomicU64,
-    pub watcher_restarts: AtomicU64,
-    pub last_batch_duration_ms: AtomicU64,
-    pub active_overlays: AtomicU32,
-    pub total_files: AtomicU32,
 }
 
 impl PipelineMetrics {
@@ -62,18 +57,7 @@ impl PipelineMetrics {
             events_deduplicated: AtomicU64::new(0),
             events_dropped_backpressure,
             events_applied: AtomicU64::new(0),
-            protocol_violations: AtomicU64::new(0),
-            watcher_restarts: AtomicU64::new(0),
-            last_batch_duration_ms: AtomicU64::new(0),
-            active_overlays: AtomicU32::new(0),
-            total_files: AtomicU32::new(0),
         }
-    }
-}
-
-impl Default for PipelineMetrics {
-    fn default() -> Self {
-        Self::new(Arc::default())
     }
 }
 
@@ -125,31 +109,7 @@ impl ChangePipeline {
         source_roots: SourceRootRegistry,
         debouncer: Debouncer,
     ) -> (Self, PipelineSenders) {
-        Self::with_channel(
-            vfs,
-            source_roots,
-            debouncer,
-            disk_channel(DISK_EVENT_CHANNEL_CAPACITY),
-        )
-    }
-
-    /// Construct the pipeline over an existing disk channel, such as a
-    /// smaller one a test fills.
-    pub fn with_disk_channel(
-        vfs: Vfs,
-        source_roots: SourceRootRegistry,
-        debouncer: Debouncer,
-        channel: (DiskSender, DiskReceiver),
-    ) -> (Self, PipelineSenders) {
-        Self::with_channel(vfs, source_roots, debouncer, channel)
-    }
-
-    fn with_channel(
-        vfs: Vfs,
-        source_roots: SourceRootRegistry,
-        debouncer: Debouncer,
-        (disk_tx, disk_rx): (DiskSender, DiskReceiver),
-    ) -> (Self, PipelineSenders) {
+        let (disk_tx, disk_rx) = disk_channel(DISK_EVENT_CHANNEL_CAPACITY);
         let (overlay_tx, overlay_rx) = mpsc::channel();
         let overlay_tx = OverlaySender::new(overlay_tx, disk_tx.clone());
         let (snapshot_request_tx, snapshot_rx) = mpsc::sync_channel::<SnapshotRequest>(16);
@@ -180,16 +140,6 @@ impl ChangePipeline {
     /// Returns the [`Debouncer`] configuration used for disk event batching.
     pub fn debouncer(&self) -> Debouncer {
         self.debouncer
-    }
-
-    /// Returns a bounded, counted sender for disk events (watcher/scanner threads).
-    pub fn disk_sender(&self) -> DiskSender {
-        self.disk_tx.clone()
-    }
-
-    /// Returns an unbounded sender for overlay events (LSP handlers on other threads).
-    pub fn overlay_sender(&self) -> OverlaySender {
-        self.overlay_tx.clone()
     }
 
     /// Returns a shared reference to the pipeline metrics.
@@ -236,8 +186,6 @@ impl ChangePipeline {
     /// requests from the background scanner are answered at least every
     /// 50 ms while the call waits.
     pub fn process(&mut self) -> Vec<ValidatedChange> {
-        let start = Instant::now();
-
         self.handle_snapshot_requests();
         self.drain_overlays();
         self.gather_ready_disk_events();
@@ -249,13 +197,6 @@ impl ChangePipeline {
             self.process_disk_batch(&batch);
         }
         self.handle_snapshot_requests();
-
-        self.metrics
-            .last_batch_duration_ms
-            .store(start.elapsed().as_millis() as u64, Ordering::Relaxed);
-        self.metrics
-            .total_files
-            .store(self.vfs.file_count() as u32, Ordering::Relaxed);
 
         std::mem::take(&mut self.pending)
     }
@@ -275,10 +216,6 @@ impl ChangePipeline {
             self.process_disk_batch(&batch);
         }
 
-        self.metrics
-            .total_files
-            .store(self.vfs.file_count() as u32, Ordering::Relaxed);
-
         std::mem::take(&mut self.pending)
     }
 
@@ -289,8 +226,8 @@ impl ChangePipeline {
             self.metrics.events_received.fetch_add(1, Ordering::Relaxed);
             if let Some(change) = self.apply_overlay(edit) {
                 self.pending.push(change);
+                self.metrics.events_applied.fetch_add(1, Ordering::Relaxed);
             }
-            self.metrics.events_applied.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -299,9 +236,13 @@ impl ChangePipeline {
     /// marker an overlay left is honored by draining the overlays, so an
     /// overlay sent after the call's first look at them still returns now.
     fn gather_ready_disk_events(&mut self) {
+        let mut now = None;
         for _ in 0..DISK_EVENT_CHANNEL_CAPACITY {
             match self.disk_rx.try_recv() {
-                Ok(DiskItem::Event(event)) => self.batch.push(event, Instant::now()),
+                Ok(DiskItem::Event(event)) => {
+                    let now = *now.get_or_insert_with(Instant::now);
+                    self.batch.push(event, now);
+                }
                 Ok(DiskItem::Wake) => self.drain_overlays(),
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
@@ -354,7 +295,10 @@ impl ChangePipeline {
         match edit {
             OverlayEdit::Set { file, content } => {
                 let file = self.vfs.file_of(file);
-                self.vfs.set_overlay(file, Arc::clone(&content));
+                if !self.vfs.set_overlay(file, Arc::clone(&content)) {
+                    tracing::warn!(?file, "overlay edit for an unregistered VFS file");
+                    return None;
+                }
                 Some(ValidatedChange {
                     file,
                     new_hash: ContentHash::of(&content),
@@ -369,13 +313,20 @@ impl ChangePipeline {
             OverlayEdit::Clear { file } => {
                 let file = self.vfs.file_of(file);
                 let kind = match self.vfs.remove_overlay(file) {
-                    Ok(crate::OverlayRemoval::Reloaded(_)) => ChangeKind::Modified,
-                    Ok(crate::OverlayRemoval::Deleted | crate::OverlayRemoval::TooLarge) => {
+                    Ok(crate::OverlayRemoval::Reloaded) => ChangeKind::Modified,
+                    Ok(crate::OverlayRemoval::Deleted) => ChangeKind::Deleted,
+                    Ok(crate::OverlayRemoval::TooLarge) => {
+                        self.vfs.mark_deleted(file);
                         ChangeKind::Deleted
                     }
                     Ok(crate::OverlayRemoval::NotOpen) => return None,
                     Err(error) => {
-                        tracing::warn!(%error, "a closed overlay could not be read from disk");
+                        tracing::warn!(
+                            ?file,
+                            path = %self.vfs.file_path(file).display(),
+                            %error,
+                            "a closed overlay could not be read from disk"
+                        );
                         return None;
                     }
                 };
@@ -431,37 +382,9 @@ impl ChangePipeline {
         self.metrics
             .events_applied
             .fetch_add(validation.changes.len() as u64, Ordering::Relaxed);
+        for path in validation.unread {
+            tracing::warn!(path = %path.display(), "could not validate a disk change");
+        }
         self.pending.extend(validation.changes);
-    }
-}
-
-/// Sentinel file health check: periodically touches `.bonaire/cache/.sentinel`
-/// so a dedicated watcher can detect if the main watcher has died.
-pub struct SentinelChecker {
-    sentinel_path: PathBuf,
-}
-
-impl SentinelChecker {
-    /// Create a checker that manages `.bonaire/cache/.sentinel` under `workspace_root`.
-    pub fn new(workspace_root: &Path) -> Self {
-        Self {
-            sentinel_path: workspace_root
-                .join(".bonaire")
-                .join("cache")
-                .join(".sentinel"),
-        }
-    }
-
-    /// Touch the sentinel file. Called from the VFS writer loop every ~30s.
-    pub fn touch(&self) {
-        if let Some(parent) = self.sentinel_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&self.sentinel_path)
-            .and_then(|f| f.set_modified(SystemTime::now()));
     }
 }

@@ -63,7 +63,8 @@ requests, cancellation, and internal failures.
   crates/vlie-service/src/diagnostics.rs,
   crates/vlied/src/diagnostics/tests.rs,
   crates/vlied/src/fmt/organize.rs, crates/vlied/src/output/tests.rs,
-  crates/vlied/src/watch/session.rs]
+  crates/vlied/src/watch/session.rs,
+  crates/vlie-lsp/src/delivery/pull.rs]
 
 When one diagnostic category panics, the service layer MUST return the
 diagnostics of the categories that completed and mark the response

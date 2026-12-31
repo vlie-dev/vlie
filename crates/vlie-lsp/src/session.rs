@@ -218,7 +218,7 @@ impl SessionEndpoint {
         let admitted = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let running = admitted.clone();
         let context = vlie_common::context::current();
-        crate::executor::workspace_turn(&client, move |state| {
+        let turn = crate::executor::workspace_turn(&client, move |state| {
             running.store(true, std::sync::atomic::Ordering::Release);
             if cancelled.is_cancelled() {
                 let _ = sender.send(Err(SessionError::Cancelled));
@@ -254,7 +254,11 @@ impl SessionEndpoint {
             let _ = sender.send(answer);
         })
         .map_err(|_| SessionError::Closed)?;
-        Ok(Pending { receiver, admitted })
+        Ok(Pending {
+            receiver,
+            admitted,
+            _turn: turn,
+        })
     }
 }
 
@@ -262,6 +266,7 @@ impl SessionEndpoint {
 struct Pending<T> {
     receiver: mpsc::Receiver<Result<T, SessionError>>,
     admitted: Arc<std::sync::atomic::AtomicBool>,
+    _turn: crate::executor::PendingTurn,
 }
 
 impl<T> Pending<T> {
@@ -574,7 +579,6 @@ impl ServerState {
         let layout = private.then(|| self.workspace.layout.clone());
         // Selecting the text can change the revision, so both are read again
         // once it stands.
-        let gate = self.workspace.gates.mark();
         let mut snapshot = self.with_workspace(source, floor, |view| {
             let db = if private {
                 view.db.rebuild_into(VlieDatabase::new())
@@ -591,7 +595,7 @@ impl ServerState {
                 warnings: view.warnings.to_vec(),
                 revision: 0,
                 private: layout,
-                gate,
+                gate: GateMark::default(),
             }
         })?;
         snapshot.layout = self.workspace.layout.clone();
@@ -648,7 +652,8 @@ impl ServerState {
             .iter()
             .find(|folder| Vfs::canonical_path(folder) == canonical)
             .ok_or(SessionError::Closed)?;
-        let trusted = vlie_project::is_workspace_trusted(&canonical);
+        let trusted =
+            vlie_project::is_workspace_trusted_in(&canonical, self.trust_config_dir.as_deref());
         // The editor and the command may name the folder by different paths.
         let of_folder = self
             .workspace
@@ -707,12 +712,7 @@ impl ServerState {
         let mut restore = Vec::new();
         let mut disk = Vec::new();
         let mut missing = rustc_hash::FxHashSet::default();
-        let open: Vec<_> = self
-            .workspace
-            .vfs
-            .all_files()
-            .filter(|&file| self.workspace.vfs.has_overlay(file))
-            .collect();
+        let open: Vec<_> = self.workspace.vfs.overlay_files().collect();
         for file in open {
             let path = self.workspace.vfs.file_path(file).to_path_buf();
             let Some(input) = self.workspace.db.lookup_file(file) else {

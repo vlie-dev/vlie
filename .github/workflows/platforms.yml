@@ -75,6 +75,10 @@ jobs:
       - run: |
           cargo test --locked -p vlie-common --lib path::
       - run: |
+          cargo test --locked -p vlie-common --lib filesystem::
+      - run: cargo test --locked -p vlie-vfs --test confined_reader
+      - run: cargo test --locked -p vlie-workspace --test confined_writer
+      - run: |
           cargo test --locked -p vlie-project --test it path_map::
       - run: |
           cargo test --locked -p vlie-analysis --lib configuration::

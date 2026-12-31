@@ -611,7 +611,12 @@ impl TargetVersions {
 /// `"1.8.0_402"`, as Java itself numbers them. `None` without a readable
 /// `release` file.
 pub fn jdk_feature_version(home: &std::path::Path) -> Option<u32> {
-    let release = std::fs::read_to_string(home.join("release")).ok()?;
+    use std::io::Read as _;
+    let mut release = String::new();
+    crate::filesystem::open_read(&home.join("release"))
+        .ok()?
+        .read_to_string(&mut release)
+        .ok()?;
     let version = release
         .lines()
         .find_map(|l| l.strip_prefix("JAVA_VERSION="))?

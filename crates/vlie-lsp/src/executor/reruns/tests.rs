@@ -216,6 +216,101 @@ fn a_cancelled_request_takes_no_snapshot_at_its_turn() {
     assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 }
 
+/// Canceling an index wait releases its captured preparation immediately,
+/// even while the scan is still running.
+#[test]
+fn a_cancelled_parked_run_releases_its_captures() {
+    let mut state = ServerState::for_test();
+    state.workspace.rebuilds.reloaded();
+    let captured = Arc::new(());
+    let owned = captured.clone();
+    let wanted = SnapshotWanted::new(true, false, move |_| drop(owned));
+    let pending = wanted.pending();
+    take_turn(&mut state, wanted);
+    assert_eq!(Arc::strong_count(&captured), 2);
+    drop(pending);
+    assert_eq!(Arc::strong_count(&captured), 1);
+    assert!(!state.workspace.rebuilds.waiting[0].wanted.is_pending());
+}
+
+/// A peer that completes indexing must not prepare another connection's
+/// work with the peer's settings and position encoding.
+#[test]
+fn a_parked_run_never_executes_on_the_indexing_peer() {
+    let mut origin = ServerState::for_test();
+    let mut peer = ServerState::for_test();
+    origin.workspace.rebuilds.reloaded();
+    let prepared = Arc::new(AtomicUsize::new(0));
+    let counted = prepared.clone();
+    let prepare = move |_: &ServerState| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        |_: &VlieDatabase| ()
+    };
+    let (sender, receiver) = oneshot::channel();
+    let wanted = wanted_run(
+        sender,
+        SnapshotVersion::current(&origin),
+        Reruns::TO_COMPLETION,
+        StartKind::Initial,
+        Arc::new(prepare),
+        Lease::default(),
+    );
+    take_turn(&mut origin, wanted);
+    std::mem::swap(&mut origin.workspace, &mut peer.workspace);
+    indexed(&mut peer);
+    assert_eq!(prepared.load(Ordering::SeqCst), 0);
+    // The test origin's connection is closed, so its work is discarded.
+    assert!(receiver.blocking_recv().is_err());
+}
+
+/// Revision counts are local to a workspace actor. Two actors at the same
+/// counts cannot accept each other's deferred snapshot asks.
+#[test]
+fn a_deferred_run_is_refused_after_a_workspace_change() {
+    let original = ServerState::for_test();
+    let mut replacement = ServerState::for_test();
+    assert_eq!(
+        SnapshotVersion::current(&original),
+        SnapshotVersion::current(&replacement),
+    );
+    let (sender, receiver) = oneshot::channel();
+    let mut wanted = wanted_run(
+        sender,
+        SnapshotVersion::current(&original),
+        Reruns::AFTER_EDITS,
+        StartKind::Initial,
+        Arc::new(|_: &ServerState| |_: &VlieDatabase| ()),
+        Lease::default(),
+    );
+    let route = SnapshotRoute::new(&original);
+    wanted.workspace = Some(route.workspace);
+    take_turn(&mut replacement, wanted);
+    assert!(receiver.blocking_recv().is_err());
+    assert_eq!(replacement.workspace.db.outstanding_snapshots(), 0);
+}
+
+/// The same preparation panic is a request failure even when the work
+/// arrived as a deferred event instead of synchronous dispatch.
+#[tokio::test]
+async fn deferred_preparation_panics_report_a_request_failure() {
+    let mut state = ServerState::for_test();
+    let (sender, receiver) = oneshot::channel();
+    let wanted = wanted_run(
+        sender,
+        SnapshotVersion::current(&state),
+        Reruns::AFTER_EDITS,
+        StartKind::Initial,
+        Arc::new(|_: &ServerState| -> fn(&VlieDatabase) { panic!("broken preparation") }),
+        Lease::default(),
+    );
+    take_turn(&mut state, wanted);
+    let Ok(Rerun::Started { run, .. }) = receiver.await else {
+        panic!("the preparation failure did not reach the request");
+    };
+    assert!(matches!(run.await, Run::Panicked(message) if message.contains("broken preparation")));
+    assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
+}
+
 /// REQ-9865: a run to completion that asks while the workspace is
 /// indexed waits with no snapshot, and prepares its work from the
 /// server state once the indexing ends.

@@ -45,6 +45,11 @@ classpath archive for symbols and attached sources for text.
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[textDocument/documentSymbol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_documentSymbol),
+[workspace/symbol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_symbol),
+[workspaceSymbol/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_symbolResolve).
+
 This specification owns Vlie's in-memory and persisted workspace
 indexes: the FST declaration index behind `workspace/symbol`, the index
 of top-level Kotlin declarations by name and by extension receiver, the
@@ -784,6 +789,9 @@ on them and not on what the store last persisted.
   declaration.
 
 ### Trigram text search (`crates/vlie-service/src/text_search.rs`)
+
+The LSP adapter resolves each matched archive document once per request,
+sharing its text and location conversion across all matches.
 
 - **`file_trigrams`**: Computes the sorted, deduplicated set of
   ASCII-lowercased byte trigrams (`TrigramSet(Box<[u32]>)`) over a

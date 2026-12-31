@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rustc_hash::FxHashMap;
+
 /// Identifies a source root (a directory tree with a shared durability classification).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SourceRootId(pub u32);
@@ -38,33 +40,31 @@ pub enum FileDurability {
 /// Populated during startup from the project model. The `classify` method
 /// is the sole input to durability determination in the change pipeline.
 pub struct SourceRootRegistry {
-    /// Sorted longest-first so the first match is the most specific root.
-    roots: Vec<(PathBuf, SourceRootId, FileDurability)>,
+    /// The first registered classification of each canonical root or alias.
+    roots: FxHashMap<PathBuf, (SourceRootId, FileDurability)>,
 }
 
 impl SourceRootRegistry {
     /// Create an empty registry.
     pub fn new() -> Self {
-        Self { roots: Vec::new() }
+        Self {
+            roots: FxHashMap::default(),
+        }
     }
 
     /// Register a source root with a durability classification.
     pub fn add(&mut self, path: PathBuf, id: SourceRootId, durability: FileDurability) {
         let canonical = crate::Vfs::canonical_path(&path);
         if canonical != path {
-            self.roots.push((canonical, id, durability));
+            self.roots.entry(canonical).or_insert((id, durability));
         }
-        self.roots.push((path, id, durability));
-        self.roots
-            .sort_by_key(|b| std::cmp::Reverse(b.0.as_os_str().len()));
+        self.roots.entry(path).or_insert((id, durability));
     }
 
     /// Determine which source root a file belongs to (longest prefix match).
     pub fn classify(&self, path: &Path) -> Option<(SourceRootId, FileDurability)> {
-        self.roots
-            .iter()
-            .find(|(root_path, _, _)| path.starts_with(root_path))
-            .map(|(_, id, dur)| (*id, *dur))
+        path.ancestors()
+            .find_map(|ancestor| self.roots.get(ancestor).copied())
     }
 }
 
@@ -77,6 +77,34 @@ impl Default for SourceRootRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_source_root_lookup_keeps_first_match_and_component_boundaries() {
+        let mut registry = SourceRootRegistry::new();
+        registry.add(
+            PathBuf::from("/project/src"),
+            SourceRootId::new(1),
+            FileDurability::High,
+        );
+        registry.add(
+            PathBuf::from("/project/src"),
+            SourceRootId::new(2),
+            FileDurability::Low,
+        );
+        registry.add(
+            PathBuf::from("/project"),
+            SourceRootId::new(3),
+            FileDurability::Medium,
+        );
+        assert_eq!(
+            registry.classify(Path::new("/project/src/A.kt")),
+            Some((SourceRootId::new(1), FileDurability::High))
+        );
+        assert_eq!(
+            registry.classify(Path::new("/project/src-other/B.java")),
+            Some((SourceRootId::new(3), FileDurability::Medium))
+        );
+    }
 
     #[test]
     fn classify_longest_prefix() {

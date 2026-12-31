@@ -74,6 +74,7 @@ impl VlieDatabase {
         }
         self.copy_singletons(&mut fresh);
         fresh.extension_host = Arc::clone(&self.extension_host);
+        fresh.library_cache_lease = self.library_cache_lease.clone();
         fresh
     }
 

@@ -170,7 +170,10 @@ fn generate_missed_sources(
         .map(|i| {
             reactor[i].dir.strip_prefix(root).map_or_else(
                 |_| ".".into(),
-                |p| p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"),
+                |p| {
+                    let s = p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+                    if s.is_empty() { ".".into() } else { s }
+                },
             )
         })
         .collect();

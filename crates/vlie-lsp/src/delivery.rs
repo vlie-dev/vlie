@@ -12,6 +12,9 @@
 //! REQ-9856).
 
 mod batch;
+mod configuration;
+mod documents;
+mod pull;
 mod push;
 #[cfg(test)]
 mod scope_tests;
@@ -23,33 +26,27 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use async_lsp::ResponseError;
-use gen_lsp_types::{
-    DocumentDiagnosticReport, DocumentDiagnosticRequest, FullDocumentDiagnosticReport,
-    ProgressNotification, ProgressParams, PublishDiagnosticsNotification, PublishDiagnosticsParams,
-    RelatedFullDocumentDiagnosticReport, RelatedUnchangedDocumentDiagnosticReport,
-    UnchangedDocumentDiagnosticReport, Uri, WorkspaceDiagnosticParams, WorkspaceDiagnosticReport,
-    WorkspaceDiagnosticReportPartialResult, WorkspaceDiagnosticRequest,
-    WorkspaceDocumentDiagnosticReport, WorkspaceFullDocumentDiagnosticReport,
-    WorkspaceUnchangedDocumentDiagnosticReport,
-};
+use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_analysis::DriverEvent;
 use vlie_common::FileId;
-use vlie_salsa::{Db, VlieDatabase};
+use vlie_salsa::VlieDatabase;
 
 use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
-use crate::diagnostics::{FileReport, Rendering, descriptor_reports_in, file_diagnostics};
-use crate::executor::{on_snapshot_prepared, on_snapshot_resuming};
+use crate::diagnostics::{FileReport, Rendering, file_diagnostics};
+use crate::partial::PartialSender;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
 
-use vlie_service::diagnostics::{CachedReport, Demand, DiagnosticCache, DiagnosticScope};
-
 pub(crate) use self::batch::analysis_jobs;
 use self::batch::{Analyzed, Batch, Target};
+pub(crate) use self::configuration::configuration_notices;
+pub use self::documents::{did_save, document_changed, document_opened, will_save};
 use self::push::{Publish, publish};
+
+/// The identifier used by both diagnostic capability registration and pulls.
+pub(crate) const DIAGNOSTIC_IDENTIFIER: &str = "vlie";
 
 /// How long the server waits after the last edit before it pushes.
 const DEBOUNCE: Duration = Duration::from_millis(200);
@@ -79,6 +76,8 @@ pub struct Delivery {
     /// Configuration changes invalidate push jobs without cancelling an
     /// edit's outstanding usage collection debounce.
     debounce: u64,
+    /// A single timer task, reset by the latest edit generation.
+    debounce_reset: Option<tokio::sync::watch::Sender<u64>>,
     last_active: Option<FileId>,
     /// Retain the published URI across close so a deletion can clear it.
     prior_diagnostics: BTreeMap<FileId, Uri>,
@@ -98,6 +97,14 @@ pub struct Delivery {
     saved_declarations: FxHashMap<FileId, vlie_service::DeclarationHash>,
 }
 
+#[cfg(test)]
+impl Delivery {
+    /// The build files the stale-model diagnostic goes on.
+    pub(crate) fn stale(&self) -> &BTreeSet<std::path::PathBuf> {
+        &self.stale
+    }
+}
+
 /// The push debounce for `generation` elapsed.
 struct DebounceElapsed(u64);
 
@@ -109,11 +116,7 @@ impl Delivery {
         self.mode = if pull { Mode::Pull } else { Mode::Push };
         self.rendering = Rendering {
             encoding,
-            markup: if pull {
-                negotiated.pull_markup
-            } else {
-                negotiated.publish_markup
-            },
+            markup: pull && negotiated.pull_markup,
         };
     }
 
@@ -133,119 +136,6 @@ pub(crate) fn delivered_views(state: &ServerState, file: FileId) -> Vec<FileId> 
     } else {
         Vec::new()
     }
-}
-
-/// A document opened: compute its diagnostics at once, bypassing the edit
-/// debounce (REQ-8797), and record its declarations for later refresh checks.
-/// An open that `mutated` the database cancels every in-flight publish job
-/// without a rerun, so push publishes every open document again, and requests
-/// [`Cause::FilesChanged`](crate::refresh::Cause::FilesChanged) so pull
-/// clients and cross-file features refresh dependent open documents
-/// (REQ-9927). An open that leaves the database unchanged publishes the opened
-/// document before rechecking closed files with prior diagnostics.
-pub fn document_opened(state: &mut ServerState, file: FileId, mutated: bool) {
-    state.delivery.last_active = Some(file);
-    if state.delivery.mode == Mode::Push
-        && let Some(hash) = declaration_hash(state, file)
-    {
-        state.delivery.saved_declarations.insert(file, hash);
-    }
-    match state.delivery.mode {
-        Mode::Push if mutated => publish(state, Publish::All),
-        Mode::Push => publish(state, Publish::Opened(file)),
-        // Warming the memo is all a pull client can use before it asks
-        // (REQ-9858).
-        Mode::Pull => warm(state, file),
-    }
-    if mutated {
-        configuration_notices(state);
-        crate::refresh::request(state, crate::refresh::Cause::FilesChanged);
-    }
-    crate::refresh::document_opened(state, file);
-}
-
-/// A document changed: the debounce starts again, for push to publish and
-/// for fresh usage counts once edits pause (REQ-3988). An edit that changes
-/// declarations can change other files, so it asks a pull client to pull
-/// again through the refresh dispatcher (REQ-9857).
-pub fn document_changed(state: &mut ServerState, file: FileId) {
-    state.delivery.last_active = Some(file);
-    state.workspace.usages.edited();
-    schedule(state);
-    crate::refresh::document_changed(state, file);
-}
-
-/// `willSave` computes the saved document at once (REQ-9832).
-pub fn will_save(state: &mut ServerState, file: FileId) {
-    state.delivery.last_active = Some(file);
-    match state.delivery.mode {
-        Mode::Push => publish(state, Publish::WillSave(file)),
-        // Warming the memo is all a pull client can use before it asks.
-        Mode::Pull => warm(state, file),
-    }
-}
-
-/// `didSave` recomputes the other open documents that depend on the saved
-/// one, without the debounce (REQ-9830): in push mode, the open documents
-/// whose compilation sees the saved file's, and only when the save changed
-/// the saved file's declarations since the others were last published
-/// against them, because an edit inside a body changes no other file's
-/// diagnostics.
-pub fn did_save(state: &mut ServerState, file: FileId) {
-    state.delivery.last_active = Some(file);
-    if state.delivery.mode == Mode::Push {
-        let republished = republished_on_save(state, file);
-        if !republished.is_empty() {
-            publish(state, Publish::Selected(std::sync::Arc::new(republished)));
-        }
-    }
-    crate::refresh::document_changed(state, file);
-}
-
-/// The other open documents a save of `file` republishes, as [`did_save`]
-/// decides them, recording `file`'s declaration hash as the one they are
-/// published against: none when the hash is the one recorded last.
-fn republished_on_save(state: &mut ServerState, file: FileId) -> FxHashSet<FileId> {
-    let Some(hash) = declaration_hash(state, file) else {
-        return FxHashSet::default();
-    };
-    if state.delivery.saved_declarations.insert(file, hash) == Some(hash) {
-        return FxHashSet::default();
-    }
-    let mut republished = dependents(state, file);
-    republished.remove(&file);
-    republished
-}
-
-/// The declaration hash of the open document `file`, or `None` when the
-/// database doesn't hold it.
-fn declaration_hash(state: &ServerState, file: FileId) -> Option<vlie_service::DeclarationHash> {
-    let source = state.workspace.db.lookup_file(file)?;
-    Some(vlie_service::file_declaration_hash(
-        &state.workspace.db,
-        source,
-    ))
-}
-
-/// The open documents whose diagnostics can read `file`'s declarations: a
-/// document any of whose compilation views is one of `file`'s views'
-/// compilations, or depends on one. A view of no compilation reads as its
-/// module's `main`, or the whole workspace where the module has none, and
-/// every document can read a `file` of no compilation.
-fn dependents(state: &ServerState, file: FileId) -> FxHashSet<FileId> {
-    let saved = state.workspace.vfs.ids_of(file);
-    state
-        .open
-        .values()
-        .map(|doc| doc.file)
-        .filter(|&other| {
-            state.workspace.vfs.ids_of(other).iter().any(|&from| {
-                saved.iter().any(|&declaring| {
-                    vlie_def::compilation_sees(&state.workspace.db, from, declaring)
-                })
-            })
-        })
-        .collect()
 }
 
 /// The `.vlie.toml` configuration changed, which can change any file's
@@ -279,123 +169,6 @@ pub fn files_changed(state: &mut ServerState) {
 pub(crate) fn indexed_descriptors(state: &mut ServerState) {
     if state.delivery.mode == Mode::Push {
         publish(state, Publish::All);
-    }
-}
-
-/// Notify the client once per active configuration fault without a descriptor.
-pub(crate) fn configuration_notices(state: &mut ServerState) {
-    if state.workspace.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
-        return;
-    }
-    crate::executor::spawn_job(
-        state,
-        "configuration diagnostics",
-        crate::executor::Reruns::ALWAYS,
-        |db| ConfigurationNotices(descriptorless_configuration(db)),
-    );
-}
-
-fn descriptorless_configuration(db: &VlieDatabase) -> Vec<vlie_common::Diagnostic> {
-    let default_root = db
-        .diagnostics_configs()
-        .first()
-        .map(|(root, _)| vlie_common::path_from_logical(root.as_str()));
-    let mut by_fallback: BTreeMap<std::path::PathBuf, Vec<(usize, vlie_common::Diagnostic)>> =
-        BTreeMap::new();
-    let mut unattributed = Vec::new();
-    for (position, found) in vlie_analysis::configuration_diagnostics(db)
-        .into_iter()
-        .enumerate()
-    {
-        let has_descriptor = found.module.as_ref().is_some_and(|module| {
-            db.compiler_options()
-                .is_some_and(|options| options.descriptors(db).contains_key(module))
-        });
-        if has_descriptor {
-            continue;
-        }
-        let fallback_root = match found.diagnostic.kind {
-            vlie_common::DiagnosticKind::IncompleteClasspath
-            | vlie_common::DiagnosticKind::MissingPlatformLibrary => {
-                found.diagnostic.args.first().map(std::path::PathBuf::from)
-            }
-            _ => None,
-        }
-        .or_else(|| default_root.clone());
-        match fallback_root {
-            Some(root) => {
-                let fallback = root.join(".vlie/project.json");
-                by_fallback
-                    .entry(fallback)
-                    .or_default()
-                    .push((position, found.diagnostic));
-            }
-            None => unattributed.push((position, found.diagnostic)),
-        }
-    }
-    let mut kept = unattributed;
-    for (fallback, mut items) in by_fallback {
-        if let Some(mut remaining) = vlie_salsa::diagnostics_config_for_path(db, &fallback)
-            .and_then(|config| config.baseline(db))
-            .and_then(|baseline| baseline.file_matcher(&fallback))
-        {
-            let mut order: Vec<usize> = (0..items.len()).collect();
-            order.sort_by(|&a, &b| {
-                let (da, db_diag) = (&items[a].1, &items[b].1);
-                da.code()
-                    .cmp(db_diag.code())
-                    .then_with(|| da.message().cmp(&db_diag.message()))
-            });
-            let mut keep = vec![true; items.len()];
-            for index in order {
-                let diagnostic = &items[index].1;
-                if remaining.suppress(diagnostic.code(), &diagnostic.message()) {
-                    keep[index] = false;
-                }
-            }
-            let mut keep = keep.into_iter();
-            items.retain(|_| keep.next() == Some(true));
-        }
-        kept.extend(items);
-    }
-    kept.sort_unstable_by_key(|(position, _)| *position);
-    kept.into_iter().map(|(_, diagnostic)| diagnostic).collect()
-}
-
-struct ConfigurationNotices(Vec<vlie_common::Diagnostic>);
-
-fn newly_active_configuration(
-    active_notices: &mut FxHashSet<String>,
-    notices: ConfigurationNotices,
-) -> Vec<vlie_common::Diagnostic> {
-    let mut active = FxHashSet::default();
-    let new = notices
-        .0
-        .into_iter()
-        .filter(|diagnostic| {
-            let detail = if diagnostic.kind == vlie_common::DiagnosticKind::MissingPlatformLibrary {
-                diagnostic.args[1].as_str()
-            } else {
-                ""
-            };
-            let key = format!("{}:{}:{detail}", diagnostic.code(), diagnostic.args[0]);
-            active.insert(key.clone()) && !active_notices.contains(&key)
-        })
-        .collect();
-    *active_notices = active;
-    new
-}
-
-fn show_configuration_notices(state: &mut ServerState, notices: ConfigurationNotices) {
-    if state.workspace.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
-        return;
-    }
-    for diagnostic in newly_active_configuration(&mut state.delivery.configuration_notices, notices)
-    {
-        crate::window::show_warning(
-            &state.client,
-            format!("{}: {}", diagnostic.code(), diagnostic.message()),
-        );
     }
 }
 
@@ -466,10 +239,7 @@ pub fn document_closed(state: &mut ServerState, file: FileId, uri: Uri) {
         let republish = uri::to_path(&uri).is_some_and(|path| {
             delivery.published_descriptors.remove(&path).is_some()
                 || crate::disk_sync::is_build_file(&path)
-                || delivery
-                    .stale
-                    .iter()
-                    .any(|stale| crate::diagnostics::same_file(stale, &path))
+                || delivery.stale.contains(state.workspace.vfs.file_path(file))
         });
         clear(&state.client, uri);
         if !in_working_set {
@@ -505,10 +275,36 @@ fn schedule(state: &mut ServerState) {
     state.delivery.generation += 1;
     let generation = state.delivery.generation;
     state.delivery.debounce = generation;
+    if state
+        .delivery
+        .debounce_reset
+        .as_ref()
+        .is_some_and(|sender| sender.send(generation).is_ok())
+    {
+        return;
+    }
+    let (sender, mut resets) = tokio::sync::watch::channel(generation);
+    state.delivery.debounce_reset = Some(sender);
     let client = state.client.clone();
     vlie_common::context::spawn(async move {
-        tokio::time::sleep(DEBOUNCE).await;
-        let _ = client.emit(DebounceElapsed(generation));
+        loop {
+            let generation = *resets.borrow_and_update();
+            tokio::select! {
+                biased;
+                changed = resets.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                }
+                () = tokio::time::sleep(DEBOUNCE) => {
+                    if client.emit(DebounceElapsed(generation)).is_err()
+                        || resets.changed().await.is_err()
+                    {
+                        return;
+                    }
+                }
+            }
+        }
     });
 }
 
@@ -574,570 +370,72 @@ fn sources(db: &vlie_salsa::VlieDatabase, views: &[FileId]) -> Option<Vec<vlie_s
     (!sources.is_empty()).then_some(sources)
 }
 
-/// The work of a pull of the document `uri` names, taken from `state` when
-/// its run starts, so a pull that waited analyzes only what delivery still
-/// admits.
-fn document_pull(
-    state: &ServerState,
-    uri: &Uri,
-) -> impl FnOnce(&VlieDatabase) -> Option<FileReport> + Send + 'static + use<> {
-    let path = uri::to_path(uri);
-    let views = path
-        .as_ref()
-        .and_then(|path| state.workspace.vfs.lookup(path))
-        .map(|file| delivered_views(state, file))
-        .unwrap_or_default();
-    let rendering = state.delivery.rendering;
-    let uris = state.uri_mapper();
-    let stale = state.delivery.stale.clone();
-    let working_sets = state.workspace.working_sets.module_selection();
-    move |db| {
-        let mut descriptors = descriptor_reports_in(db, rendering, &stale, &working_sets);
-        let Some(sources) = sources(db, &views) else {
-            // A build descriptor reports its module's compilation
-            // (REQ-9997).
-            return descriptors.take(path.as_ref()?);
-        };
-        let mut report = file_diagnostics(db, &sources, rendering, &uris);
-        if let Some(path) = &path {
-            descriptors.merge_into(path, &mut report);
-        }
-        Some(report)
-    }
-}
-
-fn into_document_report(
-    report: Option<FileReport>,
-    previous: Option<&str>,
-) -> DocumentDiagnosticReport {
-    let report = report.unwrap_or_else(FileReport::empty);
-    if previous == Some(report.result_id.as_str()) {
-        return DocumentDiagnosticReport::RelatedUnchangedDocumentDiagnosticReport(
-            RelatedUnchangedDocumentDiagnosticReport {
-                related_documents: None,
-                unchanged_document_diagnostic_report: UnchangedDocumentDiagnosticReport {
-                    result_id: report.result_id,
-                },
-            },
-        );
-    }
-    DocumentDiagnosticReport::RelatedFullDocumentDiagnosticReport(
-        RelatedFullDocumentDiagnosticReport {
-            related_documents: None,
-            full_document_diagnostic_report: FullDocumentDiagnosticReport {
-                result_id: Some(report.result_id),
-                items: report.items,
-            },
-        },
-    )
-}
-
-/// The workspace report for one file, or `None` when the file has no
-/// diagnostics and the client holds no earlier result for it.
-fn workspace_item(
-    uri: Uri,
-    version: Option<i32>,
-    report: FileReport,
-    previous: Option<&String>,
-) -> Option<WorkspaceDocumentDiagnosticReport> {
-    if previous == Some(&report.result_id) {
-        return Some(
-            WorkspaceDocumentDiagnosticReport::WorkspaceUnchangedDocumentDiagnosticReport(
-                WorkspaceUnchangedDocumentDiagnosticReport {
-                    uri,
-                    version,
-                    unchanged_document_diagnostic_report: UnchangedDocumentDiagnosticReport {
-                        result_id: report.result_id,
-                    },
-                },
-            ),
-        );
-    }
-    if report.items.is_empty() && previous.is_none() {
-        return None;
-    }
-    Some(
-        WorkspaceDocumentDiagnosticReport::WorkspaceFullDocumentDiagnosticReport(
-            WorkspaceFullDocumentDiagnosticReport {
-                uri,
-                version,
-                full_document_diagnostic_report: FullDocumentDiagnosticReport {
-                    result_id: Some(report.result_id),
-                    items: report.items,
-                },
-            },
-        ),
-    )
-}
-
 /// Register the delivery handlers and events.
 pub fn register(router: &mut Router<ServerState>) {
-    crate::executor::on_job::<ConfigurationNotices>(router, show_configuration_notices);
-    router
-        .request::<DocumentDiagnosticRequest, _>(|state, params| {
-            let uri = params.text_document.uri;
-            let previous = params.previous_result_id;
-            let client = state.client.clone();
-            let document = uri.clone();
-            let computed = on_snapshot_prepared::<DocumentDiagnosticRequest, _, _, _>(
-                state,
-                None,
-                move |state| document_pull(state, &document),
-            );
-            async move {
-                let report = computed.await?;
-                if let Some(report) = &report
-                    && previous.as_deref() != Some(report.result_id.as_str())
-                {
-                    log_internal_errors(&client, &uri, report);
-                }
-                Ok(into_document_report(report, previous.as_deref()))
+    configuration::register(router);
+    pull::register(router);
+    router.event::<DebounceElapsed>(|state, DebounceElapsed(generation)| {
+        if generation == state.delivery.debounce {
+            if generation == state.delivery.generation && state.delivery.mode == Mode::Push {
+                publish(state, Publish::All);
             }
-        })
-        .request::<WorkspaceDiagnosticRequest, _>(workspace_pull)
-        .event::<DebounceElapsed>(|state, DebounceElapsed(generation)| {
-            if generation == state.delivery.debounce {
-                if generation == state.delivery.generation && state.delivery.mode == Mode::Push {
-                    publish(state, Publish::All);
-                }
-                crate::usages::edits_paused(state);
-            }
-            ControlFlow::Continue(())
-        });
+            crate::usages::edits_paused(state);
+        }
+        ControlFlow::Continue(())
+    });
     push::register(router);
 }
 
-fn workspace_pull(
-    state: &mut ServerState,
-    params: WorkspaceDiagnosticParams,
-) -> impl Future<Output = Result<WorkspaceDiagnosticReport, ResponseError>> + Send + 'static + use<>
-{
-    let previous: FxHashMap<String, String> = params
-        .previous_result_ids
-        .into_iter()
-        .map(|id| (id.uri.0, id.value))
-        .collect();
-    let versions: FxHashMap<FileId, i32> = state
-        .open
-        .values()
-        .map(|doc| (doc.file, doc.version))
-        .collect();
-    // A view reports with its file, so only the files themselves are listed.
-    let mapper = state.uri_mapper();
-    let listed: Vec<FileId> = state
-        .workspace
-        .db
-        .workspace()
-        .into_iter()
-        .flat_map(|workspace| workspace.files(&state.workspace.db).iter().copied())
-        .filter(|&file| state.workspace.vfs.file_of(file) == file)
-        .collect();
-    // The request names every workspace file of the working set.
-    let scope = DiagnosticScope::new()
-        .with_open(versions.keys().copied())
-        .with_requested(
-            listed
-                .iter()
-                .copied()
-                .filter(|&file| state.file_in_working_set(file)),
-        );
-    let mut ordered: Vec<Target> = listed
-        .into_iter()
-        .filter_map(|file| {
-            Some(Target {
-                file,
-                views: state.workspace.vfs.ids_of(file),
-                uri: mapper.uri(file, state.workspace.vfs.file_path(file)),
-                version: versions.get(&file).copied(),
-                demand: scope.demand(file)?,
-            })
-        })
-        .collect();
-    let active = state.delivery.last_active;
-    // Deliver open files first (active document first, then other open files
-    // in workspace order) and closed files in workspace order (SPC-0262).
-    ordered.sort_by_key(|target| match target.demand {
-        Demand::Open if Some(target.file) == active => 0u8,
-        Demand::Open => 1u8,
-        _ => 2u8,
-    });
-    let batch = Batch::new(state, ordered);
-    let cache = state.workspace.diagnostics.clone();
-    let generation = cache.lock().generation();
-    let token = params.partial_result_params.partial_result_token;
-    let client = state.client.clone();
-    on_snapshot_resuming::<WorkspaceDiagnosticRequest, _, _>(
-        state,
-        WorkspaceDiagnosticReport { items: Vec::new() },
-        move |snapshots| {
-            use salsa::Database as _;
-
-            let first = batch.admitted(snapshots)?;
-            let level = first.availability();
-            let mut pulled = Pulled::new(&client, token.as_ref(), &previous);
-            let mut descriptors = None;
-            let ordered = &batch.targets;
-
-            // Partition ordered targets into cached slots and uncached targets
-            // without holding the cache mutex across any Salsa query.
-            let mut cached_slots: Vec<Option<Vec<CachedReport>>> = vec![None; ordered.len()];
-            let mut uncached: Vec<Target> = Vec::new();
-            let mut uncached_order: Vec<usize> = Vec::new();
-            {
-                let guard = cache.lock();
-                let usable =
-                    guard.generation() == generation && guard.availability() == Some(level);
-                for (idx, target) in ordered.iter().enumerate() {
-                    if usable
-                        && !target.views.is_empty()
-                        && let Some(entries) = target
-                            .views
-                            .iter()
-                            .map(|&id| guard.get(id, level).cloned())
-                            .collect::<Option<Vec<_>>>()
-                    {
-                        cached_slots[idx] = Some(entries);
-                    } else {
-                        uncached_order.push(idx);
-                        uncached.push(target.clone());
-                    }
-                }
-            }
-
-            let render_batch = batch.with_targets(Vec::new());
-            let mut next_emit = 0usize;
-            let mut ready_uncached: BTreeMap<usize, FileReport> = BTreeMap::new();
-            let drain_ordered = |db: &VlieDatabase,
-                                 next_emit: &mut usize,
-                                 cached_slots: &mut [Option<Vec<CachedReport>>],
-                                 ready_uncached: &mut BTreeMap<usize, FileReport>,
-                                 descriptors: &mut Option<crate::diagnostics::Descriptors>,
-                                 pulled: &mut Pulled<'_>| {
-                while *next_emit < ordered.len() {
-                    let idx = *next_emit;
-                    if let Some(entries) = cached_slots[idx].take() {
-                        db.unwind_if_revision_cancelled();
-                        let target = &ordered[idx];
-                        let unit_reports: Vec<vlie_analysis::UnitReport> = target
-                            .views
-                            .iter()
-                            .zip(entries)
-                            .filter_map(|(&id, entry)| {
-                                Some(entry.to_unit_report(db.lookup_file(id)?))
-                            })
-                            .collect();
-                        let mut report = render_batch.render(db, &unit_reports);
-                        if let Some(path) = uri::to_path(&target.uri) {
-                            descriptors
-                                .get_or_insert_with(|| render_batch.descriptors(db))
-                                .merge_into(&path, &mut report);
-                        }
-                        pulled.emit(target.uri.clone(), target.version, report);
-                        *next_emit += 1;
-                    } else if let Some(report) = ready_uncached.remove(&idx) {
-                        let target = &ordered[idx];
-                        pulled.emit(target.uri.clone(), target.version, report);
-                        *next_emit += 1;
-                    } else {
-                        break;
-                    }
-                }
-            };
-
-            drain_ordered(
-                &first,
-                &mut next_emit,
-                &mut cached_slots,
-                &mut ready_uncached,
-                &mut descriptors,
-                &mut pulled,
-            );
-
-            let db = if uncached.is_empty() {
-                first.unwind_if_revision_cancelled();
-                first
-            } else {
-                let uncached_batch = render_batch.with_targets(uncached);
-                // Priority lists whole files. The driver delivers in schedule
-                // order, so only one physical file's views need buffering at a
-                // time.
-                let mut views = Vec::new();
-                let mut complete = true;
-                let Analyzed { db, .. } =
-                    uncached_batch.diagnostics_from(first, snapshots, |db, plan, event| {
-                        let index = match event {
-                            DriverEvent::Finished(index, report) => {
-                                let (file_id, prepared) =
-                                    DiagnosticCache::prepare_report(db, report);
-                                cache.lock().insert_prepared_if_generation(
-                                    generation, file_id, prepared, level,
-                                );
-                                views.push(report.clone());
-                                index
-                            }
-                            // A file one of whose views the change cancelled gets
-                            // no report: the pull ends with `-32802`.
-                            DriverEvent::Cancelled(index) => {
-                                complete = false;
-                                index
-                            }
-                            // The pull is server-cancellable, so the executor
-                            // grants it no second round (`Reruns::NEVER`) and the
-                            // batch never requeues.
-                            DriverEvent::Requeued { .. } => return,
-                        };
-                        let owner = plan.owner(index);
-                        if index + 1 == plan.ranges[owner].end {
-                            if complete {
-                                let target = &uncached_batch.targets[owner];
-                                let mut report = uncached_batch.render(db, &views);
-                                if let Some(path) = uri::to_path(&target.uri) {
-                                    descriptors
-                                        .get_or_insert_with(|| uncached_batch.descriptors(db))
-                                        .merge_into(&path, &mut report);
-                                }
-                                ready_uncached.insert(uncached_order[owner], report);
-                                drain_ordered(
-                                    db,
-                                    &mut next_emit,
-                                    &mut cached_slots,
-                                    &mut ready_uncached,
-                                    &mut descriptors,
-                                    &mut pulled,
-                                );
-                            }
-                            views.clear();
-                            complete = true;
-                        }
-                    })?;
-                db
-            };
-
-            drain_ordered(
-                &db,
-                &mut next_emit,
-                &mut cached_slots,
-                &mut ready_uncached,
-                &mut descriptors,
-                &mut pulled,
-            );
-
-            let descriptors = descriptors.unwrap_or_else(|| render_batch.descriptors(&db));
-            for (path, report) in descriptors.into_reports() {
-                pulled.emit(uri::from_path(&path), None, report);
-            }
-            pulled.clear_unreported();
-            Some(WorkspaceDiagnosticReport {
-                items: pulled.finish(),
-            })
-        },
-    )
-}
-
-/// The items of a workspace pull as its batch delivers them: streamed in
-/// chunks of [`PARTIAL_CHUNK`] when the request carries a partial result
-/// token, and answered at the end otherwise (REQ-9827).
-struct Pulled<'a> {
-    client: &'a Client,
-    token: Option<&'a gen_lsp_types::ProgressToken>,
-    /// The result each file had when the client sent the pull.
-    previous: &'a FxHashMap<String, String>,
-    /// The files of `previous` reported so far.
-    reported: FxHashSet<String>,
-    items: Vec<WorkspaceDocumentDiagnosticReport>,
-}
-
-impl<'a> Pulled<'a> {
-    fn new(
-        client: &'a Client,
-        token: Option<&'a gen_lsp_types::ProgressToken>,
-        previous: &'a FxHashMap<String, String>,
-    ) -> Self {
-        Self {
-            client,
-            token,
-            previous,
-            reported: FxHashSet::default(),
-            items: Vec::new(),
-        }
-    }
-
-    /// Take `uri`'s `report`, at `version` when the client has it open.
-    fn emit(&mut self, uri: Uri, version: Option<i32>, report: FileReport) {
-        if self.previous.contains_key(&uri.0) {
-            self.reported.insert(uri.0.clone());
-        }
-        let held = self.previous.get(&uri.0);
-        if held != Some(&report.result_id) {
-            log_internal_errors(self.client, &uri, &report);
-        }
-        if let Some(item) = workspace_item(uri, version, report, held) {
-            self.items.push(item);
-            if self.items.len() == PARTIAL_CHUNK {
-                self.flush();
-            }
-        }
-    }
-
-    /// Report as empty each file the client holds diagnostics for that has
-    /// none to report anymore, such as a build file whose model was synced.
-    fn clear_unreported(&mut self) {
-        let empty = FileReport::empty().result_id;
-        let gone: Vec<String> = self
-            .previous
-            .iter()
-            .filter(|(uri, held)| **held != empty && !self.reported.contains(*uri))
-            .map(|(uri, _)| uri.clone())
-            .collect();
-        for uri in gone {
-            self.emit(Uri::from(uri.as_str()), None, FileReport::empty());
-        }
-    }
-
-    /// Stream the items held, when the request carries a token.
-    fn flush(&mut self) {
-        if let Some(token) = self.token
-            && !self.items.is_empty()
-        {
-            stream(self.client, token, std::mem::take(&mut self.items));
-        }
-    }
-
-    /// The items the pull answers with: none past the last chunk when it
-    /// streams, and every item otherwise.
-    fn finish(mut self) -> Vec<WorkspaceDocumentDiagnosticReport> {
-        self.flush();
-        self.items
-    }
-}
-
-/// Report `items` through `$/progress` under `token`, in chunks, as a
-/// request that carries a partial result token takes its results
-/// (REQ-9827); the request then returns an empty final result.
+/// Report `items` through the request's `$/progress` stream, in chunks
+/// (REQ-9827). A canceled stream consumes no more items.
 pub(crate) fn stream_partial<T: serde::Serialize>(
-    client: &Client,
-    token: &gen_lsp_types::ProgressToken,
+    stream: &PartialSender,
     items: &[T],
-) {
+) -> Result<(), ResponseError> {
     for chunk in items.chunks(PARTIAL_CHUNK) {
-        let value = serde_json::to_value(chunk).unwrap_or_default();
-        let _ = client.notify::<ProgressNotification>(ProgressParams {
-            token: token.clone(),
-            value,
-        });
+        if !stream.send(chunk)? {
+            break;
+        }
     }
+    Ok(())
 }
 
-fn stream(
-    client: &Client,
-    token: &gen_lsp_types::ProgressToken,
-    items: Vec<WorkspaceDocumentDiagnosticReport>,
-) {
-    let mut value =
-        serde_json::to_value(WorkspaceDiagnosticReportPartialResult { items }).unwrap_or_default();
-    client.filter().apply("workspace/diagnostic", &mut value);
-    let _ = client.notify::<ProgressNotification>(ProgressParams {
-        token: token.clone(),
-        value,
-    });
+#[cfg(test)]
+fn report(n: usize) -> FileReport {
+    let items = vec![gen_lsp_types::Diagnostic::default(); n];
+    let result_id = crate::diagnostics::result_id(&items);
+    FileReport {
+        items,
+        sources: Vec::new(),
+        partial: false,
+        result_id,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn report(n: usize) -> FileReport {
-        let items = vec![gen_lsp_types::Diagnostic::default(); n];
-        let result_id = crate::diagnostics::result_id(&items);
-        FileReport {
-            items,
-            sources: Vec::new(),
-            partial: false,
-            result_id,
-        }
-    }
+    use vlie_salsa::Db as _;
 
     #[tokio::test]
-    async fn partial_diagnostic_delivery_marks_each_item_and_changes_result_identity() {
-        use vlie_analysis::UnitReport;
-        use vlie_common::DiagnosticKind;
-        use vlie_salsa::TestDb;
-
-        let (db, file) = TestDb::single_java("class A {}");
-        let mut view = UnitReport {
-            unit: file,
-            partial: false,
-            capped: false,
-            diagnostics: [vlie_common::Diagnostic::new(
-                DiagnosticKind::JInternalError,
-                rowan::TextRange::up_to(5.into()),
-            )]
-            .into(),
-            elapsed: std::time::Duration::ZERO,
-        };
-        let render = |view| {
-            crate::diagnostics::file_diagnostics_from_reports(
-                db.db(),
-                &[view],
-                Rendering::default(),
-                &crate::server::UriMapper::default(),
-            )
-        };
-        let complete = render(view.clone());
-        assert!(complete.items[0].data.is_none());
-        view.partial = true;
-        let partial = render(view);
-        assert_ne!(complete.result_id, partial.result_id);
-
-        let previous = complete.result_id;
-        let document = into_document_report(Some(partial.clone()), Some(&previous));
-        let workspace =
-            workspace_item(Uri::from("file:///A.java"), None, partial, Some(&previous)).unwrap();
-        for json in [
-            serde_json::to_value(document).unwrap(),
-            serde_json::to_value(&workspace).unwrap(),
-        ] {
-            assert_eq!(json["kind"], "full");
-            assert_eq!(json["items"][0]["data"]["partial"], true);
-            assert!(
-                json["items"][0]["message"]
-                    .as_str()
-                    .unwrap()
-                    .ends_with("[partial analysis]")
-            );
+    async fn review_sync_debounce_owns_one_resettable_timer() {
+        let mut state = ServerState::for_test();
+        schedule(&mut state);
+        let sender = state.delivery.debounce_reset.as_ref().unwrap().clone();
+        for _ in 0..100 {
+            schedule(&mut state);
         }
-
-        let (client, mut wire) = crate::guard::tests::Wire::capture();
-        stream(
-            &client,
-            &gen_lsp_types::ProgressToken::Int(1),
-            vec![workspace],
-        );
-        let progress = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            wire.until(|message| message["method"] == "$/progress"),
-        )
-        .await
-        .expect("workspace diagnostics are streamed");
-        let item = &progress["params"]["value"]["items"][0]["items"][0];
-        assert!(
-            item["message"]
-                .as_str()
-                .unwrap()
-                .ends_with("[partial analysis]")
-        );
-        assert!(item.get("data").is_none());
+        assert!(sender.same_channel(state.delivery.debounce_reset.as_ref().unwrap()));
+        assert_eq!(*sender.borrow(), state.delivery.generation);
     }
 
     #[tokio::test]
     async fn internal_errors_for_both_languages_reach_the_client_log() {
-        use std::sync::Arc;
         use tokio::io::{AsyncBufReadExt, BufReader};
         use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
-        let filter = Arc::new(CapabilityFilter::new());
-        let (server, socket) = async_lsp::MainLoop::new_server(|_| Router::new((), filter.clone()));
-        let client = Client::new(socket, filter);
+        let (server, client) =
+            crate::transport::Session::new(|client| Router::new((), client.filter().clone()));
         let mut errors = report(2);
         for (item, code) in errors.items.iter_mut().zip(["J90001", "K90001"]) {
             item.code = Some(gen_lsp_types::Code::String(code.into()));
@@ -1174,150 +472,9 @@ mod tests {
             }
         };
         tokio::select! {
-            result = server.run_buffered(read.compat(), write.compat_write()) => panic!("{result:?}"),
+            result = server.run(futures::io::BufReader::new(read.compat()), write.compat_write()) => panic!("{result:?}"),
             () = read_messages => {}
         }
-    }
-
-    #[test]
-    fn missing_platform_notice_is_delivered_once_until_the_fault_clears() {
-        let workspace = tempfile::tempdir().unwrap();
-        std::fs::write(workspace.path().join("A.java"), "class A {}").unwrap();
-        let mut db = VlieDatabase::new();
-        let mut vfs = vlie_vfs::Vfs::new();
-        vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, workspace.path());
-        let cp = vlie_salsa::ClasspathInput::new(&db, Vec::new().into());
-        db.set_classpath(cp);
-        db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-        let mut active = FxHashSet::default();
-        let notices = |db: &VlieDatabase| ConfigurationNotices(descriptorless_configuration(db));
-        let first = newly_active_configuration(&mut active, notices(&db));
-        assert!(first.iter().any(|d| d.code() == "J33062"));
-        assert!(newly_active_configuration(&mut active, notices(&db)).is_empty());
-        let installed = vlie_salsa::ClasspathInput::new(
-            &db,
-            vec![vlie_salsa::JarEntry::jdk_companion(
-                "rt.jar".into(),
-                [1; 16],
-            )]
-            .into(),
-        );
-        db.set_classpath(installed);
-        assert!(newly_active_configuration(&mut active, notices(&db)).is_empty());
-        db.set_classpath(cp);
-        let returned = newly_active_configuration(&mut active, notices(&db));
-        assert_eq!(returned.len(), 1);
-        assert_eq!(returned[0].code(), "J33062");
-        std::fs::write(workspace.path().join("pom.xml"), "<project/>").unwrap();
-        let mut db = VlieDatabase::new();
-        let mut vfs = vlie_vfs::Vfs::new();
-        vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, workspace.path());
-        let cp = vlie_salsa::ClasspathInput::new(&db, Vec::new().into());
-        db.set_classpath(cp);
-        db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-        assert!(descriptorless_configuration(&db).is_empty());
-        let reports = crate::diagnostics::compilation_reports(&db, Rendering::default());
-        assert!(
-            reports
-                .iter()
-                .any(|(path, report)| path.ends_with("pom.xml")
-                    && report.sources.iter().any(|d| d.code() == "J33062"))
-        );
-    }
-
-    fn open(state: &mut ServerState, path: &str, text: &str) -> FileId {
-        state.did_open(gen_lsp_types::DidOpenTextDocumentParams {
-            text_document: gen_lsp_types::TextDocumentItem {
-                uri: uri::from_path(std::path::Path::new(path)),
-                language_id: gen_lsp_types::LanguageKind::Java,
-                version: 1,
-                text: text.to_owned(),
-            },
-        });
-        state
-            .open_document(std::path::Path::new(path))
-            .unwrap()
-            .file
-    }
-
-    fn edit(state: &mut ServerState, path: &str, text: &str) {
-        let path = std::path::Path::new(path);
-        let version = state.open_document(path).unwrap().version + 1;
-        state.did_change(gen_lsp_types::DidChangeTextDocumentParams {
-            text_document: gen_lsp_types::VersionedTextDocumentIdentifier {
-                text_document_identifier: gen_lsp_types::TextDocumentIdentifier {
-                    uri: uri::from_path(path),
-                },
-                version,
-            },
-            content_changes: vec![gen_lsp_types::TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
-                gen_lsp_types::TextDocumentContentChangeWholeDocument {
-                    text: text.to_owned(),
-                },
-            )],
-        });
-    }
-
-    /// REQ-9830: a save that changes only a body republishes no other open
-    /// document, and one that changes a declaration republishes every
-    /// document that can read it.
-    #[tokio::test]
-    async fn a_save_republishes_others_only_when_declarations_change() {
-        let mut state = ServerState::for_test();
-        let a = open(
-            &mut state,
-            "/w/A.java",
-            "class A { int f() { return 1; } }\n",
-        );
-        let b = open(
-            &mut state,
-            "/w/B.java",
-            "class B { int g() { return new A().f(); } }\n",
-        );
-        edit(
-            &mut state,
-            "/w/A.java",
-            "class A { int f() { return 2; } }\n",
-        );
-        assert!(republished_on_save(&mut state, a).is_empty());
-        edit(
-            &mut state,
-            "/w/A.java",
-            "class A { long f() { return 2; } }\n",
-        );
-        assert_eq!(
-            republished_on_save(&mut state, a),
-            FxHashSet::from_iter([b])
-        );
-        // The others were published against that save's declarations.
-        assert!(republished_on_save(&mut state, a).is_empty());
-
-        edit(&mut state, "/w/A.java", "class A {}");
-        let current = declaration_hash(&state, a).unwrap();
-        state.delivery.saved_declarations.insert(a, current);
-        edit(
-            &mut state,
-            "/w/A.java",
-            "class A { long f() { return 2; } }\n",
-        );
-        assert_eq!(
-            republished_on_save(&mut state, a),
-            FxHashSet::from_iter([b])
-        );
-    }
-
-    /// REQ-9855: a matching `previousResultId` gets `unchanged`.
-    #[test]
-    fn a_matching_previous_result_is_unchanged() {
-        let id = report(1).result_id;
-        assert!(matches!(
-            into_document_report(Some(report(1)), Some(id.as_str())),
-            DocumentDiagnosticReport::RelatedUnchangedDocumentDiagnosticReport(_)
-        ));
-        assert!(matches!(
-            into_document_report(Some(report(1)), Some("other")),
-            DocumentDiagnosticReport::RelatedFullDocumentDiagnosticReport(_)
-        ));
     }
 
     /// A reload's new file ids keep the open documents' last publishes, so a
@@ -1362,20 +519,6 @@ mod tests {
                 "file:///A.kt: failure K90001"
             ]
         );
-    }
-
-    /// REQ-9856: a clean file with no earlier result is left out, a file the
-    /// client holds a result for is always reported.
-    #[test]
-    fn a_workspace_pull_reports_what_the_client_needs() {
-        let uri = Uri::from("file:///A.java");
-        assert!(workspace_item(uri.clone(), None, report(0), None).is_none());
-        assert!(workspace_item(uri.clone(), None, report(0), Some(&"old".to_owned())).is_some());
-        let held = report(2).result_id;
-        assert!(matches!(
-            workspace_item(uri, None, report(2), Some(&held)),
-            Some(WorkspaceDocumentDiagnosticReport::WorkspaceUnchangedDocumentDiagnosticReport(_))
-        ));
     }
 
     async fn wait_for_snapshots(state: &ServerState) {
@@ -1535,35 +678,5 @@ mod tests {
                 "didChange must arm the edit debounce ({mode:?})"
             );
         }
-    }
-
-    /// REQ-9827: a pull with a partial result token streams its reports in
-    /// full chunks and the remainder at the end, and answers with none; one
-    /// without a token answers with every report.
-    #[test]
-    fn a_pull_streams_full_chunks_and_answers_the_rest() {
-        use std::sync::Arc;
-
-        let filter = Arc::new(CapabilityFilter::new());
-        let (_server, socket) =
-            async_lsp::MainLoop::new_server(|_| Router::new((), filter.clone()));
-        let client = Client::new(socket, filter);
-        let previous = FxHashMap::default();
-        let uri = |i: usize| Uri(format!("file:///F{i}.java"));
-
-        let mut pulled = Pulled::new(&client, None, &previous);
-        for i in 0..=PARTIAL_CHUNK {
-            pulled.emit(uri(i), None, report(1));
-        }
-        assert_eq!(pulled.finish().len(), PARTIAL_CHUNK + 1);
-
-        let token = gen_lsp_types::ProgressToken::Int(1);
-        let mut pulled = Pulled::new(&client, Some(&token), &previous);
-        for i in 0..=PARTIAL_CHUNK {
-            pulled.emit(uri(i), None, report(1));
-        }
-        // The first chunk went out, and the last file waits for the next.
-        assert_eq!(pulled.items.len(), 1);
-        assert!(pulled.finish().is_empty(), "the last chunk streamed");
     }
 }

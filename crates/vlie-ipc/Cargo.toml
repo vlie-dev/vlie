@@ -16,6 +16,7 @@ bytes = "1"
 futures-util = { version = "0.3", features = ["sink"] }
 postcard = { version = "1.2", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
 subtle = "2"
 thiserror = "2"
 tokio = { version = "1.54", features = ["net", "time"] }

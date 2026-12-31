@@ -396,7 +396,7 @@ mod tests {
         let uri = crate::uri::from_path(&path.join("A.java")).to_string();
         let initialize = json!({
             "processId": null,
-            "capabilities": {},
+            "capabilities": {"textDocument": {"publishDiagnostics": {"versionSupport": true}}},
             "trace": "messages",
             "workspaceFolders": [{"uri": crate::uri::from_path(&path), "name": "folder"}]
         });

@@ -416,10 +416,12 @@ fn a_module_runs_a_processor_its_settings_or_classpath_name() {
         }],
         ..JavaLevel::default()
     };
+    let empty_index = ReactorIndex::new(&[]);
     assert!(runs_processor_in_reactor(
         &with_processor_path,
         Some(&[without]),
         &[],
+        &empty_index,
         None,
         &mut seen
     ));
@@ -439,6 +441,7 @@ fn a_module_runs_a_processor_its_settings_or_classpath_name() {
         &proc_none_then_full,
         None,
         &[],
+        &empty_index,
         None,
         &mut seen
     ));
@@ -451,6 +454,7 @@ fn a_module_runs_a_processor_its_settings_or_classpath_name() {
         &proc_full_then_none,
         Some(&[with]),
         &[],
+        &empty_index,
         None,
         &mut seen
     ));
@@ -467,10 +471,12 @@ fn custom_repository_sibling_processor_is_detected_from_sources() {
     reactor[0].declares_source_processor = true;
     let repository = Path::new("/data/m2cache");
     let entries = ["/data/m2cache/com/g/proc/1/proc-1.jar".to_string()];
+    let index = ReactorIndex::new(&reactor);
     assert!(runs_processor_in_reactor(
         &JavaLevel::default(),
         Some(&entries),
         &reactor,
+        &index,
         Some(repository),
         &mut FxHashMap::default(),
     ));
@@ -567,10 +573,12 @@ fn processor_detection_respects_last_proc_flag() {
         }],
         ..JavaLevel::default()
     };
+    let empty_index = ReactorIndex::new(&[]);
     assert!(!runs_processor_in_reactor(
         &level,
         None,
         &[],
+        &empty_index,
         None,
         &mut seen
     ));
@@ -1018,14 +1026,18 @@ fn reactor_member_matches_aliased_and_verbatim_sibling_outputs() {
     );
 
     let entry = alternate.1.join("target/classes");
-    assert_eq!(reactor_member(&reactor, &entry, None), Some((0, None)));
+    assert_eq!(
+        ReactorIndex::new(&reactor).lookup(&reactor, &entry, None),
+        Some((0, None))
+    );
     reactor[0].dir = super::super::build_inputs::resolved(&reactor[0].dir);
     reactor[0].build_dir = super::super::build_inputs::resolved(&reactor[0].build_dir);
     reactor[0].paths_resolved = true;
-    assert_eq!(reactor_member(&reactor, &entry, None), Some((0, None)));
+    let index = ReactorIndex::new(&reactor);
+    assert_eq!(index.lookup(&reactor, &entry, None), Some((0, None)));
     let test_entry = alternate.1.join("target/test-classes");
     assert_eq!(
-        reactor_member(&reactor, &test_entry, None),
+        index.lookup(&reactor, &test_entry, None),
         Some((0, Some("test".into())))
     );
     drop(alternate);

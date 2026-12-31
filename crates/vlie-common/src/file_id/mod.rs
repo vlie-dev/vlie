@@ -11,29 +11,68 @@ use std::time::SystemTime;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
+mod namespace;
+
+pub use namespace::{SnapshotIdentityError, SnapshotIdentityNamespace};
+
 /// Opaque file identifier. Cheap to copy, compare, hash.
 /// Stable across sessions (restored from disk snapshot).
-/// Maximum 2^31 - 1 files (u32 with high bit reserved).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+/// Valid indices span `0..=FileId::MAX_INDEX` (`0..=2^31 - 1`), with
+/// [`FileId::RESERVED_BIT`] reserved and [`FileId::INVALID`] inside the
+/// reserved range.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct FileId(u32);
 
 impl FileId {
+    /// Reserved high bit excluded from valid file identities.
+    pub const RESERVED_BIT: u32 = 1 << 31;
+
+    /// Largest valid [`FileId`] index (`2^31 - 1`).
+    pub const MAX_INDEX: u32 = Self::RESERVED_BIT - 1;
+
+    /// Largest valid [`FileId`].
+    pub const MAX: Self = Self(Self::MAX_INDEX);
+
+    /// Sentinel representing an absent or invalid file identity.
     pub const INVALID: Self = Self(u32::MAX);
 
+    /// Construct a [`FileId`] from a raw index.
     #[inline]
     pub const fn new(id: u32) -> Self {
         Self(id)
     }
 
+    /// Construct a [`FileId`] when `id` lies within the valid non-reserved
+    /// namespace (`0..=FileId::MAX_INDEX`).
     #[inline]
-    pub fn index(self) -> u32 {
+    #[must_use]
+    pub const fn try_new(id: u32) -> Option<Self> {
+        if id <= Self::MAX_INDEX {
+            Some(Self(id))
+        } else {
+            None
+        }
+    }
+
+    /// Raw numeric index of this identifier.
+    #[inline]
+    pub const fn index(self) -> u32 {
         self.0
     }
 
+    /// Whether this identifier lies in the reserved high-bit range (including
+    /// [`Self::INVALID`]).
     #[inline]
-    pub fn is_valid(self) -> bool {
-        self.0 != u32::MAX
+    pub const fn is_reserved(self) -> bool {
+        (self.0 & Self::RESERVED_BIT) != 0
+    }
+
+    /// Whether this identifier lies within the valid non-reserved range
+    /// (`0..=FileId::MAX_INDEX`).
+    #[inline]
+    pub const fn is_valid(self) -> bool {
+        !self.is_reserved()
     }
 }
 
@@ -147,6 +186,47 @@ impl ContentHash {
     /// Returns an error reading the entry.
     pub fn of_classpath_entry_cached(path: &std::path::Path) -> std::io::Result<Self> {
         crate::cancellation::checkpoint();
+        if path.is_dir() {
+            return Self::of_unconfined_class_directory(path);
+        }
+        Self::cached_archive_hash(path, std::fs::File::open(path)?)
+    }
+
+    /// Hash a request-derived classpath entry through authorized file and
+    /// directory handles, sharing the archive fingerprint cache.
+    ///
+    /// # Errors
+    /// Returns an error when the entry or its contents cannot be opened.
+    pub fn of_authorized_classpath_entry_cached(path: &std::path::Path) -> std::io::Result<Self> {
+        crate::cancellation::checkpoint();
+        match crate::filesystem::open_read(path) {
+            Ok(file) => Self::cached_archive_hash(path, file),
+            Err(error) => {
+                use crate::filesystem;
+                if filesystem::is_confined() {
+                    if filesystem::read_metadata(path).is_ok_and(|metadata| metadata.is_dir()) {
+                        Self::of_class_directory(
+                            path,
+                            filesystem::read_directory,
+                            filesystem::open_read,
+                        )
+                    } else {
+                        Err(error)
+                    }
+                } else if path.is_dir() {
+                    Self::of_class_directory(
+                        path,
+                        Self::ordinary_class_entries,
+                        filesystem::open_read,
+                    )
+                } else {
+                    Err(error)
+                }
+            }
+        }
+    }
+
+    fn cached_archive_hash(path: &std::path::Path, file: std::fs::File) -> std::io::Result<Self> {
         use parking_lot::Mutex;
         use std::{
             collections::BTreeMap,
@@ -156,10 +236,7 @@ impl ContentHash {
         };
         type Slot = Arc<Mutex<Option<(FileStamp, ContentHash)>>>;
         static HASHES: OnceLock<Mutex<BTreeMap<PathBuf, Slot>>> = OnceLock::new();
-        let metadata = path.metadata()?;
-        if !metadata.is_file() {
-            return Self::of_classpath_entry(path);
-        }
+        let metadata = file.metadata()?;
         let slot = HASHES
             .get_or_init(Mutex::default)
             .lock()
@@ -174,7 +251,7 @@ impl ContentHash {
             return Ok(*hash);
         }
         let started = SystemTime::now();
-        let hash = Self::of_archive(path)?;
+        let hash = Self::of_archive_file(file)?;
         *cached = stamp
             .filter(|stamp| stamp.settled_before(started))
             .map(|stamp| (stamp, hash));
@@ -203,9 +280,12 @@ impl ContentHash {
     /// # Errors
     /// Returns the error opening or reading the file.
     pub fn of_file(path: &std::path::Path) -> std::io::Result<Self> {
+        Self::of_open_file(&mut std::fs::File::open(path)?)
+    }
+
+    fn of_open_file(file: &mut std::fs::File) -> std::io::Result<Self> {
         let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-        let mut file = std::fs::File::open(path)?;
-        std::io::copy(&mut file, &mut hasher)?;
+        std::io::copy(file, &mut hasher)?;
         Ok(Self(hasher.digest128().to_le_bytes()))
     }
 
@@ -225,7 +305,7 @@ impl ContentHash {
         // directory fails to open (Windows) or to read (`EISDIR`), and only
         // that failure asks the path whether it is a directory.
         match Self::of_archive(path) {
-            Err(_) if path.is_dir() => Self::of_class_directory(path),
+            Err(_) if path.is_dir() => Self::of_unconfined_class_directory(path),
             result => result,
         }
     }
@@ -251,8 +331,11 @@ impl ContentHash {
     /// # Errors
     /// Returns the error opening or reading the file.
     pub fn of_archive(path: &std::path::Path) -> std::io::Result<Self> {
+        Self::of_archive_file(std::fs::File::open(path)?)
+    }
+
+    fn of_archive_file(mut file: std::fs::File) -> std::io::Result<Self> {
         use std::io::{Read, Seek, SeekFrom};
-        let mut file = std::fs::File::open(path)?;
         let len = file.metadata()?.len();
         let tail_len = len.min(EOCD_LEN + u64::from(u16::MAX));
         file.seek(SeekFrom::Start(len - tail_len))?;
@@ -264,33 +347,74 @@ impl ContentHash {
             file.read_exact(&mut directory)?;
             return Ok(Self::of_bytes(&directory));
         }
-        Self::of_file(path)
+        file.rewind()?;
+        Self::of_open_file(&mut file)
     }
 
-    fn of_class_directory(path: &std::path::Path) -> std::io::Result<Self> {
+    fn of_unconfined_class_directory(path: &std::path::Path) -> std::io::Result<Self> {
+        Self::of_class_directory(path, Self::ordinary_class_entries, |path| {
+            std::fs::File::open(path)
+        })
+    }
+
+    fn ordinary_class_entries(
+        path: &std::path::Path,
+    ) -> std::io::Result<Vec<crate::filesystem::DirectoryEntry>> {
+        use crate::filesystem::{DirectoryEntry, EntryKind};
+        Ok(std::fs::read_dir(path)?
+            .flatten()
+            .filter_map(|entry| {
+                let metadata = entry.metadata().ok()?;
+                let kind = if metadata.is_dir() {
+                    EntryKind::Directory
+                } else if metadata.is_file() {
+                    EntryKind::File
+                } else {
+                    EntryKind::Other
+                };
+                Some(DirectoryEntry {
+                    name: entry.file_name(),
+                    kind,
+                })
+            })
+            .collect())
+    }
+
+    fn of_class_directory(
+        path: &std::path::Path,
+        list: impl Fn(&std::path::Path) -> std::io::Result<Vec<crate::filesystem::DirectoryEntry>>,
+        open: impl Fn(&std::path::Path) -> std::io::Result<std::fs::File>,
+    ) -> std::io::Result<Self> {
+        use crate::filesystem::EntryKind;
         let mut entries = Vec::new();
         let mut stack = vec![(path.to_path_buf(), String::new())];
         while let Some((dir, prefix)) = stack.pop() {
             crate::cancellation::checkpoint();
-            let Ok(read) = std::fs::read_dir(&dir) else {
-                continue;
-            };
-            for entry in read.flatten() {
+            // The directory, or one of its descendants, may be unreadable.
+            // Both callers hash the classes in the directories they can list.
+            let Ok(read) = list(&dir) else { continue };
+            for entry in read {
                 crate::cancellation::checkpoint();
-                let Ok(meta) = entry.metadata() else { continue };
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let rel = if prefix.is_empty() {
-                    name
+                let name = entry.name.to_string_lossy();
+                let relative = if prefix.is_empty() {
+                    name.into_owned()
                 } else {
                     format!("{prefix}/{name}")
                 };
-                if meta.is_dir() {
-                    stack.push((entry.path(), rel));
-                } else if meta.is_file() && rel.ends_with(".class") {
-                    entries.push((rel, Self::of_file(&entry.path())?));
+                let path = dir.join(entry.name);
+                match entry.kind {
+                    EntryKind::Directory => stack.push((path, relative)),
+                    EntryKind::File if relative.ends_with(".class") => {
+                        entries.push((relative, Self::of_open_file(&mut open(&path)?)?));
+                    }
+                    _ => {}
                 }
             }
         }
+        Ok(Self::hash_class_entries(entries))
+    }
+
+    fn hash_class_entries(mut entries: Vec<(String, Self)>) -> Self {
         entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let mut hasher = xxhash_rust::xxh3::Xxh3::new();
         for (name, hash) in entries {
@@ -298,7 +422,7 @@ impl ContentHash {
             hasher.update(name.as_bytes());
             hasher.update(hash.as_bytes());
         }
-        Ok(Self(hasher.digest128().to_le_bytes()))
+        Self(hasher.digest128().to_le_bytes())
     }
 
     /// The hash its hexadecimal [`Display`](fmt::Display) form writes, or
@@ -403,6 +527,14 @@ mod tests {
     fn file_id_invalid() {
         let id = FileId::INVALID;
         assert!(!id.is_valid());
+        assert!(id.is_reserved());
+        assert!(FileId::new(FileId::RESERVED_BIT).is_reserved());
+        assert!(!FileId::new(FileId::RESERVED_BIT).is_valid());
+        assert_eq!(FileId::try_new(FileId::RESERVED_BIT), None);
+        assert_eq!(FileId::try_new(u32::MAX), None);
+        assert_eq!(FileId::try_new(FileId::MAX_INDEX), Some(FileId::MAX));
+        assert!(FileId::MAX.is_valid());
+        assert!(!FileId::MAX.is_reserved());
     }
 
     #[test]

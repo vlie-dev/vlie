@@ -79,7 +79,7 @@ impl WorkingSets {
         {
             return true;
         }
-        let Some(owner) = crate::workspace::folder_holding(&self.roots, path) else {
+        let Some(owner) = vlie_project::folder_holding(&self.roots, path) else {
             return true;
         };
         let Some(index) = self.roots.iter().position(|root| *root == owner) else {
@@ -126,7 +126,7 @@ impl ModuleWorkingSets {
             return true;
         }
         if let Some(path) = descriptor {
-            let Some(owner) = crate::workspace::folder_holding(&self.roots, path) else {
+            let Some(owner) = vlie_project::folder_holding(&self.roots, path) else {
                 return true;
             };
             let Some(index) = self.roots.iter().position(|root| *root == owner) else {

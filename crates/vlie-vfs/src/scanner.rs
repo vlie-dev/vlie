@@ -40,6 +40,9 @@ const DEFAULT_WALK_EVERY_N_CYCLES: u64 = 2;
 /// Default timeout while waiting for the VFS writer to reply with a snapshot.
 const DEFAULT_SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How often `request_snapshot` checks the stop flag while waiting for a reply.
+const SNAPSHOT_STOP_POLL: Duration = Duration::from_millis(50);
+
 /// Room for control messages, which only wake the scanner.
 const CONTROL_CAPACITY: usize = 8;
 
@@ -121,10 +124,11 @@ impl ScanTrigger {
     /// several were, for one pass. Returns `false` when no running scanner
     /// listens.
     pub fn scan_now(&self) -> bool {
-        self.control
-            .lock()
-            .as_ref()
-            .is_some_and(|tx| tx.send(Control::Wake).is_ok())
+        let control = self.control.lock().clone();
+        control.is_some_and(|tx| match tx.try_send(Control::Wake) {
+            Ok(()) | Err(TrySendError::Full(_)) => true,
+            Err(TrySendError::Disconnected(_)) => false,
+        })
     }
 
     fn listen(&self, tx: SyncSender<Control>) {
@@ -247,9 +251,10 @@ impl BackgroundScanner {
     /// Returns the operating system's error when it can't start the thread.
     pub fn spawn(self) -> io::Result<ScannerHandle> {
         let (control, control_rx) = mpsc::sync_channel(CONTROL_CAPACITY);
-        if let Pacing::OnTrigger(trigger) = &self.pacing {
-            trigger.listen(control.clone());
-        }
+        let trigger = match &self.pacing {
+            Pacing::OnTrigger(trigger) => Some(trigger.clone()),
+            Pacing::Every(_) => None,
+        };
         let stopped = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stopped);
         let thread = std::thread::Builder::new()
@@ -257,6 +262,9 @@ impl BackgroundScanner {
             .spawn(vlie_common::context::carry(move || {
                 self.run_loop(&control_rx, &flag);
             }))?;
+        if let Some(trigger) = trigger {
+            trigger.listen(control.clone());
+        }
         Ok(ScannerHandle {
             stopped,
             control,
@@ -278,13 +286,13 @@ impl BackgroundScanner {
             if stopped.load(Ordering::SeqCst) {
                 break;
             }
-            cycle += 1;
 
-            let snapshot = match self.request_snapshot() {
+            let snapshot = match self.request_snapshot(stopped) {
                 SnapshotOutcome::Ready(snapshot) => snapshot,
                 SnapshotOutcome::Disconnected => break,
                 SnapshotOutcome::TimedOut => continue,
             };
+            cycle += 1;
 
             if !self.verify_known_files(&snapshot, stopped) {
                 break;
@@ -296,7 +304,7 @@ impl BackgroundScanner {
         }
     }
 
-    fn request_snapshot(&self) -> SnapshotOutcome {
+    fn request_snapshot(&self, stopped: &AtomicBool) -> SnapshotOutcome {
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         match self.snapshot_request_tx.try_send(reply_tx) {
             Ok(()) => {}
@@ -306,15 +314,23 @@ impl BackgroundScanner {
                 return SnapshotOutcome::TimedOut;
             }
         }
-        match reply_rx.recv_timeout(self.snapshot_timeout) {
-            Ok(snapshot) => SnapshotOutcome::Ready(Box::new(snapshot)),
-            Err(RecvTimeoutError::Disconnected) => SnapshotOutcome::Disconnected,
-            Err(RecvTimeoutError::Timeout) => {
+        let deadline = std::time::Instant::now() + self.snapshot_timeout;
+        loop {
+            if stopped.load(Ordering::SeqCst) {
+                return SnapshotOutcome::Disconnected;
+            }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
                 warn!(
                     "VFS writer did not respond to snapshot request in {:?}",
                     self.snapshot_timeout
                 );
-                SnapshotOutcome::TimedOut
+                return SnapshotOutcome::TimedOut;
+            }
+            match reply_rx.recv_timeout(left.min(SNAPSHOT_STOP_POLL)) {
+                Ok(snapshot) => return SnapshotOutcome::Ready(Box::new(snapshot)),
+                Err(RecvTimeoutError::Disconnected) => return SnapshotOutcome::Disconnected,
+                Err(RecvTimeoutError::Timeout) => {}
             }
         }
     }
@@ -370,12 +386,6 @@ pub fn scan_source_names(
     paths.into_iter().map(|path| Vfs::canonical_path(&path))
 }
 
-/// Verify known files synchronously before answering a request. The same
-/// comparison drives the background scanner, including same-stamp edits.
-pub fn scan_known_files(snapshot: &ScanSnapshot) -> Vec<RawFileEvent> {
-    scan_known_files_with_errors(snapshot).events
-}
-
 /// What verifying known files against disk found.
 #[derive(Default)]
 pub struct KnownFileScan {
@@ -404,9 +414,21 @@ fn known_change(reader: &DiskReader, known: &KnownFile) -> io::Result<Option<Raw
     if known.open {
         return Ok(None);
     }
-    let kind = match std::fs::metadata(&known.path) {
-        Ok(meta) if meta.modified().ok() != known.mtime => ChangeKind::Modified,
-        Ok(_) => match reader.read(&known.path) {
+    let file = match vlie_common::filesystem::open_read(&known.path) {
+        Ok(file) => file,
+        Err(error) if crate::is_confirmed_absent(error.kind()) => {
+            return Ok(Some(RawFileEvent {
+                path: known.path.clone(),
+                kind: ChangeKind::Deleted,
+            }));
+        }
+        Err(error) => return Err(error),
+    };
+    let meta = file.metadata()?;
+    let kind = if meta.modified().ok() != known.mtime {
+        ChangeKind::Modified
+    } else {
+        match reader.read_opened(&known.path, file, &meta) {
             Ok(DiskRead::Loaded {
                 hash, undecodable, ..
             }) if hash == known.hash
@@ -421,9 +443,7 @@ fn known_change(reader: &DiskReader, known: &KnownFile) -> io::Result<Option<Raw
             Ok(_) => ChangeKind::Modified,
             Err(error) if crate::is_confirmed_absent(error.kind()) => ChangeKind::Deleted,
             Err(error) => return Err(error),
-        },
-        Err(error) if crate::is_confirmed_absent(error.kind()) => ChangeKind::Deleted,
-        Err(error) => return Err(error),
+        }
     };
     Ok(Some(RawFileEvent {
         path: known.path.clone(),
@@ -638,5 +658,39 @@ mod tests {
             panic!("the preserved-mtime edit must be reported");
         };
         assert_eq!(event.kind, ChangeKind::Modified);
+    }
+
+    #[test]
+    fn scan_now_never_blocks_when_control_channel_is_full() {
+        let trigger = ScanTrigger::new();
+        let (tx, rx) = mpsc::sync_channel::<Control>(1);
+        trigger.listen(tx);
+        for _ in 0..16 {
+            assert!(trigger.scan_now());
+        }
+        drop(rx);
+        assert!(!trigger.scan_now());
+    }
+
+    #[test]
+    fn scan_known_files_reports_directory_replacement_even_with_changed_mtime() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = Vfs::canonical_path(&tmp.path().join("Replaced.java"));
+        std::fs::write(&path, "class Replaced {}").unwrap();
+
+        let mut vfs = Vfs::new();
+        let id = vfs.intern_file(&path, crate::FileLanguage::Java);
+        vfs.load_file(id).unwrap();
+        let mut snapshot = vfs.snapshot_for_scanner();
+        // Force a distinct stored mtime so a metadata-first check would see an
+        // mtime change and wrongly classify the replacement directory as Modified.
+        snapshot.files[0].mtime = Some(SystemTime::UNIX_EPOCH);
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+
+        let KnownFileScan { events, unread } = scan_known_files_with_errors(&snapshot);
+        assert!(events.is_empty(), "expected no events, got {events:?}");
+        assert_eq!(unread, vec![path]);
     }
 }

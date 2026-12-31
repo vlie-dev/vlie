@@ -8,16 +8,18 @@ use super::*;
 /// Detect the project at `workspace_root`, walk its source roots and read
 /// every source file `reader` admits, touching no database.
 pub fn scan_workspace(workspace_root: &Path, reader: &vlie_vfs::DiskReader) -> WorkspaceScan {
-    discover_workspace(workspace_root, reader).read(reader, || {})
+    discover_workspace_for_read(workspace_root, reader).read(reader, || {})
 }
 
-/// What discovering one workspace root found: its modules and the source
-/// files reading will read, not yet read. Reading is the scan's costliest
-/// part, so a caller that reports progress counts the files of every root
-/// first and then reads them (ADR-0469).
+/// What discovering one workspace root found: its modules and the admitted
+/// source files in discovery order. Discovery reads and fingerprints files
+/// not already covered by a snapshot, sibling seed, or overlay to deduplicate
+/// copies; callers that report progress count every root before reading into
+/// a [`WorkspaceScan`] (ADR-0469).
 pub struct DiscoveredWorkspace {
     pub(crate) scan: WorkspaceScan,
     pub(crate) files: Vec<(PathBuf, FileLanguage)>,
+    pre_read: FxHashMap<PathBuf, std::io::Result<vlie_vfs::DiskRead>>,
 }
 
 impl DiscoveredWorkspace {
@@ -36,8 +38,13 @@ impl DiscoveredWorkspace {
 
     /// Read every discovered file through `reader`, each Java file decoded
     /// with its source root's encoding, calling `on_file` after each one.
+    /// Reuses reads already performed during cold discovery when available.
     pub fn read(self, reader: &vlie_vfs::DiskReader, mut on_file: impl FnMut()) -> WorkspaceScan {
-        let DiscoveredWorkspace { mut scan, files } = self;
+        let DiscoveredWorkspace {
+            mut scan,
+            files,
+            mut pre_read,
+        } = self;
         let span = tracing::debug_span!(
             "read_workspace",
             stage = "workspace_bootstrap",
@@ -50,7 +57,7 @@ impl DiscoveredWorkspace {
         scan.discovered = files
             .into_iter()
             .map(|(path, language)| {
-                let read = reader.read(&path);
+                let read = pre_read.remove(&path).unwrap_or_else(|| reader.read(&path));
                 on_file();
                 (path, language, read)
             })
@@ -61,13 +68,38 @@ impl DiscoveredWorkspace {
 }
 
 /// Detect the project at `workspace_root` and walk its source roots for
-/// the files `reader` admits, reading none of them and touching no
-/// database.
+/// the files `reader` admits, fingerprinting files to deduplicate identical
+/// copies without touching any database.
 pub fn discover_workspace(
     workspace_root: &Path,
     reader: &vlie_vfs::DiskReader,
 ) -> DiscoveredWorkspace {
     discover_workspace_with_snapshot(workspace_root, reader, None)
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum ReadRetention {
+    Keep,
+    Discard,
+}
+
+/// Like [`discover_workspace`], retaining the decoded reads performed during
+/// cold copy-deduplication so a subsequent [`DiscoveredWorkspace::read`] does
+/// not open, decode, and hash every source file a second time.
+pub(crate) fn discover_workspace_for_read(
+    workspace_root: &Path,
+    reader: &vlie_vfs::DiskReader,
+) -> DiscoveredWorkspace {
+    discover_modules_inner(
+        workspace_root,
+        reader,
+        resolve_modules_with_overlay(workspace_root, None),
+        &FxHashMap::default(),
+        None,
+        None,
+        detected_compiler(),
+        ReadRetention::Keep,
+    )
 }
 
 /// Use validated VFS content identities for files the scanner has read.
@@ -167,8 +199,85 @@ fn discover_workspace_with_fingerprints(
     )
 }
 
+impl ResolvedModules {
+    /// Extract deduplicated `(source_roots, encodings, trusted_roots)` tables
+    /// shared by full discovery and fast sibling attach.
+    pub(crate) fn root_tables(
+        &self,
+    ) -> (
+        Vec<PathBuf>,
+        Vec<(PathBuf, vlie_vfs::SourceEncoding)>,
+        Vec<PathBuf>,
+    ) {
+        let mut walked = FxHashSet::default();
+        let source_roots: Vec<PathBuf> = self
+            .modules
+            .iter()
+            .flat_map(|m| m.roots.iter().map(|r| r.path.clone()))
+            .filter(|path| walked.insert(path.clone()))
+            .collect();
+        // ADR-0546: a root's Java files decode with the encoding its first
+        // module's `-encoding` names, as that module keeps the root's files. A
+        // source path entry's files decode with it too, because javac reads
+        // them with the compilation's `-encoding` (ADR-0570).
+        let mut encoded = FxHashSet::default();
+        let encodings: Vec<(PathBuf, vlie_vfs::SourceEncoding)> = self
+            .modules
+            .iter()
+            .flat_map(|m| {
+                let encoding = vlie_vfs::SourceEncoding::javac(
+                    m.javac.as_ref().and_then(|javac| javac.encoding.as_deref()),
+                );
+                m.roots
+                    .iter()
+                    .map(|r| r.path.clone())
+                    .chain(m.source_path_entries().into_iter().cloned())
+                    .map(move |path| (path, encoding.clone()))
+            })
+            .filter(|(path, _)| encoded.insert(path.clone()))
+            .collect();
+        let trusted_roots: Vec<PathBuf> = self
+            .modules
+            .iter()
+            .take(self.synced_root_count)
+            .flat_map(|m| m.roots.iter().map(|r| r.path.clone()))
+            .chain(
+                self.modules
+                    .iter()
+                    .flat_map(|m| m.source_path_entries().into_iter().cloned()),
+            )
+            .collect();
+        (source_roots, encodings, trusted_roots)
+    }
+}
+
 /// Walk the source roots of `resolved`'s modules under `workspace_root`.
 pub(super) fn discover_modules(
+    workspace_root: &Path,
+    reader: &vlie_vfs::DiskReader,
+    resolved: ResolvedModules,
+    known_snapshot: &FxHashMap<PathBuf, crate::layout::SourceFingerprint>,
+    seeds: Option<&FxHashMap<PathBuf, crate::attach::FileSeed>>,
+    overlay: Option<&VirtualRefOverlay<'_>>,
+    detected: vlie_common::JavaVersion,
+) -> DiscoveredWorkspace {
+    discover_modules_inner(
+        workspace_root,
+        reader,
+        resolved,
+        known_snapshot,
+        seeds,
+        overlay,
+        detected,
+        ReadRetention::Discard,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal discovery entry point threading optional snapshot, seed, overlay, and retain-reads state"
+)]
+fn discover_modules_inner(
     workspace_root: &Path,
     reader: &vlie_vfs::DiskReader,
     mut resolved: ResolvedModules,
@@ -176,6 +285,7 @@ pub(super) fn discover_modules(
     seeds: Option<&FxHashMap<PathBuf, crate::attach::FileSeed>>,
     overlay: Option<&VirtualRefOverlay<'_>>,
     detected: vlie_common::JavaVersion,
+    retention: ReadRetention,
 ) -> DiscoveredWorkspace {
     let span = tracing::debug_span!(
         "discover_workspace",
@@ -184,37 +294,14 @@ pub(super) fn discover_modules(
         file_count = tracing::field::Empty,
     );
     let _entered = span.enter();
+    let (source_roots, encodings, trusted_roots) = resolved.root_tables();
     let modules = &resolved.modules;
-    // A root several compilations share is listed once.
-    let mut walked = FxHashSet::default();
-    let source_roots: Vec<PathBuf> = modules
-        .iter()
-        .flat_map(|m| m.roots.iter().map(|r| r.path.clone()))
-        .filter(|path| walked.insert(path.clone()))
-        .collect();
-    // ADR-0546: a root's Java files decode with the encoding its first
-    // module's `-encoding` names, as that module keeps the root's files. A
-    // source path entry's files decode with it too, because javac reads
-    // them with the compilation's `-encoding` (ADR-0570).
-    let mut encoded = FxHashSet::default();
-    let encodings: Vec<(PathBuf, vlie_vfs::SourceEncoding)> = modules
-        .iter()
-        .flat_map(|m| {
-            let encoding = vlie_vfs::SourceEncoding::javac(
-                m.javac.as_ref().and_then(|javac| javac.encoding.as_deref()),
-            );
-            m.roots
-                .iter()
-                .map(|r| r.path.clone())
-                .chain(m.source_path_entries().into_iter().cloned())
-                .map(move |path| (path, encoding.clone()))
-        })
-        .filter(|(path, _)| encoded.insert(path.clone()))
-        .collect();
 
     let mut dedup_reader = reader.clone();
     dedup_reader.set_source_encodings(encodings.iter().cloned());
-    let fingerprint_of = |path: &Path| {
+    let mut pre_read: FxHashMap<PathBuf, std::io::Result<vlie_vfs::DiskRead>> =
+        FxHashMap::default();
+    let mut fingerprint_of = |path: &Path| {
         if let Some(bytes) = overlay.and_then(|overlay| overlay.files.get(path)) {
             return match dedup_reader.decode_bytes(path, bytes) {
                 vlie_vfs::DiskRead::Loaded {
@@ -243,6 +330,21 @@ pub(super) fn discover_modules(
                 hash: seed.hash,
                 undecodable: seed.undecodable.clone(),
             };
+        }
+        if retention == ReadRetention::Keep {
+            let read = dedup_reader.read(path);
+            let fp = match &read {
+                Ok(vlie_vfs::DiskRead::Loaded {
+                    hash, undecodable, ..
+                }) => crate::layout::SourceFingerprint::Loaded {
+                    hash: *hash,
+                    undecodable: undecodable.clone(),
+                },
+                Ok(vlie_vfs::DiskRead::TooLarge) => crate::layout::SourceFingerprint::TooLarge,
+                Err(error) => crate::layout::SourceFingerprint::Unreadable(error.kind()),
+            };
+            pre_read.insert(path.to_path_buf(), read);
+            return fp;
         }
         crate::layout::SourceFingerprint::read(&dedup_reader, path)
     };
@@ -275,7 +377,7 @@ pub(super) fn discover_modules(
     // authoritative — the real build tool named this exact directory as
     // source, generated or not (`target/generated-sources/annotations`,
     // `build/generated/...`). The generic `target/`/`build/` exclusion
-    // heuristic `Vfs::populate_from_walk` applies to everything else exists
+    // heuristic `DiskReader::admits` applies to everything else exists
     // to keep an *unconfigured* recursive scan from indexing raw build
     // output; it must not override an explicit source root the sync step
     // deliberately reported, or annotation-processor-generated code (real,
@@ -354,6 +456,10 @@ pub(super) fn discover_modules(
     let mut source_path_roots = SourcePathRoots::default();
     let mut source_path_files: FxHashSet<PathBuf> = FxHashSet::default();
     let mut order = crate::layout::SourceOrder::default();
+    let mut shares_copy_cache: FxHashMap<
+        (vlie_salsa::CompilationId, vlie_salsa::CompilationId),
+        bool,
+    > = FxHashMap::default();
     for (idx, module) in modules.iter().enumerate() {
         vlie_common::cancellation::checkpoint();
         // The source path is walked after every module's compiled roots, so
@@ -402,7 +508,7 @@ pub(super) fn discover_modules(
                         SourceFilter::default(),
                     );
                     for (path, language) in
-                        walk_source_files_with_overlay(&canonical, &mut unread, overlay)
+                        walk_source_files_with_overlay(&canonical, None, &mut unread, overlay)
                     {
                         if language != FileLanguage::Java || !seen.insert(path.clone()) {
                             continue;
@@ -431,14 +537,17 @@ pub(super) fn discover_modules(
                     .canonicalize()
                     .unwrap_or_else(|_| root.path.clone())
             };
+            let root_trusted = idx < resolved.synced_root_count;
             order.push_root(
                 root.path.clone(),
                 canonical.clone(),
-                idx < resolved.synced_root_count,
+                root_trusted,
                 false,
                 root.filter.clone(),
             );
-            for (path, language) in walk_source_files_with_overlay(&canonical, &mut unread, overlay)
+            let prune_reader = (!root_trusted).then_some(reader);
+            for (path, language) in
+                walk_source_files_with_overlay(&canonical, prune_reader, &mut unread, overlay)
             {
                 // A file the build's compiler skips belongs to no module of
                 // this root, so a later one, the catch-all at the last, takes
@@ -520,25 +629,29 @@ pub(super) fn discover_modules(
                 // compilation that only shares a test-only edge or exposes the
                 // type to dependents that cannot reach the keeper keeps its
                 // copy.
+                // Skip excluded paths before fingerprinting and recording
+                // candidates so excluded build outputs never inflate
+                // `SourceLayout::candidates` or trigger redundant disk reads.
+                if !reader.admits(&path, root_trusted) {
+                    continue;
+                }
                 let fingerprint = candidates
                     .entry(path.clone())
                     .or_insert_with(|| fingerprint_of(&path));
-                // Keep the candidate for reconciliation, but only admitted
-                // sources may suppress a later copy.
-                if !reader.admits(&path, idx < resolved.synced_root_count) {
-                    continue;
-                }
                 if let Some(keeper) = earlier_copy_owner(
                     fingerprint,
                     &path,
                     patched.as_ref(),
                     &mut by_content,
                     &current_compilation,
-                ) && shares_copy(
-                    &stated_compilation_edges,
-                    &current_compilation,
-                    keeper.compilation.as_ref(),
-                ) {
+                ) && match (&current_compilation, keeper.compilation.as_ref()) {
+                    (Some(cur), Some(keep)) => *shares_copy_cache
+                        .entry((cur.clone(), keep.clone()))
+                        .or_insert_with(|| {
+                            shares_copy(&stated_compilation_edges, &current_compilation, Some(keep))
+                        }),
+                    _ => true,
+                } {
                     let owner = keeper.compilation;
                     let owner_module = owner.as_ref().map(|c| &c.module);
                     add_edge(&module.id, owner_module);
@@ -582,21 +695,42 @@ pub(super) fn discover_modules(
         }
     }
 
-    for (from, to) in copy_edges {
-        if from.module == to.module {
-            continue;
-        }
-        if let Some(compilation) = resolved
+    if !copy_edges.is_empty() {
+        let module_idx: FxHashMap<smol_str::SmolStr, usize> = resolved
             .modules
-            .iter_mut()
-            .find(|m| m.id.as_ref() == Some(&from.module))
-            .and_then(|m| m.compilations.get_mut(&from.name))
-            && !compilation.depends_on.contains(&to)
-        {
-            compilation.depends_on.push(to);
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| Some((m.id.clone()?, i)))
+            .collect();
+        for (from, to) in copy_edges {
+            if from.module == to.module {
+                continue;
+            }
+            if let Some(&i) = module_idx.get(&from.module)
+                && let Some(compilation) = resolved.modules[i].compilations.get_mut(&from.name)
+                && !compilation.depends_on.contains(&to)
+            {
+                compilation.depends_on.push(to);
+            }
         }
     }
 
+    // Reading is the scan's costliest part, so it reads only what indexing
+    // keeps: a path the build names as source, or one no exclusion covers,
+    // within the size limit, since no larger file is interned (REQ-1089).
+    let files: Vec<_> = discovered
+        .into_iter()
+        .filter(|(path, _)| {
+            let fits = if let Some(bytes) = overlay.and_then(|overlay| overlay.files.get(path)) {
+                bytes.len() as u64 <= reader.max_file_size()
+            } else if let Some(fp) = candidates.get(path) {
+                !matches!(fp, crate::layout::SourceFingerprint::TooLarge)
+            } else {
+                reader.fits(path)
+            };
+            reader.admits(path, trusted.contains(path)) && fits
+        })
+        .collect();
     let mut layout = SourceLayout::new(
         &resolved.modules,
         &layout::ScanContext {
@@ -608,32 +742,6 @@ pub(super) fn discover_modules(
         order,
         candidates,
     );
-    // Reading is the scan's costliest part, so it reads only what indexing
-    // keeps: a path the build names as source, or one no exclusion covers,
-    // within the size limit, since no larger file is interned (REQ-1089).
-    let files: Vec<_> = discovered
-        .into_iter()
-        .filter(|(path, _)| {
-            let fits = if let Some(bytes) = overlay.and_then(|overlay| overlay.files.get(path)) {
-                bytes.len() as u64 <= reader.max_file_size()
-            } else {
-                reader.fits(path)
-            };
-            reader.admits(path, trusted.contains(path)) && fits
-        })
-        .collect();
-    let trusted_roots: Vec<_> = resolved
-        .modules
-        .iter()
-        .take(resolved.synced_root_count)
-        .flat_map(|m| m.roots.iter().map(|r| r.path.clone()))
-        .chain(
-            resolved
-                .modules
-                .iter()
-                .flat_map(|m| m.source_path_entries().into_iter().cloned()),
-        )
-        .collect();
     let mut reader = reader.clone();
     reader.set_trusted_roots(trusted_roots.iter().cloned());
     layout.record_unread(unread.iter().filter(|path| !reader.prunes(path)).cloned());
@@ -656,6 +764,7 @@ pub(super) fn discover_modules(
             source_roots,
             discovered: Vec::new(),
             seeded: FxHashMap::default(),
+            seeded_namespace: None,
             shared_overrides: FxHashMap::default(),
             virtual_paths: overlay
                 .map(|overlay| overlay.files.keys().cloned().collect())
@@ -681,6 +790,7 @@ pub(super) fn discover_modules(
             working_set: resolved.working_set,
         },
         files,
+        pre_read,
     }
 }
 

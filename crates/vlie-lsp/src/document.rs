@@ -18,11 +18,10 @@ use std::sync::Arc;
 
 use gen_lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    TextDocumentContentChangeEvent,
 };
+use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Durability;
 use vlie_common::{FileId, Language};
-use vlie_parser::LineIndex;
 use vlie_salsa::{Db, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_service::document::SyntaxDocument;
 use vlie_service::library::LibraryDocument;
@@ -30,10 +29,14 @@ use vlie_vfs::{FileLanguage, Vfs};
 
 use crate::delivery;
 use crate::guard::Update;
-use crate::position::{Encoding, PositionCodec};
+use crate::position::Encoding;
 use crate::server::{OpenDocument, ServerState};
 use crate::structure::Text;
 use crate::uri;
+
+mod edits;
+
+use edits::{ContentUpdate, coalesce_changes};
 
 /// Where a request's URI points, as the main loop can tell.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,11 +141,16 @@ impl ServerState {
         let mut documents: Vec<_> = self
             .workspace
             .vfs
-            .all_files()
-            .filter(|&file| self.workspace.vfs.has_overlay(file))
+            .overlay_files()
             .map(|file| (self.workspace.vfs.file_path(file).to_path_buf(), file))
             .collect();
         documents.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let mut workspace_files: Option<FxHashSet<FileId>> = self
+            .workspace
+            .db
+            .workspace()
+            .map(|w| w.files(&self.workspace.db).iter().copied().collect());
+        let mut reapplied = FxHashMap::default();
         for (path, document) in documents {
             let Some(text) = self.overlay_text(document) else {
                 continue;
@@ -152,9 +160,15 @@ impl ServerState {
                 .workspace
                 .vfs
                 .intern_file(&path, file_language(language));
-            self.workspace.vfs.set_overlay(file, text.to_string());
+            self.workspace.vfs.set_overlay(file, text.clone());
             let ids = self.workspace.vfs.ids_of(file);
-            if self.missing_from_db_or_workspace(&ids) {
+            let missing = ids.iter().any(|&id| {
+                self.workspace.db.lookup_file(id).is_none()
+                    || workspace_files
+                        .as_ref()
+                        .is_some_and(|files| !files.contains(&id))
+            });
+            if missing {
                 self.before_db_mutation(Update::Document);
                 let change = vlie_vfs::ValidatedChange {
                     file,
@@ -172,16 +186,20 @@ impl ServerState {
                     &self.workspace.layout,
                     vec![change],
                 );
+                if let Some(files) = &mut workspace_files {
+                    files.extend(summary.added.iter().copied());
+                }
                 for file in summary.added {
                     self.workspace.usages.track(&self.workspace.vfs, file);
                 }
             } else {
                 self.set_text(file, &text, Durability::LOW);
             }
-            for (open_path, entry) in &mut self.open {
-                if Vfs::canonical_path(open_path) == path {
-                    entry.file = file;
-                }
+            reapplied.insert(path, file);
+        }
+        for (open_path, entry) in &mut self.open {
+            if let Some(&file) = reapplied.get(&Vfs::canonical_path(open_path)) {
+                entry.file = file;
             }
         }
     }
@@ -419,12 +437,12 @@ impl ServerState {
     /// (REQ-8019), which reparses only the body it falls in (REQ-9883). A
     /// batch with a whole-document change, or one that leaves the text as it
     /// was, replaces the text.
-    pub(crate) fn did_change(&mut self, params: DidChangeTextDocumentParams) {
+    pub(crate) fn did_change(&mut self, params: DidChangeTextDocumentParams) -> bool {
         let Some(path) = uri::to_path(&params.text_document.text_document_identifier.uri) else {
-            return;
+            return true;
         };
         let Some(document) = self.open.get_mut(&path) else {
-            return;
+            return true;
         };
         if params.text_document.version <= document.version {
             crate::window::log_error(
@@ -437,12 +455,11 @@ impl ServerState {
                     document.version
                 ),
             );
-            return;
+            return true;
         }
         let Some(source) = self.workspace.db.lookup_file(document.file) else {
-            return;
+            return false;
         };
-        document.version = params.text_document.version;
         let file = document.file;
 
         let effective = source.content(&self.workspace.db).clone();
@@ -452,7 +469,19 @@ impl ServerState {
             .overlays
             .owned(self.connection_id, &canonical)
             .unwrap_or_else(|| effective.clone());
-        let update = coalesce_changes(self.encoding, &original, params.content_changes);
+        let Some(update) = coalesce_changes(self.encoding, &original, params.content_changes)
+        else {
+            crate::window::log_error(
+                &self.client,
+                format!(
+                    "ignored a document change for {} with reversed range; \
+                     close and reopen the document to resynchronize",
+                    path.display()
+                ),
+            );
+            return false;
+        };
+        document.version = params.text_document.version;
         let text: Arc<str> = match &update {
             ContentUpdate::Edit { range, inserted } => {
                 let mut text = original.to_string();
@@ -480,7 +509,7 @@ impl ServerState {
         let before = self.capture_surfaces_for_edit(&views);
         match update {
             ContentUpdate::Edit { range, inserted }
-                if original == effective && selected == text =>
+                if same_text(&original, &effective) && same_text(&selected, &text) =>
             {
                 self.edit_one_body(file, source, range, &inserted, &views, before.as_deref());
             }
@@ -492,6 +521,7 @@ impl ServerState {
                 delivery::document_changed(self, file);
             }
         }
+        true
     }
 
     /// Replace the range of an open document, reparsing only its edited body (REQ-9883).
@@ -511,7 +541,7 @@ impl ServerState {
         self.before_db_mutation(Update::DocumentEdit);
         vlie_parser::queries::edit_open_document(&mut self.workspace.db, source, &edit);
         let updated = source.content(&self.workspace.db).clone();
-        self.workspace.vfs.set_overlay(file, updated.to_string());
+        self.workspace.vfs.set_overlay(file, updated.clone());
         // The views reparse the whole text; only the file reparses one body.
         let view_changes: Vec<VfsChange> = views
             .iter()
@@ -542,6 +572,9 @@ impl ServerState {
         let Some(document) = self.open.remove(&path) else {
             return;
         };
+        if self.open.values().any(|other| other.file == document.file) {
+            return;
+        }
         let disk_path = self.workspace.vfs.file_path(document.file).to_path_buf();
         self.workspace
             .overlays
@@ -551,7 +584,10 @@ impl ServerState {
             .overlays
             .selected(&disk_path, self.workspace.vfs.content_hash(document.file))
         {
-            let changed = self.workspace.vfs.content(document.file) != text;
+            let changed = !same_text(&self.workspace.vfs.content(document.file), &text);
+            if changed {
+                self.internal_change();
+            }
             self.workspace.vfs.set_overlay(document.file, text.clone());
             self.set_text(document.file, &text, Durability::LOW);
             delivery::document_closed(self, document.file, params.text_document.uri);
@@ -582,18 +618,21 @@ impl ServerState {
                 if pending.writes(&self.workspace.db) {
                     self.internal_change();
                     self.before_db_mutation(Update::Document);
-                    pending.apply(
+                    let summary = pending.apply(
                         &mut self.workspace.db,
                         &self.workspace.vfs,
                         &self.workspace.layout,
                     );
+                    self.workspace
+                        .usages
+                        .retire(&self.workspace.db, &self.workspace.vfs, &summary);
                     delivery::files_changed(self);
                 }
             }
             // A file over the size limit has no text the VFS holds, so every
             // view gets the empty text, as the scan gives such a file, and the
             // file stays in the workspace until it shrinks.
-            Ok(vlie_vfs::OverlayRemoval::Reloaded(_) | vlie_vfs::OverlayRemoval::TooLarge) => {
+            Ok(vlie_vfs::OverlayRemoval::Reloaded | vlie_vfs::OverlayRemoval::TooLarge) => {
                 let on_disk = self.workspace.vfs.content(document.file);
                 let undecodable = self.workspace.vfs.undecodable(document.file);
                 let disk_hash = vlie_common::ContentHash::of(&on_disk);
@@ -656,129 +695,8 @@ impl ServerState {
     }
 }
 
-/// The bytes a batch of ranged changes replaced: `start..old_end` of the
-/// text before the batch became `start..new_end` of the text after it.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-struct ChangedSpan {
-    start: usize,
-    old_end: usize,
-    new_end: usize,
-}
-
-impl ChangedSpan {
-    /// The span after `replaced`, a range of the text this span leads to,
-    /// takes `inserted` bytes.
-    fn then(span: Option<Self>, replaced: std::ops::Range<usize>, inserted: usize) -> Self {
-        let Some(span) = span else {
-            return ChangedSpan {
-                start: replaced.start,
-                old_end: replaced.end,
-                new_end: replaced.start + inserted,
-            };
-        };
-        // Text past `new_end` is the original's, moved, so reaching into it
-        // widens the original range by as many bytes.
-        let end = span.new_end.max(replaced.end);
-        ChangedSpan {
-            start: span.start.min(replaced.start),
-            old_end: span.old_end + (end - span.new_end),
-            new_end: end - replaced.len() + inserted,
-        }
-    }
-}
-
-/// How the changes of one notification reach the database.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum ContentUpdate {
-    /// One edit of the original text, with no unchanged character at either
-    /// end of the range it replaces.
-    Edit {
-        range: std::ops::Range<u32>,
-        inserted: String,
-    },
-    /// The whole text: for a batch with a whole-document change, one that
-    /// leaves the text as it was, and an empty one.
-    Replace(String),
-}
-
-/// Apply `changes` to `original` in order, each one's positions read in
-/// `encoding` against the text the earlier ones left (REQ-8798), and reduce
-/// them to one update (REQ-8019).
-fn coalesce_changes(
-    encoding: Encoding,
-    original: &str,
-    mut changes: Vec<TextDocumentContentChangeEvent>,
-) -> ContentUpdate {
-    let byte_range = |text: &str, range| {
-        let lines = LineIndex::new(text);
-        let range = PositionCodec::new(encoding, text, &lines).text_range(range);
-        range.start as usize..range.end as usize
-    };
-    // A keystroke is one ranged change, which needs no copy of the text.
-    if let [TextDocumentContentChangeEvent::TextDocumentContentChangePartial(change)] =
-        changes.as_mut_slice()
-    {
-        let range = byte_range(original, change.range);
-        let inserted = std::mem::take(&mut change.text);
-        return trimmed_edit(original, range, inserted)
-            .unwrap_or_else(|| ContentUpdate::Replace(original.to_owned()));
-    }
-    let mut text = original.to_owned();
-    let mut span = None;
-    let mut replaced_whole = false;
-    for change in changes {
-        match change {
-            TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(whole) => {
-                text = whole.text;
-                replaced_whole = true;
-            }
-            TextDocumentContentChangeEvent::TextDocumentContentChangePartial(partial) => {
-                let range = byte_range(&text, partial.range);
-                text.replace_range(range.clone(), &partial.text);
-                // A whole-document change leaves no edit of `original` to
-                // track, and its text may be shorter than the span.
-                if !replaced_whole {
-                    span = Some(ChangedSpan::then(span, range, partial.text.len()));
-                }
-            }
-        }
-    }
-    span.filter(|_| !replaced_whole)
-        .and_then(|span| {
-            let inserted = text[span.start..span.new_end].to_owned();
-            trimmed_edit(original, span.start..span.old_end, inserted)
-        })
-        .unwrap_or(ContentUpdate::Replace(text))
-}
-
-/// The edit that replaces `range` of `original` with `inserted`, without the
-/// characters both share at its start and end, or `None` when nothing is left.
-/// An unchanged character outside a body would otherwise keep the edit from
-/// reparsing that body alone.
-fn trimmed_edit(
-    original: &str,
-    range: std::ops::Range<usize>,
-    mut inserted: String,
-) -> Option<ContentUpdate> {
-    let replaced = &original[range.clone()];
-    let shared = |pair: &(char, char)| pair.0 == pair.1;
-    let prefix: usize = replaced
-        .chars()
-        .zip(inserted.chars())
-        .take_while(shared)
-        .map(|(c, _)| c.len_utf8())
-        .sum();
-    let suffix: usize = replaced[prefix..]
-        .chars()
-        .rev()
-        .zip(inserted[prefix..].chars().rev())
-        .take_while(shared)
-        .map(|(c, _)| c.len_utf8())
-        .sum();
-    inserted.truncate(inserted.len() - suffix);
-    inserted.drain(..prefix);
-    let range = (range.start + prefix) as u32..(range.end - suffix) as u32;
-    (!range.is_empty() || !inserted.is_empty()).then_some(ContentUpdate::Edit { range, inserted })
+fn same_text(left: &Arc<str>, right: &Arc<str>) -> bool {
+    Arc::ptr_eq(left, right) || left == right
 }
 
 pub(crate) fn language_of(path: &Path) -> Language {

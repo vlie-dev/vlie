@@ -2,28 +2,28 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Navigation requests, adapted from `vlie-service`: go to definition,
-//! type definition and implementation (SPC-0280), and find references
+//! declaration, type definition and implementation (SPC-0280), and find references
 //! (SPC-0290).
 
 use std::sync::Arc;
 
 use async_lsp::ResponseError;
 use gen_lsp_types::{
-    BaseSymbolInformation, Definition, DefinitionRequest, DefinitionResponse,
-    ImplementationRequest, ImplementationResponse, Location, LocationLink, Range,
-    ReferencesRequest, SymbolTag, TypeDefinitionRequest, TypeDefinitionResponse, WorkspaceSymbol,
-    WorkspaceSymbolLocation, WorkspaceSymbolRequest, WorkspaceSymbolResolveRequest,
-    WorkspaceSymbolResponse,
+    BaseSymbolInformation, Declaration, DeclarationRequest, DeclarationResponse, Definition,
+    DefinitionRequest, DefinitionResponse, ImplementationRequest, ImplementationResponse, Location,
+    LocationLink, Range, ReferencesRequest, SymbolTag, TypeDefinitionRequest,
+    TypeDefinitionResponse, WorkspaceSymbol, WorkspaceSymbolLocation, WorkspaceSymbolRequest,
+    WorkspaceSymbolResolveRequest, WorkspaceSymbolResponse,
 };
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
 use vlie_salsa::VlieDatabase;
 use vlie_service::Destination;
 
-use crate::bridge::Client;
 use crate::convert::Converter;
 use crate::document::Document;
 use crate::executor::{on_document, on_snapshot, on_snapshot_to_completion};
+use crate::partial::PartialSender;
 use crate::router::Router;
 use crate::server::{ServerState, UriMapper};
 
@@ -177,7 +177,9 @@ impl<'a> ReferenceSink<'a> {
         match &self.partial {
             Some(partial) => {
                 self.current.extend(locations.iter().cloned());
-                partial.send(locations);
+                if let Err(error) = partial.send(locations) {
+                    self.failed.get_or_insert(error);
+                }
             }
             None => self.found.extend(locations),
         }
@@ -207,20 +209,20 @@ impl<'a> ReferenceSink<'a> {
 /// the newer snapshot, and the rerun sends only what the client hasn't had.
 #[derive(Clone)]
 struct Partial {
-    client: Client,
-    token: gen_lsp_types::ProgressToken,
+    sender: PartialSender,
     sent: Arc<Mutex<FxHashSet<Location>>>,
 }
 
 impl Partial {
-    fn send(&self, mut locations: Vec<Location>) {
+    fn send(&self, mut locations: Vec<Location>) -> Result<(), ResponseError> {
         {
             let mut sent = self.sent.lock();
             locations.retain(|location| sent.insert(location.clone()));
         }
         if !locations.is_empty() {
-            crate::delivery::stream_partial(&self.client, &self.token, &locations);
+            crate::delivery::stream_partial(&self.sender, &locations)?;
         }
+        Ok(())
     }
 }
 
@@ -264,16 +266,18 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<WorkspaceSymbolRequest, _>(|state, params| {
         let uris = state.uri_mapper();
         let encoding = state.encoding;
-        let token = params.partial_result_params.partial_result_token.clone();
-        let client = state.client().clone();
+        let stream = params
+            .partial_result_params
+            .partial_result_token
+            .and_then(|token| state.client().partial_sender(token));
         let answered =
             on_snapshot::<WorkspaceSymbolRequest, _, _>(state, Ok(Vec::new()), move |db| {
                 workspace_symbols(db, &params.query, &uris, encoding)
             });
         async move {
             let mut found = answered.await??;
-            if let Some(token) = &token {
-                crate::delivery::stream_partial(&client, token, &found);
+            if let Some(stream) = &stream {
+                crate::delivery::stream_partial(stream, &found)?;
                 found.clear();
             }
             Ok(Some(WorkspaceSymbolResponse::WorkspaceSymbolList(found)))
@@ -287,9 +291,9 @@ pub fn register(router: &mut Router<ServerState>) {
         let partial = params
             .partial_result_params
             .partial_result_token
-            .map(|token| Partial {
-                client: state.client().clone(),
-                token,
+            .and_then(|token| state.client().partial_sender(token))
+            .map(|sender| Partial {
+                sender,
                 sent: Arc::default(),
             });
         let answered =
@@ -369,6 +373,19 @@ pub fn register(router: &mut Router<ServerState>) {
         },
         |p| p.text_document_position_params,
     );
+    go_to::<DeclarationRequest, _, _>(
+        router,
+        |n| n.declaration_links,
+        |db, file, offset| vlie_service::declaration(db, file, offset),
+        |db, document, offset| vlie_service::library::library_definition(db, document, offset),
+        |targets| match targets {
+            Targets::Links(links) => DeclarationResponse::DeclarationLinkList(links),
+            Targets::Locations(locations) => {
+                DeclarationResponse::Declaration(Declaration::LocationList(locations))
+            }
+        },
+        |p| p.text_document_position_params,
+    );
     go_to::<TypeDefinitionRequest, _, _>(
         router,
         |n| n.type_definition_links,
@@ -415,9 +432,14 @@ mod reference_retry_tests {
             uri: gen_lsp_types::Uri("file:///Target.java".into()),
             range: Range::default(),
         };
+        let token = gen_lsp_types::ProgressToken::String("references".into());
+        let _guard = state
+            .client()
+            .partials()
+            .register(token.clone(), "textDocument/references")
+            .unwrap();
         let partial = Partial {
-            client: state.client().clone(),
-            token: gen_lsp_types::ProgressToken::String("references".into()),
+            sender: state.client().partial_sender(token).unwrap(),
             sent: Arc::default(),
         };
         partial.sent.lock().insert(location.clone());

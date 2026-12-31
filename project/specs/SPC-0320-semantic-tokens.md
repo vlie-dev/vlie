@@ -37,6 +37,10 @@ Dynamic registration occurs at `OpenFilesParsed`.
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[semantic tokens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_semanticTokens),
+[workspace/semanticTokens/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#semanticTokens_refreshRequest).
+
 This specification defines Java and Kotlin semantic highlighting: the
 LSP legend (`tokenTypes` and `tokenModifiers`), lexical and semantic
 classification in `vlie_service::semantic_tokens`, and relative 5-tuple
@@ -228,7 +232,11 @@ semantic facts refine identifiers after indexing.
 
 - **Registration (`crates/vlie-lsp/src/registration.rs`)**:
   `textDocument/semanticTokens` registers dynamically at
-  `OpenFilesParsed` with full, delta, and range support.
+  `OpenFilesParsed` with full, delta, and range support. An explicit
+  `textDocument.semanticTokens.formats` list without `relative` leaves
+  the provider unregistered, suppresses semantic refresh requests, and
+  makes all three semantic token requests fail with `RequestFailed`. A
+  client that omits the capability keeps the legacy relative provider.
 - **Computation time (`REQ-8385`)**: after each
   `textDocument/semanticTokens/full` answer is computed, the server logs
   `semantic tokens <result_id> computed in <n> us` at `debug` under the
@@ -239,27 +247,32 @@ semantic facts refine identifiers after indexing.
   `[deltaLine, deltaStartChar, length, tokenType, tokenModifiers]` in
   the negotiated position encoding, each `length` being the code units
   of the token's own text, line breaks included. Multi-line tokens are
-  split at line breaks (`text.line_pieces`) unless the client negotiates
-  `multilineTokenSupport` and the token lies completely inside the
-  requested range.
+  split at LF, CRLF or bare CR breaks (`text.line_pieces`), excluding
+  the break itself, unless the client negotiates `multilineTokenSupport`
+  and the token lies completely inside the requested range.
 - **Range requests (`textDocument/semanticTokens/range`)**: asks the
   service for the tokens that overlap the requested range, splits tokens
   that cross the requested range boundary into per-line pieces, and
-  returns only pieces wholly inside the requested range (`REQ-8546`).
+  returns pieces intersecting the requested range, including ones only
+  partly overlapping its boundary (`REQ-8546`).
 - **Delta caching (`textDocument/semanticTokens/full/delta`,
   `REQ-8387`)**: `ServerState.semantic` (`SemanticCache`, kept outside
-  Salsa) retains only the single last `full` or `full/delta`
-  `(result_id, Vec<u32>)` entry per open document until replaced or
-  evicted on `didClose` (`crates/vlie-lsp/src/document.rs:329`). `edit`
-  computes an O(n) longest common prefix and suffix over whole 5-number
-  groups and returns either no edits (when unchanged) or one middle
-  `SemanticTokensEdit`. Vlie uses this single-span diff rather than a
-  Myers/patience diff or resending full arrays because most edits modify
-  a single contiguous region (such as one function body), for which one
-  middle edit is optimal and simple, accepting larger single-edit
-  payloads on scattered edits (such as a rename or type change
-  reclassifying identifiers across a file). An unknown or stale
-  `previous_result_id` returns a full `SemanticTokens` payload.
+  Salsa) retains the single last `full` or `full/delta`
+  `(result_id, Arc<[u32]>)` entry per document URI (library URIs with
+  either spelling of the empty authority share an entry). It evicts
+  oldest results until at most 128 documents and 4,000,000 encoded
+  integers remain. An individual result larger than that bound is
+  returned without retaining it. Closing a document forgets its result.
+  A delta request shares the retained array without copying it under the
+  mutex. `edit` computes an O(n) longest common prefix and suffix over
+  whole 5-number groups and returns either no edits (when unchanged) or
+  one middle `SemanticTokensEdit`. Vlie uses this single-span diff
+  rather than a Myers/patience diff or resending full arrays because
+  most edits modify a single contiguous region (such as one function
+  body), for which one middle edit is optimal and simple, accepting
+  larger single-edit payloads on scattered edits (such as a rename or
+  type change reclassifying identifiers across a file). An unknown or
+  stale `previous_result_id` returns a full `SemanticTokens` payload.
 - **Refresh (`crates/vlie-lsp/src/refresh.rs`)**: sends
   `workspace/semanticTokens/refresh` (coalesced over 50 ms) on
   `Cause::LevelReached`, `Indexed`, `ConfigurationChanged`,

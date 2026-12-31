@@ -6,7 +6,6 @@
 //! typed view of those properties.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -108,12 +107,6 @@ impl EditorConfigProperties {
             .map(|(name, value)| (name.as_str(), value.as_str()))
     }
 
-    /// Whether no property applies to the file.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     fn set(&mut self, name: String, value: &str) {
         let value = if CASE_INSENSITIVE_VALUES.contains(&name.as_str()) {
             value.to_ascii_lowercase()
@@ -165,39 +158,58 @@ impl Default for EditorConfigLookup {
     }
 }
 
+struct OwnedSection {
+    name: String,
+    pairs: Vec<(String, String)>,
+}
+
 impl EditorConfigLookup {
     /// Resolves every property that applies to the file at `path`, which need
     /// not exist. Files nearer the source win, later sections of one file win,
     /// and a file with `root = true` ends the search.
     #[must_use]
     pub fn properties(&self, path: &Path) -> EditorConfigProperties {
+        const MAX_EDITORCONFIG_BYTES: u64 = 1024 * 1024;
         let path = normalize_path(path);
-        let mut files: Vec<(&Path, String)> = Vec::new();
+        let mut files: Vec<(&Path, Vec<OwnedSection>)> = Vec::new();
         for dir in path.ancestors().skip(1) {
-            if vlie_common::filesystem::check_workspace(dir).is_err() {
+            if !vlie_common::filesystem::workspace_contains(dir) {
                 break;
             }
             let config = dir.join(&self.file_name);
-            let Ok(text) = vlie_common::filesystem::check_workspace(&config)
-                .and_then(|()| fs::read_to_string(&config))
+            let Ok(text) =
+                crate::regular_file::read_workspace_text(&config, MAX_EDITORCONFIG_BYTES)
             else {
                 continue;
             };
-            let root = parser::parse(&text).root;
-            files.push((dir, text));
+            let parsed = parser::parse(&text);
+            let root = parsed.root;
+            let owned_sections: Vec<OwnedSection> = parsed
+                .sections
+                .into_iter()
+                .map(|section| OwnedSection {
+                    name: section.name.to_owned(),
+                    pairs: section
+                        .pairs
+                        .into_iter()
+                        .map(|(k, v)| (k, v.to_owned()))
+                        .collect(),
+                })
+                .collect();
+            files.push((dir, owned_sections));
             if root {
                 break;
             }
         }
         let mut properties = EditorConfigProperties::default();
-        for (dir, text) in files.into_iter().rev() {
+        for (dir, sections) in files.into_iter().rev() {
             let Some(relative) = relative_path(dir, &path) else {
                 continue;
             };
-            for section in parser::parse(&text).sections {
-                if Glob::new(section.name).matches(&relative) {
-                    for (name, value) in section.pairs {
-                        properties.set(name, value);
+            for section in sections {
+                if Glob::new(&section.name).matches(&relative) {
+                    for (key, value) in section.pairs {
+                        properties.set(key, &value);
                     }
                 }
             }
@@ -227,7 +239,8 @@ pub fn editorconfig_properties(path: &Path) -> EditorConfigProperties {
 }
 
 /// The formatter settings among [`editorconfig_properties`] of `path`
-/// (`indent_style`, `indent_size`, `tab_width`, and `max_line_length`). A
+/// (`indent_style`, `indent_size`, `tab_width`, `max_line_length`,
+/// `trim_trailing_whitespace`, and `insert_final_newline`). A
 /// value outside the range the formatter accepts is ignored, as the
 /// EditorConfig specification asks of a value a tool cannot use.
 #[must_use]
@@ -252,6 +265,8 @@ fn overrides_of(properties: &EditorConfigProperties) -> FormatOverrides {
         indent_style,
         indent_width,
         line_width,
+        trim_trailing_whitespace: get("trim_trailing_whitespace").and_then(|raw| raw.parse().ok()),
+        insert_final_newline: get("insert_final_newline").and_then(|raw| raw.parse().ok()),
         ..FormatOverrides::default()
     }
 }

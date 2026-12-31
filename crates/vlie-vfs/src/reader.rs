@@ -5,6 +5,9 @@
 //! limit, its exclusions, the roots whose files a synced build names as
 //! sources, and each source root's encoding.
 
+use std::collections::BTreeSet;
+use std::io::Read;
+use std::ops::Bound::{Included, Unbounded};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -42,46 +45,30 @@ pub enum DiskRead {
 /// because kotlinc reads no javac option (REQ-8268, REQ-8270).
 #[derive(Clone, Default)]
 pub(crate) struct SourceEncodings {
-    roots: Arc<[(PathBuf, SourceEncoding)]>,
+    roots: Arc<FxHashMap<PathBuf, SourceEncoding>>,
 }
 
 impl SourceEncodings {
     /// Registers every root of `roots` with its encoding, a root already
-    /// registered taking the new one, in one copy of the list however many
-    /// roots there are.
+    /// registered taking the new one, copying the map only when a reader
+    /// clone still holds the old registrations.
     pub(crate) fn extend(&mut self, roots: impl IntoIterator<Item = (PathBuf, SourceEncoding)>) {
-        let mut all = self.roots.to_vec();
-        let mut at: FxHashMap<PathBuf, usize> = all
-            .iter()
-            .enumerate()
-            .map(|(index, (path, _))| (path.clone(), index))
-            .collect();
+        let all = Arc::make_mut(&mut self.roots);
         for (root, encoding) in roots {
             // A path reaches the reader as the walk produced it or
             // canonical, so the root is registered in both forms.
             let canonical = Vfs::canonical_path(&root);
-            for path in [root, canonical] {
-                match at.get(&path) {
-                    Some(&index) => all[index].1 = encoding.clone(),
-                    None => {
-                        at.insert(path.clone(), all.len());
-                        all.push((path, encoding.clone()));
-                    }
-                }
-            }
+            all.insert(root, encoding.clone());
+            all.insert(canonical, encoding);
         }
-        self.roots = Arc::from(all);
     }
 
     fn of(&self, path: &Path) -> SourceEncoding {
-        if FileLanguage::from_path(path) != FileLanguage::Java {
+        if self.roots.is_empty() || FileLanguage::from_path(path) != FileLanguage::Java {
             return SourceEncoding::utf8();
         }
-        self.roots
-            .iter()
-            .filter(|(root, _)| path.starts_with(root))
-            .max_by_key(|(root, _)| root.components().count())
-            .map(|(_, encoding)| encoding.clone())
+        path.ancestors()
+            .find_map(|ancestor| self.roots.get(ancestor).cloned())
             .unwrap_or_default()
     }
 }
@@ -91,33 +78,33 @@ impl SourceEncodings {
 /// roots and each module's source path entries.
 #[derive(Clone, Default)]
 struct TrustedRoots {
-    roots: Arc<[PathBuf]>,
+    roots: Arc<BTreeSet<PathBuf>>,
 }
 
 impl TrustedRoots {
     /// Trust every root of `roots` too, each by the path given and by its
     /// canonical path.
     fn extend(&mut self, roots: impl IntoIterator<Item = PathBuf>) {
-        let mut all = self.roots.to_vec();
+        let all = Arc::make_mut(&mut self.roots);
         for root in roots {
             let canonical = Vfs::canonical_path(&root);
-            for path in [root, canonical] {
-                if !all.contains(&path) {
-                    all.push(path);
-                }
-            }
+            all.insert(root);
+            all.insert(canonical);
         }
-        self.roots = Arc::from(all);
     }
 
     /// Whether `path` lies at or under a trusted root.
     fn holds(&self, path: &Path) -> bool {
-        self.roots.iter().any(|root| path.starts_with(root))
+        path.ancestors()
+            .any(|ancestor| self.roots.contains(ancestor))
     }
 
     /// Whether a trusted root lies under the directory `dir`.
     fn below(&self, dir: &Path) -> bool {
-        self.roots.iter().any(|root| root.starts_with(dir))
+        self.roots
+            .range::<Path, _>((Included(dir), Unbounded))
+            .next()
+            .is_some_and(|root| root.starts_with(dir))
     }
 }
 
@@ -145,10 +132,6 @@ impl DiskReader {
         self.max_file_size = max_file_size;
     }
 
-    pub(crate) fn set_exclusion_set(&mut self, exclusion_set: ExclusionSet) {
-        self.exclusion_set = exclusion_set;
-    }
-
     /// The source encoding registered for `path`, or UTF-8 when none applies.
     pub fn encoding_for(&self, path: &Path) -> SourceEncoding {
         self.encodings.of(path)
@@ -169,7 +152,8 @@ impl DiskReader {
     /// held (REQ-1089). A file whose size can't be read counts as within
     /// it, and reading it reports why.
     pub fn fits(&self, path: &Path) -> bool {
-        std::fs::metadata(path).map_or(true, |metadata| metadata.len() <= self.max_file_size)
+        vlie_common::filesystem::read_metadata(path)
+            .map_or(true, |metadata| metadata.len() <= self.max_file_size)
     }
 
     /// Whether the source file at `path` is indexed: [`Self::admits`], with
@@ -177,6 +161,12 @@ impl DiskReader {
     /// [`Self::set_trusted_roots`]).
     pub fn admits_path(&self, path: &Path) -> bool {
         self.admits(path, self.trusted.holds(path))
+    }
+
+    /// Whether a path already classified as a file is admitted. Uses its
+    /// known type without querying current filesystem metadata.
+    pub(crate) fn admits_file_path(&self, path: &Path) -> bool {
+        self.trusted.holds(path) || !self.exclusion_set.is_excluded_with_type(path, false)
     }
 
     /// Whether a walk for source files skips the directory `dir`: an
@@ -227,11 +217,23 @@ impl DiskReader {
     /// wait on without end.
     pub fn read(&self, path: &Path) -> std::io::Result<DiskRead> {
         vlie_common::cancellation::checkpoint();
-        let metadata = regular_file(path)?;
+        let file = vlie_common::filesystem::open_read(path)?;
+        let metadata = file.metadata()?;
+        self.read_opened(path, file, &metadata)
+    }
+
+    pub(crate) fn read_opened(
+        &self,
+        path: &Path,
+        file: std::fs::File,
+        metadata: &std::fs::Metadata,
+    ) -> std::io::Result<DiskRead> {
         if metadata.len() > self.max_file_size {
             return Ok(DiskRead::TooLarge);
         }
-        let bytes = std::fs::read(path)?;
+        // Metadata may become stale while a writer grows the file. Bound the
+        // actual read to one extra byte so growing files cannot exhaust memory.
+        let bytes = read_limited(file, self.max_file_size, metadata.len())?;
         Ok(self.decode_bytes_with_mtime(path, &bytes, metadata.modified().ok()))
     }
 
@@ -260,6 +262,17 @@ impl DiskReader {
     }
 }
 
+/// Read no more than one byte past the limit, including from a source
+/// that keeps producing bytes after its reported size.
+fn read_limited(reader: impl Read, limit: u64, size_hint: u64) -> std::io::Result<Vec<u8>> {
+    let cap = usize::try_from(size_hint.min(limit).min(16 * 1024 * 1024)).unwrap_or(0);
+    let mut bytes = Vec::with_capacity(cap);
+    reader
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// The bytes of the regular file at `path`, undecoded and without a
 /// [`DiskReader`]'s limits, for a caller that compares files or reads a
 /// tool's settings.
@@ -271,8 +284,9 @@ impl DiskReader {
 /// file, such as a directory or a pipe, which a read could wait on without
 /// end.
 pub fn read_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
-    regular_file(path)?;
-    std::fs::read(path)
+    let mut bytes = Vec::new();
+    vlie_common::filesystem::open_read(path)?.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// Whether a disk error confirms the source path no longer exists.
@@ -284,23 +298,46 @@ pub fn is_confirmed_absent(kind: std::io::ErrorKind) -> bool {
     )
 }
 
-/// The metadata of `path`, which must name a regular file.
-fn regular_file(path: &Path) -> std::io::Result<std::fs::Metadata> {
-    vlie_common::filesystem::check_read(path)?;
-    let metadata = std::fs::metadata(path)?;
-    if metadata.is_file() {
-        Ok(metadata)
-    } else {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "not a regular file",
-        ))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_source_reads_are_bounded_by_actual_bytes() {
+        let mut bytes = std::io::Cursor::new([b'a'; 128]);
+        assert_eq!(read_limited(&mut bytes, 8, 128).unwrap(), [b'a'; 9]);
+        assert_eq!(bytes.position(), 9);
+        assert_eq!(read_limited(std::io::empty(), 0, 0).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn review_edit_reader_rejects_non_regular_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = Vfs::new().read_for_edit(dir.path()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn review_reader_clones_keep_their_own_registered_roots() {
+        let mut reader = DiskReader::new(1024, ExclusionSet::new());
+        reader.set_source_encodings([(
+            PathBuf::from("/w/src"),
+            SourceEncoding::javac(Some("US-ASCII")),
+        )]);
+        let clone = reader.clone();
+        reader.set_source_encodings([(PathBuf::from("/w/src"), SourceEncoding::utf8())]);
+        reader.set_trusted_roots([PathBuf::from("/w/target/gen")]);
+        assert_eq!(
+            clone.encoding_for(Path::new("/w/src/A.java")),
+            SourceEncoding::javac(Some("US-ASCII"))
+        );
+        assert_eq!(
+            reader.encoding_for(Path::new("/w/src/A.java")),
+            SourceEncoding::utf8()
+        );
+        assert!(!clone.admits_path(Path::new("/w/target/gen/A.kt")));
+        assert!(reader.admits_path(Path::new("/w/target/gen/A.kt")));
+    }
 
     /// REQ-8254: roots registered in one batch each decode with their own
     /// encoding, the deepest root wins, and a root registered again takes

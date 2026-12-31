@@ -274,9 +274,14 @@ with the same `id` as a bundled extension replaces the bundled one; two
 in-project extensions declaring the same `id` are both refused.
 `StarlarkHost::load_source` also refuses an id already installed on the
 host and retains the first extension and its descriptor. Refused
-manifests and duplicate IDs are returned as `RefusedExtension`s, which
+manifests, symbolic links along `.vlie/extensions` or extension
+subdirectories (reported in both trusted and untrusted workspaces,
+except a symlinked `.vlie` with no `extensions` subdirectory behind it),
+and duplicate IDs are returned as `RefusedExtension`s, which
 `vlie check` prints as warnings on stderr and `vlie lsp` logs
-(`REQ-1459`).
+(`REQ-1459`). Extension configuration files and their resolved imports
+check the process filesystem read scope before opening files or archives
+(`SPC-0755`).
 
 Daemon script calls whose launch permits in-process execution use the
 shared scheduler (`SPC-0755`). Script exploration without a semantic
@@ -1015,7 +1020,10 @@ a name that isn't bundled is refused there with a message that names
 workspace. Bundled scripts, inline text, and files from elsewhere run
 without trust. A `.star` file is read as an entry file is: it has to be
 a regular file of at most `MAX_SOURCE_BYTES`, and never more than that
-is read (`REQ-8813`).
+is read (`REQ-8813`). Source, configuration and configuration-import
+reads use the common filesystem boundary (SPC-0140). Size and type
+checks use the opened file, and archive imports read the authorized
+archive handle.
 
 The bundled script `deprecated-callers`
 (`extensions/deprecated-callers/`) lists the callers of every method and

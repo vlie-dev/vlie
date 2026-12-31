@@ -16,6 +16,7 @@
 //! | A rename failure removes the temporary file. | an error path that no source file can reach | REQ-8627 | `fs::tests::atomic_rename_failure_removes_the_temporary_file` |
 //! | Directory synchronization reports real I/O errors. | an error path that no source file can reach | REQ-8627 | `fs::tests::atomic_directory_sync_only_ignores_unsupported_errors` |
 //! | Concurrent writers publish whole files. | concurrency or cancellation | REQ-8627 | `fs::tests::atomic_concurrent_writers_publish_whole_files` |
+//! | Exclusive renames refuse a destination created before the final move. | an error path that no source file can reach | REQ-0677 | `filesystem::tests::exclusive_rename_refuses_a_late_destination` |
 //! | Batch and background saturation leaves an interactive worker free. | concurrency or cancellation | REQ-1300 | `scheduler::tests::saturated_lanes_leave_an_interactive_worker` |
 //! | Every session shares the fixed workers and batch permits. | concurrency or cancellation | REQ-6222 | `scheduler::tests::sessions_share_fixed_workers_and_batch_admission` |
 //! | Interactive work does not purge the allocator, and batch and background work does. | concurrency or cancellation | REQ-9883 | `tests/scheduler.rs::interactive_work_does_not_purge_allocator` |
@@ -50,6 +51,8 @@
 //! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `version::tests::primitive_patterns_preview_window` |
 //! | A comment in a fixture's file declares no module | pure algorithm | REQ-9424 | `fixture::tests::a_comment_names_no_module` |
 //! | A file behind a marker keeps the line endings of the fixture. | a pure data structure or algorithm | REQ-9424 | `fixture::tests::a_marked_file_keeps_its_line_endings` |
+//! | Valid dense and bounded sparse snapshot namespaces pass validation. | a pure data structure or algorithm | REQ-8253 | `file_id::namespace::tests::valid_dense_and_sparse_snapshot_namespaces_succeed` |
+//! | Reserved, out-of-range, overly sparse, duplicate, and excess snapshot IDs are rejected. | an error path that no source file can reach | REQ-8253 | `file_id::namespace::tests::snapshot_namespace_rejects_reserved_out_of_range_sparse_duplicate_and_excess_ids` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -105,7 +108,9 @@ pub use diagnostics::{
     TextReplacement, ThemeKind, Tier, TypeName, UnknownGroup, XlintCategory,
     debug_assert_declared_codes, javac_default_lint,
 };
-pub use file_id::{ContentHash, FileId, FileStamp};
+pub use file_id::{
+    ContentHash, FileId, FileStamp, SnapshotIdentityError, SnapshotIdentityNamespace,
+};
 pub use fixture::{
     FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, build_modules, carries_javac_verdict,
     class_path_jars, declared_module, module_path_jars, patch_archives, patch_module_args,

@@ -21,275 +21,9 @@ use std::sync::OnceLock;
 
 use serde_json::{Map, Value};
 
-/// What the client declared that a handler reads, negotiated once at
-/// `initialize` (ADR-0460). A handler reads its field; no handler looks a
-/// capability path up itself, so a capability's path is spelled once.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Negotiated {
-    /// Each go-to request answers with links: `definition`,
-    /// `typeDefinition`, `implementation` and `declaration`.
-    pub definition_links: bool,
-    /// See [`Self::definition_links`].
-    pub type_definition_links: bool,
-    /// See [`Self::definition_links`].
-    pub implementation_links: bool,
-    /// See [`Self::definition_links`].
-    pub declaration_links: bool,
-    /// Completion items may insert snippets.
-    pub completion_snippets: bool,
-    /// The client resolves a completion item's `additionalTextEdits`, so
-    /// an item's import is computed only for the item the user picks.
-    pub completion_resolve_imports: bool,
-    /// Signature help may have no active parameter.
-    pub signature_null_active_parameter: bool,
-    /// Signature help parameters may be label offsets.
-    pub signature_label_offsets: bool,
-    /// Document symbols may be a hierarchy.
-    pub hierarchical_document_symbols: bool,
-    /// Folding ranges hold whole lines only.
-    pub folding_line_only: bool,
-    /// Semantic tokens may span lines.
-    pub semantic_multiline_tokens: bool,
-    /// The server may ask the client to refresh semantic tokens.
-    pub semantic_refresh: bool,
-    /// The server may cancel a semantic tokens request.
-    pub semantic_server_cancel: bool,
-    /// The client keeps a code action's data for resolve.
-    pub code_action_data: bool,
-    /// The client resolves a code action's edit.
-    pub code_action_resolve_edit: bool,
-    /// The client applies an edit the server sends with `workspace/applyEdit`.
-    pub apply_edit: bool,
-    /// Workspace edits may carry metadata, such as `isRefactoring`.
-    pub edit_metadata: bool,
-    /// Workspace edits may carry `documentChanges`.
-    pub document_changes: bool,
-    /// A failed workspace edit can leave its preceding changes applied.
-    pub aborts_workspace_edit: bool,
-    /// A workspace edit may carry snippet text edits.
-    pub snippet_edits: bool,
-    /// The client answers `vlie/inputRequest`, as
-    /// `experimental.vlieInputRequest` declares.
-    pub input_request: bool,
-    /// The resource operations a workspace edit may carry.
-    pub resource_operations: Vec<String>,
-    /// The client pulls diagnostics, and never gets a publish.
-    pub pull_diagnostics: bool,
-    /// A pulled diagnostic's message may be Markdown.
-    pub pull_markup: bool,
-    /// A published diagnostic's message may be Markdown.
-    pub publish_markup: bool,
-    /// The server may ask the client to pull diagnostics again.
-    pub diagnostic_refresh: bool,
-    /// The client fetches `vlie-lib` documents' content.
-    pub text_document_content: bool,
-    /// The client answers `workspace/configuration`.
-    pub configuration: bool,
-    /// The server may register file watchers dynamically.
-    pub watched_files_registration: bool,
-    /// A file watcher may be relative to a base.
-    pub watched_files_relative: bool,
-    /// The client shows work-done progress.
-    pub work_done_progress: bool,
-    /// The client opens a document the server asks it to show, through
-    /// `window/showDocument`.
-    pub show_document: bool,
-    /// The client shows a message the server sends through
-    /// `window/showMessage`, as a client that states anything of
-    /// `window.showMessage` does.
-    pub show_message: bool,
-    /// The server may ask the client to refresh folding ranges.
-    pub folding_refresh: bool,
-    /// The server may ask the client to refresh inlay hints.
-    pub inlay_hint_refresh: bool,
-    /// The server may ask the client to refresh inline values.
-    pub inline_value_refresh: bool,
-    /// The server may ask the client to refresh code lenses.
-    pub code_lens_refresh: bool,
-    /// The client resolves a code lens's command.
-    pub code_lens_resolve_command: bool,
-    /// The client resolves an inlay hint's tooltip.
-    pub inlay_hint_resolve_tooltip: bool,
-    /// The client resolves an inlay hint label part's location.
-    pub inlay_hint_resolve_location: bool,
-    /// Every capability, as its dotted path, whose features the client
-    /// registers dynamically.
-    pub dynamic_registration: Vec<String>,
-}
+mod negotiated;
 
-impl Negotiated {
-    /// Negotiate `capabilities`, as the client sent them.
-    pub fn of(capabilities: &Value) -> Self {
-        let declares = |path: &[&str]| -> bool {
-            at(capabilities, path)
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-        };
-        let links = |request: &str| declares(&["textDocument", request, "linkSupport"]);
-        let resolves_inlay = |property: &str| {
-            at(
-                capabilities,
-                &["textDocument", "inlayHint", "resolveSupport", "properties"],
-            )
-            .and_then(Value::as_array)
-            .is_some_and(|properties| properties.iter().any(|p| p == property))
-        };
-        Negotiated {
-            definition_links: links("definition"),
-            type_definition_links: links("typeDefinition"),
-            implementation_links: links("implementation"),
-            declaration_links: links("declaration"),
-            completion_resolve_imports: at(
-                capabilities,
-                &[
-                    "textDocument",
-                    "completion",
-                    "completionItem",
-                    "resolveSupport",
-                    "properties",
-                ],
-            )
-            .and_then(Value::as_array)
-            .is_some_and(|properties| properties.iter().any(|p| p == "additionalTextEdits")),
-            completion_snippets: declares(&[
-                "textDocument",
-                "completion",
-                "completionItem",
-                "snippetSupport",
-            ]),
-            signature_null_active_parameter: declares(&[
-                "textDocument",
-                "signatureHelp",
-                "signatureInformation",
-                "noActiveParameterSupport",
-            ]),
-            signature_label_offsets: declares(&[
-                "textDocument",
-                "signatureHelp",
-                "signatureInformation",
-                "parameterInformation",
-                "labelOffsetSupport",
-            ]),
-            hierarchical_document_symbols: declares(&[
-                "textDocument",
-                "documentSymbol",
-                "hierarchicalDocumentSymbolSupport",
-            ]),
-            folding_line_only: declares(&["textDocument", "foldingRange", "lineFoldingOnly"]),
-            semantic_multiline_tokens: declares(&[
-                "textDocument",
-                "semanticTokens",
-                "multilineTokenSupport",
-            ]),
-            semantic_refresh: declares(&["workspace", "semanticTokens", "refreshSupport"]),
-            semantic_server_cancel: declares(&[
-                "textDocument",
-                "semanticTokens",
-                "serverCancelSupport",
-            ]),
-            code_action_data: declares(&["textDocument", "codeAction", "dataSupport"]),
-            code_action_resolve_edit: at(
-                capabilities,
-                &["textDocument", "codeAction", "resolveSupport", "properties"],
-            )
-            .and_then(Value::as_array)
-            .is_some_and(|properties| properties.iter().any(|p| p == "edit")),
-            apply_edit: declares(&["workspace", "applyEdit"]),
-            edit_metadata: declares(&["workspace", "workspaceEdit", "metadataSupport"]),
-            document_changes: declares(&["workspace", "workspaceEdit", "documentChanges"]),
-            aborts_workspace_edit: at(
-                capabilities,
-                &["workspace", "workspaceEdit", "failureHandling"],
-            )
-            .and_then(Value::as_str)
-                == Some("abort"),
-            snippet_edits: declares(&["workspace", "workspaceEdit", "snippetEditSupport"]),
-            input_request: declares(&["experimental", "vlieInputRequest"]),
-            resource_operations: at(
-                capabilities,
-                &["workspace", "workspaceEdit", "resourceOperations"],
-            )
-            .and_then(Value::as_array)
-            .map(|ops| {
-                ops.iter()
-                    .filter_map(|op| op.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default(),
-            pull_diagnostics: at(capabilities, &["textDocument", "diagnostic"]).is_some(),
-            pull_markup: declares(&["textDocument", "diagnostic", "markupMessageSupport"]),
-            publish_markup: declares(&[
-                "textDocument",
-                "publishDiagnostics",
-                "markupMessageSupport",
-            ]),
-            diagnostic_refresh: declares(&["workspace", "diagnostics", "refreshSupport"]),
-            // The object's presence is the declaration.
-            text_document_content: at(capabilities, &["workspace", "textDocumentContent"])
-                .is_some_and(Value::is_object),
-            configuration: declares(&["workspace", "configuration"]),
-            watched_files_registration: declares(&[
-                "workspace",
-                "didChangeWatchedFiles",
-                "dynamicRegistration",
-            ]),
-            watched_files_relative: declares(&[
-                "workspace",
-                "didChangeWatchedFiles",
-                "relativePatternSupport",
-            ]),
-            work_done_progress: declares(&["window", "workDoneProgress"]),
-            show_document: declares(&["window", "showDocument", "support"]),
-            show_message: at(capabilities, &["window", "showMessage"]).is_some(),
-            folding_refresh: declares(&["workspace", "foldingRange", "refreshSupport"]),
-            inlay_hint_refresh: declares(&["workspace", "inlayHint", "refreshSupport"]),
-            inline_value_refresh: declares(&["workspace", "inlineValue", "refreshSupport"]),
-            code_lens_refresh: declares(&["workspace", "codeLens", "refreshSupport"]),
-            code_lens_resolve_command: at(
-                capabilities,
-                &["textDocument", "codeLens", "resolveSupport", "properties"],
-            )
-            .and_then(Value::as_array)
-            .is_some_and(|properties| properties.iter().any(|p| p == "command")),
-            inlay_hint_resolve_tooltip: resolves_inlay("tooltip"),
-            inlay_hint_resolve_location: resolves_inlay("label.location"),
-            dynamic_registration: {
-                let mut found = Vec::new();
-                dynamically_registered(capabilities, &mut Vec::new(), &mut found);
-                found
-            },
-        }
-    }
-
-    /// Whether the client registers the feature under `capability`, such
-    /// as `["textDocument", "hover"]`, dynamically.
-    pub fn registers_dynamically(&self, capability: &[&str]) -> bool {
-        let path = capability.join(".");
-        self.dynamic_registration.contains(&path)
-    }
-
-    /// Whether a workspace edit may carry the resource operation `kind`:
-    /// `create`, `rename` or `delete`.
-    pub fn takes_resource_operation(&self, kind: &str) -> bool {
-        self.document_changes && self.resource_operations.iter().any(|op| op == kind)
-    }
-}
-
-/// Push onto `found` the dotted path of every object under `value` whose
-/// `dynamicRegistration` is true.
-fn dynamically_registered(value: &Value, path: &mut Vec<String>, found: &mut Vec<String>) {
-    let Value::Object(fields) = value else {
-        return;
-    };
-    if fields.get("dynamicRegistration") == Some(&Value::Bool(true)) {
-        found.push(path.join("."));
-    }
-    for (key, child) in fields {
-        path.push(key.clone());
-        dynamically_registered(child, path, found);
-        path.pop();
-    }
-}
+pub use negotiated::Negotiated;
 
 /// The value at `path` in `value`.
 fn at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
@@ -300,11 +34,68 @@ fn at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
     Some(value)
 }
 
+/// Keep the known numeric choices in the client's order, once per
+/// session. A large list of duplicates cannot multiply filtering work
+/// on every completion, symbol, or diagnostic.
+fn normalize_numeric_sets(capabilities: &mut Value) {
+    const SETS: &[(&[&str], u32)] = &[
+        (&["textDocument", "publishDiagnostics", "tagSupport"], 2),
+        (&["textDocument", "diagnostic", "tagSupport"], 2),
+        (&["textDocument", "completion", "completionItemKind"], 25),
+        (
+            &["textDocument", "completion", "completionItem", "tagSupport"],
+            1,
+        ),
+        (
+            &[
+                "textDocument",
+                "completion",
+                "completionItem",
+                "insertTextModeSupport",
+            ],
+            2,
+        ),
+        (&["textDocument", "documentSymbol", "symbolKind"], 26),
+        (&["textDocument", "documentSymbol", "tagSupport"], 1),
+        (&["workspace", "symbol", "symbolKind"], 26),
+        (&["workspace", "symbol", "tagSupport"], 1),
+    ];
+    for &(path, max) in SETS {
+        let values = path
+            .iter()
+            .try_fold(&mut *capabilities, |value, segment| value.get_mut(*segment))
+            .and_then(|value| value.get_mut("valueSet"))
+            .and_then(Value::as_array_mut);
+        let Some(values) = values else {
+            continue;
+        };
+        let mut seen = 0u32;
+        values.retain(|value| {
+            let Some(number) = value.as_u64().and_then(|n| u32::try_from(n).ok()) else {
+                return false;
+            };
+            if !(1..=max).contains(&number) {
+                return false;
+            }
+            let bit = 1u32 << (number - 1);
+            let fresh = seen & bit == 0;
+            seen |= bit;
+            fresh
+        });
+        values.shrink_to_fit();
+    }
+}
+
 /// The client capabilities and the rules that follow from them.
 #[derive(Debug, Default)]
 pub struct CapabilityFilter {
-    client: OnceLock<Value>,
-    negotiated: OnceLock<Negotiated>,
+    client: OnceLock<ClientCapabilities>,
+}
+
+#[derive(Debug)]
+struct ClientCapabilities {
+    raw: Value,
+    negotiated: Negotiated,
 }
 
 impl CapabilityFilter {
@@ -315,16 +106,22 @@ impl CapabilityFilter {
 
     /// Record the capabilities the client declared at `initialize`. A second
     /// call is ignored, because the capabilities are fixed for the session.
-    pub fn set_client(&self, capabilities: Value) {
-        let _ = self.negotiated.set(Negotiated::of(&capabilities));
-        let _ = self.client.set(capabilities);
+    pub fn set_client(&self, mut capabilities: Value) {
+        self.client.get_or_init(|| {
+            normalize_numeric_sets(&mut capabilities);
+            ClientCapabilities {
+                negotiated: Negotiated::of(&capabilities),
+                raw: capabilities,
+            }
+        });
     }
 
     /// What the client negotiated, or nothing before `initialize`.
     pub fn negotiated(&self) -> &Negotiated {
         static NOTHING: OnceLock<Negotiated> = OnceLock::new();
-        self.negotiated
+        self.client
             .get()
+            .map(|client| &client.negotiated)
             .unwrap_or_else(|| NOTHING.get_or_init(Negotiated::default))
     }
 
@@ -336,7 +133,7 @@ impl CapabilityFilter {
 
     /// The capability value at `path`, if the client declared it.
     fn lookup(&self, path: &[&str]) -> Option<&Value> {
-        at(self.client.get()?, path)
+        at(&self.client.get()?.raw, path)
     }
 
     /// Remove or convert every form in `message` that `method`'s rules gate
@@ -344,6 +141,11 @@ impl CapabilityFilter {
     pub fn apply(&self, method: &str, message: &mut Value) {
         match method {
             "textDocument/publishDiagnostics" => {
+                if !self.declares(&["textDocument", "publishDiagnostics", "versionSupport"])
+                    && let Value::Object(map) = message
+                {
+                    map.remove("version");
+                }
                 if let Some(list) = message.get_mut("diagnostics") {
                     self.diagnostics(list, &["textDocument", "publishDiagnostics"]);
                 }
@@ -367,11 +169,12 @@ impl CapabilityFilter {
             "completionItem/resolve" => self.completion_item(message),
             "textDocument/hover" => {
                 if let Some(contents) = message.get_mut("contents") {
-                    self.markup(contents, &["textDocument", "hover", "contentFormat"]);
+                    Self::markup(contents, self.negotiated().hover_markdown);
                 }
             }
             "textDocument/codeAction" => self.code_actions(message),
-            "codeAction/resolve" | "workspace/applyEdit" => {
+            "codeAction/resolve" => self.code_action(message),
+            "workspace/applyEdit" => {
                 if let Some(edit) = message.get_mut("edit") {
                     self.workspace_edit(edit);
                 }
@@ -380,11 +183,10 @@ impl CapabilityFilter {
             | "workspace/willCreateFiles"
             | "workspace/willRenameFiles"
             | "workspace/willDeleteFiles" => self.workspace_edit(message),
-            "textDocument/documentSymbol" | "workspace/symbol" => {
-                for symbol in items_mut(Some(message)) {
-                    self.symbol(symbol);
-                }
+            "textDocument/documentSymbol" => {
+                self.symbols(message, ["textDocument", "documentSymbol"]);
             }
+            "workspace/symbol" => self.symbols(message, ["workspace", "symbol"]),
             "textDocument/signatureHelp" => self.signature_help(message),
             // A tooltip is the documentation hover shows, so it takes the
             // format the client declares for hover.
@@ -401,26 +203,21 @@ impl CapabilityFilter {
     /// An inlay hint's tooltip in a format the client reads.
     fn inlay_hint(&self, hint: &mut Value) {
         if let Some(tooltip) = hint.get_mut("tooltip") {
-            self.markup(tooltip, &["textDocument", "hover", "contentFormat"]);
+            Self::markup(tooltip, self.negotiated().hover_markdown);
         }
     }
 
     /// Signature and parameter documentation in Markdown falls back to plain
     /// text for a client whose format list lacks it.
     fn signature_help(&self, help: &mut Value) {
-        let formats = [
-            "textDocument",
-            "signatureHelp",
-            "signatureInformation",
-            "documentationFormat",
-        ];
+        let markdown = self.negotiated().signature_markdown;
         for signature in items_mut(help.get_mut("signatures")) {
             if let Some(documentation) = signature.get_mut("documentation") {
-                self.markup(documentation, &formats);
+                Self::markup(documentation, markdown);
             }
             for parameter in items_mut(signature.get_mut("parameters")) {
                 if let Some(documentation) = parameter.get_mut("documentation") {
-                    self.markup(documentation, &formats);
+                    Self::markup(documentation, markdown);
                 }
             }
         }
@@ -429,17 +226,27 @@ impl CapabilityFilter {
     /// The kind `kind` as a client whose kind value set is at `path` takes
     /// it: unchanged when the set lists it, else the nearest kind the
     /// fallback `nearer` gives, until one the client takes. A client with no
-    /// set takes the 3.0 baseline, `1..=baseline`.
-    fn kind(&self, path: &[&str], kind: i64, baseline: i64, nearer: fn(i64) -> i64) -> i64 {
+    /// set takes the 3.0 baseline, `1..=18`. If the nearest kind is outside
+    /// an explicit restricted set, take its first valid kind (up to `max_kind`).
+    fn kind(&self, path: &[&str], kind: i64, max_kind: i64, nearer: fn(i64) -> i64) -> i64 {
         let set = self.value_set(path);
         let takes = |k: i64| match &set {
-            Some(set) => set.contains(&k),
-            None => (1..=baseline).contains(&k),
+            Some(set) => contains_number(set, k),
+            None => (1..=18).contains(&k),
         };
         let mut kind = kind;
         while !takes(kind) {
             let next = nearer(kind);
             if next == kind {
+                // A restricted set may omit even the closest baseline kind.
+                // Preserve a valid kind the client listed rather than send one it lacks.
+                if let Some(fallback) = set.and_then(|set| {
+                    set.iter()
+                        .filter_map(Value::as_i64)
+                        .find(|kind| (1..=max_kind).contains(kind))
+                }) {
+                    return fallback;
+                }
                 break;
             }
             kind = next;
@@ -470,9 +277,9 @@ impl CapabilityFilter {
 
     /// Diagnostics gate `relatedInformation`, `tags`, `codeDescription` and
     /// `data` on the capabilities of the delivery path in `scope`.
-    fn diagnostics(&self, list: &mut Value, scope: &[&str]) {
-        let path =
-            |leaf: &'static str| -> Vec<&str> { scope.iter().copied().chain([leaf]).collect() };
+    fn diagnostics(&self, list: &mut Value, scope: &[&str; 2]) {
+        let path = |leaf: &'static str| [scope[0], scope[1], leaf];
+        let markup = scope[1] == "diagnostic" && self.negotiated().pull_markup;
         let related = self.declares(&path("relatedInformation"));
         let code_description = self.declares(&path("codeDescriptionSupport"));
         let data = self.declares(&path("dataSupport"));
@@ -490,29 +297,51 @@ impl CapabilityFilter {
             if !data {
                 map.remove("data");
             }
-            retain_values(map, "tags", tags.as_deref());
+            retain_values(map, "tags", tags);
+            if !markup && let Some(message @ Value::Object(_)) = map.get_mut("message") {
+                Self::markup(message, false);
+                if let Some(value) = message.get_mut("value") {
+                    *message = value.take();
+                }
+            }
         }
     }
 
     fn completion_item(&self, item: &mut Value) {
         let scope = ["textDocument", "completion", "completionItem"];
-        let path =
-            |leaf: &'static str| -> Vec<&str> { scope.iter().copied().chain([leaf]).collect() };
+        let path = |leaf: &'static str| [scope[0], scope[1], scope[2], leaf];
         let Value::Object(map) = item else {
             return;
         };
         if let Some(kind) = map.get("kind").and_then(Value::as_i64) {
             let kinds = ["textDocument", "completion", "completionItemKind"];
-            let taken = self.kind(&kinds, kind, 18, nearer_completion_kind);
+            let taken = self.kind(&kinds, kind, 25, nearer_completion_kind);
             map.insert("kind".to_owned(), Value::from(taken));
         }
         if !self.declares(&path("labelDetailsSupport")) {
             map.remove("labelDetails");
         }
+        if !self.declares(&path("preselectSupport")) {
+            map.remove("preselect");
+        }
+        if !self.declares(&path("commitCharactersSupport")) {
+            map.remove("commitCharacters");
+        }
+        if map
+            .get("insertTextMode")
+            .and_then(Value::as_i64)
+            .is_some_and(|mode| {
+                !self
+                    .value_set(&path("insertTextModeSupport"))
+                    .is_some_and(|set| contains_number(set, mode))
+            })
+        {
+            map.remove("insertTextMode");
+        }
         let tags = self.value_set(&path("tagSupport"));
         // Tag 1 is `Deprecated`. A client that takes the tag gets the current
         // form, and the deprecated `deprecated` property goes (REQ-9820).
-        let tag_deprecated = tags.as_ref().is_some_and(|set| set.contains(&1));
+        let tag_deprecated = tags.is_some_and(|set| contains_number(set, 1));
         if map.get("deprecated") == Some(&Value::Bool(true)) && tag_deprecated {
             let tags = map
                 .entry("tags")
@@ -526,9 +355,9 @@ impl CapabilityFilter {
         if tag_deprecated || !self.declares(&path("deprecatedSupport")) {
             map.remove("deprecated");
         }
-        retain_values(map, "tags", tags.as_deref());
+        retain_values(map, "tags", tags);
         if let Some(documentation) = map.get_mut("documentation") {
-            self.markup(documentation, &path("documentationFormat"));
+            Self::markup(documentation, self.negotiated().completion_markdown);
         }
         // An insert-replace edit falls back to a plain edit over the range it
         // replaces, which is the range a client without the capability edits.
@@ -541,19 +370,20 @@ impl CapabilityFilter {
         }
     }
 
-    /// Markdown content falls back to plain text when the client's format
-    /// list at `formats` lacks it.
-    fn markup(&self, content: &mut Value, formats: &[&str]) {
-        let markdown = self
-            .lookup(formats)
-            .and_then(Value::as_array)
-            .is_some_and(|list| list.iter().any(|f| f == "markdown"));
+    /// Honor the first supported format in the client's preference list.
+    /// Clients with no preference receive plain text.
+    fn markup(content: &mut Value, markdown: bool) {
         if markdown {
             return;
         }
         if let Value::Object(map) = content
-            && map.get("kind") == Some(&Value::from("markdown"))
+            && map.get("kind").and_then(Value::as_str) == Some("markdown")
         {
+            if let Some(text) = map.get_mut("value")
+                && let Some(markdown) = text.as_str()
+            {
+                *text = Value::String(vlie_service::hover::markdown_to_plain_text(markdown));
+            }
             map.insert("kind".to_owned(), Value::from("plaintext"));
         }
     }
@@ -563,31 +393,13 @@ impl CapabilityFilter {
     /// dropped, because it has no form that client can run. A client
     /// without `isPreferredSupport` gets no `isPreferred` (REQ-9933).
     fn code_actions(&self, list: &mut Value) {
-        let literals = self
-            .lookup(&["textDocument", "codeAction", "codeActionLiteralSupport"])
-            .is_some();
-        let preferred = self.declares(&["textDocument", "codeAction", "isPreferredSupport"]);
+        let literals = self.negotiated().code_action_literals;
         let Value::Array(items) = list else {
             return;
         };
-        // An action carries its diagnostic exactly as the client was sent
-        // it (REQ-9925), so it takes the gating of the path that sent it.
-        let delivered = if self.negotiated().pull_diagnostics {
-            ["textDocument", "diagnostic"]
-        } else {
-            ["textDocument", "publishDiagnostics"]
-        };
         if literals {
             for item in items.iter_mut() {
-                if let Some(edit) = item.get_mut("edit") {
-                    self.workspace_edit(edit);
-                }
-                if let Some(list) = item.get_mut("diagnostics") {
-                    self.diagnostics(list, &delivered);
-                }
-                if !preferred && let Value::Object(map) = item {
-                    map.remove("isPreferred");
-                }
+                self.code_action(item);
             }
             return;
         }
@@ -596,14 +408,37 @@ impl CapabilityFilter {
             if item.get("command").is_some_and(Value::is_string) {
                 return true;
             }
-            match item.get("command").cloned() {
+            match item.get_mut("command") {
                 Some(command @ Value::Object(_)) => {
-                    *item = command;
+                    *item = command.take();
                     true
                 }
                 _ => false,
             }
         });
+    }
+
+    /// Apply the same rules to an offered or resolved literal action.
+    fn code_action(&self, action: &mut Value) {
+        let delivered = if self.negotiated().pull_diagnostics {
+            ["textDocument", "diagnostic"]
+        } else {
+            ["textDocument", "publishDiagnostics"]
+        };
+        if let Some(edit) = action.get_mut("edit") {
+            self.workspace_edit(edit);
+        }
+        if let Some(list) = action.get_mut("diagnostics") {
+            self.diagnostics(list, &delivered);
+        }
+        if let Value::Object(map) = action {
+            if !self.declares(&["textDocument", "codeAction", "isPreferredSupport"]) {
+                map.remove("isPreferred");
+            }
+            if !self.negotiated().code_action_data {
+                map.remove("data");
+            }
+        }
     }
 
     /// A client without `workspaceEdit.documentChanges` gets `changes`, the
@@ -623,14 +458,14 @@ impl CapabilityFilter {
             Some(Value::Object(existing)) => existing,
             _ => Map::new(),
         };
-        for change in document_changes {
+        for mut change in document_changes {
             let (Some(uri), Some(Value::Array(edits))) = (
                 change
                     .get("textDocument")
                     .and_then(|d| d.get("uri"))
                     .and_then(Value::as_str)
                     .map(str::to_owned),
-                change.get("edits").cloned(),
+                change.get_mut("edits").map(Value::take),
             ) else {
                 continue;
             };
@@ -646,22 +481,26 @@ impl CapabilityFilter {
 
     /// Symbol tags are gated on `tagSupport`, and the deprecated
     /// `deprecated` property gives way to the tag when the client takes it.
-    fn symbol(&self, symbol: &mut Value) {
-        let scope = if symbol.get("selectionRange").is_some() {
-            ["textDocument", "documentSymbol"]
-        } else {
-            ["workspace", "symbol"]
-        };
+    fn symbols(&self, message: &mut Value, scope: [&str; 2]) {
+        let mut pending = Vec::new();
+        pending.extend(items_mut(Some(message)));
+        while let Some(symbol) = pending.pop() {
+            self.symbol(symbol, scope);
+            pending.extend(items_mut(symbol.get_mut("children")));
+        }
+    }
+
+    fn symbol(&self, symbol: &mut Value, scope: [&str; 2]) {
         let tags = self.value_set(&[scope[0], scope[1], "tagSupport"]);
         let kinds = [scope[0], scope[1], "symbolKind"];
         let Value::Object(map) = symbol else {
             return;
         };
         if let Some(kind) = map.get("kind").and_then(Value::as_i64) {
-            let taken = self.kind(&kinds, kind, 18, nearer_symbol_kind);
+            let taken = self.kind(&kinds, kind, 26, nearer_symbol_kind);
             map.insert("kind".to_owned(), Value::from(taken));
         }
-        if tags.as_ref().is_some_and(|set| set.contains(&1))
+        if tags.is_some_and(|set| contains_number(set, 1))
             && map.remove("deprecated") == Some(Value::Bool(true))
         {
             let entry = map
@@ -673,18 +512,12 @@ impl CapabilityFilter {
                 list.push(Value::from(1));
             }
         }
-        retain_values(map, "tags", tags.as_deref());
-        if let Some(children) = map.get_mut("children") {
-            for child in items_mut(Some(children)) {
-                self.symbol(child);
-            }
-        }
+        retain_values(map, "tags", tags);
     }
 
     /// The numeric values of a `{ valueSet: [...] }` capability at `path`.
-    fn value_set(&self, path: &[&str]) -> Option<Vec<i64>> {
-        let set = self.lookup(path)?.get("valueSet")?.as_array()?;
-        Some(set.iter().filter_map(Value::as_i64).collect())
+    fn value_set(&self, path: &[&str]) -> Option<&[Value]> {
+        Some(self.lookup(path)?.get("valueSet")?.as_array()?.as_slice())
     }
 }
 
@@ -730,17 +563,21 @@ fn items_mut(value: Option<&mut Value>) -> impl Iterator<Item = &mut Value> {
 
 /// Keep only the values of `map[key]` that `allowed` lists, removing the
 /// property when none are left or the client allows none.
-fn retain_values(map: &mut Map<String, Value>, key: &str, allowed: Option<&[i64]>) {
+fn retain_values(map: &mut Map<String, Value>, key: &str, allowed: Option<&[Value]>) {
     let Some(Value::Array(values)) = map.get_mut(key) else {
         return;
     };
     match allowed {
-        Some(set) => values.retain(|v| v.as_i64().is_some_and(|n| set.contains(&n))),
+        Some(set) => values.retain(|v| v.as_i64().is_some_and(|n| contains_number(set, n))),
         None => values.clear(),
     }
     if values.is_empty() {
         map.remove(key);
     }
+}
+
+fn contains_number(set: &[Value], number: i64) -> bool {
+    set.iter().any(|value| value.as_i64() == Some(number))
 }
 
 fn is_empty_object(value: &Value) -> bool {

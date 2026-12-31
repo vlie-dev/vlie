@@ -9,8 +9,8 @@
 
 mod paths;
 
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -120,12 +120,7 @@ fn lock_exclusive(path: &Path) -> Result<FileLockGuard, std::io::Error> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path)?;
+    let file = vlie_common::filesystem::open_canonical_write(path)?;
     file.lock()?;
     Ok(FileLockGuard(file))
 }
@@ -156,6 +151,7 @@ pub fn inspect_workspace_trust(
     root: &Path,
     config_dir: Option<&Path>,
 ) -> Result<(PathBuf, bool), TrustError> {
+    require_unconfined()?;
     let config_dir = config_dir.ok_or(TrustError::NoConfigDir)?;
     let workspace = normalize_existing_root(root)?;
     let path = resolve_trust_file(config_dir, &workspace)?;
@@ -189,6 +185,7 @@ pub fn trust_workspace(root: &Path) -> Result<PathBuf, TrustError> {
 ///
 /// See [`trust_workspace`].
 pub fn trust_workspace_in(root: &Path, config_dir: Option<&Path>) -> Result<PathBuf, TrustError> {
+    require_unconfined()?;
     let config_dir = config_dir.ok_or(TrustError::NoConfigDir)?;
     let workspace = normalize_existing_root(root)?;
     let trust_file = resolve_trust_file(config_dir, &workspace)?;
@@ -239,6 +236,7 @@ pub fn revoke_workspace(root: &Path) -> Result<bool, TrustError> {
 ///
 /// See [`revoke_workspace`].
 pub fn revoke_workspace_in(root: &Path, config_dir: Option<&Path>) -> Result<bool, TrustError> {
+    require_unconfined()?;
     let config_dir = config_dir.ok_or(TrustError::NoConfigDir)?;
     let workspace = normalize_root_for_revoke(root)?;
     let trust_file = resolve_trust_file(config_dir, &workspace)?;
@@ -288,10 +286,12 @@ pub fn list_trusted_workspaces() -> Result<Vec<TrustedWorkspace>, TrustError> {
 pub fn list_trusted_workspaces_in(
     config_dir: Option<&Path>,
 ) -> Result<Vec<TrustedWorkspace>, TrustError> {
+    require_unconfined()?;
     let Some(config_dir) = config_dir else {
         return Ok(Vec::new());
     };
-    let trust_file = config_dir.join(TRUST_FILE_NAME);
+    let config_dir = std::path::absolute(config_dir)?;
+    let trust_file = vlie_common::filesystem::canonical_target(&config_dir)?.join(TRUST_FILE_NAME);
     let list = read_trust_list(&trust_file)?;
     Ok(list.workspaces)
 }
@@ -362,13 +362,26 @@ pub(crate) fn has_nested_vcs_root(child: &Path, parent: &Path) -> bool {
     false
 }
 
+fn require_unconfined() -> Result<(), TrustError> {
+    if vlie_common::filesystem::is_confined() {
+        return Err(TrustError::Io(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "workspace trust list is unavailable inside a confined worker",
+        )));
+    }
+    Ok(())
+}
+
 fn read_trust_list(path: &Path) -> Result<TrustList, TrustError> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
+    let mut file = match vlie_common::filesystem::open_canonical_read(path) {
+        Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TrustList::default()),
         Err(e) => return Err(TrustError::Io(e)),
     };
-    toml::from_str(&text).map_err(|source| TrustError::Parse {
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    toml::from_str(text).map_err(|source| TrustError::Parse {
         path: path.to_path_buf(),
         source,
     })
@@ -399,6 +412,15 @@ mod tests {
         let granted = trust_workspace_in(ws.path(), Some(cfg.path())).unwrap();
         assert!(is_workspace_trusted_in(ws.path(), Some(cfg.path())));
         assert!(is_workspace_trusted_in(&granted, Some(cfg.path())));
+        assert!(is_workspace_trusted_in(
+            &granted,
+            Some(&cfg.path().join("."))
+        ));
+        assert!(
+            list_trusted_workspaces_in(Some(&cfg.path().join("missing")))
+                .unwrap()
+                .is_empty()
+        );
 
         // Re-trusting updates in place without creating duplicates.
         trust_workspace_in(ws.path(), Some(cfg.path())).unwrap();
@@ -562,6 +584,33 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn trust_read_refuses_a_directory_link_substituted_after_resolution() {
+        let base = tempfile::tempdir().unwrap();
+        let workspace = base.path().join("workspace");
+        let config = base.path().join("config");
+        let forged = workspace.join("config");
+        fs::create_dir_all(&forged).unwrap();
+        fs::create_dir(&config).unwrap();
+        let root = normalize_existing_root(&workspace).unwrap();
+        let list = TrustList {
+            workspaces: vec![TrustedWorkspace {
+                root: root.path.clone(),
+                trusted_at: "2026-12-19T00:00:00Z".into(),
+            }],
+        };
+        let encoded = toml::to_string_pretty(&list).unwrap();
+        fs::write(config.join(TRUST_FILE_NAME), &encoded).unwrap();
+        fs::write(forged.join(TRUST_FILE_NAME), &encoded).unwrap();
+        let path = resolve_trust_file(&config, &root).unwrap();
+        assert_eq!(read_trust_list(&path).unwrap(), list);
+        fs::rename(&config, base.path().join("saved-config")).unwrap();
+        std::os::unix::fs::symlink(&forged, &config).unwrap();
+        assert!(read_trust_list(&path).is_err());
+        assert!(!is_workspace_trusted_in(&workspace, Some(&config)));
+    }
+
     #[test]
     fn unknown_fields_in_trust_toml_are_rejected() {
         let cfg = tempfile::tempdir().unwrap();
@@ -575,6 +624,33 @@ mod tests {
         assert!(matches!(
             list_trusted_workspaces_in(Some(cfg.path())),
             Err(TrustError::Parse { .. })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_trust_file_and_symlinked_lock_are_rejected() {
+        let base = tempfile::tempdir().unwrap();
+        let ws = base.path().join("repo");
+        fs::create_dir_all(&ws).unwrap();
+        let cfg = base.path().join("cfg");
+        fs::create_dir_all(&cfg).unwrap();
+
+        // Dangling symlink at `<cfg>/trust.toml` pointing inside workspace.
+        let dangling_target = ws.join("nonexistent-trust.toml");
+        std::os::unix::fs::symlink(&dangling_target, cfg.join(TRUST_FILE_NAME)).unwrap();
+        assert!(matches!(
+            trust_workspace_in(&ws, Some(&cfg)),
+            Err(TrustError::ConfigInsideWorkspace { .. })
+        ));
+        fs::remove_file(cfg.join(TRUST_FILE_NAME)).unwrap();
+
+        // Symlinked `trust.lock` must be refused.
+        let outside = base.path().join("victim.lock");
+        std::os::unix::fs::symlink(&outside, cfg.join(TRUST_LOCK_NAME)).unwrap();
+        assert!(matches!(
+            trust_workspace_in(&ws, Some(&cfg)),
+            Err(TrustError::Io(ref e)) if e.kind() == std::io::ErrorKind::PermissionDenied
         ));
     }
 }

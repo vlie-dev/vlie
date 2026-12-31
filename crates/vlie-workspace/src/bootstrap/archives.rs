@@ -16,17 +16,65 @@ pub(super) fn parse_javac(args: &[String], module_dir: &Path) -> vlie_salsa::Jav
     javac
 }
 
+/// Per-workspace cache of JAR manifest `Class-Path` and declared-module probes
+/// so shared dependency archives are opened once across all compilations.
+#[derive(Default)]
+pub(super) struct ArchiveMetadataCache {
+    manifest_class_paths: FxHashMap<PathBuf, Vec<PathBuf>>,
+    declared_modules: FxHashMap<PathBuf, bool>,
+}
+
+impl ArchiveMetadataCache {
+    fn manifest_entries(&mut self, archive: &Path) -> &[PathBuf] {
+        if !self.manifest_class_paths.contains_key(archive) {
+            let entries = match vlie_common::filesystem::open_read(archive) {
+                Ok(file) => vlie_stubs::manifest_class_path_from_file(archive, file),
+                Err(_) => Vec::new(),
+            };
+            self.manifest_class_paths
+                .insert(archive.to_path_buf(), entries);
+        }
+        &self.manifest_class_paths[archive]
+    }
+
+    fn declares_module(&mut self, entry: &Path) -> bool {
+        if let Some(&cached) = self.declared_modules.get(entry) {
+            return cached;
+        }
+        let declared = vlie_stubs::declared_archive_module(entry).is_some();
+        self.declared_modules.insert(entry.to_path_buf(), declared);
+        declared
+    }
+}
+
 /// The fingerprinted archives every processor path of `options` names, each
-/// once, leaving out an entry that doesn't exist.
+/// once, leaving out missing or unreadable entries and reporting refusals.
 pub(crate) fn processor_archives<'a>(
     options: impl IntoIterator<Item = &'a Arc<vlie_salsa::JavacOptions>>,
 ) -> Arc<[vlie_salsa::JarEntry]> {
-    let mut seen = FxHashSet::default();
+    let mut seen: FxHashSet<&Path> = FxHashSet::default();
     options
         .into_iter()
         .flat_map(|javac| javac.processor_path.iter().flatten())
-        .filter(|path| path.exists() && seen.insert(path.to_path_buf()))
-        .map(|path| vlie_salsa::JarEntry::new(path.clone(), compute_file_hash(path)))
+        .filter(|path| seen.insert(path.as_path()))
+        .filter_map(|path| {
+            match vlie_common::ContentHash::of_authorized_classpath_entry_cached(path) {
+                Ok(hash) => Some(vlie_salsa::JarEntry::new(path.clone(), *hash.as_bytes())),
+                Err(error) => {
+                    if !matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                    ) {
+                        tracing::warn!(
+                            path = %path.display(),
+                            %error,
+                            "processor archive could not be read"
+                        );
+                    }
+                    None
+                }
+            }
+        })
         .collect()
 }
 /// A compilation's `archives` with the JDK 8 boot class path archives
@@ -38,9 +86,14 @@ pub(super) fn after_boot_companions(
     companions: Vec<PathBuf>,
     archives: Vec<PathBuf>,
 ) -> Vec<PathBuf> {
+    if companions.is_empty() {
+        return archives;
+    }
+    let mut seen: FxHashSet<PathBuf> = companions.iter().cloned().collect();
     let mut ordered = companions;
+    ordered.reserve(archives.len());
     for archive in archives {
-        if !ordered.contains(&archive) {
+        if seen.insert(archive.clone()) {
             ordered.push(archive);
         }
     }
@@ -58,13 +111,35 @@ pub(super) fn module_path_archives(
     module_archives: &[PathBuf],
     module_path: &[PathBuf],
 ) -> Vec<PathBuf> {
+    if module_path.is_empty() || module_archives.is_empty() {
+        return Vec::new();
+    }
+    let mut by_exact: FxHashMap<&Path, Vec<&Path>> = FxHashMap::default();
+    let mut by_parent: FxHashMap<&Path, Vec<&Path>> = FxHashMap::default();
+    for archive in module_archives {
+        by_exact
+            .entry(archive.as_path())
+            .or_default()
+            .push(archive.as_path());
+        if let Some(parent) = archive.parent() {
+            by_parent.entry(parent).or_default().push(archive.as_path());
+        }
+    }
+    let mut seen: FxHashSet<&Path> = FxHashSet::default();
     let mut archives = Vec::new();
     for entry in module_path {
-        for archive in module_archives {
-            if (archive == entry || archive.parent() == Some(entry.as_path()))
-                && !archives.contains(archive)
-            {
-                archives.push(archive.clone());
+        if let Some(exact) = by_exact.get(entry.as_path()) {
+            for &archive in exact {
+                if seen.insert(archive) {
+                    archives.push(archive.to_path_buf());
+                }
+            }
+        }
+        if let Some(children) = by_parent.get(entry.as_path()) {
+            for &archive in children {
+                if seen.insert(archive) {
+                    archives.push(archive.to_path_buf());
+                }
             }
         }
     }
@@ -77,27 +152,34 @@ pub(super) fn module_path_archives(
 /// read against the archive's directory, follows the entries that exist in
 /// turn, and its `Locations` warns `path.element.not.found` for each one
 /// that doesn't; an entry the class path already names isn't added again.
-pub(super) fn missing_manifest_class_path(class_path: &[PathBuf]) -> Vec<PathBuf> {
+pub(super) fn missing_manifest_class_path(
+    class_path: &[PathBuf],
+    cache: &mut ArchiveMetadataCache,
+) -> Vec<PathBuf> {
     let mut seen: FxHashSet<PathBuf> = class_path.iter().cloned().collect();
     let mut next: Vec<PathBuf> = class_path.iter().rev().cloned().collect();
     let mut missing = Vec::new();
     while let Some(archive) = next.pop() {
-        if vlie_common::filesystem::check_read(&archive).is_err() || !archive.is_file() {
-            continue;
-        }
         let mut found = Vec::new();
-        for entry in vlie_stubs::manifest_class_path(&archive) {
-            if vlie_common::filesystem::check_read(&entry).is_err() {
-                tracing::warn!(path = %entry.display(), "manifest classpath entry is outside the authorized roots");
-                continue;
-            }
+        for entry in cache.manifest_entries(&archive) {
+            let exists = match vlie_common::filesystem::read_path_exists(entry) {
+                Ok(exists) => exists,
+                Err(error) => {
+                    tracing::warn!(
+                        path = %entry.display(),
+                        %error,
+                        "manifest classpath entry is refused"
+                    );
+                    continue;
+                }
+            };
             if !seen.insert(entry.clone()) {
                 continue;
             }
-            if entry.exists() {
-                found.push(entry);
+            if exists {
+                found.push(entry.clone());
             } else {
-                missing.push(entry);
+                missing.push(entry.clone());
             }
         }
         next.extend(found.into_iter().rev());
@@ -109,10 +191,13 @@ pub(super) fn missing_manifest_class_path(class_path: &[PathBuf]) -> Vec<PathBuf
 /// named module from its `class_path` (ADR-0678): each entry that declares
 /// itself a module, by a `module-info.class` or a manifest
 /// `Automatic-Module-Name`, in class path order.
-pub(super) fn gradle_module_path(class_path: &[PathBuf]) -> Vec<PathBuf> {
+pub(super) fn gradle_module_path(
+    class_path: &[PathBuf],
+    cache: &mut ArchiveMetadataCache,
+) -> Vec<PathBuf> {
     class_path
         .iter()
-        .filter(|entry| vlie_stubs::declared_archive_module(entry).is_some())
+        .filter(|entry| cache.declares_module(entry))
         .cloned()
         .collect()
 }
@@ -135,11 +220,19 @@ pub(super) fn patch_archives(
             module: module.clone(),
             path: module_dir.join(path),
         })
-        .filter(|patch| patch.path.is_file())
+        .filter(|patch| vlie_common::filesystem::open_read(&patch.path).is_ok())
         .collect()
 }
 
 /// The archive fingerprint, or the unknown hash sentinel on a read failure.
 pub(super) fn compute_file_hash(path: &Path) -> [u8; 16] {
     vlie_project::compute_jar_hash(path).unwrap_or([0u8; 16])
+}
+
+/// Fingerprint a request-derived archive or class directory using its
+/// authorized handles.
+pub(super) fn compute_authorized_file_hash(path: &Path) -> Option<[u8; 16]> {
+    vlie_common::ContentHash::of_authorized_classpath_entry_cached(path)
+        .ok()
+        .map(|hash| *hash.as_bytes())
 }

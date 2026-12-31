@@ -31,11 +31,16 @@
 //! | A mutated archive is read or refused without a panic. | error path that no source file can reach | REQ-9442 | `tests/it/kotlin_reader_properties.rs::a_mutated_archive_never_panics` |
 //! | A damaged runtime image reads or fails without a panic. | error path that no source file can reach | REQ-9470 | `tests/it/jimage.rs::a_damaged_image_reads_or_fails` |
 //! | A signature nested deeper than the limit, or with over 255 array dimensions, is malformed. | error path that no source file can reach | REQ-9442 | `signature::tests::a_deeply_nested_signature_is_malformed` |
+//! | Library cache leases keep the shared store open for readers and retire it when dropped. | concurrency or cancellation | REQ-6214 | `disk_cache::tests::library_cache_lease_retires_when_dropped_and_reopens_cleanly` |
+//! | Delayed queued publishers keep retired archive stubs rejected and prune markers on commit. | concurrency or cancellation | REQ-1155 | `cache_writer::tests::delayed_queued_stub_stays_retired_and_prunes_marker_on_commit` |
+//! | A stale `JarId` lookup after archive retirement and marker pruning stores nothing under the old hash. | concurrency or cancellation | REQ-1155, REQ-3108 | `queries::tests::stale_jar_id_lookup_after_retirement_and_pruning_stores_nothing_under_old_hash` |
+//! | Prefetch holds a library cache lease only while workers are active and releases it on cancel or unwind. | concurrency or cancellation | REQ-3121 | `prefetch::tests::prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_unwind` |
 
 #[cfg(test)]
 use vlie_test_support as _;
 
 mod automatic_module;
+mod cache_lifecycle;
 mod cache_writer;
 mod class_parser;
 mod class_references;
@@ -97,8 +102,9 @@ pub use kotlin_project_structure::{
 
 /// JAR reading and class indexing.
 pub use jar::{
-    JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar, manifest_class_path,
-    open_archive,
+    JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar,
+    is_multi_release_jar_file, manifest_class_path, manifest_class_path_from_file, open_archive,
+    open_archive_file,
 };
 pub use nullability::is_null_unmarked_fqn;
 pub use prefetch::{Prefetch, prefetch_archives};
@@ -150,8 +156,9 @@ pub use stub_memo::{clear_stub_memo, evict_cold_stub_archives, stub_memo_size};
 /// Disk cache for parsed stubs.
 pub use cache_writer::{drain_stub_cache, flush_stub_cache};
 pub use disk_cache::{
-    CacheError, clear_library_cache, compact_library_cache, default_cache_dir,
-    invalidate_stale_cache, library_cache_status, open_stub_cache, record_archives,
+    CacheError, LibraryCacheLease, clear_library_cache, compact_library_cache, default_cache_dir,
+    invalidate_stale_cache, library_cache_status, open_stub_cache, open_stub_cache_at,
+    record_archives,
 };
 
 /// Error type for stub parsing failures.

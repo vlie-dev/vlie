@@ -231,7 +231,7 @@ pub(crate) fn name_stdin_edits(fixes: &mut [serde_json::Value], document: &str) 
 /// level. `None` when no stale anchor exists or `min_severity` filters it.
 pub fn stale_model_diagnostic(
     project_root: &Path,
-    changed: &[PathBuf],
+    changed: &[vlie_project::StaleInput],
     min_severity: Option<Severity>,
 ) -> Option<FileDiagnostic> {
     let kind = DiagnosticKind::ProjectModelStale;

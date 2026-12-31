@@ -23,19 +23,20 @@ mod recovery;
 mod tests;
 
 use std::fmt;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use vlie_common::ContentHash;
 use vlie_vfs::SourceEncoding;
 
-pub use git::{GitDirtyStatus, git_dirty_files, git_dirty_files_with_trust_dir};
+pub use git::{GitDirtyStatus, git_dirty_files_with_trust_dir};
 pub use manifest::TRANSACTIONS_DIR;
 pub use preflight::check_dirty_paths;
 
 use apply::{ApplyState, execute_write, rollback, stage_backups_and_manifest};
-use manifest::{acquire_lock, generate_run_id, init_run_dir, list_runs, run_dir};
+use manifest::{
+    acquire_lock, generate_run_id, init_run_dir, list_runs, run_dir, transactions_root,
+};
 use preflight::{check_unfinished_runs, check_unsaved_buffers, preflight_checks};
 use recovery::{discard_unlocked, restore_unlocked};
 
@@ -415,13 +416,7 @@ pub(crate) trait FaultHook {
     fn before_rename(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
         Ok(())
     }
-    fn before_create(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
-        Ok(())
-    }
     fn after_open_create(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
-        Ok(())
-    }
-    fn before_move(&mut self, _index: usize, _from: &Path, _to: &Path) -> io::Result<()> {
         Ok(())
     }
     fn before_delete(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
@@ -465,7 +460,7 @@ pub fn preflight_batch(
         return Ok(());
     }
     let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
-        path: workspace_root.join(TRANSACTIONS_DIR),
+        path: transactions_root(workspace_root),
         source,
     })?;
     check_unfinished_runs(workspace_root)?;
@@ -536,7 +531,7 @@ pub fn write_batch_stopping_after_commit(
 /// Returns [`WriteError::Io`] if `.vlie/transactions/` cannot be read.
 pub fn list_unfinished_runs(workspace_root: &Path) -> Result<Vec<String>, WriteError> {
     list_runs(workspace_root).map_err(|source| WriteError::Io {
-        path: workspace_root.join(TRANSACTIONS_DIR),
+        path: transactions_root(workspace_root),
         source,
     })
 }
@@ -556,7 +551,7 @@ pub fn list_unfinished_runs(workspace_root: &Path) -> Result<Vec<String>, WriteE
 /// backup copies intact), or [`WriteError::Io`] if the manifest cannot be read.
 pub fn restore(workspace_root: &Path, run_id: &str) -> Result<RestoreOutcome, WriteError> {
     let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
-        path: workspace_root.join(TRANSACTIONS_DIR),
+        path: transactions_root(workspace_root),
         source,
     })?;
     restore_unlocked(workspace_root, run_id, &mut NoFault)
@@ -571,7 +566,7 @@ pub fn restore(workspace_root: &Path, run_id: &str) -> Result<RestoreOutcome, Wr
 /// [`WriteError::Io`] if removing the run directory fails.
 pub fn discard(workspace_root: &Path, run_id: &str) -> Result<(), WriteError> {
     let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
-        path: workspace_root.join(TRANSACTIONS_DIR),
+        path: transactions_root(workspace_root),
         source,
     })?;
     discard_unlocked(workspace_root, run_id)
@@ -589,7 +584,7 @@ pub(crate) fn write_batch_with_hook<H: FaultHook>(
     }
 
     let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
-        path: workspace_root.join(TRANSACTIONS_DIR),
+        path: transactions_root(workspace_root),
         source,
     })?;
 
@@ -609,7 +604,15 @@ pub(crate) fn write_batch_with_hook<H: FaultHook>(
         match stage_backups_and_manifest(workspace_root, &dir, &run_id, batch, &prepared, hook) {
             Ok(manifest) => manifest,
             Err(err) => {
-                let _ = fs::remove_dir_all(&dir);
+                if let Err(source) = vlie_common::filesystem::remove_directory_tree(&dir)
+                    && source.kind() != io::ErrorKind::NotFound
+                {
+                    return Err(WriteError::RestoreIncomplete {
+                        path: dir,
+                        run_id,
+                        source,
+                    });
+                }
                 return Err(err);
             }
         };
@@ -621,7 +624,7 @@ pub(crate) fn write_batch_with_hook<H: FaultHook>(
         // Full rollback succeeded; remove the run directory so future writes
         // are not blocked. If cleanup fails, report RestoreIncomplete so the
         // leftover directory is not silently ignored.
-        if let Err(source) = fs::remove_dir_all(&dir) {
+        if let Err(source) = vlie_common::filesystem::remove_directory_tree(&dir) {
             return Err(WriteError::RestoreIncomplete {
                 path: dir,
                 run_id,
@@ -637,7 +640,7 @@ pub(crate) fn write_batch_with_hook<H: FaultHook>(
     // edits are already committed, report CleanupFailed without rolling back.
     if let Err(source) = hook
         .before_cleanup_run_dir(&dir)
-        .and_then(|()| fs::remove_dir_all(&dir))
+        .and_then(|()| vlie_common::filesystem::remove_directory_tree(&dir))
     {
         return Err(WriteError::CleanupFailed {
             path: dir,

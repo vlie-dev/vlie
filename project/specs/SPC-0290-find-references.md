@@ -33,6 +33,10 @@ states:
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[textDocument/references](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_references),
+[partial results](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#partialResults).
+
 This specification owns workspace-wide reference search: locating every
 semantically confirmed usage of a Java or Kotlin symbol across workspace
 files while respecting visibility, cross-language JVM projections, and

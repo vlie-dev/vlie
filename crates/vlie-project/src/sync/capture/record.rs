@@ -178,8 +178,7 @@ pub(in crate::sync) fn discard_captured(root: &Path) -> std::io::Result<()> {
 /// wrote any and the file reads as the current format.
 pub fn load_captured(root: &Path) -> Option<CapturedModel> {
     let path = root.join(".vlie").join(CAPTURED_FILE);
-    vlie_common::filesystem::check_workspace(&path).ok()?;
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = crate::regular_file::read_workspace_text(&path, u64::MAX).ok()?;
     let mut model: CapturedModel = serde_json::from_str(&text).ok()?;
     if let Some(session) = crate::path_map::SessionPaths::in_worker().ok()? {
         for compilation in &mut model.compilations {
@@ -199,12 +198,7 @@ pub fn load_captured(root: &Path) -> Option<CapturedModel> {
                         .map(|class| &mut class.file),
                 )
             {
-                let translated = session
-                    .model_target(root, Path::new(path))
-                    .and_then(|target| {
-                        session.check_workspace(&target)?;
-                        Ok(target)
-                    });
+                let translated = session.workspace_model_target(root, Path::new(path));
                 match translated {
                     Ok(target) => *path = target.to_string_lossy().into_owned(),
                     Err(error) => {

@@ -234,6 +234,9 @@ fn resolve_trusted_dir(
 ) -> Option<PathBuf> {
     let mut walked = project_root.to_path_buf();
     for component in rule_dir.components() {
+        if matches!(component, Component::CurDir) {
+            continue;
+        }
         walked.push(component);
         let meta = match std::fs::symlink_metadata(&walked) {
             Ok(meta) => meta,
@@ -513,6 +516,24 @@ mod tests {
                 PathBuf::from("linked-dir"),
                 PathBuf::from("linked-parent/shared"),
             ]
+        );
+    }
+
+    #[test]
+    fn curdir_and_plain_rule_dir_entries_deduplicate() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_file(tmp.path(), ".vlie/rules/a.star", "X = 1\n");
+        let collected = collect_rule_files(
+            tmp.path(),
+            &[PathBuf::from("./.vlie/rules"), PathBuf::from(".vlie/rules")],
+            ExtensionTrust::Trusted,
+        );
+        assert!(collected.refused.is_empty(), "{:?}", collected.refused);
+        assert_eq!(collected.files.len(), 1);
+        assert_eq!(
+            collected.files[0].path.as_os_str(),
+            Path::new(".vlie/rules/a.star").as_os_str(),
+            "leading CurDir must be normalized out of returned relative path"
         );
     }
 }

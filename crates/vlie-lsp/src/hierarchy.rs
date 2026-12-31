@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Declaration, the type and call hierarchies and monikers, adapted from
+//! The type and call hierarchies and monikers, adapted from
 //! `vlie-service` (ADR-0446).
 //!
 //! A hierarchy item's [`ResolveData`] carries its declaration's `SymbolId`,
@@ -17,9 +17,8 @@ use futures::future::Either;
 use gen_lsp_types::{
     CallHierarchyIncomingCall, CallHierarchyIncomingCallsRequest, CallHierarchyItem,
     CallHierarchyOutgoingCall, CallHierarchyOutgoingCallsRequest, CallHierarchyPrepareRequest,
-    Declaration, DeclarationRequest, DeclarationResponse, MonikerKind, MonikerRequest,
-    TypeHierarchyItem, TypeHierarchyPrepareRequest, TypeHierarchySubtypesRequest,
-    TypeHierarchySupertypesRequest, UniquenessLevel, Uri,
+    MonikerKind, MonikerRequest, TypeHierarchyItem, TypeHierarchyPrepareRequest,
+    TypeHierarchySubtypesRequest, TypeHierarchySupertypesRequest, UniquenessLevel, Uri,
 };
 use serde_json::Value;
 use vlie_salsa::VlieDatabase;
@@ -37,13 +36,10 @@ use crate::structure::symbol_kind;
 /// The payload an item carries so a later request finds its symbol again
 /// (ADR-0456): its `SymbolId`, or a local or anonymous class's selection in
 /// the text of its document `uri`.
-fn item_data(db: &VlieDatabase, item: &HierarchyItem, uri: &Uri) -> Option<Value> {
-    let (text, focus) = match &item.target {
-        Destination::Workspace(target) => (
-            &**db.lookup_file(target.file)?.content(db),
-            target.focus_range,
-        ),
-        Destination::Library(location) => (&*location.document.text, location.focus_range),
+fn item_data(item: &HierarchyItem, uri: &Uri, hash: vlie_common::ContentHash) -> Option<Value> {
+    let focus = match &item.target {
+        Destination::Workspace(target) => target.focus_range,
+        Destination::Library(location) => location.focus_range,
     };
     let payload = match &item.symbol {
         Some(symbol) => ResolveItem::Symbol {
@@ -53,18 +49,19 @@ fn item_data(db: &VlieDatabase, item: &HierarchyItem, uri: &Uri) -> Option<Value
             offset: focus.start().into(),
         },
     };
-    ResolveData::new(uri, &vlie_common::ContentHash::of(text), payload).to_value()
+    ResolveData::new(uri, &hash, payload).to_value()
 }
 
 fn type_item(
     cx: &mut Converter<'_>,
-    db: &VlieDatabase,
     item: &HierarchyItem,
 ) -> Result<Option<TypeHierarchyItem>, ResponseError> {
     let Some(place) = cx.place(&item.target)? else {
         return Ok(None);
     };
-    let data = item_data(db, item, &place.uri);
+    let data = cx
+        .content_hash(&item.target)?
+        .and_then(|hash| item_data(item, &place.uri, hash));
     Ok(Some(TypeHierarchyItem {
         name: item.name.to_string(),
         kind: symbol_kind(item.kind),
@@ -79,13 +76,14 @@ fn type_item(
 
 fn call_item(
     cx: &mut Converter<'_>,
-    db: &VlieDatabase,
     item: &HierarchyItem,
 ) -> Result<Option<CallHierarchyItem>, ResponseError> {
     let Some(place) = cx.place(&item.target)? else {
         return Ok(None);
     };
-    let data = item_data(db, item, &place.uri);
+    let data = cx
+        .content_hash(&item.target)?
+        .and_then(|hash| item_data(item, &place.uri, hash));
     Ok(Some(CallHierarchyItem {
         name: item.name.to_string(),
         kind: symbol_kind(item.kind),
@@ -116,7 +114,7 @@ fn type_items(
     neighbours
         .into_iter()
         .filter_map(|t| vlie_service::type_item(db, t))
-        .filter_map(|item| type_item(cx, db, &item).transpose())
+        .filter_map(|item| type_item(cx, &item).transpose())
         .collect()
 }
 
@@ -124,12 +122,11 @@ fn type_items(
 /// caller's file, where a call is made.
 fn incoming(
     cx: &mut Converter<'_>,
-    db: &VlieDatabase,
     calls: Vec<vlie_service::Call>,
 ) -> Result<Vec<CallHierarchyIncomingCall>, ResponseError> {
     let mut incoming = Vec::new();
     for call in calls {
-        let Some(from) = call_item(cx, db, &call.item)? else {
+        let Some(from) = call_item(cx, &call.item)? else {
             continue;
         };
         let from_ranges = match &call.item.target {
@@ -143,6 +140,18 @@ fn incoming(
         incoming.push(CallHierarchyIncomingCall { from, from_ranges });
     }
     Ok(incoming)
+}
+
+/// Send a call list through the request's partial result token when present.
+fn stream_calls<T: serde::Serialize>(
+    stream: Option<&crate::partial::PartialSender>,
+    mut calls: Option<Vec<T>>,
+) -> Result<Option<Vec<T>>, ResponseError> {
+    if let (Some(stream), Some(calls)) = (stream, &mut calls) {
+        crate::delivery::stream_partial(stream, calls)?;
+        calls.clear();
+    }
+    Ok(calls)
 }
 
 /// Answer a request on an item's symbol from a snapshot, through `work`, or
@@ -173,38 +182,8 @@ where
     async move { answered.await? }
 }
 
-/// Register the hierarchy, declaration and moniker handlers.
+/// Register the hierarchy and moniker handlers.
 pub fn register(router: &mut Router<ServerState>) {
-    router.request::<DeclarationRequest, _>(|state, params| {
-        let at = params.text_document_position_params;
-        let uris = state.uri_mapper();
-        let answered = on_document::<DeclarationRequest, _, _>(
-            state,
-            &at.text_document.uri,
-            Ok(None),
-            move |db, document, text| {
-                let offset = text.offset(at.position);
-                let found = match document {
-                    Document::Workspace(file) => vlie_service::declaration(db, *file, offset),
-                    Document::Library(library) => {
-                        vlie_service::library::library_definition(db, library, offset)
-                    }
-                };
-                let mut cx = Converter::new(db, &uris, text.encoding);
-                let locations = found
-                    .iter()
-                    .filter_map(|t| cx.location(t).transpose())
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(
-                    (!locations.is_empty()).then_some(DeclarationResponse::Declaration(
-                        Declaration::LocationList(locations),
-                    )),
-                )
-            },
-        );
-        async move { answered.await? }
-    });
-
     router.request::<TypeHierarchyPrepareRequest, _>(|state, params| {
         let at = params.text_document_position_params;
         let uris = state.uri_mapper();
@@ -227,7 +206,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     return Ok(None);
                 };
                 let mut cx = Converter::new(db, &uris, text.encoding);
-                Ok(type_item(&mut cx, db, &item)?.map(|item| vec![item]))
+                Ok(type_item(&mut cx, &item)?.map(|item| vec![item]))
             },
         );
         async move { prepared.await? }
@@ -276,7 +255,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     .filter_map(|symbol| {
                         vlie_service::hierarchy::callable_item_in(db, view, symbol)
                     })
-                    .filter_map(|item| call_item(&mut cx, db, &item).transpose())
+                    .filter_map(|item| call_item(&mut cx, &item).transpose())
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok((!items.is_empty()).then_some(items))
             },
@@ -291,26 +270,20 @@ pub fn register(router: &mut Router<ServerState>) {
         let Some(symbol) = item_symbol(item.data.as_ref()) else {
             return Either::Right(std::future::ready(Ok(None)));
         };
-        let token = params.partial_result_params.partial_result_token;
-        let client = state.client().clone();
+        let stream = params
+            .partial_result_params
+            .partial_result_token
+            .and_then(|token| state.client().partial_sender(token));
         let answered = on_symbol::<CallHierarchyIncomingCallsRequest, _, _>(
             state,
             symbol,
             move |db, view, symbol| {
                 let calls = vlie_service::hierarchy::incoming_calls_in(db, view, &symbol);
                 let mut cx = Converter::new(db, &uris, encoding);
-                incoming(&mut cx, db, calls).map(Some)
+                incoming(&mut cx, calls).map(Some)
             },
         );
-        Either::Left(async move {
-            match (&token, answered.await?) {
-                (Some(token), Some(calls)) => {
-                    crate::delivery::stream_partial(&client, token, &calls);
-                    Ok(Some(Vec::new()))
-                }
-                (_, calls) => Ok(calls),
-            }
-        })
+        Either::Left(async move { stream_calls(stream.as_ref(), answered.await?) })
     });
 
     router.request::<CallHierarchyOutgoingCallsRequest, _>(|state, params| {
@@ -320,7 +293,11 @@ pub fn register(router: &mut Router<ServerState>) {
         let Some(symbol) = item_symbol(item.data.as_ref()) else {
             return Either::Right(std::future::ready(Ok(None)));
         };
-        Either::Left(on_symbol::<CallHierarchyOutgoingCallsRequest, _, _>(
+        let stream = params
+            .partial_result_params
+            .partial_result_token
+            .and_then(|token| state.client().partial_sender(token));
+        let answered = on_symbol::<CallHierarchyOutgoingCallsRequest, _, _>(
             state,
             symbol,
             move |db, view, symbol| {
@@ -335,7 +312,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 let calls = vlie_service::outgoing_calls(db, &symbol);
                 let mut outgoing = Vec::new();
                 for call in calls {
-                    let Some(to) = call_item(&mut cx, db, &call.item)? else {
+                    let Some(to) = call_item(&mut cx, &call.item)? else {
                         continue;
                     };
                     let (_, text) = cx.file(caller.file)?;
@@ -344,7 +321,8 @@ pub fn register(router: &mut Router<ServerState>) {
                 }
                 Ok(Some(outgoing))
             },
-        ))
+        );
+        Either::Left(async move { stream_calls(stream.as_ref(), answered.await?) })
     });
 
     router.request::<MonikerRequest, _>(|state, params| {

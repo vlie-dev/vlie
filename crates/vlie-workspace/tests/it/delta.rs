@@ -677,3 +677,43 @@ fn every_kind_of_build_input_is_compared() {
     assert_eq!(delta.modified, expected);
     assert_eq!(delta.added, paths(&[]));
 }
+
+#[cfg(unix)]
+#[test]
+fn circular_symlink_is_treated_as_absent_and_git_config_comments_work() {
+    let fixture = settled();
+    // Self-referential symlink (ELOOP) must not abort delta computation.
+    std::os::unix::fs::symlink("Loop.java", fixture.target.join("src/Loop.java")).unwrap();
+    // Trailing `#` comment on a git config line must still parse `core.attributesFile`,
+    // marking the repo as content-rewriting so a stale file whose working-tree bytes
+    // match the raw blob is still compared against the other worktree's filtered bytes.
+    let attrs = fixture._dir.path().join("global-attrs");
+    fs::write(&attrs, "*.java filter=swap\n").unwrap();
+    git(&fixture.base, &["config", "filter.swap.smudge", "tr e E"]);
+    git(&fixture.base, &["config", "filter.swap.clean", "tr E e"]);
+    let config_path = fixture.base.join(".git/config");
+    let mut cfg = fs::read_to_string(&config_path).unwrap();
+    cfg.push_str(&format!(
+        "\n[core] # inline header comment\n\tattributesFile = {} # trailing comment\n",
+        attrs.display()
+    ));
+    fs::write(&config_path, cfg).unwrap();
+
+    // Base holds filtered bytes (`class KEEp {}`), while target has a stale
+    // working-tree file holding unfiltered bytes (`class Keep {}`, which hash
+    // to the index blob). Only `rewrites_content() == true` catches the diff.
+    check_out_again(&fixture.base, "src/Keep.java");
+    assert_eq!(
+        fs::read_to_string(fixture.base.join("src/Keep.java")).unwrap(),
+        "class KEEp {}\n"
+    );
+    write(&fixture.target, "src/Keep.java", "class Keep {}\n");
+    date(&fixture.target.join("src/Keep.java"), 4000);
+
+    let delta = delta_of(&fixture);
+    assert_eq!(delta.method, DeltaMethod::GitIndex);
+    assert!(
+        delta.modified.contains(&PathBuf::from("src/Keep.java")),
+        "{delta:?}"
+    );
+}

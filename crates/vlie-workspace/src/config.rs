@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use salsa::Setter;
 use smol_str::SmolStr;
 use vlie_common::{LevelTable, PathLints, PathOverride, TargetVersions};
 use vlie_project::{Config, RuleSetting};
@@ -27,29 +28,43 @@ use vlie_vfs::Vfs;
 /// the built-in default for that language, not the one in force, so applying
 /// a changed configuration drops a version the old one set (REQ-9950).
 pub fn apply_language_versions<D: Db>(db: &mut D, config: &Config) {
-    let (overrides, default, detected) = match db.language_versions() {
-        Some(lv) => (
-            lv.overrides(db).clone(),
-            lv.default(db),
-            lv.detected_compiler(db),
-        ),
-        None => (BTreeMap::new(), TargetVersions::default(), None),
-    };
     let built_in = TargetVersions::default();
     let java = config.project.java_version.unwrap_or(built_in.java);
-    let detected = detected.unwrap_or(default.java_compiler);
+    let kotlin = config.project.kotlin_version.unwrap_or(built_in.kotlin);
+    if let Some(lv) = db.language_versions() {
+        let current = lv.default(db);
+        let detected = lv.detected_compiler(db).unwrap_or(current.java_compiler);
+        let next = TargetVersions {
+            java,
+            kotlin,
+            java_preview: current.java_preview,
+            java_force_preview: current.java_force_preview,
+            java_release: current.java_release,
+            java_compiler: detected.max(java),
+            kotlin_features: current.kotlin_features,
+            kotlin_compiler: current.kotlin_compiler,
+        };
+        if current != next {
+            lv.set_default(db)
+                .with_durability(vlie_salsa::Durability::HIGH)
+                .to(next);
+        }
+        if lv.detected_compiler(db) != Some(detected) {
+            lv.set_detected_compiler(db)
+                .with_durability(vlie_salsa::Durability::HIGH)
+                .to(Some(detected));
+        }
+        return;
+    }
+    let detected = built_in.java_compiler;
     let default = TargetVersions {
         java,
-        kotlin: config.project.kotlin_version.unwrap_or(built_in.kotlin),
-        java_preview: default.java_preview,
-        java_force_preview: default.java_force_preview,
-        java_release: default.java_release,
+        kotlin,
         java_compiler: detected.max(java),
-        kotlin_features: default.kotlin_features,
-        kotlin_compiler: default.kotlin_compiler,
+        ..built_in
     };
     db.set_language_versions(
-        LanguageVersions::builder(overrides, default)
+        LanguageVersions::builder(BTreeMap::new(), default)
             .detected_compiler(Some(detected))
             .durability(vlie_salsa::Durability::HIGH)
             .new(db),
@@ -101,6 +116,37 @@ pub fn diagnostics_config<D: Db>(
     .group_overrides(levels(&lint.groups))
     .path_lints(path_lints(config, project_dir))
     .baseline(baseline)
+    .durability(vlie_salsa::Durability::MEDIUM)
+    .new(db)
+}
+
+/// Builds a [`DiagnosticsConfig`] with empty path lints for callers that query
+/// project-wide configured states without resolving filesystem paths.
+pub(crate) fn diagnostics_config_without_paths<D: Db>(
+    db: &D,
+    config: &Config,
+) -> DiagnosticsConfig {
+    let lint = &config.lint;
+    let (disabled_rules, severity_overrides) = split_settings(&lint.rules);
+    let (disabled_categories, category_overrides) = split_settings(&lint.categories);
+    DiagnosticsConfig::builder(
+        disabled_rules,
+        disabled_categories,
+        severity_overrides,
+        category_overrides,
+        lint.enabled
+            .unwrap_or(vlie_common::config_defaults::LINT_ENABLED),
+        lint.severity,
+        None,
+    )
+    .lint_generated(
+        lint.generated
+            .unwrap_or(vlie_common::config_defaults::LINT_GENERATED),
+    )
+    .rule_params(lint.rule_params.clone())
+    .group_overrides(levels(&lint.groups))
+    .path_lints(PathLints::default())
+    .baseline(None)
     .durability(vlie_salsa::Durability::MEDIUM)
     .new(db)
 }
@@ -157,7 +203,32 @@ fn canonical_settings(config: &Config) -> Config {
 /// Whether `a` and `b` hold the same settings, read from the same folder by
 /// whatever paths.
 pub fn same_settings(a: &Config, b: &Config) -> bool {
-    canonical_settings(a) == canonical_settings(b)
+    let Config {
+        schema_version,
+        daemon_ignored,
+        sync,
+        project,
+        lint,
+        analysis,
+        compiler,
+        extensions,
+        starlark,
+        format,
+        refactor,
+        folder,
+    } = a;
+    *schema_version == b.schema_version
+        && *daemon_ignored == b.daemon_ignored
+        && *sync == b.sync
+        && *project == b.project
+        && *lint == b.lint
+        && *analysis == b.analysis
+        && *compiler == b.compiler
+        && *extensions == b.extensions
+        && *starlark == b.starlark
+        && *format == b.format
+        && *refactor == b.refactor
+        && folder.as_deref().map(canonical_folder) == b.folder.as_deref().map(canonical_folder)
 }
 
 /// The settings a configuration gives one project. Two are equal when an
@@ -822,5 +893,15 @@ mod tests {
         let before = validations.load(Ordering::Relaxed);
         assert_eq!(read_lv(&db), 1);
         assert_eq!(validations.load(Ordering::Relaxed) - before, 2);
+
+        // Re-applying an identical Config must not bump the HIGH durability revision.
+        let before = validations.load(Ordering::Relaxed);
+        apply_language_versions(&mut db, &Config::default());
+        assert_eq!(read_lv(&db), 1);
+        assert_eq!(
+            validations.load(Ordering::Relaxed) - before,
+            0,
+            "unchanged apply_language_versions must not invalidate HIGH queries"
+        );
     }
 }

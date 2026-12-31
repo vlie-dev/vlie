@@ -10,13 +10,18 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-project/src/config.rs, tests/it/smoke.rs]
+  crates/vlie-project/src/config.rs,
+  crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs]
 
 `vlie check` MUST use the first `.vlie.toml` found walking upward from
-the checked project directory.
+the checked project directory. Unless an explicit configuration is
+selected, formatting MUST select the nearest configuration per target.
+The cache MUST publish a parsed section only for the current file
+generation. Shared cache locks MUST NOT cover file loading, parsing, or
+observer callbacks.
 
 ## REQ-3301
 
@@ -207,8 +212,9 @@ displayed at its resolved severity.
 
 `.vlie.toml` MUST accept a shared `[format]` table and `[format.java]`
 and `[format.kotlin]` language tables with `indent_style`,
-`indent_width`, and `line_width`, and import-ordering keys
-`static_imports` (`"last"` or `"first"`, Java) and `alias_imports`
+`indent_width`, `line_width`, `trim_trailing_whitespace`,
+`insert_final_newline`, and `trim_final_newlines`, and import-ordering
+keys `static_imports` (`"last"` or `"first"`, Java) and `alias_imports`
 (`"sorted"` or `"last"`, Kotlin), and the integer thresholds
 `on_demand_threshold` and `static_on_demand_threshold` (`1` to `999`,
 Java), where the other language's table MUST reject each. The formatter
@@ -263,7 +269,7 @@ on a newer version.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-config/src/lib.rs, crates/vlie-config/src/path.rs,
-  crates/vlie-project/src/config.rs,
+  crates/vlie-lsp/src/formatting.rs, crates/vlie-project/src/config.rs,
   crates/vlie-project/src/format/tests.rs, tests/it/daemon.rs,
   tests/it/daemon/management.rs, tests/it/doctor_cli.rs,
   tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs,

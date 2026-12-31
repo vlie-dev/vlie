@@ -218,7 +218,10 @@ fn declares_module(source: &str, name: &str) -> bool {
     let header = format!("mod {name}");
     source.lines().map(str::trim).any(|line| {
         line.strip_prefix("pub ")
-            .or_else(|| line.strip_prefix("pub(crate) "))
+            .or_else(|| {
+                let (_, after_visibility) = line.strip_prefix("pub(")?.split_once(')')?;
+                Some(after_visibility.trim_start())
+            })
             .unwrap_or(line)
             .strip_prefix(&header)
             .is_some_and(|rest| rest.trim_start().starts_with('{'))
@@ -519,15 +522,24 @@ pub fn f() {}
             check("lexer::tests::keeps_every_token").is_ok(),
             "inline module"
         );
-        std::fs::write(
-            src.join("nested/mod.rs"),
-            "mod tests {\n#[test]\nfn inner() {}\n}\n",
-        )
-        .expect("nested/mod.rs");
-        assert!(
-            check("nested::tests::inner").is_ok(),
-            "mod.rs with inline tests"
-        );
+        for visibility in [
+            "",
+            "pub ",
+            "pub(crate) ",
+            "pub(super) ",
+            "pub(self) ",
+            "pub(in crate::nested) ",
+        ] {
+            std::fs::write(
+                src.join("nested/mod.rs"),
+                format!("{visibility}mod tests {{\n#[test]\nfn inner() {{}}\n}}\n"),
+            )
+            .expect("nested/mod.rs");
+            assert!(
+                check("nested::tests::inner").is_ok(),
+                "mod.rs with inline tests and visibility {visibility:?}"
+            );
+        }
         assert!(
             check("lexer::gone::tests::keeps_every_token").is_err(),
             "removed module"

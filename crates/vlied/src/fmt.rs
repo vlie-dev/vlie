@@ -37,8 +37,9 @@ pub struct FmtOptions {
     /// duplicate imports, in Java the unused ones too, and order the rest
     /// (`REQ-9931`).
     pub organize_imports: bool,
-    /// Bypass the format cache (`REQ-8216`). `vlie fmt` keeps no cache, so
-    /// every run formats every target and the flag changes nothing.
+    /// Bypass the format cache (`REQ-8216`). `vlie fmt` keeps no
+    /// formatted-file cache, so every run formats every target and the
+    /// flag changes nothing.
     pub no_cache: bool,
     /// Restrict formatting to files changed since `git merge-base HEAD <REF>`.
     pub changed_since: Option<String>,
@@ -689,6 +690,28 @@ mod tests {
             run_fmt(&missing_lang, &[][..]),
             Err(FmtError::Usage(_))
         ));
+    }
+
+    #[test]
+    fn stdin_whitespace_options_follow_project_configuration() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join(".vlie.toml");
+        std::fs::write(&config, "[format]\ntrim_trailing_whitespace = false\ninsert_final_newline = false\ntrim_final_newlines = false").unwrap();
+        for language in ["java", "kotlin"] {
+            let options = FmtOptions {
+                stdin: true,
+                language: Some(language.to_owned()),
+                config: Some(config.clone()),
+                ..FmtOptions::default()
+            };
+            for (source, expected) in [
+                ("class  A {}  ", "class A {}  "),
+                ("class  A {}  \n\n", "class A {}  \n\n"),
+            ] {
+                let out = run_fmt(&options, source.as_bytes()).unwrap();
+                assert_eq!(out.stdout, expected);
+            }
+        }
     }
 
     #[test]

@@ -12,10 +12,16 @@ revised: 2026-12-25
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/src/lifecycle.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  tests/it/lsp_process/transport.rs]
 
 The LSP server MUST reject a request that arrives before `initialize`
 completes.
+
+LSP 3.18 sections:
+[initialize](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#initialize).
 
 ## REQ-1297
 
@@ -28,20 +34,31 @@ completes.
 When a request handler panics, the LSP server MUST answer that request
 with `-32603 InternalError` and keep serving.
 
+LSP 3.18 sections:
+[response message](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#responseMessage).
+
 ## REQ-1299
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/concurrency.rs,
+  crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/src/executor/jobs.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
-  crates/vlie-lsp/src/priority.rs]
+  crates/vlie-lsp/src/priority.rs,
+  crates/vlie-lsp/src/transport/tests.rs,
+  tests/it/lsp_process/backpressure.rs]
 
 When the client sends `$/cancelRequest` for an in-flight request, the
 LSP server MUST drop the request future and answer
-`-32800 RequestCancelled`.
+`-32800 RequestCancelled`. The cancelled request MUST release any
+unclaimed snapshot and deferred preparation, and MUST NOT acquire
+another snapshot.
+
+LSP 3.18 sections:
+[cancellation](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#cancelRequest).
 
 ## REQ-1300
 
@@ -53,7 +70,9 @@ LSP server MUST drop the request future and answer
   crates/vlie-lsp/src/priority/budget.rs,
   crates/vlie-lsp/src/concurrency.rs,
   crates/vlie-lsp/src/delivery/batch.rs,
+  crates/vlie-lsp/src/executor/jobs.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
+  crates/vlie-lsp/src/window/build_sync.rs,
   crates/vlie-lsp/tests/it/session/middleware.rs,
   crates/vlie-common/src/scheduler.rs, tests/it/daemon/mcp.rs,
   tests/it/lsp_process/scheduling.rs]
@@ -72,6 +91,10 @@ indexing or diagnostic pushes, or batch work in another daemon session.
 Positions MUST be stored as UTF-8 byte offsets internally and converted
 to the negotiated client encoding only at the LSP boundary.
 
+LSP 3.18 sections:
+[position](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#position),
+[initialize](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#initialize).
+
 ## REQ-1302
 
 - class: functional
@@ -85,6 +108,9 @@ to the negotiated client encoding only at the LSP boundary.
 The LSP server MUST NOT publish diagnostics computed for an older
 document version than the one it last received.
 
+LSP 3.18 sections:
+[textDocument/publishDiagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics).
+
 ## REQ-1303
 
 - class: functional
@@ -96,6 +122,11 @@ document version than the one it last received.
 
 The LSP server MUST NOT register a dynamic capability before the
 availability level that capability needs is reached.
+
+LSP 3.18 sections:
+[capabilities](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#capabilities),
+[client/registerCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#client_registerCapability),
+[client/unregisterCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#client_unregisterCapability).
 
 ## REQ-1304
 
@@ -116,13 +147,21 @@ on cross-file writes and memory reclamation.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: static
 - tests: [crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/src/executor/jobs.rs,
+  crates/vlie-lsp/src/staleness.rs,
+  crates/vlie-lsp/src/window/build_sync.rs,
   crates/vlie-lsp/src/commands.rs]
 
 An LSP request handler MUST NOT mutate the database; only notification
-handlers write, and request handlers run on snapshots.
+and main-loop event handlers write. Database-reading requests run on
+snapshots. Disk-only request and notification work MUST use bounded
+scheduler admission without a snapshot or writer turn. The server MUST
+validate the originating session, folder membership, trust and request
+cancellation or watch generation before delivering a disk result or
+effect. Disk-only work MUST probe filesystem-based trust off the writer.
 
 ## REQ-6045
 
@@ -177,13 +216,19 @@ partial edit.
 Applying only a subset of required changes leaves user source code in an
 inconsistent or broken state without the user's consent.
 
+LSP 3.18 sections:
+[workspace edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceEdit),
+[text edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textEdit).
+
 ## REQ-6048
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs,
+  crates/vlie-lsp/src/completion.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 Before sending a proposed edit to the client, the server MUST validate
 it and refuse the edit with an error if any of its text changes overlap,
@@ -192,6 +237,10 @@ applying the edit would produce unparseable source.
 
 Overlapping, stale, or syntactically invalid edits corrupt open buffers
 when applied by the client.
+
+LSP 3.18 sections:
+[workspace edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceEdit),
+[text edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textEdit).
 
 ## REQ-6049
 
@@ -264,6 +313,12 @@ Returning different spans for the same declaration across navigation and
 outline features causes inconsistent cursor placement and highlighting
 in editors.
 
+LSP 3.18 sections:
+[textDocument/definition](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_definition),
+[textDocument/declaration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_declaration),
+[textDocument/typeDefinition](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_typeDefinition),
+[textDocument/implementation](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_implementation).
+
 ## REQ-6062
 
 - class: functional
@@ -279,6 +334,12 @@ was invoked rather than an empty range at the cursor.
 
 An empty origin range prevents editors from accurately underlining the
 active symbol token during link navigation.
+
+LSP 3.18 sections:
+[textDocument/definition](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_definition),
+[textDocument/declaration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_declaration),
+[textDocument/typeDefinition](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_typeDefinition),
+[textDocument/implementation](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_implementation).
 
 ## REQ-6217
 
@@ -308,6 +369,11 @@ unrelated modules.
 When the client process dies or sends `exit`, the LSP server MUST shut
 down gracefully.
 
+LSP 3.18 sections:
+[initialize](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#initialize),
+[exit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#exit),
+[shutdown](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#shutdown).
+
 ## REQ-8796
 
 - class: non-functional
@@ -320,7 +386,9 @@ down gracefully.
   crates/vlie-lsp/src/executor.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/server.rs, crates/vlie-lsp/src/workspace.rs,
-  crates/vlie-salsa/src/vfs_bridge.rs]
+  crates/vlie-salsa/src/vfs_bridge.rs,
+  crates/vlie-lsp/src/workspace/replay.rs,
+  crates/vlie-lsp/src/guard/snapshots.rs]
 
 When more than 16 database snapshots are outstanding at a mutation, the
 server SHOULD force-abort them, and warn the user when that happens
@@ -339,6 +407,10 @@ three or more times in 60 seconds.
 When a document is opened, the server MUST compute its diagnostics
 immediately, bypassing the edit debounce.
 
+LSP 3.18 sections:
+[textDocument/publishDiagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics),
+[textDocument/didOpen](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_didOpen).
+
 ## REQ-8798
 
 - class: functional
@@ -346,11 +418,16 @@ immediately, bypassing the edit debounce.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/document/tests.rs,
-  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
+  crates/vlie-lsp/src/workspace.rs,
+  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs,
+  crates/vlie-lsp/src/workspace/protocol.rs]
 
 The server MUST apply the changes of one `didChange` notification in
 order, interpreting each change's range in the coordinates left by the
 changes before it, per LSP 3.17.
+
+LSP 3.18 sections:
+[textDocument/didChange](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_didChange).
 
 ## REQ-8799
 
@@ -363,10 +440,16 @@ changes before it, per LSP 3.17.
   crates/vlie-vfs/src/vfs.rs, crates/vlie-salsa/src/vfs_bridge.rs,
   crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
+  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs,
+  crates/vlie-lsp/src/delivery/documents.rs,
+  crates/vlie-lsp/src/disk_sync/membership.rs]
 
 When a document is closed, the server MUST revert its content to disk
 and publish an empty diagnostic set for it.
+
+LSP 3.18 sections:
+[textDocument/publishDiagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics),
+[textDocument/didClose](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_didClose).
 
 ## REQ-8800
 
@@ -382,6 +465,9 @@ and publish an empty diagnostic set for it.
 The server MUST apply `workspace/didChangeWatchedFiles` create, change,
 and delete events to the VFS.
 
+LSP 3.18 sections:
+[workspace/didChangeWatchedFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeWatchedFiles).
+
 ## REQ-8801
 
 - class: functional
@@ -394,6 +480,9 @@ and delete events to the VFS.
 Every LSP request handler MUST answer correctly for an empty file, a
 cursor at end of file, and a request with no results.
 
+LSP 3.18 sections:
+[language features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#languageFeatures).
+
 ## REQ-8802
 
 - class: functional
@@ -402,11 +491,16 @@ cursor at end of file, and a request with no results.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-service/src/structure/folding.rs,
-  crates/vlie-service/src/structure.rs]
+  crates/vlie-service/src/structure.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 The server MUST provide folding ranges for blocks, import groups, and
 comments from the CST, and document highlights for occurrences of the
 symbol at the cursor within the file.
+
+LSP 3.18 sections:
+[textDocument/foldingRange](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_foldingRange),
+[textDocument/documentHighlight](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_documentHighlight).
 
 ## REQ-8803
 
@@ -418,6 +512,9 @@ symbol at the cursor within the file.
 
 The server SHOULD compute diagnostics 200 ms after the last edit to a
 file, so rapid edits produce a single publish.
+
+LSP 3.18 sections:
+[textDocument/publishDiagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics).
 
 ## REQ-8804
 
@@ -432,6 +529,9 @@ The server SHOULD publish diagnostics for open files first, then for
 files with existing diagnostics, batching several files per publish
 tick.
 
+LSP 3.18 sections:
+[textDocument/publishDiagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics).
+
 ## REQ-8805
 
 - class: non-functional
@@ -444,6 +544,9 @@ tick.
 The server MUST re-publish a file's diagnostics only when they differ
 from the last published set.
 
+LSP 3.18 sections:
+[textDocument/publishDiagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics).
+
 ## REQ-8807
 
 - class: functional
@@ -451,11 +554,17 @@ from the last published set.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/registration.rs,
-  crates/vlie-lsp/src/executor.rs, crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/executor/requests.rs]
 
 The server SHOULD register capabilities dynamically as availability
 advances, and when the client lacks dynamic registration, register all
 statically and return partial or empty results until ready.
+
+LSP 3.18 sections:
+[capabilities](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#capabilities),
+[client/registerCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#client_registerCapability),
+[client/unregisterCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#client_unregisterCapability).
 
 ## REQ-8808
 
@@ -463,12 +572,17 @@ statically and return partial or empty results until ready.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
+- tests: [crates/vlie-lsp/src/server/indexing.rs,
+  crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/server/tests.rs]
 
 The server SHOULD report indexing progress through `$/progress` as
 "Indexing: N/M files" with a percentage, ending when full semantic
 availability is reached.
+
+LSP 3.18 sections:
+[progress](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#progress),
+[work-done progress](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workDoneProgress).
 
 ## REQ-8809
 
@@ -482,20 +596,35 @@ availability is reached.
 methods as `method`, and locals as `variable` in Java and Kotlin files,
 falling back to lexical classification for unresolved identifiers.
 
+LSP 3.18 sections:
+[textDocument/semanticTokens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_semanticTokens).
+
 ## REQ-9810
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs,
-  crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [tests/it/daemon/address/mapped.rs, tests/it/lsp_process.rs,
+  tests/it/lsp_process/transport.rs,
+  crates/vlie-ipc/src/jsonrpc/envelope.rs,
+  crates/vlie-ipc/src/jsonrpc/frame.rs,
+  crates/vlie-lsp/src/lifecycle.rs,
+  crates/vlie-lsp/src/router/uinteger.rs,
+  crates/vlie-lsp/src/transport/tests.rs, crates/vlie-lsp/src/uri.rs,
+  crates/vlie-lsp/tests/it/conformance.rs,
+  crates/vlied/src/daemon/call/streams.rs,
+  crates/vlied/src/daemon/path_stream.rs, src/client/relay/lsp/tests.rs,
+  src/client/relay/mirror.rs]
 
 The LSP server MUST implement the Language Server Protocol version
 3.18.0 over stdin/stdout JSON-RPC.
 
 3.18.0 is the latest release, so a first server built against 3.17 would
 start one version behind and need a migration before it shipped.
+
+LSP 3.18 sections:
+[base protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#baseProtocol).
 
 ## REQ-9811
 
@@ -514,20 +643,38 @@ deciding it should, which is how the record came to pin 3.17 after 3.18
 shipped. The project owner judges whether the statement was made in
 time.
 
+LSP 3.18 sections:
+[base protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#baseProtocol).
+
 ## REQ-9812
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-lsp/src/bridge.rs,
+  crates/vlie-lsp/src/poison/tests.rs, crates/vlie-lsp/src/router.rs,
+  crates/vlie-lsp/src/transport/link.rs,
+  crates/vlie-lsp/src/transport/tests.rs,
+  crates/vlie-lsp/tests/it/conformance.rs,
+  crates/vlied/src/daemon/call/streams.rs,
+  src/client/relay/lsp/tests.rs, tests/it/lsp_process/backpressure.rs]
 
 The LSP server MUST handle every request and notification that the LSP
-3.18 metaModel defines, in the direction the metaModel gives it.
+[3.18 metaModel](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#metaModel)
+defines, in the direction the metaModel gives it.
 
 The protocol itself would accept a server that leaves features out. The
 owner chose full coverage, so notebook sync, document color, inline
 values and telemetry are in scope with every other feature.
+
+LSP 3.18 sections:
+[lifecycle](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#lifeCycleMessages),
+[window features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#windowFeatures),
+[document synchronization](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_synchronization),
+[notebook synchronization](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#notebookDocument_synchronization),
+[workspace features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceFeatures),
+[language features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#languageFeatures).
 
 ## REQ-9813
 
@@ -535,8 +682,10 @@ values and telemetry are in scope with every other feature.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/conformance.rs,
-  crates/vlie-lsp/src/server/tests.rs]
+- tests: [crates/vlie-lsp/src/registration.rs,
+  crates/vlie-lsp/tests/it/conformance.rs,
+  crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/src/workspace/settings.rs]
 
 The LSP server MUST NOT advertise a capability, in its `initialize`
 result or by registration, whose requests it doesn't answer as the 3.18
@@ -546,13 +695,19 @@ A client reads an advertised capability as a promise and shows its
 feature to the user, so a capability answered emptily or wrongly looks
 like a broken editor.
 
+LSP 3.18 sections:
+[capabilities](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#capabilities),
+[client/registerCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#client_registerCapability),
+[client/unregisterCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#client_unregisterCapability).
+
 ## REQ-9814
 
 - class: functional
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/position.rs]
+- tests: [crates/vlie-lsp/src/position.rs,
+  crates/vlie-lsp/src/registration.rs]
 
 When a client declares no position encodings, or declares only encodings
 the server doesn't support, the LSP server MUST use UTF-16 positions.
@@ -560,22 +715,33 @@ the server doesn't support, the LSP server MUST use UTF-16 positions.
 The 3.18 specification makes UTF-16 the mandatory encoding and the
 default when a client sends no `positionEncodings`.
 
+LSP 3.18 sections:
+[position](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#position),
+[initialize](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#initialize).
+
 ## REQ-9815
 
 - class: functional
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/position.rs]
+- tests: [crates/vlie-lsp/src/assist.rs,
+  crates/vlie-lsp/src/position.rs, crates/vlie-lsp/tests/it/session.rs]
 
 Internal source positions MUST be byte offsets, converted to and from
 the position encoding negotiated at `initialize` only at the LSP
-boundary.
+boundary. Signature-help label offsets describe a separate string and
+MUST count UTF-16 code units regardless of the negotiated document
+position encoding.
 
 An earlier lexer requirement names UTF-16 as the only boundary encoding,
 which contradicts the negotiation the server specification states. This
 obligation keeps byte offsets inside and lets the boundary use whichever
 encoding was negotiated.
+
+LSP 3.18 sections:
+[position](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#position),
+[initialize](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#initialize).
 
 ## REQ-9816
 
@@ -584,7 +750,7 @@ encoding was negotiated.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/cancellation.rs,
-  crates/vlie-lsp/src/executor.rs]
+  crates/vlie-lsp/src/executor/requests.rs]
 
 The LSP server MUST answer `-32802 ServerCancelled` only for a request
 the 3.18 specification lets a server cancel: a document or workspace
@@ -594,6 +760,10 @@ declares `serverCancelSupport`.
 The specification says the code "should only be used for requests that
 explicitly support being server cancellable", and a client that receives
 it for any other request has no defined way to recover.
+
+LSP 3.18 sections:
+[response message](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#responseMessage),
+[cancellation](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#cancelRequest).
 
 ## REQ-9817
 
@@ -625,6 +795,10 @@ that the completed retry excludes MUST return `ContentModified` so the
 client discards the obsolete partial result. Rebuilding failures are
 reported explicitly (`REQ-9865`, `REQ-9866`).
 
+LSP 3.18 sections:
+[response message](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#responseMessage),
+[cancellation](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#cancelRequest).
+
 ## REQ-9818
 
 - class: functional
@@ -646,13 +820,19 @@ The 3.18 specification says a server "should NOT send" `ContentModified`
 because of a content change in its unprocessed messages, since a result
 computed on the older state "might still be useful for the client".
 
+LSP 3.18 sections:
+[request message](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#requestMessage),
+[textDocument/didChange](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_didChange).
+
 ## REQ-9819
 
 - class: functional
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/capabilities/tests.rs]
+- tests: [crates/vlie-lsp/src/capabilities/tests.rs,
+  crates/vlie-lsp/src/registration.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 The LSP server MUST NOT send a message, structure, property or value
 that the 3.18 specification gates on a client capability, unless the
@@ -662,6 +842,9 @@ A client that never declared, for example, `snippetEditSupport` or
 `workspace.inlayHint.refreshSupport` can misapply or reject what it
 receives, and the specification says servers "shouldn't" send gated
 forms.
+
+LSP 3.18 sections:
+[capabilities](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#capabilities).
 
 ## REQ-9820
 
@@ -677,6 +860,9 @@ server MUST NOT send that structure's deprecated form.
 3.18 deprecates forms such as `MarkedString` in hover, and keeps them
 only for clients that support nothing newer.
 
+LSP 3.18 sections:
+[capabilities](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#capabilities).
+
 ## REQ-9821
 
 - class: functional
@@ -689,6 +875,10 @@ only for clients that support nothing newer.
 The LSP server MUST send `$/logTrace` only at the trace level the client
 last set through `initialize` or `$/setTrace`, and send none while that
 level is `off`.
+
+LSP 3.18 sections:
+[set trace](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#setTrace),
+[log trace](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#logTrace).
 
 ## REQ-9822
 
@@ -712,6 +902,10 @@ the one place a user looks when a feature stops working. This includes
 the recovered failures reported as `J90001` or `K90001` in a file
 report.
 
+LSP 3.18 sections:
+[window/logMessage](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_logMessage),
+[response message](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#responseMessage).
+
 ## REQ-9942
 
 - class: functional
@@ -732,6 +926,10 @@ No response carries a notification's failure, and ending the server
 loses the state of every open document. A change that stopped part way
 leaves a text the server can't vouch for, and only a `didOpen` sends the
 whole text again.
+
+LSP 3.18 sections:
+[window/logMessage](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_logMessage),
+[response message](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#responseMessage).
 
 ## REQ-9823
 
@@ -758,28 +956,44 @@ or incomplete condition once per folder.
 A user who sees only empty results can't tell a disabled feature from a
 symbol with no references.
 
+LSP 3.18 sections:
+[window/showMessageRequest](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessageRequest),
+[window/showMessage](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessage).
+
 ## REQ-9824
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
+- tests: [crates/vlie-lsp/src/sync.rs,
+  crates/vlie-lsp/src/window/build_sync.rs,
+  crates/vlie-lsp/src/window/build_sync/tracking.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/tests/it/window.rs, crates/vlie-lsp/src/sync.rs]
+  crates/vlie-lsp/tests/it/window.rs]
 
 When a build file of a trusted workspace folder changes on disk and
 configuration doesn't set project sync to automatic, the LSP server MUST
 ask the user through `window/showMessageRequest` whether to sync the
 project. When the folder isn't trusted, the server MUST NOT ask and MUST
 NOT sync under either setting: it refuses at once, as REQ-0757 states,
-and reports the refusal through `window/logMessage`.
+and reports the refusal through `window/logMessage`. Duplicate reports
+of the same observed change MUST produce at most one prompt. An
+unreadable input MUST NOT be treated as empty content, and recreation
+after an observed deletion MUST start a new observation. Prompt
+observations MUST be retired with the live build-input or workspace
+folder membership, and stale checks MUST NOT restore retired entries.
 
 A sync runs the build tool, which can take minutes and download
 dependencies, so the user decides when it runs. Asking is the default I
 chose; automatic sync is the configured alternative. A prompt in an
 untrusted folder would offer a sync the server then has to refuse, so
 the question is asked only where the answer can be acted on.
+
+LSP 3.18 sections:
+[window/showMessageRequest](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessageRequest),
+[window/showMessage](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessage).
 
 ## REQ-9953
 
@@ -807,6 +1021,10 @@ every editor gets it. An untrusted folder is asked about too: accepting
 reports the refusal and the command that grants trust, which tells the
 user why the dependencies stay unknown.
 
+LSP 3.18 sections:
+[window/showMessageRequest](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessageRequest),
+[window/showMessage](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessage).
+
 ## REQ-9825
 
 - class: functional
@@ -814,11 +1032,17 @@ user why the dependencies stay unknown.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/window.rs,
-  crates/vlie-lsp/tests/it/window.rs]
+  crates/vlie-lsp/tests/it/window.rs,
+  crates/vlie-project/src/sync/build_inputs.rs]
 
 When a command the LSP server executes yields a document for the user to
 see, such as the build file of the current module, the server MUST ask
-the client to open it through `window/showDocument`.
+the client to open it through `window/showDocument` if supported. The
+server MUST report a rejected or unsuccessful request as a warning.
+
+LSP 3.18 sections:
+[window/showDocument](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showDocument),
+[window/showMessage](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_showMessage).
 
 ## REQ-9826
 
@@ -826,7 +1050,8 @@ the client to open it through `window/showDocument`.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
+- tests: [crates/vlie-lsp/src/window.rs,
+  crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/window.rs,
   crates/vlie-project/src/sync/tool.rs,
   crates/vlie-project/src/sync/mod.rs]
@@ -835,6 +1060,9 @@ When the client cancels a server-initiated work-done progress through
 `window/workDoneProgress/cancel`, the LSP server MUST stop the work that
 progress reports.
 
+LSP 3.18 sections:
+[window/workDoneProgress/cancel](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#window_workDoneProgress_cancel).
+
 ## REQ-9827
 
 - class: functional
@@ -842,8 +1070,9 @@ progress reports.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/navigation.rs, crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/partial.rs, crates/vlie-service/src/references.rs]
+  crates/vlie-lsp/src/navigation.rs, crates/vlie-lsp/src/partial.rs,
+  crates/vlie-service/src/references.rs,
+  crates/vlie-lsp/src/delivery/pull/workspace.rs]
 
 When a references, workspace symbol, call hierarchy or workspace
 diagnostic request carries a `partialResultToken`, the LSP server MUST
@@ -855,6 +1084,15 @@ reach the user long before the last. The 3.18 specification requires the
 final response to be empty when partial results were sent. A client
 stops listening on the token once the response arrives, so a result sent
 after it is lost.
+
+LSP 3.18 sections:
+[partial results](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#partialResults),
+[progress](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#progress),
+[textDocument/references](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_references),
+[workspace/symbol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_symbol),
+[callHierarchy/incomingCalls](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#callHierarchy_incomingCalls),
+[callHierarchy/outgoingCalls](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#callHierarchy_outgoingCalls),
+[workspace/diagnostic](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_diagnostic).
 
 ## REQ-9828
 
@@ -870,6 +1108,9 @@ enabled telemetry in configuration, and send none by default.
 Telemetry leaves the user's machine through the editor, so it is off
 until the user turns it on. Off by default is the choice I made.
 
+LSP 3.18 sections:
+[telemetry/event](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#telemetry_event).
+
 ## REQ-9829
 
 - class: functional
@@ -884,6 +1125,9 @@ path, symbol name or project name.
 Each of these can identify a user's code or employer, and the server
 can't know where the editor forwards the event.
 
+LSP 3.18 sections:
+[telemetry/event](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#telemetry_event).
+
 ## REQ-9830
 
 - class: functional
@@ -892,7 +1136,10 @@ can't know where the editor forwards the event.
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries/tests.rs,
   crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/src/executor/reruns/tests.rs]
+  crates/vlie-lsp/src/workspace.rs,
+  crates/vlie-lsp/src/executor/reruns/tests.rs,
+  crates/vlie-lsp/src/workspace/protocol.rs,
+  crates/vlie-lsp/src/delivery/documents.rs]
 
 When a document is saved, the LSP server MUST recompute the diagnostics
 of the other open documents that depend on it, without waiting for the
@@ -901,17 +1148,25 @@ edit debounce.
 A save is the moment a user expects the rest of the project to reflect
 an edit, such as a changed method signature.
 
+LSP 3.18 sections:
+[textDocument/didSave](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_didSave),
+[textDocument/publishDiagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics).
+
 ## REQ-9831
 
 - class: functional
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/workspace/protocol.rs]
 
 When the client sends `textDocument/willSaveWaitUntil` and configuration
 enables format on save, the LSP server MUST return the edits that format
 the whole document.
+
+LSP 3.18 sections:
+[textDocument/willSaveWaitUntil](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_willSaveWaitUntil).
 
 ## REQ-9832
 
@@ -920,7 +1175,9 @@ the whole document.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/server/tests.rs]
+  crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/workspace.rs,
+  crates/vlie-lsp/src/workspace/protocol.rs,
+  crates/vlie-lsp/src/delivery/documents.rs]
 
 When the client sends `textDocument/willSave` for a document, the LSP
 server MUST start computing the diagnostics of the document about to be
@@ -928,6 +1185,9 @@ saved at once, bypassing the edit debounce.
 
 The user has stopped typing, so the debounce that protects against
 recomputing on every keystroke only delays the result.
+
+LSP 3.18 sections:
+[textDocument/willSave](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_willSave).
 
 ## REQ-9833
 
@@ -945,6 +1205,9 @@ declaration in one cell is visible in every later cell. Kotlin is the
 only notebook language I chose to serve, because Java notebooks have no
 kernel in common use.
 
+LSP 3.18 sections:
+[notebook synchronization](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#notebookDocument_synchronization).
+
 ## REQ-9834
 
 - class: functional
@@ -952,7 +1215,8 @@ kernel in common use.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-service/src/hierarchy.rs,
-  crates/vlie-def/src/expect_actual.rs]
+  crates/vlie-def/src/expect_actual.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/declaration` MUST return the matching `expect` declaration
 for a Kotlin `actual` declaration or a reference to one, and the
@@ -963,15 +1227,22 @@ the build supplies it.
 Java and Kotlin separate a declaration from its definition only for
 Kotlin multiplatform `expect` and `actual`.
 
+LSP 3.18 sections:
+[textDocument/declaration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_declaration).
+
 ## REQ-9835
 
 - class: functional
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs]
 
 When a configuration change alters the folding ranges of open documents,
 the LSP server MUST send `workspace/foldingRange/refresh`.
+
+LSP 3.18 sections:
+[workspace/foldingRange/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_foldingRange_refresh).
 
 ## REQ-9836
 
@@ -989,6 +1260,10 @@ Vlie has no model that writes multi-token suggestions, so the inline
 suggestion is the ranked completion the user would otherwise pick from a
 list. That is the default I chose.
 
+LSP 3.18 sections:
+[textDocument/inlineCompletion](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlineCompletion),
+[textDocument/completion](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_completion).
+
 ## REQ-9837
 
 - class: functional
@@ -1003,6 +1278,10 @@ list. That is the default I chose.
 The LSP server MUST return a code lens above each type, method,
 constructor, field and Kotlin property declaration, showing how many
 references find references reports for it.
+
+LSP 3.18 sections:
+[textDocument/codeLens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeLens),
+[codeLens/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_resolve).
 
 ## REQ-9839
 
@@ -1020,6 +1299,10 @@ A file can hold hundreds of declarations and the editor shows only the
 visible ones, so counting every lens up front wastes a workspace search
 on each lens nobody sees.
 
+LSP 3.18 sections:
+[textDocument/codeLens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeLens),
+[codeLens/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_resolve).
+
 ## REQ-9942
 
 - class: functional
@@ -1034,6 +1317,9 @@ longer resolves at the listed range. When the text matches the listed
 lens's content hash or the declaration still resolves at the listed
 range, the server MUST compute the current count.
 
+LSP 3.18 sections:
+[codeLens/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_resolve).
+
 ## REQ-9840
 
 - class: functional
@@ -1047,6 +1333,9 @@ When an edit in one document changes a count shown in a code lens of
 another open document, the LSP server MUST send
 `workspace/codeLens/refresh`.
 
+LSP 3.18 sections:
+[workspace/codeLens/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_refresh).
+
 ## REQ-9841
 
 - class: functional
@@ -1058,6 +1347,10 @@ another open document, the LSP server MUST send
 Every command the LSP server returns in a code lens MUST carry a
 `tooltip` saying what running it does.
 
+LSP 3.18 sections:
+[textDocument/codeLens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeLens),
+[codeLens/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_resolve).
+
 ## REQ-9842
 
 - class: functional
@@ -1068,6 +1361,10 @@ Every command the LSP server returns in a code lens MUST carry a
 
 `textDocument/documentLink` MUST return a link for every `http` or
 `https` URL that appears in a comment or a string literal.
+
+LSP 3.18 sections:
+[textDocument/documentLink](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_documentLink),
+[documentLink/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#documentLink_resolve).
 
 ## REQ-9843
 
@@ -1085,6 +1382,10 @@ Every command the LSP server returns in a code lens MUST carry a
 for every resolved `{@link}`, `{@linkplain}` and `@see` reference in a
 Javadoc comment, and every resolved `[name]` reference in a KDoc
 comment.
+
+LSP 3.18 sections:
+[textDocument/documentLink](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_documentLink),
+[documentLink/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#documentLink_resolve).
 
 ## REQ-9844
 
@@ -1104,6 +1405,9 @@ Java and Kotlin have no color literal, and these Android calls are the
 color values JVM code most often writes. Limiting the feature to them is
 the default I chose.
 
+LSP 3.18 sections:
+[textDocument/documentColor](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_documentColor).
+
 ## REQ-9845
 
 - class: functional
@@ -1116,6 +1420,9 @@ the default I chose.
 color call in its original form, keeping the same function and argument
 style, with the picked color's values.
 
+LSP 3.18 sections:
+[textDocument/colorPresentation](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_colorPresentation).
+
 ## REQ-9846
 
 - class: functional
@@ -1127,6 +1434,9 @@ style, with the picked color's values.
 `textDocument/selectionRange` MUST return, for each requested position,
 the ranges of the syntax nodes that enclose it, from the innermost token
 to the whole file, with no two ranges equal.
+
+LSP 3.18 sections:
+[textDocument/selectionRange](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_selectionRange).
 
 ## REQ-9847
 
@@ -1144,6 +1454,10 @@ initializer and Kotlin property accessor in the workspace that calls the
 item, including calls through a method reference or a callable reference
 and the accessor calls of a Kotlin write, with the range of each call.
 
+LSP 3.18 sections:
+[textDocument/prepareCallHierarchy](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_prepareCallHierarchy),
+[callHierarchy/incomingCalls](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#callHierarchy_incomingCalls).
+
 ## REQ-9848
 
 - class: functional
@@ -1158,6 +1472,9 @@ Kotlin property accessor that the item's body calls, library members and
 the accessors a Kotlin write calls included, with the range of each
 call.
 
+LSP 3.18 sections:
+[callHierarchy/outgoingCalls](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#callHierarchy_outgoingCalls).
+
 ## REQ-9849
 
 - class: functional
@@ -1169,6 +1486,10 @@ call.
 
 `typeHierarchy/supertypes` MUST list every direct supertype of the item,
 library and JDK types included.
+
+LSP 3.18 sections:
+[textDocument/prepareTypeHierarchy](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_prepareTypeHierarchy),
+[typeHierarchy/supertypes](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#typeHierarchy_supertypes).
 
 ## REQ-9850
 
@@ -1184,6 +1505,9 @@ library and JDK types included.
 `typeHierarchy/subtypes` MUST list every direct subtype of the item
 declared in the workspace, local and anonymous classes and Kotlin object
 expressions included.
+
+LSP 3.18 sections:
+[typeHierarchy/subtypes](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#typeHierarchy_subtypes).
 
 ## REQ-9851
 
@@ -1202,6 +1526,9 @@ file next to the declaration and must change with it. Linking them is
 the default I chose; other names go through rename, which checks for
 conflicts.
 
+LSP 3.18 sections:
+[textDocument/linkedEditingRange](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_linkedEditingRange).
+
 ## REQ-9852
 
 - class: functional
@@ -1219,6 +1546,9 @@ reference to that declaration from any project that compiles against it.
 Cross-repository indexes match symbols by moniker, so an identifier that
 differs between the declaring project and a consumer breaks the match.
 
+LSP 3.18 sections:
+[textDocument/moniker](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_moniker).
+
 ## REQ-9853
 
 - class: functional
@@ -1234,6 +1564,9 @@ requested range, up to the stopped location.
 The debugger evaluates the lookups, so the server names only what is
 visible at the stop, and Vlie runs no JVM to produce a value itself.
 
+LSP 3.18 sections:
+[textDocument/inlineValue](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlineValue).
+
 ## REQ-9854
 
 - class: functional
@@ -1244,6 +1577,9 @@ visible at the stop, and Vlie runs no JVM to produce a value itself.
 When an edit or a configuration change alters the inline values of an
 open document, the LSP server MUST send `workspace/inlineValue/refresh`.
 
+LSP 3.18 sections:
+[workspace/inlineValue/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_inlineValue_refresh).
+
 ## REQ-9855
 
 - class: functional
@@ -1251,11 +1587,15 @@ open document, the LSP server MUST send `workspace/inlineValue/refresh`.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/diagnostics.rs]
+  crates/vlie-lsp/src/diagnostics.rs,
+  crates/vlie-lsp/src/delivery/pull.rs]
 
 `textDocument/diagnostic` MUST return the document's diagnostics with a
 `resultId`, and an `unchanged` report when they are the same as the
 result the client's `previousResultId` names.
+
+LSP 3.18 sections:
+[textDocument/diagnostic](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_diagnostic).
 
 ## REQ-9856
 
@@ -1263,13 +1603,17 @@ result the client's `previousResultId` names.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/document/tests.rs,
-  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
+- tests: [crates/vlie-lsp/src/document/tests.rs,
+  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs,
+  crates/vlie-lsp/src/delivery/pull/workspace.rs,
+  crates/vlie-lsp/src/delivery/pull.rs]
 
 `workspace/diagnostic` MUST report the diagnostics of every source file
 in the workspace, with an `unchanged` report for each file whose result
 matches the `previousResultIds` the client sent.
+
+LSP 3.18 sections:
+[workspace/diagnostic](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_diagnostic).
 
 ## REQ-9857
 
@@ -1278,7 +1622,9 @@ matches the `previousResultIds` the client sent.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/disk_sync.rs]
+  crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-lsp/src/delivery/documents.rs,
+  crates/vlie-lsp/src/disk_sync/membership.rs]
 
 When an edit, a sync or a configuration change alters the diagnostics of
 a file other than the one edited, the LSP server MUST send
@@ -1288,6 +1634,9 @@ A pulling client asks again only for the document it changed, so without
 the refresh a dependent file keeps showing diagnostics that are no
 longer true.
 
+LSP 3.18 sections:
+[workspace/diagnostic/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#diagnostic_refresh).
+
 ## REQ-9858
 
 - class: functional
@@ -1295,7 +1644,7 @@ longer true.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/delivery.rs]
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/delivery/pull.rs]
 
 When the client supports pull diagnostics, the LSP server MUST NOT also
 publish diagnostics through `textDocument/publishDiagnostics`.
@@ -1303,17 +1652,25 @@ publish diagnostics through `textDocument/publishDiagnostics`.
 A client merges diagnostics by source, so the same diagnostic arriving
 by push and by pull shows twice.
 
+LSP 3.18 sections:
+[pull diagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_pullDiagnostics),
+[textDocument/publishDiagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics).
+
 ## REQ-9859
 
 - class: functional
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-project/src/format/tests.rs]
 
 `textDocument/rangesFormatting` MUST return edits that format each
 requested range exactly as `textDocument/rangeFormatting` would format
 that range alone.
+
+LSP 3.18 sections:
+[range and multiple-range formatting](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_rangeFormatting).
 
 ## REQ-9860
 
@@ -1332,6 +1689,9 @@ affected lines as the formatter would, changing no other line.
 Changing only the lines the keystroke affected keeps the cursor and the
 rest of an unfinished edit where the user left them.
 
+LSP 3.18 sections:
+[textDocument/onTypeFormatting](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_onTypeFormatting).
+
 ## REQ-9861
 
 - class: functional
@@ -1347,21 +1707,33 @@ reason for a symbol rename refuses.
 The user learns that a rename will fail before typing a new name, which
 the specification and the record otherwise leave open.
 
+LSP 3.18 sections:
+[textDocument/prepareRename](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_prepareRename),
+[textDocument/rename](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_rename).
+
 ## REQ-9862
 
 - class: functional
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/server/membership.rs,
+- tests: [crates/vlie-lsp/src/executor/jobs.rs,
+  crates/vlie-lsp/src/server/membership.rs,
+  crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/src/watch/registration.rs,
-  crates/vlie-lsp/src/watch.rs]
+  crates/vlie-lsp/src/workspace.rs, crates/vlie-lsp/src/watch.rs,
+  crates/vlie-lsp/src/workspace/protocol.rs,
+  crates/vlie-project/src/sync/build_inputs.rs]
 
 When the client adds or removes a workspace folder, the LSP server MUST
 add or remove that folder's projects without a restart. Watch coverage
 MUST survive superseded or failed client registration and the departure
 of the watching connection from a shared workspace.
+
+LSP 3.18 sections:
+[workspace/workspaceFolders](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_workspaceFolders),
+[workspace/didChangeWorkspaceFolders](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeWorkspaceFolders).
 
 ## REQ-9863
 
@@ -1369,6 +1741,8 @@ of the watching connection from a shared workspace.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/src/workspace/settings.rs,
+  crates/vlie-lsp/src/workspace/protocol.rs]
 
 When the client supports `workspace/configuration`, the LSP server MUST
 read its editor settings for each workspace folder with that folder as
@@ -1377,15 +1751,24 @@ the scope.
 Two folders can hold projects with different settings, such as a Java 8
 library beside a Java 25 service.
 
+LSP 3.18 sections:
+[workspace/configuration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_configuration).
+
 ## REQ-9864
 
 - class: functional
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/src/workspace/settings.rs,
+  crates/vlie-lsp/src/workspace/protocol.rs]
 
 When the client sends `workspace/didChangeConfiguration`, the LSP server
 MUST apply the changed settings to every later result without a restart.
+
+LSP 3.18 sections:
+[workspace/didChangeConfiguration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeConfiguration),
+[client/registerCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#client_registerCapability).
 
 ## REQ-9865
 
@@ -1409,6 +1792,9 @@ requests, including those from overlapping directory moves.
 
 Java requires a public top-level type to match its file name, so
 renaming the file alone breaks the build.
+
+LSP 3.18 sections:
+[workspace/willRenameFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willRenameFiles).
 
 ## REQ-9866
 
@@ -1434,6 +1820,9 @@ packages. Exact and subtree selection MUST avoid enumerating unrelated
 workspace members. Every owning compilation MUST agree on the package
 and the merged physical edit.
 
+LSP 3.18 sections:
+[workspace/willRenameFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willRenameFiles).
+
 ## REQ-9867
 
 - class: functional
@@ -1445,7 +1834,9 @@ and the merged physical edit.
   crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
   crates/vlie-service/src/file_moves/package_name.rs,
   crates/vlie-lsp/src/workspace/file_ops.rs,
-  editors/vscode/test/e2e/file-ops.test.ts]
+  crates/vlie-lsp/src/workspace.rs,
+  editors/vscode/test/e2e/file-ops.test.ts,
+  crates/vlie-lsp/src/workspace/protocol.rs]
 
 When the client creates an empty `.java` or `.kt` file under a source
 root, the LSP server MUST insert the package declaration the directory
@@ -1456,6 +1847,11 @@ declare `workspace.applyEdit`, or via `workspace/willCreateFiles`
 Java type names MUST obey their owning compilation's language level, and
 Kotlin package names MUST be escaped where required. A directory with an
 unrepresentable package MUST receive no starting text.
+
+LSP 3.18 sections:
+[workspace/willCreateFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willCreateFiles),
+[workspace/didCreateFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didCreateFiles),
+[workspace/applyEdit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_applyEdit).
 
 ## REQ-9868
 
@@ -1468,12 +1864,19 @@ unrepresentable package MUST receive no starting text.
   crates/vlie-lsp/src/disk_sync/rescan.rs,
   crates/vlie-lsp/src/session/actor.rs,
   crates/vlie-lsp/src/workspace.rs,
-  crates/vlie-workspace/tests/it/changes.rs]
+  crates/vlie-workspace/tests/it/changes.rs,
+  crates/vlie-lsp/src/workspace/protocol.rs,
+  crates/vlie-lsp/src/disk_sync/membership.rs]
 
 When the client reports created, renamed or deleted files through
 `workspace/didCreateFiles`, `workspace/didRenameFiles` or
 `workspace/didDeleteFiles`, the LSP server MUST reflect them in every
 result it computes afterwards, without waiting for the file watcher.
+
+LSP 3.18 sections:
+[workspace/didCreateFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didCreateFiles),
+[workspace/didRenameFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didRenameFiles),
+[workspace/didDeleteFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didDeleteFiles).
 
 ## REQ-9869
 
@@ -1481,6 +1884,7 @@ result it computes afterwards, without waiting for the file watcher.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/src/workspace/protocol.rs]
 
 `workspace/willDeleteFiles` MUST answer with no edit.
 
@@ -1488,16 +1892,24 @@ Deleting a type leaves references that the user has to fix one by one,
 and an automatic edit that removed them would hide what the deletion
 broke. Returning no edit is the default I chose.
 
+LSP 3.18 sections:
+[workspace/willDeleteFiles](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_willDeleteFiles).
+
 ## REQ-9870
 
 - class: functional
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/src/commands.rs]
 
 `workspace/executeCommand` MUST run every command the LSP server lists
 in its `executeCommandProvider`, and answer any other command with
-`-32602 InvalidParams`.
+`-32602 InvalidParams`. A provided malformed folder URI MUST receive the
+same error before any workspace folder is selected.
+
+LSP 3.18 sections:
+[workspace/executeCommand](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_executeCommand).
 
 ## REQ-9871
 
@@ -1511,6 +1923,9 @@ in its `executeCommandProvider`, and answer any other command with
 When the client rejects an edit the LSP server sent through
 `workspace/applyEdit`, the server MUST tell the user the command didn't
 complete, with the client's `failureReason` where it gives one.
+
+LSP 3.18 sections:
+[workspace/applyEdit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_applyEdit).
 
 ## REQ-9872
 
@@ -1527,6 +1942,9 @@ refactoring sends through `workspace/applyEdit` MUST carry
 
 A client can then group the edit as one undoable refactoring.
 
+LSP 3.18 sections:
+[workspace/applyEdit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_applyEdit).
+
 ## REQ-9873
 
 - class: functional
@@ -1537,6 +1955,10 @@ A client can then group the edit as one undoable refactoring.
 When the client supports snippet edits, a code action that inserts
 generated code MUST place a tab stop at each part the user is expected
 to replace, such as a generated method body or a new variable's name.
+
+LSP 3.18 sections:
+[workspace edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceEdit),
+[textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
 
 ## REQ-9874
 
@@ -1566,6 +1988,9 @@ malformed escape as invalid params.
 A user who navigates to `String.format` expects to read its declaration,
 and a path inside a jar file opens nothing in most editors.
 
+LSP 3.18 sections:
+[workspace/textDocumentContent](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_textDocumentContent).
+
 ## REQ-9875
 
 - class: functional
@@ -1580,16 +2005,23 @@ changes, such as a stub replaced by a newly found source archive, the
 server MUST send `workspace/textDocumentContent/refresh` for the library
 document whose content changed.
 
+LSP 3.18 sections:
+[workspace/textDocumentContent/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_textDocumentContentRefresh).
+
 ## REQ-9876
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/src/registration.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 When the client supports code action documentation, the LSP server MUST
 provide documentation for every code action kind it offers.
+
+LSP 3.18 sections:
+[textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
 
 ## REQ-9877
 
@@ -1597,11 +2029,16 @@ provide documentation for every code action kind it offers.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/diagnostics.rs]
+- tests: [crates/vlie-lsp/src/delivery/pull.rs,
+  crates/vlie-lsp/src/diagnostics/message.rs,
+  crates/vlie-lsp/src/capabilities/tests.rs]
 
-When the client supports Markdown diagnostic messages, a diagnostic
+When a pull client supports Markdown diagnostic messages, a diagnostic
 message that quotes code, such as a type or a member name, MUST show
 that code formatted as code.
+
+LSP 3.18 sections:
+[pull diagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_pullDiagnostics).
 
 ## REQ-9878
 
@@ -1609,6 +2046,8 @@ that code formatted as code.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/constructor_calls.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 When the cursor is past the last parameter of a signature with no
 variable-arity parameter, `textDocument/signatureHelp` MUST mark no
@@ -1616,6 +2055,9 @@ parameter of that signature as active.
 
 Highlighting the last parameter there tells the user an extra argument
 fits where it doesn't.
+
+LSP 3.18 sections:
+[textDocument/signatureHelp](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_signatureHelp).
 
 ## REQ-9879
 
@@ -1626,6 +2068,9 @@ fits where it doesn't.
 
 Semantic tokens MUST classify a Java statement label and a Kotlin label,
 at its declaration and at every use, as the token type `label`.
+
+LSP 3.18 sections:
+[textDocument/semanticTokens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_semanticTokens).
 
 ## REQ-9880
 
@@ -1716,6 +2161,9 @@ function and lambda bodies.
 Today parser diagnostics come from the diet parse, which skips bodies,
 so a user typing inside a method would see none of the syntax errors
 there.
+
+LSP 3.18 sections:
+[textDocument/publishDiagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics).
 
 ## REQ-9885
 
@@ -1836,6 +2284,9 @@ internal function or accessor with its module suffix.
 Rename edits every reference that find references reports, so a missed
 Java use leaves the mixed-language build broken after a rename.
 
+LSP 3.18 sections:
+[textDocument/references](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_references).
+
 ## REQ-9907
 
 - class: functional
@@ -1906,6 +2357,10 @@ and UTF-16, in that order, that the client lists in
 
 Vlie's positions are byte offsets, so UTF-8 needs no conversion. UTF-32
 needs only a count of characters, and UTF-16 needs the line index.
+
+LSP 3.18 sections:
+[position](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#position),
+[initialize](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#initialize).
 
 ## REQ-9912
 
@@ -2070,6 +2525,12 @@ Acting on stale offsets after an edit corrupts the document—for example,
 a remove-import fix resolved after a subsequent edit would delete
 whatever text now occupies the recorded offsets.
 
+LSP 3.18 sections:
+[codeAction/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeAction_resolve),
+[completionItem/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#completionItem_resolve),
+[callHierarchy/incomingCalls](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#callHierarchy_incomingCalls),
+[typeHierarchy/subtypes](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#typeHierarchy_subtypes).
+
 ## REQ-9922
 
 - class: functional
@@ -2088,6 +2549,10 @@ Interactive features such as hover and go-to-definition must continue
 returning valid answers seamlessly while the user types, rather than
 rejecting in-flight requests with `ContentModified`.
 
+LSP 3.18 sections:
+[request message](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#requestMessage),
+[textDocument/didChange](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_didChange).
+
 ## REQ-9924
 
 - class: functional
@@ -2104,6 +2569,9 @@ or via an extracted file copy.
 
 Users navigating into JDK or dependency sources expect full editor
 support rather than empty responses for library documents.
+
+LSP 3.18 sections:
+[language features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#languageFeatures).
 
 ## REQ-9925
 
@@ -2124,13 +2592,18 @@ Computing code actions directly from unfiltered analysis diagnostics
 would surface quick fixes for diagnostics the user explicitly turned off
 or whose published severity and range differ.
 
+LSP 3.18 sections:
+[textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
+
 ## REQ-9926
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
+- tests: [crates/vlie-lsp/src/capabilities/tests.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/conformance.rs]
 
 The server MUST NOT send a client any LSP representation the client did
@@ -2142,6 +2615,9 @@ send the appropriate fallback representation in its place.
 Respecting negotiated client capabilities prevents editors with limited
 markup or enum support from misrendering or rejecting server responses.
 
+LSP 3.18 sections:
+[capabilities](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#capabilities).
+
 ## REQ-9927
 
 - class: functional
@@ -2150,7 +2626,8 @@ markup or enum support from misrendering or rejecting server responses.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/lifecycle/document_sync.rs,
-  crates/vlie-lsp/src/refresh.rs, crates/vlie-lsp/src/disk_sync.rs]
+  crates/vlie-lsp/src/refresh.rs, crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-lsp/src/disk_sync/membership.rs]
 
 When a workspace event other than a direct edit to an open document can
 change a feature's output for that document—such as declarations
@@ -2163,6 +2640,14 @@ that declared support for it.
 Without cross-file and workspace-driven refresh notifications, open
 documents retain stale decorations such as semantic tokens when
 dependent declarations change elsewhere in the workspace.
+
+LSP 3.18 sections:
+[workspace/diagnostic/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#diagnostic_refresh),
+[workspace/semanticTokens/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#semanticTokens_refreshRequest),
+[workspace/inlayHint/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_inlayHint_refresh),
+[workspace/inlineValue/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_inlineValue_refresh),
+[workspace/codeLens/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_refresh),
+[workspace/foldingRange/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_foldingRange_refresh).
 
 ## REQ-9929
 
@@ -2213,6 +2698,12 @@ rename MUST refuse the function. Definition at `by` MUST lead to
 `getValue`. At the other constructs the source names something else, and
 definition MUST follow that name.
 
+LSP 3.18 sections:
+[textDocument/definition](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_definition),
+[textDocument/references](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_references),
+[textDocument/documentHighlight](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_documentHighlight),
+[textDocument/rename](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_rename).
+
 ## REQ-9930
 
 - class: functional
@@ -2234,6 +2725,9 @@ Both languages share the same user-facing capabilities, so diagnostics,
 quick fixes (such as removing unused imports and adding missing
 imports), navigation, and refactoring features MUST maintain parity and
 test coverage across Java and Kotlin.
+
+LSP 3.18 sections:
+[language features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#languageFeatures).
 
 ## REQ-9931
 
@@ -2263,6 +2757,9 @@ the `source.organizeImports` code action, because editors commonly
 invoke it on save and returning a redundant action would rewrite clean
 files on every save.
 
+LSP 3.18 sections:
+[textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
+
 ## REQ-9932
 
 - class: functional
@@ -2284,6 +2781,9 @@ several candidates, such as an unresolved `Helper` that two packages
 declare, so fix-all imports a type only when one candidate exists, and
 the user picks among several through the quick fix.
 
+LSP 3.18 sections:
+[textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
+
 ## REQ-9933
 
 - class: functional
@@ -2302,6 +2802,9 @@ An editor applies the preferred fix from one keystroke, so marking one
 of two import candidates would pick a package for the user. A
 remove-import fix and an add-import fix with a single candidate are each
 their diagnostic's only fix.
+
+LSP 3.18 sections:
+[textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
 
 ## REQ-9935
 
@@ -2324,6 +2827,10 @@ reads only with the names. A named argument already shows its name, and
 a library compiled without parameter names would show `arg0`, which
 tells the reader nothing.
 
+LSP 3.18 sections:
+[textDocument/inlayHint](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlayHint),
+[inlayHint/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#inlayHint_resolve).
+
 ## REQ-9936
 
 - class: functional
@@ -2340,6 +2847,9 @@ inlay hint settings change, the LSP server MUST send
 A hint in one file shows a type another file declares, so renaming
 `Helper` to `Service` leaves `: Helper` hints in every open file until
 the client asks again, and only the refresh tells it to.
+
+LSP 3.18 sections:
+[workspace/inlayHint/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_inlayHint_refresh).
 
 ## REQ-9937
 
@@ -2363,6 +2873,10 @@ An editor's own toggle hides every hint at once, so a user who wants the
 types and finds the parameter names noisy has no way to keep one kind
 without this setting.
 
+LSP 3.18 sections:
+[textDocument/inlayHint](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlayHint),
+[inlayHint/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#inlayHint_resolve).
+
 ## REQ-9938
 
 - class: functional
@@ -2381,6 +2895,10 @@ A hint `: Map<String, Helper>` is where a reader asks what `Helper` is,
 so its part has to lead to the declaration, and computing every tooltip
 while listing the hints of a long file would cost the documentation of
 every type in it.
+
+LSP 3.18 sections:
+[textDocument/inlayHint](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlayHint),
+[inlayHint/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#inlayHint_resolve).
 
 ## REQ-9939
 
@@ -2401,6 +2919,10 @@ NOT display a `0 implementations` code lens, because showing a lens
 above every non-`final` Java method clutters the editor and obscures the
 meaningful counts.
 
+LSP 3.18 sections:
+[textDocument/codeLens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeLens),
+[codeLens/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeLens_resolve).
+
 ## REQ-9940
 
 - class: functional
@@ -2419,6 +2941,9 @@ whether to show a light bulb, and shows quick fixes and refactorings
 there, not source actions, so organize imports and fix-all would be
 computed for nothing on every move. A request that names a kind, such as
 `source.organizeImports` on save, still gets it.
+
+LSP 3.18 sections:
+[textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction).
 
 ## REQ-9941
 
@@ -2439,6 +2964,10 @@ transaction per action on each request, most of which the user never
 runs, and an edit computed then can be outdated by the time the user
 picks it.
 
+LSP 3.18 sections:
+[codeAction/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeAction_resolve),
+[workspace/applyEdit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_applyEdit).
+
 ## REQ-9943
 
 - class: functional
@@ -2456,6 +2985,9 @@ of every Kotlin `val`.
 A Java reader can't tell `int n = 1;` that nothing reassigns from one a
 loop writes, and the flow analysis that decides lambda capture already
 knows which is which, so the editor shows what the compiler checks.
+
+LSP 3.18 sections:
+[textDocument/semanticTokens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_semanticTokens).
 
 ## REQ-9944
 
@@ -2497,6 +3029,9 @@ another, and a `var` reads like a `val` at its uses, so without the
 marks the editor shows neither of the two things a Kotlin reader most
 needs to see.
 
+LSP 3.18 sections:
+[textDocument/semanticTokens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_semanticTokens).
+
 ## REQ-9950
 
 - class: functional
@@ -2520,6 +3055,10 @@ reconfigures a rule in `.vlie.toml` expects the editor diagnostics to
 reflect the change immediately, matching the behavior of `vlie check` on
 its next invocation.
 
+LSP 3.18 sections:
+[workspace/configuration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_configuration),
+[workspace/didChangeConfiguration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeConfiguration).
+
 ## REQ-9951
 
 - class: functional
@@ -2536,6 +3075,10 @@ Maintaining one authoritative schema in the server and verifying it
 against the settings the server actually reads prevents editor plugin
 declarations from drifting and exposing removed or unrecognized options
 that have no effect.
+
+LSP 3.18 sections:
+[workspace/configuration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_configuration),
+[workspace/didChangeConfiguration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeConfiguration).
 
 ## REQ-9955
 
@@ -2556,6 +3099,9 @@ attached or the send fails.
 Without a log, a warning the server raises goes nowhere, and an editor
 plugin that captures stderr shows the user nothing; a log line on stdout
 would corrupt the protocol stream.
+
+LSP 3.18 sections:
+[base protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#baseProtocol).
 
 ## REQ-9956
 
@@ -2580,6 +3126,10 @@ Forwarding filtered log events over `$/logTrace` ensures that clients
 unable to read the server's stderr—such as clients connecting over a
 socket or hiding stderr—still observe server warnings and diagnostics in
 their trace view at the user-selected trace level.
+
+LSP 3.18 sections:
+[set trace](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#setTrace),
+[log trace](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#logTrace).
 
 ## REQ-9957
 
@@ -2615,13 +3165,17 @@ A plugin then offers a command only when the server it talks to answers
 it, so a plugin newer than its server never sends a request the server
 refuses with `MethodNotFound`.
 
+LSP 3.18 sections:
+[initialize](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#initialize).
+
 ## REQ-9959
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs]
+- tests: [crates/vlie-lsp/src/transport/tests.rs,
+  tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs]
 
 When the process that `initialize`'s `processId` names exits, or the
 server's input closes, before the client sends `exit`, the `vlie lsp`
@@ -2631,6 +3185,11 @@ work is running, including during daemon reconnect and replay.
 An editor that crashes sends no `exit`, and a server left running holds
 its memory and the workspace's index store until the user finds and
 kills it.
+
+LSP 3.18 sections:
+[initialize](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#initialize),
+[exit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#exit),
+[shutdown](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#shutdown).
 
 ## REQ-9963
 
@@ -2649,6 +3208,9 @@ An editor plugin that launches the server over stdio reads the version
 from the `initialize` response, so `serverInfo.version` MUST match the
 CLI version output to keep version-compatibility checks consistent
 regardless of how the plugin queries the binary.
+
+LSP 3.18 sections:
+[initialize](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#initialize).
 
 ## REQ-9971
 
@@ -2713,6 +3275,9 @@ untouched. When syntax recovery prevents formatter indentation, each
 open bracket contributes one level, excluding a bracket closed at the
 start of the line.
 
+LSP 3.18 sections:
+[textDocument/onTypeFormatting](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_onTypeFormatting).
+
 ## REQ-9997
 
 - class: functional
@@ -2722,7 +3287,10 @@ start of the line.
 - elaborates: [REQ-7200]
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/delivery.rs, crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/diagnostics.rs]
+  crates/vlie-lsp/src/diagnostics.rs,
+  crates/vlie-lsp/src/delivery/pull.rs,
+  crates/vlie-lsp/src/delivery/pull/workspace.rs,
+  crates/vlie-lsp/src/diagnostics/descriptors.rs]
 
 The language server MUST deliver each compilation-level diagnostic of a
 build module on the module's build descriptor, its `pom.xml`, its Gradle
@@ -2732,6 +3300,9 @@ range at the start of the file, in push and in workspace pull delivery.
 A diagnostic with no source position has no source file to sit on, and
 the descriptor holds the options that cause it.
 
+LSP 3.18 sections:
+[textDocument/publishDiagnostics](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_publishDiagnostics).
+
 ## REQ-8547
 
 - class: functional
@@ -2740,7 +3311,8 @@ the descriptor holds the options that cause it.
 - verification: behavioural
 - tests: [crates/vlie-service/tests/it/semantic_token_modifiers.rs,
   crates/vlie-service/tests/it/editor_legend.rs,
-  crates/vlie-lsp/tests/it/semantic_tokens.rs]
+  crates/vlie-lsp/tests/it/semantic_tokens.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/semanticTokens` MUST mark Kotlin extension functions and
 properties `extension`, and each Kotlin use of a nullable or platform
@@ -2751,3 +3323,6 @@ semantic tokens MUST map every legend entry beyond LSP 3.17.
 
 Highlighting is where analysis shows on every screen, and an editor that
 is told of a modifier it has no style for shows nothing for it.
+
+LSP 3.18 sections:
+[textDocument/semanticTokens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_semanticTokens).

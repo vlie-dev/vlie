@@ -22,9 +22,8 @@ use parking_lot::Mutex;
 use tokio::sync::oneshot;
 use vlie_salsa::VlieDatabase;
 
-use super::reruns::{Reruns, SnapshotVersion, SnapshotWanted, StartKind};
+use super::reruns::{Reruns, SnapshotRoute, SnapshotVersion, SnapshotWanted, StartKind};
 use super::{CancelHandle, Lease, Run, Work, unwound};
-use crate::bridge::Client;
 use crate::cancellation::revision_cancelled;
 use crate::guard::Claim;
 use crate::server::ServerState;
@@ -35,7 +34,7 @@ use crate::session::{GateMark, TurnCause};
 /// the run took, which a rerun of the run asks from as well.
 #[derive(Clone)]
 pub(crate) struct Resume {
-    client: Client,
+    route: SnapshotRoute,
     reruns: Reruns,
     latest: Arc<Mutex<Latest>>,
 }
@@ -59,11 +58,11 @@ impl Latest {
 }
 
 impl Resume {
-    /// Asks through `client` for a run of revision `started` that goes on
+    /// Asks through `route` for a run of revision `started` that goes on
     /// as `reruns` allow.
-    pub(super) fn new(client: Client, reruns: Reruns, started: SnapshotVersion) -> Self {
+    pub(super) fn new(route: SnapshotRoute, reruns: Reruns, started: SnapshotVersion) -> Self {
         Self {
-            client,
+            route,
             reruns,
             latest: Arc::new(Mutex::new(Latest {
                 version: started,
@@ -96,17 +95,13 @@ impl Resume {
         answer: impl FnOnce(&mut ServerState) -> A + Send + 'static,
     ) -> Option<A> {
         let (sender, receiver) = oneshot::channel();
-        let wanted = SnapshotWanted {
-            waits_for_index: false,
-            waits_for_membership: false,
-            hand: Box::new(move |state: &mut ServerState| {
-                // A run that stopped waiting takes no snapshot.
-                if !sender.is_closed() {
-                    let _ = sender.send(answer(state));
-                }
-            }),
-        };
-        self.client.emit(wanted).ok()?;
+        let wanted = SnapshotWanted::new(false, false, move |state| {
+            // A run that stopped waiting takes no snapshot.
+            if !sender.is_closed() {
+                let _ = sender.send(answer(state));
+            }
+        });
+        self.route.emit(wanted).ok()?;
         receiver.blocking_recv().ok()
     }
 }
@@ -140,13 +135,14 @@ impl Snapshots {
     /// cancelled the last one waits until every snapshot drops, and the main
     /// loop answers only after it.
     pub(crate) fn next(&mut self) -> Option<VlieDatabase> {
+        if self.cancel.as_ref().is_some_and(CancelHandle::is_cancelled) {
+            self.first = None;
+            return None;
+        }
         if let Some(first) = self.first.take() {
             return Some(first);
         }
         let resume = self.resume.as_ref()?;
-        if self.cancel.as_ref().is_some_and(CancelHandle::is_cancelled) {
-            return None;
-        }
         let started = resume.latest();
         let reruns = resume.reruns;
         let latest = resume.latest.clone();
@@ -169,6 +165,9 @@ impl Snapshots {
     ///
     /// Call it holding no other snapshot of the run's, as [`Self::next`].
     pub(crate) fn again(&mut self) -> Option<VlieDatabase> {
+        if self.cancel.as_ref().is_some_and(CancelHandle::is_cancelled) {
+            return None;
+        }
         let resume = self.resume.as_ref()?;
         let started = resume.latest();
         let latest = resume.latest.clone();
@@ -189,6 +188,9 @@ impl Snapshots {
     /// on a disk or a store. It takes no snapshot, so work can ask while it
     /// keeps others from the store.
     pub(crate) fn current(&self) -> Option<SnapshotVersion> {
+        if self.cancel.as_ref().is_some_and(CancelHandle::is_cancelled) {
+            return None;
+        }
         let resume = self.resume.as_ref()?;
         let started = resume.latest();
         resume
@@ -200,6 +202,9 @@ impl Snapshots {
     /// took, which tells a propagated panic the write caused from one a
     /// panicking query caused.
     fn revision_moved(&self) -> bool {
+        if self.cancel.as_ref().is_some_and(CancelHandle::is_cancelled) {
+            return true;
+        }
         if let Some(first) = &self.first {
             return revision_cancelled(first);
         }

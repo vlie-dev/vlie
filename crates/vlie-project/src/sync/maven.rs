@@ -58,8 +58,8 @@ use build::{ModelLifecycle, compile_processors, model_lifecycle};
 use compiler::JavaLevel;
 use generated::{ModuleSourceRoots, generated_sources_incomplete, module_source_roots};
 #[cfg(test)]
-use pom::parse_reactor;
-use pom::{module_coordinates, module_id, reactor_member};
+use pom::{ReactorIndex, parse_reactor};
+use pom::{module_coordinates, module_id};
 use recovery::reactor_classpaths;
 #[cfg(test)]
 use runner::run_line;
@@ -176,7 +176,14 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         .flatten()
         .flatten()
         .any(|entry| Path::new(entry).extension().is_some())
-        || reactor.iter().any(|p| !p.unpacked_archives.is_empty())
+        || reactor.iter().any(|p| {
+            !p.unpacked_archives.is_empty()
+                || !p.level.processor_path.is_empty()
+                || !p.test_level.processor_path.is_empty()
+                || p.extra_executions
+                    .iter()
+                    .any(|e| !e.level.processor_path.is_empty())
+        })
     {
         local.ensure()?;
     }
@@ -186,6 +193,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
 
     let unpacked_cache = root.join(".vlie/unpacked");
     let ids: Vec<String> = reactor.iter().map(|p| module_id(root, &p.dir)).collect();
+    let reactor_index = pom::ReactorIndex::new(&reactor);
     let mut pool = JarPool::default();
     for (index, project_info) in reactor.iter().enumerate() {
         options.check_cancelled()?;
@@ -195,6 +203,8 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             extra_roots,
         } = module_source_roots(root, project_info);
 
+        let compile_recovered = recovered.compile.get(index).is_some_and(Option::is_some);
+        let test_recovered = recovered.test.get(index).is_some_and(Option::is_some);
         let mut compile_entries = recovered
             .compile
             .get(index)
@@ -220,7 +230,9 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             }
         }
         let mut dependency_refs: Vec<DependencyRef> = Vec::new();
+        let mut seen_dep_refs: FxHashSet<usize> = FxHashSet::default();
         let mut module_deps: Vec<ModuleDepConfig> = Vec::new();
+        let mut seen_module_deps: FxHashSet<(usize, Option<String>)> = FxHashSet::default();
         let mut orders: [Vec<ClasspathItem>; 2] = [Vec::new(), Vec::new()];
         orders[1].push(ClasspathItem::Compilation {
             module: ids[index].clone(),
@@ -232,20 +244,16 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         {
             for path in entries {
                 if let Some((sibling, compilation)) =
-                    reactor_member(&reactor, Path::new(path), local.evaluated_path())
+                    reactor_index.lookup(&reactor, Path::new(path), local.evaluated_path())
                 {
                     if sibling != index {
-                        let edge = ModuleDepConfig {
-                            id: ids[sibling].clone(),
-                            scope: scope.to_string(),
-                            exported: false,
-                            compilation: compilation.clone(),
-                        };
-                        if !module_deps
-                            .iter()
-                            .any(|d| d.id == edge.id && d.compilation == edge.compilation)
-                        {
-                            module_deps.push(edge);
+                        if seen_module_deps.insert((sibling, compilation.clone())) {
+                            module_deps.push(ModuleDepConfig {
+                                id: ids[sibling].clone(),
+                                scope: scope.to_string(),
+                                exported: false,
+                                compilation: compilation.clone(),
+                            });
                         }
                         orders[slot].push(ClasspathItem::Compilation {
                             module: ids[sibling].clone(),
@@ -256,7 +264,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                 }
                 if let Some(dependency) = dependency_config(path, scope, local.evaluated_path()) {
                     let at = pool.intern(dependency);
-                    if !dependency_refs.iter().any(|r| r.index == at) {
+                    if seen_dep_refs.insert(at) {
                         dependency_refs.push(DependencyRef {
                             index: at,
                             scope: scope.to_string(),
@@ -322,11 +330,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             declared_java_module: project_info.declared_java_module.clone(),
             coordinates: module_coordinates(&project_info.coordinates),
         };
-        let classpath_known = [
-            recovered.compile.get(index).is_some_and(Option::is_some)
-                || !compile_entries.is_empty(),
-            recovered.test.get(index).is_some_and(Option::is_some) || !test_entries.is_empty(),
-        ];
+        let classpath_known = [compile_recovered, test_recovered];
         if classpath_known.contains(&false)
             && module.unresolved_dependencies.is_empty()
             && !(root_failed && module.path.as_deref() == Some("."))
@@ -509,8 +513,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             let extra_output = explicit_javac_output_dir(&extra_args, &project_info.dir)
                 .or_else(|| extra.output.clone())
                 .unwrap_or_else(|| project_info.outputs[slot].clone());
-            let java_compiler_args =
-                (!extra_args.is_empty() && extra_args != main_compiler_args).then_some(extra_args);
+            let java_compiler_args = (extra_args != main_compiler_args).then_some(extra_args);
             let mut compilation = super::config::CompilationConfig {
                 kmp_variants: None,
                 kmp_metadata_visibility: None,
@@ -638,5 +641,6 @@ fn runs_processor(
         args: args.to_vec(),
         ..JavaLevel::default()
     };
-    build::runs_processor_in_reactor(&level, classpath, &[], None, archives)
+    let empty_index = ReactorIndex::new(&[]);
+    build::runs_processor_in_reactor(&level, classpath, &[], &empty_index, None, archives)
 }

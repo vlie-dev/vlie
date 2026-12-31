@@ -4,8 +4,7 @@
 //! What a configuration makes of every diagnostic group and theme, for
 //! `vlie check --list-groups` (`SPC-0250`). It reads no source.
 
-use std::path::Path;
-
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 use vlie_common::{Category, DecidingTier, DiagnosticGroup, DiagnosticKind, Severity};
 use vlie_project::{Config, RuleSetting};
@@ -49,10 +48,15 @@ pub fn lint_listing(config: &Config) -> LintListing {
         .language_versions()
         .map(|versions| versions.default(&db))
         .unwrap_or_default();
-    // No path glob selects the listed file, so their folder is never read.
-    let diagnostics = crate::diagnostics_config(&db, config, Path::new(""), None, None);
+    // No path glob selects the listed file, so skip `path_lints` construction.
+    let diagnostics = crate::config::diagnostics_config_without_paths(&db, config);
 
-    let listed = |kind: DiagnosticKind| {
+    let mut by_kind: FxHashMap<&'static str, ListedCode> = FxHashMap::default();
+    let mut by_category: FxHashMap<Category, Vec<ListedCode>> = FxHashMap::default();
+    for &kind in DiagnosticKind::ALL {
+        if !kind.configurable() {
+            continue;
+        }
         let decision = vlie_salsa::configured_state(&db, diagnostics, kind, &versions);
         let level = decision.level.map_or("off", level_name);
         let setting = match decision.tier {
@@ -70,18 +74,26 @@ pub fn lint_listing(config: &Config) -> LintListing {
             DecidingTier::LintSeverity => format!("[lint] severity = \"{level}\""),
             DecidingTier::Default => "default".to_owned(),
         };
-        ListedCode {
+        let code = ListedCode {
             code: kind.code(),
             level,
             setting,
-        }
-    };
+        };
+        by_category
+            .entry(kind.category())
+            .or_default()
+            .push(code.clone());
+        by_kind.insert(kind.code(), code);
+    }
 
     let groups = DiagnosticGroup::all()
         .map(|group| ListedSet {
             name: group.to_string(),
             configured: config.lint.groups.get(&group).copied().map(setting_name),
-            members: group.members().map(listed).collect(),
+            members: group
+                .members()
+                .filter_map(|kind| by_kind.get(kind.code()).cloned())
+                .collect(),
         })
         .collect();
     let categories = Category::ALL
@@ -95,12 +107,7 @@ pub fn lint_listing(config: &Config) -> LintListing {
                 .get(category)
                 .copied()
                 .map(setting_name),
-            members: DiagnosticKind::ALL
-                .iter()
-                .copied()
-                .filter(|kind| kind.configurable() && kind.category() == *category)
-                .map(listed)
-                .collect(),
+            members: by_category.remove(category).unwrap_or_default(),
         })
         .collect();
     LintListing { groups, categories }
@@ -124,6 +131,8 @@ fn level_name(severity: Severity) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     fn state(listing: &[ListedSet], set: &str, kind: DiagnosticKind) -> (&'static str, String) {

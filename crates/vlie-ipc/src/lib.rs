@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! IPC between Vlie processes: per-user local endpoints, and addresses a daemon listens on for
-//! clients of other builds and containers.
+//! clients of other builds and containers. [`jsonrpc`] frames the editor's messages those channels
+//! carry.
 //!
 //! # Testing
 //!
@@ -31,6 +32,16 @@
 //! | A full Linux backlog stays live and connection attempts retry. | concurrency or cancellation | REQ-0771 | `sys::unix::tests::full_backlog_is_live_and_connect_retries` |
 //! | A protocol mismatch is surfaced as a refusal by both peers. | error path that no source file can reach | — | `tests::protocol_refusal_reaches_both_peers` |
 //! | A silent peer times out without delaying a second handshake. | concurrency or cancellation | — | `tests::silent_client_does_not_delay_a_second_handshake` |
+//! | A message is cut from the stream with work linear in its bytes, wherever the stream is split. | a pure data structure or algorithm | REQ-9810 | `jsonrpc::frame::tests::framing_work_is_linear_across_chunk_boundaries` |
+//! | A header that breaks the framing or a limit ends the stream. | an error path that no source file can reach | REQ-9810 | `jsonrpc::frame::tests::a_broken_header_ends_the_stream` |
+//! | A declared length reserves no memory ahead of the body. | an error path that no source file can reach | REQ-9810 | `jsonrpc::frame::tests::a_declared_length_allocates_nothing_ahead_of_the_body` |
+//! | The header limit holds at every split of the delimiter. | a pure data structure or algorithm | REQ-9810 | `jsonrpc::frame::tests::the_longest_header_is_found_at_every_split_of_its_delimiter` |
+//! | A content type other than UTF-8 is recognized. | an error path that no source file can reach | REQ-9810 | `jsonrpc::frame::tests::a_content_type_may_only_name_utf8` |
+//! | A valid envelope leaves its payloads untouched. | a pure data structure or algorithm | REQ-9810 | `jsonrpc::envelope::tests::valid_messages_keep_their_members_as_written` |
+//! | Text that is no JSON is a parse error. | an error path that no source file can reach | REQ-9810 | `jsonrpc::envelope::tests::text_that_is_no_json_is_a_parse_error_without_an_id` |
+//! | An invalid request is answered with the ID it has. | an error path that no source file can reach | REQ-9810 | `jsonrpc::envelope::tests::an_invalid_request_is_answered_with_the_id_it_has` |
+//! | An invalid response ends the request it names. | an error path that no source file can reach | REQ-9810 | `jsonrpc::envelope::tests::an_invalid_response_fails_the_request_it_names` |
+//! | A peer's report of an unreadable message isn't answered. | an error path that no source file can reach | REQ-9810 | `jsonrpc::envelope::tests::an_error_without_a_request_is_a_report` |
 //! | A client times out when a server fails to answer Hello. | concurrency or cancellation | — | `tests::client_times_out_without_a_handshake_reply` |
 //! | Any bytes decode to messages or to an error. | error path that no source file can reach | REQ-0769 | `wire::tests::any_bytes_are_messages_or_an_error` |
 
@@ -47,6 +58,7 @@ use tokio::net::TcpListener;
 use tokio::time::{Instant, timeout, timeout_at};
 
 mod address;
+pub mod jsonrpc;
 mod remote;
 mod sys;
 mod wire;

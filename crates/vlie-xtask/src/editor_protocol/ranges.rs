@@ -45,13 +45,16 @@ pub(super) const RANGES: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "crates/vlie-lsp/src/completion.rs",
-        &[("let accepted =", "let stub =")],
+        "crates/vlie-lsp/src/completion/list.rs",
+        &[
+            ("let accepted =", "let is_stub ="),
+            ("command: accepted,", "insert_text_mode:"),
+        ],
     ),
     (
         "crates/vlie-lsp/src/actions.rs",
         &[
-            ("fn kind_name", "fn wanted"),
+            ("pub const EXPLAIN_KIND", "fn wanted"),
             ("pub const APPLY_ACTION", "struct ActionEdit"),
             ("Delivery::Command => {", "Delivery::Eager => {"),
         ],
@@ -61,7 +64,8 @@ pub(super) const RANGES: &[(&str, &[(&str, &str)])] = &[
     (
         "crates/vlie-lsp/src/lenses.rs",
         &[
-            ("pub const SHOW_REFERENCES", "let locations: Vec<Value> ="),
+            ("pub const SHOW_REFERENCES", "let locations:"),
+            ("let locations:", " ="),
             ("match cx.range(", "fn resolves_commands"),
         ],
     ),
@@ -81,6 +85,7 @@ pub(super) const RANGES: &[(&str, &[(&str, &str)])] = &[
         "crates/vlie-service/src/fixes.rs",
         &[
             ("pub enum ActionKind", "impl ActionKind"),
+            ("pub fn as_str", "pub fn is_refactoring"),
             ("pub trait FixProvider", "fn codes"),
             ("static PROVIDERS", "\n];"),
             ("impl FixProvider for OrganizeImports", "fn languages"),

@@ -5,7 +5,7 @@
 //! reports after an error, walked and read off the main loop (REQ-6049).
 //!
 //! The main loop only records what to rescan and starts a disk job, which
-//! reads with the VFS's `DiskReader` and no VFS. The latest job of the
+//! reads the VFS's captured disk stage plan without holding the VFS. The latest job of the
 //! current watch generation is applied without a read, leaving a file an
 //! editor opened since with its editor text and a path a later report
 //! settled as that report read it.
@@ -122,15 +122,17 @@ pub(super) fn later(state: &mut ServerState, reports: impl IntoIterator<Item = R
         rescans.events.push(report);
     }
     rescans.settled.clear();
-    let events = rescans.events.events().to_vec();
-    let reader = state.workspace.vfs.disk_reader();
+    let plan = state
+        .workspace
+        .vfs
+        .prepare_disk_stage(rescans.events.events());
     let generation = state.workspace.watch.generation();
     crate::executor::spawn_disk_job(
         state,
         "rescan",
         move || Rescanned {
             generation,
-            stage: Ok(DiskStage::read(&reader, &events)),
+            stage: Ok(plan.read()),
         },
         move |message| Rescanned {
             generation,
@@ -243,8 +245,8 @@ mod tests {
             path: root.clone(),
             kind: ChangeKind::Created,
         }];
-        let stale = DiskStage::read(&state.workspace.vfs.disk_reader(), &events);
-        let stage = DiskStage::read(&state.workspace.vfs.disk_reader(), &events);
+        let stale = state.workspace.vfs.prepare_disk_stage(&events).read();
+        let stage = state.workspace.vfs.prepare_disk_stage(&events).read();
         let params = serde_json::from_value(serde_json::json!({
             "textDocument": { "uri": crate::uri::from_path(&a), "version": 2 },
             "contentChanges": [{ "text": "class A { int editor; }" }],
@@ -320,7 +322,11 @@ mod tests {
                 .is_some()
         );
         let rescan = &state.workspace.membership.rescans;
-        let stage = DiskStage::read(&state.workspace.vfs.disk_reader(), rescan.events.events());
+        let stage = state
+            .workspace
+            .vfs
+            .prepare_disk_stage(rescan.events.events())
+            .read();
         let generation = state.workspace.watch.generation();
         rescanned(
             &mut state,
@@ -406,7 +412,7 @@ mod tests {
             path: root.clone(),
             kind: ChangeKind::Created,
         }];
-        let stage = DiskStage::read(&state.workspace.vfs.disk_reader(), &events);
+        let stage = state.workspace.vfs.prepare_disk_stage(&events).read();
         std::fs::write(&a, "class A { int later; }").unwrap();
         sync(&mut state, &a, ChangeKind::Modified);
         assert_eq!(text_of(&state, &a), "class A { int later; }");

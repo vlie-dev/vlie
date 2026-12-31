@@ -4,6 +4,7 @@
 //! How one connection belongs to the workspace it shares: the folders it
 //! brings and takes away, and what the other connections hear of it.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gen_lsp_types::InitializeParams;
@@ -17,6 +18,20 @@ use crate::{delivery, uri};
 impl ServerState {
     /// Attach connection-local state to the workspace during a writer turn.
     pub(crate) fn register_connection(&mut self) -> bool {
+        if self.workspace.leader.is_some()
+            && self.synced_clients_generation == Some(self.workspace.clients_generation)
+            && let Some(existing) = self.workspace.clients.get(&self.connection_id)
+            && existing.editor == self.editor_name
+            && match &self.connection_roots {
+                Some(local) => existing.roots == *local,
+                None => existing.roots == self.roots,
+            }
+        {
+            if self.roots != self.workspace.roots {
+                self.roots.clone_from(&self.workspace.roots);
+            }
+            return false;
+        }
         let local = self
             .connection_roots
             .clone()
@@ -24,6 +39,11 @@ impl ServerState {
         // A connection can join just after the previous owner disconnected,
         // before any surviving transport could receive a rehome event.
         let reattach = self.workspace.started && self.workspace.clients.is_empty();
+        let client_changed = self
+            .workspace
+            .clients
+            .get(&self.connection_id)
+            .is_none_or(|existing| existing.roots != local || existing.editor != self.editor_name);
         self.workspace.clients.insert(
             self.connection_id,
             WorkspaceClient {
@@ -32,17 +52,14 @@ impl ServerState {
                 editor: self.editor_name.clone(),
             },
         );
+        if client_changed {
+            self.workspace.clients_generation += 1;
+        }
         if self.workspace.leader.is_none() {
             self.workspace.leader = Some(self.connection_id);
         }
         let mut roots = self.workspace.roots.clone();
-        let wanted = self
-            .workspace
-            .clients
-            .values()
-            .flat_map(|client| &client.roots)
-            .map(|root| Vfs::canonical_path(root))
-            .collect::<FxHashSet<_>>();
+        let wanted = self.attached_roots();
         roots.retain(|root| wanted.contains(&Vfs::canonical_path(root)));
         let mut additions: Vec<_> = self
             .workspace
@@ -62,11 +79,17 @@ impl ServerState {
             }
         }
         let changed = self.workspace.roots != roots;
-        if changed && let Some(host) = &self.workspace.host {
-            host.publish_roots(roots.iter().map(|root| Vfs::canonical_path(root)).collect());
+        if changed {
+            self.workspace.root_generation += 1;
+            self.workspace.build_prompts.retain_roots(&roots);
+            self.workspace.staleness.retain_roots(&roots);
+            if let Some(host) = &self.workspace.host {
+                host.publish_roots(roots.iter().map(|root| Vfs::canonical_path(root)).collect());
+            }
         }
         self.workspace.roots = roots.clone();
         self.roots = roots;
+        self.synced_clients_generation = Some(self.workspace.clients_generation);
         let reload = (changed || reattach) && self.workspace.started;
         if reattach {
             if let Some(host) = &self.workspace.host {
@@ -79,6 +102,16 @@ impl ServerState {
         reload
     }
 
+    /// The physical folder identities still attached by any editor.
+    fn attached_roots(&self) -> FxHashSet<PathBuf> {
+        self.workspace
+            .clients
+            .values()
+            .flat_map(|client| &client.roots)
+            .map(|root| Vfs::canonical_path(root))
+            .collect()
+    }
+
     /// Reinstall the workspace's background sources on its new leader.
     pub(super) fn rehome_workspace(&mut self) {
         crate::idle::start(self);
@@ -87,6 +120,14 @@ impl ServerState {
 
     /// Keep connection-local document handles valid after a workspace reload.
     pub(crate) fn remap_open_documents(&mut self) {
+        let reloads = self.workspace.rebuilds.reloads();
+        if self.synced_reloads == Some(reloads) {
+            return;
+        }
+        self.synced_reloads = Some(reloads);
+        if self.open.is_empty() {
+            return;
+        }
         let mut renumbered = Vec::new();
         for (path, document) in &mut self.open {
             if let Some(file) = self.workspace.vfs.lookup(path)
@@ -121,8 +162,27 @@ impl ServerState {
                 text_document: gen_lsp_types::TextDocumentIdentifier { uri },
             });
         }
-        self.workspace.clients.remove(&self.connection_id);
+        if self.workspace.clients.remove(&self.connection_id).is_some() {
+            self.workspace.clients_generation += 1;
+        }
+        self.synced_clients_generation = None;
+        self.workspace.build_prompts.disconnect(self.connection_id);
+        let wanted = self.attached_roots();
+        let kept: Vec<_> = self
+            .workspace
+            .roots
+            .iter()
+            .filter(|root| wanted.contains(&Vfs::canonical_path(root)))
+            .cloned()
+            .collect();
+        if kept.len() != self.workspace.roots.len() {
+            self.workspace.build_prompts.retain_roots(&kept);
+            self.workspace.staleness.retain_roots(&kept);
+        }
         let watch_departed = self.workspace.watch.disconnected(self.connection_id);
+        if watch_departed {
+            self.workspace.build_prompts.pause();
+        }
         if self.workspace.leader == Some(self.connection_id) || watch_departed {
             self.workspace.idle.stop_ticker();
             self.workspace.leader = self.workspace.clients.keys().copied().min();
@@ -172,10 +232,10 @@ impl WorkspaceData {
 /// The editor's own name and process, from `initialize`. The name reaches
 /// terminals and logs, so it keeps no control characters.
 pub(super) fn editor_name(params: &InitializeParams) -> Arc<str> {
-    let value = serde_json::to_value(params).unwrap_or_default();
-    let name: String = value["clientInfo"]["name"]
-        .as_str()
-        .unwrap_or_default()
+    let name: String = params
+        .client_info
+        .as_ref()
+        .map_or("", |info| info.name.as_str())
         .chars()
         .filter(|c| !c.is_control())
         .collect();
@@ -184,7 +244,7 @@ pub(super) fn editor_name(params: &InitializeParams) -> Arc<str> {
     } else {
         name.as_str()
     };
-    match value["processId"].as_u64() {
+    match params.process_id.filter(|id| *id > 0) {
         Some(process) => format!("{name} (process {process})").into(),
         None => name.into(),
     }
@@ -215,9 +275,8 @@ mod tests {
         departed.join_host(host.clone());
         let (mut client_io, server_io) = tokio::io::duplex(1 << 16);
         let (read, write) = tokio::io::split(server_io);
-        let (main_loop, _) = async_lsp::MainLoop::new_server(|socket| {
-            let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-            let client = crate::bridge::Client::new(socket, filter.clone());
+        let (session, _) = crate::transport::Session::new(|client| {
+            let filter = client.filter().clone();
             let mut state = super::ServerState::new(client);
             state.workspace.host = Some(host.clone());
             state
@@ -238,7 +297,7 @@ mod tests {
             router
         });
         let running = tokio::spawn(async move {
-            let _ = main_loop
+            let _ = session
                 .run(
                     futures::io::BufReader::new(read.compat()),
                     write.compat_write(),

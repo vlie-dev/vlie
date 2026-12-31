@@ -1023,11 +1023,12 @@ exit codes of file-based mode.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlied/src/check/tests.rs,
-  crates/vlied/src/daemon/call.rs, crates/vlied/src/load/tests.rs,
-  crates/vlied/src/main.rs, crates/vlied/src/streams.rs,
-  crates/vlied/src/watch/tests.rs, crates/vlied/src/waves/tests.rs,
-  src/atomic_output.rs, tests/it/daemon/management.rs,
-  tests/it/exit_codes.rs, tests/it/smoke.rs]
+  crates/vlied/src/daemon/call/streams.rs,
+  crates/vlied/src/load/tests.rs, crates/vlied/src/main.rs,
+  crates/vlied/src/streams.rs, crates/vlied/src/watch/tests.rs,
+  crates/vlied/src/waves/tests.rs, src/atomic_output.rs,
+  tests/it/daemon/management.rs, tests/it/exit_codes.rs,
+  tests/it/smoke.rs]
 
 `vlie check` MUST exit with `2` on a configuration error, invalid
 arguments, a missing required file, an unreadable workspace source file
@@ -1333,18 +1334,20 @@ GitHub into cache directories under the workspace root.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs,
+- tests: [crates/vlie-formatter/tests/it/formatting.rs,
+  crates/vlie-project/src/format/tests.rs, crates/vlied/src/fmt.rs,
+  tests/it/smoke.rs,
   crates/vlie-project/src/format/editorconfig/tests.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
-The formatter MUST apply `indent_size`, `indent_style`, `tab_width`, and
-`max_line_length` from the nearest applicable `.editorconfig` sections
-(the formatter always trims trailing whitespace and ends a file with one
-newline, so `trim_trailing_whitespace` and `insert_final_newline` do not
-apply), with `.vlie.toml` `[format]` keys taking precedence and
-`[format].use_editorconfig = false` opting out.
+The formatter MUST apply `indent_size`, `indent_style`, `tab_width`,
+`max_line_length`, `trim_trailing_whitespace`, and
+`insert_final_newline` from the nearest applicable `.editorconfig`
+sections, with `.vlie.toml` `[format]` keys taking precedence and
+`[format].use_editorconfig = false` opting out. Whitespace properties
+apply to whole-document formatting.
 
 ## REQ-8874
 

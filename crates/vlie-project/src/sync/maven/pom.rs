@@ -3,6 +3,7 @@
 
 //! Maven effective-POM reactor model, dependencies, repositories, and JPMS metadata.
 
+use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
 
 use super::super::config::{ModuleCoordinates, SourceRootConfig};
@@ -25,7 +26,7 @@ pub(super) struct MavenRepository {
 }
 
 /// A resolved `<dependency>` declared in a module's effective POM.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PomDependency {
     pub(super) group: String,
     pub(super) artifact: String,
@@ -104,6 +105,7 @@ impl MavenKotlin {
                     .filter(|n| n.is_element())
                     .filter_map(|n| n.text())
                     .map(str::trim)
+                    .filter(|t| !t.is_empty())
                 {
                     match list.tag_name().name() {
                         "args" => args.push(value.into()),
@@ -146,9 +148,19 @@ impl MavenKotlin {
         options.api = options
             .api
             .or_else(|| property("kotlin.compiler.apiVersion"));
-        for execution in plugin.descendants().filter(|n| n.has_tag_name("execution")) {
+        for execution in plugin
+            .children()
+            .filter(|n| n.has_tag_name("executions"))
+            .flat_map(|e| e.children())
+            .filter(|n| n.has_tag_name("execution"))
+        {
+            if child_text(execution, "phase").as_deref() == Some("none") {
+                continue;
+            }
             for goal in execution
-                .descendants()
+                .children()
+                .filter(|n| n.has_tag_name("goals"))
+                .flat_map(|g| g.children())
                 .filter(|n| n.has_tag_name("goal"))
                 .filter_map(|n| n.text())
             {
@@ -157,11 +169,11 @@ impl MavenKotlin {
                     "test-compile" => &mut options.executions[1],
                     _ => continue,
                 };
-                for config in execution
+                if let Some(config) = execution
                     .children()
-                    .filter(|n| n.has_tag_name("configuration"))
+                    .find(|n| n.has_tag_name("configuration"))
                 {
-                    let args = slot.insert(Vec::new());
+                    let mut args = Vec::new();
                     for (tag, flag) in [
                         ("languageVersion", "-language-version"),
                         ("apiVersion", "-api-version"),
@@ -170,7 +182,8 @@ impl MavenKotlin {
                             args.push(format!("{flag}={value}"));
                         }
                     }
-                    collect(config, args);
+                    collect(config, &mut args);
+                    *slot = Some(args);
                 }
             }
         }
@@ -532,24 +545,38 @@ fn valid_java_module_name(raw: &str) -> Option<String> {
 
 fn extract_module_name_from_source(source: &str) -> Option<String> {
     let mut cleaned = String::with_capacity(source.len());
-    let bytes = source.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
-            i += 2;
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '/' && chars.peek() == Some(&'/') {
+            chars.next();
+            for next in chars.by_ref() {
+                if next == '\n' {
+                    cleaned.push('\n');
+                    break;
+                }
             }
-        } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
-            i += 2;
-            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-                i += 1;
+        } else if c == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            while let Some(next) = chars.next() {
+                if next == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    break;
+                }
             }
-            i = (i + 2).min(bytes.len());
             cleaned.push(' ');
+        } else if c == '"' {
+            // Skip string literals (e.g., annotation arguments) so `//` or `/*`
+            // inside them are not treated as comments.
+            cleaned.push(' ');
+            while let Some(next) = chars.next() {
+                if next == '\\' {
+                    let _ = chars.next();
+                } else if next == '"' {
+                    break;
+                }
+            }
         } else {
-            cleaned.push(bytes[i] as char);
-            i += 1;
+            cleaned.push(c);
         }
     }
     let mut tokens = cleaned
@@ -717,61 +744,70 @@ pub(super) fn module_id(root: &Path, dir: &Path) -> String {
     }
 }
 
-pub(super) fn reactor_member(
-    reactor: &[ReactorProject],
-    entry: &Path,
-    repository: Option<&Path>,
-) -> Option<(usize, Option<String>)> {
-    let test_classes = |name: &str| name.ends_with("-tests.jar") || name == "test-classes";
-    let name = entry.file_name()?.to_string_lossy().into_owned();
-    let compilation = test_classes(&name).then(|| "test".to_string());
-    if let Some((group, artifact, version)) = derive_gav_from_repository_path(entry, repository)
-        && let Some(index) = reactor.iter().position(|p| {
-            p.coordinates.0 == group && p.coordinates.1 == artifact && p.coordinates.2 == version
-        })
-    {
-        return Some((index, compilation));
-    }
-    let index = reactor
-        .iter()
-        .position(|p| entry.starts_with(&p.build_dir))
-        .or_else(|| {
-            let resolved_entry = super::super::build_inputs::resolved(entry);
-            reactor.iter().position(|p| {
-                if p.paths_resolved {
-                    resolved_entry.starts_with(&p.build_dir)
-                } else {
-                    resolved_entry.starts_with(super::super::build_inputs::resolved(&p.build_dir))
-                }
-            })
-        })?;
-    Some((index, compilation))
+/// Pre-indexed reactor lookup table avoiding O(M) scans and redundant
+/// `canonicalize` syscalls on external repository JARs.
+pub(super) struct ReactorIndex<'a> {
+    by_gav: FxHashMap<(&'a str, &'a str, &'a str), usize>,
 }
 
-#[cfg(test)]
-pub(super) fn conventional_source_roots(
-    module_root: &Path,
-    kind: crate::convention::SourceRootKind,
-) -> Vec<SourceRootConfig> {
-    let kind_str = match kind {
-        crate::convention::SourceRootKind::Test => "test",
-        _ => "source",
-    };
-    crate::convention::detect_source_roots(module_root)
-        .into_iter()
-        .filter(|r| r.kind == kind)
-        .map(|r| SourceRootConfig {
-            path: r.path.to_string_lossy().into_owned(),
-            kind: kind_str.to_string(),
-            language: r.language.map(|l| match l {
-                crate::convention::SourceLanguage::Java => "java".to_string(),
-                crate::convention::SourceLanguage::Kotlin => "kotlin".to_string(),
-            }),
-            generated: r.generated,
-            package_prefix: r.package_prefix,
-            excludes: r.excludes,
-        })
-        .collect()
+impl<'a> ReactorIndex<'a> {
+    pub(super) fn new(reactor: &'a [ReactorProject]) -> Self {
+        let mut by_gav = FxHashMap::default();
+        for (index, p) in reactor.iter().enumerate() {
+            if !p.coordinates.0.is_empty() && !p.coordinates.1.is_empty() {
+                by_gav
+                    .entry((
+                        p.coordinates.0.as_str(),
+                        p.coordinates.1.as_str(),
+                        p.coordinates.2.as_str(),
+                    ))
+                    .or_insert(index);
+            }
+        }
+        Self { by_gav }
+    }
+
+    pub(super) fn lookup(
+        &self,
+        reactor: &[ReactorProject],
+        entry: &Path,
+        repository: Option<&Path>,
+    ) -> Option<(usize, Option<String>)> {
+        let name = entry.file_name()?.to_string_lossy();
+        let is_test_name = name.ends_with("-tests.jar") || name == "test-classes";
+        if let Some((group, artifact, version)) = derive_gav_from_repository_path(entry, repository)
+        {
+            if let Some(&index) =
+                self.by_gav
+                    .get(&(group.as_str(), artifact.as_str(), version.as_str()))
+            {
+                return Some((index, is_test_name.then(|| "test".to_string())));
+            }
+            // Path lies inside the local Maven repository and didn't match any
+            // reactor GAV: skip build_dir scans and `canonicalize` syscalls.
+            if repository.is_some_and(|repo| entry.starts_with(repo)) {
+                return None;
+            }
+        }
+        let index = reactor
+            .iter()
+            .position(|p| entry.starts_with(&p.build_dir))
+            .or_else(|| {
+                let resolved_entry = super::super::build_inputs::resolved(entry);
+                reactor.iter().position(|p| {
+                    if p.paths_resolved {
+                        resolved_entry.starts_with(&p.build_dir)
+                    } else {
+                        resolved_entry
+                            .starts_with(super::super::build_inputs::resolved(&p.build_dir))
+                    }
+                })
+            })?;
+        let is_test = is_test_name
+            || (reactor[index].outputs[0] != reactor[index].outputs[1]
+                && entry == reactor[index].outputs[1]);
+        Some((index, is_test.then(|| "test".to_string())))
+    }
 }
 
 #[cfg(test)]
@@ -786,27 +822,28 @@ mod tests {
                 <build><directory>/r/lib/target</directory></build></project>
             </projects>"#,
         );
+        let index = ReactorIndex::new(&reactor);
         let jar = Path::new("/m2/repository/com/g/lib/2/lib-2.jar");
         let tests = Path::new("/m2/repository/com/g/lib/2/lib-2-tests.jar");
         let other = Path::new("/m2/repository/com/g/lib/1/lib-1.jar");
-        assert_eq!(reactor_member(&reactor, jar, None), Some((0, None)));
+        assert_eq!(index.lookup(&reactor, jar, None), Some((0, None)));
         assert_eq!(
-            reactor_member(&reactor, tests, None),
+            index.lookup(&reactor, tests, None),
             Some((0, Some("test".into())))
         );
         assert_eq!(
-            reactor_member(&reactor, Path::new("/r/lib/target/classes"), None),
+            index.lookup(&reactor, Path::new("/r/lib/target/classes"), None),
             Some((0, None))
         );
-        assert_eq!(reactor_member(&reactor, other, None), None);
+        assert_eq!(index.lookup(&reactor, other, None), None);
 
         let repository = Path::new("/data/m2cache");
         let tests = repository.join("com/g/lib/2/lib-2-tests.jar");
         assert_eq!(
-            reactor_member(&reactor, &tests, Some(repository)),
+            index.lookup(&reactor, &tests, Some(repository)),
             Some((0, Some("test".into())))
         );
-        assert_eq!(reactor_member(&reactor, jar, Some(repository)), None);
+        assert_eq!(index.lookup(&reactor, jar, Some(repository)), None);
     }
 
     #[test]

@@ -256,6 +256,8 @@ impl Watch {
 /// registration can take over only after acknowledging current coverage.
 pub(crate) fn begin(state: &mut ServerState) {
     state.workspace.watch.invalidate();
+    state.workspace.build_prompts.pause();
+    crate::window::build_sync::replay(state);
     if state.workspace.watch.coverage.is_none() {
         state.workspace.watch.coverage = Some(ClientCoverage::new(
             state.connection_id,
@@ -925,20 +927,29 @@ impl ConfigWatch {
                 .any(|file| file.starts_with(&target))
     }
 
-    /// Match an extension's named configurations or a canonical import.
-    fn covers_extension(&self, path: &Path, canonical: &Path) -> bool {
+    /// Match an extension's named configuration file without touching the
+    /// filesystem.
+    fn covers_extension_by_name(&self, path: &Path) -> bool {
         path.file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| self.names.contains(name))
-            || self.files.contains(canonical)
     }
 
     fn covers(&self, path: &Path) -> bool {
-        self.covers_extension(path, &Vfs::canonical_path(path))
+        if self.covers_extension_by_name(path) {
+            return true;
+        }
+        if self.files.is_empty() {
+            return false;
+        }
+        self.files.contains(&Vfs::canonical_path(path))
     }
 
     /// A canonical native directory may bring or remove a covered import.
     fn covers_extension_ancestor(&self, canonical: &Path) -> bool {
+        if self.files.is_empty() {
+            return false;
+        }
         self.files
             .range((
                 std::ops::Bound::Excluded(canonical.to_path_buf()),
@@ -952,12 +963,20 @@ impl ConfigWatch {
     /// paths to select only the external configurations actually covered.
     fn covers_native_event(&self, roots: &[PathBuf], path: &Path) -> bool {
         let inside = roots.iter().any(|root| path.starts_with(root));
-        if inside && watched_by_server(path) {
-            return true;
+        if inside {
+            if watched_by_server(path) || self.covers_extension_by_name(path) {
+                return true;
+            }
+            if self.files.is_empty()
+                && self.project_files.is_empty()
+                && self.baseline_files.is_empty()
+            {
+                return false;
+            }
         }
         let canonical = Vfs::canonical_path(path);
         let inside = inside || roots.iter().any(|root| canonical.starts_with(root));
-        (inside && (watched_by_server(path) || self.covers_extension(path, &canonical)))
+        (inside && (watched_by_server(path) || self.covers_extension_by_name(path)))
             || self.files.contains(&canonical)
             || self.project_files.contains(path)
             || self.project_files.contains(&canonical)
@@ -977,16 +996,13 @@ pub(crate) fn is_extension_config(state: &ServerState, path: &Path) -> bool {
 
 /// Whether a directory report can bring or remove an imported configuration.
 pub(crate) fn is_extension_config_ancestor(state: &ServerState, path: &Path) -> bool {
-    let canonical = Vfs::canonical_path(path);
     if state.workspace.watch.coverage.is_none() {
-        return ConfigWatch::extensions(state).covers_extension_ancestor(&canonical);
+        let config = ConfigWatch::extensions(state);
+        return !config.files.is_empty()
+            && config.covers_extension_ancestor(&Vfs::canonical_path(path));
     }
-    state
-        .workspace
-        .watch
-        .config
-        .read()
-        .covers_extension_ancestor(&canonical)
+    let config = state.workspace.watch.config.read();
+    !config.files.is_empty() && config.covers_extension_ancestor(&Vfs::canonical_path(path))
 }
 
 /// Read the extensions' configuration files again after one was created,
@@ -1099,6 +1115,11 @@ fn extension_config_watchers(roots: &[PathBuf], relative: bool, watch: &ConfigWa
     } else {
         globs.iter().map(|g| json!({"globPattern": g})).collect()
     };
+    let canonical_roots: Vec<PathBuf> = if watch.extension_targets.is_empty() {
+        Vec::new()
+    } else {
+        roots.iter().map(|root| Vfs::canonical_path(root)).collect()
+    };
     for file in &watch.extension_targets {
         if file
             .file_name()
@@ -1106,7 +1127,8 @@ fn extension_config_watchers(roots: &[PathBuf], relative: bool, watch: &ConfigWa
             .is_some_and(|name| watch.names.contains(name))
             && roots
                 .iter()
-                .any(|root| file.starts_with(root) || file.starts_with(Vfs::canonical_path(root)))
+                .zip(&canonical_roots)
+                .any(|(root, canonical)| file.starts_with(root) || file.starts_with(canonical))
         {
             continue;
         }
@@ -1468,7 +1490,7 @@ mod tests {
                 .suppress(Path::new("A.java"), "J08001", "new")
         );
         assert!(!state.workspace.watch.buffered_loss);
-        assert_eq!(state.workspace.jobs.started("model freshness"), 1);
+        assert_eq!(state.workspace.staleness.started(), 1);
         assert_eq!(
             state
                 .workspace
@@ -1918,10 +1940,19 @@ always = true
             "the tree's watcher covers its files: {watch:?}"
         );
         // The folder's own patterns cover its configuration, which is an
-        // input whether or not it is there.
+        // input whether or not it is there. Those it can inherit, above it
+        // and the user's, are watched one by one.
+        let inherited = root
+            .ancestors()
+            .skip(1)
+            .map(|dir| dir.join(vlie_project::config::CONFIG_FILE_NAME))
+            .chain(vlie_project::config::user_config_path());
+        let expected: BTreeSet<_> = inherited
+            .filter_map(|path| watchable_target(&path))
+            .chain([root.join("build-logic/src/main")])
+            .collect();
         assert_eq!(
-            watch.targets,
-            BTreeSet::from([root.join("build-logic/src/main")]),
+            watch.targets, expected,
             "the plugin root itself is watched for replacement: {watch:?}"
         );
     }

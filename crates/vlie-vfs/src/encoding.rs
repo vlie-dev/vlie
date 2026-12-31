@@ -179,10 +179,9 @@ impl SourceEncoding {
             Some("UTF-16BE") => Charset::Utf16(Utf16Order::Be),
             Some("UTF-16LE") => Charset::Utf16(Utf16Order::Le),
             Some(canonical) => WHATWG
-                .iter()
-                .find(|(java, _)| *java == canonical)
-                .map_or(Charset::Utf8 { reports: false }, |(_, encoding)| {
-                    Charset::Whatwg(encoding)
+                .binary_search_by_key(&canonical, |&(java, _)| java)
+                .map_or(Charset::Utf8 { reports: false }, |idx| {
+                    Charset::Whatwg(WHATWG[idx].1)
                 }),
             None => Charset::Utf8 { reports: false },
         };
@@ -220,6 +219,7 @@ impl SourceEncoding {
                 decode_utf8(bytes.strip_prefix(UTF_8_BOM).unwrap_or(bytes), &mut out);
             }
             Charset::UsAscii => {
+                out.text.reserve(bytes.len());
                 for &byte in bytes {
                     match byte {
                         0..=0x7F => out.text.push(char::from(byte)),
@@ -229,6 +229,7 @@ impl SourceEncoding {
             }
             Charset::Latin1 => out.text.extend(bytes.iter().map(|&b| char::from(b))),
             Charset::Windows1252 => {
+                out.text.reserve(bytes.len());
                 for &byte in bytes {
                     match byte {
                         0x80..=0x9F => match WINDOWS_1252_HIGH[usize::from(byte - 0x80)] {
@@ -253,6 +254,7 @@ impl SourceEncoding {
                     Utf16Order::Be => (true, bytes),
                     Utf16Order::Le => (false, bytes),
                 };
+                out.text.reserve(rest.len() / 2);
                 decode_utf16(rest, big_endian, &mut out);
             }
             Charset::Whatwg(encoding) => {
@@ -365,11 +367,13 @@ impl EditableSource {
         match self.encoding.charset {
             Charset::Utf8 { .. } | Charset::UsAscii => bytes.extend_from_slice(text.as_bytes()),
             Charset::Latin1 => {
+                bytes.reserve(text.len());
                 for ch in text.chars() {
                     bytes.push(u8::try_from(ch).map_err(|_| self.invalid_data())?);
                 }
             }
             Charset::Utf16(order) => {
+                bytes.reserve(text.len().saturating_mul(2));
                 let little_endian = matches!(order, Utf16Order::Le)
                     || (matches!(order, Utf16Order::Bom) && self.bom == UTF_16LE_BOM);
                 if little_endian {
@@ -420,7 +424,7 @@ impl Output {
     /// Put U+FFFD in the text for `bytes`, and record them at it.
     fn undecodable(&mut self, bytes: &[u8]) {
         self.sequences.push(UndecodableSequence {
-            offset: self.text.len() as u32,
+            offset: u32::try_from(self.text.len()).unwrap_or(u32::MAX),
             bytes: Box::from(bytes),
         });
         self.text.push(REPLACEMENT);
@@ -731,6 +735,10 @@ mod tests {
 
     #[test]
     fn encoding_rs_charsets_report_unmappable_bytes() {
+        assert!(
+            WHATWG.windows(2).all(|pair| pair[0].0 < pair[1].0),
+            "WHATWG table must stay strictly sorted for binary search"
+        );
         let (text, sequences) = decode(&SourceEncoding::javac(Some("windows-1251")), b"\xc0");
         assert_eq!(text, "А");
         assert!(sequences.is_empty());

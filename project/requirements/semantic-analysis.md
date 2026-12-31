@@ -914,7 +914,9 @@ Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
 
 The semantic token provider MUST answer
 `textDocument/semanticTokens/full/delta` with a delta against the token
-result last sent for the document.
+result last retained for the document, or with a full result if the
+requested result is unknown or evicted. Retaining results MUST be
+bounded by the number of documents and total size.
 
 ## REQ-8388
 
@@ -1947,7 +1949,7 @@ A stack overflow kills the process, so no error handler can contain it.
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
   crates/vlie-workspace/src/bootstrap/layout/tests.rs,
-  tests/it/kmp_metadata.rs]
+  tests/it/kmp_metadata.rs, crates/vlie-lsp/src/disk_sync/membership.rs]
 
 A source file that belongs to more than one compilation, such as a
 Kotlin multiplatform common source set compiled for several targets,

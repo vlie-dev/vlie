@@ -829,7 +829,7 @@ flicker.
 - verification: judgement
 - verifier: person
 - tests: [crates/vlie-analysis/src/configuration.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/diagnostics.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs,
   crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
@@ -837,7 +837,8 @@ flicker.
   tests/diagnostics/java/33-compilation/IncompleteClasspath.java,
   tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt,
   tests/diagnostics/java/33-compilation/MissingPlatformLibrary.java,
-  tests/it/smoke.rs, tests/it/sync_cli.rs]
+  tests/it/smoke.rs, tests/it/sync_cli.rs,
+  crates/vlie-lsp/src/delivery/configuration.rs]
 
 A missing stdlib class or missing dependency class SHOULD be reported as
 a project or classpath configuration problem, not as an error in user

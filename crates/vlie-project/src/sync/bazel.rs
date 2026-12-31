@@ -253,11 +253,39 @@ fn extract_targets(
         elapsed.as_secs_f64()
     ));
 
-    let bep_summary = if bep_path.is_file() {
-        let bep_content = fs::read_to_string(&bep_path)?;
-        bep::parse_bep(&bep_content, &info.execution_root)?
+    let bep_result = if bep_path.is_file() {
+        fs::File::open(&bep_path)
+            .map_err(SyncError::from)
+            .and_then(|file| {
+                bep::parse_bep_reader(std::io::BufReader::new(file), &info.execution_root)
+            })
     } else {
-        bep::BepSummary::default()
+        Ok(bep::BepSummary::default())
+    };
+
+    let bep_summary = match bep_result {
+        Ok(summary) => summary,
+        Err(err) => {
+            if !output.status.success() {
+                if let Some(net_err) = download::failure(BuildTool::Bazel, &output, root, options) {
+                    return Err(net_err);
+                }
+                if delta.is_some() {
+                    return extract_full(bazel, root, options, hashes);
+                }
+                let detail = tool::error_lines(BuildTool::Bazel, &output);
+                let detail = if detail.is_empty() {
+                    format!("Bazel exited with {}", output.status)
+                } else {
+                    detail
+                };
+                return Err(SyncError::BazelFailed(detail));
+            }
+            if delta.is_some() {
+                return extract_full(bazel, root, options, hashes);
+            }
+            return Err(err);
+        }
     };
 
     let mut targets = Vec::with_capacity(bep_summary.target_files.len());
@@ -300,10 +328,12 @@ fn extract_targets(
     if !targets.is_empty() {
         let mut command = Command::new(bazel);
         let query_scope = if scoped {
+            let mut seen_labels: FxHashSet<&str> = FxHashSet::default();
             let labels = format!(
                 "set({})",
                 targets
                     .iter()
+                    .filter(|target| seen_labels.insert(target.label.as_str()))
                     .map(|target| format!("\"{}\"", target.label))
                     .collect::<Vec<_>>()
                     .join(" ")
@@ -321,9 +351,18 @@ fn extract_targets(
         let query = format!(
             r#"mnemonic("KotlinCompile|KotlinKapt|KotlinKsp|KotlinKsp2|Javac", {query_scope})"#
         );
-        command.current_dir(root).args([
-            "aquery",
-            &query,
+        command.current_dir(root).arg("aquery");
+        if query.len() > 16 * 1024 {
+            let qfile = bep_dir.path().join("aquery.txt");
+            if fs::write(&qfile, &query).is_ok() {
+                command.arg(format!("--query_file={}", qfile.display()));
+            } else {
+                command.arg(&query);
+            }
+        } else {
+            command.arg(&query);
+        }
+        command.args([
             "--output=jsonproto",
             "--include_param_files",
             "--include_artifacts=false",
@@ -368,21 +407,17 @@ fn extract_targets(
         targets = delta.merge(targets);
     }
     // Retain the resolved inputs for the next compatible snapshot.
-    let mut project = model::prepare_project_config(
+    let mut project = match model::prepare_project_config(
         root,
         &info.execution_root,
         targets.clone(),
         &failed_targets,
-    )?;
+    ) {
+        Ok(project) => project,
+        Err(_) if incremental => return extract_full(bazel, root, options, hashes),
+        Err(err) => return Err(err),
+    };
 
-    if let Some(error) = action_failure {
-        project.config.failed_builds.push(FailedBuild {
-            path: ".".to_owned(),
-            error,
-            unresolved_only: false,
-            downloads: Vec::new(),
-        });
-    }
     if !output.status.success() {
         for failed in &bep_summary.failed_targets {
             options.report_warn(&format!(
@@ -390,16 +425,27 @@ fn extract_targets(
             ));
         }
         let detail = tool::error_lines(BuildTool::Bazel, &output);
-        let error = if detail.is_empty() {
+        let mut error = if detail.is_empty() {
             format!("Bazel exited with {}", output.status)
         } else {
             detail
         };
+        if let Some(aquery_err) = action_failure.take() {
+            error.push('\n');
+            error.push_str(&aquery_err);
+        }
         project.config.failed_builds.push(FailedBuild {
             path: ".".to_owned(),
             error,
             unresolved_only: false,
             downloads: download::failures(BuildTool::Bazel, &output, root, options),
+        });
+    } else if let Some(error) = action_failure {
+        project.config.failed_builds.push(FailedBuild {
+            path: ".".to_owned(),
+            error,
+            unresolved_only: false,
+            downloads: Vec::new(),
         });
     }
 
@@ -472,10 +518,15 @@ fn parse_bazel_info(stdout: &str) -> Result<BazelInfo, SyncError> {
     }
 
     let execution_root = execution_root
-        .or_else(|| non_empty_lines.last().map(PathBuf::from))
+        .or_else(|| {
+            // Single-line output fallback (e.g. `bazel info execution_root` without key prefix).
+            (non_empty_lines.len() == 1 && !non_empty_lines[0].contains(": "))
+                .then(|| PathBuf::from(non_empty_lines[0]))
+        })
+        .map(|p| crate::trust::strip_verbatim_prefix(&p))
         .ok_or_else(|| {
             SyncError::ParseError(
-                "`bazel info release execution_root` returned empty output".to_owned(),
+                "`bazel info release execution_root` did not report execution_root".to_owned(),
             )
         })?;
 

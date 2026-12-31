@@ -11,28 +11,36 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_common::{ContentHash, Language};
 use vlie_salsa::{CompilationId, Db, PersistedReader, SourceFile};
-use vlie_store::{Checkout, FileReference, Keying, Store, StoreError, Table};
+use vlie_store::{
+    Checkout, FileReference, Keying, LeaseKind, ReaderLease, Store, StoreError, StoreLease, Table,
+};
 
 use super::file_compilation;
 
-/// The store of a repository group as one workspace uses it: the shared
-/// store, the checkout it records references for, and the worktree directory
-/// its keys are relative to.
+/// The store of a repository group as one workspace uses it: a worktree lease
+/// on the shared store, the checkout it records references for, and the
+/// worktree directory its keys are relative to.
 #[derive(Debug)]
 pub struct CheckoutStore {
-    store: Arc<Store>,
+    lease: StoreLease,
     checkout: Checkout,
     /// The logical path of the worktree's top directory.
     worktree: SmolStr,
 }
 
 impl CheckoutStore {
-    /// The view of `store` for the workspace at `project_root`.
+    /// The view of `store` for the workspace at `project_root`, acquiring a
+    /// [`LeaseKind::Worktree`] lease on `store`.
     pub fn new(store: Arc<Store>, project_root: &Path) -> Arc<Self> {
+        Self::from_lease(store.into_lease(LeaseKind::Worktree), project_root)
+    }
+
+    /// The view of an already-leased workspace store for `project_root`.
+    pub fn from_lease(lease: StoreLease, project_root: &Path) -> Arc<Self> {
         let root = canonical(project_root);
         let worktree = vlie_project::WorktreeLocation::of(&root).directory;
         Arc::new(Self {
-            store,
+            lease,
             checkout: Checkout::new(&root),
             worktree: vlie_common::logical_path(&worktree),
         })
@@ -40,7 +48,17 @@ impl CheckoutStore {
 
     /// The store itself, which every checkout in this process shares.
     pub fn shared(&self) -> &Arc<Store> {
-        &self.store
+        self.lease.store()
+    }
+
+    /// A [`PersistedReader`] backed by an independent [`ReaderLease`], so
+    /// attached source-file handles and live Salsa snapshots keep the store
+    /// open even if this worktree drops or replaces its [`CheckoutStore`].
+    pub fn reader(&self) -> Arc<dyn PersistedReader> {
+        Arc::new(CheckoutReader {
+            lease: self.lease.reader(),
+            worktree: self.worktree.clone(),
+        })
     }
 
     /// The checkout this workspace is recorded as.
@@ -54,7 +72,8 @@ impl CheckoutStore {
     /// is about to read. A failure costs only that, so it is logged.
     pub fn hold(&self, entries: &[StoreEntry]) {
         if let Err(error) = self
-            .store
+            .lease
+            .store()
             .reference_exactly(&self.checkout, &self.references(entries))
         {
             log_unrecorded(&error);
@@ -69,7 +88,7 @@ impl CheckoutStore {
 
     /// Remove what no checkout needs any more, at most once a day.
     pub fn reclaim_if_due(&self) {
-        match self.store.reclaim_if_due() {
+        match self.lease.store().reclaim_if_due() {
             Ok(0) => {}
             Ok(removed) => tracing::debug!(removed, "reclaimed unreferenced store entries"),
             Err(error) => log_unrecorded(&error),
@@ -89,8 +108,7 @@ impl CheckoutStore {
     /// found by convention is named by its directory, so its name is relative
     /// to the worktree as the path is.
     fn identity_of(&self, path: &str, compilation: Option<&CompilationId>) -> [u8; 16] {
-        let compilation = compilation.map(|id| (self.below(&id.module), id.name.as_str()));
-        vlie_store::path_identity(compilation, self.below(path))
+        identity_below(&self.worktree, path, compilation)
     }
 
     /// What `entry` holds, as this checkout's references record it.
@@ -98,16 +116,6 @@ impl CheckoutStore {
         FileReference {
             identity: self.identity_of(&entry.path, entry.compilation.as_ref()),
             content: *entry.content_hash.as_bytes(),
-        }
-    }
-
-    /// `path` relative to the worktree, or as it is outside the worktree,
-    /// where it stays absolute and never equals a relative one.
-    fn below<'a>(&self, path: &'a str) -> &'a str {
-        match path.strip_prefix(self.worktree.as_str()) {
-            Some("") => "",
-            Some(rest) => rest.strip_prefix('/').unwrap_or(path),
-            None => path,
         }
     }
 
@@ -122,28 +130,49 @@ impl CheckoutStore {
     }
 }
 
-impl Deref for CheckoutStore {
-    type Target = Store;
-
-    fn deref(&self) -> &Store {
-        &self.store
-    }
+/// Reader-leased view of a worktree store attached to `SourceFile::persisted`.
+struct CheckoutReader {
+    lease: ReaderLease,
+    worktree: SmolStr,
 }
 
-impl PersistedReader for CheckoutStore {
+impl PersistedReader for CheckoutReader {
     fn read_bytes(&self, table: &str, key: &[u8], f: &mut dyn FnMut(&[u8]) -> bool) -> bool {
         let Some(table) = Table::from_name(table) else {
             return false;
         };
-        self.store.get_checked(table, key, f)
+        self.lease.store().get_checked(table, key, f)
     }
 
     fn identity(&self, path: &str, compilation: Option<&CompilationId>) -> [u8; 16] {
-        self.identity_of(path, compilation)
+        identity_below(&self.worktree, path, compilation)
     }
 
     fn is_corrupt(&self) -> bool {
-        self.store.is_corrupt()
+        self.lease.store().is_corrupt()
+    }
+}
+
+fn identity_below(worktree: &str, path: &str, compilation: Option<&CompilationId>) -> [u8; 16] {
+    let compilation = compilation.map(|id| (below(worktree, &id.module), id.name.as_str()));
+    vlie_store::path_identity(compilation, below(worktree, path))
+}
+
+/// `path` relative to `worktree`, or as it is outside `worktree`, where it
+/// stays absolute and never equals a relative one.
+fn below<'a>(worktree: &str, path: &'a str) -> &'a str {
+    match path.strip_prefix(worktree) {
+        Some("") => "",
+        Some(rest) => rest.strip_prefix('/').unwrap_or(path),
+        None => path,
+    }
+}
+
+impl Deref for CheckoutStore {
+    type Target = Store;
+
+    fn deref(&self) -> &Store {
+        self.lease.store()
     }
 }
 

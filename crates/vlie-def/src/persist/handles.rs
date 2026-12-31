@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use salsa::Setter;
-use vlie_salsa::{Db, Persisted, PersistedReader, SourceFile};
+use vlie_salsa::{Db, Persisted, SourceFile};
 use vlie_store::{Keying, Table};
 
 use super::{CheckoutStore, StoreEntry, StoredIndex};
@@ -121,7 +121,7 @@ pub fn attach(
     files: &[SourceFile],
     presence: &Presence,
 ) -> usize {
-    let reader: Arc<dyn PersistedReader> = store.clone();
+    let reader = store.reader();
     let mut count = 0;
     for &file in files {
         vlie_common::cancellation::checkpoint();
@@ -137,4 +137,15 @@ pub fn attach(
         count += 1;
     }
     count
+}
+
+/// Detach any persisted store reader handles from `files`, releasing their
+/// [`vlie_store::ReaderLease`] handles when a workspace reloads or switches
+/// stores.
+pub fn detach(db: &mut dyn Db, files: &[SourceFile]) {
+    for &file in files {
+        if file.persisted(db).is_some() {
+            file.set_persisted(db).to(None);
+        }
+    }
 }

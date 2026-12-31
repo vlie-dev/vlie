@@ -5,16 +5,21 @@
 //! a header or a JSON body, and workspace edits can put file URIs in object keys.
 
 use std::io;
-use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
+use vlie_lsp::logging::DAEMON_TARGET;
+use vlie_lsp::transport::{
+    Envelope, Frame, FrameDecoder, FrameError, INTERNAL_ERROR, MAX_BODY, Rejection, encode,
+};
 use vlie_project::path_map::SessionPaths;
 
-/// The maximum buffered LSP message, including large document contents.
-const MAX_MESSAGE: usize = 64 * 1024 * 1024;
-/// Headers contain only metadata and must remain small.
-const MAX_HEADER: usize = 8 * 1024;
+mod translate;
+
+use self::translate::translate_message;
+
+/// The longest record of a CLI's output, as long as the longest LSP message.
+const MAX_RECORD: usize = MAX_BODY;
 
 #[derive(Copy, Clone)]
 pub(super) enum Direction {
@@ -22,25 +27,21 @@ pub(super) enum Direction {
     Outgoing,
 }
 
-/// A stream that may be split anywhere, including in the middle of a URI's UTF-8 bytes.
+/// What becomes of one message.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Translated {
+    /// The framed message for the other side.
+    Forward(Vec<u8>),
+    /// The framed error response for the side that sent an invalid message.
+    Answer(Vec<u8>),
+}
+
+/// An LSP stream whose messages pass the session boundary one by one. It may be split anywhere,
+/// including in the middle of a URI's UTF-8 bytes.
 pub(super) struct LspStream {
     paths: Arc<SessionPaths>,
     direction: Direction,
-    buffer: Vec<u8>,
-    frame: LspFrame,
-    #[cfg(test)]
-    header_candidates: usize,
-    #[cfg(test)]
-    header_parses: usize,
-    #[cfg(test)]
-    compacted_bytes: usize,
-}
-
-/// Offsets are relative to the beginning of the unread frame.
-#[derive(Clone, Copy)]
-enum LspFrame {
-    Header { scanned: usize },
-    Body { start: usize, end: usize },
+    frames: FrameDecoder,
 }
 
 impl LspStream {
@@ -48,106 +49,70 @@ impl LspStream {
         Self {
             paths,
             direction,
-            buffer: Vec::new(),
-            frame: LspFrame::Header { scanned: 0 },
-            #[cfg(test)]
-            header_candidates: 0,
-            #[cfg(test)]
-            header_parses: 0,
-            #[cfg(test)]
-            compacted_bytes: 0,
+            frames: FrameDecoder::default(),
         }
     }
 
-    pub(super) fn push(&mut self, bytes: &[u8]) -> io::Result<Vec<Vec<u8>>> {
-        self.buffer.extend_from_slice(bytes);
-        let mut frames = Vec::new();
-        let mut consumed = 0;
-        loop {
-            let unread = &self.buffer[consumed..];
-            let (start, end) = match self.frame {
-                LspFrame::Body { start, end } => (start, end),
-                LspFrame::Header { scanned } => {
-                    let Some(header_end) = unread[scanned..]
-                        .windows(4)
-                        .position(|bytes| {
-                            #[cfg(test)]
-                            {
-                                self.header_candidates += 1;
-                            }
-                            bytes == b"\r\n\r\n"
-                        })
-                        .map(|offset| scanned + offset)
-                    else {
-                        // Up to three trailing bytes can be the beginning of
-                        // the delimiter; earlier candidates have been checked.
-                        if unread.len() > MAX_HEADER + 3 {
-                            return Err(invalid("LSP header is too large"));
-                        }
-                        self.frame = LspFrame::Header {
-                            scanned: unread.len().saturating_sub(3),
-                        };
-                        break;
-                    };
-                    if header_end > MAX_HEADER {
-                        return Err(invalid("LSP header is too large"));
-                    }
-                    #[cfg(test)]
-                    {
-                        self.header_parses += 1;
-                    }
-                    let header =
-                        std::str::from_utf8(&unread[..header_end]).map_err(io::Error::other)?;
-                    let mut lengths = header.lines().filter_map(|line| {
-                        let (name, value) = line.split_once(':')?;
-                        name.eq_ignore_ascii_case("Content-Length")
-                            .then_some(value.trim())
-                    });
-                    let length = lengths
-                        .next()
-                        .and_then(|length| length.parse::<usize>().ok())
-                        .ok_or_else(|| invalid("invalid LSP Content-Length"))?;
-                    if lengths.next().is_some() || length > MAX_MESSAGE {
-                        return Err(invalid("invalid LSP Content-Length"));
-                    }
-                    let start = header_end + 4;
-                    let end = start + length;
-                    self.frame = LspFrame::Body { start, end };
-                    (start, end)
-                }
-            };
-            if unread.len() < end {
-                break;
-            }
-            let mut message: Value =
-                serde_json::from_slice(&unread[start..end]).map_err(io::Error::other)?;
-            translate_message(&mut message, &self.paths, self.direction)?;
-            let body = serde_json::to_vec(&message).map_err(io::Error::other)?;
-            let mut frame = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
-            frame.extend(body);
-            frames.push(frame);
-            consumed += end;
-            self.frame = LspFrame::Header { scanned: 0 };
+    pub(super) fn push(&mut self, bytes: &[u8]) -> io::Result<Vec<Translated>> {
+        self.frames.push(bytes);
+        let mut messages = Vec::new();
+        while let Some(frame) = self.frames.next_frame().map_err(broken)? {
+            messages.extend(self.translate(&frame)?);
         }
-        if consumed > 0 {
-            #[cfg(test)]
-            {
-                self.compacted_bytes += self.buffer.len() - consumed;
-            }
-            // Move the unread suffix once, even when this chunk held many
-            // frames. Its framing offsets remain relative to its start.
-            self.buffer.drain(..consumed);
-        }
-        Ok(frames)
+        Ok(messages)
     }
 
     pub(super) fn finish(&self) -> io::Result<()> {
-        if self.buffer.is_empty() {
-            Ok(())
-        } else {
-            Err(invalid("truncated LSP message"))
-        }
+        self.frames.finish().map_err(broken)
     }
+
+    /// What the two sides get of a message. An error is one that ends the session, such as a path
+    /// outside it.
+    fn translate(&self, frame: &Frame) -> io::Result<Vec<Translated>> {
+        let envelope = match Envelope::read(frame) {
+            Ok(envelope) => envelope,
+            Err(rejection) => return Ok(self.refuse(&rejection)),
+        };
+        let mut message: Value = match serde_json::from_slice(&frame.body) {
+            Ok(message) => message,
+            Err(error) if matches!(envelope, Envelope::Report { .. }) => {
+                // No report is answered, so that two peers don't report each other's.
+                tracing::warn!(target: DAEMON_TARGET, %error, "dropped an unreadable error report");
+                return Ok(Vec::new());
+            }
+            Err(error) => return Ok(self.refuse(&envelope.reject(error.to_string()))),
+        };
+        translate_message(&mut message, &self.paths, self.direction)?;
+        let body = serde_json::to_vec(&message).map_err(io::Error::other)?;
+        Ok(vec![Translated::Forward(encode(&body))])
+    }
+
+    /// The client hears of its invalid message, and the server's is reported in the log. Whoever
+    /// waits for the response that an invalid one was meant to be gets an error in its place.
+    fn refuse(&self, rejection: &Rejection) -> Vec<Translated> {
+        let (answer, code) = match self.direction {
+            Direction::Incoming => {
+                let answer = Translated::Answer(encode(&rejection.answer()));
+                (Some(answer), rejection.code)
+            }
+            Direction::Outgoing => {
+                tracing::error!(
+                    target: DAEMON_TARGET,
+                    error = %rejection,
+                    "the language server sent an invalid message"
+                );
+                (None, INTERNAL_ERROR)
+            }
+        };
+        let failure = rejection
+            .failure(code)
+            .map(|body| Translated::Forward(encode(&body)));
+        answer.into_iter().chain(failure).collect()
+    }
+}
+
+fn broken(error: FrameError) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, error)
 }
 
 /// A CLI stream containing path-bearing text and structured JSON records.
@@ -260,7 +225,7 @@ impl DisplayStream {
         let mut consumed = 0;
         for index in self.scanned..self.pending.len() {
             let record = &self.pending[consumed..=index];
-            if record.len() > MAX_MESSAGE {
+            if record.len() > MAX_RECORD {
                 return Err(invalid("CLI output record is too large"));
             }
             if self.frame.advance(self.pending[index], record) {
@@ -284,117 +249,26 @@ impl DisplayStream {
     }
 }
 
-fn translate_message(
-    message: &mut Value,
-    paths: &SessionPaths,
-    direction: Direction,
-) -> io::Result<()> {
-    let workspace = matches!(direction, Direction::Incoming)
-        && matches!(
-            message.get("method").and_then(Value::as_str),
-            Some("initialize" | "workspace/didChangeWorkspaceFolders")
-        );
-    if matches!(direction, Direction::Incoming)
-        && message.get("method").and_then(Value::as_str) == Some("initialize")
-    {
-        // A container's process ID belongs to its own process namespace. The daemon monitors
-        // the connection and closes the worker when the proxy leaves.
-        if let Some(params) = message.get_mut("params").and_then(Value::as_object_mut) {
-            params.insert("processId".into(), Value::Null);
-        }
-    }
-    translate_value(message, paths, direction, workspace)
-}
-
-fn translate_value(
-    value: &mut Value,
-    paths: &SessionPaths,
-    direction: Direction,
-    workspace: bool,
-) -> io::Result<()> {
-    match value {
-        Value::String(text) => {
-            if text.starts_with("file:") {
-                *text = translate_uri(text, paths, direction, workspace)?;
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                translate_value(value, paths, direction, workspace)?;
-            }
-        }
-        Value::Object(object) => {
-            let previous = std::mem::take(object);
-            for (key, mut value) in previous {
-                let key = if key.starts_with("file:") {
-                    translate_uri(&key, paths, direction, workspace)?
-                } else {
-                    key
-                };
-                if key == "rootPath" && workspace {
-                    if let Some(path) = value.as_str() {
-                        let path = paths.client_target(Path::new(path))?;
-                        paths.check_workspace(&path)?;
-                        value = Value::String(path.to_string_lossy().into_owned());
-                    }
-                } else if !matches!(
-                    key.as_str(),
-                    "text"
-                        | "newText"
-                        | "insertText"
-                        | "message"
-                        | "documentation"
-                        | "label"
-                        | "detail"
-                ) {
-                    translate_value(&mut value, paths, direction, workspace)?;
-                }
-                if object.insert(key, value).is_some() {
-                    return Err(invalid("path mapping produced duplicate LSP object keys"));
-                }
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn translate_uri(
-    uri: &str,
-    paths: &SessionPaths,
-    direction: Direction,
-    workspace: bool,
-) -> io::Result<String> {
-    let uri = uri.into();
-    let path = match direction {
-        Direction::Incoming => vlie_lsp::uri::to_client_path(&uri),
-        Direction::Outgoing => vlie_lsp::uri::to_path(&uri),
-    }
-    .ok_or_else(|| invalid("invalid file URI"))?;
-    let translated = match direction {
-        Direction::Incoming => {
-            let target = paths.client_target(&path)?;
-            if workspace {
-                paths.check_workspace(&target)?;
-            }
-            target
-        }
-        Direction::Outgoing => {
-            paths.check_target(&path)?;
-            paths.map().to_client(&path)?
-        }
-    };
-    Ok(vlie_lsp::uri::from_path(&translated).0)
-}
-
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
+    use vlie_lsp::transport::MAX_HEADER;
     use vlie_project::path_map::PathMap;
+
+    /// The framed messages for the other side, where none is refused.
+    fn forwarded(messages: Vec<Translated>) -> Vec<Vec<u8>> {
+        let forward = |message| match message {
+            Translated::Forward(frame) => frame,
+            Translated::Answer(answer) => panic!("{}", answer.escape_ascii()),
+        };
+        messages.into_iter().map(forward).collect()
+    }
 
     fn unmapped_paths(root: &Path) -> Arc<SessionPaths> {
         Arc::new(
@@ -416,7 +290,7 @@ mod tests {
         let mut frames = Vec::new();
         let mut expected = Vec::new();
         for number in 0..8 {
-            let value = serde_json::json!({"id": number, "result": [null, {"text": format!("雪\n\"{{}}{number}")} ]});
+            let value = serde_json::json!({"id": number, "jsonrpc": "2.0", "result": [null, {"text": format!("雪\n\"{{}}{number}")} ]});
             let body = serde_json::to_vec(&value).unwrap();
             let mut frame = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
             frame.extend(body);
@@ -427,7 +301,7 @@ mod tests {
             let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
             let mut actual = Vec::new();
             for chunk in frames.chunks(size) {
-                actual.extend(stream.push(chunk).unwrap());
+                actual.extend(forwarded(stream.push(chunk).unwrap()));
             }
             stream.finish().unwrap();
             assert_eq!(actual, expected, "chunk size {size}");
@@ -435,70 +309,14 @@ mod tests {
     }
 
     #[test]
-    fn lsp_framing_work_is_linear_across_chunk_boundaries() {
-        let directory = tempfile::tempdir().unwrap();
-        let paths = unmapped_paths(directory.path());
-        let body = serde_json::to_vec(&serde_json::json!({"text": "x".repeat(4096)})).unwrap();
-        let mut frame = format!(
-            "Content-Length: {}\r\nX-Padding: {}",
-            body.len(),
-            "p".repeat(512)
-        )
-        .into_bytes();
-        let header_len = frame.len();
-        frame.extend_from_slice(b"\r\n\r\n");
-        frame.extend_from_slice(&body);
-        let mut expected = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
-        expected.extend(body);
-
-        for direction in [Direction::Incoming, Direction::Outgoing] {
-            for size in [1, 7, 64] {
-                let mut stream = LspStream::new(paths.clone(), direction);
-                let mut frames = Vec::new();
-                for chunk in frame.chunks(size) {
-                    frames.extend(stream.push(chunk).unwrap());
-                }
-                stream.finish().unwrap();
-                assert_eq!(frames.as_slice(), std::slice::from_ref(&expected));
-                assert_eq!(stream.header_parses, 1, "chunk size {size}");
-                assert_eq!(
-                    stream.header_candidates,
-                    header_len + 1,
-                    "chunk size {size}"
-                );
-                assert_eq!(stream.compacted_bytes, 0);
-            }
-
-            for (split, parsed) in [(header_len / 2, 4), (header_len + 5, 5)] {
-                let mut stream = LspStream::new(paths.clone(), direction);
-                let mut coalesced = frame.repeat(4);
-                coalesced.extend(&frame[..split]);
-                let frames = stream.push(&coalesced).unwrap();
-                assert_eq!(frames.len(), 4);
-                assert!(frames.iter().all(|frame| frame == &expected));
-                assert_eq!(stream.header_parses, parsed);
-                assert_eq!(stream.compacted_bytes, split);
-                assert_eq!(
-                    stream.push(&frame[split..]).unwrap().as_slice(),
-                    std::slice::from_ref(&expected)
-                );
-                stream.finish().unwrap();
-                assert_eq!(stream.header_parses, 5);
-                assert_eq!(stream.header_candidates, 5 * (header_len + 1));
-            }
-        }
-    }
-
-    #[test]
     fn lsp_frame_parser_rejects_malformed_and_truncated_frames() {
         let directory = tempfile::tempdir().unwrap();
         let paths = unmapped_paths(directory.path());
-        let oversized = format!("Content-Length: {}\r\n\r\n", MAX_MESSAGE + 1);
+        let oversized = format!("Content-Length: {}\r\n\r\n", MAX_BODY + 1);
         for frame in [
             &b"X-Other: 2\r\n\r\n{}"[..],
             &b"Content-Length: -1\r\n\r\n"[..],
             &b"Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}"[..],
-            &b"Content-Length: 1\r\n\r\n!"[..],
             &b"\xff\r\n\r\n"[..],
             oversized.as_bytes(),
         ] {
@@ -511,11 +329,7 @@ mod tests {
         ] {
             let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
             assert!(stream.push(frame).unwrap().is_empty());
-            let parsed = stream.header_parses;
-            let candidates = stream.header_candidates;
             assert!(stream.push(b"").unwrap().is_empty());
-            assert_eq!(stream.header_parses, parsed);
-            assert_eq!(stream.header_candidates, candidates);
             assert_eq!(
                 stream.finish().unwrap_err().kind(),
                 io::ErrorKind::InvalidData
@@ -527,6 +341,128 @@ mod tests {
             stream.push(b"x").unwrap_err().kind(),
             io::ErrorKind::InvalidData
         );
+    }
+
+    /// REQ-9810: the client is answered as in a direct session, and the message
+    /// goes no further. The next message does.
+    #[test]
+    fn an_invalid_message_of_the_client_is_answered_and_not_passed_on() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = unmapped_paths(directory.path());
+        let deep = format!(
+            r#"{{"jsonrpc":"2.0","id":5,"method":"m","params":{}{}}}"#,
+            "[".repeat(200),
+            "]".repeat(200)
+        );
+        let valid = br#"{"jsonrpc":"2.0","method":"m"}"#;
+        for (body, code, id) in [
+            ("!", -32700, Value::Null),
+            (r#"{"id":4,"method":"m"}"#, -32600, 4.into()),
+            (
+                r#"{"jsonrpc":"2.0","id":4,"id":4,"method":"m"}"#,
+                -32600,
+                Value::Null,
+            ),
+            (&deep, -32600, 5.into()),
+        ] {
+            let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
+            let mut bytes = encode(body.as_bytes());
+            bytes.extend(encode(valid));
+            let messages = stream.push(&bytes).unwrap();
+            let [Translated::Answer(answer), Translated::Forward(forward)] = &messages[..] else {
+                panic!("{body}: {messages:?}");
+            };
+            assert_eq!(forward, &encode(valid));
+            let (_, answer) = std::str::from_utf8(answer)
+                .unwrap()
+                .split_once("\r\n\r\n")
+                .unwrap();
+            let answer: Value = serde_json::from_str(answer).unwrap();
+            assert_eq!(answer["error"]["code"], code, "{answer}");
+            assert_eq!(answer["id"], id, "{answer}");
+        }
+    }
+
+    /// REQ-9810: an invalid response of the client is answered, and the server's
+    /// request that it names ends with the same error.
+    #[test]
+    fn an_invalid_response_of_the_client_ends_the_request_it_answers() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = unmapped_paths(directory.path());
+        let deep = format!(
+            r#"{{"jsonrpc":"2.0","id":4,"result":{}{}}}"#,
+            "[".repeat(200),
+            "]".repeat(200)
+        );
+        for body in [
+            r#"{"jsonrpc":"2.0","id":4}"#,
+            r#"{"id":4,"result":null}"#,
+            &deep,
+        ] {
+            let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
+            let messages = stream.push(&encode(body.as_bytes())).unwrap();
+            let [Translated::Answer(answer), Translated::Forward(failure)] = &messages[..] else {
+                panic!("{body}: {messages:?}");
+            };
+            for (frame, id) in [(answer, Value::Null), (failure, 4.into())] {
+                let (_, message) = std::str::from_utf8(frame)
+                    .unwrap()
+                    .split_once("\r\n\r\n")
+                    .unwrap();
+                let message: Value = serde_json::from_str(message).unwrap();
+                assert_eq!(message["error"]["code"], -32600, "{message}");
+                assert_eq!(message["id"], id, "{message}");
+            }
+        }
+    }
+
+    /// REQ-9810: an error report that can't be translated isn't answered, for
+    /// that would be a report of a report.
+    #[test]
+    fn an_unreadable_report_is_dropped() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = unmapped_paths(directory.path());
+        let report = format!(
+            r#"{{"jsonrpc":"2.0","id":null,"error":{{"code":1,"message":"m"}},"extra":{}{}}}"#,
+            "[".repeat(200),
+            "]".repeat(200)
+        );
+        for direction in [Direction::Incoming, Direction::Outgoing] {
+            let mut stream = LspStream::new(paths.clone(), direction);
+            assert!(stream.push(&encode(report.as_bytes())).unwrap().is_empty());
+        }
+    }
+
+    /// REQ-9810: an invalid message of the server isn't passed on, and a
+    /// request it answers still gets a response.
+    #[test]
+    fn an_invalid_message_of_the_server_ends_the_request_it_answers() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = unmapped_paths(directory.path());
+        let deep = format!(
+            r#"{{"jsonrpc":"2.0","id":"r","result":{}{}}}"#,
+            "[".repeat(200),
+            "]".repeat(200)
+        );
+        for (body, answered) in [
+            ("!", None),
+            (r#"{"method":"m"}"#, None),
+            (r#"{"jsonrpc":"2.0","id":"r"}"#, Some("r")),
+            (&deep, Some("r")),
+        ] {
+            let mut stream = LspStream::new(paths.clone(), Direction::Outgoing);
+            let messages = forwarded(stream.push(&encode(body.as_bytes())).unwrap());
+            let failed = messages.first().map(|frame| {
+                let (_, body) = std::str::from_utf8(frame)
+                    .unwrap()
+                    .split_once("\r\n\r\n")
+                    .unwrap();
+                let failure: Value = serde_json::from_str(body).unwrap();
+                assert_eq!(failure["error"]["code"], -32603, "{failure}");
+                failure["id"].as_str().unwrap().to_owned()
+            });
+            assert_eq!(failed.as_deref(), answered, "{body}");
+        }
     }
 
     #[test]
@@ -564,7 +500,7 @@ mod tests {
     fn display_stream_rejects_a_complete_record_past_its_limit() {
         let directory = tempfile::tempdir().unwrap();
         let mut stream = DisplayStream::new(unmapped_paths(directory.path()));
-        let mut record = vec![b'x'; MAX_MESSAGE];
+        let mut record = vec![b'x'; MAX_RECORD];
         record.push(b'\n');
         assert!(stream.push(&record).is_err());
     }
@@ -632,17 +568,17 @@ mod tests {
             )
             .unwrap(),
         );
-        let mut frame = b"Content-Length: 2\r\nX-Padding: ".to_vec();
+        let body = br#"{"jsonrpc":"2.0","method":"m"}"#;
+        let mut frame = format!("Content-Length: {}\r\nX-Padding: ", body.len()).into_bytes();
         frame.resize(MAX_HEADER, b'x');
-        frame.extend(b"\r\n\r\n{}");
+        frame.extend(b"\r\n\r\n");
+        frame.extend(body);
         for split in MAX_HEADER - 1..=MAX_HEADER + 4 {
             let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
-            let mut frames = stream.push(&frame[..split]).unwrap();
-            frames.extend(stream.push(&frame[split..]).unwrap());
-            assert_eq!(frames, [b"Content-Length: 2\r\n\r\n{}".to_vec()]);
+            let mut frames = forwarded(stream.push(&frame[..split]).unwrap());
+            frames.extend(forwarded(stream.push(&frame[split..]).unwrap()));
+            assert_eq!(frames, [encode(body)]);
             stream.finish().unwrap();
-            assert_eq!(stream.header_candidates, MAX_HEADER + 1);
-            assert_eq!(stream.header_parses, 1);
         }
         frame.insert(MAX_HEADER, b'x');
         let mut stream = LspStream::new(paths, Direction::Incoming);
@@ -664,14 +600,17 @@ mod tests {
         );
         let client_uri = vlie_lsp::uri::from_path(&client.join("A b.java")).0;
         let daemon_uri = vlie_lsp::uri::from_path(&daemon.join("A b.java")).0;
-        let value = serde_json::json!({"result": {"changes": {(client_uri.clone()): []}, "uri": client_uri}});
+        let value = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1,
+            "result": {"changes": {(client_uri.clone()): []}, "uri": client_uri}
+        });
         let body = serde_json::to_vec(&value).unwrap();
         let mut input = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
         input.extend(body);
         let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
         let mut frames = Vec::new();
         for chunk in input.chunks(3) {
-            frames.extend(stream.push(chunk).unwrap());
+            frames.extend(forwarded(stream.push(chunk).unwrap()));
         }
         stream.finish().unwrap();
         assert_eq!(frames.len(), 1);
@@ -680,11 +619,117 @@ mod tests {
         assert_eq!(decoded["result"]["uri"], daemon_uri);
         assert!(decoded["result"]["changes"].get(&daemon_uri).is_some());
         let mut stream = LspStream::new(paths, Direction::Outgoing);
-        let reverse = stream.push(frame.as_bytes()).unwrap();
+        let reverse = forwarded(stream.push(frame.as_bytes()).unwrap());
         let reverse = String::from_utf8(reverse.into_iter().next().unwrap()).unwrap();
         let decoded: Value =
             serde_json::from_str(reverse.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!(decoded, value);
+    }
+
+    #[test]
+    fn file_uri_scheme_case_cannot_bypass_path_translation() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = unmapped_paths(directory.path());
+        let ordinary = vlie_lsp::uri::from_path(&directory.path().join("A.java")).0;
+        let alternate = ordinary.replacen("file:", "FILE:", 1);
+        let mut message = serde_json::json!({"uri": alternate, "changes": {(alternate): []}});
+        translate_message(&mut message, &paths, Direction::Incoming).unwrap();
+        let canonical =
+            vlie_lsp::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
+        assert_eq!(message["uri"], canonical);
+        assert!(message["changes"].get(&canonical).is_some());
+    }
+
+    #[test]
+    fn file_scheme_translation_preserves_text_and_opaque_ids() {
+        let directory = tempfile::tempdir().unwrap();
+        let daemon = directory.path().canonicalize().unwrap();
+        let client = if cfg!(windows) {
+            Path::new(r"C:\workspace")
+        } else {
+            Path::new("/workspace")
+        };
+        let map = PathMap::new(&[format!("{}:{}", client.display(), daemon.display())]).unwrap();
+        let paths = Arc::new(
+            SessionPaths::attach(map, client.to_path_buf(), Path::new("."), &[], &[]).unwrap(),
+        );
+        let client_uri = vlie_lsp::uri::from_path(&client.join("A b.java")).0;
+        let daemon_uri = vlie_lsp::uri::from_path(&daemon.join("A b.java")).0;
+        for (direction, source, target) in [
+            (Direction::Incoming, &client_uri, &daemon_uri),
+            (Direction::Outgoing, &daemon_uri, &client_uri),
+        ] {
+            let alternate = source.replacen("file:", "File:", 1);
+            let message = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": alternate,
+                "method": "vlie/paths",
+                "params": {
+                    "token": alternate,
+                    "title": "File: A b.java",
+                    "name": alternate,
+                    "data": {"File: display key": "File: ordinary display text"},
+                    "uri": alternate,
+                    "changes": {(alternate.as_str()): [{"annotationId": alternate}]},
+                    "changeAnnotations": {(alternate.as_str()): {"label": "File: label"}},
+                    "label": [{"value": alternate, "location": {
+                        "uri": alternate, "range": {}
+                    }}]
+                }
+            });
+            let expected = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": alternate,
+                "method": "vlie/paths",
+                "params": {
+                    "token": alternate,
+                    "title": "File: A b.java",
+                    "name": alternate,
+                    "data": {"File: display key": "File: ordinary display text"},
+                    "uri": target,
+                    "changes": {(target): [{"annotationId": alternate}]},
+                    "changeAnnotations": {(alternate.as_str()): {"label": "File: label"}},
+                    "label": [{"value": alternate, "location": {
+                        "uri": target, "range": {}
+                    }}]
+                }
+            });
+            let body = serde_json::to_vec(&message).unwrap();
+            let mut input = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+            input.extend(body);
+            let mut stream = LspStream::new(paths.clone(), direction);
+            let mut frames = Vec::new();
+            for chunk in input.chunks(3) {
+                frames.extend(forwarded(stream.push(chunk).unwrap()));
+            }
+            stream.finish().unwrap();
+            let [frame] = frames.as_slice() else {
+                panic!("expected a translated frame for {source}");
+            };
+            let frame = std::str::from_utf8(frame).unwrap();
+            let (header, body) = frame.split_once("\r\n\r\n").unwrap();
+            assert_eq!(header, format!("Content-Length: {}", body.len()));
+            let decoded: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(decoded, expected, "source {source}");
+        }
+    }
+
+    #[test]
+    fn malformed_file_uris_in_path_fields_and_maps_are_rejected() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = unmapped_paths(directory.path());
+        for direction in [Direction::Incoming, Direction::Outgoing] {
+            for mut message in [
+                serde_json::json!({"uri": "File:relative.java"}),
+                serde_json::json!({"targetUri": "File:relative.java"}),
+                serde_json::json!({"changes": {"File:relative.java": []}}),
+                serde_json::json!({"relatedDocuments": {"File:relative.java": {}}}),
+                serde_json::json!({"data": {"uri": "File:///bad%ZZ.java"}}),
+            ] {
+                let error = translate_message(&mut message, &paths, direction).unwrap_err();
+                assert!(error.to_string().contains("invalid file URI"), "{error}");
+            }
+        }
     }
 
     #[test]
