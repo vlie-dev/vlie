@@ -856,6 +856,10 @@ fn stale_declaration_and_location_handles_fail_after_tx_staging() {
             "location",
             "loc = ws.find('A#beta').items[0].location\ntx.insert('A.java', 10, '    void added() {}\\n')\nws.file('A.java').node_at(loc)",
         ),
+        (
+            "node",
+            "n = ws.file('A.java').node_at((2, 10))\ntx.insert('A.java', 10, '    void added() {}\\n')\nn.text",
+        ),
     ] {
         let script = Script::text(label, code).with_evaluation(EvalMode::DryRun, Verify::ParseOk);
         let error = run_with(&db, &script, &[], Limits::default())
@@ -864,6 +868,317 @@ fn stale_declaration_and_location_handles_fail_after_tx_staging() {
             .to_string();
         assert!(error.contains("stale"), "label={label}\nerror={error}");
     }
+}
+
+#[test]
+fn crlf_line_endings_survive_edits_imports_and_formatting() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let original = "package p;\r\n\r\nimport java.util.Set;\r\nimport java.util.List;\r\n\r\nclass A {\r\n    void f() {}\r\n}\r\n";
+    let db = workspace(&[("p/A.java", original)]);
+    let script = Script::text(
+        "crlf",
+        r#"
+f = ws.file('p/A.java')
+m = ws.find('p.A#f').items[0]
+ws.edits.insert_before(m.location, '// one\n\n// two\n')
+ws.edits.add_import(f, 'java.util.Map')
+ws.edits
+"#,
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let tx = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap()
+        .transaction
+        .unwrap();
+    let out = changed(&db, &tx, "A.java");
+    assert!(out.contains("import java.util.Map;\r\n"), "{out:?}");
+    assert!(
+        out.contains("// one\r\n\r\n    // two\r\n"),
+        "blank line should stay empty without trailing indent spaces: {out:?}"
+    );
+    assert!(
+        !out.replace("\r\n", "").contains('\n'),
+        "stray LF found in CRLF output: {out:?}"
+    );
+
+    let script = Script::text(
+        "crlf_post",
+        "tx.organize_imports(['p/A.java'])\ntx.format(['p/A.java'])\n1",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let tx = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap()
+        .transaction
+        .unwrap();
+    let out = changed(&db, &tx, "A.java");
+    assert!(out.contains("\r\n"), "{out:?}");
+    assert!(
+        !out.replace("\r\n", "").contains('\n'),
+        "stray LF after organize_imports/format: {out:?}"
+    );
+
+    // `ctx.edits.replace` independently preserves CRLF for multiline LF text.
+    let replace_script = Script::text(
+        "crlf_ctx_replace",
+        r#"
+m = ws.find('p.A#f').items[0]
+ws.edits.replace(m.location, '/* renamed */\n    g')
+ws.edits
+"#,
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let tx = run_with(&db, &replace_script, &[], Limits::default())
+        .result
+        .unwrap()
+        .transaction
+        .unwrap();
+    let out = changed(&db, &tx, "A.java");
+    assert!(out.contains("void /* renamed */\r\n    g() {}"), "{out:?}");
+    assert!(
+        !out.replace("\r\n", "").contains('\n'),
+        "stray LF after ctx.edits.replace: {out:?}"
+    );
+
+    // `tx.insert` preserves CRLF for multiline LF text.
+    let tx_insert_script = Script::text(
+        "crlf_tx_insert",
+        "tx.insert('p/A.java', 0, '// top1\\n// top2\\n')\n1",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let tx = run_with(&db, &tx_insert_script, &[], Limits::default())
+        .result
+        .unwrap()
+        .transaction
+        .unwrap();
+    let out = changed(&db, &tx, "A.java");
+    assert!(out.starts_with("// top1\r\n// top2\r\n"), "{out:?}");
+    assert!(
+        !out.replace("\r\n", "").contains('\n'),
+        "stray LF after tx.insert: {out:?}"
+    );
+
+    // `tx.replace` and `tx.replace_lines` preserve CRLF in a CRLF file.
+    let tx_replace_script = Script::text(
+        "crlf_tx_replace",
+        r#"
+tx.replace_lines('p/A.java', 1, 2, 'package p;\n// added\n')
+tx.replace('p/A.java', 12, 12, '// mid\n')
+1
+"#,
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let tx = run_with(&db, &tx_replace_script, &[], Limits::default())
+        .result
+        .unwrap()
+        .transaction
+        .unwrap();
+    let out = changed(&db, &tx, "A.java");
+    assert!(out.contains("package p;\r\n// added\r\n"), "{out:?}");
+    assert!(out.contains("// mid\r\n"), "{out:?}");
+    assert!(
+        !out.replace("\r\n", "").contains('\n'),
+        "stray LF after tx.replace/tx.replace_lines: {out:?}"
+    );
+}
+
+#[test]
+fn multi_view_rename_preview_deduplicates_edits_per_physical_file() {
+    use std::collections::BTreeMap;
+    use vlie_common::Language;
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations, TestDb};
+
+    let mut db = TestDb::new();
+    let text = "package p\nfun old(): Int = 1\nfun use(): Int = old()\n";
+    let (_, common_id) = db.add_file_at("/w/p/A.kt", text, Language::Kotlin);
+    let (_, jvm_id) = db.add_file_at("/w/p/A.kt", text, Language::Kotlin);
+    db.seal_workspace();
+    let common_comp = CompilationId {
+        module: "app".into(),
+        name: "common".into(),
+    };
+    let jvm_comp = CompilationId {
+        module: "app".into(),
+        name: "jvm".into(),
+    };
+    let table = FileCompilations::new(
+        db.db(),
+        BTreeMap::from([(common_id, common_comp.clone()), (jvm_id, jvm_comp.clone())]),
+        BTreeMap::from([
+            (common_comp.clone(), Compilation::default()),
+            (
+                jvm_comp,
+                Compilation {
+                    kmp_depends_on: vec![common_comp],
+                    ..Compilation::default()
+                },
+            ),
+        ]),
+    );
+    db.db_mut().set_file_compilations(table);
+    db.db_mut()
+        .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+
+    let script = Script::text(
+        "multi_view_preview",
+        "rename_preview(ws.find('p.old').items[0], 'fresh')",
+    );
+    let result = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&result.text).unwrap();
+    assert_eq!(value["total_edits"], 2, "{value}");
+    assert_eq!(value["edits"].as_array().unwrap().len(), 2, "{value}");
+}
+
+#[test]
+fn handles_read_after_tx_staging_go_stale_after_ctx_edits() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[(
+        "A.java",
+        "class A {\n    void alpha() {}\n    void beta() {}\n}\n",
+    )]);
+    for (label, code) in [
+        (
+            "node",
+            r#"
+base_loc = ws.find('A#alpha').items[0].location
+tx.insert('A.java', 0, '// header\n')
+n = ws.file('A.java').node_at((3, 10))
+ws.edits.insert_before(base_loc, '/* note */ ')
+n.text
+"#,
+        ),
+        (
+            "decl",
+            r#"
+base_loc = ws.find('A#alpha').items[0].location
+tx.insert('A.java', 0, '// header\n')
+d = ws.find('A#beta').items[0]
+ws.edits.insert_before(base_loc, '/* note */ ')
+d.name
+"#,
+        ),
+        (
+            "location",
+            r#"
+base_loc = ws.find('A#alpha').items[0].location
+tx.insert('A.java', 0, '// header\n')
+staged_loc = ws.find('A#beta').items[0].location
+ws.edits.insert_before(base_loc, '/* note */ ')
+ws.file('A.java').node_at(staged_loc)
+"#,
+        ),
+    ] {
+        let script = Script::text(label, code).with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+        let error = run_with(&db, &script, &[], Limits::default())
+            .result
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("stale"), "label={label}\nerror={error}");
+    }
+}
+
+#[test]
+fn tx_rename_file_validates_bare_filename_through_transaction_path() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use vlie_common::FileId;
+    use vlie_common::evaluation::{EvalMode, Verify};
+    use vlie_script::{Analysis, Fixes, Snapshot, TransactionHostError};
+
+    struct MappedAnalysis;
+    impl Analysis for MappedAnalysis {
+        fn transaction_path(&self, root: &str, path: &str) -> Result<String, TransactionHostError> {
+            // Simulate a path-mapped session (`SessionPaths::model_target`):
+            // reject daemon-absolute paths and translate workspace-relative paths.
+            if path.starts_with('/') {
+                return Err(TransactionHostError::Host(
+                    format!("unmapped client path: {path}").into(),
+                ));
+            }
+            if path.ends_with("Evil.java") {
+                return Err(TransactionHostError::OutsideWorkspace);
+            }
+            Ok(format!("{root}/{path}"))
+        }
+        fn diagnostics(
+            &self,
+            _: &VlieDatabase,
+            _: &[FileId],
+            _: Fixes,
+        ) -> Option<Vec<serde_json::Value>> {
+            Some(Vec::new())
+        }
+    }
+
+    let db = workspace(&[("p/A.java", "package p;\nclass A {}\n")]);
+    // A bare filename rename succeeds in a path-mapped session.
+    let ok_script = Script::text("ok_rename", "tx.rename_file('p/A.java', 'New.java')\n1")
+        .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let ok_out = vlie_script::run(
+        crate::support::invocation(&ok_script, Limits::default()),
+        &AtomicBool::new(false),
+        &mut || Snapshot {
+            db: db.db().clone(),
+            root: crate::support::ROOT.into(),
+            analysis: Arc::new(MappedAnalysis),
+            scripts: vlie_script::packaged_scripts(Vec::new),
+        },
+    );
+    let ok_tx = ok_out.result.unwrap().transaction.unwrap();
+    assert_eq!(ok_tx.moves.len(), 1);
+    assert_eq!(ok_tx.moves[0].1, "New.java");
+
+    for bad in [
+        "tx.rename_file('p/A.java', 'Evil.java')",
+        "tx.rename_file('p/A.java', '../Escape.java')",
+        "tx.rename_file('p/A.java', 'sub\\\\Bad.java')",
+    ] {
+        let script =
+            Script::text("bad_rename", bad).with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+        let output = vlie_script::run(
+            crate::support::invocation(&script, Limits::default()),
+            &AtomicBool::new(false),
+            &mut || Snapshot {
+                db: db.db().clone(),
+                root: crate::support::ROOT.into(),
+                analysis: Arc::new(MappedAnalysis),
+                scripts: vlie_script::packaged_scripts(Vec::new),
+            },
+        );
+        assert!(output.result.is_err(), "expected refusal for `{bad}`");
+    }
+}
+
+#[test]
+fn mixed_tx_and_ctx_edits_invalidates_staged_cache() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[("A.java", "class A { int x = 1; }\n")]);
+    let script = Script::text(
+        "mixed_cache",
+        r#"
+loc = ws.find('A#x').items[0].location
+tx.insert('A.java', 0, '// header\n')
+first = [d.name for d in ws.find('A#x').items]
+ws.edits.replace(loc, 'y')
+after_x = [d.name for d in ws.find('A#x').items]
+after_y = [d.name for d in ws.find('A#y').items]
+{'first': first, 'after_x': after_x, 'after_y': after_y}
+"#,
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let result = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&result.text).unwrap();
+    assert_eq!(value["first"], serde_json::json!(["x"]), "{value}");
+    assert_eq!(value["after_x"], serde_json::json!([]), "{value}");
+    assert_eq!(value["after_y"], serde_json::json!(["y"]), "{value}");
 }
 
 /// A Java API with an override and callers in both languages.

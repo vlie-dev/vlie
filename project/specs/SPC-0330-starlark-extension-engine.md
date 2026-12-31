@@ -167,9 +167,9 @@ reads (`ClassDecl` and its member declarations), the member outputs
 (`PluginOutput`), typed evaluation failure (`PluginFailure`) and call
 outcome (`CallError`), transform file preconditions
 (`FilePrecondition`), and the interface version (`API_VERSION`). It
-depends on no Vlie crate and on no runtime, Salsa, or `rowan`, so code
-that reads a plugin's output needs no Starlark. The WebAssembly binding
-of the same model is `SPC-0333`.
+depends only on `vlie-java-ident` among Vlie crates and on no runtime,
+Salsa, or `rowan`, so code that reads a plugin's output needs no
+Starlark. The WebAssembly binding of the same model is `SPC-0333`.
 
 `vlie-starlark` depends on `vlie-ext-abi` and no other Vlie crate; it
 owns the manifest parser (`manifest.rs`), a script's argument
@@ -226,12 +226,13 @@ before any Starlark runs:
   load, and `Manifest::parse` doesn't call it.
 - `extension.script_api`: optional SemVer range of the script API; see
   [Scripts](#scripts).
-- `extension.kinds`: non-empty list accepting `"plugin"`, `"script"`,
-  and `"transform"` (`REQ-0796`). `[plugin]` and `[enable]` are required
-  with `"plugin"`, `[script]` with `"script"`, and `[transform]` with
-  `"transform"`. Each is refused without its kind.
+- `extension.kinds`: non-empty list of distinct kinds accepting
+  `"plugin"`, `"script"`, and `"transform"` (`REQ-0796`). `[plugin]` and
+  `[enable]` are required with `"plugin"`, `[script]` with `"script"`,
+  and `[transform]` with `"transform"`. Each is refused without its
+  kind.
 - `plugin.entry`: relative `.star` path inside the extension directory
-  with no `..`, `.`, `\`, `:`, or leading `/`, reached through no
+  with no `..`, `.`, `\`, `:`, `\0`, or leading `/`, reached through no
   symbolic link, and at most `MAX_SOURCE_BYTES` (1 MiB).
 - `plugin.config`: optional list of bare file names (1–64 chars, no
   separators, `:`, or `\0`), such as `["lombok.config"]`.
@@ -240,8 +241,8 @@ before any Starlark runs:
 - `enable`: must specify either `processor` (a valid dotted binary class
   name) or `always = true` (mutually exclusive). Optional `library`
   (`group:artifact`) and `library_versions` (SemVer range, defaulting to
-  `*`) are parsed and validated by `Manifest::parse`, while activation
-  checks `processor` or `always`.
+  `*`, refused without `library`) are parsed and validated by
+  `Manifest::parse`, while activation checks `processor` or `always`.
 
 Invalid manifests return a typed `ManifestError` with a human-readable
 refusal reason. The `extension_manifest` fuzz target exercises the
@@ -355,19 +356,19 @@ and the test for each limit is `SPC-0332`.
 compiler inlines decides which calls tick) inside an isolated temporary
 heap per call:
 
-| Constraint           | Current value / mechanism                                                                                                     |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Dialect              | `Dialect::Standard` with `enable_load: false` (single entry file; no `load`)                                                  |
-| Globals              | Standard Starlark globals + `LibraryExtension::StructType` + `prelude.star`                                                   |
-| Ambient capabilities | No filesystem, network, clock, RNG, or cross-call global mutation (`REQ-1399`)                                                |
-| Tick budget          | `Budget::default.ticks = 82_430`; one tick is one function call or one loop or comprehension iteration (`set_max_tick_count`) |
-| Heap budget          | `Budget::default.heap_bytes = 10 MiB` of peak heap plus frozen heap (`set_max_heap_size`)                                     |
-| Cancellation         | `members_within` takes a probe that the evaluator asks (`set_check_cancelled`)                                                |
-| Entry source         | `MAX_SOURCE_BYTES` (1 MiB) and `MAX_EXPRESSION_DEPTH` (500 tokens of nesting); f-strings are refused; checked before parsing  |
-| Result size          | `MAX_OUTPUT_ITEMS = 10_000` members and facts per call                                                                        |
-| Call stack depth     | `MAX_CALL_STACK = 200`                                                                                                        |
-| Output nesting depth | `MAX_DEPTH = 32` for types, annotations, and nested classes (`convert.rs`)                                                    |
-| Report message cap   | 1,000 bytes for `report` and `report_uses` messages (`convert.rs`)                                                            |
+| Constraint           | Current value / mechanism                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Dialect              | `Dialect::Standard` with `enable_load: false` (single entry file; no `load`)                                                      |
+| Globals              | Standard Starlark globals + `LibraryExtension::StructType` + `prelude.star`                                                       |
+| Ambient capabilities | No filesystem, network, clock, RNG, or cross-call global mutation (`REQ-1399`)                                                    |
+| Tick budget          | `Budget::default.ticks = 82_430`; one tick is one function call or one loop or comprehension iteration (`set_max_tick_count`)     |
+| Heap budget          | `Budget::default.heap_bytes = 10 MiB` of peak heap plus frozen heap (`set_max_heap_size`)                                         |
+| Cancellation         | `members_within` takes a probe that the evaluator asks (`set_check_cancelled`)                                                    |
+| Entry source         | `MAX_SOURCE_BYTES` (1 MiB) and `MAX_EXPRESSION_DEPTH` (500 tokens of nesting); f-strings are refused; checked before parsing      |
+| Result size          | `MAX_OUTPUT_ITEMS = 10_000` members and facts per call (including nested members) and `MAX_OUTPUT_NODES = 100_000` visited values |
+| Call stack depth     | `MAX_CALL_STACK = 200`                                                                                                            |
+| Output nesting depth | `MAX_DEPTH = 32` for types, annotations, and nested classes (`convert.rs`)                                                        |
+| Report message cap   | 1,000 bytes for `report` and `report_uses` messages (`convert.rs`)                                                                |
 
 A script runs in the same sandbox under its own budgets, which
 [Budgets and cancellation](#budgets-and-cancellation) gives. Every
@@ -514,11 +515,12 @@ as `[script]`, plus a required `applies_to` list of strings. For
 example, `applies_to = ["com.acme.Clock.now", "src/generated/**/*.kt"]`
 admits files that may mention `now` or match the glob. An empty list
 admits no files. A path separator or glob metacharacter identifies a
-glob; other entries are dotted names. Malformed names and globs refuse
-the manifest. Globs match workspace-relative paths, with `*` staying
-inside a directory and `**` crossing directories. An extension may
-package a script and a transform under distinct names. Both use the same
-script API range, trust, discovery, and invocation rules.
+glob; other entries are dotted names. Malformed names, malformed globs,
+and globs containing a leading `/`, `..`, `\`, or `\0` refuse the
+manifest. Globs match workspace-relative paths, with `*` staying inside
+a directory and `**` crossing directories. An extension may package a
+script and a transform under distinct names. Both use the same script
+API range, trust, discovery, and invocation rules.
 
 The host selects candidates before analysis (`REQ-0653`) for
 `workspace.files`, `workspace.file`, and `workspace.diagnostics`. A path
@@ -684,21 +686,25 @@ of a workspace, and a run of an application that gives the host no write
 turn, rebuilds a private database from the captured revision with
 `rebuild_into` instead. Either way unsaved editor buffers remain
 visible, base `FileId`s stay aligned, and the answer is the same.
-Declaration and location handles record the staging version from which
-they were read; reads through a handle captured before a later `tx`
-staging call fail with a stale-handle error rather than resolving
-shifted offsets. Transform `ctx.edits` staging stays bound to the base
-snapshot and refuses handles captured after `tx` staging. When `paths`
-is empty, `tx.check()` checks the staged files and their dependents in
-the working set; when `paths` is given, it checks staged workspace files
-matching those globs. The shared VFS never sees staged texts, and staged
-snapshots are dropped with the run rather than published or cached as
-workspace state. Staging primitives continue to compute coordinates
-against the original snapshot so multi-primitive merges preserve
-snapshot offsets. Each such call is charged 1,000 ticks, and the first
-one after further staging another 10,000, against the run's tick budget
-(`REQ-0784`), so a script that stages and reads in a loop stops at its
-budget.
+Declaration, location, and syntax-node handles record the handle version
+from which they were read (`0` on the base snapshot, surviving
+`ctx.edits` until `tx` staging begins, and the edit set's content
+revision once `tx` staging has started). Reads through a handle captured
+before a later `tx` staging call, or through a staged handle after later
+`tx` or `ctx.edits` staging
+(`handles_read_after_tx_staging_go_stale_after_ctx_edits`), fail with a
+stale-handle error rather than resolving shifted offsets. Transform
+`ctx.edits` staging stays bound to the base snapshot and refuses handles
+captured after `tx` staging. When `paths` is empty, `tx.check()` checks
+the staged files and their dependents in the working set; when `paths`
+is given, it checks staged workspace files matching those globs. The
+shared VFS never sees staged texts, and staged snapshots are dropped
+with the run rather than published or cached as workspace state. Staging
+primitives continue to compute coordinates against the original snapshot
+so multi-primitive merges preserve snapshot offsets. Each such call is
+charged 1,000 ticks, and the first one after further staging another
+10,000, against the run's tick budget (`REQ-0784`), so a script that
+stages and reads in a loop stops at its budget.
 
 The embedding host prepares an owned write batch and unified diff on
 that snapshot before releasing it. Only an explicit `commit` in a
@@ -811,11 +817,11 @@ search says how many matches it leaves out.
 own appear once the workspace is trusted (`REQ-0792`). The list is made
 from the manifests, the first time `api` needs it, and reads no entry
 file, so it can name a script whose entry is missing; running it says
-why. A script that names `api` or `skills` first runs with no workspace
-loaded. It answers there unless it reads the workspace, so exploring
-needs no sync, trust or load, reads no source file and uses the default
-budgets. At its first read the run ends, and the script runs again over
-the loaded workspace.
+why. A script that names whole-word `api`, `skills`, or `tx` first runs
+with no workspace loaded. It answers there unless it reads the
+workspace, so exploring needs no sync, trust or load, reads no source
+file and uses the default budgets. At its first read the run ends, and
+the script runs again over the loaded workspace.
 
 `skills` reads and searches the binary's embedded Agent Skills
 (`SPC-0750`, `REQ-6226`). Both searches use the same local lexical
@@ -893,7 +899,11 @@ The host renders the result as compact JSON. Structs, declarations,
 files, locations, and diagnostics become objects, tuples become lists,
 and a value with no JSON form, such as a function, is an error. A result
 of more than `MAX_RESULT_CHARS` (60,000) characters fails, and the
-message gives its size and the bound (`REQ-0785`):
+message gives its whole size (memoizing shared compound values and
+shared large scalar values — strings and big integers — by identity so
+shared DAGs and repeated payloads report their exact saturating size
+without exponential expansion or repeated scanning) and the bound
+(`REQ-0785`):
 
 ```text
 script result is 2,000,002 characters, over the 60,000-character bound
@@ -1040,13 +1050,14 @@ PLUGIN = plugin(
 )
 ```
 
-- `annotations`: qualified annotation names making a Java class a
-  candidate. `ClassDecl::mentions_any` checks annotations on the class
-  itself, its fields, properties, record components, methods, and
-  constructors. `vlie_def::extensions::WrittenNames` resolves plugin
-  candidate annotations, local-class `helpers` annotations, and
-  `report_uses` local types and annotations by the file's declarations
-  and imports alone, ensuring candidate selection and body facts agree.
+- `annotations`: qualified annotation names (validated as dotted names
+  when the plugin loads) making a Java class a candidate.
+  `ClassDecl::mentions_any` checks annotations on the class itself, its
+  fields, properties, record components, methods, and constructors.
+  `vlie_def::extensions::WrittenNames` resolves plugin candidate
+  annotations, local-class `helpers` annotations, and `report_uses`
+  local types and annotations by the file's declarations and imports
+  alone, ensuring candidate selection and body facts agree.
 - `members(cls)`: called once per candidate Java class; returns a list
   of member structs and fact structs. A class is also a candidate when
   `cls.config` is non-empty (`Extension::applies_to`), so any class
@@ -1107,12 +1118,12 @@ An array type supplied by a plugin can omit `nullable` to use
 `args`, `nullable` in `"unknown" | "nullable" | "not_null"`),
 `"primitive"` (`name` in Java primitives + `"void"`), `"array"`
 (`element`, `nullable` with the same values as for a class),
-`"wildcard"` (`bound` in `"extends" | "super" | None`, `type`),
-`"intersection"` (`types`), `"function"` (`receiver`, `params`, `ret`,
-`suspend`, `function_kind` in `"function" | "reflective"`, `nullable`),
-or `"other"`. A source function type with context parameters is
-represented as `"other"` because the extension function type has no
-context field.
+`"wildcard"` (`bound` in `"extends" | "super" | None`, `type`, which
+must be `None` when `bound` is `None`), `"intersection"` (`types`),
+`"function"` (`receiver`, `params`, `ret`, `suspend`, `function_kind` in
+`"function" | "reflective"`, `nullable`), or `"other"`. A source
+function type with context parameters is represented as `"other"`
+because the extension function type has no context field.
 
 #### Output constructors (members, types, and facts)
 
@@ -1174,11 +1185,12 @@ Key invariants and validation rules on plugin outputs:
   `crates/vlie-starlark/src/convert.rs`)**: `field(..., constant = ...)`
   requires both `static = True` and `final = True` and must fit the
   field's declared type (`bool` for `boolean`, in-range `i64` for
-  `byte`/`short`/`char`/`int`/`long`, `i64` or finite float for
-  `float`/`double`, `str` only for qualified `java.lang.String` —
-  unqualified `String` is rejected so a shadowing local `String` cannot
-  be treated as a constant). Any violation fails the plugin on that
-  class (`J33058`). A synthetic field with `constant` sets
+  `byte`/`short`/`char`/`int`/`long`, `i64` or `float` for
+  `float`/`double` with finite `f64`-to-`f32` overflow rejected, `str`
+  only for qualified `java.lang.String` — unqualified `String` is
+  rejected so a shadowing local `String` cannot be treated as a
+  constant). Any violation fails the plugin on that class (`J33058`). A
+  synthetic field with `constant` sets
   `FieldItem::has_initializer = true` for downstream plugins.
 
 ### Kotlin declaration API (2.0)

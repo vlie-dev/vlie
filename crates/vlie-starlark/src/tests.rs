@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
+use vlie_ext_abi::CallError;
 
 use crate::api::*;
 use crate::{
-    Budget, CallError, Extension, ExtensionOrigin, ExtensionSource, LoadError, Manifest,
-    ManifestError, PluginFailure, Stability, StarlarkHost, bundled, bundled_named,
+    Budget, Extension, ExtensionOrigin, ExtensionSource, LoadError, Manifest, ManifestError,
+    PluginFailure, Stability, StarlarkHost, bundled, bundled_named,
 };
 
 const MANIFEST: &str = r#"
@@ -1038,9 +1039,10 @@ fn a_comprehension_that_allocates_nothing_stops_at_the_step_budget() {
 }
 
 /// REQ-1402: a comprehension that allocates nothing stops at the tick budget,
-/// at the same point on every run. The evaluator asks the cancellation probe
-/// at each of its checks, so the count of asks is where it stopped: the check
-/// at 51,000 ticks and the one as the call ends, out of the 101 a run of the
+/// at the same point on every run. The host checks the cancellation probe
+/// before starting and the evaluator asks it at each of its checks, so the
+/// count of asks is where it stopped: the entry check, the 51 checks through
+/// 51,000 ticks, and the one as the call ends, out of the 102 a run of the
 /// whole loop makes.
 #[test]
 fn a_comprehension_loop_stops_identically_on_repeated_runs() {
@@ -1061,12 +1063,12 @@ fn a_comprehension_loop_stops_identically_on_repeated_runs() {
     for _ in 0..3 {
         assert_eq!(
             run(50_000),
-            (Err(PluginFailure::StepBudget(50_000).into()), 52)
+            (Err(PluginFailure::StepBudget(50_000).into()), 53)
         );
     }
     let (result, checks) = run(200_000);
     assert!(result.is_ok(), "{result:?}");
-    assert_eq!(checks, 101);
+    assert_eq!(checks, 102);
 }
 
 /// A budget of nothing fails the call before the plugin runs, and names the
@@ -1696,4 +1698,296 @@ description = "How many to transform."
         Manifest::parse(&source.replace("transform-callers", "callers")),
         Err(ManifestError::DuplicateScriptName)
     ));
+}
+
+#[test]
+fn dag_amplification_and_nested_members_are_capped_in_conversion() {
+    let cls = class("C", Vec::new(), Vec::new());
+    // Shared-reference DAG: 2^30 type nodes in ~30 ticks and tiny heap.
+    let dag = plugin(
+        r#"
+    t = class_type("A")
+    for _ in range(30):
+        t = class_type("A", [t, t])
+    return [field("f", t)]
+"#,
+    );
+    assert!(matches!(dag.members(&cls), Err(PluginFailure::Invalid(_))));
+
+    // Nested members count toward MAX_OUTPUT_ITEMS.
+    let nested = plugin(
+        r#"
+    ms = [field("f" + str(i), primitive_type("int")) for i in range(100)]
+    return [nested_class("N" + str(i), members = ms) for i in range(105)]
+"#,
+    );
+    assert!(matches!(
+        nested.members(&cls),
+        Err(PluginFailure::Invalid(_))
+    ));
+}
+
+#[test]
+fn line_continuations_and_deep_blocks_are_refused_before_parsing() {
+    let continued = format!(
+        "def m(cls):\n    x = 1{}\n    return []\nPLUGIN = plugin(annotations = [], members = m)\n",
+        " + \\\n1".repeat(600)
+    );
+    assert!(matches!(
+        Extension::from_files(MANIFEST, &continued),
+        Err(LoadError::TooDeep)
+    ));
+
+    let mut deep_blocks = String::from("def m(cls):\n");
+    for depth in 1..=510 {
+        deep_blocks.push_str(&" ".repeat(depth));
+        deep_blocks.push_str("if True:\n");
+    }
+    deep_blocks.push_str(&" ".repeat(511));
+    deep_blocks.push_str("return []\nPLUGIN = plugin(annotations = [], members = m)\n");
+    assert!(matches!(
+        Extension::from_files(MANIFEST, &deep_blocks),
+        Err(LoadError::TooDeep)
+    ));
+
+    // A triple-quoted string containing two consecutive quotes still parses cleanly.
+    let inner_quotes = r#"
+S = """he""llo"""
+def m(cls):
+    return []
+PLUGIN = plugin(annotations = [], members = m)
+"#;
+    assert!(Extension::from_files(MANIFEST, inner_quotes).is_ok());
+
+    // Many consecutive short continued statements reset at each real newline.
+    let mut many_continued = String::from("def m(cls):\n");
+    for i in 0..200 {
+        many_continued.push_str(&format!("    x{i} = 1 + \\\n        2 + 3\n"));
+    }
+    many_continued.push_str("    return []\nPLUGIN = plugin(annotations = [], members = m)\n");
+    assert!(Extension::from_files(MANIFEST, &many_continued).is_ok());
+
+    // Deep `elif` chains recurse in the parser and must be refused before parsing.
+    let mut deep_elif = String::from("def m(cls):\n    if False:\n        pass\n");
+    for _ in 0..510 {
+        deep_elif.push_str("    elif False:\n        pass\n");
+    }
+    deep_elif.push_str("    return []\nPLUGIN = plugin(annotations = [], members = m)\n");
+    assert!(matches!(
+        Extension::from_files(MANIFEST, &deep_elif),
+        Err(LoadError::TooDeep)
+    ));
+
+    // Nested `elif` chain inside an `else:` suite stays on the same recursive
+    // `parse_if_body` stack and must be refused when combined depth exceeds limit.
+    let mut nested_else_elif = String::from("def m(cls):\n    if False:\n        pass\n");
+    for _ in 0..300 {
+        nested_else_elif.push_str("    elif False:\n        pass\n");
+    }
+    nested_else_elif.push_str("    else:\n        if False:\n            pass\n");
+    for _ in 0..300 {
+        nested_else_elif.push_str("        elif False:\n            pass\n");
+    }
+    nested_else_elif.push_str("    return []\nPLUGIN = plugin(annotations = [], members = m)\n");
+    assert!(matches!(
+        Extension::from_files(MANIFEST, &nested_else_elif),
+        Err(LoadError::TooDeep)
+    ));
+
+    // Separate short `if`/`elif`/`else` statements reset their chain depth.
+    let mut many_ifs = String::from("def m(cls):\n");
+    for _ in 0..200 {
+        many_ifs.push_str(
+            "    if False:\n        pass\n    elif False:\n        pass\n    else:\n        pass\n",
+        );
+    }
+    many_ifs.push_str("    return []\nPLUGIN = plugin(annotations = [], members = m)\n");
+    assert!(Extension::from_files(MANIFEST, &many_ifs).is_ok());
+
+    // Deep `lambda` chains (parameterless, multi-parameter, and recursive
+    // lambda defaults `lambda a=lambda: 0, b=...`) are refused before parsing.
+    let deep_lambda = format!(
+        "F = {}1\ndef m(cls):\n    return []\nPLUGIN = plugin(annotations = [], members = m)\n",
+        "lambda: ".repeat(510)
+    );
+    assert!(matches!(
+        Extension::from_files(MANIFEST, &deep_lambda),
+        Err(LoadError::TooDeep)
+    ));
+    let deep_lambda_params = format!(
+        "F = {}1\ndef m(cls):\n    return []\nPLUGIN = plugin(annotations = [], members = m)\n",
+        "lambda a, b: ".repeat(510)
+    );
+    assert!(matches!(
+        Extension::from_files(MANIFEST, &deep_lambda_params),
+        Err(LoadError::TooDeep)
+    ));
+    let deep_lambda_defaults = format!(
+        "F = {}0{}\ndef m(cls):\n    return []\nPLUGIN = plugin(annotations = [], members = m)\n",
+        "lambda a=lambda: 0, b=".repeat(600),
+        ": 0".repeat(600)
+    );
+    assert!(matches!(
+        Extension::from_files(MANIFEST, &deep_lambda_defaults),
+        Err(LoadError::TooDeep)
+    ));
+
+    // Many sibling lambdas in a list reset at `,` after `:` and load cleanly.
+    let sibling_lambdas = format!(
+        "FS = [{}]\ndef m(cls):\n    return []\nPLUGIN = plugin(annotations = [], members = m)\n",
+        vec!["lambda a, b: a + b"; 200].join(", ")
+    );
+    assert!(Extension::from_files(MANIFEST, &sibling_lambdas).is_ok());
+}
+
+#[test]
+fn conversion_errors_name_their_field_and_registration_checks_annotations() {
+    let cls = class("C", Vec::new(), Vec::new());
+    for (expr, expected) in [
+        (
+            r#"field("f", function_type([], primitive_type("void"), kind = "bogus"))"#,
+            "function_kind",
+        ),
+        (
+            r#"field("f", function_type([], primitive_type("void"), nullable = "maybe"))"#,
+            "nullable",
+        ),
+        (
+            r#"property("p", class_type("String"), modality = "bogus")"#,
+            "modality",
+        ),
+        (r#"modify(modality = "bogus")"#, "modality"),
+        (
+            r#"field("f", class_type("String"), annotations = [annotation("p.A", {"bad_key": 42})])"#,
+            "bad_key",
+        ),
+        (
+            r#"field("f", class_type("List", [wildcard_type(bound = None, type = 123)]))"#,
+            "type",
+        ),
+    ] {
+        let err = plugin(&format!("    return [{expr}]"))
+            .members(&cls)
+            .unwrap_err();
+        match err {
+            PluginFailure::Invalid(msg) => {
+                assert!(msg.contains(expected), "{expr}: {msg}");
+            }
+            other => panic!("{expr}: expected Invalid, got {other:?}"),
+        }
+    }
+
+    let bad_ann = r#"
+def m(cls):
+    return []
+PLUGIN = plugin(annotations = ["not a valid..name"], members = m)
+"#;
+    assert!(matches!(
+        Extension::from_files(MANIFEST, bad_ann),
+        Err(LoadError::NoPlugin(_))
+    ));
+}
+
+#[test]
+fn manifest_rejects_nul_entry_escaping_globs_duplicate_kinds_and_stray_library_versions() {
+    assert!(matches!(
+        Manifest::parse(&MANIFEST.replace("entry = \"test.star\"", "entry = \"a\\u0000.star\"")),
+        Err(ManifestError::Entry(_))
+    ));
+    assert!(matches!(
+        Manifest::parse(
+            &MANIFEST.replace("kinds = [\"plugin\"]", "kinds = [\"plugin\", \"plugin\"]")
+        ),
+        Err(ManifestError::Kinds(_))
+    ));
+    assert!(matches!(
+        Manifest::parse(&format!("{MANIFEST}\nlibrary_versions = \">=1.0\"\n")),
+        Err(ManifestError::LibraryVersionsWithoutLibrary)
+    ));
+    let stray_script_api = Manifest::parse(&MANIFEST.replace(
+        "kinds = [\"plugin\"]",
+        "kinds = [\"plugin\"]\nscript_api = \">=0.1\"",
+    ))
+    .unwrap_err();
+    assert!(matches!(
+        stray_script_api,
+        ManifestError::StrayKey {
+            key: "script_api",
+            ..
+        }
+    ));
+    assert!(
+        stray_script_api
+            .to_string()
+            .contains("kinds don't hold `script` or `transform`"),
+        "{stray_script_api}"
+    );
+    let transform = SCRIPT_MANIFEST
+        .replace("script]", "transform]")
+        .replace("[script.args", "[transform.args")
+        .replace("\"script\"]", "\"transform\"]");
+    for bad_glob in ["/etc/passwd", "../a/*.kt", "a\\\\b/*.kt", "a/\\u0000*.kt"] {
+        let with_glob = transform.replace(
+            "[transform]\n",
+            &format!("[transform]\napplies_to = [\"{bad_glob}\"]\n"),
+        );
+        assert!(
+            matches!(
+                Manifest::parse(&with_glob),
+                Err(ManifestError::Precondition(_))
+            ),
+            "glob {bad_glob} should fail"
+        );
+    }
+}
+
+#[test]
+fn cancellation_precedes_zero_budget_and_concurrent_host_calls_are_deterministic() {
+    let cls = class("C", Vec::new(), Vec::new());
+    let ext = plugin(r#"    return [field("x", primitive_type("int"))]"#);
+    let zero = Budget {
+        ticks: 0,
+        heap_bytes: 0,
+    };
+    assert_eq!(
+        ext.members_within(&cls, zero, || true),
+        Err(vlie_ext_abi::CallError::Cancelled)
+    );
+
+    let mut host = StarlarkHost::default();
+    host.load_source(&ExtensionSource {
+        origin: ExtensionOrigin::Bundled,
+        manifest: MANIFEST.into(),
+        entry: r#"
+def m(cls):
+    return [field("x", primitive_type("int")), method("getX", primitive_type("int"))]
+PLUGIN = plugin(annotations = [], members = m)
+"#
+        .into(),
+    })
+    .unwrap();
+    // Duplicate id refuses before evaluating invalid Starlark.
+    assert!(matches!(
+        host.load_source(&ExtensionSource {
+            origin: ExtensionOrigin::Bundled,
+            manifest: MANIFEST.into(),
+            entry: "not valid starlark {{{".into(),
+        }),
+        Err(LoadError::DuplicateId(_))
+    ));
+
+    let host = std::sync::Arc::new(host);
+    let expected = host.evaluate("test", &cls, &|| false).unwrap();
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let host = std::sync::Arc::clone(&host);
+                let cls = cls.clone();
+                scope.spawn(move || host.evaluate("test", &cls, &|| false).unwrap())
+            })
+            .collect();
+        for handle in handles {
+            assert_eq!(handle.join().unwrap(), expected);
+        }
+    });
 }

@@ -2,7 +2,7 @@
 id: SPC-0333
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-31
 states: [REQ-1428, REQ-1429, REQ-1430, REQ-1432]
 ---
 
@@ -91,11 +91,12 @@ functions return `none`. Each checks cancellation before returning.
 `API_VERSION` follows SemVer. A minor version adds a field, a kind, a
 constructor or a host function; a major version may remove or rename
 one. `vlie_ext_abi::compatible(pack)` accepts the version a pack was
-built for when its major version equals `API_VERSION`'s and its minor
-version is not newer (`REQ-1432`). The patch version doesn't count. A
-newer minor version is refused because the pack may use a part this
-interface lacks, and an upgrade within a major version keeps every
-accepted pack accepted.
+built for when its major version equals `API_VERSION`'s, its minor
+version is not newer, and it carries no pre-release identifier
+(`REQ-1432`). The patch version doesn't count. A pre-release or newer
+minor version is refused because the pack may use a part this interface
+lacks, and an upgrade within a major version keeps every accepted pack
+accepted.
 
 A Starlark manifest states a SemVer range instead, which `SPC-0330`
 defines.
@@ -104,18 +105,19 @@ defines.
 
 `vlie-wasm` accepts binary components of at most 1 MiB and verifies the
 component bytes against their pinned SHA-256 digest before compilation.
-The binary reader refuses container nesting beyond 64 levels and
-structured expression nesting beyond 256 levels. Before compiling, the
-binary reader follows component values through definitions, arguments,
-exports, and lexical aliases with a bounded worklist. It counts the root
-instance and every expanded component and core instance declaration,
-including synthetic instances, and refuses more than 128 instances or 8
-MiB of expanded component input. It refuses an instantiation whose
-target cannot be resolved from the admitted binary. Wasmtime compiles
-each component with Cranelift and checks its imports against the
-WIT-generated linker before any start function runs. The linker admits
-only the two compatible `vlie:ext` interfaces and the functions above.
-It links no WASI implementation.
+The binary reader rejects core Wasm modules (`Encoding::Module`) before
+engine creation or cache lookup and refuses container nesting beyond 64
+levels and structured expression nesting beyond 256 levels. Before
+compiling, the binary reader follows component values through
+definitions, arguments, exports, and lexical aliases with a bounded
+worklist. It counts the root instance and every expanded component and
+core instance declaration, including synthetic instances, and refuses
+more than 128 instances or 8 MiB of expanded component input. It refuses
+an instantiation whose target cannot be resolved from the admitted
+binary. Wasmtime compiles each component with Cranelift and checks its
+imports against the WIT-generated linker before any start function runs.
+The linker admits only the two compatible `vlie:ext` interfaces and the
+functions above. It links no WASI implementation.
 
 One engine configuration enables fuel metering, NaN canonicalization and
 deterministic relaxed SIMD. Threads, shared memory, asynchronous
@@ -188,20 +190,23 @@ payload length) followed by the serialized component bytes from
 mode `0700` and cache files use mode `0600`; both reads and writes
 require the cache directory to be a non-symlink directory owned by the
 current effective UID with no group or world write bits
-(`mode & 0o022 == 0`), and reads open the entry with `O_NOFOLLOW` and
-verify that the opened descriptor is a regular file owned by the current
-effective UID with no group or world write bits. On all platforms, reads
-verify regular-file type, a 64 MiB cap, and the full envelope and
-payload SHA-256 before calling `unsafe { Component::deserialize }`.
-Deserialized components still pass import checking and linker
-pre-instantiation before admission. A missing, unreadable, non-regular,
-unsafe-permission, truncated, tampered, mismatched, or undeserializable
-entry falls back to compiling from the verified binary component and,
-when the cache directory is private and writable, rewrites the entry
-atomically by writing a temporary file in the same directory and
-renaming it into place. Refused components are never written to the
-cache, and cache write failures log a warning without failing pack
-admission.
+(`mode & 0o022 == 0`), and reads open the entry with
+`O_NOFOLLOW | O_NONBLOCK` and verify that the opened descriptor is a
+regular file owned by the current effective UID with no group or world
+write bits. On Windows, reads open with `FILE_FLAG_OPEN_REPARSE_POINT`
+and refuse reparse points while relying on the private `%LOCALAPPDATA%`
+directory permissions. On all platforms, reads and writes enforce a 64
+MiB cap (`MAX_CACHED_BYTES`), and reads verify regular-file type and the
+full envelope and payload SHA-256 before calling
+`unsafe { Component::deserialize }`. Deserialized components still pass
+import checking and linker pre-instantiation before admission. A
+missing, unreadable, non-regular, unsafe-permission, truncated,
+tampered, mismatched, or undeserializable entry falls back to compiling
+from the verified binary component and, when the cache directory is
+private and writable, rewrites the entry atomically by writing a
+temporary file in the same directory and renaming it into place. Refused
+components are never written to the cache, and cache write failures log
+a warning without failing pack admission.
 
 ## Failure paths
 
@@ -209,12 +214,14 @@ admission.
 duplicate identities, digest mismatches and unresolved or incompatible
 imports. A refusal names the pack and its reason, including the import
 on a link failure, and leaves previously admitted packs available. A
-call that exhausts fuel, passes a resource limit or traps returns a
-failure naming the pack and rule. Count-limit errors name the limited
-entity, and unexpected Wasmtime failures log their cause chain.
-Declaration analysis reports this failure as `J33058 ExtensionFailed` at
-the class name, with warning severity. A cancelled call unwinds on the
-host after its store has been dropped.
+call checks cancellation before looking up the pack id, and a call that
+exhausts fuel, passes a resource limit, exceeds store handle slots, or
+traps returns a failure naming the pack and rule. Count-limit and
+handle-limit errors name the limited entity, and unexpected Wasmtime
+failures log their cause chain. Declaration analysis reports this
+failure as `J33058 ExtensionFailed` at the class name, with warning
+severity. A cancelled call unwinds on the host after its store has been
+dropped.
 
 ## Verification
 
@@ -224,7 +231,7 @@ host after its store has been dropped.
 | The package version is `API_VERSION`                                               | `crates/vlie-ext-abi/tests/it/wit.rs`               |
 | The world's host functions are a pinned list, with no export                       | `crates/vlie-ext-abi/tests/it/wit.rs`               |
 | Same major and older minor accepted; newer minor or other major refused            | `crates/vlie-ext-abi/src/version.rs`                |
-| A change under `wit/` selects the `vlie-ext-abi` and `vlie-wasm` tests             | `crates/vlie-xtask/src/verify.rs`                   |
+| A change under `wit/` selects the `vlie-ext-abi` and `vlie-wasm` tests             | `crates/vlie-xtask/src/verify/scope/tests.rs`       |
 | Engine settings, store freshness, fuel accounting, limits, and cancellation        | `crates/vlie-wasm/src/tests.rs`                     |
 | Forbidden imports, tampered binaries, and the reviewed linker                      | `crates/vlie-wasm/src/tests.rs`                     |
 | Every semantic import checks cancellation and returns no answer when unavailable   | `crates/vlie-wasm/src/imports.rs`                   |

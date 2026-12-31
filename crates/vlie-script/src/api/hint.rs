@@ -79,7 +79,12 @@ fn no_attribute(owner: &str, attribute: &str) -> Option<String> {
             .collect(),
         "struct" => TYPES
             .iter()
-            .filter(|ty| ty.methods.is_empty() && ty.base.is_none())
+            .filter(|ty| {
+                ty.methods.is_empty()
+                    && ty.base.is_none()
+                    && ty.name != crate::syntax::NODE.name
+                    && ty.name != crate::diagnostic::DIAGNOSTIC.name
+            })
             .copied()
             .collect(),
         "namespace" => vec![&crate::arguments::ARG],

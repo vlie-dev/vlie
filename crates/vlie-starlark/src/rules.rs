@@ -71,12 +71,6 @@ impl RuleModule {
         &self.name
     }
 
-    /// The frozen Starlark module produced by evaluating the rule file.
-    #[must_use]
-    pub fn module(&self) -> &FrozenModule {
-        &self.module
-    }
-
     /// Sorted names of the top-level symbols exported by this rule file.
     #[must_use]
     pub fn exported_names(&self) -> Vec<SmolStr> {

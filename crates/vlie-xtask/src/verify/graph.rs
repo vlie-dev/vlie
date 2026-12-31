@@ -349,9 +349,10 @@ pub(super) mod tests {
         WorkspaceGraph::new(vec![
             package("vlie", &[]),
             package("vlie-script", &[]),
-            package("vlie-ext-abi", &[]),
+            package("vlie-java-ident", &[]),
+            package("vlie-ext-abi", &["vlie-java-ident"]),
             package("vlie-wasm", &["vlie-ext-abi"]),
-            package("vlie-common", &[]),
+            package("vlie-common", &["vlie-java-ident"]),
             package("vlie-parser", &["vlie-common"]),
             package("vlie-def", &["vlie-parser"]),
             package("vlie-lsp", &["vlie-def"]),

@@ -38,7 +38,7 @@ pub use engine::{Budget, Extension, LoadError};
 pub use host::{ExtensionOrigin, ExtensionSource, StarlarkHost};
 pub use manifest::{MANIFEST_FILE, Manifest, ManifestError, Stability};
 pub use rules::{BUNDLED_RULES, BundledRuleSource, RuleModule};
-pub use vlie_ext_abi::{CallError, PluginFailure};
+pub use vlie_ext_abi::PluginFailure;
 
 /// The sandbox a script's host evaluates in: the same parser bounds, dialect
 /// and limits a plugin's evaluation has (REQ-0780).

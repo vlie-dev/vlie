@@ -356,9 +356,9 @@ pub fn run_without_workspace(
     {
         return None;
     }
-    if !invocation.script.source.contains("api")
-        && !invocation.script.source.contains("skills")
-        && !invocation.script.source.contains("tx")
+    if !mentions_word(&invocation.script.source, "api")
+        && !mentions_word(&invocation.script.source, "skills")
+        && !mentions_word(&invocation.script.source, "tx")
     {
         return None;
     }
@@ -372,6 +372,24 @@ pub fn run_without_workspace(
         Attempt::Done(output) => Some(output),
         Attempt::NeedsWorkspace | Attempt::Changed { .. } => None,
     }
+}
+
+/// Whether `source` contains `word` bounded by non-identifier characters.
+fn mentions_word(source: &str, word: &str) -> bool {
+    let bytes = source.as_bytes();
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut start = 0;
+    while let Some(offset) = source[start..].find(word) {
+        let at = start + offset;
+        let end = at + word.len();
+        let left_ok = at == 0 || !is_ident(bytes[at - 1]);
+        let right_ok = end == bytes.len() || !is_ident(bytes[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        start = at + 1;
+    }
+    false
 }
 
 /// The analysis of no workspace, which no run asks.
@@ -404,6 +422,12 @@ fn attempt(
     snapshot: Snapshot,
     detached: bool,
 ) -> Attempt {
+    if cancelled.load(Ordering::Acquire) {
+        return Attempt::Done(RunOutput {
+            log: String::new(),
+            result: Err(ScriptError::Cancelled),
+        });
+    }
     let limits = invocation.limits;
     let stability = invocation.script.stability;
     let selection = match invocation
@@ -505,12 +529,12 @@ fn declared_schema(
         .build();
     Module::with_temp_heap(|module| {
         let mut eval = Evaluator::new(&module);
-        sandbox::limit(&mut eval, budget).map_err(failure)?;
+        sandbox::limit(&mut eval, budget).map_err(|over| failure(over, budget.ticks))?;
         eval.set_check_cancelled(Box::new(|| run.must_stop()));
         let evaluated = eval.eval_module(ast, &globals).map(|_| ());
         run.charge_items(eval.get_total_tick_count());
         evaluated.map_err(|e| match sandbox::budget_failure(&eval, budget) {
-            Some(over) => failure(over),
+            Some(over) => failure(over, budget.ticks),
             None => ScriptError::Declaration(format!(
                 "it is read before the script runs, so it may name only `arg` and the \
                  language's own functions: {e}"
@@ -584,7 +608,17 @@ fn evaluate<'v>(
     let globals = globals();
     let host = Host(Arc::clone(run));
     let mut eval = Evaluator::new(module);
-    sandbox::limit(&mut eval, budget).map_err(failure)?;
+    let main_budget = Budget {
+        ticks: budget.ticks.saturating_sub(run.charged_ticks()),
+        heap_bytes: budget.heap_bytes,
+    };
+    if main_budget.ticks == 0 && limits.ticks > 0 {
+        return Err(ScriptError::Ticks {
+            ticks: limits.ticks,
+            call: None,
+        });
+    }
+    sandbox::limit(&mut eval, main_budget).map_err(|over| failure(over, limits.ticks))?;
     eval.set_check_cancelled(Box::new(|| run.must_stop()));
     eval.set_print_handler(log);
     eval.extra = Some(&host);
@@ -606,14 +640,14 @@ fn evaluate<'v>(
     let args = arguments::alloc(run, heap, &schema, &values)?;
     let last = eval
         .eval_module(ast, &globals)
-        .map_err(|e| raised(&eval, run, budget, &e))?;
+        .map_err(|e| raised(&eval, run, main_budget, limits.ticks, &e))?;
     let value: Value<'v> = match module.get(MAIN) {
         Some(main) if top_level.context_main() => eval
             .eval_function(main, &[workspace, args], &[])
-            .map_err(|e| raised(&eval, run, budget, &e))?,
+            .map_err(|e| raised(&eval, run, main_budget, limits.ticks, &e))?,
         Some(main) => eval
             .eval_function(main, &[args], &[])
-            .map_err(|e| raised(&eval, run, budget, &e))?,
+            .map_err(|e| raised(&eval, run, main_budget, limits.ticks, &e))?,
         // A branch the script didn't take defines it.
         None if script.schema.is_some() || top_level.declares_args() => {
             return Err(without_main(script));
@@ -669,6 +703,15 @@ fn evaluate<'v>(
             ));
         }
         let gate_pending = staging && script.is_transform();
+        if let Some(over) = sandbox::budget_failure(&eval, main_budget) {
+            return Err(failure(over, limits.ticks));
+        }
+        if run.is_over_budget() {
+            return Err(ScriptError::Ticks {
+                ticks: limits.ticks,
+                call: None,
+            });
+        }
         // The gate may change the transaction, so it prepares what it admits.
         if staging
             && !gate_pending
@@ -688,8 +731,8 @@ fn evaluate<'v>(
             transaction_report: None,
         })
     });
-    if let Some(over) = sandbox::budget_failure(&eval, budget) {
-        return Err(failure(over));
+    if let Some(over) = sandbox::budget_failure(&eval, main_budget) {
+        return Err(failure(over, limits.ticks));
     }
     if run.is_over_budget() {
         return Err(ScriptError::Ticks {
@@ -706,10 +749,11 @@ fn raised(
     eval: &Evaluator<'_, '_, '_>,
     run: &Run,
     budget: Budget,
+    configured_ticks: u64,
     error: &starlark::Error,
 ) -> ScriptError {
     match sandbox::budget_failure(eval, budget) {
-        Some(over) => failure(over),
+        Some(over) => failure(over, configured_ticks),
         None => ScriptError::Raised(match api::hint(error, run.refused_by()) {
             Some(hint) => format!("{error}\n{hint}"),
             None => error.to_string(),
@@ -717,9 +761,12 @@ fn raised(
     }
 }
 
-fn failure(failure: PluginFailure) -> ScriptError {
+fn failure(failure: PluginFailure, configured_ticks: u64) -> ScriptError {
     match failure {
-        PluginFailure::StepBudget(ticks) => ScriptError::Ticks { ticks, call: None },
+        PluginFailure::StepBudget(_) => ScriptError::Ticks {
+            ticks: configured_ticks,
+            call: None,
+        },
         PluginFailure::HeapBudget(bytes) => ScriptError::Heap { bytes },
         PluginFailure::Error(text) | PluginFailure::Invalid(text) => ScriptError::Raised(text),
         // A run loads no plugin.

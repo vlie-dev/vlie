@@ -385,7 +385,7 @@ fn expanded_instantiations_are_bounded_before_compilation() {
         .to_string();
     assert!(message.contains("expanded instance count"), "{message}");
     assert!(
-        host.engine.is_none(),
+        host.engine().is_none(),
         "refuse before creating the compilation engine"
     );
     load(&mut host, "within-limit", &fixture(4)).unwrap();
@@ -502,7 +502,7 @@ fn repeated_component_input_is_bounded_before_compilation() {
         .unwrap_err()
         .to_string();
     assert!(result.contains("expanded component input"), "{result}");
-    assert!(host.engine.is_none());
+    assert!(host.engine().is_none());
 }
 
 fn run_counter(host: &WasmHost) -> Run<u32> {
@@ -643,7 +643,7 @@ fn truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry()
         .cache
         .as_ref()
         .unwrap()
-        .entry_path(first.engine.as_ref().unwrap(), &info.content_hash);
+        .entry_path(first.engine().unwrap(), &info.content_hash);
     let original = std::fs::read(&entry_path).unwrap();
     assert!(original.len() > 100);
 
@@ -687,6 +687,20 @@ fn truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry()
         .unwrap();
     assert_eq!(after_tamper.compilations(), 1);
     assert_eq!(run_counter(&after_tamper).result, Ok(17));
+
+    // Truncated header (< 80 bytes) and bad magic also fall back and are replaced.
+    for corrupt in [b"short".as_slice(), &[0u8; 100]] {
+        std::fs::write(&entry_path, corrupt).unwrap();
+        let mut after_corrupt = WasmHost::with_cache_dir(cache_dir.clone());
+        after_corrupt
+            .load(PackSource {
+                info: info.clone(),
+                version: Version::new(2, 0, 0),
+                bytes: &bytes,
+            })
+            .unwrap();
+        assert_eq!(after_corrupt.compilations(), 1);
+    }
 
     let mut after_tamper_repair = WasmHost::with_cache_dir(cache_dir);
     after_tamper_repair
@@ -734,9 +748,9 @@ fn refused_pack_is_never_cached_and_symlink_cache_entry_is_ignored() {
             .cache
             .as_ref()
             .unwrap()
-            .entry_path(seed.engine.as_ref().unwrap(), &info.content_hash);
+            .entry_path(seed.engine().unwrap(), &info.content_hash);
         let link_path = cache::DiskCache::new(cache_dir.clone())
-            .entry_path(seed.engine.as_ref().unwrap(), &info.content_hash);
+            .entry_path(seed.engine().unwrap(), &info.content_hash);
         std::os::unix::fs::symlink(&target_file, &link_path).unwrap();
 
         let mut symlink_host = WasmHost::with_cache_dir(cache_dir);
@@ -779,7 +793,7 @@ fn unreadable_mismatched_and_deserialization_error_cache_entries_fall_back() {
         bytes: &other_bytes,
     })
     .unwrap();
-    let eng = seed.engine.as_ref().unwrap();
+    let eng = seed.engine().unwrap();
     let cache_handle = seed.cache.as_ref().unwrap();
     let target_path = cache_handle.entry_path(eng, &info.content_hash);
     let other_path = cache_handle.entry_path(eng, &other_info.content_hash);
@@ -894,7 +908,7 @@ fn unsafe_and_unwritable_cache_directories_fail_closed() {
         .cache
         .as_ref()
         .unwrap()
-        .entry_path(seed.engine.as_ref().unwrap(), &info.content_hash);
+        .entry_path(seed.engine().unwrap(), &info.content_hash);
     std::fs::set_permissions(&entry_path, std::fs::Permissions::from_mode(0o666)).unwrap();
     let mut reload = WasmHost::with_cache_dir(cache_dir);
     reload
@@ -980,4 +994,86 @@ fn concurrent_cache_loads_never_observe_partial_files() {
             handle.join().unwrap();
         }
     });
+}
+
+#[test]
+fn core_module_duplicate_version_and_cancel_precedence_hold() {
+    let mut host = WasmHost::default();
+    let core_module = wat::parse_str("(module)").unwrap();
+    let core_err = host
+        .load(PackSource {
+            info: descriptor("core", &core_module),
+            version: Version::new(2, 0, 0),
+            bytes: &core_module,
+        })
+        .unwrap_err();
+    assert!(
+        matches!(core_err, LoadError::Component { ref reason, .. } if reason.contains("core module")),
+        "{core_err}"
+    );
+    assert!(
+        host.engine().is_none(),
+        "core module must be refused before creating an engine"
+    );
+
+    let bytes = wat::parse_str(REPEAT).unwrap();
+    let prerelease = Version::parse("2.0.0-alpha.1").unwrap();
+    assert!(matches!(
+        host.load(PackSource {
+            info: descriptor("pre", &bytes),
+            version: prerelease,
+            bytes: &bytes,
+        }),
+        Err(LoadError::Version(_, _))
+    ));
+    assert!(matches!(
+        host.load(PackSource {
+            info: descriptor("future", &bytes),
+            version: Version::new(2, 1, 0),
+            bytes: &bytes,
+        }),
+        Err(LoadError::Version(_, _))
+    ));
+
+    load(&mut host, "counter", REPEAT).unwrap();
+    assert!(matches!(
+        load(&mut host, "counter", REPEAT),
+        Err(LoadError::Duplicate(_))
+    ));
+
+    let empty_class = vlie_ext_abi::ClassDecl {
+        name: "C".into(),
+        kind: vlie_ext_abi::ClassKind::Class,
+        access: vlie_ext_abi::Access::Public,
+        modality: vlie_ext_abi::Modality::Open,
+        modifiers: Vec::new(),
+        annotations: Vec::new(),
+        type_params: Vec::new(),
+        fields: Vec::new(),
+        properties: Vec::new(),
+        record_components: Vec::new(),
+        constructors: Vec::new(),
+        methods: Vec::new(),
+        nested: Vec::new(),
+        enclosing: Vec::new(),
+        package: Default::default(),
+        imports: Vec::new(),
+        superclass: None,
+        interfaces: Vec::new(),
+        config: Vec::new(),
+    };
+    assert_eq!(
+        host.evaluate("missing", &empty_class, &|| true),
+        Err(CallError::Cancelled)
+    );
+    assert_eq!(
+        host.evaluate("missing", &empty_class, &|| false),
+        Err(CallError::Failed(PluginFailure::NotLoaded(
+            "missing".into()
+        )))
+    );
+    assert_eq!(
+        host.evaluate("counter", &empty_class, &|| false),
+        Ok(PluginOutput::default())
+    );
 }

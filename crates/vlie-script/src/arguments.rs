@@ -38,26 +38,54 @@ pub enum Arguments<'a> {
 
 impl Arguments<'_> {
     pub(crate) fn check(self, schema: &ArgSchema, run: &Run) -> Result<ArgValues, ScriptError> {
+        let has_paths = schema.args().iter().any(|decl| *decl.ty() == ArgType::Path);
         Ok(match self {
-            Arguments::Text(given) => schema.from_text(given)?,
-            Arguments::Json(given) => {
-                let mut given = given.clone();
-                for decl in schema
-                    .args()
-                    .iter()
-                    .filter(|decl| *decl.ty() == ArgType::Path)
-                {
-                    if let Some(value) = given.get_mut(decl.name())
-                        && let Some(path) = value.as_str()
-                    {
-                        *value = serde_json::Value::String(
-                            run.analysis()
-                                .argument_path(path)
-                                .map_err(|error| ScriptError::Raised(error.to_string()))?,
-                        );
-                    }
+            Arguments::Text(given) => {
+                if !has_paths {
+                    schema.from_text(given)?
+                } else {
+                    let translated: Vec<(String, String)> = given
+                        .iter()
+                        .map(|(name, value)| {
+                            let is_path = schema
+                                .args()
+                                .iter()
+                                .any(|decl| decl.name() == name && *decl.ty() == ArgType::Path);
+                            let value = if is_path {
+                                run.analysis()
+                                    .argument_path(value)
+                                    .map_err(|error| ScriptError::Raised(error.to_string()))?
+                            } else {
+                                value.clone()
+                            };
+                            Ok((name.clone(), value))
+                        })
+                        .collect::<Result<_, ScriptError>>()?;
+                    schema.from_text(&translated)?
                 }
-                schema.from_json(&given)?
+            }
+            Arguments::Json(given) => {
+                if !has_paths {
+                    schema.from_json(given)?
+                } else {
+                    let mut given = given.clone();
+                    for decl in schema
+                        .args()
+                        .iter()
+                        .filter(|decl| *decl.ty() == ArgType::Path)
+                    {
+                        if let Some(value) = given.get_mut(decl.name())
+                            && let Some(path) = value.as_str()
+                        {
+                            *value = serde_json::Value::String(
+                                run.analysis()
+                                    .argument_path(path)
+                                    .map_err(|error| ScriptError::Raised(error.to_string()))?,
+                            );
+                        }
+                    }
+                    schema.from_json(&given)?
+                }
             }
         })
     }
@@ -203,13 +231,6 @@ pub(crate) fn alloc<'v>(
                     .map_err(|error| ScriptError::Raised(error.to_string()))?;
                 heap.alloc(select(run, name, &target)?)
             }
-            ArgValue::Str(path) if *decl.ty() == ArgType::Path => {
-                let path = run
-                    .analysis()
-                    .argument_path(path)
-                    .map_err(|error| ScriptError::Raised(error.to_string()))?;
-                heap.alloc(path.as_str())
-            }
             ArgValue::Str(text) => heap.alloc(text.as_str()),
             ArgValue::Int(number) => heap.alloc(*number),
             ArgValue::Bool(flag) => Value::new_bool(*flag),
@@ -252,11 +273,21 @@ fn select(run: &Arc<Run>, name: &str, target: &str) -> Result<DeclarationValue, 
     match (keys.pop(), keys.len()) {
         (Some((_, key)), 0) => Ok(DeclarationValue::new(run, key)),
         (None, _) => Err(refused(format!("`{target}` selects no declaration"))),
-        (Some(_), others) => Err(refused(format!(
-            "`{target}` selects {} declarations, such as {}",
-            others + 1,
+        (Some(_), others) => {
+            let count = others + 1;
+            Err(refused(ambiguous_target_message(target, count, &targets)))
+        }
+    }
+}
+
+fn ambiguous_target_message(target: &str, count: usize, targets: &[String]) -> String {
+    if targets.is_empty() {
+        format!("`{target}` selects {count} declarations")
+    } else {
+        format!(
+            "`{target}` selects {count} declarations, such as {}",
             targets.join(", ")
-        ))),
+        )
     }
 }
 
@@ -469,3 +500,20 @@ pub(crate) const ARG_SPEC: Type = record(
     "arg.string(doc = \"What it is.\")",
     &[],
 );
+
+#[cfg(test)]
+mod tests {
+    use super::ambiguous_target_message;
+
+    #[test]
+    fn ambiguous_target_message_omits_examples_when_targets_empty() {
+        assert_eq!(
+            ambiguous_target_message("A", 2, &[]),
+            "`A` selects 2 declarations"
+        );
+        assert_eq!(
+            ambiguous_target_message("A", 2, &["`p.A`".to_owned(), "`q.A`".to_owned()]),
+            "`A` selects 2 declarations, such as `p.A`, `q.A`"
+        );
+    }
+}

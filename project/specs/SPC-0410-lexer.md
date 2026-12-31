@@ -2,7 +2,7 @@
 id: SPC-0410
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-1500,
@@ -208,13 +208,15 @@ Kotlin's `dollar_count` and comment-nesting stack).
   (ASCII fast path + Unicode Lu/Ll/Lt/Lm/Lo/Nl/Sc/Pc) and
   `is_java_identifier_part` (adds Nd/Mn/Mc and
   `is_java_identifier_ignorable`: `U+0000..=U+0008`, `U+000E..=U+001B`,
-  `U+007F..=U+009F`, and category Cf). Both live in
-  `crates/vlie-common/src/java_identifier.rs`, beside
-  `is_java_identifier`, which every other crate that checks a Java name
-  uses. Between tokens, `is_illegal_char` rejects NUL,
-  `U+0001..=U+0008`, `U+000B`, `U+000E..=U+001F`, and `U+007F` as
-  `ERROR` (`J00002`); form feed (`U+000C`) is whitespace, and a trailing
-  `Ctrl-Z` (`U+001A`) at EOF is ignored as `WHITESPACE` per JLS §3.5.
+  `U+007F..=U+009F`, and category Cf). These live in the layer `-1` leaf
+  crate `crates/vlie-java-ident/src/lib.rs` alongside
+  `is_java_identifier_chars` and are re-exported by `vlie-common` (as
+  `is_java_identifier` and the character predicates) and consumed by
+  `vlie-ext-abi` so every crate shares one JLS 3.8 implementation.
+  Between tokens, `is_illegal_char` rejects NUL, `U+0001..=U+0008`,
+  `U+000B`, `U+000E..=U+001F`, and `U+007F` as `ERROR` (`J00002`); form
+  feed (`U+000C`) is whitespace, and a trailing `Ctrl-Z` (`U+001A`) at
+  EOF is ignored as `WHITESPACE` per JLS §3.5.
 - **Whitespace, BOM, and comments**: `U+FEFF` becomes `BOM`; spaces,
   tabs, and `U+000C` become `WHITESPACE`; `\n`, `\r`, and `\r\n` become
   `NEWLINE`. `//` produces `LINE_COMMENT`; `/*` produces `BLOCK_COMMENT`

@@ -56,14 +56,14 @@ impl ArgType {
             "enum" => {
                 let values: Box<[SmolStr]> = values
                     .unwrap_or_default()
-                    .iter()
-                    .map(SmolStr::new)
+                    .into_iter()
+                    .map(SmolStr::from)
                     .collect();
-                let repeated = values
+                let mut seen = std::collections::BTreeSet::new();
+                let invalid = values
                     .iter()
-                    .enumerate()
-                    .any(|(i, value)| value.is_empty() || values[..i].contains(value));
-                if values.is_empty() || repeated {
+                    .any(|value| value.is_empty() || !seen.insert(value.as_str()));
+                if values.is_empty() || invalid {
                     return Err(ArgTypeError::EnumValues);
                 }
                 return Ok(ArgType::Enum(values));
@@ -300,10 +300,10 @@ pub struct ArgSchema(Box<[ArgDecl]>);
 pub type ArgValues = Vec<(SmolStr, ArgValue)>;
 
 impl ArgSchema {
-    /// The schema of `args`, whose names differ because both forms of the
-    /// declaration are maps.
+    /// The schema of `args`, sorted and deduplicated by name.
     pub fn new(mut args: Vec<ArgDecl>) -> ArgSchema {
         args.sort_by(|a, b| a.name.cmp(&b.name));
+        args.dedup_by(|a, b| a.name == b.name);
         ArgSchema(args.into())
     }
 
@@ -312,11 +312,10 @@ impl ArgSchema {
         &self.0
     }
 
-    fn find(&self, name: &str) -> Result<&ArgDecl, ArgError> {
+    fn find_index(&self, name: &str) -> Result<usize, ArgError> {
         self.0
-            .iter()
-            .find(|arg| arg.name == name)
-            .ok_or_else(|| ArgError::Unknown {
+            .binary_search_by(|arg| arg.name.as_str().cmp(name))
+            .map_err(|_| ArgError::Unknown {
                 name: name.to_owned(),
                 known: self.0.iter().map(|arg| arg.name.clone()).collect(),
             })
@@ -329,21 +328,38 @@ impl ArgSchema {
     ///
     /// Returns the first argument that doesn't match its declaration.
     pub fn from_text(&self, given: &[(String, String)]) -> Result<ArgValues, ArgError> {
-        let mut found: ArgValues = Vec::new();
+        enum Slot {
+            Value(ArgValue),
+            List(Vec<SmolStr>),
+        }
+        let mut slots: Vec<Option<Slot>> = (0..self.0.len()).map(|_| None).collect();
         for (name, text) in given {
-            let arg = self.find(name)?;
-            let value = arg.ty.check_text(text).ok_or_else(|| arg.invalid())?;
-            match found.iter_mut().find(|(known, _)| known == name) {
-                None => found.push((arg.name.clone(), value)),
-                Some((_, ArgValue::List(items))) => {
-                    let mut all = std::mem::take(items).into_vec();
-                    all.push(text.into());
-                    *items = all.into();
+            let index = self.find_index(name)?;
+            let arg = &self.0[index];
+            if arg.ty == ArgType::List {
+                match &mut slots[index] {
+                    None => slots[index] = Some(Slot::List(vec![SmolStr::new(text)])),
+                    Some(Slot::List(items)) => items.push(SmolStr::new(text)),
+                    Some(Slot::Value(_)) => return Err(ArgError::Repeated(arg.name.clone())),
                 }
-                Some(_) => return Err(ArgError::Repeated(arg.name.clone())),
+            } else {
+                let value = arg.ty.check_text(text).ok_or_else(|| arg.invalid())?;
+                if slots[index].is_some() {
+                    return Err(ArgError::Repeated(arg.name.clone()));
+                }
+                slots[index] = Some(Slot::Value(value));
             }
         }
-        self.complete(found)
+        let values = slots
+            .into_iter()
+            .map(|slot| {
+                slot.map(|slot| match slot {
+                    Slot::Value(value) => value,
+                    Slot::List(items) => ArgValue::List(items.into()),
+                })
+            })
+            .collect();
+        self.complete(values)
     }
 
     /// Checks a JSON object of values, as MCP gives them.
@@ -355,23 +371,24 @@ impl ArgSchema {
         &self,
         given: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<ArgValues, ArgError> {
-        let mut found: ArgValues = Vec::new();
+        let mut slots: Vec<Option<ArgValue>> = vec![None; self.0.len()];
         for (name, json) in given {
-            let arg = self.find(name)?;
+            let index = self.find_index(name)?;
+            let arg = &self.0[index];
             let value = arg.ty.check_json(json).ok_or_else(|| arg.invalid())?;
-            found.push((arg.name.clone(), value));
+            slots[index] = Some(value);
         }
-        self.complete(found)
+        self.complete(slots)
     }
 
-    /// Fills each argument `found` leaves out with its default.
-    fn complete(&self, mut found: ArgValues) -> Result<ArgValues, ArgError> {
+    /// Fills each argument `slots` leaves out with its default.
+    fn complete(&self, slots: Vec<Option<ArgValue>>) -> Result<ArgValues, ArgError> {
         self.0
             .iter()
-            .map(|arg| {
-                let given = found.iter().position(|(name, _)| *name == arg.name);
+            .zip(slots)
+            .map(|(arg, given)| {
                 let value = match given {
-                    Some(at) => found.swap_remove(at).1,
+                    Some(value) => value,
                     None => arg.default.clone().ok_or_else(|| ArgError::Missing {
                         name: arg.name.clone(),
                         expected: arg.ty.expected(),

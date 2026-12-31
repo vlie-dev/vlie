@@ -15,14 +15,24 @@
 //! mirror these types one to one (SPC-0333).
 //!
 //! The crate names no runtime, so each runtime converts its own values to
-//! and from these types: `vlie-starlark` does for Starlark.
+//! and from these types: `vlie-starlark` does for Starlark and `vlie-wasm`
+//! hosts the WebAssembly binding.
 //!
 //! # Testing
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | A pack is accepted when its major version is the interface's and its minor version is not newer. | a pure data structure or algorithm | REQ-1432 | `version::tests::a_pack_of_this_major_version_and_no_newer_minor_is_compatible` |
-//! | The WIT package and the Rust model describe the same types. | a pure data structure or algorithm | REQ-1432 | `tests/it/wit.rs::the_wit_types_mirror_the_rust_model` |
+//! | A pack is accepted when its major version is the interface's, its minor version is not newer, and it is not a pre-release. | a pure data structure or algorithm | REQ-1432 | `version::tests::a_pack_of_this_major_version_and_no_newer_minor_is_compatible` |
+//! | `compatible` checks against the declared `API_VERSION` across major, minor, patch, and pre-release boundaries. | a pure data structure or algorithm | REQ-1432 | `version::tests::compatible_compares_with_the_declared_interface_version` |
+//! | The WIT package and the Rust model describe the same types in the `types` interface. | a pure data structure or algorithm | REQ-1432 | `tests/it/wit.rs::the_wit_types_mirror_the_rust_model` |
+//! | The WIT package carries the declared `API_VERSION`. | a pure data structure or algorithm | REQ-1432 | `tests/it/wit.rs::the_wit_package_has_the_interface_version` |
+//! | The `pack` world imports only the reviewed `semantic` functions and exports nothing. | a pure data structure or algorithm | REQ-8815 | `tests/it/wit.rs::the_world_imports_the_semantic_functions_and_exports_nothing` |
+//! | Java identifier validation matches JLS 3.8 Unicode character classes and rejects keywords. | a pure data structure or algorithm | — | `tests::java_identifiers_follow_jls_character_classes` |
+//! | `FunctionKind` and `WildcardBound` string codecs round-trip every variant and refuse unknown names. | a pure data structure or algorithm | — | `tests::enum_string_codecs_round_trip` |
+//! | `ClassDecl::mentions_any` checks every member category and exits early on empty inputs. | a pure data structure or algorithm | — | `tests::mentions_any_checks_every_declaration_position` |
+//! | `FieldConstant` equality and hashing compare floating-point values by their bits. | a pure data structure or algorithm | — | `tests::field_constant_equality_and_hashing_agree` |
+//! | `NoExtensions` checks cancellation before reporting an unloaded extension. | concurrency or cancellation | — | `host::tests::no_extensions_checks_cancellation_before_not_loaded` |
+//! | `qualified_name_candidates` extracts sorted, deduplicated dotted tokens from extension sources. | a pure data structure or algorithm | — | `host::tests::qualified_name_candidates_extracts_dotted_tokens` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -158,6 +168,25 @@ pub enum FunctionKind {
     Reflective,
 }
 
+impl FunctionKind {
+    /// The spelling used by extensions.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Function => "function",
+            Self::Reflective => "reflective",
+        }
+    }
+
+    /// Parse a function kind supplied by an extension.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "function" => Some(Self::Function),
+            "reflective" => Some(Self::Reflective),
+            _ => None,
+        }
+    }
+}
+
 /// Whether a type admits `null`, as the source's annotations say.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Nullness {
@@ -192,6 +221,25 @@ impl Nullness {
 pub enum WildcardBound {
     Extends,
     Super,
+}
+
+impl WildcardBound {
+    /// The spelling used by extensions.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Extends => "extends",
+            Self::Super => "super",
+        }
+    }
+
+    /// Parse a wildcard bound supplied by an extension.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "extends" => Some(Self::Extends),
+            "super" => Some(Self::Super),
+            _ => None,
+        }
+    }
 }
 
 /// A type as the source writes it.
@@ -474,11 +522,23 @@ impl ClassDecl {
     /// or record components carries an annotation whose qualified name is among
     /// `names`: the classes a plugin is called for.
     pub fn mentions_any(&self, names: &[SmolStr]) -> bool {
-        let hit = |annotations: &[AnnotationDecl]| {
+        if names.is_empty() {
+            return false;
+        }
+        // Only build a set when `names` is large enough that repeated linear
+        // scans over annotations would cost more, and build it lazily on the
+        // first qualified annotation so unannotated classes allocate nothing.
+        let mut set: Option<std::collections::BTreeSet<&str>> = None;
+        let mut hit = |annotations: &[AnnotationDecl]| {
             annotations.iter().any(|a| {
-                a.qualified_name
-                    .as_ref()
-                    .is_some_and(|q| names.iter().any(|n| n == q))
+                a.qualified_name.as_deref().is_some_and(|q| {
+                    if names.len() <= 8 {
+                        names.iter().any(|n| n.as_str() == q)
+                    } else {
+                        set.get_or_insert_with(|| names.iter().map(SmolStr::as_str).collect())
+                            .contains(q)
+                    }
+                })
             })
         };
         hit(&self.annotations)
@@ -664,7 +724,7 @@ pub enum Fact {
     /// Set the modality, access, `static` or `final` of the class (`slot` `None`) or
     /// of its source field, property, method, constructor or nested type at `slot`.
     /// A field's `ty` is replaced, and `annotations` are appended to the
-    /// declaration (API 1.2).
+    /// declaration (API 1.2; `modality` and property slots added in API 2.0).
     Modify {
         slot: Option<u32>,
         modality: Option<Modality>,
@@ -725,72 +785,287 @@ pub enum LocalKind {
     Mutable,
 }
 
-/// Whether `name` is a Java identifier: a letter, `_` or `$`, then letters,
-/// digits, `_` or `$`, and no keyword. A plugin's names cross this check
-/// before they become declarations.
+/// Whether `name` is a Java identifier (JLS 3.8): a valid Java identifier
+/// start followed by valid Java identifier parts, neither `_` nor a keyword
+/// or literal. A plugin's names cross this check before they become
+/// declarations.
 pub fn is_java_identifier(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    (first.is_alphabetic() || first == '_' || first == '$')
-        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
-        && name != "_"
-        && !JAVA_KEYWORDS.contains(&name)
+    vlie_java_ident::is_java_identifier_chars(name) && name != "_" && !is_java_keyword(name)
 }
 
-const JAVA_KEYWORDS: &[&str] = &[
-    "abstract",
-    "assert",
-    "boolean",
-    "break",
-    "byte",
-    "case",
-    "catch",
-    "char",
-    "class",
-    "const",
-    "continue",
-    "default",
-    "do",
-    "double",
-    "else",
-    "enum",
-    "extends",
-    "final",
-    "finally",
-    "float",
-    "for",
-    "goto",
-    "if",
-    "implements",
-    "import",
-    "instanceof",
-    "int",
-    "interface",
-    "long",
-    "native",
-    "new",
-    "package",
-    "private",
-    "protected",
-    "public",
-    "return",
-    "short",
-    "static",
-    "strictfp",
-    "super",
-    "switch",
-    "synchronized",
-    "this",
-    "throw",
-    "throws",
-    "transient",
-    "try",
-    "void",
-    "volatile",
-    "while",
-    "true",
-    "false",
-    "null",
-];
+fn is_java_keyword(name: &str) -> bool {
+    matches!(
+        name,
+        "abstract"
+            | "assert"
+            | "boolean"
+            | "break"
+            | "byte"
+            | "case"
+            | "catch"
+            | "char"
+            | "class"
+            | "const"
+            | "continue"
+            | "default"
+            | "do"
+            | "double"
+            | "else"
+            | "enum"
+            | "extends"
+            | "false"
+            | "final"
+            | "finally"
+            | "float"
+            | "for"
+            | "goto"
+            | "if"
+            | "implements"
+            | "import"
+            | "instanceof"
+            | "int"
+            | "interface"
+            | "long"
+            | "native"
+            | "new"
+            | "null"
+            | "package"
+            | "private"
+            | "protected"
+            | "public"
+            | "return"
+            | "short"
+            | "static"
+            | "strictfp"
+            | "super"
+            | "switch"
+            | "synchronized"
+            | "this"
+            | "throw"
+            | "throws"
+            | "transient"
+            | "true"
+            | "try"
+            | "void"
+            | "volatile"
+            | "while"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+
+    use super::*;
+
+    fn hash_of<T: Hash>(value: &T) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        value.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    fn empty_class() -> ClassDecl {
+        ClassDecl {
+            name: "C".into(),
+            kind: ClassKind::Class,
+            access: Access::Public,
+            modality: Modality::Open,
+            modifiers: Vec::new(),
+            annotations: Vec::new(),
+            type_params: Vec::new(),
+            fields: Vec::new(),
+            properties: Vec::new(),
+            record_components: Vec::new(),
+            constructors: Vec::new(),
+            methods: Vec::new(),
+            nested: Vec::new(),
+            enclosing: Vec::new(),
+            package: SmolStr::default(),
+            imports: Vec::new(),
+            superclass: None,
+            interfaces: Vec::new(),
+            config: Vec::new(),
+        }
+    }
+
+    fn ann(qualified: Option<&str>) -> AnnotationDecl {
+        AnnotationDecl {
+            name: "A".into(),
+            qualified_name: qualified.map(SmolStr::new),
+            values: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn java_identifiers_follow_jls_character_classes() {
+        for valid in [
+            "a",
+            "$a_1",
+            "__init",
+            "\u{20ac}uro",
+            "\u{2160}x",
+            "a\u{0301}",
+            "\u{203f}x",
+            "a\u{200c}b",
+        ] {
+            assert!(is_java_identifier(valid), "should be valid: {valid:?}");
+        }
+        for invalid in [
+            "",
+            "_",
+            "1a",
+            "a-b",
+            "a.b",
+            "class",
+            "true",
+            "false",
+            "null",
+            "\u{24b6}",
+            "a\u{00b2}",
+            "a\u{00bd}",
+            "a\u{2460}",
+        ] {
+            assert!(
+                !is_java_identifier(invalid),
+                "should be invalid: {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn enum_string_codecs_round_trip() {
+        for access in [
+            Access::Public,
+            Access::Protected,
+            Access::Package,
+            Access::Internal,
+            Access::Private,
+        ] {
+            assert_eq!(Access::parse(access.as_str()), Some(access));
+        }
+        assert_eq!(Access::parse(""), None);
+        assert_eq!(Access::parse("PUBLIC"), None);
+
+        for modality in [
+            Modality::Final,
+            Modality::Open,
+            Modality::Abstract,
+            Modality::Sealed,
+        ] {
+            assert_eq!(Modality::parse(modality.as_str()), Some(modality));
+        }
+        assert_eq!(Modality::parse("unknown"), None);
+
+        for nullness in [Nullness::Unknown, Nullness::Nullable, Nullness::NotNull] {
+            assert_eq!(Nullness::parse(nullness.as_str()), Some(nullness));
+        }
+        assert_eq!(Nullness::parse("none"), None);
+
+        for kind in [FunctionKind::Function, FunctionKind::Reflective] {
+            assert_eq!(FunctionKind::parse(kind.as_str()), Some(kind));
+        }
+        assert_eq!(FunctionKind::parse("other"), None);
+
+        for bound in [WildcardBound::Extends, WildcardBound::Super] {
+            assert_eq!(WildcardBound::parse(bound.as_str()), Some(bound));
+        }
+        assert_eq!(WildcardBound::parse("in"), None);
+    }
+
+    #[test]
+    fn mentions_any_checks_every_declaration_position() {
+        let mut cls = empty_class();
+        cls.annotations.push(ann(Some("p.Hit")));
+        assert!(!cls.mentions_any(&[]));
+
+        // Large name list exercises the set path; small list exercises the slice path.
+        let many: Vec<SmolStr> = (0..12)
+            .map(|i| SmolStr::new(format!("p.Ann{i}")))
+            .chain([SmolStr::new("p.Hit")])
+            .collect();
+        let few = [SmolStr::new("p.Hit")];
+        for names in [&few[..], &many[..]] {
+            let mut on_class = empty_class();
+            on_class.annotations.push(ann(None));
+            assert!(!on_class.mentions_any(names));
+            on_class.annotations.push(ann(Some("p.Hit")));
+            assert!(on_class.mentions_any(names));
+
+            let mut on_field = empty_class();
+            on_field.fields.push(FieldDecl {
+                slot: 0,
+                name: "x".into(),
+                ty: Type::Other,
+                access: Access::Private,
+                modifiers: Vec::new(),
+                annotations: vec![ann(Some("p.Hit"))],
+                has_initializer: false,
+            });
+            assert!(on_field.mentions_any(names));
+
+            let mut on_prop = empty_class();
+            on_prop.properties.push(PropertyDecl {
+                slot: 0,
+                name: "x".into(),
+                ty: None,
+                receiver: None,
+                access: Access::Public,
+                modality: Modality::Final,
+                modifiers: Vec::new(),
+                annotations: vec![ann(Some("p.Hit"))],
+                is_var: false,
+                has_initializer: false,
+            });
+            assert!(on_prop.mentions_any(names));
+
+            let mut on_record = empty_class();
+            on_record.record_components.push(ParamDecl {
+                name: "x".into(),
+                ty: Type::Other,
+                annotations: vec![ann(Some("p.Hit"))],
+            });
+            assert!(on_record.mentions_any(names));
+
+            let mut on_method = empty_class();
+            on_method.methods.push(MethodDecl {
+                slot: 0,
+                name: "m".into(),
+                params: Vec::new(),
+                returns: None,
+                access: Access::Public,
+                modality: Modality::Open,
+                receiver: None,
+                modifiers: Vec::new(),
+                annotations: vec![ann(Some("p.Hit"))],
+                type_params: Vec::new(),
+                throws: Vec::new(),
+            });
+            assert!(on_method.mentions_any(names));
+
+            let mut on_ctor = empty_class();
+            on_ctor.constructors.push(ConstructorDecl {
+                slot: 0,
+                params: Vec::new(),
+                access: Access::Public,
+                annotations: vec![ann(Some("p.Hit"))],
+                type_params: Vec::new(),
+                throws: Vec::new(),
+            });
+            assert!(on_ctor.mentions_any(names));
+        }
+    }
+
+    #[test]
+    fn field_constant_equality_and_hashing_agree() {
+        let nan_f = FieldConstant::Float(f32::NAN);
+        let nan_d = FieldConstant::Double(f64::NAN);
+        assert_eq!(nan_f, nan_f.clone());
+        assert_eq!(hash_of(&nan_f), hash_of(&nan_f.clone()));
+        assert_eq!(nan_d, nan_d.clone());
+        assert_eq!(hash_of(&nan_d), hash_of(&nan_d.clone()));
+        assert_ne!(FieldConstant::Float(0.0), FieldConstant::Float(-0.0));
+        assert_ne!(FieldConstant::Double(0.0), FieldConstant::Double(-0.0));
+        assert_ne!(FieldConstant::Int(1), FieldConstant::Long(1));
+    }
+}

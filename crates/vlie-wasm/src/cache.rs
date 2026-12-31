@@ -39,7 +39,9 @@ const MAX_CACHED_BYTES: usize = 64 * 1024 * 1024;
 /// `wasmtime` version, and engine configuration hash.
 pub(crate) struct DiskCache {
     dir: PathBuf,
+    #[cfg(test)]
     wasmtime_version: Option<String>,
+    #[cfg(test)]
     engine_config_hash: Option<[u8; 32]>,
 }
 
@@ -48,7 +50,9 @@ impl DiskCache {
     pub(crate) fn new(dir: PathBuf) -> Self {
         Self {
             dir,
+            #[cfg(test)]
             wasmtime_version: None,
+            #[cfg(test)]
             engine_config_hash: None,
         }
     }
@@ -71,7 +75,8 @@ impl DiskCache {
     /// Return the on-disk path for a pack's cache entry under the given engine.
     #[cfg(test)]
     pub(crate) fn entry_path(&self, engine: &Engine, content_hash: &[u8; 32]) -> PathBuf {
-        let digest = self.entry_digest(engine, content_hash);
+        let config_hash = engine_config_hash(engine);
+        let digest = self.entry_digest(&config_hash, content_hash);
         self.entry_path_for_digest(&digest)
     }
 
@@ -84,7 +89,8 @@ impl DiskCache {
         content_hash: &[u8; 32],
         payload: &[u8],
     ) -> io::Result<()> {
-        let digest = self.entry_digest(engine, content_hash);
+        let config_hash = engine_config_hash(engine);
+        let digest = self.entry_digest(&config_hash, content_hash);
         let path = self.entry_path_for_digest(&digest);
         write_atomic(&self.dir, &path, &digest, payload)
     }
@@ -94,13 +100,23 @@ impl DiskCache {
     /// Returns `None` if the cache directory or entry is missing, unreadable,
     /// non-regular, not private to the current user, mismatched, truncated,
     /// tampered, or fails deserialization.
-    pub(crate) fn load(&self, engine: &Engine, content_hash: &[u8; 32]) -> Option<Component> {
-        let digest = self.entry_digest(engine, content_hash);
+    pub(crate) fn load(
+        &self,
+        engine: &Engine,
+        config_hash: &[u8; 32],
+        content_hash: &[u8; 32],
+    ) -> Option<Component> {
+        let digest = self.entry_digest(config_hash, content_hash);
         let path = self.entry_path_for_digest(&digest);
         let bytes = read_private_regular_file(&self.dir, &path)?;
-        let payload = parse_envelope(&bytes, &digest)?;
-        // SAFETY: `payload` comes from an `O_NOFOLLOW`, owner-writable-only file in a verified
-        // owner-writable-only cache dir whose envelope magic, key digest, length, and SHA-256 match.
+        let payload = parse_envelope(&path, &bytes, &digest)?;
+        // SAFETY: `payload` comes from a no-follow opened regular file in the
+        // private user cache directory (on Unix verified via `O_NOFOLLOW` +
+        // `fstat` as owned by `geteuid()` with `mode & 0o022 == 0` inside an
+        // owner-writable-only directory; on Windows opened with
+        // `FILE_FLAG_OPEN_REPARSE_POINT` and verified non-reparse) whose
+        // envelope magic, key digest, length, and SHA-256 all match the
+        // current engine configuration and pinned pack hash.
         let deserialized = unsafe { Component::deserialize(engine, payload) };
         match deserialized {
             Ok(component) => Some(component),
@@ -119,7 +135,12 @@ impl DiskCache {
     ///
     /// Failures are logged and ignored so an unwritable or unsafe cache
     /// directory never prevents a valid pack from loading.
-    pub(crate) fn store(&self, engine: &Engine, content_hash: &[u8; 32], component: &Component) {
+    pub(crate) fn store(
+        &self,
+        config_hash: &[u8; 32],
+        content_hash: &[u8; 32],
+        component: &Component,
+    ) {
         let payload = match component.serialize() {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -130,7 +151,7 @@ impl DiskCache {
                 return;
             }
         };
-        let digest = self.entry_digest(engine, content_hash);
+        let digest = self.entry_digest(config_hash, content_hash);
         let path = self.entry_path_for_digest(&digest);
         if let Err(error) = write_atomic(&self.dir, &path, &digest, &payload) {
             tracing::warn!(
@@ -141,15 +162,19 @@ impl DiskCache {
         }
     }
 
-    fn entry_digest(&self, engine: &Engine, content_hash: &[u8; 32]) -> [u8; 32] {
+    fn entry_digest(&self, config_hash: &[u8; 32], content_hash: &[u8; 32]) -> [u8; 32] {
+        #[cfg(test)]
         let version = self
             .wasmtime_version
             .as_deref()
             .unwrap_or_else(|| ModuleVersionStrategy::WasmtimeVersion.as_str());
-        let config_hash = self
-            .engine_config_hash
-            .unwrap_or_else(|| engine_config_hash(engine));
-        compute_entry_digest(content_hash, version, &config_hash)
+        #[cfg(not(test))]
+        let version = ModuleVersionStrategy::WasmtimeVersion.as_str();
+
+        #[cfg(test)]
+        let config_hash = self.engine_config_hash.as_ref().unwrap_or(config_hash);
+
+        compute_entry_digest(content_hash, version, config_hash)
     }
 
     fn entry_path_for_digest(&self, digest: &[u8; 32]) -> PathBuf {
@@ -251,6 +276,21 @@ fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
     if !file_meta.is_file() {
         return None;
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if !check_opened_windows_reparse(path, file_meta.file_attributes()) {
+            return None;
+        }
+    }
+    if file_meta.len() > max_bytes {
+        tracing::debug!(
+            path = %path.display(),
+            len = file_meta.len(),
+            "ignoring oversized WebAssembly cache entry"
+        );
+        return None;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -266,7 +306,7 @@ fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
     let capacity = usize::try_from(file_meta.len())
         .unwrap_or(0)
         .min(MAX_CACHED_BYTES);
-    let mut bytes = Vec::with_capacity(capacity);
+    let mut bytes = Vec::with_capacity(capacity.saturating_add(1));
     file.take(max_bytes.saturating_add(1))
         .read_to_end(&mut bytes)
         .ok()?;
@@ -282,9 +322,34 @@ fn open_no_follow(path: &Path) -> io::Result<fs::File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
+        // `O_NONBLOCK` prevents blocking if the path is swapped to a FIFO
+        // between `symlink_metadata` and `open`.
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
     options.open(path)
+}
+
+#[cfg(any(windows, test))]
+const WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+
+/// Returns `false` when an opened Windows file carries `FILE_ATTRIBUTE_REPARSE_POINT`,
+/// guarding against a symlink/reparse swap between `symlink_metadata` and `open`.
+#[cfg(any(windows, test))]
+fn check_opened_windows_reparse(path: &Path, file_attributes: u32) -> bool {
+    if (file_attributes & WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        tracing::debug!(
+            path = %path.display(),
+            "ignoring reparse-point WebAssembly cache entry"
+        );
+        return false;
+    }
+    true
 }
 
 #[cfg(unix)]
@@ -293,25 +358,52 @@ fn current_euid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-fn parse_envelope<'a>(bytes: &'a [u8], expected_digest: &[u8; 32]) -> Option<&'a [u8]> {
+fn parse_envelope<'a>(
+    path: &Path,
+    bytes: &'a [u8],
+    expected_digest: &[u8; 32],
+) -> Option<&'a [u8]> {
     if bytes.len() < HEADER_LEN {
+        tracing::debug!(
+            path = %path.display(),
+            len = bytes.len(),
+            "ignoring truncated WebAssembly cache envelope"
+        );
         return None;
     }
     let (header, payload) = bytes.split_at(HEADER_LEN);
     if &header[0..8] != MAGIC {
+        tracing::debug!(
+            path = %path.display(),
+            "ignoring WebAssembly cache entry with invalid magic"
+        );
         return None;
     }
     if &header[8..40] != expected_digest {
+        tracing::debug!(
+            path = %path.display(),
+            "ignoring WebAssembly cache entry with mismatched key digest"
+        );
         return None;
     }
     let expected_payload_hash = &header[40..72];
     let len_bytes: [u8; 8] = header[72..80].try_into().ok()?;
     let expected_len = u64::from_le_bytes(len_bytes);
     if u64::try_from(payload.len()).ok()? != expected_len {
+        tracing::debug!(
+            path = %path.display(),
+            expected_len,
+            actual_len = payload.len(),
+            "ignoring WebAssembly cache entry with mismatched payload length"
+        );
         return None;
     }
     let actual_payload_hash: [u8; 32] = Sha256::digest(payload).into();
     if actual_payload_hash.as_slice() != expected_payload_hash {
+        tracing::debug!(
+            path = %path.display(),
+            "ignoring WebAssembly cache entry with mismatched payload checksum"
+        );
         return None;
     }
     Some(payload)
@@ -323,6 +415,22 @@ fn write_atomic(
     entry_digest: &[u8; 32],
     payload: &[u8],
 ) -> io::Result<()> {
+    write_atomic_within(dir, path, entry_digest, payload, MAX_CACHED_BYTES)
+}
+
+fn write_atomic_within(
+    dir: &Path,
+    path: &Path,
+    entry_digest: &[u8; 32],
+    payload: &[u8],
+    max_bytes: usize,
+) -> io::Result<()> {
+    if HEADER_LEN.saturating_add(payload.len()) > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "compiled WebAssembly component exceeds the cache entry size limit",
+        ));
+    }
     create_cache_dir(dir)?;
     if !verify_private_cache_dir(dir) {
         return Err(io::Error::new(
@@ -331,6 +439,13 @@ fn write_atomic(
         ));
     }
     let mut temporary = NamedTempFile::new_in(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary
+            .as_file()
+            .set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
     let payload_hash: [u8; 32] = Sha256::digest(payload).into();
     let payload_len = u64::try_from(payload.len()).unwrap_or(u64::MAX);
     temporary.write_all(MAGIC)?;
@@ -374,5 +489,81 @@ impl Hasher for Sha256Hasher {
 
     fn write(&mut self, bytes: &[u8]) {
         self.0.update(bytes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_atomic_refuses_payload_over_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("entry.cwasm");
+        let err = write_atomic_within(dir.path(), &path, &[0u8; 32], &[1u8; 32], HEADER_LEN + 16)
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(!path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fifo_cache_entry_does_not_block_and_is_ignored() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let fifo = dir.path().join("pipe.cwasm");
+        let c_path = CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: `c_path` is a valid NUL-terminated path created in this temp dir.
+        let rc = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(rc, 0, "mkfifo failed: {}", io::Error::last_os_error());
+
+        // `open_no_follow` uses `O_NONBLOCK`, so opening a writerless FIFO
+        // returns immediately instead of hanging.
+        let opened = open_no_follow(&fifo).unwrap();
+        assert!(!opened.metadata().unwrap().is_file());
+        // `read_private_regular_file` refuses the FIFO and returns `None`.
+        assert!(read_private_regular_file(dir.path(), &fifo).is_none());
+    }
+
+    #[test]
+    fn windows_reparse_point_attribute_check_refuses_reparse_flag() {
+        let path = Path::new("entry.cwasm");
+        assert!(!check_opened_windows_reparse(
+            path,
+            WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT
+        ));
+        assert!(!check_opened_windows_reparse(
+            path,
+            WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT | 0x0020
+        ));
+        assert!(check_opened_windows_reparse(path, 0x0020));
+        assert!(check_opened_windows_reparse(path, 0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn opened_windows_reparse_point_is_refused() {
+        use std::os::windows::fs::MetadataExt;
+        use std::process::Command;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target_dir");
+        fs::create_dir(&target).unwrap();
+        let junction = dir.path().join("junction_entry");
+        // Directory junctions (`mklink /J`) require no symlink privileges on Windows.
+        let status = Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&target)
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J must succeed");
+        let opened = open_no_follow(&junction).unwrap();
+        let attrs = opened.metadata().unwrap().file_attributes();
+        assert!(!check_opened_windows_reparse(&junction, attrs));
     }
 }

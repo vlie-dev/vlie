@@ -64,11 +64,11 @@ fn problems(root: &Path) -> Result<Vec<String>> {
         .get("grammars")
         .and_then(Value::as_table)
         .context("pins.toml has no [grammars]")?;
+    let empty_grammars = Table::new();
     let grammars = extension
         .get("grammars")
         .and_then(Value::as_table)
-        .cloned()
-        .unwrap_or_default();
+        .unwrap_or(&empty_grammars);
 
     let names: BTreeSet<&String> = pins.keys().chain(grammars.keys()).collect();
     for name in names {
@@ -208,6 +208,18 @@ mod tests {
             found[0].contains("[grammars.kotlin] repository"),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn a_missing_pinned_grammar_fails() {
+        let scratch = copy();
+        let path = scratch.path().join("editors/zed/extension.toml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let without_kotlin = text.split("[grammars.kotlin]").next().unwrap();
+        std::fs::write(path, without_kotlin).unwrap();
+        let found = problems(scratch.path()).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("no [grammars.kotlin]"), "{found:?}");
     }
 
     #[test]

@@ -1043,3 +1043,51 @@ fn skills_are_available_without_a_workspace() {
     let unknown = run(&db, "skills('../../workspace/skills/evil')").expect_err("unknown skill");
     assert!(unknown.to_string().contains("see skills()"));
 }
+
+#[test]
+fn api_handles_nested_unions_case_insensitive_aliases_and_whole_word_offline_check() {
+    let db = fixture();
+    assert_eq!(answer(&db, "api('list[int | None]')[\"name\"]"), "int");
+    assert_eq!(answer(&db, "api('WS')[\"name\"]"), "workspace");
+    assert_eq!(
+        answer(
+            &db,
+            "api(struct(path = 'a', line = 1, column = 1, end_line = 1, end_column = 2))[\"name\"]"
+        ),
+        "Location"
+    );
+    // A plain struct sharing field names with custom StarlarkValue `Node` must stay `struct`.
+    assert_eq!(
+        answer(
+            &db,
+            "api(struct(kind = 'x', text = 'y', range = None, location = None))[\"name\"]"
+        ),
+        "struct"
+    );
+    // Substring-only identifiers containing `api`, `skills`, or `tx` must not
+    // trigger an offline run without a workspace, while scripts that actually
+    // call `api()` alongside such identifiers still succeed offline.
+    let never = AtomicBool::new(false);
+    for source in ["rapid = 1", "skillset = 1", "ctx_value = 1", "tx_value = 1"] {
+        let script = Script::text("inline", source);
+        let output = vlie_script::run_without_workspace(
+            invocation(&script, Limits::default()),
+            &never,
+            scripts(),
+        );
+        assert!(
+            output.is_none(),
+            "{source} must not run offline without a workspace"
+        );
+    }
+    for source in ["ctx_value = 1\napi()", "tx_value = 1\napi()"] {
+        let script = Script::text("inline", source);
+        let output = vlie_script::run_without_workspace(
+            invocation(&script, Limits::default()),
+            &never,
+            scripts(),
+        );
+        assert!(output.is_some(), "{source} should run offline");
+        assert!(text(output.unwrap()).is_ok(), "{source}");
+    }
+}

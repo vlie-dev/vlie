@@ -22,6 +22,22 @@ pub(super) enum MergeMode {
     Final,
 }
 
+/// Groups `FileEdit` entries targeting the same physical `FileId` in first-seen
+/// order, concatenating their edit lists.
+pub(super) fn group_file_edits(file_edits: Vec<FileEdit>) -> Vec<FileEdit> {
+    let mut grouped: Vec<FileEdit> = Vec::with_capacity(file_edits.len());
+    let mut indices: FxHashMap<FileId, usize> = FxHashMap::default();
+    for file in file_edits {
+        if let Some(&idx) = indices.get(&file.file) {
+            grouped[idx].edits.extend(file.edits);
+        } else {
+            indices.insert(file.file, grouped.len());
+            grouped.push(file);
+        }
+    }
+    grouped
+}
+
 pub(super) fn merge(
     run: &Run,
     db: &VlieDatabase,
@@ -31,12 +47,16 @@ pub(super) fn merge(
     mode: MergeMode,
 ) -> Result<RefactoringTransaction, String> {
     let mut tx = RefactoringTransaction::new("Script transform");
+    let mut file_indices: FxHashMap<FileId, usize> = FxHashMap::default();
     let mut provenance: FxHashMap<FileId, Vec<String>> = FxHashMap::default();
     let mut moves: FxHashMap<FileId, String> = FxHashMap::default();
     for primitive in primitives {
         tx.creates.extend(primitive.transaction.creates);
         tx.deletes.extend(primitive.transaction.deletes);
-        for mut file in primitive.transaction.file_edits {
+        // A single primitive may normalize edits from multiple compilation
+        // views of one physical file onto the same `FileId`; group them
+        // before checking overlaps against earlier primitives.
+        for mut file in group_file_edits(primitive.transaction.file_edits) {
             absorb_contained(&mut file.edits);
             file.edits
                 .sort_by_key(|edit| (edit.range.start(), edit.range.end()));
@@ -56,7 +76,8 @@ pub(super) fn merge(
                 ));
             }
             let owners = provenance.entry(file.file).or_default();
-            if let Some(existing) = tx.file_edits.iter_mut().find(|f| f.file == file.file) {
+            if let Some(&file_idx) = file_indices.get(&file.file) {
+                let existing = &mut tx.file_edits[file_idx];
                 for edit in &file.edits {
                     if let Some((index, previous)) = existing
                         .edits
@@ -84,6 +105,7 @@ pub(super) fn merge(
                     primitive.name.clone(),
                     file.edits.len(),
                 ));
+                file_indices.insert(file.file, tx.file_edits.len());
                 tx.file_edits.push(file);
             }
         }
@@ -111,6 +133,7 @@ pub(super) fn merge(
     for id in postprocess {
         let file = db.lookup_file(id).ok_or("the file is gone")?;
         let original = file.content(db);
+        let crlf = original.contains("\r\n");
         let mut text = tx
             .file_edits
             .iter()
@@ -120,6 +143,7 @@ pub(super) fn merge(
         if organize.contains(&id) {
             let block = ImportBlock::from_text(file.path(db), &text, file.language(db));
             if let Some((range, new_text)) = block.organize(&text, &[], options.imports) {
+                let new_text = match_line_endings(&new_text, crlf);
                 text = apply(
                     &text,
                     &[TextEdit {
@@ -130,13 +154,14 @@ pub(super) fn merge(
             }
         }
         if format.contains(&id) {
-            text = vlie_service::formatting::format_text(
+            let formatted = vlie_service::formatting::format_text(
                 file.path(db),
                 &text,
                 file.language(db),
                 &options,
             )
             .map_err(|error| error.to_string())?;
+            text = match_line_endings(&formatted, crlf);
         }
         tx.file_edits.retain(|edit| edit.file != id);
         if text != original.as_ref() {
@@ -241,6 +266,7 @@ fn organize_imports(run: &Run, db: &VlieDatabase, source: SourceFile, file: &mut
     }) {
         return;
     }
+    let crlf = text.contains("\r\n");
     let patched = apply(text, &selected);
     let suffix = text.len() - usize::from(range.end());
     let layout = run.analysis().format_options(db, file.file).imports;
@@ -250,6 +276,7 @@ fn organize_imports(run: &Run, db: &VlieDatabase, source: SourceFile, file: &mut
             if edit_range.start() >= range.start()
                 && usize::from(edit_range.end()) <= patched.len() - suffix =>
         {
+            let new_text = match_line_endings(&new_text, crlf);
             apply(
                 &patched,
                 &[TextEdit {
@@ -266,6 +293,22 @@ fn organize_imports(run: &Run, db: &VlieDatabase, source: SourceFile, file: &mut
         new_text: replacement.into(),
     });
     file.edits = other;
+}
+
+/// Converts LF-only generated text to CRLF when the target file uses CRLF.
+pub(super) fn match_line_endings(text: &str, crlf: bool) -> String {
+    if !crlf {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    for (i, ch) in text.char_indices() {
+        if ch == '\n' && (i == 0 || bytes[i - 1] != b'\r') {
+            out.push('\r');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -289,5 +332,83 @@ mod tests {
         ];
         absorb_contained(&mut edits);
         assert_eq!(edits, vec![outer, before, after]);
+    }
+
+    #[test]
+    fn merge_groups_and_deduplicates_multiple_file_edits_within_one_primitive() {
+        use crate::limits::Limits;
+        use crate::snapshot::{Analysis, Fixes, Snapshot};
+        use std::sync::Arc;
+        use vlie_common::{ContentHash, Language};
+        use vlie_salsa::TestDb;
+
+        struct Noop;
+        impl Analysis for Noop {
+            fn diagnostics(
+                &self,
+                _: &VlieDatabase,
+                _: &[FileId],
+                _: Fixes,
+            ) -> Option<Vec<serde_json::Value>> {
+                Some(Vec::new())
+            }
+        }
+
+        let mut db = TestDb::new();
+        let text = "class A { int x = 1; int y = 2; }\n";
+        let (_, file_id) = db.add_file_at("/w/A.java", text, Language::Java);
+        db.seal_workspace();
+        let hash = ContentHash::of(text);
+        let run = Run::new(
+            Snapshot {
+                db: db.db().clone(),
+                root: "/w".into(),
+                analysis: Arc::new(Noop),
+                scripts: crate::packaged_scripts(Vec::new),
+            },
+            vlie_starlark::Stability::Experimental,
+            Limits::default(),
+            false,
+            None,
+            None,
+        );
+        let edit_x = TextEdit {
+            range: TextRange::new(14.into(), 15.into()),
+            new_text: "a".into(),
+        };
+        let edit_y = TextEdit {
+            range: TextRange::new(25.into(), 26.into()),
+            new_text: "b".into(),
+        };
+        let tx = RefactoringTransaction {
+            label: "multi-view".into(),
+            file_edits: vec![
+                FileEdit {
+                    file: file_id,
+                    content_hash: hash,
+                    edits: vec![edit_x.clone()],
+                },
+                FileEdit {
+                    file: file_id,
+                    content_hash: hash,
+                    edits: vec![edit_x, edit_y],
+                },
+            ],
+            ..RefactoringTransaction::default()
+        };
+        let merged = merge(
+            &run,
+            db.db(),
+            vec![Primitive {
+                name: "rename".to_owned(),
+                transaction: tx,
+            }],
+            &FxHashSet::default(),
+            &FxHashSet::default(),
+            MergeMode::Preview,
+        )
+        .unwrap();
+        assert_eq!(merged.file_edits.len(), 1);
+        assert_eq!(merged.file_edits[0].edits.len(), 2);
     }
 }

@@ -2,7 +2,7 @@
 id: SPC-0350
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-31
 states:
   [
     REQ-1435,
@@ -117,9 +117,11 @@ at either boundary of a replacement are allowed.
 
 Disjoint edits in an existing import block are consolidated into a
 single replacement and ordered with `ImportBlock::organize` using the
-file's format settings, preserving the service's comment handling. The
-host organizes and formats selected files after unioning other staged
-edits. It validates the resulting transaction with
+file's format settings, preserving the service's comment handling and
+the file's CRLF or LF line endings. The host organizes and formats
+selected files after unioning other staged edits, preserving CRLF line
+endings across edits, imports, and formatting. It validates the
+resulting transaction with
 `RefactoringTransaction::validate_with_syntax` and checks file origins
 with `admit`. The default `validate` enables the syntax check. Each
 primitive's semantic checks consult the original snapshot. A dependent
@@ -195,15 +197,17 @@ turn, which refuses a target that changed on disk. A change of the
 workspace before the turn ends it with a conflict in place of the
 retries above.
 
-The gate validates the transaction and its origins again, normalizes
-compilation views to their physical files, and computes each resulting
-text from the original text and the merged edits. It calls
-`dependent_files` (SPC-0220) with each file's before and after text,
-including added and removed declarations. A move supplies a deletion and
-an addition at the new path. When the search reports a reason it cannot
-bound the dependents, the checked set includes every workspace file.
-Otherwise the set includes its result and every touched file, including
-every compilation view.
+The gate validates the transaction and its origins again, verifies that
+every created path's canonicalized target stays inside the canonical
+workspace root (blocking symlink escapes), normalizes compilation views
+to their physical files, and computes each resulting text from the
+original text and the merged edits. It calls `dependent_files`
+(SPC-0220) with each file's before and after text, including added and
+removed declarations. A move supplies a deletion and an addition at the
+new path. When the search reports a reason it cannot bound the
+dependents, the checked set includes every workspace file. Otherwise the
+set includes its result and every touched file, including every
+compilation view.
 
 The gate analyzes that set before and after installing the proposed
 texts as temporary VFS overlays in the same database via

@@ -4,6 +4,7 @@
 //! Loading a processor plugin and calling it under a budget (ADR-0686).
 
 use std::cell::Cell;
+use std::sync::OnceLock;
 
 use smol_str::SmolStr;
 use starlark::environment::{FrozenModule, Globals, LibraryExtension, Module};
@@ -28,7 +29,7 @@ const MAX_CALL_STACK: usize = 200;
 /// around it. The parser and the compiler recurse on a source's shape, so an
 /// unbounded chain (`1 + 1 + ...`, `[[[...]]]`) overflows the native stack
 /// and aborts the process, which no budget or `catch_unwind` contains.
-pub const MAX_EXPRESSION_DEPTH: usize = 500;
+pub(crate) const MAX_EXPRESSION_DEPTH: usize = 500;
 
 /// Refuses a `source` that nests deeper than [`MAX_EXPRESSION_DEPTH`], and an
 /// f-string, whose expressions the parser reads before it finds that
@@ -281,9 +282,9 @@ pub enum LoadError {
     Manifest(#[from] ManifestError),
     #[error("the extension holds no plugin")]
     NotPlugin,
-    #[error("the entry file is larger than {MAX_SOURCE_BYTES} bytes")]
+    #[error("the source is larger than {MAX_SOURCE_BYTES} bytes")]
     TooLarge,
-    #[error("the entry file nests more than {MAX_EXPRESSION_DEPTH} tokens deep")]
+    #[error("the source nests more than {MAX_EXPRESSION_DEPTH} tokens deep")]
     TooDeep,
 }
 
@@ -298,8 +299,6 @@ pub struct Extension {
     stripped_elements: Vec<SmolStr>,
     sneaky_throws_annotations: Vec<SmolStr>,
     members: OwnedFrozenValue,
-    // Keeps the heap `members` lives in.
-    _module: FrozenModule,
 }
 
 impl std::fmt::Debug for Extension {
@@ -311,8 +310,9 @@ impl std::fmt::Debug for Extension {
     }
 }
 
-pub(crate) fn globals() -> Globals {
-    Globals::extended_by(&[LibraryExtension::StructType])
+pub(crate) fn globals() -> &'static Globals {
+    static GLOBALS: OnceLock<Globals> = OnceLock::new();
+    GLOBALS.get_or_init(|| Globals::extended_by(&[LibraryExtension::StructType]))
 }
 
 /// One symbol plugin code can name: a host global or a public symbol of the
@@ -336,8 +336,8 @@ pub(crate) struct ExposedSymbol {
 /// does, and a prelude that doesn't load is an error, never a shorter list.
 #[cfg(test)]
 pub(crate) fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
-    let prelude = load_prelude()?;
-    Ok(symbols_of(&globals(), Some(&prelude)))
+    let prelude = prelude()?;
+    Ok(symbols_of(globals(), Some(prelude)))
 }
 
 /// Every symbol the host exposes to repository rule files: the sandboxed host
@@ -345,7 +345,7 @@ pub(crate) fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
 /// [`exposed_symbols`] so both sandbox checks cannot drift.
 #[cfg(test)]
 pub(crate) fn exposed_rule_symbols() -> Vec<ExposedSymbol> {
-    symbols_of(&globals(), None)
+    symbols_of(globals(), None)
 }
 
 #[cfg(test)]
@@ -487,11 +487,19 @@ pub(crate) fn evaluate_in(module: &Module<'_>, ast: AstModule) -> Result<(), Loa
     let mut eval = Evaluator::new(module);
     let budget = Budget::default();
     limit(&mut eval, budget).map_err(|e| LoadError::Starlark(e.to_string()))?;
-    match eval.eval_module(ast, &globals()) {
+    match eval.eval_module(ast, globals()) {
         Ok(_) => Ok(()),
         Err(_) if budget_failure(&eval, budget).is_some() => Err(LoadError::Budget),
         Err(e) => Err(LoadError::Starlark(e.to_string())),
     }
+}
+
+fn prelude() -> Result<&'static FrozenModule, LoadError> {
+    static LOADED: OnceLock<Result<FrozenModule, String>> = OnceLock::new();
+    LOADED
+        .get_or_init(|| load_prelude().map_err(|e| e.to_string()))
+        .as_ref()
+        .map_err(|e| LoadError::Starlark(e.clone()))
 }
 
 fn load_prelude() -> Result<FrozenModule, LoadError> {
@@ -546,8 +554,8 @@ impl Extension {
         // whether the manifest has one.
         let plugin_manifest = manifest.plugin.clone().ok_or(LoadError::NotPlugin)?;
         let ast = parse(&plugin_manifest.entry, source)?;
-        let prelude = load_prelude()?;
-        let frozen = evaluate(ast, &prelude)?;
+        let prelude = prelude()?;
+        let frozen = evaluate(ast, prelude)?;
         let plugin = frozen
             .get("PLUGIN")
             .map_err(|e| LoadError::NoPlugin(e.to_string()))?;
@@ -569,7 +577,6 @@ impl Extension {
             stripped_elements,
             sneaky_throws_annotations,
             members,
-            _module: frozen,
         })
     }
 
@@ -650,9 +657,10 @@ impl Extension {
     }
 
     /// What the plugin gives `class`, stopping it at `budget`, or when
-    /// `cancelled` answers `true`. The evaluator asks `cancelled` every
-    /// thousand ticks and when the call ends, from inside the plugin's
-    /// frames, so it must return rather than unwind.
+    /// `cancelled` answers `true`. The host checks `cancelled` before
+    /// starting, and the evaluator asks it every thousand ticks and when
+    /// the call ends, from inside the plugin's frames, so it must return
+    /// rather than unwind.
     ///
     /// # Errors
     ///
@@ -665,6 +673,9 @@ impl Extension {
         budget: Budget,
         cancelled: impl Fn() -> bool,
     ) -> Result<PluginOutput, CallError> {
+        if cancelled() {
+            return Err(CallError::Cancelled);
+        }
         let stopped_by_caller = Cell::new(false);
         Module::with_temp_heap(|module| {
             let mut eval = Evaluator::new(&module);
@@ -677,10 +688,7 @@ impl Extension {
                 stop
             }));
             let cls: Value<'_> = values::class_value(module.heap(), class);
-            // SAFETY: `self` owns the frozen heap `members` lives in, through
-            // `self.members`' owner and `self._module`, and outlives this call,
-            // so the value stays valid for every use the evaluation makes.
-            let function = unsafe { self.members.unchecked_frozen_value() }.to_value();
+            let function = module.heap().access_owned_frozen_value(&self.members);
             let result = eval.eval_function(function, &[cls], &[]);
             if stopped_by_caller.get() {
                 return Err(CallError::Cancelled);

@@ -531,9 +531,9 @@ impl ChangeScope {
         // Map changed crates to affected gold suites & meta tests.
         for krate in &changed_crates {
             match krate.as_str() {
-                "vlie-common" | "vlie-salsa" | "vlie-def" | "vlie-types" | "vlie-stubs"
-                | "vlie-hir" | "vlie-infer" | "vlie-analysis" | "vlie-gold" | "vlie-testsuite"
-                | "vlie-starlark" | "vlie-ext-abi" => {
+                "vlie-java-ident" | "vlie-common" | "vlie-salsa" | "vlie-def" | "vlie-types"
+                | "vlie-stubs" | "vlie-hir" | "vlie-infer" | "vlie-analysis" | "vlie-gold"
+                | "vlie-testsuite" | "vlie-starlark" | "vlie-ext-abi" => {
                     run_all_diagnostics = true;
                     run_meta_testsuite = true;
                     run_layers = true;

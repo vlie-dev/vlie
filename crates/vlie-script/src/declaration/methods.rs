@@ -118,10 +118,13 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
         #[starlark(require = named, default = 1000)] limit: i32,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        this.require_type("supertypes")?;
-        this.related("declaration.supertypes", limit, eval, |db, symbol| {
-            types(db, symbol, vlie_service::supertypes)
-        })
+        this.related_types(
+            "declaration.supertypes",
+            "supertypes",
+            limit,
+            eval,
+            vlie_service::supertypes,
+        )
     }
 
     /// Its direct subtypes.
@@ -130,10 +133,13 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
         #[starlark(require = named, default = 1000)] limit: i32,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
-        this.require_type("subtypes")?;
-        this.related("declaration.subtypes", limit, eval, |db, symbol| {
-            types(db, symbol, vlie_service::subtypes)
-        })
+        this.related_types(
+            "declaration.subtypes",
+            "subtypes",
+            limit,
+            eval,
+            vlie_service::subtypes,
+        )
     }
 
     /// The editor's hover text for its name.
@@ -185,22 +191,55 @@ fn types<'db>(
 }
 
 impl DeclarationValue {
-    pub(super) fn require_type(&self, call: &str) -> starlark::Result<()> {
+    /// Runs `supertypes` or `subtypes` in a single snapshot read (one write
+    /// turn on staged state), checking `limit` and freshness before querying.
+    fn related_types<'v>(
+        &self,
+        call: &'static str,
+        short_name: &'static str,
+        limit: i32,
+        eval: &Evaluator<'v, '_, '_>,
+        related: impl for<'db> FnOnce(
+            &'db dyn vlie_salsa::Db,
+            vlie_salsa::TypeId<'db>,
+        ) -> Vec<vlie_salsa::TypeId<'db>>,
+    ) -> starlark::Result<Value<'v>> {
+        let limit = Limit::new(limit)?;
+        let run = &self.run;
+        run.enter(call, eval)?;
         self.ensure_fresh()?;
-        let is_type = match self.key {
-            // An annotation and an import name a type.
-            Key::Part { .. } => self
-                .run
-                .read(|db| matches!(self.key.symbol(db), Some(DefKind::Type(_))))?,
-            _ => self.key.is_type(),
-        };
-        if is_type {
-            return Ok(());
+        enum Checked {
+            Ok(crate::paged::Page<Key>),
+            NotAType(Option<(smol_str::SmolStr, &'static str)>),
         }
-        let described = self.described()?;
-        Err(refuse(format!(
-            "`{call}` needs a type, and `{}` is a {}",
-            described.name, described.kind
-        )))
+        let outcome = run.read(|db| {
+            let symbol = self.key.symbol(db);
+            let is_type = match self.key {
+                Key::Part { .. } => matches!(symbol, Some(DefKind::Type(_))),
+                _ => self.key.is_type(),
+            };
+            if !is_type {
+                let described = self
+                    .described
+                    .get()
+                    .and_then(|found| found.as_deref().map(|d| (d.name.clone(), d.kind)))
+                    .or_else(|| super::describe(&self.key, db).map(|d| (d.name, d.kind)));
+                return Checked::NotAType(described);
+            }
+            let keys = symbol
+                .map(|symbol| types(db, &symbol, related))
+                .unwrap_or_default();
+            Checked::Ok(sorted_page(keys, limit, |key| key.order(run, db)))
+        })?;
+        match outcome {
+            Checked::Ok(page) => {
+                let heap = eval.heap();
+                Ok(page.alloc(run, heap, |key| heap.alloc(DeclarationValue::new(run, key))))
+            }
+            Checked::NotAType(Some((name, kind))) => Err(refuse(format!(
+                "`{short_name}` needs a type, and `{name}` is a {kind}"
+            ))),
+            Checked::NotAType(None) => Err(refuse("the declaration has no name")),
+        }
     }
 }

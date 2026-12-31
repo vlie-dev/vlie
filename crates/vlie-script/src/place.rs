@@ -60,7 +60,7 @@ impl Place {
         );
         let file = vlie_salsa::declaring_file(db, file.file_id(db));
         place.source = Some((file, range.start(), range.end()));
-        place.snapshot_version = run.staged_version();
+        place.snapshot_version = run.handle_version();
         place
     }
 
@@ -207,10 +207,15 @@ impl Position {
                 let found = fields.iter().find(|(field, _)| field.as_str() == name);
                 found.map(|(_, value)| value)
             };
-            if let Some(other) = field("path").and_then(Value::unpack_str)
-                && other != path
+            if let Some(path_field) = field("path")
+                && !path_field.is_none()
             {
-                return Err(refuse(format!("the location is in {other}, not in {path}")));
+                let Some(other) = path_field.unpack_str() else {
+                    return Err(invalid());
+                };
+                if other != path {
+                    return Err(refuse(format!("the location is in {other}, not in {path}")));
+                }
             }
             let line = field("line").and_then(number).ok_or_else(invalid)?;
             return match (field("column"), field("character")) {
@@ -243,27 +248,29 @@ impl Position {
         let lines = run.lines(db, file);
         let text: &str = file.content(db);
         let line = match self {
-            Position::Characters(line, _) => line - 1,
+            Position::Characters(line, _) => line.checked_sub(1)?,
             Position::Utf16(line, _) => line,
         };
         if line >= lines.line_count() {
             return None;
         }
         let start = lines.line_start(line);
+        let rest = text.get(start as usize..)?;
+        let content = rest.split('\n').next().unwrap_or(rest);
+        let content = content.strip_suffix('\r').unwrap_or(content);
         let bytes = match self {
-            Position::Utf16(_, column) => lines.from_utf16_col(text, line, column),
+            Position::Utf16(_, column) => lines.from_utf16_col_checked(text, line, column)?,
             Position::Characters(_, column) => {
-                let rest = text.get(start as usize..)?;
-                let content = rest.split('\n').next().unwrap_or(rest);
+                let index = (column as usize).checked_sub(1)?;
                 let at = content
                     .char_indices()
                     .map(|(at, _)| at)
                     .chain([content.len()])
-                    .nth(column as usize - 1)?;
+                    .nth(index)?;
                 u32::try_from(at).ok()?
             }
         };
-        Some(TextSize::from(start + bytes))
+        start.checked_add(bytes).map(TextSize::from)
     }
 }
 

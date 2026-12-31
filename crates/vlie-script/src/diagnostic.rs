@@ -150,19 +150,28 @@ impl Id {
 /// `vlie check --format json` prints them (REQ-0746).
 pub(crate) fn complete(run: &Run, held: &[(Arc<Json>, bool)]) -> starlark::Result<Vec<Json>> {
     let mut kept: Vec<(Option<Id>, &Arc<Json>, bool)> = Vec::new();
+    let mut seen_ids: rustc_hash::FxHashMap<Id, usize> = rustc_hash::FxHashMap::default();
     for (object, already_complete) in held {
-        let id = Id::of(object);
-        if !kept
+        if let Some(id) = Id::of(object) {
+            if let Some(&index) = seen_ids.get(&id) {
+                if *already_complete && !kept[index].2 {
+                    kept[index].1 = object;
+                    kept[index].2 = true;
+                }
+            } else {
+                seen_ids.insert(id.clone(), kept.len());
+                kept.push((Some(id), object, *already_complete));
+            }
+        } else if !kept
             .iter()
-            .any(|(other, same, _)| *other == id && *same == object)
+            .any(|(other, same, _)| other.is_none() && *same == object)
         {
-            kept.push((id, object, *already_complete));
+            kept.push((None, object, *already_complete));
         }
     }
     if kept.is_empty() {
         return Ok(Vec::new());
     }
-    run.charge("workspace.diagnostics")?;
     let incomplete: Vec<(Option<Id>, &Arc<Json>)> = kept
         .iter()
         .filter(|(_, _, already_complete)| !already_complete)
@@ -171,6 +180,7 @@ pub(crate) fn complete(run: &Run, held: &[(Arc<Json>, bool)]) -> starlark::Resul
     let mut whole: rustc_hash::FxHashMap<Id, Json> = if incomplete.is_empty() {
         rustc_hash::FxHashMap::default()
     } else {
+        run.charge("workspace.diagnostics")?;
         let found = run.analyze_selected(Fixes::Include, |db, _| {
             let files = files_of(run, db, &incomplete);
             (!files.is_empty()).then_some(files)
@@ -202,10 +212,10 @@ fn files_of(run: &Run, db: &VlieDatabase, kept: &[(Option<Id>, &Arc<Json>)]) -> 
         .iter()
         .filter_map(|(id, _)| Some(id.as_ref()?.file.as_str()))
         .collect();
-    let ids = db.workspace().map(|workspace| workspace.files(db).to_vec());
-    let mut found: Vec<(&str, FileId)> = ids
-        .unwrap_or_default()
+    let mut found: Vec<(&str, FileId)> = db
+        .workspace()
         .into_iter()
+        .flat_map(|workspace| workspace.files(db).iter().copied())
         .filter(|&id| vlie_salsa::declaring_file(db, id) == id)
         .filter_map(|id| Some((run.shown_path(db.lookup_file(id)?.path(db)), id)))
         .filter(|(path, _)| paths.contains(path))

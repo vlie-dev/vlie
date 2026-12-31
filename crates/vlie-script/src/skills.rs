@@ -19,6 +19,7 @@ struct Section {
     heading: String,
     context: String,
     body: &'static str,
+    api: Vec<String>,
 }
 
 struct Skill {
@@ -52,7 +53,9 @@ impl Catalog {
                 let (yaml, body) = rest.split_once("---\n").expect("invariant: skill body");
                 let metadata =
                     YamlLoader::load_from_str(yaml).expect("invariant: validated skill metadata");
-                let metadata = &metadata[0];
+                let metadata = metadata
+                    .first()
+                    .expect("invariant: validated skill metadata");
                 let description = metadata["description"]
                     .as_str()
                     .unwrap_or_default()
@@ -123,12 +126,14 @@ impl Catalog {
                     occurrence += 1;
                     section_path = format!("{base} ({occurrence})");
                 }
+                let section_body = &body[*start..end];
                 sections.push(Section {
                     name: name.to_owned(),
                     path: section_path,
                     heading: heading.to_owned(),
                     context: format!("{name} {} {}", skill.description, skill.keywords),
-                    body: &body[*start..end],
+                    body: section_body,
+                    api: api_calls(section_body),
                 });
             }
         }
@@ -226,7 +231,7 @@ impl Catalog {
                             "score": score,
                             "call": call(&section.path),
                             "path": section.path,
-                            "api": api_calls(section.body)
+                            "api": section.api
                         })
                     })
                     .collect::<Vec<_>>()

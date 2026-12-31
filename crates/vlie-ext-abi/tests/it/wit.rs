@@ -120,8 +120,20 @@ fn the_world_imports_the_semantic_functions_and_exports_nothing() {
             panic!("`pack` imports interfaces only, not {item:?}");
         };
         let interface = &resolve.interfaces[*id];
-        interfaces.push(interface.name.as_deref().expect("a named interface"));
+        let interface_name = interface.name.as_deref().expect("a named interface");
+        interfaces.push(interface_name);
+        if interface_name == "types" {
+            assert!(
+                interface.functions.is_empty(),
+                "`types` interface must declare no functions"
+            );
+        }
         for function in interface.functions.values() {
+            assert_eq!(
+                interface_name, "semantic",
+                "function `{}` belongs to `{interface_name}`, not `semantic`",
+                function.name
+            );
             let params: Vec<String> = function
                 .params
                 .iter()
@@ -146,6 +158,10 @@ fn the_world_imports_the_semantic_functions_and_exports_nothing() {
     assert_eq!(functions, IMPORTS);
 }
 
+/// The answer wrapper records declared in `interface semantic`; every other
+/// type belongs to `interface types`.
+const SEMANTIC_TYPES: &[&str] = &["type-answer", "types-answer", "annotations-answer"];
+
 /// Every type the WIT interfaces declare, by name.
 fn wit_types(resolve: &Resolve) -> BTreeMap<String, String> {
     let mut types = BTreeMap::new();
@@ -153,16 +169,25 @@ fn wit_types(resolve: &Resolve) -> BTreeMap<String, String> {
         let Some(name) = &def.name else {
             continue;
         };
-        assert!(
-            matches!(def.owner, TypeOwner::Interface(_)),
-            "`{name}` is declared outside an interface"
-        );
+        let TypeOwner::Interface(owner_id) = def.owner else {
+            panic!("`{name}` is declared outside an interface");
+        };
         // A `use` declares the same name again as an alias of the original.
         if let TypeDefKind::Type(Type::Id(target)) = def.kind
             && resolve.types[target].name.as_ref() == Some(name)
         {
             continue;
         }
+        let expected_interface = if SEMANTIC_TYPES.contains(&name.as_str()) {
+            "semantic"
+        } else {
+            "types"
+        };
+        assert_eq!(
+            resolve.interfaces[owner_id].name.as_deref(),
+            Some(expected_interface),
+            "`{name}` must be declared in `interface {expected_interface}`"
+        );
         let replaced = types.insert(name.clone(), shape(resolve, id));
         assert_eq!(replaced, None, "`{name}` is declared twice");
     }
@@ -253,8 +278,14 @@ fn rust_model() -> BTreeMap<String, String> {
                 syn::Item::Enum(item) if is_public(&item.vis) => bind_enum(&item, &mut model),
                 // A model type declared any other way would escape the check.
                 syn::Item::Union(_) | syn::Item::Type(_) | syn::Item::Mod(_) => {
+                    let allowed = match &item {
+                        syn::Item::Mod(module) => {
+                            module.content.is_none() || is_cfg_test(&module.attrs)
+                        }
+                        _ => false,
+                    };
                     assert!(
-                        matches!(&item, syn::Item::Mod(module) if module.content.is_none()),
+                        allowed,
                         "the check has no rendering for an item of {path:?}"
                     );
                 }
@@ -263,6 +294,15 @@ fn rust_model() -> BTreeMap<String, String> {
         }
     }
     model
+}
+
+fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        attr.path().is_ident("cfg")
+            && attr
+                .parse_args::<syn::Ident>()
+                .is_ok_and(|ident| ident == "test")
+    })
 }
 
 fn is_public(vis: &syn::Visibility) -> bool {
@@ -275,10 +315,19 @@ fn declare(model: &mut BTreeMap<String, String>, name: &str, shape: String) {
 }
 
 fn bind_struct(item: &syn::ItemStruct, model: &mut BTreeMap<String, String>) {
+    assert!(
+        item.generics.params.is_empty(),
+        "WIT model struct `{}` cannot have generic parameters",
+        item.ident
+    );
     let name = kebab(&item.ident.to_string());
     let shape = match &item.fields {
-        syn::Fields::Named(fields) => record(&name, fields),
+        syn::Fields::Named(fields) => record(&name, fields, true),
         syn::Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
+            assert!(
+                is_public(&fields.unnamed[0].vis),
+                "WIT model tuple struct `{name}` field must be public"
+            );
             format!("alias {}", bind_type(&fields.unnamed[0].ty))
         }
         _ => panic!("the check has no rendering for the struct `{name}`"),
@@ -286,11 +335,17 @@ fn bind_struct(item: &syn::ItemStruct, model: &mut BTreeMap<String, String>) {
     declare(model, &name, shape);
 }
 
-fn record(name: &str, fields: &syn::FieldsNamed) -> String {
+fn record(name: &str, fields: &syn::FieldsNamed, check_vis: bool) -> String {
     braced(
         "record",
         fields.named.iter().map(|field| {
             let ident = field.ident.as_ref().expect("a named field").to_string();
+            if check_vis {
+                assert!(
+                    is_public(&field.vis),
+                    "WIT model field `{name}.{ident}` must be public"
+                );
+            }
             let field_name = kebab(&ident);
             let mut ty = bind_type(&field.ty);
             // The one recursion through a container of the model's own types.
@@ -303,6 +358,11 @@ fn record(name: &str, fields: &syn::FieldsNamed) -> String {
 }
 
 fn bind_enum(item: &syn::ItemEnum, model: &mut BTreeMap<String, String>) {
+    assert!(
+        item.generics.params.is_empty(),
+        "WIT model enum `{}` cannot have generic parameters",
+        item.ident
+    );
     let name = kebab(&item.ident.to_string());
     let unit_only = item
         .variants
@@ -320,7 +380,7 @@ fn bind_enum(item: &syn::ItemEnum, model: &mut BTreeMap<String, String>) {
                 }
                 syn::Fields::Named(fields) => {
                     let payload = format!("{case}-{name}");
-                    declare(model, &payload, record(&payload, fields));
+                    declare(model, &payload, record(&payload, fields, false));
                     format!("{case}({payload})")
                 }
                 syn::Fields::Unnamed(_) => {

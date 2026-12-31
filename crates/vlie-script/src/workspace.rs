@@ -31,7 +31,7 @@ use crate::key::{self, Key};
 use crate::paged::{Limit, Page, sorted_page};
 use crate::place::Place;
 use crate::run::{Run, Stop, refuse, stopped};
-use crate::snapshot::{Fixes, OverlayError};
+use crate::snapshot::Fixes;
 
 /// The workspace a run reads.
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
@@ -116,12 +116,13 @@ pub(crate) fn matching_files(
     db: &VlieDatabase,
     globs: Option<&GlobSet>,
 ) -> Vec<SourceFile> {
-    let ids = db
-        .workspace()
-        .map(|workspace| workspace.files(db).to_vec())
-        .unwrap_or_default();
-    let mut found: Vec<SourceFile> = ids
-        .into_iter()
+    let Some(workspace) = db.workspace() else {
+        return Vec::new();
+    };
+    let mut found: Vec<SourceFile> = workspace
+        .files(db)
+        .iter()
+        .copied()
         .filter(|&id| vlie_salsa::declaring_file(db, id) == id)
         .filter_map(|id| db.lookup_file(id))
         .filter(|file| globs.is_none_or(|globs| globs.is_match(run.shown_path(file.path(db)))))
@@ -141,7 +142,7 @@ fn files(run: &Run, db: &VlieDatabase, globs: &GlobSet) -> Vec<SourceFile> {
 
 /// Unpacks the proposed overlays passed to `workspace.diagnostics`. Each entry
 /// must be a dict or struct with string `path` and `text` fields and no others.
-fn unpack_overlays(items: &[Value<'_>]) -> Result<Vec<(PathBuf, Arc<str>)>, OverlayError> {
+fn unpack_overlays(items: &[Value<'_>]) -> Result<Vec<(PathBuf, Arc<str>)>, String> {
     let mut overlays = Vec::with_capacity(items.len());
     for item in items {
         let mut path = None;
@@ -149,58 +150,43 @@ fn unpack_overlays(items: &[Value<'_>]) -> Result<Vec<(PathBuf, Arc<str>)>, Over
         if let Some(dict) = DictRef::from_value(*item) {
             for (key, value) in dict.iter() {
                 let Some(key) = key.unpack_str() else {
-                    return Err(OverlayError::Invalid(
-                        "each overlay must have string `path` and `text` fields".to_owned(),
-                    ));
+                    return Err("each overlay must have string `path` and `text` fields".to_owned());
                 };
                 let Some(value) = value.unpack_str() else {
-                    return Err(OverlayError::Invalid(format!(
-                        "overlay `{key}` must be a string"
-                    )));
+                    return Err(format!("overlay `{key}` must be a string"));
                 };
                 match key {
                     "path" => path = Some(value),
                     "text" => text = Some(value),
                     other => {
-                        return Err(OverlayError::Invalid(format!(
-                            "unknown overlay field `{other}`"
-                        )));
+                        return Err(format!("unknown overlay field `{other}`"));
                     }
                 }
             }
         } else if let Some(fields) = StructRef::from_value(*item) {
             for (key, value) in fields.iter() {
                 let Some(value) = value.unpack_str() else {
-                    return Err(OverlayError::Invalid(format!(
-                        "overlay `{}` must be a string",
-                        key.as_str()
-                    )));
+                    return Err(format!("overlay `{}` must be a string", key.as_str()));
                 };
                 match key.as_str() {
                     "path" => path = Some(value),
                     "text" => text = Some(value),
                     other => {
-                        return Err(OverlayError::Invalid(format!(
-                            "unknown overlay field `{other}`"
-                        )));
+                        return Err(format!("unknown overlay field `{other}`"));
                     }
                 }
             }
         } else {
-            return Err(OverlayError::Invalid(format!(
+            return Err(format!(
                 "each overlay must be a dict or struct with `path` and `text`, not `{}`",
                 item.get_type()
-            )));
+            ));
         }
         let Some(path) = path else {
-            return Err(OverlayError::Invalid(
-                "overlay is missing `path`".to_owned(),
-            ));
+            return Err("overlay is missing `path`".to_owned());
         };
         let Some(text) = text else {
-            return Err(OverlayError::Invalid(
-                "overlay is missing `text`".to_owned(),
-            ));
+            return Err("overlay is missing `text`".to_owned());
         };
         overlays.push((PathBuf::from(path), Arc::from(text)));
     }
@@ -336,11 +322,10 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
         run.enter("workspace.diagnostics", eval)?;
         let overlays = match unpack_overlays(&overlays.items) {
             Ok(overlays) => overlays,
-            Err(OverlayError::Invalid(message)) => {
+            Err(message) => {
                 run.stop(Stop::InvalidOverlay(message));
                 return Err(stopped());
             }
-            Err(other) => return Err(refuse(other.to_string())),
         };
         if !overlays.is_empty() {
             if run.selection.is_some() {
@@ -360,6 +345,9 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
         }
         let found = run.analyze_selected(Fixes::Omit, |db, _| {
             let found = self::files(run, db, &globs);
+            if found.is_empty() && (has_paths || run.selection.is_some()) {
+                return None;
+            }
             let ids = found.iter().map(|file| file.file_id(db)).collect();
             Some(run.analysis().checked(db, ids))
         })?;
@@ -398,15 +386,7 @@ pub(crate) fn globals(builder: &mut GlobalsBuilder) {
                 }));
             }
             edits.sort();
-            let mut moves: Vec<(String, String)> = edit
-                .moves
-                .iter()
-                .filter_map(|(file, new_name)| {
-                    let file = db.lookup_file(*file)?;
-                    Some((run.shown_path(file.path(db)).to_owned(), new_name.clone()))
-                })
-                .collect();
-            moves.sort();
+            let moves = collect_preview_moves(run, db, &edit.moves)?;
             Ok((edits, moves))
         })?;
         let (edits, moves) = renamed.map_err(|reason: String| refuse(reason))?;
@@ -435,6 +415,20 @@ pub(crate) fn globals(builder: &mut GlobalsBuilder) {
             ("truncated", Value::new_bool(truncated)),
         ])))
     }
+}
+
+fn collect_preview_moves(
+    run: &Run,
+    db: &VlieDatabase,
+    moves: &[(vlie_common::FileId, String)],
+) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::with_capacity(moves.len());
+    for (file, new_name) in moves {
+        let file = db.lookup_file(*file).ok_or("the file is gone")?;
+        out.push((run.shown_path(file.path(db)).to_owned(), new_name.clone()));
+    }
+    out.sort();
+    Ok(out)
 }
 
 /// The declaration of `workspace`.
@@ -690,3 +684,49 @@ pub(crate) const FILE_MOVE: Type = record(
         field("new_name", "str", "Its new file name."),
     ],
 );
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use vlie_common::FileId;
+    use vlie_salsa::VlieDatabase;
+
+    use super::collect_preview_moves;
+    use crate::limits::Limits;
+    use crate::run::Run;
+    use crate::snapshot::{Analysis, Fixes, Snapshot};
+
+    struct EmptyAnalysis;
+    impl Analysis for EmptyAnalysis {
+        fn diagnostics(
+            &self,
+            _: &VlieDatabase,
+            _: &[FileId],
+            _: Fixes,
+        ) -> Option<Vec<serde_json::Value>> {
+            Some(Vec::new())
+        }
+    }
+
+    #[test]
+    fn collect_preview_moves_errors_on_missing_file() {
+        let db = VlieDatabase::default();
+        let run = Run::new(
+            Snapshot {
+                db: db.clone(),
+                root: "/w".into(),
+                analysis: Arc::new(EmptyAnalysis),
+                scripts: crate::packaged_scripts(Vec::new),
+            },
+            vlie_starlark::Stability::Experimental,
+            Limits::default(),
+            false,
+            None,
+            None,
+        );
+        let err = collect_preview_moves(&run, &db, &[(FileId::new(99), "New.java".to_owned())])
+            .unwrap_err();
+        assert_eq!(err, "the file is gone");
+    }
+}

@@ -454,3 +454,59 @@ fn semantic_gate_delta_counts_fixed_and_renders_introduced() {
     assert_eq!(delta.fixed, 1);
     assert!(delta.introduced.is_empty(), "{delta:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn semantic_gate_rejects_created_file_escaping_root_through_symlink() {
+    use std::os::unix::fs::symlink;
+
+    struct RemoveDir(std::path::PathBuf);
+    impl Drop for RemoveDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let base = std::env::temp_dir().join(format!("vlie-semgate-symlink-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let _cleanup = RemoveDir(base.clone());
+    let root = base.join("ws");
+    let outside = base.join("outside");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    symlink(&outside, root.join("link")).unwrap();
+
+    let mut vfs = Vfs::new();
+    let mut db = TestDb::new();
+    let file_path = root.join("A.java");
+    std::fs::write(&file_path, "class A {}").unwrap();
+    let id = vfs.intern_file(&file_path, FileLanguage::Java);
+    vfs.set_overlay(id, "class A {}");
+    db.add_file_at(
+        &vlie_common::logical_path(&file_path),
+        "class A {}",
+        vlie_common::Language::Java,
+    );
+    db.seal_workspace();
+    db.db_mut()
+        .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+
+    let mut tx = RefactoringTransaction::new("escape via symlink");
+    tx.creates.push((
+        vlie_common::logical_path(&root.join("link/Escape.java")).to_string(),
+        "class Escape {}".to_owned(),
+    ));
+    let gate = SemanticGate {
+        root: &root,
+        vfs: &vfs,
+        layout: &SourceLayout::default(),
+        config: None,
+        jobs: Jobs::Serial,
+        deadline: None,
+    };
+    let error = gate
+        .validate_for_write(&mut db, &tx, || false)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("outside the workspace"), "{error}");
+}

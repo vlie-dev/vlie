@@ -15,9 +15,11 @@ fn main() -> std::io::Result<()> {
         if !name.starts_with("vlie-") || !entry.file_type()?.is_dir() {
             continue;
         }
+        println!("cargo:rerun-if-changed={}", entry.path().display());
         files.push(format!("{name}/SKILL.md"));
         let references = entry.path().join("references");
         if references.is_dir() {
+            println!("cargo:rerun-if-changed={}", references.display());
             for reference in fs::read_dir(references)? {
                 let reference = reference?;
                 if reference.file_type()?.is_file()
@@ -34,7 +36,9 @@ fn main() -> std::io::Result<()> {
     files.sort();
     let mut generated = String::from("&[\n");
     for file in files {
-        let text = fs::read_to_string(root.join(&file))?.replace("\r\n", "\n");
+        let full = root.join(&file);
+        println!("cargo:rerun-if-changed={}", full.display());
+        let text = fs::read_to_string(full)?.replace("\r\n", "\n");
         writeln!(generated, "({file:?}, {text:?}),")
             .expect("invariant: writing to String succeeds");
     }
