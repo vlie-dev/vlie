@@ -375,6 +375,65 @@ fn only_one_action_installs_mise_and_its_tools() -> Result<()> {
     Ok(())
 }
 
+/// mise builds a `cargo:` tool with Rust and `sccache`, and an `npm:` one with
+/// Node.js. It refuses to install the tool before those, as `mise.toml`
+/// configures them. A job that no pull request starts would fail only later.
+#[test]
+fn a_tool_is_installed_after_what_builds_it() -> Result<()> {
+    fn lists<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
+        match value {
+            Value::Object(fields) => {
+                for (key, value) in fields {
+                    match value.as_str() {
+                        Some(tools) if key == "tools" => found.push(tools),
+                        _ => lists(value, found),
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| lists(item, found)),
+            _ => {}
+        }
+    }
+    fn missing(tools: &str) -> Vec<String> {
+        let tools: Vec<_> = tools.split_whitespace().collect();
+        let mut missing = Vec::new();
+        for (index, tool) in tools.iter().enumerate() {
+            let builders: &[&str] = match tool.split_once(':') {
+                Some(("cargo", _)) => &["rust", "sccache"],
+                Some(("npm", _)) => &["node"],
+                _ => &[],
+            };
+            for builder in builders {
+                if !tools[..index].contains(builder) {
+                    missing.push(format!("{tool} needs {builder} before it"));
+                }
+            }
+        }
+        missing
+    }
+    assert_eq!(missing("rust sccache cargo:a node npm:b java"), [""; 0]);
+    assert_eq!(
+        missing("rust cargo:a sccache"),
+        ["cargo:a needs sccache before it"]
+    );
+    assert_eq!(missing("npm:b node"), ["npm:b needs node before it"]);
+
+    let mut problems = Vec::new();
+    let mut built = 0;
+    for definition in definitions()? {
+        let mut found = Vec::new();
+        lists(&definition.value, &mut found);
+        for tools in found {
+            built += tools.matches("cargo:").count() + tools.matches("npm:").count();
+            let missing = missing(tools).into_iter();
+            problems.extend(missing.map(|what| format!("{}: {what}", definition.path)));
+        }
+    }
+    assert!(built > 1, "the scan finds the tools that mise builds");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    Ok(())
+}
+
 /// GitHub lists the workflows by name, so the start of a name puts those of one
 /// kind together. The three pipelines come under their own names.
 #[test]

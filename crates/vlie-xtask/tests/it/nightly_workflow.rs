@@ -155,14 +155,6 @@ fn a_night_builds_each_release_binary_once() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn the_extension_manifest_is_fuzzed_once() -> Result<()> {
-    let nightly = parse("nightly")?;
-    assert_eq!(nightly["jobs"]["code-checks"]["with"]["fuzz"], false);
-    assert!(read("fuzz")?.contains("- target: extension_manifest"));
-    Ok(())
-}
-
 /// Figures compare only between machines of one class.
 #[test]
 fn every_benchmark_names_its_class_of_runner() -> Result<()> {

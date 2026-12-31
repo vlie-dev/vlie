@@ -16,13 +16,14 @@ use super::{jobs, needs, parse};
 use crate::support::{prepend_path, sha256_hex};
 
 /// The parts whose failure doesn't stop the publication: the comparisons with
-/// the compilers and the performance measurements.
-const MAY_FAIL: [&str; 6] = [
+/// the compilers, the performance measurements and the fuzzing.
+const MAY_FAIL: [&str; 7] = [
     "corpora",
     "oracle",
     "lsp-budgets",
     "kotlin-probes",
     "first-use",
+    "fuzz",
     "memory",
 ];
 
@@ -197,7 +198,7 @@ fn prune_deletes_only_nightly_builds_past_the_newest_seven() -> Result<()> {
 /// The report fails with every part, and names the ones that its failures come
 /// from.
 #[test]
-fn only_a_comparison_or_a_measurement_may_fail() -> Result<()> {
+fn only_a_comparison_a_measurement_or_the_fuzzing_may_fail() -> Result<()> {
     let github = GitHub::new(&[(1, "v1.0.0")], &[])?;
     let yes = |failed: &str| ("true".to_owned(), failed.to_owned());
     let no = ("false".to_owned(), String::new());
@@ -206,7 +207,7 @@ fn only_a_comparison_or_a_measurement_may_fail() -> Result<()> {
     let report = [("report", "failure")];
     assert_eq!(github.decide(&report, "memory")?, yes("memory=failed"));
     // It fails for itself, or for a test, or it broke before it named a part.
-    for from in ["report", "memory report", "fuzz memory", ""] {
+    for from in ["report", "memory report", "guide memory", ""] {
         assert_eq!(github.decide(&report, from)?, no, "{from}");
     }
     for result in ["cancelled", "skipped"] {
@@ -237,8 +238,9 @@ fn only_a_comparison_or_a_measurement_may_fail() -> Result<()> {
     Ok(())
 }
 
-/// What the report writes about a night decides the publication: a measurement
-/// or a comparison may fail, and a report that can't vouch for the run stops it.
+/// What the report writes about a night decides the publication: a measurement,
+/// a comparison or the fuzzing may fail, and a report that can't vouch for the
+/// run stops it.
 #[test]
 fn a_broken_report_stops_the_publication_and_a_missed_budget_does_not() -> Result<()> {
     let nightly = parse("nightly")?;
@@ -293,7 +295,7 @@ fn a_broken_report_stops_the_publication_and_a_missed_budget_does_not() -> Resul
         let results = [&failed[..], &[("report", "failure")]].concat();
         Ok((github.decide(&results, &from)?.0, from))
     };
-    let parts = "corpora first-use kotlin-probes lsp-budgets memory oracle";
+    let parts = "corpora first-use fuzz kotlin-probes lsp-budgets memory oracle";
     let sound = |_: &Path| Ok(());
     assert_eq!(
         decide(&night, &sound)?,
@@ -323,7 +325,7 @@ fn a_broken_report_stops_the_publication_and_a_missed_budget_does_not() -> Resul
         fs::remove_dir_all(artifacts)?;
         Ok(fs::write(artifacts, "")?)
     };
-    let others = "corpora first-use kotlin-probes lsp-budgets oracle report";
+    let others = "corpora first-use fuzz kotlin-probes lsp-budgets oracle report";
     for spoil in [
         &malformed as &dyn Fn(&Path) -> Result<()>,
         &missing,
@@ -460,10 +462,11 @@ fn the_release_names_the_parts_that_failed() -> Result<()> {
     assert!(!publish("build-and-test=failed")?.status.success());
     assert_eq!(github.log(), "");
     assert!(!publish("report=failed")?.status.success());
-    succeeded(&publish("corpora=failed")?)?;
+    succeeded(&publish("corpora=failed fuzz=cancelled")?)?;
     let log = github.log();
     for part in [
         "- `corpora`: failed",
+        "- `fuzz`: cancelled",
         "https://github.com/vlie-dev/vlie/actions/runs/42",
     ] {
         assert!(log.contains(part), "{log}");

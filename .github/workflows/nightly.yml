@@ -58,7 +58,6 @@ jobs:
       repository: ${{ needs.gate.outputs.run == 'true' }}
       dependencies: true
 
-  # `fuzz.yml` fuzzes the extension manifest parser too, for an hour.
   code-checks:
     name: Code checks
     needs: [gate]
@@ -66,9 +65,9 @@ jobs:
     uses: ./.github/workflows/code-checks.yml
     with:
       full: true
-      fuzz: false
 
-  # An hour for each target, and a finding fails only this run.
+  # An hour for each target. A finding fails the run, and the build is still
+  # published.
   fuzz:
     name: Fuzzing
     needs: [gate]

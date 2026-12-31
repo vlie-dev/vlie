@@ -259,8 +259,7 @@ same change.
   `full_pipeline`, which runs one Java or Kotlin file through the whole
   analysis driver (REQ-9892). Run any of them locally with
   `cargo +nightly fuzz run <target>`. `fuzz.yml` runs each for an hour
-  at night, and `extension_manifest` also runs for 30 seconds for
-  changes to the extension engine.
+  at night, and no pull request or merge queue run fuzzes.
   [CONTRIBUTING.md](CONTRIBUTING.md#fuzzing) shows how to reproduce a CI
   run with the pinned tools. Land each crash as a property test case or
   a gold fixture before fixing it (#83). A new target gets a matrix

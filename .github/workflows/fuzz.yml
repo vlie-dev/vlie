@@ -58,10 +58,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # cargo-fuzz is built from source, which takes longer than a download.
+      # cargo-fuzz is built from source, which takes longer than a download. mise
+      # installs it only behind the `sccache` that `mise.toml` configures.
       - uses: ./.github/actions/setup-mise
         with:
-          tools: rust cargo:cargo-fuzz
+          tools: rust sccache cargo:cargo-fuzz
           limit: "300"
       - uses: ./.github/actions/setup-xtask
       # It names the toolchain in FUZZ_TOOLCHAIN for the steps after it.

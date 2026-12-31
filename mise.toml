@@ -470,10 +470,6 @@ run = [
 ]
 description = "Install the nightly Rust of the fuzz targets, and name it in FUZZ_TOOLCHAIN"
 
-[tasks."ci:fuzz-manifest"]
-run = "mkdir -p fuzz/corpus/extension_manifest && rustup run {{vars.fuzz_toolchain}} cargo fuzz run extension_manifest --no-default-features fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30"
-description = "Fuzz the extension manifest parser for 30 seconds"
-
 [tasks."ci:fuzz-seeds"]
 run = "{{vars.xtask}} ci fuzz seeds"
 description = "Collect the seeds of a fuzz target"

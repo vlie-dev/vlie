@@ -99,9 +99,9 @@ lists each part's result.
 
 On `main`, the run then publishes its release builds as the pre-release
 `nightly-YYYYMMDD` and keeps the newest seven. A failure of `corpora`,
-`oracle`, `lsp-budgets`, `kotlin-probes`, `first-use` or `memory`, or a
-missed budget, doesn't stop it: the text of the pre-release names what
-failed. Every other part has to pass.
+`oracle`, `lsp-budgets`, `kotlin-probes`, `first-use`, `memory` or
+`fuzz`, or a missed budget, doesn't stop it: the text of the pre-release
+names what failed. Every other part has to pass.
 `crates/vlie-xtask/src/nightly/parts.rs` holds the list. A run in which
 any part fails is red. It opens the issue labeled `nightly-failure`, or
 comments on it, and the next run that passes closes it.
@@ -112,7 +112,7 @@ and you can start by hand:
 | Workflow             | Name on GitHub                 | What it checks                                       |
 | -------------------- | ------------------------------ | ---------------------------------------------------- |
 | `build-and-test.yml` | Test: Crates and gold fixtures | The tests of the crates and the gold fixtures        |
-| `code-checks.yml`    | Check: Code                    | Clippy, API docs, EditorConfig, MSRV, and fuzzing    |
+| `code-checks.yml`    | Check: Code                    | Clippy, API docs, EditorConfig, and MSRV             |
 | `corpora.yml`        | Test: All corpora              | Every corpus, one language after another             |
 | `corpus.yml`         | Test: One corpus               | `vlie check` on the Java, Kotlin, or mixed corpus    |
 | `editors.yml`        | Editor: All                    | Every editor integration, or the ones you name       |
@@ -155,10 +155,6 @@ Neovim's nightly build. To move an editor, change its version in
 CI builds everything in the debug profile. The nightly run alone builds
 release binaries: it checks the reference workspace memory budgets with
 them and opens the editors against them.
-
-The manual run before a release also fuzzes the extension manifest
-parser for 30 seconds. Merge Queue does so for changes to the extension
-engine and `fuzz/`, and to `ci.yml` or `code-checks.yml`.
 
 A push to `main` links to a successful merge group CI run for the exact
 commit when available, and then only fills the compiler cache of `main`

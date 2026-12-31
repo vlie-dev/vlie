@@ -1084,20 +1084,17 @@ The edit sequence covers:
   `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
   and seed inputs for every target in `fuzz/Cargo.toml`, runs the seed
   and minimization commands with a stub `cargo fuzz`, checks the time
-  limits and the artifact uploads, and holds the toolchain pins of
-  `mise.toml`, `fuzz.yml` and `code-checks.yml` together. A change to a
-  workflow or to `fuzz/Cargo.toml` selects the `vlie-xtask` tests in
+  limits and the artifact uploads, holds the toolchain pins of
+  `mise.toml` and `fuzz.yml` together, and checks that no workflow but
+  `fuzz.yml` and `nightly.yml` fuzzes. A change to a workflow or to
+  `fuzz/Cargo.toml` selects the `vlie-xtask` tests in
   `cargo xtask verify`.
 - **Extension manifest fuzzing (`SPC-0330`):** The `extension_manifest`
   target calls `Manifest::parse` with arbitrary UTF-8 and checks that a
   typed refusal renders a nonempty message. It also checks that adding
   an unknown top-level key to a valid manifest produces a TOML refusal.
-  Besides the nightly hour, the `fuzz-extension-manifest` CI job runs it
-  for 30 seconds with the bundled Lombok manifest as a seed, in the
-  manual run before a release and in the merge queue for changes to
-  `crates/vlie-starlark/`, `crates/vlie-ext-abi/`, `extensions/`,
-  `fuzz/`, `ci.yml` and `code-checks.yml`. Mutated inputs go in a
-  separate writable corpus.
+  It runs in the nightly hour alone, with the bundled Lombok manifest as
+  a seed. Mutated inputs go in a separate writable corpus.
 
 ## Failure paths
 

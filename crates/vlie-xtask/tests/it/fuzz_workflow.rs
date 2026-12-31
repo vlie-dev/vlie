@@ -109,14 +109,23 @@ fn fuzzing_runs_at_night_and_by_hand_but_never_for_a_change() -> Result<()> {
     let jobs = workflow_jobs(&nightly)?;
     assert!(jobs["fuzz"].contains("uses: ./.github/workflows/fuzz.yml"));
     assert!(jobs["fuzz"].contains("if: needs.gate.outputs.run == 'true'"));
-    assert!(!read(".github/workflows/ci.yml")?.contains("workflows/fuzz.yml"));
+    for entry in fs::read_dir(repo_root()?.join(".github/workflows"))? {
+        let name = entry?.file_name();
+        let name = name.to_str().context("a UTF-8 name")?;
+        if !["fuzz.yml", "nightly.yml"].contains(&name) {
+            let workflow = read(&format!(".github/workflows/{name}"))?;
+            for part in ["workflows/fuzz.yml", "cargo fuzz", "ci:fuzz-"] {
+                assert!(!workflow.contains(part), "{name} has {part}");
+            }
+        }
+    }
     Ok(())
 }
 
 /// A finding reproduces only with the compiler that found it, so one place names
 /// it, and a job installs it from there before it uses the name.
 #[test]
-fn the_fuzz_jobs_take_their_toolchain_from_the_tasks() -> Result<()> {
+fn the_fuzz_job_takes_its_toolchain_from_the_tasks() -> Result<()> {
     let pin = Regex::new(r"nightly-\d{4}-\d{2}-\d{2}")?;
     let text = read("mise.toml")?;
     assert_eq!(pin.find_iter(&text).count(), 1);
@@ -127,17 +136,7 @@ fn the_fuzz_jobs_take_their_toolchain_from_the_tasks() -> Result<()> {
         install.contains("FUZZ_TOOLCHAIN={{vars.fuzz_toolchain}}"),
         "{install}"
     );
-    for path in [
-        ".github/workflows/fuzz.yml",
-        ".github/workflows/code-checks.yml",
-    ] {
-        let workflow = read(path)?;
-        assert!(!pin.is_match(&workflow), "{path}");
-        assert!(
-            workflow.contains("run: mise run ci:fuzz-toolchain"),
-            "{path}"
-        );
-    }
+    assert!(!pin.is_match(&read(".github/workflows/fuzz.yml")?));
     let steps = steps()?;
     let runs = |part: &str| {
         let mut steps = steps.iter();

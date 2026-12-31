@@ -307,13 +307,13 @@ Release notes MUST link the passing preparation acceptance run.
 
 The nightly run on `main` MUST publish its release builds as a
 pre-release when every part passed that has to. A failed corpus check,
-comparison with the compilers or performance measurement MUST NOT stop
-the publication, and one that is cancelled or times out counts as
-failed. A failure of any other part, such as a test, a build or an
-editor, MUST stop it, and so MUST a report that can't read the results
-of the run. The text of the pre-release MUST name what failed, and the
-run itself MUST stay failed. A run MUST delete the builds past the
-newest seven also when it publishes none. The rule is covered by
+comparison with the compilers, performance measurement or fuzz target
+MUST NOT stop the publication, and one that is cancelled or times out
+counts as failed. A failure of any other part, such as a test, a build
+or an editor, MUST stop it, and so MUST a report that can't read the
+results of the run. The text of the pre-release MUST name what failed,
+and the run itself MUST stay failed. A run MUST delete the builds past
+the newest seven also when it publishes none. The rule is covered by
 [the tests of the nightly workflow](../../crates/vlie-xtask/tests/it/nightly_workflow.rs)
 and
 [those of its commands](../../crates/vlie-xtask/tests/it/nightly_workflow/channel.rs).

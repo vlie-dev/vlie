@@ -322,7 +322,7 @@ fn only_the_workspace_and_its_workflows_run_the_rust_checks() {
 }
 
 #[test]
-fn maps_guide_and_fuzz_inputs() {
+fn maps_guide_inputs() {
     for path in [
         "guide/book.toml",
         "SECURITY.md",
@@ -332,10 +332,6 @@ fn maps_guide_and_fuzz_inputs() {
         assert!(classify(&[path]).run_guide, "{path}");
     }
     assert!(!classify(&["README.md"]).run_guide);
-    for path in ["extensions/lombok/extension.toml", "fuzz/Cargo.toml"] {
-        assert!(classify(&[path]).run_fuzz, "{path}");
-    }
-    assert!(!classify(&["crates/vlie-parser/src/lib.rs"]).run_fuzz);
 }
 
 #[test]
@@ -365,7 +361,7 @@ fn a_pull_request_tests_direct_dependents_that_start_no_build_tool() {
 #[test]
 fn without_git_every_check_runs() {
     let scope = ChangeScope::classify(&sample_graph(), Vec::new(), false);
-    assert!(scope.run_rust && scope.run_tooling && scope.run_fuzz && scope.run_deny);
+    assert!(scope.run_rust && scope.run_tooling && scope.run_deny);
     assert!(scope.run_grammars && scope.run_guide && scope.run_all_crates);
     assert_eq!(scope.editors.len(), Editor::ALL.len());
 }

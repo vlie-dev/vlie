@@ -176,12 +176,12 @@ cargo xtask release-first-use dist VERSION report.json
 
 ## Fuzzing
 
-To run the 30-second extension manifest fuzz check locally with the
-pinned nightly and `cargo-fuzz`:
+To fuzz the extension manifest parser for 30 seconds with the pinned
+nightly and `cargo-fuzz`:
 
 ```sh
 rustup toolchain install nightly-2026-12-23 --profile minimal
-mise install rust cargo:cargo-fuzz
+mise install rust sccache cargo:cargo-fuzz
 mkdir -p fuzz/corpus/extension_manifest
 mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
   extension_manifest --no-default-features \

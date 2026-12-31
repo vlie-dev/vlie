@@ -54,7 +54,6 @@ struct Selection {
     tests: bool,
     /// Every test and the minimum Rust version, not only what the change picks.
     full: bool,
-    fuzz: bool,
     deny: bool,
     grammars: bool,
     guide: bool,
@@ -70,7 +69,6 @@ impl Selection {
             rust: true,
             tests: true,
             full: true,
-            fuzz: true,
             deny: true,
             grammars: true,
             guide: true,
@@ -97,7 +95,6 @@ impl Selection {
                     // A tool or a workflow that no Rust check uses gets the
                     // tests that hold it to its rules, and no others.
                     full: queue && scope.run_rust,
-                    fuzz: queue && scope.run_fuzz,
                     deny: scope.run_deny,
                     grammars: scope.run_grammars,
                     guide: scope.run_guide,
@@ -141,7 +138,6 @@ impl Selection {
             ("rust", self.rust.to_string()),
             ("tests", self.tests.to_string()),
             ("full", self.full.to_string()),
-            ("fuzz", self.fuzz.to_string()),
             ("deny", self.deny.to_string()),
             ("grammars", self.grammars.to_string()),
             ("guide", self.guide.to_string()),
@@ -268,7 +264,7 @@ mod tests {
     fn a_pull_request_never_runs_the_full_gate() {
         let selection = select(Event::PullRequest, &["crates/vlie-ext-abi/src/lib.rs"]);
         assert!(selection.policies && selection.rust && selection.tests);
-        assert!(!selection.full && !selection.fuzz && !selection.guide);
+        assert!(!selection.full && !selection.guide);
         assert_eq!(
             selection.expected(),
             "changes policies code-checks binaries build-and-test"
@@ -278,7 +274,7 @@ mod tests {
     #[test]
     fn the_queue_runs_the_full_gate_of_a_rust_change() {
         let selection = select(Event::MergeGroup, &["crates/vlie-ext-abi/src/lib.rs"]);
-        assert!(selection.full && selection.fuzz && !selection.guide);
+        assert!(selection.full && !selection.guide);
         assert!(!selection.deny && !selection.grammars && selection.editors.is_empty());
     }
 

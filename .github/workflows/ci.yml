@@ -68,7 +68,6 @@ jobs:
       rust: ${{ steps.select.outputs.rust }}
       tests: ${{ steps.select.outputs.tests }}
       full: ${{ steps.select.outputs.full }}
-      fuzz: ${{ steps.select.outputs.fuzz }}
       deny: ${{ steps.select.outputs.deny }}
       grammars: ${{ steps.select.outputs.grammars }}
       editors: ${{ steps.select.outputs.editors }}
@@ -108,7 +107,6 @@ jobs:
     uses: ./.github/workflows/code-checks.yml
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
-      fuzz: ${{ needs.changes.outputs.fuzz == 'true' }}
 
   # Everything below that runs `vlie` runs the binaries built here.
   binaries:

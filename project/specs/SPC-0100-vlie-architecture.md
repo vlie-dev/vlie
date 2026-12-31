@@ -747,10 +747,12 @@ tool pin moves in a dedicated commit alongside any fixes required by the
 new release (or immediately if a pinned release becomes unavailable
 upstream).
 
-The manifest fuzz job in `code-checks.yml` and the fuzzing jobs in
-`fuzz.yml` use the nightly Rust that the variable `fuzz_toolchain` of
-`mise.toml` names, for sanitizer instrumentation, alongside the stable
-toolchain, and `cargo-fuzz` from `mise.toml`.
+The fuzzing jobs in `fuzz.yml` use the nightly Rust that the variable
+`fuzz_toolchain` of `mise.toml` names, for sanitizer instrumentation,
+alongside the stable toolchain, and `cargo-fuzz` from `mise.toml`. mise
+builds that one from source and refuses to do so before the `sccache` of
+`mise.toml` is installed, so a job names `rust` and `sccache` ahead of a
+`cargo:` tool, and `node` ahead of an `npm:` one.
 
 `mise run lint-workflows` runs `actionlint`, with `shellcheck` on `run:`
 scripts, over every file in `.github/workflows/`, at the versions

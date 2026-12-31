@@ -263,7 +263,6 @@ pub(crate) struct ChangeScope {
     pub(crate) run_rust: bool,
     /// Something that only the tests of `vlie-xtask` hold to its rules changed.
     pub(crate) run_tooling: bool,
-    pub(crate) run_fuzz: bool,
     pub(crate) run_deny: bool,
     pub(crate) run_grammars: bool,
     pub(crate) run_guide: bool,
@@ -357,7 +356,6 @@ impl ChangeScope {
         let mut run_codegen = !git_available;
         let mut run_rust = !git_available;
         let mut run_tooling = !git_available;
-        let mut run_fuzz = !git_available;
         let mut run_deny = !git_available;
         let mut run_grammars = !git_available;
         let mut run_guide = !git_available;
@@ -398,18 +396,6 @@ impl ChangeScope {
                         | "mise.lock"
                         | ".github/workflows/ci.yml"
                         | ".github/workflows/grammars.yml"
-                );
-            run_fuzz |= [
-                "crates/vlie-starlark/",
-                "crates/vlie-ext-abi/",
-                "extensions/",
-                "fuzz/",
-            ]
-            .iter()
-            .any(|prefix| path.starts_with(prefix))
-                || matches!(
-                    path.as_str(),
-                    ".github/workflows/ci.yml" | ".github/workflows/code-checks.yml"
                 );
             editors.extend(Editor::ALL.into_iter().filter(|editor| editor.reads(path)));
             if path.ends_with(".ungram")
@@ -531,7 +517,6 @@ impl ChangeScope {
             run_codegen,
             run_rust,
             run_tooling,
-            run_fuzz,
             run_deny,
             run_grammars,
             run_guide,

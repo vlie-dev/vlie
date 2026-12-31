@@ -166,15 +166,14 @@ mod tests {
                 "https://example.org/1",
             )
         };
-        let fuzz = text("fuzz");
-        assert!(fuzz.contains("| `fuzz` | failed |"), "{fuzz}");
-        assert!(!fuzz.contains('@'), "{fuzz}");
-        assert!(fuzz.contains("stops the nightly build"), "{fuzz}");
-        assert!(
-            text("oracle").contains("don't keep the commit"),
-            "{}",
-            text("oracle")
-        );
+        let guide = text("guide");
+        assert!(guide.contains("| `guide` | failed |"), "{guide}");
+        assert!(!guide.contains('@'), "{guide}");
+        assert!(guide.contains("stops the nightly build"), "{guide}");
+        for part in ["oracle", "fuzz"] {
+            let text = text(part);
+            assert!(text.contains("don't keep the commit"), "{text}");
+        }
     }
 
     #[test]

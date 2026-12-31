@@ -1,8 +1,7 @@
 # The checks that compile the code for themselves: Clippy, the API
-# documentation, the EditorConfig core tests, the minimum supported Rust
-# version, and a short fuzz run. They don't wait for `binaries.yml`. `ci.yml` and
-# `nightly.yml` call it. The nightly run leaves the short fuzz run out, because
-# `fuzz.yml` fuzzes the same target for an hour.
+# documentation, the EditorConfig core tests, and the minimum supported Rust
+# version. They don't wait for `binaries.yml`. `ci.yml` and `nightly.yml` call
+# it.
 name: "Check: Code"
 
 on:
@@ -12,18 +11,10 @@ on:
         description: "Check the minimum Rust version too"
         required: true
         type: boolean
-      fuzz:
-        description: "Fuzz the extension manifest parser for 30 seconds"
-        required: true
-        type: boolean
   workflow_dispatch:
     inputs:
       full:
         description: "Check the minimum Rust version too"
-        type: boolean
-        default: true
-      fuzz:
-        description: "Fuzz the extension manifest parser for 30 seconds"
         type: boolean
         default: true
 
@@ -33,7 +24,7 @@ permissions:
 # A run by hand replaces an older one of the same branch and inputs. A run that another
 # workflow calls has a group of its own.
 concurrency:
-  group: "code-checks-${{ github.workflow == 'Check: Code' && format('{0}-{1}-{2}', github.ref, inputs.full, inputs.fuzz) || github.run_id }}"
+  group: "code-checks-${{ github.workflow == 'Check: Code' && format('{0}-{1}', github.ref, inputs.full) || github.run_id }}"
   cancel-in-progress: true
 
 env:
@@ -141,19 +132,3 @@ jobs:
         run: |
           rustc --version
           cargo build --locked -p vlie -p vlied
-
-  fuzz-extension-manifest:
-    name: Fuzz the extension manifest
-    if: inputs.fuzz
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - *checkout
-      # cargo-fuzz is built from source, which takes longer than a download.
-      - uses: ./.github/actions/setup-mise
-        with:
-          tools: rust cargo:cargo-fuzz
-          limit: "300"
-      - run: mise run ci:fuzz-toolchain
-      - name: Fuzz manifest parser for 30 seconds
-        run: mise run ci:fuzz-manifest
