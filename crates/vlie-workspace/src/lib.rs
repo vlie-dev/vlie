@@ -52,6 +52,12 @@
 //! | `intern_lazy_into_db` rejects invalid registrations and routes active overlays and replacements through `apply_vfs_changes` | an error path that no source file can reach | REQ-8304 | `tests/it/lazy_text.rs::intern_lazy_into_db_handles_active_overlays_and_rejects_invalid_registration` |
 //! | Temporary source revisions save and restore lazy files without reading disk | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::temporary_sources_preserve_lazy_file_without_loading_from_disk` |
 //! | A concurrent `PropagatedPanic` caused by a stale lazy load cancels cleanly without `J90001` | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::concurrent_propagated_panic_during_stale_lazy_load_cancels_cleanly` |
+//! | Malformed sibling snapshots are rejected and recovered via cold discovery | an error path that no source file can reach | REQ-1085 | `attach::identity_tests::malformed_sibling_snapshots_are_rejected_and_recovered_via_cold_discovery` |
+//! | Valid sparse sibling snapshots preserve preferred IDs and compilation views | pure data structure or algorithm | REQ-8253 | `attach::identity_tests::valid_sparse_sibling_snapshot_preserves_identities_and_compilation_views` |
+//! | Seeded workspace scans reject malformed preferred IDs and allocate fresh ones | an error path that no source file can reach | REQ-8259 | `attach::identity_tests::seeded_workspace_scan_rejects_malformed_preferred_ids_and_allocates_fresh` |
+//! | Concurrent sibling attaches handle both valid sparse and corrupted snapshots | concurrency or cancellation | REQ-8259 | `attach::identity_tests::concurrent_sibling_attach_handles_valid_sparse_and_corrupted_snapshots` |
+//! | Multi-root attach avoids preferred-ID collisions with an existing workspace root | pure data structure or algorithm | REQ-8253 | `attach::identity_tests::multi_root_attach_avoids_preferred_id_collisions_with_existing_root` |
+//! | Temporary creates reject invalid and reserved IDs and bound sparse IDs | an error path that no source file can reach | REQ-1085 | `placement::tests::a_temporary_create_rejects_invalid_and_reserved_ids_and_bounds_sparse_ids` |
 
 #[cfg(test)]
 use vlie_test_support as _;

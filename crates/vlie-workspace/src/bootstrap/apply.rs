@@ -75,13 +75,21 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
     vfs.set_source_encodings(encodings);
     vfs.set_trusted_roots(trusted_roots);
     vfs.reserve(discovered.len());
-    if let Some(max_preferred) = seeded
-        .values()
-        .filter_map(|seed| seed.preferred_id)
-        .map(FileId::index)
-        .max()
-    {
-        vfs.reserve_ids_up_to(max_preferred.saturating_add(1));
+    let preferred_ids = seeded.values().filter_map(|seed| seed.preferred_id);
+    match vlie_common::SnapshotIdentityNamespace::validate(discovered.len(), preferred_ids) {
+        Ok(namespace) => {
+            vfs.reserve_snapshot_namespace(&namespace);
+        }
+        Err(error) => {
+            tracing::warn!(
+                root = %workspace_root.display(),
+                %error,
+                "rejected invalid preferred file ids in workspace scan; allocating fresh identities"
+            );
+            for seed in seeded.values_mut() {
+                seed.preferred_id = None;
+            }
+        }
     }
     let mut file_ids: Vec<FileId> = Vec::with_capacity(discovered.len());
     let mut interned_by_id: FxHashMap<FileId, Arc<crate::interner::InternedFile>> =

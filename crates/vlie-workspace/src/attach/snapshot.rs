@@ -10,7 +10,9 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_common::{ContentHash, FileId, TargetVersions, Undecodable};
+use vlie_common::{
+    ContentHash, FileId, SnapshotIdentityNamespace, TargetVersions, Undecodable,
+};
 use vlie_vfs::{DiskRead, DiskReader, FileLanguage, SourceEncoding, Vfs};
 
 use super::{FileSeed, SiblingBase};
@@ -281,6 +283,7 @@ pub(super) fn build_sibling_base(args: SiblingBaseBuild<'_>) -> Arc<SiblingBase>
             trusted: meta.trusted.contains(path),
         });
     }
+    normalize_snapshot_file_ids(&mut files);
     Arc::new(SiblingBase {
         root,
         model_fingerprint,
@@ -291,6 +294,28 @@ pub(super) fn build_sibling_base(args: SiblingBaseBuild<'_>) -> Arc<SiblingBase>
         generated_roots_rel,
         scan_template,
     })
+}
+
+/// Ensure a published snapshot's exported preferred IDs satisfy
+/// [`SnapshotIdentityNamespace`]. Live session IDs are preserved verbatim when
+/// they fit; if heavy deletions leave surviving live IDs outside the snapshot
+/// bound, compact the exported IDs to `0..files.len()` without altering the
+/// live VFS.
+pub(super) fn normalize_snapshot_file_ids(files: &mut [SiblingFile]) {
+    if SnapshotIdentityNamespace::validate(
+        files.len(),
+        files.iter().map(|file| file.file_id),
+    )
+    .is_ok()
+    {
+        return;
+    }
+    for (idx, file) in files.iter_mut().enumerate() {
+        let Ok(raw) = u32::try_from(idx) else {
+            break;
+        };
+        file.file_id = FileId::new(raw);
+    }
 }
 
 pub(super) fn generated_root_rels(root: &Path, modules: &[ModuleRoots]) -> Vec<PathBuf> {

@@ -9,12 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_common::{FileId, TargetVersions};
+use vlie_common::{FileId, SnapshotIdentityNamespace, TargetVersions};
 use vlie_salsa::Db;
 use vlie_vfs::{DiskRead, DiskReader, FileLanguage, SourceEncoding, Vfs};
 
 use super::snapshot::{
-    ScanTemplate, SiblingFile, extract_root_tables, relativize_encodings, relativize_paths,
+    ScanTemplate, SiblingFile, extract_root_tables, normalize_snapshot_file_ids,
+    relativize_encodings, relativize_paths,
 };
 use super::{AttachReport, SiblingBase};
 use crate::bootstrap::{
@@ -40,6 +41,7 @@ pub(super) struct FastAttachFile {
 }
 
 pub(super) struct FastAttach {
+    pub(super) namespace: SnapshotIdentityNamespace,
     pub(super) model_fingerprint: u64,
     pub(super) workspace_descriptor: Option<PathBuf>,
     pub(super) modules: Vec<ModuleRoots>,
@@ -75,6 +77,7 @@ pub(super) struct FastAttachContext {
 /// file (such as a Git-ignored source present only in the target) exists.
 pub(super) fn try_fast_rebase_attach(
     base: &SiblingBase,
+    namespace: SnapshotIdentityNamespace,
     target_root: &Path,
     reader: &DiskReader,
     modified_rels: &[PathBuf],
@@ -185,6 +188,7 @@ pub(super) fn try_fast_rebase_attach(
 
     Some((
         FastAttach {
+            namespace,
             model_fingerprint: resolved.model_fingerprint,
             workspace_descriptor: resolved.workspace_descriptor,
             modules: resolved.modules,
@@ -224,6 +228,7 @@ pub(super) fn apply_fast_attach<D: Db>(
         partition,
     } = context;
     let FastAttach {
+        namespace,
         model_fingerprint,
         workspace_descriptor,
         modules,
@@ -248,9 +253,7 @@ pub(super) fn apply_fast_attach<D: Db>(
     vfs.set_source_encodings(encodings);
     vfs.set_trusted_roots(trusted_roots);
     vfs.reserve(files.len());
-    if let Some(max_id) = files.iter().map(|f| f.file_id.index()).max() {
-        vfs.reserve_ids_up_to(max_id.saturating_add(1));
-    }
+    vfs.reserve_snapshot_namespace(&namespace);
 
     let mut file_ids = Vec::with_capacity(files.len());
     let mut uncached_files = Vec::new();
@@ -391,6 +394,7 @@ pub(super) fn apply_fast_attach<D: Db>(
         .rebase_header(&base_root, &workspace_root, candidates)
         .unwrap_or_default();
     let next_header = layout.clone_header();
+    normalize_snapshot_file_ids(&mut sibling_files);
     let sibling_base = Arc::new(SiblingBase {
         root: workspace_root,
         model_fingerprint,

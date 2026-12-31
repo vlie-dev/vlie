@@ -529,4 +529,67 @@ fn a_temporary_clone_never_reuses_ids_of_the_live_vfs() {
     assert_ne!(later, added);
     assert_ne!(later, view);
     assert!(live.lookup(std::path::Path::new("Trial.java")).is_none());
+
+    // A second temporary clone can reuse the ID previously allocated on the
+    // shared allocator without colliding with live files or views.
+    let mut second_trial = live.clone();
+    let reused = second_trial.intern_file_with_id("Trial.java", FileLanguage::Java, Some(added));
+    assert_eq!(reused, added);
+}
+
+#[test]
+fn preferred_id_never_collides_with_an_existing_compilation_view() {
+    let tmp = TempDir::new().unwrap();
+    let a = tmp.path().join("A.kt");
+    let b = tmp.path().join("B.kt");
+    std::fs::write(&a, "class A").unwrap();
+    std::fs::write(&b, "class B").unwrap();
+
+    let mut vfs = Vfs::new();
+    let primary = vfs.intern_file(&a, FileLanguage::Kotlin);
+    let view = vfs.add_view(primary);
+    // Asking to intern another path under the view's ID must allocate a fresh
+    // ID rather than overwriting or colliding with the view.
+    let other = vfs.intern_file_with_id(&b, FileLanguage::Kotlin, Some(view));
+    assert_ne!(other, primary);
+    assert_ne!(other, view);
+    assert_eq!(vfs.file_of(view), primary);
+    assert_eq!(vfs.file_path(view), vfs.file_path(primary));
+}
+
+#[test]
+fn concurrent_clones_allocate_disjoint_valid_file_ids() {
+    let mut live = Vfs::new();
+    let base = live.intern_file("Base.java", FileLanguage::Java);
+
+    let allocated: Vec<FileId> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..4)
+            .map(|worker| {
+                let mut clone = live.clone();
+                scope.spawn(move || {
+                    let mut ids = Vec::new();
+                    for i in 0..32 {
+                        let id = clone.intern_file(
+                            format!("Worker{worker}_{i}.java"),
+                            FileLanguage::Java,
+                        );
+                        let view = clone.add_view(id);
+                        ids.push(id);
+                        ids.push(view);
+                    }
+                    ids
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+
+    assert_eq!(allocated.len(), 4 * 32 * 2);
+    let unique: FxHashSet<FileId> = allocated.iter().copied().collect();
+    assert_eq!(unique.len(), allocated.len());
+    assert!(!unique.contains(&base));
+    assert!(unique.iter().all(|id| id.is_valid()));
 }

@@ -58,6 +58,7 @@
 //! | Independent directories can open while another directory is busy. | concurrency or cancellation | REQ-9899 | `tests::review_store_open_is_independent_of_another_directory` |
 //! | A semantic decoding failure quarantines the store after byte validation. | error path | REQ-8628 | `tests::review_deserialization_failure_after_bytecheck_quarantines_store` |
 //! | A map cannot overflow its address space while growing. | error path | REQ-9899 | `tests::review_map_growth_fails_when_capacity_cannot_double` |
+//! | A persisted reserved or invalid file ID quarantines the store and recovers on reopen. | error path | REQ-8628 | `tests::corrupted_persisted_file_id_quarantines_and_recovers_on_reopen` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -97,6 +98,7 @@ pub use self::reclaim::{RetireClaims, UNREFERENCED_RETENTION};
 pub use self::references::{Checkout, CheckoutId, FileReference};
 pub use self::table::{Keying, Table, archive_key, content_key, path_identity, path_key};
 pub use self::writer::Writer;
+pub use vlie_common::{SnapshotIdentityError, SnapshotIdentityNamespace};
 
 /// One database per [`Table`], indexed by the table.
 type Tables<'env> = [Db<'env>; Table::ALL.len()];

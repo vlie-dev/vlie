@@ -601,3 +601,54 @@ fn maintenance_skips_symlinks_in_file_totals() {
         (before.size, before.file_count)
     );
 }
+
+#[test]
+fn corrupted_persisted_file_id_quarantines_and_recovers_on_reopen() {
+    #[derive(
+        Copy, Clone, Debug, PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize,
+    )]
+    struct StoredIdRecord {
+        #[rkyv(with = crate::rkyv_with::Coordinate)]
+        file: vlie_common::FileId,
+    }
+
+    for bad_raw in [vlie_common::FileId::RESERVED_BIT, u32::MAX] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::shared(dir.path()).unwrap();
+        let format_dir = store.path().to_path_buf();
+        store.use_table_version(Table::ItemTree, 1).unwrap();
+        // Plant a checksum-valid payload whose archived FileId carries a
+        // reserved/invalid value.
+        store
+            .write(|w| w.put_raw(Table::ItemTree, b"bad", &bad_raw.to_le_bytes()))
+            .unwrap();
+
+        assert_eq!(store.get::<StoredIdRecord>(Table::ItemTree, b"bad"), None);
+        assert!(store.is_corrupt(), "bad id {bad_raw:#x} must quarantine");
+        assert!(format_dir.join("corrupt").exists());
+        drop(store);
+        OPEN_STORES.lock().remove(&format_dir);
+
+        // Reopening runs the existing corruption recovery path (clearing the
+        // corrupt marker and rebuilding the environment).
+        let recovered = Store::shared(dir.path()).unwrap();
+        assert!(!recovered.is_corrupt());
+        assert!(!recovered.path().join("corrupt").exists());
+        recovered.use_table_version(Table::ItemTree, 1).unwrap();
+        assert_eq!(
+            recovered.get::<StoredIdRecord>(Table::ItemTree, b"bad"),
+            None
+        );
+
+        let valid = StoredIdRecord {
+            file: vlie_common::FileId::new(7),
+        };
+        recovered
+            .write(|w| w.put(Table::ItemTree, b"good", &valid))
+            .unwrap();
+        assert_eq!(
+            recovered.get::<StoredIdRecord>(Table::ItemTree, b"good"),
+            Some(valid)
+        );
+    }
+}

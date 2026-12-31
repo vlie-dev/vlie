@@ -2,7 +2,7 @@
 id: SPC-0175
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-1162,
@@ -258,11 +258,16 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   that moves or changes its compilation reads nothing stored for what it
   was. `Store::access` and `with_archived` copy the payload out of the
   mapping, verify its checksum, and validate the owned copy with
-  `bytecheck`, including range ordering. Their callbacks finish before
-  the read transaction ends. Only owned names and coordinates cross into
-  Salsa constructors. `stored` and `Store::get` deserialize on demand
-  for callers that require owned values, and `stored` adopts the value
-  to the current file: its ID, and the name of an implicit class.
+  `bytecheck`, including range ordering (`ArchivedRange`) and
+  non-reserved `FileId` bounds (`ArchivedStoredFileId`, rejecting
+  `FileId::INVALID` and high-bit-reserved values). `vlie-store` also
+  re-exports `SnapshotIdentityNamespace` and `SnapshotIdentityError`
+  from `vlie-common` for multi-entry snapshot identity validation. Their
+  callbacks finish before the read transaction ends. Only owned names
+  and coordinates cross into Salsa constructors. `stored` and
+  `Store::get` deserialize on demand for callers that require owned
+  values, and `stored` adopts the value to the current file: its ID, and
+  the name of an implicit class.
 - **Batched atomic write-back (`persist`)**: After probing the current
   keys with `present_masks`, `persist` encodes only missing or
   non-current entries (checking `I::is_current` when

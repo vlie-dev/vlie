@@ -49,6 +49,8 @@
 //! | A key about javac's own start is outside the comparison, not unmapped. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::a_key_outside_the_comparison_is_not_unmapped` |
 //! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `version::tests::primitive_patterns_preview_window` |
 //! | A comment in a fixture's file declares no module | pure algorithm | REQ-9424 | `fixture::tests::a_comment_names_no_module` |
+//! | Valid dense and bounded sparse snapshot namespaces pass validation. | a pure data structure or algorithm | REQ-8253 | `file_id::namespace::tests::valid_dense_and_sparse_snapshot_namespaces_succeed` |
+//! | Reserved, out-of-range, overly sparse, duplicate, and excess snapshot IDs are rejected. | an error path that no source file can reach | REQ-1085 | `file_id::namespace::tests::snapshot_namespace_rejects_reserved_out_of_range_sparse_duplicate_and_excess_ids` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -104,7 +106,9 @@ pub use diagnostics::{
     TextReplacement, ThemeKind, Tier, TypeName, UnknownGroup, XlintCategory,
     debug_assert_declared_codes, javac_default_lint,
 };
-pub use file_id::{ContentHash, FileId, FileStamp};
+pub use file_id::{
+    ContentHash, FileId, FileStamp, SnapshotIdentityError, SnapshotIdentityNamespace,
+};
 pub use fixture::{
     FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, build_modules, carries_javac_verdict,
     class_path_jars, declared_module, module_path_jars, patch_archives, patch_module_args,

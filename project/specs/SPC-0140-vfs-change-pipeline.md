@@ -2,7 +2,7 @@
 id: SPC-0140
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-8875,
@@ -66,7 +66,8 @@ text, classpaths, or environments and add no Salsa reads.
 
 | Type                 | Purpose                                                                                                                                                                       |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FileId`             | Opaque `u32`, stable within a session (`REQ-8253`)                                                                                                                            |
+| `FileId`                    | Opaque `u32` in `0..=FileId::MAX_INDEX` (`0..=2^31 - 1`), with `FileId::RESERVED_BIT` (`0x8000_0000`) reserved (including `FileId::INVALID = u32::MAX`), stable within a session (`REQ-8253`)                                                                                       |
+| `SnapshotIdentityNamespace` | Checked snapshot preferred-`FileId` namespace defined in `vlie-common` and re-exported by `vlie-store` and `vlie-vfs`, validating uniqueness, non-reserved status, supported ceiling, and density relative to `file_count` before any VFS allocator advancement |
 | `ContentHash`        | xxHash3-128 of decoded UTF-8 content                                                                                                                                          |
 | `FileLanguage`       | `Java`, `Kotlin`, `KotlinScript`, `Groovy`, or `Unknown`                                                                                                                      |
 | `Vfs`                | Maps canonical paths to `FileId`s (plus multi-compilation views via `add_view`), content, overlays, and per-root encodings                                                    |
@@ -140,16 +141,49 @@ this restores the backslashes required by verbatim paths.
   entry held before the overlay) and propagates `Err` to the caller.
 - **Single canonical entry and deletion lifecycle**: Every source file
   maps to one canonical `VfsEntry` and one session-stable `FileId`
-  (`REQ-1086`, `REQ-8253`). When a physical file is compiled by multiple
+  (`REQ-1086`, `REQ-8253`). `Vfs` stores physical files in a sparse
+  `BTreeMap<FileId, StoredFile>` rather than dense vectors, so
+  non-contiguous IDs from compilation views, deletions, temporary
+  clones, or validated snapshots never resize dense allocations while
+  preserving deterministic ascending `FileId` order for `all_files` and
+  `snapshot_for_scanner`. When a physical file is compiled by multiple
   compilations (for example KMP `commonMain` or shared source roots,
   `SPC-0160`), `Vfs::add_view` allocates secondary view `FileId`s that
   share the primary file's path, content, and overlay (`file_of` /
-  `ids_of`). VFS clones share the allocator for fresh file and view IDs,
+  `ids_of`) without duplicating path strings or allocating entry slots.
+  VFS clones share the `next_id` allocator for fresh file and view IDs,
   so a temporary file table cannot allocate an ID that the live table
-  later allocates in the same database. `Vfs::mark_deleted` marks an
-  entry `FileContent::Deleted` and clears its `hash`
+  later allocates in the same database. The allocator guards against
+  exhaustion past `FileId::MAX_INDEX` and skips any occupied primary or
+  view ID.
+- **Validated snapshot identity namespace**: `vlie-common` owns the
+  `FileId` range (`0..=FileId::MAX_INDEX`, high bit
+  `FileId::RESERVED_BIT = 0x8000_0000` reserved,
+  `FileId::INVALID = u32::MAX`) and `SnapshotIdentityNamespace`
+  (re-exported by `vlie-store` and `vlie-vfs`). Before any snapshot
+  reservation or allocation, `SnapshotIdentityNamespace::validate`
+  verifies that: (1) `file_count <= MAX_FILE_COUNT` (`2^26`), (2) every
+  preferred ID satisfies `FileId::is_valid()` (neither `INVALID` nor
+  high-bit reserved), (3) every preferred ID is at most
+  `MAX_FILE_ID = (1 << 26) - 1` (`67_108_863`, preserving over two
+  billion fresh IDs below `FileId::MAX_INDEX`), (4) every preferred ID
+  is strictly below `max_id_exclusive(file_count)` (`0` when
+  `file_count == 0`, else
+  `min(file_count * 16 + 1024, MAX_FILE_ID + 1)` with
+  `SPAN_FACTOR = 16` and `SLACK = 1024`), (5) preferred IDs are unique,
+  and (6) the preferred ID count does not exceed `file_count`.
+  `Vfs::reserve_snapshot_namespace` is the only entry point that
+  advances `next_id` for preferred snapshot IDs.
+  `Vfs::intern_known_canonical` and `Vfs::intern_file_with_id` reuse a
+  preferred ID only when it is valid, strictly below `next_id` (from a
+  validated snapshot reservation or a shared temporary clone), and
+  unoccupied by any physical file or compilation view; unvalidated or
+  out-of-range preferred IDs never advance `next_id` and fall back to
+  fresh allocation.
+- **Deletion lifecycle and live-path index**: `Vfs::mark_deleted` marks
+  an entry `FileContent::Deleted` and clears its `hash`
   (`ContentHash::UNKNOWN`), `disk_mtime`, and `undecodable` record while
-  keeping its `path_interner` and `id_to_path` slots intact.
+  keeping its `path_interner` and sparse `entries` slots intact.
   Non-overlaid deleted entries (`Vfs::is_deleted`) are excluded from
   `all_files`, `file_count`, and `snapshot_for_scanner`. The ordered
   live-path index in `Vfs` supports exact and component subtree
@@ -931,11 +965,22 @@ disk-only `SiblingBase` (which excludes open editor overlays):
   unchanged paths. Target generated-source directories are scanned
   explicitly so target-only generated files are included even when Git
   ignores them.
+- Before delta or fast-rebase attach, `prepare_sibling_attach` validates
+  `SiblingBase` (path-table length, relative path uniqueness, and
+  `SnapshotIdentityNamespace::validate`). A corrupted snapshot is
+  rejected with a warning and falls back to cold `discover_workspace`
+  and `read`, rebuilding a valid `SiblingBase` on apply.
 - Unchanged files whose base modification time still matches the base
   snapshot and whose target path is not a symbolic link are seeded into
   the target `Vfs` and `SourceFile` inputs from the interner without
   reading them from disk, preserving their `FileId` via
-  `Vfs::reserve_ids_up_to` and `Vfs::intern_known_canonical`.
+  `Vfs::reserve_snapshot_namespace` and `Vfs::intern_known_canonical`.
+  `apply_workspace_scan` validates seeded preferred IDs against
+  `discovered.len()` before reserving and allocates fresh identities if
+  validation fails. `build_sibling_base` and `refresh_sibling_base`
+  compact exported snapshot IDs to `0..files.len()` if heavy deletions
+  leave surviving live IDs outside the snapshot bound, without mutating
+  the live `Vfs`.
 - When the project model fingerprint, source roots, and source encodings
   match and no file was added, deleted, or involved in copy
   deduplication, attach rebases the base scan layout onto the target
@@ -1002,4 +1047,5 @@ transaction staging requires the working-tree snapshot (`SPC-0750`).
 | Bulk change (e.g. git checkout)   | Extend debounce window (500 ms, 2 s hard cap), dedup by path and content hash                                                                                       |
 | Bounded disk channel full (10K)   | `DiskSender` drops the event and counts it in `events_dropped_backpressure`; the next `BackgroundScanner` pass repairs the change                                   |
 | Reload while a batch is buffered  | The batch carries the previous watch generation and is dropped                                                                                                      |
-| Lazy load mismatch or failure     | `DiskTextSource` reports the disk event on `DiskSender` and `LazyText` unwinds with `salsa::Cancelled::Local`; the pipeline applies the change on the next revision |
+| Lazy load mismatch or failure      | `DiskTextSource` reports the disk event on `DiskSender` and `LazyText` unwinds with `salsa::Cancelled::Local`; the pipeline applies the change on the next revision |
+| Corrupted snapshot preferred IDs   | `prepare_sibling_attach` rejects the snapshot and rebuilds via cold discovery; `apply_workspace_scan` drops invalid seeded IDs and allocates fresh identities       |

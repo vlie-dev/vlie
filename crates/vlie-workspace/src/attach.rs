@@ -10,6 +10,8 @@
 //! them from disk, and reads only files in the delta.
 
 mod fast;
+#[cfg(test)]
+mod identity_tests;
 mod snapshot;
 
 use std::collections::BTreeSet;
@@ -19,15 +21,17 @@ use std::time::SystemTime;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Setter as _;
-use vlie_common::{ContentHash, FileId, Undecodable};
+use vlie_common::{
+    ContentHash, FileId, SnapshotIdentityError, SnapshotIdentityNamespace, Undecodable,
+};
 use vlie_salsa::Db;
 use vlie_vfs::{DiskRead, DiskReader, SourceEncoding, Vfs};
 
 use self::fast::{FastAttach, FastAttachContext, apply_fast_attach, try_fast_rebase_attach};
 use self::snapshot::{
     FileMetaSnapshot, ScanTemplate, SiblingBaseBuild, SiblingFile, build_sibling_base,
-    capture_scan_template, copy_keeper_rels, generated_root_rels, scan_target_generated,
-    seeded_discovery_scan,
+    capture_scan_template, copy_keeper_rels, generated_root_rels, normalize_snapshot_file_ids,
+    scan_target_generated, seeded_discovery_scan,
 };
 use crate::bootstrap::{
     BootstrapReport, WorkspaceScan, apply_workspace_scan_with_interner, discover_workspace,
@@ -63,6 +67,16 @@ pub struct SiblingBase {
     scan_template: Option<ScanTemplate>,
 }
 
+#[derive(Debug, thiserror::Error)]
+enum SnapshotValidationError {
+    #[error("sibling snapshot entry count ({files}) does not match path table ({paths})")]
+    LengthMismatch { files: usize, paths: usize },
+    #[error("sibling snapshot contains duplicate relative path {}", .0.display())]
+    DuplicatePath(PathBuf),
+    #[error(transparent)]
+    Identity(#[from] SnapshotIdentityError),
+}
+
 impl SiblingBase {
     /// Canonical root of the worktree that produced this base snapshot.
     #[must_use]
@@ -81,6 +95,38 @@ impl SiblingBase {
     #[must_use]
     pub fn generated_roots_rel(&self) -> &[PathBuf] {
         &self.generated_roots_rel
+    }
+
+    /// Validate that every preferred [`FileId`] recorded in this snapshot
+    /// belongs to the supported, non-reserved, unique, file-count-bounded
+    /// identity namespace.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SnapshotIdentityError`] if any preferred ID is invalid,
+    /// reserved, out of range, too sparse for `file_count`, or duplicated.
+    pub fn validate_identities(&self) -> Result<SnapshotIdentityNamespace, SnapshotIdentityError> {
+        SnapshotIdentityNamespace::validate(
+            self.files.len(),
+            self.files.iter().map(|file| file.file_id),
+        )
+    }
+
+    fn validate_snapshot(&self) -> Result<SnapshotIdentityNamespace, SnapshotValidationError> {
+        if self.files.len() != self.relative_paths.len() {
+            return Err(SnapshotValidationError::LengthMismatch {
+                files: self.files.len(),
+                paths: self.relative_paths.len(),
+            });
+        }
+        let mut seen_paths: FxHashSet<&Path> =
+            FxHashSet::with_capacity_and_hasher(self.relative_paths.len(), Default::default());
+        for rel in self.relative_paths.iter() {
+            if !seen_paths.insert(rel.as_path()) {
+                return Err(SnapshotValidationError::DuplicatePath(rel.clone()));
+            }
+        }
+        Ok(self.validate_identities()?)
     }
 }
 
@@ -241,7 +287,18 @@ pub fn prepare_sibling_attach_with_progress(
     let canonical_root = workspace_root
         .canonicalize()
         .unwrap_or_else(|_| workspace_root.to_path_buf());
-    if let Some(base) = base {
+    let validated_base = base.and_then(|base| match base.validate_snapshot() {
+        Ok(namespace) => Some((base, namespace)),
+        Err(error) => {
+            tracing::warn!(
+                root = %base.root.display(),
+                %error,
+                "rejected corrupted sibling snapshot; rebuilding via cold discovery"
+            );
+            None
+        }
+    });
+    if let Some((base, namespace)) = validated_base {
         let base_rels: FxHashSet<&Path> =
             base.relative_paths.iter().map(PathBuf::as_path).collect();
         // Run the target source-root subset check concurrently with
@@ -307,6 +364,7 @@ pub fn prepare_sibling_attach_with_progress(
             let (body, interned_hits, disk_reads) = if can_fast_rebase
                 && let Some((fast, hits, reads)) = try_fast_rebase_attach(
                     base,
+                    namespace,
                     &canonical_root,
                     reader,
                     &detailed.delta.modified,
@@ -617,6 +675,8 @@ pub fn refresh_sibling_base<D: Db>(
             .map(PathBuf::from)
             .collect();
     }
+
+    normalize_snapshot_file_ids(&mut files);
 
     let base = Arc::new(SiblingBase {
         root: canonical_root,

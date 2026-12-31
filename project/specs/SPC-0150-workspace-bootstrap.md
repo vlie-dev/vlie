@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-8875,
@@ -110,9 +110,9 @@ thread, alongside synchronous convenience wrappers:
 | `bootstrap_without_sources`                                             | Single check          | Bootstraps a root without reading any source file under it, for a text checked outside any workspace.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `apply_validated_changes`                                               | Incremental update    | `apply_disk_changes` followed, when a file arrived or left or an edit may have formed or broken a group of copies that decode to the same text, by `reconcile_membership` over a fresh `Discovery`, for a caller with no main loop, such as `vlie check --watch`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `discover_sources` / `DiscoveredWorkspace::source_files`                | Off-loop scan         | The source files `discover_workspace` would index under each root, after its pruning and deduplication of files that decode alike, as the background scanner's discovery walk (SPC-0140).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `prepare_sibling_attach` / `apply_prepared_attach`                      | Off-loop + apply      | Attaches a worktree against an optional warm `SiblingBase` and `ContentInterner` partitioned by `(TenantId, RepoGroupId)`. Unchanged files reuse `Arc<str>` source text, `Arc<ItemTree>`, and `Arc<WordFilter>` without disk reads, preserving base `FileId` assignments so matching ordinary item trees apply zero-copy. The cache selects the Java parser entry point and adopts compact units to the reading file without reparsing; only delta files are read from disk. Returns `AttachReport` with the published disk-only `SiblingBase` and `SessionRetention`.                                                                                                                                                                                                                                                                                                                     |
+| `prepare_sibling_attach` / `apply_prepared_attach`                      | Off-loop + apply      | Attaches a worktree against an optional warm `SiblingBase` and `ContentInterner` partitioned by `(TenantId, RepoGroupId)`. Validates `SiblingBase` structure and `SnapshotIdentityNamespace` before delta or fast-rebase attach, rejecting corrupted snapshots to rebuild via cold discovery. Unchanged files reuse `Arc<str>` source text, `Arc<ItemTree>`, and `Arc<WordFilter>` without disk reads, preserving validated base `FileId` assignments via `Vfs::reserve_snapshot_namespace` so matching ordinary item trees apply zero-copy. The cache selects the Java parser entry point and adopts compact units to the reading file without reparsing; only delta files are read from disk. Returns `AttachReport` with the published disk-only `SiblingBase` and `SessionRetention`.                                                                                                                                                                                                                                                                                                                     |
 | `bootstrap_workspace_interned` / `attach_sibling_workspace`             | Sync convenience      | Runs `prepare_sibling_attach` followed by `apply_prepared_attach` for cold interned bootstrap or delta sibling attach.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `refresh_sibling_base`                                                  | Incremental refresh   | Rebuilds a session's disk-only `SiblingBase` and `SessionRetention` after post-bootstrap disk updates without exposing open editor overlays to siblings.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `refresh_sibling_base`                                                  | Incremental refresh   | Rebuilds a session's disk-only `SiblingBase` and `SessionRetention` after post-bootstrap disk updates without exposing open editor overlays to siblings, compacting exported snapshot IDs when heavy deletions leave surviving live IDs outside `SnapshotIdentityNamespace` without mutating the live `Vfs`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 A proposed-text check (`vlie check --overlay`, SPC-0750) bootstraps a
 private workspace from disk and applies proposals through validated
@@ -158,10 +158,14 @@ view of each edited file and updates moved paths. It places created
 files through `apply_validated_changes`, adds them to workspace
 membership for the trial, and removes deleted members. A created file
 the layout does not admit takes the placement `add_text_file` would give
-it. A create can name the id an earlier revision gave its path, so a
-handle made on that revision resolves in this one. The callback reads
-the trial database and receives the trial database, the temporary file
-table, and the IDs of created views.
+it. A create can name the id an earlier revision gave its path, so a handle
+made on that revision resolves in this one. `with_temporary_sources`
+rejects invalid or reserved preferred IDs (`!FileId::is_valid()`) with
+`TemporarySourceError::InvalidFileId`, reuses valid IDs already within
+the cloned VFS's shared allocator range when free, and falls back to
+fresh allocation for unreserved sparse IDs without advancing the
+allocator. The callback reads the trial database and receives the trial
+database, the temporary file table, and the IDs of created views.
 
 The workspace bridge saves the original source inputs and placement
 records before mutation. On return or unwind it restores the original
@@ -191,6 +195,36 @@ flowchart LR
  SC["scan_classpath (JDK + JARs)"] --> AC["apply_classpath (Db)"]
  AC --> FS["AvailabilityLevel::FullSemantic"]
 ```
+
+### Snapshot identity namespace and ownership
+
+Preferred `FileId`s carried across sibling attach and seeded bootstrap
+cross a trust boundary and are validated before any VFS allocation:
+
+- **`vlie-common`** defines `FileId`'s 31-bit non-reserved range
+  (`0..=FileId::MAX_INDEX`, high bit `FileId::RESERVED_BIT` reserved,
+  `FileId::INVALID = u32::MAX`) and `SnapshotIdentityNamespace`
+  (`MAX_FILE_ID = (1 << 26) - 1`, `SPAN_FACTOR = 16`, `SLACK = 1024`,
+  per-snapshot bound
+  `max_id_exclusive(file_count) = min(file_count * 16 + 1024, MAX_FILE_ID + 1)`
+  and `0` for empty snapshots, uniqueness, and
+  `id_count <= file_count`).
+- **`vlie-store`** validates archived `FileId`s at `bytecheck` time
+  (`rkyv_with::ArchivedStoredFileId`, quarantining corrupt entries for
+  recovery on reopen) and re-exports `SnapshotIdentityNamespace` and
+  `SnapshotIdentityError`.
+- **`vlie-vfs`** owns sparse `FileId` storage (`BTreeMap`), bounded
+  allocation, and `Vfs::reserve_snapshot_namespace` (`SPC-0140`).
+  Multi-root attaches where an earlier root already occupies a preferred
+  ID keep the earlier root's IDs intact and assign disjoint fresh IDs to
+  the attaching root.
+- **`vlie-workspace`** validates `SiblingBase` (path-table alignment,
+  path uniqueness, and `SnapshotIdentityNamespace::validate`) in
+  `prepare_sibling_attach`, carries the validated namespace into
+  `apply_fast_attach`, validates `WorkspaceScan::seeded` preferred IDs
+  against `discovered.len()` in `apply_workspace_scan`, and keeps
+  published snapshots valid in `build_sibling_base` and
+  `refresh_sibling_base`.
 
 ### Source-root union and deduplication
 
@@ -812,3 +846,11 @@ source sets.
   field (or cached alongside decoded text on a lazy slot and read via
   `SourceFile::undecodable`) so downstream syntax and encoding
   diagnostics report them without panicking.
+- **Corrupted sibling or seeded snapshot**: A `SiblingBase` with
+  invalid, reserved, out-of-range, overly sparse, or duplicate preferred
+  `FileId`s (or mismatched or duplicate relative paths) is rejected in
+  `prepare_sibling_attach` with a warning, falls back to cold
+  `discover_workspace` and `read`, and rebuilds a valid `SiblingBase` on
+  apply. A `WorkspaceScan` with invalid seeded preferred IDs drops its
+  preferred IDs in `apply_workspace_scan` and allocates fresh compact
+  identities.

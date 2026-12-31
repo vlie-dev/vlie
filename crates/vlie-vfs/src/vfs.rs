@@ -40,14 +40,23 @@ pub enum OverlayRemoval {
     Deleted,
 }
 
+#[derive(Debug, Clone)]
+struct StoredFile {
+    path: PathBuf,
+    entry: VfsEntry,
+}
+
 #[derive(Clone)]
 pub struct Vfs {
-    entries: Vec<Option<VfsEntry>>,
+    /// Physical files keyed by their session-stable [`FileId`].
+    /// Sparse storage avoids resizing dense vectors on non-contiguous IDs from
+    /// views, deletions, temporary clones, or validated snapshots while
+    /// keeping deterministic ascending `FileId` iteration order.
+    entries: BTreeMap<FileId, StoredFile>,
     path_interner: FxHashMap<PathBuf, FileId>,
     // Ordered physical paths for prefix-bounded queries; tombstones remain
     // only in the interner until their content or overlay becomes live.
     live_paths: BTreeMap<PathBuf, FileId>,
-    id_to_path: Vec<PathBuf>,
     // A temporary revision cloned from this file table must never reuse IDs
     // that the live table can allocate later in the same database.
     next_id: Arc<AtomicU32>,
@@ -55,7 +64,7 @@ pub struct Vfs {
     /// and source root encodings.
     reader: DiskReader,
     overlays: FxHashMap<FileId, Arc<str>>,
-    /// Each view's file: the file id its path interns to (ADR-0437).
+    /// Each view's file: the file id its path interns to.
     view_of: FxHashMap<FileId, FileId>,
     /// Each file's views, in the order they were added.
     views: FxHashMap<FileId, Vec<FileId>>,
@@ -64,10 +73,9 @@ pub struct Vfs {
 impl Vfs {
     pub fn new() -> Self {
         Self {
-            entries: Vec::new(),
+            entries: BTreeMap::new(),
             path_interner: FxHashMap::default(),
             live_paths: BTreeMap::new(),
-            id_to_path: Vec::new(),
             next_id: Arc::new(AtomicU32::new(0)),
             reader: DiskReader::new(DEFAULT_MAX_FILE_SIZE, ExclusionSet::default()),
             overlays: FxHashMap::default(),
@@ -89,16 +97,15 @@ impl Vfs {
     pub fn content_hash(&self, file: FileId) -> ContentHash {
         let file = self.file_of(file);
         self.entries
-            .get(file.index() as usize)
-            .and_then(|e| e.as_ref())
-            .map(|e| e.hash)
+            .get(&file)
+            .map(|stored| stored.entry.hash)
             .unwrap_or(ContentHash::UNKNOWN)
     }
 
     /// On-disk content of `file`, ignoring any active editor overlay.
     pub fn disk_content(&self, file: FileId) -> Option<Arc<str>> {
         let file = self.file_of(file);
-        match &self.entries.get(file.index() as usize)?.as_ref()?.content {
+        match &self.entries.get(&file)?.entry.content {
             FileContent::Loaded(content) => Some(Arc::clone(content)),
             FileContent::Lazy | FileContent::TooLarge | FileContent::Deleted => None,
         }
@@ -108,26 +115,23 @@ impl Vfs {
     pub fn disk_mtime(&self, file: FileId) -> Option<std::time::SystemTime> {
         let file = self.file_of(file);
         self.entries
-            .get(file.index() as usize)
-            .and_then(|e| e.as_ref())
-            .and_then(|e| e.disk_mtime)
+            .get(&file)
+            .and_then(|stored| stored.entry.disk_mtime)
     }
 
     /// Undecodable byte record from the last disk read of `file`, ignoring overlays.
     pub fn disk_undecodable(&self, file: FileId) -> Option<Arc<Undecodable>> {
         let file = self.file_of(file);
         self.entries
-            .get(file.index() as usize)
-            .and_then(|e| e.as_ref())
-            .and_then(|e| e.undecodable.clone())
+            .get(&file)
+            .and_then(|stored| stored.entry.undecodable.clone())
     }
 
     pub fn language(&self, file: FileId) -> FileLanguage {
         let file = self.file_of(file);
         self.entries
-            .get(file.index() as usize)
-            .and_then(|e| e.as_ref())
-            .map(|e| e.language)
+            .get(&file)
+            .map(|stored| stored.entry.language)
             .unwrap_or(FileLanguage::Unknown)
     }
 
@@ -138,19 +142,14 @@ impl Vfs {
         crate::EditableSource::decode(encoding, &crate::read_bytes(path)?)
     }
 
-    fn is_live_entry(&self, index: usize, entry: &VfsEntry) -> bool {
-        entry.content != FileContent::Deleted
-            || self.overlays.contains_key(&FileId::new(index as u32))
+    fn is_live_entry(&self, file: FileId, entry: &VfsEntry) -> bool {
+        entry.content != FileContent::Deleted || self.overlays.contains_key(&file)
     }
 
     pub fn all_files(&self) -> impl Iterator<Item = FileId> + '_ {
-        self.entries.iter().enumerate().filter_map(|(i, e)| {
-            if e.as_ref().is_some_and(|entry| self.is_live_entry(i, entry)) {
-                Some(FileId::new(i as u32))
-            } else {
-                None
-            }
-        })
+        self.entries
+            .iter()
+            .filter_map(|(&id, stored)| self.is_live_entry(id, &stored.entry).then_some(id))
     }
 
     pub fn file_count(&self) -> usize {
@@ -162,14 +161,13 @@ impl Vfs {
     /// reuses the same id without hash deduplication (REQ-8253).
     pub fn mark_deleted(&mut self, file: FileId) {
         let file = self.file_of(file);
-        if let Some(Some(entry)) = self.entries.get_mut(file.index() as usize) {
-            entry.content = FileContent::Deleted;
-            entry.hash = ContentHash::UNKNOWN;
-            entry.disk_mtime = None;
-            entry.undecodable = None;
+        if let Some(stored) = self.entries.get_mut(&file) {
+            stored.entry.content = FileContent::Deleted;
+            stored.entry.hash = ContentHash::UNKNOWN;
+            stored.entry.disk_mtime = None;
+            stored.entry.undecodable = None;
             if !self.overlays.contains_key(&file) {
-                self.live_paths
-                    .remove(&self.id_to_path[file.index() as usize]);
+                self.live_paths.remove(&stored.path);
             }
         }
     }
@@ -181,9 +179,8 @@ impl Vfs {
             return false;
         }
         self.entries
-            .get(file.index() as usize)
-            .and_then(|e| e.as_ref())
-            .is_some_and(|e| e.content == FileContent::Deleted)
+            .get(&file)
+            .is_some_and(|stored| stored.entry.content == FileContent::Deleted)
     }
 
     /// Whether `file` is live and the VFS holds neither text nor a known hash
@@ -193,11 +190,9 @@ impl Vfs {
     pub fn is_unread(&self, file: FileId) -> bool {
         let file = self.file_of(file);
         !self.overlays.contains_key(&file)
-            && self
-                .entries
-                .get(file.index() as usize)
-                .and_then(|e| e.as_ref())
-                .is_some_and(|e| e.content == FileContent::Lazy && e.hash.is_unknown())
+            && self.entries.get(&file).is_some_and(|stored| {
+                stored.entry.content == FileContent::Lazy && stored.entry.hash.is_unknown()
+            })
     }
 
     pub fn has_overlay(&self, file: FileId) -> bool {
@@ -212,9 +207,8 @@ impl Vfs {
         self.overlays.contains_key(&file)
             || self
                 .entries
-                .get(file.index() as usize)
-                .and_then(|e| e.as_ref())
-                .is_some_and(|e| e.content.is_loaded())
+                .get(&file)
+                .is_some_and(|stored| stored.entry.content.is_loaded())
     }
 
     pub fn content(&mut self, file: FileId) -> Arc<str> {
@@ -223,9 +217,8 @@ impl Vfs {
             return content.clone();
         }
 
-        let entry = self.entries.get_mut(file.index() as usize);
-        if let Some(Some(entry)) = entry
-            && let FileContent::Loaded(s) = &entry.content
+        if let Some(stored) = self.entries.get(&file)
+            && let FileContent::Loaded(s) = &stored.entry.content
         {
             return s.clone();
         }
@@ -238,14 +231,13 @@ impl Vfs {
     /// the file is unregistered.
     pub fn set_overlay(&mut self, file: FileId, content: impl Into<Arc<str>>) -> bool {
         let file = self.file_of(file);
-        if !self.contains_file(file) {
+        let Some(path) = self.entries.get(&file).map(|stored| stored.path.clone()) else {
             return false;
-        }
+        };
         let was_deleted = self.is_deleted(file);
         self.overlays.insert(file, content.into());
         if was_deleted {
-            self.live_paths
-                .insert(self.id_to_path[file.index() as usize].clone(), file);
+            self.live_paths.insert(path, file);
         }
         true
     }
@@ -269,25 +261,16 @@ impl Vfs {
             return Ok(OverlayRemoval::NotOpen);
         }
 
-        if self
-            .entries
-            .get(file.index() as usize)
-            .and_then(|e| e.as_ref())
-            .is_none()
-        {
+        if !self.entries.contains_key(&file) {
             return Ok(OverlayRemoval::NotOpen);
         }
 
         match self.load_file(file) {
             Ok(()) => {
-                let Some(entry) = self
-                    .entries
-                    .get(file.index() as usize)
-                    .and_then(|e| e.as_ref())
-                else {
+                let Some(stored) = self.entries.get(&file) else {
                     return Ok(OverlayRemoval::NotOpen);
                 };
-                match &entry.content {
+                match &stored.entry.content {
                     FileContent::Loaded(s) => Ok(OverlayRemoval::Reloaded(ChangeEvent::Overlay(
                         crate::OverlayEdit::Set {
                             file,
@@ -303,11 +286,11 @@ impl Vfs {
                 Ok(OverlayRemoval::Deleted)
             }
             Err(e) => {
-                if let Some(Some(entry)) = self.entries.get_mut(file.index() as usize) {
-                    entry.content = FileContent::Lazy;
-                    entry.hash = ContentHash::UNKNOWN;
-                    entry.disk_mtime = None;
-                    entry.undecodable = None;
+                if let Some(stored) = self.entries.get_mut(&file) {
+                    stored.entry.content = FileContent::Lazy;
+                    stored.entry.hash = ContentHash::UNKNOWN;
+                    stored.entry.disk_mtime = None;
+                    stored.entry.undecodable = None;
                 }
                 Err(e)
             }
@@ -351,16 +334,15 @@ impl Vfs {
         }
         let canonical = self.canonicalize(path.as_ref());
         let id = self.intern_canonical(canonical, language);
-        if let Some(Some(entry)) = self.entries.get_mut(id.index() as usize) {
-            if entry.content == FileContent::Deleted {
-                self.live_paths
-                    .insert(self.id_to_path[id.index() as usize].clone(), id);
+        if let Some(stored) = self.entries.get_mut(&id) {
+            if stored.entry.content == FileContent::Deleted {
+                self.live_paths.insert(stored.path.clone(), id);
             }
-            entry.content = FileContent::Lazy;
-            entry.hash = hash;
-            entry.language = language;
-            entry.disk_mtime = mtime;
-            entry.undecodable = None;
+            stored.entry.content = FileContent::Lazy;
+            stored.entry.hash = hash;
+            stored.entry.language = language;
+            stored.entry.disk_mtime = mtime;
+            stored.entry.undecodable = None;
         }
         Ok(id)
     }
@@ -384,16 +366,15 @@ impl Vfs {
         changes: crate::DiskSender,
     ) -> Result<crate::DiskTextSource, crate::LazyTextError> {
         let file = self.file_of(file);
-        if self
-            .entries
-            .get(file.index() as usize)
-            .and_then(|e| e.as_ref())
-            .is_none()
-        {
+        let Some(stored) = self.entries.get(&file) else {
             return Err(crate::LazyTextError::MissingFile);
-        }
-        let path = self.id_to_path[file.index() as usize].clone();
-        crate::DiskTextSource::new(path, expected_hash, self.disk_reader(), changes)
+        };
+        crate::DiskTextSource::new(
+            stored.path.clone(),
+            expected_hash,
+            self.disk_reader(),
+            changes,
+        )
     }
 
     /// Every file the VFS holds, deleted ones left out, as the background
@@ -403,20 +384,17 @@ impl Vfs {
         let files = self
             .entries
             .iter()
-            .enumerate()
-            .filter_map(|(i, e)| {
-                let entry = e.as_ref()?;
-                if !self.is_live_entry(i, entry) {
+            .filter_map(|(&file, stored)| {
+                if !self.is_live_entry(file, &stored.entry) {
                     return None;
                 }
-                let file = FileId::new(i as u32);
                 Some(KnownFile {
                     file,
-                    path: self.id_to_path[i].clone(),
-                    mtime: entry.disk_mtime,
-                    hash: entry.hash,
-                    undecodable: entry.undecodable.clone(),
-                    decoded_known: entry.content.is_loaded(),
+                    path: stored.path.clone(),
+                    mtime: stored.entry.disk_mtime,
+                    hash: stored.entry.hash,
+                    undecodable: stored.entry.undecodable.clone(),
+                    decoded_known: stored.entry.content.is_loaded(),
                     open: self.overlays.contains_key(&file),
                 })
             })
@@ -433,17 +411,19 @@ impl Vfs {
     /// Returns an I/O error when the identity is unknown or the disk read fails.
     pub fn load_file(&mut self, file: FileId) -> std::io::Result<()> {
         let file = self.file_of(file);
-        if !self.contains_file(file) {
-            return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "file id is not registered in the VFS"));
-        }
-        let path = self.id_to_path[file.index() as usize].clone();
+        let Some(path) = self.entries.get(&file).map(|stored| stored.path.clone()) else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "file id is not registered in the VFS",
+            ));
+        };
         let read = self.disk_reader().read(&path)?;
         self.install(file, read);
         Ok(())
     }
 
     fn contains_file(&self, file: FileId) -> bool {
-        self.entries.get(file.index() as usize).is_some_and(Option::is_some)
+        self.entries.contains_key(&file)
     }
 
     /// A reader with this VFS's file size limit, exclusions, trusted roots
@@ -473,20 +453,19 @@ impl Vfs {
     /// Take in what reading `file` from disk gave.
     pub fn install(&mut self, file: FileId, read: DiskRead) {
         let file = self.file_of(file);
-        let Some(Some(entry)) = self.entries.get_mut(file.index() as usize) else {
+        let Some(stored) = self.entries.get_mut(&file) else {
             return;
         };
         // An overlaid deletion is already live in the path index.
-        if entry.content == FileContent::Deleted && !self.overlays.contains_key(&file) {
-            self.live_paths
-                .insert(self.id_to_path[file.index() as usize].clone(), file);
+        if stored.entry.content == FileContent::Deleted && !self.overlays.contains_key(&file) {
+            self.live_paths.insert(stored.path.clone(), file);
         }
         match read {
             DiskRead::TooLarge => {
-                entry.content = FileContent::TooLarge;
-                entry.hash = ContentHash::UNKNOWN;
-                entry.disk_mtime = None;
-                entry.undecodable = None;
+                stored.entry.content = FileContent::TooLarge;
+                stored.entry.hash = ContentHash::UNKNOWN;
+                stored.entry.disk_mtime = None;
+                stored.entry.undecodable = None;
             }
             DiskRead::Loaded {
                 content,
@@ -494,10 +473,10 @@ impl Vfs {
                 mtime,
                 undecodable,
             } => {
-                entry.content = FileContent::Loaded(content);
-                entry.hash = hash;
-                entry.disk_mtime = mtime;
-                entry.undecodable = undecodable;
+                stored.entry.content = FileContent::Loaded(content);
+                stored.entry.hash = hash;
+                stored.entry.disk_mtime = mtime;
+                stored.entry.undecodable = undecodable;
             }
         }
     }
@@ -511,9 +490,8 @@ impl Vfs {
             return None;
         }
         self.entries
-            .get(file.index() as usize)
-            .and_then(|e| e.as_ref())
-            .and_then(|e| e.undecodable.clone())
+            .get(&file)
+            .and_then(|stored| stored.entry.undecodable.clone())
     }
 }
 
@@ -816,5 +794,60 @@ mod tests {
             !vfs.is_deleted(id),
             "notify_disk_change must not mark deleted before pipeline processing"
         );
+    }
+
+    #[test]
+    fn sparse_validated_snapshot_keeps_sparse_entry_storage_and_order() {
+        let tmp = TempDir::new().unwrap();
+        let paths = [
+            tmp.path().join("A.java"),
+            tmp.path().join("B.java"),
+            tmp.path().join("C.java"),
+        ];
+        for path in &paths {
+            std::fs::write(path, "class X {}").unwrap();
+        }
+        let ids = [FileId::new(10), FileId::new(250), FileId::new(900)];
+        let namespace =
+            vlie_common::SnapshotIdentityNamespace::validate(paths.len(), ids).unwrap();
+
+        let mut vfs = Vfs::new();
+        vfs.reserve_snapshot_namespace(&namespace);
+        let interned: Vec<FileId> = paths
+            .iter()
+            .zip(ids)
+            .map(|(path, id)| vfs.intern_file_with_id(path, FileLanguage::Java, Some(id)))
+            .collect();
+
+        assert_eq!(interned, ids);
+        assert_eq!(vfs.entries.len(), 3, "sparse storage allocates only live entries");
+        assert_eq!(vfs.all_files().collect::<Vec<_>>(), ids);
+        let view = vfs.add_view(ids[1]);
+        assert_eq!(view, FileId::new(901));
+        assert_eq!(vfs.entries.len(), 3, "views do not allocate entry slots");
+        assert_eq!(vfs.file_path(view), vfs.file_path(ids[1]));
+    }
+
+    #[test]
+    fn unreserved_and_reserved_preferred_ids_never_advance_allocator() {
+        let tmp = TempDir::new().unwrap();
+        let mut vfs = Vfs::new();
+        for (idx, bad) in [
+            FileId::INVALID,
+            FileId::new(FileId::RESERVED_BIT),
+            FileId::new(FileId::RESERVED_BIT | 42),
+            FileId::new(500_000_000),
+            FileId::new(10),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let path = tmp.path().join(format!("F{idx}.java"));
+            std::fs::write(&path, "class F {}").unwrap();
+            let allocated = vfs.intern_file_with_id(&path, FileLanguage::Java, Some(bad));
+            assert_eq!(allocated, FileId::new(idx as u32));
+        }
+        assert_eq!(vfs.entries.len(), 5);
+        assert_eq!(vfs.next_id.load(std::sync::atomic::Ordering::Relaxed), 5);
     }
 }

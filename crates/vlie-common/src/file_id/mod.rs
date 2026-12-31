@@ -11,29 +11,68 @@ use std::time::SystemTime;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
+mod namespace;
+
+pub use namespace::{SnapshotIdentityError, SnapshotIdentityNamespace};
+
 /// Opaque file identifier. Cheap to copy, compare, hash.
 /// Stable across sessions (restored from disk snapshot).
-/// Maximum 2^31 - 1 files (u32 with high bit reserved).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+/// Valid indices span `0..=FileId::MAX_INDEX` (`0..=2^31 - 1`), with
+/// [`FileId::RESERVED_BIT`] reserved and [`FileId::INVALID`] inside the
+/// reserved range.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct FileId(u32);
 
 impl FileId {
+    /// Reserved high bit excluded from valid file identities.
+    pub const RESERVED_BIT: u32 = 1 << 31;
+
+    /// Largest valid [`FileId`] index (`2^31 - 1`).
+    pub const MAX_INDEX: u32 = Self::RESERVED_BIT - 1;
+
+    /// Largest valid [`FileId`].
+    pub const MAX: Self = Self(Self::MAX_INDEX);
+
+    /// Sentinel representing an absent or invalid file identity.
     pub const INVALID: Self = Self(u32::MAX);
 
+    /// Construct a [`FileId`] from a raw index.
     #[inline]
     pub const fn new(id: u32) -> Self {
         Self(id)
     }
 
+    /// Construct a [`FileId`] when `id` lies within the valid non-reserved
+    /// namespace (`0..=FileId::MAX_INDEX`).
     #[inline]
-    pub fn index(self) -> u32 {
+    #[must_use]
+    pub const fn try_new(id: u32) -> Option<Self> {
+        if id <= Self::MAX_INDEX {
+            Some(Self(id))
+        } else {
+            None
+        }
+    }
+
+    /// Raw numeric index of this identifier.
+    #[inline]
+    pub const fn index(self) -> u32 {
         self.0
     }
 
+    /// Whether this identifier lies in the reserved high-bit range (including
+    /// [`Self::INVALID`]).
     #[inline]
-    pub fn is_valid(self) -> bool {
-        self.0 != u32::MAX
+    pub const fn is_reserved(self) -> bool {
+        (self.0 & Self::RESERVED_BIT) != 0
+    }
+
+    /// Whether this identifier lies within the valid non-reserved range
+    /// (`0..=FileId::MAX_INDEX`).
+    #[inline]
+    pub const fn is_valid(self) -> bool {
+        !self.is_reserved()
     }
 }
 
@@ -403,6 +442,14 @@ mod tests {
     fn file_id_invalid() {
         let id = FileId::INVALID;
         assert!(!id.is_valid());
+        assert!(id.is_reserved());
+        assert!(FileId::new(FileId::RESERVED_BIT).is_reserved());
+        assert!(!FileId::new(FileId::RESERVED_BIT).is_valid());
+        assert_eq!(FileId::try_new(FileId::RESERVED_BIT), None);
+        assert_eq!(FileId::try_new(u32::MAX), None);
+        assert_eq!(FileId::try_new(FileId::MAX_INDEX), Some(FileId::MAX));
+        assert!(FileId::MAX.is_valid());
+        assert!(!FileId::MAX.is_reserved());
     }
 
     #[test]

@@ -43,5 +43,5 @@ pub use types::{
 };
 pub use validate::{DiskStage, DiskValidation, ValidatedChange};
 pub use vfs::{OverlayRemoval, Vfs};
-pub use vlie_common::{ContentHash, FileId};
+pub use vlie_common::{ContentHash, FileId, SnapshotIdentityError, SnapshotIdentityNamespace};
 pub use watcher::NativeWatcher;

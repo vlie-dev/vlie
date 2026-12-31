@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: vfs
-revised: 2026-12-20
+revised: 2026-12-31
 ---
 
 # VFS requirements
@@ -10,11 +10,15 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/it/pipeline_ordering.rs,
+- tests: [crates/vlie-common/src/file_id/namespace.rs,
+  crates/vlie-vfs/tests/it/pipeline_ordering.rs,
   crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-vfs/src/validate.rs,
+  crates/vlie-vfs/src/vfs.rs,
+  crates/vlie-workspace/src/attach/identity_tests.rs,
+  crates/vlie-workspace/src/placement/tests.rs,
   crates/vlie-lsp/src/disk_sync/rescan.rs,
   crates/vlie-lsp/src/workspace.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs]
@@ -229,9 +233,13 @@ CI MUST fail.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/it/change_pipeline.rs]
+- tests: [crates/vlie-common/src/file_id/namespace.rs,
+  crates/vlie-vfs/src/vfs.rs,
+  crates/vlie-vfs/tests/it/change_pipeline.rs,
+  crates/vlie-vfs/tests/it/vfs.rs,
+  crates/vlie-workspace/src/attach/identity_tests.rs]
 
 The VFS MUST give each file a stable `FileId` identity.
 
@@ -276,12 +284,13 @@ checkout cause no redundant work.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/disk_sync.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-vfs/src/validate.rs,
   crates/vlie-vfs/tests/it/pipeline_ordering.rs,
+  crates/vlie-workspace/src/attach/identity_tests.rs,
   crates/vlie-workspace/tests/it/changes.rs,
   crates/vlied/src/watch/session.rs, crates/vlied/src/watch/tests.rs]
 

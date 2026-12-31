@@ -55,6 +55,9 @@ pub enum TemporarySourceError {
     /// A create target already refers to a source held by the database.
     #[error("the create target {} already exists", .0.display())]
     OccupiedTarget(PathBuf),
+    /// A temporary create supplied an invalid or reserved [`FileId`].
+    #[error("invalid or reserved file id {0}")]
+    InvalidFileId(FileId),
 }
 
 /// Installs edits as overlays and calls `analyze` on the resulting database.
@@ -160,6 +163,11 @@ impl Trial<'_> {
                 self.workspace.set_files(db).to(files);
             }
             TemporarySource::Create { path, text, file } => {
+                if let Some(preferred) = *file
+                    && !preferred.is_valid()
+                {
+                    return Err(TemporarySourceError::InvalidFileId(preferred));
+                }
                 let path = vlie_common::path_from_logical(path.as_str());
                 let language = FileLanguage::from_path(&path);
                 let file = self.vfs.intern_file_with_id(&path, language, *file);
