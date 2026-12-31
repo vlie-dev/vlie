@@ -34,6 +34,9 @@ Key check options:
 - `--min-severity <LEVEL>` and `--fail-on <LEVEL>`: filter reported
   diagnostics and set the exit-code threshold (`error`, `warning`,
   `information`, or `hint`; default `--fail-on error`).
+- `--count-severities`: also print on stderr how many diagnostics each
+  severity has, before `--min-severity` and `--limit` leave any out. It
+  runs the checks below `--min-severity`, so it takes longer.
 - `--no-sync`: skip automatic build sync and the missing-model hint.
 - `--jobs <N>` (`-j`): cap analysis worker threads (`0` auto-detects).
 - `--strict`: validate CST and HIR structural invariants on every

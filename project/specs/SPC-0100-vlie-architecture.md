@@ -572,9 +572,10 @@ a live extension (`SPC-0330`, `SPC-0331`).
 
 ### Product targets
 
-CI enforces both RAM targets on a reference workspace and checks latency
-and editing-session memory growth nightly on pinned corpus projects. The
-local benchmarks measure performance on other workspaces (`SPC-0830`).
+Each night, CI enforces both RAM targets on a reference workspace and
+checks latency and editing-session memory growth on pinned corpus
+projects. The local benchmarks measure performance on other workspaces
+(`SPC-0830`).
 
 | Target                    | Value                                       |
 | ------------------------- | ------------------------------------------- |

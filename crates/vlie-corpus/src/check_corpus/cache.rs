@@ -21,6 +21,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::DiagnosticRecord;
+use super::artifact::SeverityCounts;
 use super::environment::Environment;
 
 /// Bump when the harness changes what a run *means* — a different severity
@@ -28,7 +29,7 @@ use super::environment::Environment;
 /// or another field of [`CachedRun`].
 /// Without this, a semantics change would silently serve results computed under
 /// the old rules.
-const SALT: &str = "v6";
+const SALT: &str = "v7";
 
 const CACHE_DIR: &str = "tests/.cache/check-corpus/.results";
 
@@ -39,7 +40,11 @@ pub(crate) struct CachedRun {
     pub(crate) exit_code: i32,
     /// The source lines the engine reported analyzing.
     pub(crate) lines: u64,
+    /// The errors.
     pub(crate) diagnostics: Vec<DiagnosticRecord>,
+    /// How many diagnostics of each severity the check found. A result without
+    /// them doesn't load, so its project is checked again.
+    pub(crate) severities: SeverityCounts,
     /// How long the measured check took. A hit keeps it, because the next
     /// run's schedule reads each project's last duration.
     pub(crate) duration_secs: f64,
@@ -153,6 +158,35 @@ mod tests {
         )
         .unwrap();
         (dir, binary, baseline)
+    }
+
+    /// REQ-7033: a stored result gives the counts by severity back, and one
+    /// without them is no result.
+    #[test]
+    fn a_result_without_counts_by_severity_is_not_reused() {
+        let root = tempfile::tempdir().unwrap();
+        let severities = SeverityCounts {
+            error: 1,
+            warning: 40,
+            information: 0,
+            hint: 2,
+        };
+        let run = CachedRun {
+            exit_code: 0,
+            lines: 9,
+            diagnostics: Vec::new(),
+            severities,
+            duration_secs: 1.0,
+            peak_rss_bytes: 0,
+        };
+        store(root.path(), "k", &run).unwrap();
+        let loaded = load(root.path(), "k").unwrap();
+        assert_eq!(loaded.severities, severities);
+
+        let mut older = serde_json::to_value(&run).unwrap();
+        older.as_object_mut().unwrap().remove("severities");
+        std::fs::write(path(root.path(), "k"), older.to_string()).unwrap();
+        assert!(load(root.path(), "k").is_none());
     }
 
     /// The key of the project in `dir` checked with `binary`.

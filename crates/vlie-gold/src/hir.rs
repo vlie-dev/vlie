@@ -169,7 +169,7 @@ pub fn collect_kotlin_functions<'a>(
 }
 
 // ── Body and scopes formatters ──────────────────────────────────────────────
-// Ported from crates/vlie-hir/tests/common/debug.rs.
+// Ported from crates/vlie-hir/tests/it/common/debug.rs.
 
 fn format_source(ptr: Option<&Option<vlie_hir::CstPtr>>, body_base: rowan::TextSize) -> String {
     match ptr {

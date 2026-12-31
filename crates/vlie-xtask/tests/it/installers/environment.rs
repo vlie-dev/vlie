@@ -82,6 +82,21 @@ fn only_the_release_list_gets_the_token(make: Make) -> Result<()> {
     Ok(())
 }
 
+/// `gh` refuses a token that has expired, also for what everyone can read.
+fn a_refused_token_does_not_block_a_public_release(make: Make) -> Result<()> {
+    let Some(mut f) = make()? else {
+        return Ok(());
+    };
+    f.env.insert("TOKEN_STATUS".to_owned(), "401".into());
+    f.env.insert("GH_REFUSED".to_owned(), "yes".into());
+    let res = f.install(&[])?;
+    assert_installed(&f, &res, "1.2.3")?;
+    let log = requests(&f)?;
+    let address = "https://github.com/vlie-dev/vlie/releases/download/v1.2.3/SHA256SUMS";
+    assert!(log.lines().any(|line| line == address), "{log}");
+    Ok(())
+}
+
 fn an_unusable_client_is_named_and_can_be_replaced(make: Make) -> Result<()> {
     for client in [
         &b"\x7fELF for another machine"[..],
@@ -114,9 +129,10 @@ fn a_directory_is_no_installed_client(make: Make) -> Result<()> {
     Ok(())
 }
 
-const CASES: [fn(Make) -> Result<()>; 4] = [
+const CASES: [fn(Make) -> Result<()>; 5] = [
     only_the_default_directory_needs_a_home,
     only_the_release_list_gets_the_token,
+    a_refused_token_does_not_block_a_public_release,
     an_unusable_client_is_named_and_can_be_replaced,
     a_directory_is_no_installed_client,
 ];

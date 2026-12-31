@@ -25,6 +25,29 @@ fn a_project_without_an_artifact_has_no_result_and_ranks_first() {
     assert_eq!(exit_status(&rows), 2);
 }
 
+/// Who reads `report.json` alone also learns which project is missing.
+#[test]
+fn the_report_file_names_the_projects_without_a_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let artifacts = dir.path().join("artifacts");
+    std::fs::create_dir(&artifacts).unwrap();
+    let measured = serde_json::to_string(&run("aaa", &[("hikaricp", 0)])).unwrap();
+    std::fs::write(artifacts.join("run.json"), measured).unwrap();
+    let args = ReportArgs {
+        artifacts,
+        out: dir.path().join("out"),
+        projects: vec!["hikaricp".to_string(), "disruptor".to_string()],
+        run_url: None,
+        summary_limit: 1_000_000,
+    };
+    super::run(&args).unwrap();
+    let written = std::fs::read(args.out.join("report.json")).unwrap();
+    let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
+    assert_eq!(written["without_result"], serde_json::json!(["disruptor"]));
+    assert_eq!(written["projects"][0]["name"], "hikaricp");
+    assert_eq!(written["projects"].as_array().unwrap().len(), 1);
+}
+
 /// Each status ranks in its place, and the exit code follows the worst.
 #[test]
 fn statuses_rank_the_worst_first() {
@@ -344,6 +367,32 @@ fn fences_and_spans_outlast_the_backticks_inside() {
     assert_eq!(code("`edge"), "`` `edge ``");
 }
 
+/// REQ-7033: the summary gives each project's diagnostics of every severity,
+/// and the warnings don't change its status.
+#[test]
+fn the_summary_counts_every_severity() {
+    let mut measured = run("aaa", &[("hikaricp", 0), ("jimfs", 0)]).projects;
+    measured[0].severities = Some(crate::check_corpus::artifact::SeverityCounts {
+        error: 0,
+        warning: 41,
+        information: 3,
+        hint: 2,
+    });
+    let rows = rows(&[project("hikaricp"), project("jimfs")], &measured);
+    let page = render(&[("aaa", 2)], &rows, None, usize::MAX);
+    assert!(
+        page.contains("| hikaricp | clean | 0 (0) | 0 | 0 | 41 | 3 | 2 | synced |"),
+        "{page}"
+    );
+    // An artifact written before the counts existed.
+    assert!(
+        page.contains("| jimfs | clean | 0 (0) | 0 | 0 | | | | synced |"),
+        "{page}"
+    );
+    assert!(page.contains("Warnings, which are only counted: 41."));
+    assert_eq!(exit_status(&rows), 0);
+}
+
 /// Past the limit the page drops project details and says where they are.
 #[test]
 fn the_summary_stays_under_its_limit() {
@@ -432,5 +481,8 @@ fn a_crashed_project_has_no_counts() {
     let rows = rows(&[project("hikaricp")], &measured);
     let mut md = String::new();
     table(&mut md, &rows.iter().collect::<Vec<_>>());
-    assert!(md.contains("| hikaricp | crashed | | | | synced |"), "{md}");
+    assert!(
+        md.contains("| hikaricp | crashed | | | | | | | synced |"),
+        "{md}"
+    );
 }

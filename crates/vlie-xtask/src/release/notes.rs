@@ -36,14 +36,6 @@ pub(crate) struct NotesArgs {
 #[derive(Subcommand)]
 enum NotesCommand {
     Prepare(Prepare),
-    Notes {
-        version: String,
-    },
-    Verification {
-        tag: String,
-        repo: String,
-        run_url: String,
-    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -74,15 +66,6 @@ pub(crate) fn run(args: NotesArgs) -> Result<()> {
     let root = crate::workspace::workspace_root()?;
     match args.command {
         NotesCommand::Prepare(args) => prepare(&root, &args),
-        NotesCommand::Notes { version: text } => {
-            version::parse(&text)?;
-            println!("{}", notes(&read_text(&root.join("CHANGELOG.md"))?, &text)?);
-            Ok(())
-        }
-        NotesCommand::Verification { tag, repo, run_url } => {
-            println!("{}", verification(&tag, &repo, &run_url));
-            Ok(())
-        }
     }
 }
 

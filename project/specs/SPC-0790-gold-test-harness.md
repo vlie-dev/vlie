@@ -73,13 +73,13 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | **Live**                                                                                                                                                                                                                  |
-| Owning crates | `vlie-gold`, `vlie-testsuite`, `vlie-common` (`fixture.rs`), `vlie-salsa` (`TestDb`), `vlie-oracle` (`verdict.rs`), `vlie-xtask`, `vlie-infer` (`project_gold_tests`), layer crates (`layer_*.rs`), `vlie-fuzz` (`fuzz/`) |
+| Field         | Value                                                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | **Live**                                                                                                                                                |
+| Owning crates | `vlie-gold`, `vlie-testsuite`, `vlie-common` (`fixture.rs`), `vlie-salsa` (`TestDb`), `vlie-oracle` (`verdict.rs`), `vlie-xtask`, `vlie-fuzz` (`fuzz/`) |
 
 The core harness — `GoldWriter`, inline annotations, `//!` fixture
-headers, incremental `edit::` verification, per-layer test targets, Java
+headers, incremental `edit::` verification, layer trees, Java
 release-pinned javac recorded-verdict capture and staleness checks, Java
 condition/counterpart coverage tests, CI job separation, pinned
 `$KOTLIN_STDLIB` in CI, reader property tests, and fuzz targets — is
@@ -342,7 +342,9 @@ crates or fixtures is kept by hand.
   cached, and a limit of 2 GiB. Only `main` saves the cache, and every
   run restores the one of the toolchain and the commit, or the newest of
   the toolchain. A push to `main` that the merge queue has verified, and
-  that changes Rust, fills the cache and runs no test. The summary of
+  that changes Rust, fills the cache and runs no test. The queue has
+  verified a commit when the required job `CI` of its run passed: the
+  report of that run may still be missing or have failed. The summary of
   the job shows the hits, the misses and the calls that can't be cached.
   Linux x64 links with `rust-lld`, the toolchain's default.
 - **Archives** — each crate with a job has a nextest archive of its own,
@@ -1136,11 +1138,10 @@ The edit sequence covers:
   `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
   and seed inputs for every target in `fuzz/Cargo.toml`, runs the seed
   and minimization commands with a stub `cargo fuzz`, checks the time
-  limits and the artifact uploads, holds the toolchain pins of
-  `mise.toml` and `fuzz.yml` together, and checks that no workflow but
-  `fuzz.yml` and `nightly.yml` fuzzes. A change to a workflow or to
-  `fuzz/Cargo.toml` selects the `vlie-xtask` tests in
-  `cargo xtask verify`.
+  limits and the artifact uploads, requires that `mise.toml` alone pins
+  the toolchain, and checks that no workflow but `fuzz.yml` and
+  `nightly.yml` fuzzes. A change to a workflow or to `fuzz/Cargo.toml`
+  selects the `vlie-xtask` tests in `cargo xtask verify`.
 - **Extension manifest fuzzing (`SPC-0330`):** The `extension_manifest`
   target calls `Manifest::parse` with arbitrary UTF-8 and checks that a
   typed refusal renders a nonempty message. It also checks that adding

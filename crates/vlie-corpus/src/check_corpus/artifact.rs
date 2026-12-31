@@ -46,6 +46,26 @@ pub(crate) struct RunArtifact {
     pub(crate) observed_codes: std::collections::BTreeSet<String>,
 }
 
+/// How many diagnostics `vlie check` found at each severity, before it left
+/// all but the errors out of its list.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SeverityCounts {
+    pub(crate) error: usize,
+    pub(crate) warning: usize,
+    pub(crate) information: usize,
+    pub(crate) hint: usize,
+}
+
+impl std::fmt::Display for SeverityCounts {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            out,
+            "{} error(s), {} warning(s), {} information, {} hint(s)",
+            self.error, self.warning, self.information, self.hint
+        )
+    }
+}
+
 /// Whether a project has a resolved project model, and therefore a classpath.
 ///
 /// This is a correctness fact before it is a performance one. Without a model
@@ -96,6 +116,11 @@ pub(crate) struct ProjectArtifact {
     pub(crate) lines: u64,
     /// Errors counted, without those under the baseline's `excluded_paths`.
     pub(crate) counted: usize,
+    /// Every diagnostic the check found, those under the baseline's
+    /// `excluded_paths` included. Only the errors have a baseline and decide
+    /// the verdict. `None` for a crash and for an older artifact.
+    #[serde(default)]
+    pub(crate) severities: Option<SeverityCounts>,
     /// Counted errors per diagnostic code.
     pub(crate) by_code: BTreeMap<String, usize>,
     /// Distinct `(file, code)` pairs.
@@ -455,6 +480,7 @@ pub(crate) mod tests {
                     cache_hit: false,
                     lines: 0,
                     counted: *counted,
+                    severities: None,
                     by_code: BTreeMap::new(),
                     distinct_file_code: 0,
                     distinct_codes: 0,

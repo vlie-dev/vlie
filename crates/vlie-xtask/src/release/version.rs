@@ -7,7 +7,6 @@ use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use semver::Version;
 use serde::Deserialize;
-use std::io::{self, Read};
 
 #[derive(Args)]
 pub(crate) struct VersionArgs {
@@ -16,18 +15,9 @@ pub(crate) struct VersionArgs {
 }
 
 #[derive(Clone, ValueEnum)]
-#[value(rename_all = "snake_case")]
 enum Field {
     Numeric,
     Prerelease,
-    Stage,
-    NpmTag,
-    /// The version a Debian or RPM package records.
-    Package,
-    #[value(name = "check-tags")]
-    CheckTags,
-    #[value(name = "check-milestone")]
-    CheckMilestone,
 }
 
 #[derive(Deserialize)]
@@ -76,9 +66,9 @@ pub(super) fn numeric(v: &Version) -> String {
     format!("{}.{}.{}", v.major, v.minor, v.patch)
 }
 
-/// The stage follows `~`, which `dpkg` and `rpm` order before the plain
-/// numeric version. RPM allows no `-` in a version, so `pre-alpha` is
-/// written `pre.alpha`.
+/// The version a Debian or RPM package records. The stage follows `~`, which
+/// `dpkg` and `rpm` order before the plain numeric version. RPM allows no `-`
+/// in a version, so `pre-alpha` is written `pre.alpha`.
 pub(super) fn package(v: &Version) -> String {
     if v.pre.is_empty() {
         numeric(v)
@@ -110,25 +100,9 @@ pub(super) fn check_reuse(v: &Version, tagged: &[Version]) -> Result<()> {
 
 pub(crate) fn run(args: &VersionArgs) -> Result<()> {
     let v = parse(&args.version)?;
-    let prerelease = !v.pre.is_empty();
     match args.field {
         Field::Numeric => println!("{}", numeric(&v)),
-        Field::Prerelease => println!("{prerelease}"),
-        Field::Stage => println!("{}", if prerelease { v.pre.as_str() } else { "stable" }),
-        Field::NpmTag => println!("{}", if prerelease { "next" } else { "latest" }),
-        Field::Package => println!("{}", package(&v)),
-        Field::CheckTags => {
-            let mut input = String::new();
-            io::stdin().read_to_string(&mut input)?;
-            check_reuse(&v, &tagged(&input))?;
-        }
-        Field::CheckMilestone => {
-            let mut input = String::new();
-            io::stdin().read_to_string(&mut input)?;
-            let pages: Vec<Vec<Milestone>> =
-                serde_json::from_str(&input).context("parsing milestones JSON")?;
-            check_milestone(&format!("v{v}"), &pages)?;
-        }
+        Field::Prerelease => println!("{}", !v.pre.is_empty()),
     }
     Ok(())
 }
@@ -161,42 +135,56 @@ mod tests {
     }
 
     #[test]
-    fn only_the_matching_completed_milestone_is_accepted() {
-        let closed = || Milestone {
-            title: "v1.0.0".to_owned(),
-            state: "closed".to_owned(),
-            open_issues: 0,
-        };
-        let open_empty = || Milestone {
-            title: "v1.0.0".to_owned(),
-            state: "open".to_owned(),
-            open_issues: 0,
-        };
-        let open_with_issues = || Milestone {
-            title: "v1.0.0".to_owned(),
-            state: "open".to_owned(),
-            open_issues: 1,
-        };
-        let closed_with_issues = || Milestone {
-            title: "v1.0.0".to_owned(),
-            state: "closed".to_owned(),
-            open_issues: 1,
-        };
-        let other = Milestone {
-            title: "v2.0.0".to_owned(),
-            state: "open".to_owned(),
-            open_issues: 8,
-        };
-
-        check_milestone("v1.0.0", &[vec![other], vec![closed()]]).unwrap();
-        for pages in [
-            vec![vec![]],
-            vec![vec![open_empty()]],
-            vec![vec![open_with_issues()]],
-            vec![vec![closed_with_issues()]],
-            vec![vec![closed()], vec![closed()]],
+    fn a_tagged_number_is_not_released_again() {
+        let version = parse("0.0.2-pre-alpha").unwrap();
+        for (tags, free) in [
+            ("v0.0.2\n", false),
+            ("v0.0.2-pre-alpha\n", false),
+            // Tags outside the release policy hold the number as well.
+            ("v0.0.2-rc.1\n", false),
+            ("v0.0.2+build.7\n", false),
+            ("v0.0.1\nunrelated\n", true),
         ] {
-            assert!(check_milestone("v1.0.0", &pages).is_err());
+            let result = check_reuse(&version, &tagged(tags));
+            assert_eq!(result.is_ok(), free, "{tags:?}");
+            if let Err(error) = result {
+                assert!(error.to_string().contains("reuses numeric version"));
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_matching_completed_milestone_is_accepted() {
+        let milestone = |title: &str, state: &str, open_issues: u64| Milestone {
+            title: title.to_owned(),
+            state: state.to_owned(),
+            open_issues,
+        };
+        let closed = || milestone("v1.0.0", "closed", 0);
+
+        let other = milestone("v2.0.0", "open", 8);
+        check_milestone("v1.0.0", &[vec![other], vec![closed()]]).unwrap();
+        for (pages, message) in [
+            (vec![vec![]], "Expected one milestone named v1.0.0, found 0"),
+            (
+                vec![vec![milestone("v2.0.0", "closed", 0)]],
+                "Expected one milestone named v1.0.0, found 0",
+            ),
+            (
+                vec![vec![milestone("v1.0.0", "open", 0)]],
+                "Milestone v1.0.0 is not closed (state: open)",
+            ),
+            (
+                vec![vec![milestone("v1.0.0", "closed", 1)]],
+                "Milestone v1.0.0 has open issues",
+            ),
+            (
+                vec![vec![closed()], vec![closed()]],
+                "Expected one milestone named v1.0.0, found 2",
+            ),
+        ] {
+            let error = check_milestone("v1.0.0", &pages).unwrap_err();
+            assert_eq!(error.to_string(), message);
         }
     }
 }

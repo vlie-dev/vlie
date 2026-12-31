@@ -362,6 +362,7 @@ fn check_one(
         result.counted.len(),
         baseline.entries.len()
     );
+    let _ = writeln!(out, "  by severity: {}", run.measured.severities);
     if !result.added.is_empty() {
         let _ = writeln!(
             err,
@@ -534,6 +535,7 @@ fn run_artifact(
     artifact.peak_rss_bytes = run.measured.peak_rss_bytes;
     artifact.cache_hit = run.cached;
     artifact.lines = run.measured.lines;
+    artifact.severities = (!run.crashed()).then_some(run.measured.severities);
     artifact.exit_code = run.signal.is_none().then_some(run.measured.exit_code);
     artifact.signal = run.signal;
     artifact
@@ -559,6 +561,7 @@ fn blank_artifact(
         cache_hit: false,
         lines: 0,
         counted: 0,
+        severities: None,
         by_code: Default::default(),
         distinct_file_code: 0,
         distinct_codes: 0,

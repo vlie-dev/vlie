@@ -1,9 +1,10 @@
 # Release acceptance scenario
 
-The Linux `acceptance` job of `.github/workflows/release-prepare.yml`
-runs `cargo xtask release-acceptance` (using the debug `xtask` binary
-built in the `build` job) against the assembled debug bundle. Each step
-must pass before the release tag is created.
+The Linux `editors` job of `.github/workflows/release-acceptance.yml`
+runs `cargo xtask release-acceptance` on an assembled bundle. Release
+preparation calls it with the debug bundle, where each step must pass
+before the release tag is created. The release calls it again with the
+final files, before they are published.
 
 1. Install the candidate archive with the bundled `install.sh --assets`
    into an empty home. Verify the archive checksum and the installed
@@ -22,8 +23,7 @@ must pass before the release tag is created.
    the Java method `example.App#caller`.
 
 The closed `v<version>` milestone check runs earlier in the `meta` job
-of `release-prepare.yml`
-(`cargo xtask release-version <version> check-milestone`). The
+of `release-prepare.yml` (`mise run release:check-prepare`). The
 `first-use` timing benchmark
 (`cargo xtask release-first-use dist VERSION report.json`) runs
 separately in the `first-use` job of

@@ -306,6 +306,7 @@ pub(crate) fn run_command(
                 stdin,
                 language,
                 min_severity,
+                count_severities,
                 baseline,
                 limit,
                 disk,
@@ -544,12 +545,16 @@ pub(crate) fn run_command(
                     synced,
                 }
             };
+            let floor = min_severity.map(severity);
+            // A check below the floor doesn't run, so there is nothing to count
+            // unless the floor applies after the count.
+            let analysis_floor = floor.filter(|_| !count_severities);
             let check_request = vlied::CheckRequest {
                 project_dir: &project_dir,
                 config_path: config.as_deref(),
                 jobs_flag: jobs,
                 scope,
-                min_severity: min_severity.map(severity),
+                min_severity: analysis_floor,
                 reporting: vlied::CheckReporting {
                     measure,
                     format,
@@ -670,7 +675,7 @@ pub(crate) fn run_command(
             outcome.diagnostics.extend(vlied::stale_model_diagnostic(
                 &project_dir,
                 sync_outcome.stale_build_files(),
-                min_severity.map(severity),
+                analysis_floor,
             ));
             // A report about the text's workspace or compilation, such as a
             // stale model, is one about the text (REQ-3225).
@@ -684,6 +689,11 @@ pub(crate) fn run_command(
                     vlied::output::suppress_baseline(&mut outcome.diagnostics, baseline)
             {
                 return project_cli::report_failure(error);
+            }
+            let severities = count_severities
+                .then(|| vlied::output::severity::SeverityCounts::of(&outcome.diagnostics));
+            if let Some(floor) = floor.filter(|_| count_severities) {
+                vlied::output::severity::drop_below(&mut outcome.diagnostics, floor);
             }
             if !quiet {
                 report(format_args!(
@@ -777,6 +787,11 @@ pub(crate) fn run_command(
             }
 
             allocator::report_stats();
+
+            // Asked for by name, so `--quiet` keeps this line.
+            if let Some(severities) = severities {
+                report(format_args!("{severities}"));
+            }
 
             if !quiet && let Some(scope_report) = &outcome.scope_report {
                 report(format_args!("{scope_report}"));

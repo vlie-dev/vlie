@@ -305,7 +305,8 @@ same change.
   `UPDATE_EXPECT=1 cargo test --workspace --test counts`. Use
   `VLIE_GOLD_EDITS=sample|stated|none` when scoping `edit::` trials
   during local iteration; `full` is the default and runs in
-  `verify-push` and CI.
+  `verify-push`, the merge queue, and the nightly run. A pull request
+  runs `stated`.
 - Point `KOTLIN_STDLIB` at a kotlin-stdlib jar of the default version
   `tests/oracle/reference.toml` pins before you run the Kotlin gold
   themes, because CI fetches that jar and sets the variable, and without
@@ -357,8 +358,9 @@ same change.
 | Parser fix for a corpus conformance failure | A minimal curated test case                                  |
 
 After `mise install`, `mise run gate` passes on a clean checkout, and so
-does `mise run test`, the full test verb that CI runs on every pull
-request.
+does `mise run test`, the full test verb. The merge queue and the
+nightly run execute every test, and a pull request those that its change
+selects.
 
 ## What a diagnostic and a quick fix ship with
 

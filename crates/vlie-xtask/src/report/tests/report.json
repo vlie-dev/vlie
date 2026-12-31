@@ -11,11 +11,6 @@
       "status": "read"
     },
     {
-      "name": "cache-use-repository",
-      "section": "cache",
-      "status": "read"
-    },
-    {
       "name": "corpus-report-java",
       "section": "corpus",
       "status": "read"
@@ -93,11 +88,7 @@
         "misses": 3,
         "name": "debug"
       }
-    ],
-    "repository": {
-      "bytes": 9000000000,
-      "caches": 31
-    }
+    ]
   },
   "findings": [],
   "failed": [],
@@ -267,7 +258,8 @@
         "unsynced": [
           "b"
         ],
-        "without_baseline": []
+        "without_baseline": [],
+        "without_result": []
       }
     ],
     "first-use": [
@@ -400,6 +392,10 @@
             "value": 3
           },
           {
+            "name": "failed_runs",
+            "value": 0
+          },
+          {
             "name": "level_false_negative",
             "value": 1
           },
@@ -437,6 +433,10 @@
           },
           {
             "name": "failed_runs",
+            "value": 0
+          },
+          {
+            "name": "invalid_comparisons",
             "value": 1
           }
         ],

@@ -122,7 +122,7 @@ pub(crate) fn select_from<'a>(
             let found = s.dir.is_dir();
             if !found {
                 eprintln!(
-                    "skipping {} — not downloaded ({}). Run `mise run corpus-download`.",
+                    "skipping {} — not downloaded ({}). Run `mise run corpus-prepare`.",
                     s.name,
                     s.dir.display()
                 );
@@ -131,7 +131,7 @@ pub(crate) fn select_from<'a>(
         })
         .collect();
     if present.is_empty() {
-        bail!("no corpus project to measure; download them with `mise run corpus-download`");
+        bail!("no corpus project to measure; download them with `mise run corpus-prepare`");
     }
     Ok(present)
 }

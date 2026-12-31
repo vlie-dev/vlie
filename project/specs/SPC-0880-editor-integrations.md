@@ -608,11 +608,11 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   no tools of their own and inherit Node.js, JDK, and Kotlin from root
   `mise.toml`.
 
-  Each editor's `mise.toml` pins the editor its checks run: Neovim's
-  oldest supported release (0.11.5) and its stable one (0.12.7), Vim,
-  Emacs, and Helix. `editors/sublime/mise.toml` pins Python, which no
-  other part uses. `.github/actions/setup-editor` puts a pinned editor
-  on the `PATH` and names it in the runner's global `mise`
+  The `mise.toml` of an editor whose checks start it pins that editor:
+  Neovim's oldest supported release (0.11.5) and its stable one
+  (0.12.7), Vim, and Emacs. `editors/sublime/mise.toml` pins Python,
+  which no other part uses. `.github/actions/setup-editor` puts a pinned
+  editor on the `PATH` and names it in the runner's global `mise`
   configuration, so `mise exec` runs it in any folder. It restores it
   from a cache whose key holds the pins, the lock file, and the runner
   image, so a run with a full cache downloads none of it. A release job

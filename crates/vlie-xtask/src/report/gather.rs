@@ -19,8 +19,8 @@ use super::inputs::{
 use super::performance::Measured;
 use super::schema::{
     Artifact, ArtifactStatus, Attestation, Binary, BuildInfo, CacheUse, Cause, CompilerCache,
-    Corpus, Count, Finding, Input, Job, Measurement, Oracle, PgoCompare, Pipeline, RepositoryCache,
-    Section, Sections, Signing, Status, Trial,
+    Corpus, Count, Finding, Input, Job, Measurement, Oracle, PgoCompare, Pipeline, Section,
+    Sections, Signing, Status, Trial,
 };
 
 /// The most seconds until the first correct diagnostic with filled caches
@@ -395,8 +395,10 @@ impl Gathered {
                 !project.crashed && !project.has_baseline && project.counted > 0
             }),
             unsynced: names(|project| project.sync == "unsynced"),
+            without_result: run.without_result,
         };
         for (projects, problem) in [
+            (&corpus.without_result, "left no result"),
             (&corpus.crashed, "crashed"),
             (&corpus.regressed, "reported errors that the baseline lacks"),
             (
@@ -415,6 +417,15 @@ impl Gathered {
     }
 
     fn add_oracle(&mut self, file: &str, run: OracleRun) -> Result<()> {
+        let shard = file.trim_start_matches("report-").to_owned();
+        let failed = run.failed_runs.len();
+        // The comparison leaves out what such a run was about, so its figures
+        // say nothing of it.
+        if failed > 0 {
+            let message = format!("{shard}: {failed} tool runs gave no verdict");
+            let finding = Finding::warn(Section::Oracle, message);
+            self.findings.push(finding.caused_by(Cause::Verdict));
+        }
         let mut counts: BTreeMap<String, u64> = BTreeMap::new();
         let compilers = if let Some(javac) = run.javac {
             for tally in run.keys.into_values() {
@@ -436,15 +447,16 @@ impl Gathered {
             counts = run
                 .summary
                 .context("it has neither `summary` nor `javac`")?;
-            let failed = u64::try_from(run.failed_runs.len())?;
-            counts.insert("failed_runs".to_owned(), failed);
+            let invalid = u64::try_from(run.invalid_comparisons.len())?;
+            counts.insert("invalid_comparisons".to_owned(), invalid);
             run.versions
                 .iter()
                 .map(|(compiler, version)| format!("{compiler} {version}"))
                 .collect()
         };
+        counts.insert("failed_runs".to_owned(), u64::try_from(failed)?);
         self.sections.oracle.push(Oracle {
-            shard: file.trim_start_matches("report-").to_owned(),
+            shard,
             compilers,
             counts: counts
                 .into_iter()
@@ -565,23 +577,12 @@ impl Gathered {
     /// Adds what the artifact `cache-use-<job>` says.
     fn add_cache(&mut self, job: &str, usage: CacheFile) {
         let cache = self.cache.get_or_insert_default();
-        match usage {
-            CacheFile::Compiler { stats, cache_size } => cache.compiler.push(CompilerCache {
-                name: job.to_owned(),
-                hits: stats.cache_hits.counts.values().sum(),
-                misses: stats.cache_misses.counts.values().sum(),
-                bytes: cache_size,
-            }),
-            CacheFile::Repository {
-                active_caches_size_in_bytes,
-                active_caches_count,
-            } => {
-                cache.repository = Some(RepositoryCache {
-                    caches: active_caches_count,
-                    bytes: active_caches_size_in_bytes,
-                });
-            }
-        }
+        cache.compiler.push(CompilerCache {
+            name: job.to_owned(),
+            hits: usage.stats.cache_hits.counts.values().sum(),
+            misses: usage.stats.cache_misses.counts.values().sum(),
+            bytes: usage.cache_size,
+        });
     }
 
     fn add_build_info(&mut self, _file: &str, info: BuildInfoFile) -> Result<()> {

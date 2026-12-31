@@ -495,7 +495,11 @@ A machine with no environment identity MUST NOT reuse a cached result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/check_corpus/mod.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/mod.rs,
+  crates/vlie-corpus/src/check_corpus/cache.rs,
+  crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlie-corpus/src/check_corpus/report/tests.rs,
+  tests/it/check_limit.rs]
 
 Each harness run MUST write one JSON artifact giving, per project, wall
 time split into download, sync and check, peak RSS, diagnostic counts by

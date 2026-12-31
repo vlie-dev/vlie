@@ -28,12 +28,20 @@ fn corpus_check_accepts_skipped_extension_notices() {
     let binary = tools.path().join("vlie");
     vlie_test_support::write_executable(&binary, r#"#!/bin/sh
 echo 'Analyzed 1 file(s), 1 line(s), 0.0 MiB source' >&2
+echo 'Found 1 error(s), 40 warning(s), 0 information and 2 hint(s) before --min-severity and --limit.' >&2
 printf '%s\n' '{"message":"skipped","skipped_extensions":["own"]}' '{"file":"A.java","code":"J06005","severity":"error","range":{"start":{"line":0}}}'
 exit 1
 "#).unwrap();
     let run = run_vlie_check(&binary, dir.path(), 1, None).unwrap();
     assert_eq!(run.measured.diagnostics.len(), 1);
     assert_eq!(run.measured.diagnostics[0].code, "J06005");
+    let severities = artifact::SeverityCounts {
+        error: 1,
+        warning: 40,
+        information: 0,
+        hint: 2,
+    };
+    assert_eq!(run.measured.severities, severities);
     assert_eq!(run.measured.exit_code, 1);
 }
 
@@ -96,7 +104,12 @@ fn gnu_times_terminating_signal_is_read_from_stderr() {
 
 /// What every `vlie check` that ran to its end says on stderr.
 #[cfg(unix)]
-const ANALYZED: &str = "echo 'Analyzed 1 file(s), 9 line(s), 0.0 MiB source' >&2";
+const ANALYZED: &str = "echo 'Analyzed 1 file(s), 9 line(s), 0.0 MiB source
+Found 1 error(s), 3 warning(s), 0 information and 0 hint(s) before --min-severity and --limit.' >&2";
+
+#[cfg(unix)]
+const WARNING: &str =
+    r#"{"file":"A.java","code":"J09010","severity":"warning","range":{"start":{"line":0}}}"#;
 
 /// The command's arguments for a check of one project.
 #[cfg(unix)]
@@ -577,6 +590,48 @@ fn each_exclusion_prints_its_drop_count_or_a_stale_notice() {
     );
 }
 
+/// REQ-7033: the artifact and the run's output count the warnings beside the
+/// errors, and nothing but the errors is listed or compared.
+#[test]
+#[cfg(unix)]
+fn a_project_with_warnings_has_them_counted_and_only_its_errors_listed() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let report = report_of(
+        dir.path(),
+        r#"printf '%s\n' '{"file":"A.java","code":"J06005","severity":"error","range":{"start":{"line":0}}}'
+exit 1"#,
+        false,
+        None,
+    );
+    let artifact = serde_json::to_value(&report.artifact).unwrap();
+    assert_eq!(
+        artifact["severities"],
+        serde_json::json!({"error": 1, "warning": 3, "information": 0, "hint": 0})
+    );
+    assert_eq!(artifact["counted"], 1);
+    let listed = artifact["added_diagnostics"].as_array().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["severity"], "error");
+    assert!(
+        report
+            .stdout
+            .contains("by severity: 1 error(s), 3 warning(s), 0 information, 0 hint(s)"),
+        "{}",
+        report.stdout
+    );
+}
+
+/// REQ-7033: a warning is counted and never fails a project.
+#[test]
+#[cfg(unix)]
+fn a_project_with_warnings_alone_passes() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let report = report_of(dir.path(), "exit 0", false, None);
+    assert_eq!(report.artifact.severities.map(|s| s.warning), Some(3));
+    assert!(!report.regressed, "{}", report.stdout);
+    assert_eq!(report.artifact.counted, 0);
+}
+
 #[test]
 fn relativize_strips_the_download_directory_prefix() {
     let dir = Path::new("/home/ci/tests/.cache/check-corpus/small-java-util");
@@ -760,7 +815,11 @@ fn a_check_that_measured_nothing_is_an_error() {
     for script in [
         "exit 0",
         "echo 'Analyzed 0 file(s), 0 line(s), 0.0 MiB source' >&2; exit 0",
-        "echo 'Analyzed 1 file(s), 9 line(s), 0.0 MiB source' >&2; exit 1",
+        &format!("{ANALYZED}; exit 1"),
+        // No counts by severity, as from an older `vlie`.
+        "echo 'Analyzed 1 file(s), 9 line(s), 0.0 MiB source' >&2; exit 0",
+        // A warning in the list, which a baseline would take for an error.
+        &format!("{ANALYZED}\necho '{WARNING}'"),
     ] {
         vlie_test_support::write_executable(&binary, format!("#!/bin/sh\n{script}\n")).unwrap();
         assert!(

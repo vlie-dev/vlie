@@ -7,7 +7,8 @@
 //!
 //! The report answers what someone fixing the corpus asks first: which
 //! projects need attention, in what order, why, and where to look. It writes
-//! `report.json`, every requested project's artifact in one run; `report.md`,
+//! `report.json`, every requested project's artifact in one run and the names
+//! of those that have none; `report.md`,
 //! a page that ranks the projects worst first and links each added error to
 //! its line at the project's pinned commit; and `summary.md`, the same page cut
 //! to a byte limit for a CI run's summary, which holds at most 1 MiB.
@@ -19,6 +20,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use serde::Serialize;
 use walkdir::WalkDir;
 
 use super::artifact::{LISTED_ENTRIES, ProjectArtifact, RunArtifact, SyncStatus};
@@ -119,6 +121,16 @@ impl Status {
     }
 }
 
+/// What `report.json` holds.
+#[derive(Serialize)]
+struct MergedRun<'a> {
+    #[serde(flatten)]
+    run: &'a RunArtifact,
+    /// The expected projects that left no measurement, which `run` can't tell
+    /// from projects that nobody asked for.
+    without_result: Vec<&'a str>,
+}
+
 /// One expected project and what its run produced.
 struct Row<'a> {
     project: &'a Project,
@@ -145,7 +157,15 @@ pub fn run(args: &ReportArgs) -> Result<ExitCode> {
         std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
         Ok(path)
     };
-    let json = write("report.json", serde_json::to_string_pretty(&merged)? + "\n")?;
+    let report = MergedRun {
+        run: &merged,
+        without_result: rows
+            .iter()
+            .filter(|row| row.status == Status::NoResult)
+            .map(|row| row.project.name)
+            .collect(),
+    };
+    let json = write("report.json", serde_json::to_string_pretty(&report)? + "\n")?;
     let run_url = args.run_url.as_deref();
     write("report.md", render(&commits, &rows, run_url, usize::MAX))?;
     write(
@@ -347,6 +367,11 @@ fn render(
     let added: usize = artifacts.iter().map(|a| a.added).sum();
     let fixed: usize = artifacts.iter().map(|a| a.fixed).sum();
     let baseline: usize = artifacts.iter().map(|a| a.baseline).sum();
+    let warnings: usize = artifacts
+        .iter()
+        .filter_map(|a| a.severities)
+        .map(|s| s.warning)
+        .sum();
     let codes: BTreeSet<&str> = artifacts
         .iter()
         .flat_map(|a| a.by_code.keys().map(String::as_str))
@@ -354,7 +379,7 @@ fn render(
     let _ = writeln!(
         md,
         "Errors: {counted} counted against {baseline} in the baselines, {added} added, {fixed} \
-         fixed, across {} distinct code(s).\n",
+         fixed, across {} distinct code(s). Warnings, which are only counted: {warnings}.\n",
         codes.len()
     );
     if let Some(url) = run_url {
@@ -420,13 +445,17 @@ fn render(
 fn table(md: &mut String, rows: &[&Row<'_>]) {
     let _ = writeln!(
         md,
-        "| Project | Status | Errors (baseline) | Added | Fixed | Sync | Check time | Peak memory |"
+        "| Project | Status | Errors (baseline) | Added | Fixed | Warnings | Information | Hints | \
+         Sync | Check time | Peak memory |"
     );
-    let _ = writeln!(md, "| --- | --- | ---: | ---: | ---: | --- | ---: | ---: |");
+    let _ = writeln!(
+        md,
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: |"
+    );
     for row in rows {
         let name = row.project.name;
         let Some(a) = row.artifact else {
-            let _ = writeln!(md, "| {name} | {} | | | | | | |", row.status.label());
+            let _ = writeln!(md, "| {name} | {} | | | | | | | | | |", row.status.label());
             continue;
         };
         let sync = match (a.sync, a.failed_builds.len(), a.unresolved_builds.len()) {
@@ -447,9 +476,14 @@ fn table(md: &mut String, rows: &[&Row<'_>]) {
         } else {
             format!("{} (none) | {} | {}", a.counted, a.added, a.fixed)
         };
+        // Only counted: no baseline has them, and they never fail a project.
+        let others = a.severities.map_or_else(
+            || "| |".to_string(),
+            |s| format!("{} | {} | {}", s.warning, s.information, s.hint),
+        );
         let _ = writeln!(
             md,
-            "| {name} | {} | {counts} | {sync} | {:.0} s | {} |",
+            "| {name} | {} | {counts} | {others} | {sync} | {:.0} s | {} |",
             row.status.label(),
             a.duration_secs,
             memory(a.peak_rss_bytes).unwrap_or_default(),

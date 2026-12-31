@@ -58,14 +58,6 @@ pub(crate) struct SbomArgs {
 
 #[derive(Subcommand)]
 enum Inventory {
-    Server {
-        #[arg(long)]
-        target: String,
-        #[arg(long)]
-        version: String,
-        #[arg(long)]
-        out: PathBuf,
-    },
     Vsix {
         #[arg(long)]
         server_sbom: PathBuf,
@@ -83,11 +75,6 @@ enum Inventory {
 pub(crate) fn run(args: SbomArgs) -> Result<()> {
     let root = crate::workspace::workspace_root()?;
     match args.command {
-        Inventory::Server {
-            target,
-            version,
-            out,
-        } => write_server(&root, &target, &version, &out),
         Inventory::Vsix {
             server_sbom,
             package_lock,

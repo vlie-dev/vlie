@@ -83,7 +83,7 @@ require.
 The harness builds (or receives) the real `vlie` CLI binary, downloads
 and models pinned upstream Java, Kotlin, and mixed repositories on
 demand, runs
-`vlie check --all --no-sync --format json --limit 0 --min-severity error --project <dir>`
+`vlie check --all --no-sync --format json --limit 0 --min-severity error --count-severities --project <dir>`
 against each project, compares the errors against committed baselines,
 ignoring the JSON skipped-extension notice (SPC-0760), and writes
 per-run JSON artifacts and merged CI reports. It does not own the
@@ -96,7 +96,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/layers.rs`.
+by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -146,7 +146,7 @@ flowchart LR
  Prepare --> Build["Build vlie (--profile release) or use --vlie"]
  Build --> Pool["LPT-ordered Rayon pool (memory-bounded --jobs)"]
  Pool --> Cache["Result cache (tests/.cache/check-corpus/.results/)"]
- Cache -->|miss| Vlie["/usr/bin/time + vlie check --all --no-sync --format json --limit 0 --min-severity error --jobs <workers> --project <dir>"]
+ Cache -->|miss| Vlie["/usr/bin/time + vlie check --all --no-sync --format json --limit 0 --min-severity error --count-severities --jobs <workers> --project <dir>"]
  Vlie --> Compare["Baseline multiset compare + Stats"]
  Cache -->|hit| Compare
  Compare --> Out["Declaration-order stdout + .artifacts/<commit>.json & latest.json"]
@@ -171,18 +171,18 @@ committed baseline directories. The Kotlin catalog includes
 `platform-gradle-plugin`.
 
 The `java`, `kotlin`, and `mixed` categories are strictly disjoint so
-pure-Java conformance runs and `mise run corpus-oracle --language java`
-remain free of Kotlin interop noise. Every `Model::Sync` and
-`Model::SyncExcluding` corpus project builds with Maven or Gradle alone
-(no Ant-only projects such as `lombok`), ensuring `vlie sync` produces a
-build-tool-vouched model for corpus and oracle checks. Any project on
-which `vlie check` panics stays out of the active project list until
-fixed because it cannot hold a stable baseline (`REQ-3759`). The Java
-catalog excludes `derive4j` because its release tags require Fugue 2.6.1
-or 2.7.0 in examples and processor tests. Neither is available in Maven
-Central, and the declared JCenter repository is retired. Its latest
-release still requires 2.7.0. The catalog records the reason when no
-buildable pin is available (`REQ-7078`).
+pure-Java conformance runs and `mise run corpus-oracle` remain free of
+Kotlin interop noise. Every `Model::Sync` and `Model::SyncExcluding`
+corpus project builds with Maven or Gradle alone (no Ant-only projects
+such as `lombok`), ensuring `vlie sync` produces a build-tool-vouched
+model for corpus and oracle checks. Any project on which `vlie check`
+panics stays out of the active project list until fixed because it
+cannot hold a stable baseline (`REQ-3759`). The Java catalog excludes
+`derive4j` because its release tags require Fugue 2.6.1 or 2.7.0 in
+examples and processor tests. Neither is available in Maven Central, and
+the declared JCenter repository is retired. Its latest release still
+requires 2.7.0. The catalog records the reason when no buildable pin is
+available (`REQ-7078`).
 
 | Category (`--language`) | Count | Contents                                                                                                     | Model kind                                                           |
 | ----------------------- | ----: | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
@@ -442,7 +442,7 @@ they mutate shared Git, Maven, and Gradle caches:
   `--no-cache`, `--verify-determinism`, or `--record-types` is set, the
   measured part of each `CheckRun` is cached under
   `tests/.cache/check-corpus/.results/<key>.json`, keyed by `SALT`
-  (`"v6"`), project name, the measuring environment's digest, the digest
+  (`"v7"`), project name, the measuring environment's digest, the digest
   of `vlie` and of the `vlied` beside it, baseline bytes,
   `.vlie-corpus-ref`, `.vlie/project.json` contents, and the corpus sync
   stamp (including catalog build properties). A machine with no
@@ -450,7 +450,8 @@ they mutate shared Git, Maven, and Gradle caches:
   neither does a snapshot without its recorded commit. The binaries are
   hashed once per run. A crash isn't cached. A cached result keeps the
   duration and peak memory of the check that measured it, which schedule
-  and bound the next run. A result that can't be stored is a warning.
+  and bound the next run. It also keeps the counts by severity, and one
+  without them isn't reused. A result that can't be stored is a warning.
   Any change to what a run measures requires bumping `SALT` in
   `crates/vlie-corpus/src/check_corpus/cache.rs`.
 - **Baseline schema and comparison (`baseline.rs`, `REQ-0312`,
@@ -562,35 +563,36 @@ results from `mapNotNull` and their downstream collection operations,
 and one on a nested comparator selector. Each group has tracked
 attribution; newly observed errors are outside the baselines.
 
-Only `error`-severity diagnostics are tracked: the harness invokes
-`vlie check --limit 0 --min-severity error`, listing every error (the
-severity floor is result-neutral because baselines track only errors,
-avoiding serializing, piping, and parsing 1–2 orders of magnitude of
-discarded warnings; `run_vlie_check` keeps its `raw.severity != "error"`
-loop guard for compatibility with binaries lacking the flag, and the
-harness must drop `--min-severity error` if `check-corpus` counts or
-baselines warnings). `excluded_paths` filters whole-segment directory
-prefixes (`REQ-3755`), may exclude a directory only when the upstream
-project's own build excludes it rather than to hide diagnostics in real
-source (`REQ-3756`), requires a non-blank `reason` for each entry
-(`load_baseline` rejects a blank or missing one, naming the file and
-prefix), and prints drop counts (flagging zero-hit stale prefixes
-without failing, `REQ-3753`, `REQ-3754`). Remaining errors are compared
-against `entries` as a multiset of `(file, line, code)`: any unnamed
-error is recorded in `added` and fails the run (`REQ-9708`, `REQ-3758`);
-disappeared baseline entries are reported as `fixed` without failing.
-Missing baseline files and baseline files without an `entries` array
-deserialize with empty `entries` so every error fails until regenerated
-without aborting other projects. `--update-baseline` runs only on the
-owner's request and rewrites `entries` and `environment` while
-preserving `excluded_paths` (`REQ-8870`); it starts from an empty
-baseline only when no file exists, and a baseline file that does not
-load fails the update without being overwritten. An update is refused
-for a project with an internal error, `J90001` or `K90001`, outside its
-`excluded_paths` (`REQ-3759`): the message names the error's file and
-the baseline file stays as it was. In every mode that compares with a
-baseline, one that does not load fails its project before the check
-starts and leaves the other projects' results in place.
+Only `error`-severity diagnostics have a baseline and decide the verdict
+of a run. The others are counted and never fail it (`REQ-7033`). The
+harness lists every error with
+`vlie check --limit 0 --min-severity error`, and `--count-severities`
+makes `vlie` count the diagnostics of each severity itself: there are 10
+to 100 times as many warnings as errors, too many to serialize, pipe,
+and parse for a number. A listed diagnostic of another severity, or a
+run without the counts, fails the project's measurement.
+`excluded_paths` filters whole-segment directory prefixes (`REQ-3755`),
+may exclude a directory only when the upstream project's own build
+excludes it rather than to hide diagnostics in real source (`REQ-3756`),
+requires a non-blank `reason` for each entry (`load_baseline` rejects a
+blank or missing one, naming the file and prefix), and prints drop
+counts (flagging zero-hit stale prefixes without failing, `REQ-3753`,
+`REQ-3754`). Remaining errors are compared against `entries` as a
+multiset of `(file, line, code)`: any unnamed error is recorded in
+`added` and fails the run (`REQ-9708`, `REQ-3758`); disappeared baseline
+entries are reported as `fixed` without failing. Missing baseline files
+and baseline files without an `entries` array deserialize with empty
+`entries` so every error fails until regenerated without aborting other
+projects. `--update-baseline` runs only on the owner's request and
+rewrites `entries` and `environment` while preserving `excluded_paths`
+(`REQ-8870`); it starts from an empty baseline only when no file exists,
+and a baseline file that does not load fails the update without being
+overwritten. An update is refused for a project with an internal error,
+`J90001` or `K90001`, outside its `excluded_paths` (`REQ-3759`): the
+message names the error's file and the baseline file stays as it was. In
+every mode that compares with a baseline, one that does not load fails
+its project before the check starts and leaves the other projects'
+results in place.
 
 - **Measurement environment (`environment.rs`, `REQ-3761`).** An
   `Environment` is a versioned pair: an opaque machine id and a
@@ -662,8 +664,14 @@ starts and leaves the other projects' results in place.
   `sync_secs`, and `duration_secs` give each project's wall time apart
   for its download, its sync, and its check, with `peak_rss_bytes` and
   `cache_hit` of the check (`REQ-7033`). A snapshot or model that is
-  already current takes only the time to find that out. The counts are
-  of errors, the one severity a run asks for. Every run writes
+  already current takes only the time to find that out. `severities`
+  holds the number of diagnostics of each severity (`error`, `warning`,
+  `information`, `hint`), as `vlie check` counts them before it leaves
+  out all but the errors, those under `excluded_paths` included. It is
+  absent for a crash and in an earlier artifact. `counted`, `by_code`
+  and the other statistics are of errors alone. The console prints the
+  counts under each project's errors, and the merged report has them in
+  its project table. Every run writes
   `tests/.cache/check-corpus/.artifacts/<short-commit>.json` for that
   run's projects, using the workspace repository's HEAD, and merges into
   `latest.json` so partial runs retain every other project's last
@@ -747,6 +755,8 @@ same language and branch. Every artifact is kept for 14 days.
    directory is missing, has `no result`. An artifact of a project that
    isn't expected is left out. A model with an incomplete compilation is
    `partly synced`. A crashed project's row has no error counts.
+   `report.json` holds the measured projects, and `without_result` names
+   those with `no result`.
 
 `.github/workflows/platforms.yml` tests what depends on the operating
 system, nightly and on manual dispatch. `local-ipc` runs

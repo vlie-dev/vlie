@@ -154,12 +154,12 @@ breaking resolution of unrelated classes in the same archive.
 - tests: [crates/vlie-common/src/kotlin_testdata.rs,
   crates/vlie-oracle/src/oracle/kotlin_testdata/tests.rs]
 
-`vlie-oracle --kotlin-testdata` MUST parse Kotlin compiler diagnostic
-tests — including multi-file `// FILE:`, multi-module `// MODULE:`,
-mixed `.kt` and `.java` tests, and compiler directives (`// LANGUAGE:`,
-`// LANGUAGE_VERSION:`, `// API_VERSION:`, `// OPT_IN:`,
-`// JVM_TARGET:`, `// TARGET_BACKEND:`) — through the same `vlie-common`
-test-data parser used by `vlie-corpus`.
+`vlie-oracle oracle --kotlin-testdata` MUST parse Kotlin compiler
+diagnostic tests — including multi-file `// FILE:`, multi-module
+`// MODULE:`, mixed `.kt` and `.java` tests, and compiler directives
+(`// LANGUAGE:`, `// LANGUAGE_VERSION:`, `// API_VERSION:`,
+`// OPT_IN:`, `// JVM_TARGET:`, `// TARGET_BACKEND:`) — through the same
+`vlie-common` test-data parser used by `vlie-corpus`.
 
 Sharing one parser eliminates drift between the parser corpus and the
 conformance oracle and lets the oracle exercise both pure-Kotlin and
@@ -173,7 +173,7 @@ Java-plus-Kotlin interoperability tests from `kotlinc`'s test suite.
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/kotlin_testdata/tests.rs]
 
-`vlie-oracle --kotlin-testdata` MUST support filtering between
+`vlie-oracle oracle --kotlin-testdata` MUST support filtering between
 pure-Kotlin compiler tests and mixed Kotlin-and-Java compiler tests.
 
 Separating pure-Kotlin tests from mixed-language tests lets conformance

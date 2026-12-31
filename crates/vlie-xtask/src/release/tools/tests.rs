@@ -158,6 +158,21 @@ fn each_release_job_of_this_repository_can_install_its_tools() {
             assert_eq!(tools, expected, "{job}, PGO {pgo}, BOLT {bolt}");
         }
     }
+    let plain = check(&root, Passes::default()).unwrap();
+    for (job, tool, directory) in [
+        ("release-acceptance/editors", "neovim", "editors/neovim"),
+        ("release-publish/npm-coc-vlie", "conda:vim", "editors/vim"),
+    ] {
+        assert!(
+            plain.contains(&Install {
+                job: job.to_owned(),
+                platform: "linux-x64",
+                tool: tool.to_owned(),
+                directory: directory.to_owned(),
+            }),
+            "{job}: {plain:?}"
+        );
+    }
     let pgo = Passes {
         pgo: true,
         bolt: false,

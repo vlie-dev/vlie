@@ -167,11 +167,14 @@ if ! $pinned; then
     fi
 fi
 
+# Only `gh` can read a draft. When it fails, as with a token that GitHub
+# refuses, the public address still has the files of a published release.
 download() {
     if [ -n "$assets" ]; then
         cp "$assets/$1" "$stage/$1"
-    elif [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] && command -v gh >/dev/null 2>&1; then
-        gh release download "$tag" --repo "$repo" --pattern "$1" --dir "$stage"
+    elif [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] && command -v gh >/dev/null 2>&1 &&
+        gh release download "$tag" --repo "$repo" --pattern "$1" --dir "$stage"; then
+        return
     else
         curl -fsSL -o "$stage/$1" "https://github.com/$repo/releases/download/$tag/$1"
     fi || fail "cannot download $1 of $tag"

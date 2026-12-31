@@ -63,7 +63,7 @@ pub(crate) fn run(args: CheckJobsArgs) -> Result<()> {
     let projects = discover_projects(&corpus, args.project.as_deref())?;
     if projects.is_empty() {
         bail!(
-            "no corpus projects under {} — run `mise run corpus-download` first",
+            "no corpus projects under {} — run `mise run corpus-prepare` first",
             corpus.display()
         );
     }

@@ -10,6 +10,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
+use super::super::artifact::SeverityCounts;
 use super::super::{DiagnosticRecord, cache};
 
 /// The workspace extension notice accompanying the diagnostic stream.
@@ -101,11 +102,11 @@ pub(super) fn run_vlie_check(
     let mut command = vlie_corpus::rusage::command_reporting_peak_rss(binary);
     command
         .args(check_arguments())
-        // Only errors are counted, so anything else is produced, serialized,
-        // piped and parsed purely to be dropped — and warnings outnumber errors
-        // by one to two orders of magnitude on real projects. Result-neutral by
-        // construction: this discards exactly what the loop below discarded.
-        .args(["--min-severity", "error"])
+        // Only errors have a baseline. Everything else is counted, and `vlie`
+        // does that itself: warnings outnumber errors by one to two orders of
+        // magnitude on real projects, so as records they would be serialized,
+        // piped and parsed for a number (`REQ-7033`).
+        .args(["--min-severity", "error", "--count-severities"])
         // The cores the harness doesn't spend on other projects.
         .arg("--jobs")
         .arg(workers.to_string())
@@ -131,6 +132,7 @@ pub(super) fn run_vlie_check(
             exit_code: output.status.code().unwrap_or(-1),
             lines: parse_lines(stderr),
             diagnostics: Vec::new(),
+            severities: SeverityCounts::default(),
             duration_secs,
             peak_rss_bytes: parse_peak_rss(time_report),
         },
@@ -144,6 +146,12 @@ pub(super) fn run_vlie_check(
         return Ok(run);
     }
 
+    run.measured.severities = parse_severities(&run.stderr).with_context(|| {
+        format!(
+            "`vlie check` gave no counts by severity in {}; is the binary older than the harness?",
+            dir.display()
+        )
+    })?;
     let dir_prefix = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     if let Some(path) = type_output {
         relativize_type_records(path, &dir_prefix)?;
@@ -185,9 +193,9 @@ fn relativize_type_records(path: &Path, dir_prefix: &Path) -> Result<()> {
 
 /// The errors in `stdout`, one JSON record a line.
 ///
-/// A warning, information or hint diagnostic is dropped here before any
-/// counting or comparison sees it, because this check tracks false-positive
-/// errors. See "Only `error`-severity diagnostics are tracked" in
+/// A record of another severity is an error of the run: `vlie` was asked for
+/// errors alone, and a baseline would take it for one. See "Only
+/// `error`-severity diagnostics have a baseline" in
 /// `project/specs/SPC-0820-check-corpus-harness.md`.
 fn parse_diagnostics(stdout: &str, dir_prefix: &Path) -> Result<Vec<DiagnosticRecord>> {
     let mut diagnostics = Vec::new();
@@ -208,10 +216,8 @@ fn parse_diagnostics(stdout: &str, dir_prefix: &Path) -> Result<Vec<DiagnosticRe
                 continue;
             }
         };
-        // The engine applies the floor now, so this only guards against an
-        // older binary on the PATH.
         if raw.severity != "error" {
-            continue;
+            bail!("`vlie check` listed a diagnostic below `--min-severity error`: {line}");
         }
         diagnostics.push(DiagnosticRecord {
             file: relativize(&raw.file, dir_prefix),
@@ -337,4 +343,28 @@ pub(super) fn relativize(file: &str, dir_prefix: &Path) -> String {
         .map(|rest| rest.trim_start_matches(['/', '\\']))
         .unwrap_or(file)
         .to_owned()
+}
+
+/// The counts of `vlie check --count-severities`, which it writes in the order
+/// of severity.
+fn parse_severities(stderr: &str) -> Option<SeverityCounts> {
+    let counts: Vec<usize> = stderr
+        .lines()
+        .find_map(|line| {
+            line.trim()
+                .strip_prefix("Found ")?
+                .strip_suffix(" before --min-severity and --limit.")
+        })?
+        .split_whitespace()
+        .filter_map(|word| word.parse().ok())
+        .collect();
+    let [error, warning, information, hint] = counts[..] else {
+        return None;
+    };
+    Some(SeverityCounts {
+        error,
+        warning,
+        information,
+        hint,
+    })
 }

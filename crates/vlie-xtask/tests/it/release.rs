@@ -7,9 +7,8 @@ use super::xtask;
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
-    io::Write,
     path::Path,
-    process::{Command, Output, Stdio},
+    process::{Command, Output},
 };
 use tempfile::TempDir;
 
@@ -193,36 +192,6 @@ fn refuses_invalid_versions_and_channel_mismatches() {
     }
 }
 
-#[test]
-fn release_workflow_tag_check_rejects_already_tagged_and_reused_versions() {
-    for (tags, status) in [
-        ("v0.0.2\n", 1),
-        ("v0.0.2-pre-alpha\n", 1),
-        // Tags outside the release policy hold the number as well.
-        ("v0.0.2-rc.1\n", 1),
-        ("v0.0.2+build.7\n", 1),
-        ("v0.0.1\nunrelated\n", 0),
-    ] {
-        let mut child = Command::new(xtask())
-            .args(["release-version", "0.0.2-pre-alpha", "check-tags"])
-            .stdin(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(tags.as_bytes())
-            .unwrap();
-        let result = child.wait_with_output().unwrap();
-        assert_eq!(result.status.code(), Some(status), "tags={tags:?}");
-        if status != 0 {
-            assert!(String::from_utf8_lossy(&result.stderr).contains("reuses numeric version"));
-        }
-    }
-}
-
 /// `gh` for the checks of a preparation: the runs of CI, the jobs of one run,
 /// and the milestones.
 #[cfg(unix)]
@@ -332,59 +301,6 @@ fn a_preparation_needs_versions_notes_ci_and_a_closed_milestone() -> Result<()> 
         &["commit", "--allow-empty", "-qm", "fix(cli): not on main"],
     )?;
     refused(&[], "a release needs a commit of main")
-}
-
-#[test]
-fn release_version_check_milestone_requires_unique_closed_milestone() {
-    for (payload, expected_status, expected_err) in [
-        (
-            r#"[[{"title":"v0.0.5-pre-alpha","state":"closed","open_issues":0}]]"#,
-            0,
-            None,
-        ),
-        (
-            r#"[[{"title":"v0.0.5-pre-alpha","state":"open","open_issues":0}]]"#,
-            1,
-            Some("is not closed"),
-        ),
-        (
-            r#"[[{"title":"v0.0.4-pre-alpha","state":"closed","open_issues":0}]]"#,
-            1,
-            Some("Expected one milestone named v0.0.5-pre-alpha"),
-        ),
-        (
-            r#"[[{"title":"v0.0.5-pre-alpha","state":"closed","open_issues":2}]]"#,
-            1,
-            Some("has open issues"),
-        ),
-        (
-            r#"[[{"title":"v0.0.5-pre-alpha","state":"closed","open_issues":0}],[{"title":"v0.0.5-pre-alpha","state":"closed","open_issues":0}]]"#,
-            1,
-            Some("found 2"),
-        ),
-    ] {
-        let mut child = Command::new(xtask())
-            .args(["release-version", "0.0.5-pre-alpha", "check-milestone"])
-            .stdin(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(payload.as_bytes())
-            .unwrap();
-        let result = child.wait_with_output().unwrap();
-        assert_eq!(result.status.code(), Some(expected_status), "{payload}");
-        if let Some(err) = expected_err {
-            assert!(
-                String::from_utf8_lossy(&result.stderr).contains(err),
-                "{payload}: {}",
-                String::from_utf8_lossy(&result.stderr)
-            );
-        }
-    }
 }
 
 const MANIFESTS: [&str; 7] = [
@@ -583,23 +499,12 @@ fn acceptance_refuses_to_run_against_another_daemon() {
 
 #[test]
 fn release_metadata_fields() {
-    for (text, stage) in [
-        ("0.0.2-pre-alpha", "pre-alpha"),
-        ("0.1.0-alpha", "alpha"),
-        ("0.1.1-alpha", "alpha"),
-        ("0.22.0-beta", "beta"),
-        ("0.23.0-rc", "rc"),
-        ("1.0.0", "stable"),
+    for (text, numeric, prerelease) in [
+        ("0.0.2-pre-alpha", "0.0.2", "true"),
+        ("0.22.0-beta", "0.22.0", "true"),
+        ("1.0.0", "1.0.0", "false"),
     ] {
-        for (field, expected) in [
-            ("stage", stage),
-            ("numeric", text.split('-').next().unwrap()),
-            (
-                "prerelease",
-                if stage == "stable" { "false" } else { "true" },
-            ),
-            ("npm_tag", if stage == "stable" { "latest" } else { "next" }),
-        ] {
+        for (field, expected) in [("numeric", numeric), ("prerelease", prerelease)] {
             let result = Command::new(xtask())
                 .args(["release-version", text, field])
                 .output()

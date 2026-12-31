@@ -33,8 +33,10 @@ const WORKFLOWS: [&str; 8] = [
     "first-use",
     "release-publish",
 ];
-/// The action that installs tools, and the only step that may.
+/// The action that installs the tools that a step names.
 const SETUP: &str = "./.github/actions/setup-mise";
+/// The action that installs the editor that a step names, with [`SETUP`].
+const SETUP_EDITOR: &str = "./.github/actions/setup-editor";
 
 #[derive(Args)]
 pub(crate) struct CheckToolsArgs {
@@ -118,12 +120,12 @@ fn every_trained_platform_has_a_jdk(workflow: &Value, passes: Passes) -> Result<
 fn workflow_installs(name: &str, workflow: &Value, passes: Passes) -> Result<Vec<Install>> {
     let mut installs = Vec::new();
     for (id, job) in workflow["jobs"].as_object().context("jobs")? {
-        let steps: Vec<&Value> = job["steps"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|step| step["uses"] == SETUP && step["with"]["tools"].is_string())
-            .collect();
+        let mut steps = Vec::new();
+        for step in job["steps"].as_array().into_iter().flatten() {
+            if let Some((tools, directory)) = step_tools(step)? {
+                steps.push((step, tools, directory));
+            }
+        }
         if steps.is_empty() {
             continue;
         }
@@ -132,15 +134,15 @@ fn workflow_installs(name: &str, workflow: &Value, passes: Passes) -> Result<Vec
                 .as_str()
                 .map_or_else(|| format!("{name}/{id}"), |p| format!("{name}/{id} ({p})"));
             let runner = resolve(job["runs-on"].as_str().context("runs-on")?, &row)?;
-            for step in &steps {
+            for (step, tools, directory) in &steps {
                 if step["if"]
                     .as_str()
                     .is_some_and(|condition| !passes.allow(condition, &row))
                 {
                     continue;
                 }
-                let tools = resolve(step["with"]["tools"].as_str().unwrap_or(""), &row)?;
-                let directory = resolve(step["with"]["directory"].as_str().unwrap_or("."), &row)?;
+                let tools = resolve(tools, &row)?;
+                let directory = resolve(directory, &row)?;
                 for tool in tools.split_whitespace() {
                     installs.push(Install {
                         job: label.clone(),
@@ -153,6 +155,29 @@ fn workflow_installs(name: &str, workflow: &Value, passes: Passes) -> Result<Vec
         }
     }
     Ok(installs)
+}
+
+/// The tools that a step installs, and the folder whose `mise.toml` pins them.
+fn step_tools(step: &Value) -> Result<Option<(String, String)>> {
+    let with = &step["with"];
+    if step["uses"] == SETUP {
+        let directory = with["directory"].as_str().unwrap_or(".");
+        return Ok(with["tools"]
+            .as_str()
+            .map(|tools| (tools.to_owned(), directory.to_owned())));
+    }
+    if step["uses"] != SETUP_EDITOR {
+        return Ok(None);
+    }
+    let editor = with["editor"]
+        .as_str()
+        .context("a step sets up no editor")?;
+    let tool = match editor {
+        "emacs" | "vim" => format!("conda:{editor}"),
+        "neovim" => editor.to_owned(),
+        _ => bail!("no pinned editor {editor}"),
+    };
+    Ok(Some((tool, format!("editors/{editor}"))))
 }
 
 /// The rows of a job's matrix, or one empty row.

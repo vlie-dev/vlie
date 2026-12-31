@@ -202,12 +202,12 @@ fn everything() -> Artifacts {
         "budget": {"limit": 0.0, "inclusive": true}
     }]);
     let kotlin = json!({
-        "versions": {"kotlinc": "2.4.0"}, "failed_runs": [{"bundle": "b"}],
+        "versions": {"kotlinc": "2.4.0"}, "failed_runs": [], "invalid_comparisons": ["c"],
         "summary": {"acceptance_agree": 7, "acceptance_false_positive": 1}, "files": []
     });
     let javac = json!({
         "javac": "javac 27", "examples": 3, "level_agree": 2, "level_false_positive": 0,
-        "level_false_negative": 1, "warning_only_lines_with_vlie_error": 0,
+        "level_false_negative": 1, "warning_only_lines_with_vlie_error": 0, "failed_runs": [],
         "keys": {"a": {"verdicts": {"match": 2}}, "b": {"verdicts": {"match": 1, "missed": 1}}}
     });
     let sccache = json!({
@@ -271,11 +271,6 @@ fn everything() -> Artifacts {
             "accepted\n",
         )
         .with("cache-use-debug", "cache-use.json", &sccache)
-        .with(
-            "cache-use-repository",
-            "cache-use.json",
-            &json!({"active_caches_size_in_bytes": 9_000_000_000_u64, "active_caches_count": 31}),
-        )
 }
 
 fn everything_report() -> (Report, Snapshot) {
@@ -283,6 +278,47 @@ fn everything_report() -> (Report, Snapshot) {
         Pipeline::Ci,
         &json!({"binaries": "success", "guide": "skipped"}),
     )
+}
+
+/// A tool that crashed on a part of a shard leaves the job green, so the report
+/// has to say that the figures lack that part.
+#[test]
+fn a_run_of_the_oracle_without_a_verdict_is_a_finding() {
+    let failed = json!([{"bundle": "b"}, {"bundle": "c"}]);
+    for (suite, run) in [
+        (
+            "javac",
+            json!({"javac": "javac 27", "examples": 3, "keys": {}, "failed_runs": failed}),
+        ),
+        ("kotlin", json!({"summary": {}, "failed_runs": failed})),
+    ] {
+        let artifact = format!("oracle-{suite}-1-of-1");
+        let file = format!("report-{suite}-1-of-1.json");
+        let artifacts = Artifacts::new().with(&artifact, &file, &run);
+        let (report, _) = artifacts.report(Pipeline::Ci, &json!({"binaries": "skipped"}));
+        let message = format!("{suite}-1-of-1: 2 tool runs gave no verdict");
+        assert_eq!(listed(&report), [(Status::Warn, message)]);
+        let counts = &report.sections.oracle[0].counts;
+        assert!(
+            counts
+                .iter()
+                .any(|count| count.name == "failed_runs" && count.value == 2),
+            "{counts:?}"
+        );
+    }
+}
+
+/// `REQ-9701`: a corpus project whose job died is named, and not only missing
+/// from the number of projects.
+#[test]
+fn a_corpus_project_without_a_result_fails_the_report() {
+    let run = json!({
+        "projects": [corpus_project("a", &json!({}))], "without_result": ["b", "c"]
+    });
+    let artifacts = Artifacts::new().with("corpus-report-java", "report.json", &run);
+    let (report, _) = artifacts.report(Pipeline::Ci, &json!({"binaries": "skipped"}));
+    let message = "java projects that left no result: b, c".to_owned();
+    assert_eq!(listed(&report), [(Status::Fail, message)]);
 }
 
 /// `REQ-3920`: the figures keep the conditions they were measured under.

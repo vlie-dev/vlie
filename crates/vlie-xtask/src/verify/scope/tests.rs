@@ -283,7 +283,7 @@ fn a_tool_or_a_workflow_runs_the_xtask_tests() {
         "tools/verify-windows-release.ps1",
         "install.sh",
         "mise.toml",
-        "editors/helix/mise.lock",
+        "editors/emacs/mise.lock",
         "tests/toolchains/gold/mise.toml",
     ] {
         let scope = classify(&[path]);

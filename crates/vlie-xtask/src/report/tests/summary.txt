@@ -31,16 +31,16 @@ Every figure is within its budget and its noise.
 
 ## Corpus
 
-| Language | Projects | Lines | Check time | Highest peak RSS | Errors | Added | Fixed | Crashed | Not synced |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| java | 2 | 2000 | 3 s | 200.0 MB | 0 | 0 | 4 | 0 | b |
+| Language | Projects | Lines | Check time | Highest peak RSS | Errors | Added | Fixed | Crashed | Not synced | No result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| java | 2 | 2000 | 3 s | 200.0 MB | 0 | 0 | 4 | 0 | b |  |
 
 ## Compiler oracle
 
 | Shard | Compilers | Counts |
 | --- | --- | --- |
-| javac-1-of-1 | javac 27 | examples 3, level false negative 1, level false positive 0, match 3, missed 1, warning only lines with vlie error 0 |
-| kotlin-1-of-1 | kotlinc 2.4.0 | acceptance agree 7, acceptance false positive 1, failed runs 1 |
+| javac-1-of-1 | javac 27 | examples 3, failed runs 0, level false negative 1, level false positive 0, match 3, missed 1, warning only lines with vlie error 0 |
+| kotlin-1-of-1 | kotlinc 2.4.0 | acceptance agree 7, acceptance false positive 1, failed runs 0, invalid comparisons 1 |
 
 ## Build
 
@@ -93,5 +93,3 @@ Every figure is within its budget and its noise.
 | Job | Hits | Misses | Size |
 | --- | --- | --- | --- |
 | debug | 9 | 3 | 1500.0 MB |
-
-The repository has 31 caches with 9000.0 MB in total.
