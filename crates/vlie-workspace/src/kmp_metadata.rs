@@ -147,7 +147,8 @@ fn library_source_sets<'a>(
     structure.visible_source_sets_for(&resolved, visibility)
 }
 
-type PlatformCoordPaths<'a> = FxHashMap<&'a str, FxHashMap<(&'a str, &'a str), Vec<&'a str>>>;
+type CoordPaths<'a> = FxHashMap<(&'a str, &'a str), Vec<&'a str>>;
+type PlatformCoordPaths<'a> = FxHashMap<&'a str, CoordPaths<'a>>;
 
 /// Whether `platform`'s compilation classpath contains a concrete
 /// (non-composite) dependency archive with Maven coordinates `(group, artifact)`.
