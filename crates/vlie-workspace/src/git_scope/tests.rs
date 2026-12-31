@@ -19,8 +19,8 @@ impl Repo {
         repo
     }
 
-    fn git(&self, args: &[&str]) {
-        let output = Command::new("git")
+    fn git_output(&self, args: &[&str]) -> std::process::Output {
+        Command::new("git")
             .current_dir(self.root.path())
             .args(args)
             .env("GIT_AUTHOR_NAME", "Test")
@@ -28,7 +28,11 @@ impl Repo {
             .env("GIT_COMMITTER_NAME", "Test")
             .env("GIT_COMMITTER_EMAIL", "test@example.com")
             .output()
-            .unwrap();
+            .unwrap()
+    }
+
+    fn git(&self, args: &[&str]) {
+        let output = self.git_output(args);
         assert!(
             output.status.success(),
             "{args:?}: {}",
@@ -426,12 +430,13 @@ fn merge_conflict_and_copy_detection_and_build_inputs_are_handled() {
     conflict.git(&["checkout", "-q", "-"]);
     conflict.write("Conflict.java", "class Conflict { int v = 2; }\n");
     conflict.commit();
-    let merge = Command::new("git")
-        .args(["merge", "side"])
-        .current_dir(conflict.root.path())
-        .output()
-        .unwrap();
-    assert!(!merge.status.success());
+    let merge = conflict.git_output(&["merge", "--no-gpg-sign", "side"]);
+    let merge_stdout = String::from_utf8_lossy(&merge.stdout);
+    let merge_stderr = String::from_utf8_lossy(&merge.stderr);
+    assert!(
+        !merge.status.success() && merge_stdout.contains("CONFLICT"),
+        "expected merge conflict; stdout={merge_stdout:?} stderr={merge_stderr:?}"
+    );
 
     let wt_err = conflict
         .reader()

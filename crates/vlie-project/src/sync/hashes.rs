@@ -309,7 +309,7 @@ impl BuildFileCollector {
     /// Record the semantic sync table, keeping the configuration path watched.
     fn record_sync_settings(&mut self, path: &Path, settings: &crate::config::SyncSection) {
         let canonical = resolved(path);
-        self.inputs.add_file(path.to_path_buf());
+        self.inputs.add_file(own_path(path, &canonical));
         self.inputs.add_file(canonical.clone());
         if let Ok(bytes) = serde_json::to_vec(settings) {
             let digest = xxhash_rust::xxh3::xxh3_64(&bytes);
@@ -346,7 +346,7 @@ impl BuildFileCollector {
             .and_then(|n| n.to_str())
             .unwrap_or_default();
         // A link is an input under its own path too.
-        self.inputs.add_file(path.to_path_buf());
+        self.inputs.add_file(own_path(path, &canonical));
         self.inputs.add_file(canonical.clone());
         if self.visited_files.insert(canonical.clone()) {
             let Ok(digest) = hash_file_xxh3(&canonical) else {
@@ -514,6 +514,18 @@ impl BuildFileCollector {
 
 fn slash_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
+}
+
+/// Resolve `path`'s parent directory canonically while keeping its own final
+/// file name, so symlink inputs stay indexed under their own path without
+/// retaining `..` or `.` segments.
+fn own_path(path: &Path, canonical: &Path) -> PathBuf {
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+        && let Ok(canon_parent) = parent.canonicalize()
+    {
+        return strip_verbatim_prefix(&canon_parent).join(name);
+    }
+    canonical.to_path_buf()
 }
 
 /// The root of the Gradle build that owns the script at `script`, which

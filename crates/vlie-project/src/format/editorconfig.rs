@@ -127,28 +127,16 @@ impl EditorConfigProperties {
             self.set("indent_size".to_owned(), "tab");
         }
         if self.get("indent_size") == Some("tab")
-            && let Some(width) = self
-                .0
-                .get("tab_width")
-                .filter(|width| is_positive_integer(width))
-                .cloned()
+            && let Some(width) = self.0.get("tab_width").cloned()
         {
             self.0.insert("indent_size".to_owned(), width);
         }
         if self.get("tab_width").is_none()
-            && let Some(size) = self
-                .0
-                .get("indent_size")
-                .filter(|size| is_positive_integer(size))
-                .cloned()
+            && let Some(size) = self.0.get("indent_size").filter(|size| *size != "tab")
         {
-            self.0.insert("tab_width".to_owned(), size);
+            self.0.insert("tab_width".to_owned(), size.clone());
         }
     }
-}
-
-fn is_positive_integer(value: &str) -> bool {
-    value.parse::<usize>().is_ok_and(|n| n > 0)
 }
 
 /// How `.editorconfig` files are looked up. The default is what the formatter

@@ -22,7 +22,7 @@ impl ProjectConfig {
             return false;
         }
         let path = path.replace('\\', "/");
-        let path = path.trim_start_matches("./").trim_matches('/');
+        let path = path.trim_start_matches("./").trim_end_matches('/');
         path == dir
             || path
                 .strip_prefix(dir)
@@ -298,6 +298,11 @@ mod tests {
             "nested/sub/"
         ));
         assert!(!ProjectConfig::path_is_within("nested/sub2", "nested/sub"));
+        assert!(!ProjectConfig::path_is_within("/nested/sub", "nested/sub"));
+        assert!(!ProjectConfig::path_is_within(
+            "/nested/sub/src",
+            "nested/sub"
+        ));
         assert!(!ProjectConfig::path_is_within("any", "."));
         assert!(!ProjectConfig::path_is_within("any", ""));
     }

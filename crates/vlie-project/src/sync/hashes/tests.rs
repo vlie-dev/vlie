@@ -540,3 +540,26 @@ fn dot_gradle_and_bare_settings_prefix_are_not_build_inputs() {
     assert!(!names::is_gradle_script(".gradle.kts"));
     assert!(names::is_gradle_script("build.gradle"));
 }
+
+#[test]
+fn referenced_build_inputs_normalizes_parent_references_for_existing_and_missing_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "app/build.gradle",
+        "apply from: '../scripts/shared.conf'\napply from: '../scripts/missing.conf'\n",
+    );
+    write(root, "scripts/shared.conf", "a=1\n");
+
+    let mut found = referenced_build_inputs(root, [Path::new("app/build.gradle")]);
+    found.sort();
+    assert_eq!(
+        found,
+        vec![
+            PathBuf::from("app/build.gradle"),
+            PathBuf::from("scripts/missing.conf"),
+            PathBuf::from("scripts/shared.conf"),
+        ]
+    );
+}

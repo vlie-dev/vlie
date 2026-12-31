@@ -633,9 +633,9 @@ lowercased; others keep their spelling. `unset` is reported as the
 value, and a consumer treats the property as not set, which removes what
 an earlier section or farther file set. After the files are applied,
 `indent_style = tab` without `indent_size` gives `indent_size = tab`,
-`indent_size = tab` takes a positive numeric `tab_width` when there is
-one, and a missing `tab_width` takes a positive numeric `indent_size`
-(non-numeric values such as `unset` or `tab` are not copied).
+`indent_size = tab` takes `tab_width` when there is one, and a missing
+`tab_width` takes `indent_size` when it is not `tab` (including
+`unset`).
 
 **Globs.** `*` and `?` stop at `/`, `**` matches any characters,
 newlines included, and `/**/` also matches a single `/`, as does a run

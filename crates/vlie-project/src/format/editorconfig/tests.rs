@@ -361,18 +361,22 @@ fn an_escape_inside_braces_makes_them_no_range() {
 }
 
 #[test]
-fn derive_indentation_ignores_unset_and_non_numeric_values() {
+fn derive_indentation_propagates_unset_per_spec_while_overrides_ignore_it() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join(".editorconfig"),
         "root = true\n[*.java]\nindent_size = unset\n[*.kt]\nindent_size = tab\ntab_width = unset\n",
     )
     .unwrap();
-    let java = editorconfig_properties(&dir.path().join("A.java"));
+    let java_path = dir.path().join("A.java");
+    let java = editorconfig_properties(&java_path);
     assert_eq!(java.get("indent_size"), Some("unset"));
-    assert_eq!(java.get("tab_width"), None);
+    assert_eq!(java.get("tab_width"), Some("unset"));
+    assert_eq!(editorconfig_overrides(&java_path).indent_width, None);
 
-    let kt = editorconfig_properties(&dir.path().join("A.kt"));
-    assert_eq!(kt.get("indent_size"), Some("tab"));
+    let kt_path = dir.path().join("A.kt");
+    let kt = editorconfig_properties(&kt_path);
+    assert_eq!(kt.get("indent_size"), Some("unset"));
     assert_eq!(kt.get("tab_width"), Some("unset"));
+    assert_eq!(editorconfig_overrides(&kt_path).indent_width, None);
 }
