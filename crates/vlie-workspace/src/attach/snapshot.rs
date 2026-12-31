@@ -103,11 +103,11 @@ pub(super) struct SeededDiscoveryArgs<'a> {
 /// while reusing interned text and metadata for every unchanged file so disk
 /// reads happen only for files in the delta (or whose encoding changed).
 pub(super) fn seeded_discovery_scan(
-    args: SeededDiscoveryArgs<'_>,
+    args: &SeededDiscoveryArgs<'_>,
     on_total: impl FnOnce(usize),
     mut on_file: impl FnMut(),
 ) -> (WorkspaceScan, usize, usize) {
-    let SeededDiscoveryArgs {
+    let &SeededDiscoveryArgs {
         target_root,
         reader,
         seeds,

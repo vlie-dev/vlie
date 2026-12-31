@@ -228,7 +228,7 @@ pub fn prepare_sibling_attach_with_progress(
                 && base.scan_template.is_some();
 
             let (body, interned_hits, disk_reads) = if can_fast_rebase
-                && let Some((fast, hits, reads)) = try_fast_rebase_attach(FastRebaseArgs {
+                && let Some((fast, hits, reads)) = try_fast_rebase_attach(&FastRebaseArgs {
                     base,
                     namespace,
                     target_root: &canonical_root,
@@ -277,7 +277,7 @@ pub fn prepare_sibling_attach_with_progress(
                     }
                 }
                 let (scan, hits, reads) = seeded_discovery_scan(
-                    SeededDiscoveryArgs {
+                    &SeededDiscoveryArgs {
                         target_root: &canonical_root,
                         reader,
                         seeds: &seeds,

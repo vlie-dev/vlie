@@ -87,9 +87,9 @@ pub(super) struct FastRebaseArgs<'a> {
 /// and intermediate path-keyed maps while verifying that no unlisted source
 /// file (such as a Git-ignored source present only in the target) exists.
 pub(super) fn try_fast_rebase_attach(
-    args: FastRebaseArgs<'_>,
+    args: &FastRebaseArgs<'_>,
 ) -> Option<(FastAttach, usize, usize)> {
-    let FastRebaseArgs {
+    let &FastRebaseArgs {
         base,
         namespace,
         target_root,
