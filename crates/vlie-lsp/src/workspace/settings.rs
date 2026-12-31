@@ -313,7 +313,7 @@ fn register_configuration_changes(state: &mut ServerState) {
                 format!("configuration change registration was refused: {error}"),
             ),
             Err(_) => {
-                crate::window::log_error(&client, "configuration change registration timed out")
+                crate::window::log_error(&client, "configuration change registration timed out");
             }
         }
         let _ = client.emit(ConfigurationRegistered);
