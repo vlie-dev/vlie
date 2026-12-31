@@ -1468,7 +1468,7 @@ mod tests {
                 .suppress(Path::new("A.java"), "J08001", "new")
         );
         assert!(!state.workspace.watch.buffered_loss);
-        assert_eq!(state.workspace.jobs.started("model freshness"), 1);
+        assert_eq!(state.workspace.staleness.started(), 1);
         assert_eq!(
             state
                 .workspace

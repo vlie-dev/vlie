@@ -640,24 +640,28 @@ path (`run_sync`):
   `check_model(root, model)`, and `model_freshness` for the verdict
   alone, return `Freshness::Current`, `Stale { changed }` or `Unknown`,
   runs no build tool and takes no lock. With recorded `build_files`,
-  `changed` holds every build file that was edited, added or removed
-  since the sync, judged by `BuildInput::change_since`: a recorded file
-  that is now unreadable or not a regular file, and an unreadable file
-  that no sync recorded, are changes too. A special file that no sync
-  recorded is not. A model without `build_files` or with
-  `model_features` below the running sync level is stale regardless of
-  its timestamp. When no build file difference is known, `changed`
-  contains the model path itself. `Unknown` means no usable model
-  exists. `check_model` also returns the `BuildInputs` the hashes were
-  read from (`sync/build_inputs.rs`): every file read or declared, found
-  or not, under each path that names it, the published model, and the
-  build trees walked, each with whether its files are inputs by name or,
-  as the sources of the build's own plugins, whatever their names are.
+  `changed` holds a `StaleInput` for every build input that differs from
+  the record, with its path and `InputChange`, judged by
+  `BuildInput::change_since`: a recorded file that is now unreadable or
+  not a regular file, and an unreadable file that no sync recorded, are
+  changes too. A special file that no sync recorded is not. A recorded
+  input that is no longer among the inputs found is read again to tell
+  `Deleted`, `Unreadable` and `NotRegular` apart, and one that is still
+  a regular file, because nothing refers to it any more, is `Changed`. A
+  model without `build_files` or with `model_features` below the running
+  sync level is stale regardless of its timestamp. When no build file
+  difference is known, `changed` contains the model path itself, as
+  `Changed`. `Unknown` means no usable model exists. `check_model` also
+  returns the `BuildInputs` the hashes were read from
+  (`sync/build_inputs.rs`): every file read or declared, found or not,
+  under each path that names it, the published model, and the build
+  trees walked, each with whether its files are inputs by name or, as
+  the sources of the build's own plugins, whatever their names are.
   `BuildInputs::affected_by` says whether a changed path can alter the
   verdict. `stale_anchors(root, changed)` picks where the diagnostic
-  goes: the changed files that exist, or, when every change is a
-  removal, the root's `pom.xml`, Gradle build or settings file, else
-  `.vlie/project.json`.
+  goes without reading the inputs again: those that are neither
+  `Deleted` nor `NotRegular`, or, when none is left, the root's
+  `pom.xml`, Gradle build or settings file, else `.vlie/project.json`.
 - **Root descriptor discovery (`sync/build_inputs.rs`)**:
   `folder_holding` selects the deepest containing workspace folder by
   physical path, resolving through the longest existing ancestor and

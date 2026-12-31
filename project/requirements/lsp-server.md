@@ -125,7 +125,8 @@ on cross-file writes and memory reclamation.
 - revised: 2026-12-31
 - verification: static
 - tests: [crates/vlie-lsp/src/executor.rs,
-  crates/vlie-lsp/src/executor/jobs.rs, crates/vlie-lsp/src/commands.rs]
+  crates/vlie-lsp/src/executor/jobs.rs,
+  crates/vlie-lsp/src/staleness.rs, crates/vlie-lsp/src/commands.rs]
 
 An LSP request handler MUST NOT mutate the database; only notification
 and main-loop event handlers write. Database-reading requests run on

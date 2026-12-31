@@ -51,7 +51,7 @@ pub use config::{
 pub use download::{DownloadFailure, DownloadFailureKind};
 pub use environment::{EnvironmentError, EnvironmentImport, SyncEnvironment};
 pub use first::needs_first_sync;
-pub use freshness::{Freshness, check_model, model_freshness, stale_anchors};
+pub use freshness::{Freshness, StaleInput, check_model, model_freshness, stale_anchors};
 pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::{collect_build_file_hashes, is_build_input, referenced_build_inputs};
 pub use input_hash::{BuildInput, InputChange, hash_build_input};
@@ -165,24 +165,24 @@ pub enum ModelSyncOutcome {
         /// Reason the sync failed, and why the failure couldn't be recorded
         /// when it couldn't.
         error: String,
-        /// Stale-model diagnostic paths, none for a first sync.
-        stale: Vec<PathBuf>,
+        /// Stale-model diagnostic inputs, none for a first sync.
+        stale: Vec<StaleInput>,
     },
     /// Build files still match the hashes of a previously failed sync; no new
     /// sync ran and callers can answer with the available classpath.
     FailedSyncCached {
         /// Reason recorded from the failed sync.
         error: String,
-        /// Stale-model diagnostic paths, none for a first sync.
-        stale: Vec<PathBuf>,
+        /// Stale-model diagnostic inputs, none for a first sync.
+        stale: Vec<StaleInput>,
     },
 }
 
 impl ModelSyncOutcome {
-    /// The stale-model diagnostic paths when the caller answers from a
+    /// The stale-model diagnostic inputs when the caller answers from a
     /// stale model without a successful sync. Empty otherwise.
     #[must_use]
-    pub fn stale_build_files(&self) -> &[PathBuf] {
+    pub fn stale_build_files(&self) -> &[StaleInput] {
         match self {
             Self::Skipped(freshness) => freshness.changed(),
             Self::SyncFailed { stale, .. } | Self::FailedSyncCached { stale, .. } => stale,

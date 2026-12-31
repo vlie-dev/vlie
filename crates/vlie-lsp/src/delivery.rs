@@ -103,6 +103,14 @@ pub struct Delivery {
     saved_declarations: FxHashMap<FileId, vlie_service::DeclarationHash>,
 }
 
+#[cfg(test)]
+impl Delivery {
+    /// The build files the stale-model diagnostic goes on.
+    pub(crate) fn stale(&self) -> &BTreeSet<std::path::PathBuf> {
+        &self.stale
+    }
+}
+
 /// The push debounce for `generation` elapsed.
 struct DebounceElapsed(u64);
 

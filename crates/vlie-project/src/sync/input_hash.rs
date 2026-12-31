@@ -100,8 +100,8 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use crate::sync::{
-        Freshness, ProjectConfig, check_model, collect_build_file_hashes, model_freshness,
-        referenced_build_inputs,
+        Freshness, ProjectConfig, StaleInput, check_model, collect_build_file_hashes,
+        model_freshness, referenced_build_inputs, stale_anchors,
     };
 
     /// The digest of `input`, which is a regular file.
@@ -206,16 +206,26 @@ mod tests {
         assert_eq!(
             model_freshness(root, &model),
             Freshness::Stale {
-                changed: vec![root.join("extra.txt")]
+                changed: vec![input(root, "extra.txt", InputChange::NotRegular)]
             }
         );
+        let changed = [input(root, "extra.txt", InputChange::NotRegular)];
+        assert_eq!(stale_anchors(root, &changed), [root.join("build.gradle")]);
 
         fs::remove_file(root.join("build.gradle")).unwrap();
         make_fifo(&root.join("build.gradle"));
         let Freshness::Stale { changed } = model_freshness(root, &model) else {
             panic!("a FIFO is not the recorded build file");
         };
-        assert_eq!(changed, [root.join("build.gradle"), root.join("extra.txt")]);
+        assert_eq!(
+            changed,
+            ["build.gradle", "extra.txt"].map(|name| input(root, name, InputChange::NotRegular))
+        );
+        assert_eq!(
+            stale_anchors(root, &changed),
+            [root.join(".vlie/project.json")],
+            "neither a changed input nor the descriptor is a regular file"
+        );
     }
 
     #[cfg(unix)]
@@ -230,10 +240,69 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn stale(root: &Path, names: &[&str]) -> Freshness {
-        Freshness::Stale {
-            changed: names.iter().map(|name| root.join(name)).collect(),
+    fn input(root: &Path, name: &str, change: InputChange) -> StaleInput {
+        StaleInput {
+            path: root.join(name),
+            change,
         }
+    }
+
+    #[cfg(unix)]
+    fn stale(root: &Path, inputs: &[(&str, InputChange)]) -> Freshness {
+        Freshness::Stale {
+            changed: inputs
+                .iter()
+                .map(|&(name, change)| input(root, name, change))
+                .collect(),
+        }
+    }
+
+    /// REQ-1132: the verdict names how each recorded input differs, and the
+    /// diagnostic goes on the inputs that are still files.
+    #[cfg(unix)]
+    #[test]
+    fn freshness_tells_unreadable_and_deleted_inputs_apart() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("build.gradle"), "plugins { id 'java' }").unwrap();
+        fs::write(root.join("gradle.properties"), "a=1").unwrap();
+        fs::write(root.join("settings.gradle"), "").unwrap();
+        fs::write(root.join("pom.xml"), "<project/>").unwrap();
+        let model = model_with(&collect_build_file_hashes(root, None));
+
+        let locked = root.join("build.gradle");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        // A privileged user reads it anyway.
+        let readable = fs::File::open(&locked).is_ok();
+        fs::remove_file(root.join("gradle.properties")).unwrap();
+        fs::write(root.join("settings.gradle"), "rootProject.name = 'a'").unwrap();
+        fs::write(root.join("gradle.lockfile"), "").unwrap();
+        // A link that leads to itself can't be opened by any user.
+        let looping = root.join("pom.xml");
+        fs::remove_file(&looping).unwrap();
+        std::os::unix::fs::symlink(&looping, &looping).unwrap();
+
+        let freshness = model_freshness(root, &model);
+        let mut expected = vec![
+            input(root, "build.gradle", InputChange::Unreadable),
+            input(root, "gradle.lockfile", InputChange::Created),
+            input(root, "gradle.properties", InputChange::Deleted),
+            input(root, "pom.xml", InputChange::Unreadable),
+            input(root, "settings.gradle", InputChange::Changed),
+        ];
+        if readable {
+            expected.remove(0);
+        }
+        assert_eq!(freshness, Freshness::Stale { changed: expected });
+        let anchors = stale_anchors(root, freshness.changed());
+        assert!(
+            !anchors.contains(&root.join("gradle.properties")),
+            "{anchors:?}"
+        );
+        assert_eq!(anchors.contains(&locked), !readable, "{anchors:?}");
+        assert!(anchors.contains(&looping), "{anchors:?}");
     }
 
     /// A build file that can't be read makes the model stale, whether or not a
@@ -251,7 +320,10 @@ mod tests {
         for name in [".vlie.toml", "pom.xml"] {
             let path = root.join(name);
             std::os::unix::fs::symlink(&path, &path).unwrap();
-            assert_eq!(model_freshness(root, &recorded), stale(root, &[name]));
+            assert_eq!(
+                model_freshness(root, &recorded),
+                stale(root, &[(name, InputChange::Unreadable)])
+            );
             fs::remove_file(path).unwrap();
         }
 
@@ -260,7 +332,7 @@ mod tests {
         std::os::unix::fs::symlink(&path, &path).unwrap();
         assert_eq!(
             model_freshness(root, &recorded),
-            stale(root, &["build.gradle"])
+            stale(root, &[("build.gradle", InputChange::Unreadable)])
         );
     }
 
@@ -285,11 +357,18 @@ mod tests {
         // What it applied is no longer known to be an input.
         assert_eq!(
             model_freshness(root, &model),
-            stale(root, &["build.gradle", "extra.txt"])
+            stale(
+                root,
+                &[
+                    ("build.gradle", InputChange::Unreadable),
+                    // Still there, and no longer referred to.
+                    ("extra.txt", InputChange::Changed),
+                ]
+            )
         );
         assert_eq!(
             model_freshness(root, &model_with(&BTreeMap::new())),
-            stale(root, &["build.gradle"])
+            stale(root, &[("build.gradle", InputChange::Unreadable)])
         );
         let referenced = referenced_build_inputs(root, [Path::new("build.gradle")]);
         assert!(referenced.is_empty(), "{referenced:?}");
@@ -315,7 +394,10 @@ mod tests {
         assert_eq!(
             model_freshness(&root, &model),
             Freshness::Stale {
-                changed: vec![config]
+                changed: vec![StaleInput {
+                    path: config,
+                    change: InputChange::Unreadable,
+                }]
             }
         );
     }
@@ -335,7 +417,10 @@ mod tests {
         make_fifo(&config);
         assert!(crate::config::load(&config).is_err());
         assert!(crate::config::load_sync(&config).is_err());
-        assert_eq!(model_freshness(root, &model), stale(root, &[".vlie.toml"]));
+        assert_eq!(
+            model_freshness(root, &model),
+            stale(root, &[(".vlie.toml", InputChange::NotRegular)])
+        );
     }
 
     /// A device or a pipe is told from a file by its handle.

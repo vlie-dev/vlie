@@ -827,6 +827,17 @@ standalone server owns a private scheduler and transport runtime:
   effect. Dropping the caller prevents delivery as well. A stale request
   answers `ContentModified`, and client cancellation answers
   `RequestCancelled`, without publishing a disk result or effect.
+- **Model freshness checks (`staleness.rs`, `REQ-1132`, `REQ-1305`)**. A
+  check of one or more folders is one `on_disk` notification job: it
+  loads each model and hashes its build inputs with `check_model`
+  (`SPC-0160`), holding no snapshot. Its verdicts, the anchors of the
+  stale-model diagnostic and the inputs to watch, are installed only if
+  the job's origin still holds, and for each folder only if no later
+  check of it has started. When they are refused because the origin
+  changed, such as a removed folder or a new trust, folder or watch
+  generation, the folders that are still open and have no later check
+  are checked again, unless the server is shutting down. A check that
+  fails is logged and the last verdict stands.
 - **Cancellation and reruns (`REQ-1299`, `REQ-1355`, `REQ-8309`,
   `REQ-8311`, `REQ-9816`–`REQ-9818`, `REQ-9922`)**. `SnapshotVersion`
   records internal changes, reloads, database writes, and semantic gates

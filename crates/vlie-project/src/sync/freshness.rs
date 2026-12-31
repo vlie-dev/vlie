@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use super::build_inputs::{BuildInputs, resolved};
 use super::config::{MODEL_FEATURES, ProjectConfig};
 use super::hashes::{BuildStates, build_files_and_inputs};
-use super::input_hash::{BuildInput, InputChange};
+use super::input_hash::{BuildInput, InputChange, hash_build_input};
 use super::model_file::PROJECT_CONFIG_PATH;
 
 /// The build files a sync reads at the root of a build, in the order one of
@@ -26,6 +26,16 @@ const ROOT_DESCRIPTORS: [&str; 8] = [
     "WORKSPACE",
 ];
 
+/// A build input that makes a published model stale.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StaleInput {
+    /// The input, joined to the workspace root.
+    pub path: PathBuf,
+    /// How it differs from what the model records, never
+    /// [`InputChange::Unchanged`].
+    pub change: InputChange,
+}
+
 /// Freshness of a published model against the build files a sync reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Freshness {
@@ -33,19 +43,19 @@ pub enum Freshness {
     Current,
     /// Build files changed or the model lacks current sync information.
     Stale {
-        /// The build files that were edited, added or removed, ordered by
-        /// their recorded key, each joined to the workspace root. The model
-        /// itself anchors staleness when only its recorded information is missing.
-        changed: Vec<PathBuf>,
+        /// The build inputs that differ from the recorded ones, ordered by
+        /// their recorded key. The model itself anchors staleness when only
+        /// its recorded information is missing.
+        changed: Vec<StaleInput>,
     },
     /// No usable model exists.
     Unknown,
 }
 
 impl Freshness {
-    /// Paths contributing to staleness, empty unless the model is stale.
+    /// Inputs contributing to staleness, empty unless the model is stale.
     #[must_use]
-    pub fn changed(&self) -> &[PathBuf] {
+    pub fn changed(&self) -> &[StaleInput] {
         match self {
             Self::Stale { changed } => changed,
             Self::Current | Self::Unknown => &[],
@@ -76,23 +86,24 @@ pub fn check_model(root: &Path, model: Option<&ProjectConfig>) -> (Freshness, Bu
 
 /// [`model_freshness`] over the inputs `current`, already read.
 pub(super) fn compare(root: &Path, model: &ProjectConfig, current: &BuildStates) -> Freshness {
-    let changed: Vec<PathBuf> = if let Some(recorded) = &model.build_files {
+    let changed: Vec<StaleInput> = if let Some(recorded) = &model.build_files {
         let keys: BTreeSet<&String> = recorded.keys().chain(current.keys()).collect();
         keys.into_iter()
-            .filter(|key| {
-                let input = current.get(*key).unwrap_or(&BuildInput::Missing);
-                let recorded = recorded.get(*key).map(String::as_str);
-                match input.change_since(recorded) {
-                    InputChange::Unchanged => false,
-                    // A special file no sync recorded is not a build file.
-                    InputChange::NotRegular => recorded.is_some(),
-                    InputChange::Created
-                    | InputChange::Changed
-                    | InputChange::Deleted
-                    | InputChange::Unreadable => true,
-                }
+            .filter_map(|key| {
+                let path = root.join(key);
+                let recorded = recorded.get(key).map(String::as_str);
+                let change = match current.get(key) {
+                    Some(input) => match input.change_since(recorded) {
+                        InputChange::Unchanged => return None,
+                        // A special file no sync recorded is not a build file.
+                        InputChange::NotRegular if recorded.is_none() => return None,
+                        change => change,
+                    },
+                    // Only a recorded key is absent from the inputs found.
+                    None => why_not_found(&path),
+                };
+                Some(StaleInput { path, change })
             })
-            .map(|key| root.join(key))
             .collect()
     } else {
         Vec::new()
@@ -102,21 +113,41 @@ pub(super) fn compare(root: &Path, model: &ProjectConfig, current: &BuildStates)
     }
     if model.model_features < MODEL_FEATURES || model.build_files.is_none() {
         return Freshness::Stale {
-            changed: vec![root.join(PROJECT_CONFIG_PATH)],
+            changed: vec![StaleInput {
+                path: root.join(PROJECT_CONFIG_PATH),
+                change: InputChange::Changed,
+            }],
         };
     }
     Freshness::Current
+}
+
+/// The change of a recorded input at `path` that is no longer among the
+/// inputs found.
+fn why_not_found(path: &Path) -> InputChange {
+    match hash_build_input(path) {
+        BuildInput::Missing => InputChange::Deleted,
+        BuildInput::NotRegular => InputChange::NotRegular,
+        BuildInput::Unreadable => InputChange::Unreadable,
+        // The file is there, and what a sync takes from it is not: it is no
+        // longer referred to, or its sync settings are gone.
+        BuildInput::Regular(_) => InputChange::Changed,
+    }
 }
 
 /// The files a stale model's diagnostic goes on: the changed build files that
 /// still exist, or, when every change is a removal, the root's build
 /// descriptor, else the model itself. Empty when nothing changed.
 #[must_use]
-pub fn stale_anchors(root: &Path, changed: &[PathBuf]) -> Vec<PathBuf> {
+pub fn stale_anchors(root: &Path, changed: &[StaleInput]) -> Vec<PathBuf> {
     if changed.is_empty() {
         return Vec::new();
     }
-    let present: Vec<PathBuf> = changed.iter().filter(|f| f.is_file()).cloned().collect();
+    let present: Vec<PathBuf> = changed
+        .iter()
+        .filter(|input| !matches!(input.change, InputChange::Deleted | InputChange::NotRegular))
+        .map(|input| input.path.clone())
+        .collect();
     if !present.is_empty() {
         return present;
     }

@@ -371,11 +371,11 @@ module is in the working set (`ServerState::file_in_working_set`,
   intentionally omitted because delivery does not evaluate
   compilation-wide warning totals.
 - **Stale-model diagnostic (`staleness.rs`,
-  `diagnostics.rs::descriptor_reports`, `REQ-1132`)**: A
-  `"model freshness"` disk job computes each workspace folder's
+  `diagnostics.rs::descriptor_reports`, `REQ-1132`)**: A disk-only
+  freshness check (`SPC-0260`) computes each workspace folder's
   `check_model` (`SPC-0160`) when indexing installs a scan, when a path
   its build inputs cover changes, after complete watch coverage recovery
-  (`SPC-0266`), and when a sync ends without reloading. The job
+  (`SPC-0266`), and when a sync ends without reloading. The check
   canonicalizes the diagnostic anchor paths, so aliases share one
   identity. Delivery publishes `J33063` with an empty range at `0:0` on
   each anchor of a stale folder (including the model itself when its

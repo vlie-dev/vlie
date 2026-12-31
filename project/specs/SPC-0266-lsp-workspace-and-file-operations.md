@@ -315,9 +315,9 @@ configuration across a daemon restart (SPC-0755).
   the same watch generation and configuration revision. Installing
   extension configuration when project settings change supersedes any
   pending recovery read, even when the configuration names are
-  unchanged. Model freshness results also carry the watch generation and
-  cannot update coverage after it is superseded. Source rescans preserve
-  open overlays and later settled disk reports.
+  unchanged. A model freshness check (`SPC-0260`) cannot update coverage
+  after its watch generation is superseded. Source rescans preserve open
+  overlays and later settled disk reports.
 - **Background scanner and batching**: In both dynamic-watcher and
   native-watcher modes, `watch::indexed` spawns, once indexing has
   installed the classpath, `vlie_vfs::BackgroundScanner` over

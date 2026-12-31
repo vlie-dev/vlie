@@ -55,7 +55,7 @@ pub struct WatchOptions<'a> {
     pub limit: Option<std::num::NonZeroUsize>,
     /// The build files changed since the last sync, when no sync brought the
     /// model up to date: the initial batch says the model is stale (REQ-1132).
-    pub stale_build_files: &'a [PathBuf],
+    pub stale_build_files: &'a [vlie_project::StaleInput],
 }
 
 /// Writes one batch's rendered diagnostics to `output_path`, or to `stdout`
