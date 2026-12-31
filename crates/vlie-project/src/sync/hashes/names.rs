@@ -168,7 +168,7 @@ pub(super) fn is_named_input(path: &Path) -> bool {
             // `*.gradle` isn't Gradle's own `.gradle` directory.
             name.len() > end.len() && name.ends_with(end)
         } else if let Some(start) = file.strip_suffix('*') {
-            name.starts_with(start)
+            name.len() > start.len() && name.starts_with(start)
         } else {
             name == file
         };
@@ -201,5 +201,6 @@ pub(super) fn is_settings_gradle(name: &str) -> bool {
 }
 
 pub(super) fn is_gradle_script(name: &str) -> bool {
-    name.ends_with(".gradle") || name.ends_with(".gradle.kts")
+    (name.len() > ".gradle".len() && name.ends_with(".gradle"))
+        || (name.len() > ".gradle.kts".len() && name.ends_with(".gradle.kts"))
 }

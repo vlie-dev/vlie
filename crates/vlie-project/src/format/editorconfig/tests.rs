@@ -359,3 +359,20 @@ fn an_escape_inside_braces_makes_them_no_range() {
     assert!(matches(r"\{{1..3}", "{2"));
     assert!(matches("{a,{1..3}}", "2"));
 }
+
+#[test]
+fn derive_indentation_ignores_unset_and_non_numeric_values() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".editorconfig"),
+        "root = true\n[*.java]\nindent_size = unset\n[*.kt]\nindent_size = tab\ntab_width = unset\n",
+    )
+    .unwrap();
+    let java = editorconfig_properties(&dir.path().join("A.java"));
+    assert_eq!(java.get("indent_size"), Some("unset"));
+    assert_eq!(java.get("tab_width"), None);
+
+    let kt = editorconfig_properties(&dir.path().join("A.kt"));
+    assert_eq!(kt.get("indent_size"), Some("tab"));
+    assert_eq!(kt.get("tab_width"), Some("unset"));
+}

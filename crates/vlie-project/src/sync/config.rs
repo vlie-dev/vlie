@@ -984,7 +984,7 @@ impl CompilerOutput {
 }
 
 /// One entry of a compilation's ordered classpath (REQ-9995).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ClasspathItem {
     /// An archive or class directory of [`ProjectConfig::jar_pool`], by
@@ -1117,7 +1117,21 @@ impl ModuleConfig {
         config: &ProjectConfig,
         compilation: &CompilationConfig,
     ) -> Vec<PathBuf> {
-        // Only a compilation the sync names has other outputs, and few do.
+        // Fast path: almost no compilation declares non-analyzed other outputs;
+        // avoid building a producer map across all modules on every call.
+        let any_unanalyzed = config.modules.iter().any(|m| {
+            m.compilations
+                .iter()
+                .any(|c| c.other_outputs.iter().any(|o| !o.analyzed_from_source()))
+        });
+        if !any_unanalyzed
+            && compilation
+                .other_outputs
+                .iter()
+                .all(|o| o.analyzed_from_source())
+        {
+            return Vec::new();
+        }
         let producers: FxHashMap<(&str, &str), &CompilationConfig> = config
             .modules
             .iter()
@@ -1129,9 +1143,6 @@ impl ModuleConfig {
                     .map(move |c| ((module.id.as_str(), c.name.as_str()), c))
             })
             .collect();
-        if producers.is_empty() && compilation.other_outputs.is_empty() {
-            return Vec::new();
-        }
         let mut read: Vec<&CompilationConfig> = vec![compilation];
         if compilation.classpath.is_empty() {
             read.extend(
@@ -1163,10 +1174,13 @@ impl ModuleConfig {
             }));
         }
         let mut out: Vec<PathBuf> = Vec::new();
+        let mut seen: FxHashSet<PathBuf> = FxHashSet::default();
         for output in read.into_iter().flat_map(|c| &c.other_outputs) {
-            let path = PathBuf::from(&output.path);
-            if !output.analyzed_from_source() && !out.contains(&path) {
-                out.push(path);
+            if !output.analyzed_from_source() {
+                let path = PathBuf::from(&output.path);
+                if seen.insert(path.clone()) {
+                    out.push(path);
+                }
             }
         }
         out

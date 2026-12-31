@@ -114,7 +114,7 @@ impl LintSection {
     pub fn baseline_path(&self, config_path: &Path) -> Option<PathBuf> {
         let path = self.baseline.as_ref()?;
         Some(match config_path.parent() {
-            Some(dir) if !dir.as_os_str().is_empty() => dir.join(path),
+            Some(dir) if !dir.as_os_str().is_empty() => vlie_common::join_path(dir, path),
             _ => path.clone(),
         })
     }

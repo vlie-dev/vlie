@@ -78,17 +78,26 @@ pub(crate) fn hash_bytes_with_encoding(bytes: &[u8], encoding: &SourceEncoding) 
     }
 }
 
-/// Encode `new_text` for replacing `path`, preserving `path`'s original disk
-/// encoding and byte order mark via [`EditableSource`].
-pub(crate) fn encode_replacement(
-    path: &Path,
+/// Encode `new_text` for replacing a file whose verified on-disk bytes are
+/// `orig_bytes`, preserving its original disk encoding and byte order mark via
+/// [`EditableSource`].
+pub(crate) fn encode_replacement_bytes(
+    orig_bytes: &[u8],
     encoding: &SourceEncoding,
     new_text: &str,
 ) -> io::Result<Vec<u8>> {
-    vlie_common::filesystem::check_read(path)?;
-    let orig_bytes = vlie_vfs::read_bytes(path)?;
-    let editable = EditableSource::decode(encoding.clone(), &orig_bytes)?;
+    let editable = EditableSource::decode(encoding.clone(), orig_bytes)?;
     editable.encode(new_text)
+}
+
+/// Check whether a path exists using `symlink_metadata` so permission errors
+/// surface and broken symlinks report `Ok(true)` instead of `false`.
+pub(crate) fn path_exists_checked(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err),
+    }
 }
 
 /// Encode `text` for a brand-new file using `encoding`.
@@ -143,6 +152,12 @@ pub(crate) fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum RenameMode {
+    Replace,
+    FailIfExists,
+}
+
 /// Atomically replace `to` with `from`.
 ///
 /// On Unix this calls `std::fs::rename` (the caller flushes each touched
@@ -152,29 +167,97 @@ pub(crate) fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
 pub(crate) fn atomic_rename(from: &Path, to: &Path) -> io::Result<()> {
     vlie_common::filesystem::check_workspace(from)?;
     vlie_common::filesystem::check_workspace(to)?;
-    platform_rename(from, to)
+    platform_rename(from, to, RenameMode::Replace)
+}
+
+/// Atomically move `from` to a destination `to` that must not already exist
+/// (`REQ-0677`). Returns `io::ErrorKind::AlreadyExists` if `to` exists.
+pub(crate) fn atomic_move_new(from: &Path, to: &Path) -> io::Result<()> {
+    vlie_common::filesystem::check_workspace(from)?;
+    vlie_common::filesystem::check_workspace(to)?;
+    platform_rename(from, to, RenameMode::FailIfExists)
 }
 
 #[cfg(unix)]
-fn platform_rename(from: &Path, to: &Path) -> io::Result<()> {
-    fs::rename(from, to)
+fn platform_rename(from: &Path, to: &Path, mode: RenameMode) -> io::Result<()> {
+    if mode == RenameMode::Replace {
+        return fs::rename(from, to);
+    }
+    // `hard_link` fails atomically with `AlreadyExists` if `to` exists on the
+    // same filesystem, avoiding a TOCTOU overwrite with plain `rename`.
+    match fs::hard_link(from, to) {
+        Ok(()) => {
+            if let Err(err) = fs::remove_file(from) {
+                if let Err(cleanup_err) = fs::remove_file(to) {
+                    return Err(io::Error::new(
+                        err.kind(),
+                        format!(
+                            "failed to remove move source {} ({err}) and failed to clean up \
+                             linked target {} ({cleanup_err})",
+                            from.display(),
+                            to.display()
+                        ),
+                    ));
+                }
+                return Err(err);
+            }
+            Ok(())
+        }
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Err(err),
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::Unsupported | io::ErrorKind::CrossesDevices
+            ) =>
+        {
+            if path_exists_checked(to)? {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    format!("target already exists: {}", to.display()),
+                ));
+            }
+            fs::rename(from, to)
+        }
+        Err(err) => Err(err),
+    }
 }
 
 #[cfg(windows)]
-fn platform_rename(from: &Path, to: &Path) -> io::Result<()> {
+fn encode_wide_no_nul(path: &Path) -> io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt as _;
+    let mut wide = Vec::new();
+    for unit in path.as_os_str().encode_wide() {
+        if unit == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("path contains interior NUL: {}", path.display()),
+            ));
+        }
+        wide.push(unit);
+    }
+    wide.push(0);
+    Ok(wide)
+}
+
+#[cfg(windows)]
+fn platform_rename(from: &Path, to: &Path, mode: RenameMode) -> io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::{
         MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
     };
 
-    let from_wide: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
-    let to_wide: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
-    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+    let from_wide = encode_wide_no_nul(from)?;
+    let to_wide = encode_wide_no_nul(to)?;
+    let flags = if mode == RenameMode::Replace {
+        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+    } else {
+        MOVEFILE_WRITE_THROUGH
+    };
 
     retry_on_sharing_violation(
         || {
-            // SAFETY: both pointers are NUL-terminated UTF-16 slices that
-            // remain valid for the duration of the synchronous Win32 call.
+            // SAFETY: `from_wide` and `to_wide` are owned NUL-terminated WTF-16
+            // buffers without interior NULs that stay alive for the synchronous
+            // Win32 `MoveFileExW` call.
             let ok = unsafe { MoveFileExW(from_wide.as_ptr(), to_wide.as_ptr(), flags) };
             if ok != 0 {
                 Ok(())
@@ -188,7 +271,13 @@ fn platform_rename(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn platform_rename(from: &Path, to: &Path) -> io::Result<()> {
+fn platform_rename(from: &Path, to: &Path, mode: RenameMode) -> io::Result<()> {
+    if mode == RenameMode::FailIfExists && path_exists_checked(to)? {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("target already exists: {}", to.display()),
+        ));
+    }
     fs::rename(from, to)
 }
 
@@ -248,7 +337,11 @@ pub(crate) fn restore_copy(backup: &Path, target: &Path) -> io::Result<()> {
         fs::create_dir_all(parent)?;
     }
     let tmp = sibling_restore_temp_path(target)?;
-    let _ = fs::remove_file(&tmp);
+    match fs::remove_file(&tmp) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
     let mut file = open_exclusive_temp(&tmp)?;
     if let Err(err) = write_and_sync_temp(&mut file, &bytes, &perms) {
         drop(file);

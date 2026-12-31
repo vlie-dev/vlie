@@ -21,7 +21,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Setter as _;
 use vlie_common::{ContentHash, FileId, Undecodable};
 use vlie_salsa::Db;
-use vlie_vfs::{DiskRead, DiskReader, SourceEncoding, Vfs};
+use vlie_vfs::{DiskReader, SourceEncoding, Vfs};
 
 use self::fast::{FastAttach, FastAttachContext, apply_fast_attach, try_fast_rebase_attach};
 use self::snapshot::{
@@ -30,8 +30,8 @@ use self::snapshot::{
     seeded_discovery_scan,
 };
 use crate::bootstrap::{
-    BootstrapReport, WorkspaceScan, apply_workspace_scan_with_interner, discover_workspace,
-    map_language,
+    BootstrapReport, WorkspaceScan, apply_workspace_scan_with_interner,
+    discover_workspace_for_read, map_language,
 };
 use crate::delta::{is_build_delta_path, worktree_delta_detailed};
 use crate::interner::{ContentInterner, InternedFile, InternerPartition, SessionRetention};
@@ -153,17 +153,19 @@ impl PreparedAttach {
                 .files
                 .iter()
                 .enumerate()
-                .filter_map(|(idx, file)| {
-                    let DiskRead::Loaded { hash, .. } = &file.read else {
-                        return None;
-                    };
+                .map(|(idx, file)| {
                     let target_path = self.root.join(&fast.relative_paths[idx]);
-                    Some(crate::bootstrap::ReadFile {
-                        path: vlie_common::logical_path(&Vfs::canonical_path(&target_path)),
+                    let target_path = if file.known_canonical {
+                        target_path
+                    } else {
+                        Vfs::canonical_path(&target_path)
+                    };
+                    crate::bootstrap::ReadFile {
+                        path: vlie_common::logical_path(&target_path),
                         compilation: file.compilation.clone(),
                         language: map_language(file.language),
-                        content_hash: *hash,
-                    })
+                        content_hash: file.hash,
+                    }
                 })
                 .collect(),
         }
@@ -174,15 +176,12 @@ impl PreparedAttach {
     #[must_use]
     pub fn uncached_read_files(&self) -> Vec<crate::bootstrap::ReadFile> {
         match &self.body {
-            PreparedBody::Scan(scan) => scan.read_files(),
+            PreparedBody::Scan(scan) => scan.uncached_read_files(),
             PreparedBody::Fast(fast) => fast
                 .files
                 .iter()
                 .enumerate()
                 .filter_map(|(idx, file)| {
-                    let DiskRead::Loaded { hash, .. } = &file.read else {
-                        return None;
-                    };
                     let target_path = self.root.join(&fast.relative_paths[idx]);
                     let target_path = if file.known_canonical {
                         target_path
@@ -196,7 +195,7 @@ impl PreparedAttach {
                         path: vlie_common::logical_path(&target_path),
                         compilation: file.compilation.clone(),
                         language: map_language(file.language),
-                        content_hash: *hash,
+                        content_hash: file.hash,
                     })
                 })
                 .collect(),
@@ -263,7 +262,10 @@ pub fn prepare_sibling_attach_with_progress(
             });
             let delta_result =
                 worktree_delta_detailed(&base.root, &canonical_root, &base.relative_paths);
-            let unlisted = unlisted_handle.and_then(|h| h.join().ok().flatten());
+            let unlisted = unlisted_handle.and_then(|h| {
+                h.join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            });
             (delta_result, unlisted)
         });
         if let Ok(detailed) = delta_result {
@@ -281,7 +283,7 @@ pub fn prepare_sibling_attach_with_progress(
                 }
                 delta_set.insert(rel.clone());
             }
-            let extra_generated =
+            let (extra_generated, generated_had_unread) =
                 scan_target_generated(&canonical_root, &base.generated_roots_rel, &base_rels);
             for rel in &extra_generated {
                 delta_set.insert(rel.clone());
@@ -299,6 +301,7 @@ pub fn prepare_sibling_attach_with_progress(
                 && detailed.delta.added.is_empty()
                 && detailed.delta.deleted.is_empty()
                 && extra_generated.is_empty()
+                && !generated_had_unread
                 && !base_missing_unchanged_source
                 && parallel_unlisted == Some(false)
                 && base.copy_keepers_rel.is_empty()
@@ -335,6 +338,7 @@ pub fn prepare_sibling_attach_with_progress(
                         continue;
                     }
                     if let Some(stats) = detailed.unchanged.get(rel)
+                        && stats.base_mtime.is_some()
                         && stats.base_mtime == file.disk_mtime
                         && !stats.target_symlink
                     {
@@ -374,7 +378,7 @@ pub fn prepare_sibling_attach_with_progress(
         }
     }
 
-    let discovered = discover_workspace(&canonical_root, reader);
+    let discovered = discover_workspace_for_read(&canonical_root, reader);
     let disk_reads = discovered.file_count();
     on_total(disk_reads);
     let scan = discovered.read(reader, on_file);
@@ -1129,6 +1133,126 @@ mod tests {
         assert_eq!(
             report_b.bootstrap.file_modules.module_of(extra_id),
             Some(None)
+        );
+    }
+
+    #[test]
+    fn sibling_attach_falls_back_when_two_modified_files_share_new_content() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base_dir = tmp.path().join("base");
+        let sibling_dir = tmp.path().join("sibling");
+        fs::create_dir_all(base_dir.join("src/main/java/p")).unwrap();
+        fs::write(
+            base_dir.join("src/main/java/p/A.java"),
+            "package p; class A {}\n",
+        )
+        .unwrap();
+        fs::write(
+            base_dir.join("src/main/java/p/B.java"),
+            "package p; class B {}\n",
+        )
+        .unwrap();
+        git(&base_dir, &["init", "-q"]);
+        git(&base_dir, &["add", "-A"]);
+        git(&base_dir, &["commit", "-qm", "init"]);
+        git(
+            &base_dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                sibling_dir.to_str().unwrap(),
+            ],
+        );
+
+        let interner = ContentInterner::new();
+        let partition =
+            InternerPartition::new(TenantId::LOCAL, vlie_project::repo_group_id(&base_dir));
+        let mut db_a = VlieDatabase::new();
+        let mut vfs_a = Vfs::new();
+        let report_a =
+            bootstrap_workspace_interned(&mut db_a, &mut vfs_a, &base_dir, &interner, partition);
+
+        // Both modified files in the sibling take the exact same new content.
+        let shared = "package p; class Duplicate {}\n";
+        fs::write(sibling_dir.join("src/main/java/p/A.java"), shared).unwrap();
+        fs::write(sibling_dir.join("src/main/java/p/B.java"), shared).unwrap();
+
+        let mut db_b = VlieDatabase::new();
+        let mut vfs_b = Vfs::new();
+        let report_b = attach_sibling_workspace(
+            &mut db_b,
+            &mut vfs_b,
+            &report_a.sibling_base,
+            &sibling_dir,
+            &interner,
+            partition,
+        );
+
+        // Compare against a fresh cold bootstrap of the sibling worktree.
+        let mut db_cold = VlieDatabase::new();
+        let mut vfs_cold = Vfs::new();
+        let report_cold = crate::bootstrap_workspace(&mut db_cold, &mut vfs_cold, &sibling_dir);
+        assert_eq!(
+            report_b.bootstrap.files_indexed.len(),
+            report_cold.files_indexed.len()
+        );
+    }
+
+    #[test]
+    fn prepared_scan_uncached_read_files_skips_interned_item_trees() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base_dir = tmp.path().join("base");
+        let sibling_dir = tmp.path().join("sibling");
+        fs::create_dir_all(base_dir.join("src")).unwrap();
+        fs::write(base_dir.join("src/A.java"), "class A {}\n").unwrap();
+        fs::write(base_dir.join("src/B.java"), "class B {}\n").unwrap();
+        git(&base_dir, &["init", "-q"]);
+        git(&base_dir, &["add", "-A"]);
+        git(&base_dir, &["commit", "-qm", "init"]);
+        git(
+            &base_dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                sibling_dir.to_str().unwrap(),
+            ],
+        );
+        // An added file in the sibling forces `PreparedBody::Scan` with seeded
+        // unchanged entries from `report_a.sibling_base`.
+        fs::write(sibling_dir.join("src/C.java"), "class C {}\n").unwrap();
+
+        let interner = ContentInterner::new();
+        let partition =
+            InternerPartition::new(TenantId::LOCAL, vlie_project::repo_group_id(&base_dir));
+        let mut db_a = VlieDatabase::new();
+        let mut vfs_a = Vfs::new();
+        let report_a =
+            bootstrap_workspace_interned(&mut db_a, &mut vfs_a, &base_dir, &interner, partition);
+        // Populate ItemTree in interner for A.java only.
+        let a_id = vfs_a.lookup(&base_dir.join("src/A.java")).unwrap();
+        let sf_a = db_a.lookup_file(a_id).unwrap();
+        let _ = vlie_def::queries::item_tree(&db_a, sf_a);
+
+        let vfs_b = Vfs::new();
+        let reader = vfs_b.disk_reader();
+        let prepared = prepare_sibling_attach(
+            &sibling_dir,
+            &reader,
+            Some(&report_a.sibling_base),
+            &interner,
+            partition,
+            || {},
+        );
+        assert!(matches!(prepared.body, PreparedBody::Scan(_)));
+        let uncached = prepared.uncached_read_files();
+        assert_eq!(uncached.len(), 2, "{uncached:?}");
+        assert!(
+            !uncached.iter().any(|f| f.path.ends_with("A.java")),
+            "cached ItemTree entry must be omitted: {uncached:?}"
         );
     }
 }

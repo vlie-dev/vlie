@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::{ContentHash, Undecodable};
 use walkdir::WalkDir;
 
@@ -123,18 +123,44 @@ impl SourceOrder {
 
     /// Walk the same roots and compiler filters as discovery, including paths
     /// that deduplication may have omitted. No source text is read.
-    pub(crate) fn candidate_paths(&self, unread: &mut Vec<PathBuf>) -> BTreeSet<PathBuf> {
-        let paths = self.roots.iter().flat_map(|root| {
-            crate::bootstrap::walk_source_files(&root.path, unread)
-                .into_iter()
-                .filter(move |(path, language)| {
-                    (!root.java_only || *language == FileLanguage::Java)
-                        && root
-                            .filter
-                            .admits(path.strip_prefix(&root.path).unwrap_or(path))
-                })
-                .map(|(path, _)| path)
-        });
+    pub(crate) fn candidate_paths(
+        &self,
+        reader: &DiskReader,
+        unread: &mut Vec<PathBuf>,
+    ) -> BTreeSet<PathBuf> {
+        let mut covered: FxHashMap<&Path, bool> = FxHashMap::default();
+        let mut paths = Vec::new();
+        for root in &self.roots {
+            if !root.java_only
+                && root.filter.is_empty()
+                && covered
+                    .get(root.path.as_path())
+                    .is_some_and(|&prev_trusted| prev_trusted || !root.trusted)
+            {
+                continue;
+            }
+            let walked = if root.trusted {
+                crate::bootstrap::walk_source_files(&root.path, unread)
+            } else {
+                crate::bootstrap::walk_source_files_pruned(&root.path, reader, unread)
+            };
+            for (path, language) in walked {
+                if (!root.java_only || language == FileLanguage::Java)
+                    && root
+                        .filter
+                        .admits(path.strip_prefix(&root.path).unwrap_or(&path))
+                    && reader.admits(&path, root.trusted)
+                {
+                    paths.push(path);
+                }
+            }
+            if !root.java_only && root.filter.is_empty() {
+                covered
+                    .entry(root.path.as_path())
+                    .and_modify(|prev| *prev |= root.trusted)
+                    .or_insert(root.trusted);
+            }
+        }
         vlie_vfs::scan_source_names(paths).collect()
     }
 
@@ -148,8 +174,16 @@ impl SourceOrder {
         reader: &DiskReader,
         known_rels: &FxHashSet<&Path>,
     ) -> bool {
-        let mut covered: Vec<(&Path, bool)> = Vec::new();
+        let mut covered: FxHashMap<&Path, bool> = FxHashMap::default();
         for root in &self.roots {
+            if !root.java_only
+                && root.filter.is_empty()
+                && covered
+                    .get(root.path.as_path())
+                    .is_some_and(|&prev_trusted| prev_trusted || !root.trusted)
+            {
+                continue;
+            }
             match std::fs::metadata(&root.path) {
                 Ok(metadata) if metadata.is_dir() => {}
                 Ok(_) => continue,
@@ -170,9 +204,10 @@ impl SourceOrder {
                         {
                             return false;
                         }
-                        if covered.iter().any(|&(dir, prev_trusted)| {
-                            dir == entry.path() && (prev_trusted || !root.trusted)
-                        }) {
+                        if covered
+                            .get(entry.path())
+                            .is_some_and(|&prev_trusted| prev_trusted || !root.trusted)
+                        {
                             return false;
                         }
                         if entry.depth() >= 3 {
@@ -229,9 +264,11 @@ impl SourceOrder {
                     return true;
                 }
             }
-            if !root.java_only && root.filter.includes.is_empty() && root.filter.excludes.is_empty()
-            {
-                covered.push((root.path.as_path(), root.trusted));
+            if !root.java_only && root.filter.is_empty() {
+                covered
+                    .entry(root.path.as_path())
+                    .and_modify(|prev| *prev |= root.trusted)
+                    .or_insert(root.trusted);
             }
         }
         false
@@ -254,7 +291,7 @@ impl SourceOrder {
             java_only,
             filter,
         });
-        self.folders = 1;
+        self.folders = self.folders.max(1);
     }
 
     /// Follow this layout with the layout of the next workspace folder's
@@ -292,13 +329,10 @@ impl SourceOrder {
 
     /// Where `file` stands in the scan's order, or `None` for a file no root
     /// claims, which goes last.
-    fn order<'a>(&self, vfs: &'a Vfs, file: FileId) -> Option<Order<'a>> {
+    pub(crate) fn order<'a>(&self, vfs: &'a Vfs, file: FileId) -> Option<Order<'a>> {
         let path = vfs.file_path(file);
         let (rank, root, relative) = self.claim(path)?;
-        let view = vfs
-            .ids_of(file)
-            .first()
-            .is_some_and(|&primary| primary != file);
+        let view = vfs.file_of(file) != file;
         Some((root.folder, view, rank, relative))
     }
 
@@ -328,10 +362,23 @@ pub(crate) fn walked_language(path: &Path) -> Option<FileLanguage> {
 /// directory on the way is a non-source directory of a `src/main` or
 /// `src/test` strictly inside the root, such as `src/main/resources`.
 pub(crate) fn walked_below(relative: &Path) -> bool {
-    let dirs: Vec<&std::ffi::OsStr> = relative.parent().into_iter().flat_map(Path::iter).collect();
+    let Some(parent) = relative.parent() else {
+        return true;
+    };
     // The walk filters a directory at depth three or more, whose parent and
     // grandparent then lie inside the root.
-    (2..dirs.len()).all(|depth| walked_dir(dirs[depth], dirs[depth - 1], dirs[depth - 2]))
+    let mut grandparent = None;
+    let mut prev = None;
+    for dir in parent.iter() {
+        if let (Some(gp), Some(p)) = (grandparent, prev)
+            && !walked_dir(dir, p, gp)
+        {
+            return false;
+        }
+        grandparent = prev;
+        prev = Some(dir);
+    }
+    true
 }
 
 /// Whether the walk enters directory `name`, at depth three or more, below

@@ -19,7 +19,7 @@ use vlie_config::sync::validate_workspace_relative_path;
 use vlie_common::{
     DiagnosticKind, InvalidGlob, JavaVersion, KotlinVersion, ParseKotlinVersionError, RuleParamSpec,
 };
-pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel, UserConfig};
+pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel};
 
 use crate::format::{FormatConfigError, FormatSection, parse_section};
 
@@ -334,6 +334,9 @@ struct RawProjectSection {
 
 /// Read the schema before deserializing keys, even when only one table is needed.
 fn read_schema_version(content: &str, path: &Path) -> Result<Option<u32>, ConfigError> {
+    if !content.contains("schema_version") {
+        return Ok(None);
+    }
     let schema_version = toml::from_str::<RawSchemaProbe>(content)
         .map_err(|error| ConfigError::toml(path, content, &error))?
         .schema_version;
@@ -364,6 +367,7 @@ fn parse_with_schema(
     path: &Path,
     schema_lookup: impl Fn(&str) -> Option<&'static [RuleParamSpec]>,
 ) -> Result<Config, ConfigError> {
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     let schema_version = read_schema_version(content, path)?;
     let raw: RawConfig =
         toml::from_str(content).map_err(|error| ConfigError::toml(path, content, &error))?;
@@ -434,9 +438,7 @@ fn interpret(
 /// Reads and parses the project or user configuration at `path`.
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
     let mut config = parse(&read_config(path)?, path)?;
-    if user_config_path()
-        .is_some_and(|user| std::path::absolute(path).is_ok_and(|absolute| absolute == user))
-    {
+    if user_config_path().is_some_and(|user| paths_refer_to_same_file(path, &user)) {
         // The user configuration belongs to no project folder, so its globs
         // are relative to the project's.
         config.daemon_ignored = false;
@@ -446,9 +448,35 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
     Ok(config)
 }
 
+fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| {
+        let resolved = fs::canonicalize(p)
+            .or_else(|_| std::path::absolute(p))
+            .unwrap_or_else(|_| p.to_path_buf());
+        crate::trust::strip_verbatim_prefix(&resolved)
+    };
+    norm(a) == norm(b)
+}
+
+const MAX_CONFIG_FILE_BYTES: u64 = 4 * 1024 * 1024;
+
 fn read_config(path: &Path) -> Result<String, ConfigError> {
     vlie_common::filesystem::check_workspace(path)
-        .and_then(|()| fs::read_to_string(path))
+        .and_then(|()| {
+            use std::io::Read as _;
+            let file = fs::File::open(path)?;
+            let mut bytes = Vec::new();
+            file.take(MAX_CONFIG_FILE_BYTES + 1)
+                .read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > MAX_CONFIG_FILE_BYTES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "configuration file exceeds 4 MiB limit",
+                ));
+            }
+            String::from_utf8(bytes)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        })
         .map_err(|source| ConfigError::Io {
             path: path.to_path_buf(),
             source,
@@ -467,7 +495,12 @@ pub fn find_config_file(start_dir: &Path) -> Option<PathBuf> {
 }
 
 fn find_config_file_with_user(start_dir: &Path, user: Option<PathBuf>) -> Option<PathBuf> {
-    let mut dir = Some(start_dir);
+    let owned_start = if start_dir.is_relative() {
+        std::path::absolute(start_dir).ok()
+    } else {
+        None
+    };
+    let mut dir = Some(owned_start.as_deref().unwrap_or(start_dir));
     while let Some(d) = dir {
         if vlie_common::filesystem::check_workspace(d).is_err() {
             break;
@@ -851,5 +884,28 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let err = load(&tmp.path().join(CONFIG_FILE_NAME)).unwrap_err();
         assert!(matches!(err, ConfigError::Io { .. }));
+    }
+
+    #[test]
+    fn parse_strips_utf8_bom_and_compares_user_config_canonically() {
+        let parsed = parse(
+            "\u{feff}[project]\njava_version = 17\n",
+            Path::new(".vlie.toml"),
+        )
+        .unwrap();
+        assert_eq!(parsed.project.java_version, Some(JavaVersion(17)));
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file = tmp.path().join("config.toml");
+        fs::write(&file, "").unwrap();
+        let dotdot = tmp.path().join("sub/../config.toml");
+        fs::create_dir(tmp.path().join("sub")).unwrap();
+        assert!(paths_refer_to_same_file(&file, &dotdot));
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("config-link.toml");
+            std::os::unix::fs::symlink(&file, &link).unwrap();
+            assert!(paths_refer_to_same_file(&file, &link));
+        }
     }
 }

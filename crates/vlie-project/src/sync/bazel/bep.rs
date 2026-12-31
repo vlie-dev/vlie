@@ -12,7 +12,7 @@ use serde::Deserialize;
 use crate::sync::options::SyncError;
 
 /// Suffix of per-target JSON files written by the Vlie Bazel aspect.
-pub(super) const TARGET_INFO_SUFFIX: &str = ".vlie-target.json";
+const TARGET_INFO_SUFFIX: &str = ".vlie-target.json";
 
 /// Summary extracted from a Bazel BEP JSON file.
 #[derive(Debug, Default)]
@@ -68,16 +68,27 @@ struct BepFile {
     path_prefix: Vec<String>,
 }
 
-/// Parse a Bazel `--build_event_json_file` (NDJSON) and collect all
-/// `.vlie-target.json` paths and failed target labels.
-pub(super) fn parse_bep(content: &str, execution_root: &Path) -> Result<BepSummary, SyncError> {
+/// Stream-parse a Bazel `--build_event_json_file` (NDJSON) line by line so
+/// large monorepo BEP files are never buffered whole in memory.
+pub(super) fn parse_bep_reader(
+    mut reader: impl std::io::BufRead,
+    execution_root: &Path,
+) -> Result<BepSummary, SyncError> {
     let mut summary = BepSummary::default();
     let mut seen_files: FxHashSet<PathBuf> = FxHashSet::default();
     let mut seen_failed: FxHashSet<String> = FxHashSet::default();
+    let mut raw_line = String::new();
+    let mut line_idx = 0usize;
 
-    for (line_idx, raw_line) in content.lines().enumerate() {
+    loop {
+        raw_line.clear();
+        let n = reader.read_line(&mut raw_line)?;
+        if n == 0 {
+            break;
+        }
         let line = raw_line.trim();
         if line.is_empty() {
+            line_idx += 1;
             continue;
         }
         let event: BepEvent = serde_json::from_str(line).map_err(|err| {
@@ -86,6 +97,7 @@ pub(super) fn parse_bep(content: &str, execution_root: &Path) -> Result<BepSumma
                 line_idx + 1
             ))
         })?;
+        line_idx += 1;
 
         if let Some(files) = event.named_set_of_files {
             for file in files.files {
@@ -133,10 +145,17 @@ fn resolve_bep_file(file: &BepFile, execution_root: &Path) -> Option<PathBuf> {
 }
 
 /// Convert a `file://` URI emitted by Bazel into a local [`PathBuf`].
-pub(super) fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
-    let rest = uri
-        .strip_prefix("file://localhost")
-        .or_else(|| uri.strip_prefix("file://"))?;
+fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
+    let after_scheme = uri.strip_prefix("file://")?;
+    let rest = if after_scheme.starts_with("localhost/") {
+        // Keep the leading `/` so Unix paths remain absolute and Windows
+        // `/C:/...` paths trim cleanly below.
+        &after_scheme["localhost".len()..]
+    } else if after_scheme.starts_with('/') {
+        after_scheme
+    } else {
+        return None;
+    };
     let decoded = percent_decode(rest)?;
     #[cfg(windows)]
     let decoded = {

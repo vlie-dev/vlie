@@ -12,7 +12,7 @@ use super::network;
 use super::options::{BuildTool, SyncError, SyncOptions};
 
 /// Why a download failed, the most telling first.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DownloadFailureKind {
     /// The proxy refused the request, or couldn't be reached.
@@ -142,6 +142,7 @@ const NOT_FOUND: &[&str] = &[
     "status code: 404",
     "status code 404",
     "HTTP Status: 404",
+    "404 Not Found",
     "Could not find artifact",
 ];
 
@@ -149,6 +150,8 @@ const NOT_FOUND: &[&str] = &[
 const OFFLINE: &[&str] = &[
     "available for offline mode",
     "in offline mode and the artifact",
+    "fetching repositories is disabled",
+    "--nofetch",
 ];
 
 /// Maven's words for a goal prefix, such as `help`, whose plugin no
@@ -181,15 +184,13 @@ const UNREACHABLE: &[&str] = &[
 ];
 
 /// The kind of failure `line` reports.
-fn kind_of(line: &str, proxy: Option<&str>, offline: bool) -> Option<DownloadFailureKind> {
+fn kind_of(line: &str, proxy_needle: Option<&str>, offline: bool) -> Option<DownloadFailureKind> {
+    if line.trim_start().starts_with("WARNING:") {
+        return None;
+    }
     let says = |words: &[&str]| words.iter().any(|words| line.contains(words));
     // A connection that fails on the way to the proxy names its address.
-    let at_proxy = proxy.is_some_and(|address| {
-        line.contains(&format!("Connect to {address}"))
-            || address
-                .split_once(':')
-                .is_some_and(|(host, port)| line.contains(&format!("Connect to {host}:{port}")))
-    });
+    let at_proxy = proxy_needle.is_some_and(|needle| line.contains(needle));
     if says(PROXY) || at_proxy && says(UNREACHABLE) {
         Some(DownloadFailureKind::Proxy)
     } else if says(CREDENTIALS) {
@@ -207,14 +208,30 @@ fn kind_of(line: &str, proxy: Option<&str>, offline: bool) -> Option<DownloadFai
     }
 }
 
-/// The host of the last URL `line` holds, without its user.
+/// The host of the last non-`file://` URL `line` holds, without its user.
 fn url_host(line: &str) -> Option<&str> {
-    let (_, rest) = line.rsplit_once("://")?;
-    let authority = rest.split(['/', ' ', '\'', '"', ')']).next()?;
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    (!host.is_empty()).then_some(host)
+    let mut best = None;
+    for (idx, _) in line.match_indices("://") {
+        let scheme = line[..idx]
+            .rsplit(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '.' | '-'))
+            .next()
+            .unwrap_or_default();
+        if scheme.eq_ignore_ascii_case("file") {
+            continue;
+        }
+        let rest = &line[idx + 3..];
+        let authority = rest
+            .split(['/', ' ', '\t', '\'', '"', ')', ']', ',', ';', '>', '?'])
+            .next()
+            .unwrap_or_default();
+        let host = authority
+            .rsplit_once('@')
+            .map_or(authority, |(_, host)| host);
+        if !host.is_empty() {
+            best = Some(host);
+        }
+    }
+    best
 }
 
 /// The host a Java or `curl` unknown-host report names in place of a URL.
@@ -222,6 +239,11 @@ fn unknown_host(line: &str) -> Option<&str> {
     let (_, rest) = line
         .split_once("UnknownHostException: ")
         .or_else(|| line.split_once("Could not resolve host: "))?;
+    if rest.starts_with("Name or service not known")
+        || rest.starts_with("Temporary failure in name resolution")
+    {
+        return None;
+    }
     let name = rest.split([':', ' ']).next()?.trim_end_matches('.');
     (!name.is_empty()).then_some(name)
 }
@@ -279,7 +301,7 @@ fn maven_reports(line: &str) -> (&str, impl Iterator<Item = &str>) {
 /// Every download failure the lines of one stream report. A line that names
 /// no host takes the one of the report it is nested under, which its deeper
 /// indentation shows, and never that of another.
-fn read_stream(text: &str, proxy: Option<&str>, offline: bool, found: &mut Vec<Report>) {
+fn read_stream(text: &str, proxy_needle: Option<&str>, offline: bool, found: &mut Vec<Report>) {
     let mut enclosing: Vec<(usize, &str)> = Vec::new();
     let mut previous = "";
     let mut lines = text.lines().peekable();
@@ -287,9 +309,22 @@ fn read_stream(text: &str, proxy: Option<&str>, offline: bool, found: &mut Vec<R
         let line = line.strip_prefix("vlie-cause: ").unwrap_or(line);
         let indent = line.len() - line.trim_start().len();
         // Gradle names a missing artifact on the line above the places it
-        // searched, and in words a build script's errors use too.
+        // searched, and in words a build script's errors use too. Skip local
+        // `file:` entries so a remote repository listed after `mavenLocal()`
+        // still supplies the host.
         if line.contains("Searched in the following locations") {
-            let searched = lines.peek().and_then(|next| url_host(next));
+            let mut searched = None;
+            while let Some(&next) = lines.peek() {
+                let next_clean = next.strip_prefix("vlie-cause: ").unwrap_or(next);
+                let trimmed = next_clean.trim_start();
+                if !trimmed.starts_with("- ") {
+                    break;
+                }
+                lines.next();
+                if searched.is_none() {
+                    searched = url_host(trimmed);
+                }
+            }
             found.push((
                 DownloadFailureKind::NotFound,
                 searched.map(str::to_owned),
@@ -307,11 +342,11 @@ fn read_stream(text: &str, proxy: Option<&str>, offline: bool, found: &mut Vec<R
         if let Some(own) = own {
             enclosing.push((indent, own));
         }
-        if let Some(kind) = kind_of(line, proxy, offline) {
+        if let Some(kind) = kind_of(line, proxy_needle, offline) {
             found.push((kind, host.map(str::to_owned), line.to_owned()));
         }
         for report in additional {
-            if let Some(kind) = kind_of(report, proxy, offline) {
+            if let Some(kind) = kind_of(report, proxy_needle, offline) {
                 let host = url_host(report).or_else(|| unknown_host(report));
                 found.push((kind, host.map(str::to_owned), report.to_owned()));
             }
@@ -322,22 +357,29 @@ fn read_stream(text: &str, proxy: Option<&str>, offline: bool, found: &mut Vec<R
 /// The download failures `output` reports, one for each kind and host, the
 /// most telling kind first.
 fn read(output: &Output, proxy: Option<&str>, offline: bool) -> Vec<Report> {
+    let proxy_needle = proxy.map(|address| format!("Connect to {address}"));
     let mut found = Vec::new();
     for stream in [&output.stderr, &output.stdout] {
-        read_stream(&String::from_utf8_lossy(stream), proxy, offline, &mut found);
+        read_stream(
+            &String::from_utf8_lossy(stream),
+            proxy_needle.as_deref(),
+            offline,
+            &mut found,
+        );
     }
     found.sort_by_key(|(kind, ..)| *kind);
-    let named: Vec<DownloadFailureKind> = found
+    let named: rustc_hash::FxHashSet<DownloadFailureKind> = found
         .iter()
         .filter(|(_, host, _)| host.is_some())
         .map(|(kind, ..)| *kind)
         .collect();
-    let mut seen = Vec::new();
+    let mut seen: rustc_hash::FxHashSet<(DownloadFailureKind, Option<String>)> =
+        rustc_hash::FxHashSet::default();
     found.retain(|(kind, host, _)| {
-        let key = (*kind, host.clone());
-        let repeated = seen.contains(&key) || host.is_none() && named.contains(kind);
-        seen.push(key);
-        !repeated
+        if host.is_none() && named.contains(kind) {
+            return false;
+        }
+        seen.insert((*kind, host.clone()))
     });
     for (.., line) in &mut found {
         *line = line
@@ -676,5 +718,45 @@ mod tests {
         ];
         let messages: rustc_hash::FxHashSet<String> = kinds.map(message).into_iter().collect();
         assert_eq!(messages.len(), kinds.len());
+    }
+
+    #[test]
+    fn bazel_404_offline_and_gradle_multiline_search_locations_are_classified() {
+        use DownloadFailureKind as Kind;
+        assert_eq!(
+            read_lines(
+                "Error downloading [https://repo.example/a.jar]: GET returned 404 Not Found\n",
+                None
+            ),
+            (Kind::NotFound, Some("repo.example".into()))
+        );
+        let warn_output = Output {
+            status: ExitStatus::default(),
+            stdout: b"WARNING: Download from https://mirror.example/a.jar failed: GET returned 404 Not Found\n\
+                      WARNING: Repository '@foo' may be out of date because fetching is disabled\n"
+                .to_vec(),
+            stderr: Vec::new(),
+        };
+        assert!(read(&warn_output, None, false).is_empty());
+        assert_eq!(
+            read_lines(
+                "ERROR: --nofetch is set and fetching repositories is disabled\n",
+                None
+            ),
+            (Kind::Offline, None)
+        );
+        let gradle = "\
+Could not find com.example:lib:1.0.\n\
+Searched in the following locations:\n\
+  - file:/home/u/.m2/repository/com/example/lib/1.0/lib-1.0.pom\n\
+  - https://maven.corp.example/com/example/lib/1.0/lib-1.0.pom\n";
+        assert_eq!(
+            read_lines(gradle, None),
+            (Kind::NotFound, Some("maven.corp.example".into()))
+        );
+        assert_eq!(
+            unknown_host("java.net.UnknownHostException: Name or service not known"),
+            None
+        );
     }
 }

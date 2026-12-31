@@ -322,3 +322,25 @@ fn bootstrap_walks_a_synced_root_that_is_src_main_itself() {
         .collect();
     assert!(from_main.iter().any(|p| p.ends_with("Main.java")));
 }
+
+#[test]
+fn excluded_build_output_does_not_pollute_layout_candidates() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::write(root.join("Main.java"), "class Main {}\n").unwrap();
+    let build_dir = root.join("build/classes/java/main");
+    std::fs::create_dir_all(&build_dir).unwrap();
+    std::fs::write(build_dir.join("Ignored.java"), "class Ignored {}\n").unwrap();
+
+    let vfs = Vfs::new();
+    let reader = vfs.disk_reader();
+    let scan = scan_workspace(root, &reader);
+    assert_eq!(scan.discovered.len(), 1);
+    assert_eq!(scan.layout.candidate_count(), 1);
+    let snapshot = vfs.snapshot_for_scanner();
+    assert!(!scan.layout.discovery_changed(&snapshot));
+
+    // Modifying the excluded build output must not mark discovery changed.
+    std::fs::write(build_dir.join("Ignored.java"), "class Ignored { int x; }\n").unwrap();
+    assert!(!scan.layout.discovery_changed(&snapshot));
+}

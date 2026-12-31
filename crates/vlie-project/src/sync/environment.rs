@@ -252,8 +252,17 @@ impl SyncEnvironment {
         }
         if let Some(file) = &import.file {
             let path = match file.strip_prefix("~") {
-                Ok(rest) => self.home().unwrap_or_default().join(rest),
-                Err(_) => root.join(file),
+                Ok(rest) => {
+                    let home = self.home().ok_or_else(|| EnvironmentError::File {
+                        path: file.clone(),
+                        source: std::io::Error::new(
+                            std::io::ErrorKind::NotFound,
+                            "home directory is not set in the sync environment",
+                        ),
+                    })?;
+                    vlie_common::join_path(&home, rest)
+                }
+                Err(_) => vlie_common::join_path(root, file),
             };
             let text = std::fs::read_to_string(&path).map_err(|source| EnvironmentError::File {
                 path: path.clone(),
@@ -272,13 +281,13 @@ impl SyncEnvironment {
             .map(|(_, value)| value.as_os_str())
     }
 
-    /// The user's home directory.
+    /// The user's home directory from this environment alone (never leaking
+    /// the host process's environment).
     pub(crate) fn home(&self) -> Option<PathBuf> {
         let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
         self.var(name)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
-            .or_else(dirs::home_dir)
     }
 
     /// Where the `PATH` of this environment finds the program `name`.
@@ -294,7 +303,7 @@ impl SyncEnvironment {
     /// Only the variables that pass to a sync: the allowed ones and those
     /// `named` lists, as `[sync] environment` does.
     pub(crate) fn allowed(&self, named: &[String]) -> Self {
-        let exact: Vec<OsString> = ALLOWED
+        let exact: rustc_hash::FxHashSet<OsString> = ALLOWED
             .iter()
             .copied()
             .chain(named.iter().map(String::as_str))
@@ -412,6 +421,9 @@ enum ListingError {
     Missing,
 }
 
+/// Maximum bytes buffered from a login shell before giving up (8 MiB).
+const MAX_LOGIN_SHELL_BYTES: usize = 8 * 1024 * 1024;
+
 /// What `child` prints between the listing's markers, waiting at most
 /// `timeout`.
 fn read_listing(child: &mut Child, timeout: Duration) -> Result<Vec<u8>, ListingError> {
@@ -422,9 +434,37 @@ fn read_listing(child: &mut Child, timeout: Duration) -> Result<Vec<u8>, Listing
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let mut chunk = [0; 8192];
+        let mut start_pos: Option<usize> = None;
+        let mut scan_from = 0usize;
+        let find = |haystack: &[u8], needle: &[u8]| {
+            haystack.windows(needle.len()).position(|w| w == needle)
+        };
         let listing = loop {
-            if let Some(listing) = between_markers(&bytes) {
-                break Ok(listing.to_vec());
+            if let Some(start) = start_pos {
+                let search_at = scan_from.max(start);
+                if let Some(rel_end) = find(&bytes[search_at..], LOGIN_SHELL_END) {
+                    break Ok(bytes[start..search_at + rel_end].to_vec());
+                }
+                scan_from = bytes.len().saturating_sub(LOGIN_SHELL_END.len());
+            } else if let Some(rel_start) = find(&bytes[scan_from..], LOGIN_SHELL_START) {
+                let start = scan_from + rel_start + LOGIN_SHELL_START.len();
+                start_pos = Some(start);
+                if let Some(rel_end) = find(&bytes[start..], LOGIN_SHELL_END) {
+                    break Ok(bytes[start..start + rel_end].to_vec());
+                }
+                scan_from = bytes.len().saturating_sub(LOGIN_SHELL_END.len());
+            } else {
+                // Keep only enough tail bytes to match a split start marker,
+                // preventing unbounded growth from noisy login profiles.
+                let keep = LOGIN_SHELL_START.len().saturating_sub(1);
+                if bytes.len() > keep {
+                    let drop_n = bytes.len() - keep;
+                    bytes.drain(..drop_n);
+                }
+                scan_from = 0;
+            }
+            if bytes.len() >= MAX_LOGIN_SHELL_BYTES {
+                break Err(ListingError::Missing);
             }
             match stdout.read(&mut chunk) {
                 Ok(0) => break Err(ListingError::Missing),
@@ -438,13 +478,6 @@ fn read_listing(child: &mut Child, timeout: Duration) -> Result<Vec<u8>, Listing
     receive
         .recv_timeout(timeout)
         .unwrap_or(Err(ListingError::Late))
-}
-
-fn between_markers(bytes: &[u8]) -> Option<&[u8]> {
-    let find = |from: &[u8], marker: &[u8]| from.windows(marker.len()).position(|w| w == marker);
-    let start = find(bytes, LOGIN_SHELL_START)? + LOGIN_SHELL_START.len();
-    let rest = bytes.get(start..)?;
-    rest.get(..find(rest, LOGIN_SHELL_END)?)
 }
 
 /// Start `command` in a process group of its own, which ends as one.
@@ -499,7 +532,10 @@ fn parse_file(text: &str) -> Result<Vec<(OsString, OsString)>, usize> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let line = line.strip_prefix("export ").map_or(line, str::trim_start);
+        let line = line
+            .strip_prefix("export")
+            .filter(|rest| rest.starts_with([' ', '\t']))
+            .map_or(line, str::trim_start);
         let (name, value) = line.split_once('=').ok_or(index + 1)?;
         let name = name.trim_end();
         if !vlie_config::sync::valid_variable(name) {
@@ -699,5 +735,24 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("absent.env"), "{error}");
+    }
+
+    #[test]
+    fn empty_sync_environment_does_not_leak_host_home_and_supports_export_tab() {
+        let env = environment(&[]);
+        assert_eq!(env.home(), None);
+        let dir = tempfile::tempdir().unwrap();
+        let err = env
+            .import(
+                &EnvironmentImport {
+                    file: Some("~/secrets.env".into()),
+                    login_shell: false,
+                },
+                dir.path(),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("secrets.env"), "{err}");
+        let parsed = parse_file("export\tFOO=bar\n").unwrap();
+        assert_eq!(parsed, vec![("FOO".into(), "bar".into())]);
     }
 }

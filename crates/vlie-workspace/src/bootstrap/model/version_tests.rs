@@ -667,3 +667,48 @@ fn bootstrap_resolves_maven_module_java_and_kotlin_version() {
     assert_eq!(target.java, vlie_common::JavaVersion(17));
     assert_eq!(target.kotlin, vlie_common::KotlinVersion::new(2, 3));
 }
+
+#[test]
+fn synced_module_with_compilationless_kotlin_root_sets_kotlin_compiler() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join("other")).unwrap();
+    std::fs::write(root.join("src/App.kt"), "class App\n").unwrap();
+    std::fs::write(root.join("other/Other.java"), "class Other {}\n").unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{
+            "version": 4,
+            "build_system": "gradle",
+            "modules": [{
+                "id": ":app",
+                "path": ".",
+                "source_roots": [
+                    {"path": "src", "kind": "source", "language": "kotlin"},
+                    {"path": "other", "kind": "source", "language": "java"}
+                ],
+                "compilations": [{
+                    "name": "other",
+                    "source_roots": ["other"],
+                    "scopes": ["compile"]
+                }],
+                "compiler": {"kotlin_version": "2.1.20"},
+                "dependencies": []
+            }]
+        }"#,
+    )
+    .unwrap();
+
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let report = bootstrap_workspace(&mut db, &mut vfs, root);
+    assert!(report.model_warning.is_none(), "{:?}", report.model_warning);
+    let file = vfs.lookup(&root.join("src/App.kt")).unwrap();
+    let target = db.language_versions().unwrap().resolve(&db, file);
+    assert_eq!(
+        target.kotlin_compiler,
+        vlie_common::KotlinCompilerVersion::of_release("2.1.20")
+    );
+}

@@ -130,10 +130,12 @@ fn git_dirs_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<G
         } else {
             continue;
         };
+        let git_dir = git_dir.canonicalize().ok()?;
+        let common_dir = common_dir.canonicalize().ok()?;
         return Some(GitDirs {
             top: dir.to_path_buf(),
-            git_dir: git_dir.canonicalize().ok()?,
-            common_dir: common_dir.canonicalize().ok()?,
+            git_dir,
+            common_dir,
         });
     }
     None
@@ -145,27 +147,42 @@ pub fn repo_group_id(root: &Path) -> RepoGroupId {
     WorktreeLocation::of(root).group
 }
 
+const MAX_GITFILE_BYTES: u64 = 64 * 1024;
+
+fn read_bounded_bytes(path: &Path) -> Result<Vec<u8>, ErrorKind> {
+    use std::io::Read as _;
+    let file = fs::File::open(path).map_err(|e| e.kind())?;
+    let mut buf = Vec::new();
+    file.take(MAX_GITFILE_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.kind())?;
+    if buf.len() as u64 > MAX_GITFILE_BYTES {
+        return Err(ErrorKind::InvalidData);
+    }
+    Ok(buf)
+}
+
 /// The Git and common directories for the `.git` file at `dot_git` in
 /// `worktree`: the directory its `gitdir:` line names, and that directory or
 /// the one its `commondir` file names. `None` when the file is malformed or
 /// the common directory is not a Git directory.
 fn dirs_of_gitfile(worktree: &Path, dot_git: &Path) -> Option<(PathBuf, PathBuf)> {
-    let text = fs::read(dot_git).ok()?;
+    let text = read_bounded_bytes(dot_git).ok()?;
     let line = text.split(|&b| b == b'\n').next()?;
     let target = line.strip_prefix(b"gitdir:")?.trim_ascii();
     if target.is_empty() {
         return None;
     }
-    let gitdir = worktree.join(path_from_bytes(target));
-    let common = match fs::read(gitdir.join("commondir")) {
+    let gitdir = vlie_common::join_path(worktree, &path_from_bytes(target));
+    let common = match read_bounded_bytes(&gitdir.join("commondir")) {
         Ok(text) => {
             let line = text.split(|&b| b == b'\n').next()?.trim_ascii();
             if line.is_empty() {
                 return None;
             }
-            gitdir.join(path_from_bytes(line))
+            vlie_common::join_path(&gitdir, &path_from_bytes(line))
         }
-        Err(err) if err.kind() == ErrorKind::NotFound => gitdir.clone(),
+        Err(ErrorKind::NotFound) => gitdir.clone(),
         Err(_) => return None,
     };
     (fs::metadata(gitdir.join("HEAD")).is_ok() && is_git_dir(&common)).then_some((gitdir, common))

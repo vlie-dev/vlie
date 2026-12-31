@@ -83,11 +83,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                         |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Partially implemented                                                                                                                                                                                                                         |
-| Owning crate         | `vlie-project` (`detector.rs`, `convention.rs`, `resolve.rs`, `repo_group.rs`, `cache_identity.rs`, `trust.rs`, `wrapper.rs`, `sync/{mod,config,options,tool,hashes,freshness,build_inputs,inputs,run,gradle,maven,bazel,nested,capture}.rs`) |
-| Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-def`, `vlie-analysis`                                                                                                                                                                                   |
+| Field                | Value                                                                                                                                                                                                                                                                                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Partially implemented                                                                                                                                                                                                                                                                                                   |
+| Owning crate         | `vlie-project` (`detector.rs`, `convention.rs`, `resolve.rs`, `repo_group.rs`, `cache_identity.rs`, `path_map.rs`, `trust.rs`, `wrapper.rs`, `sync/{mod,completeness,config,download,environment,network,options,redact,selection,tool,hashes,freshness,build_inputs,inputs,run,gradle,maven,bazel,nested,capture}.rs`) |
+| Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-def`, `vlie-analysis`                                                                                                                                                                                                                                                             |
 
 ## Scope
 
@@ -230,7 +230,8 @@ its own sync.
 
 A sync sees the environment of the client that asked for it, held in
 `SyncEnvironment`: its own lookups of `PATH`, `JAVA_HOME`, `HOME`, and
-the build tools' homes read it, and every build-tool process starts from
+the build tools' homes read only that environment (never falling back to
+the host process environment), and every build-tool process starts from
 an empty environment filled with it. The daemon gives a call the
 client's environment (`SPC-0755`).
 
@@ -313,13 +314,17 @@ output before anything reads it, progress lines pass the same filter,
 and the errors the init script writes into its raw model are rewritten
 on disk before the model is read or recovered. Hidden are URL user
 information, assignments to names that say password, secret, token,
-credential, or key, authorization headers, and, wherever they appear,
-the values themselves as these hold them: the environment,
-`[sync] environment`, the options variables and `.mvn` files, the
-`[sync]` properties, the Maven settings files, the `gradle.properties`
-files, and `~/.netrc`. A value of several lines is hidden line by line.
-A value shorter than four characters, or `true` or `false`, is hidden
-where it stands as a word of its own.
+credential, or a named secret key (such as `api-key`, `access_key`,
+`private_key`, or `signingKey`, excluding bare `key` and requiring
+trailing whitespace after `:` so coordinates and structured JSON keys
+stay intact), authorization and `Proxy-Authorization` headers, and,
+wherever they appear, the values themselves as these hold them: the
+environment, `[sync] environment`, the options variables and `.mvn`
+files, the `[sync]` properties, the Maven settings files, secret
+properties and URL userinfo in `gradle.properties` files, and `~/.netrc`
+/ `~/_netrc` `password` and `account` entries. A value of several lines
+is hidden line by line. A value shorter than four characters, or `true`
+or `false`, is hidden where it stands as a word of its own.
 
 ### Workspace trust list (`trust.rs`)
 
@@ -1174,7 +1179,7 @@ the filesystem without executing any build tool (REQ-8720):
   `WORKSPACE` regular file matched case-sensitively), returning `None`
   when none is present.
 - Discovers modules at the root and one directory level below for any
-  subdirectory containing a build file.
+  subdirectory containing a regular build file, sorted by path.
 - Discovers standard source and resource roots (`src/main/java`,
   `src/main/kotlin`, `src/test/java`, `src/test/kotlin`, and resource
   directories).
@@ -1199,16 +1204,16 @@ orchestrates Tier 2 extraction (REQ-8721):
 1. **Build-tool selection**: Uses `--build-system` if supplied,
    otherwise the tool the published model was synced with while the root
    still holds that tool's descriptor or wrapper, otherwise detects
-   Gradle, Maven, or a local `gradlew`/`mvnw` wrapper. `vlie sync`
-   supports only build tools that own and vouch for their dependency and
-   compilation model (Maven and Gradle), because conformance against
-   `javac` depends on compiling against a tool-vouched model. Ant owns
-   no dependency model (scanning `build.xml` and JARs on disk yields an
-   unverified guess that flattens compile tasks), and NetBeans
-   `nbproject/` describes Ant builds, so directories with neither Maven
-   nor Gradle fail with `SyncError::NoBuild`
-   (`no Maven, Gradle, or Bazel build found`) and write no
-   `.vlie/project.json` (REQ-8704). When `vlie sync` returns
+   Gradle, Maven, Bazel, or a local `gradlew`/`mvnw` wrapper.
+   `vlie sync` supports only build tools that own and vouch for their
+   dependency and compilation model (Maven, Gradle, and Bazel), because
+   conformance against `javac` depends on compiling against a
+   tool-vouched model. Ant owns no dependency model (scanning
+   `build.xml` and JARs on disk yields an unverified guess that flattens
+   compile tasks), and NetBeans `nbproject/` describes Ant builds, so
+   directories with none of Maven, Gradle, or Bazel fail with
+   `SyncError::NoBuild` (`no Maven, Gradle, or Bazel build found`) and
+   write no `.vlie/project.json` (REQ-8704). When `vlie sync` returns
    `SyncError::NoBuild`, `vlie check` still analyzes the directory as an
    unsynced directory (via convention detection or the workspace
    catch-all) without module boundaries or a synced classpath. Adding
@@ -1412,13 +1417,13 @@ prefix.
 
 - For each distinct warning from the model run about a repository named
   `jcenter` or hosted at `jcenter.bintray.com`, sync prints
-  `Gradle build warning root=<path> warning=<project> resolves from JCenter, which is read-only; an artifact it no longer serves stays unresolved`.
+  `Warning: <project> resolves from JCenter, which is read-only; an artifact it no longer serves stays unresolved`.
 - Before retrying generation without missing native plugins, sync prints
-  `protoc native plugin executable missing; retrying without native codegen root=<path> plugins=<task and plugin list>`.
-  A failed retry prints
-  `some source generators failed after skipping native codegen root=<path>`.
-  A generator failure without a successful retry launch prints
-  `some Gradle source generators failed; their output is missing from the model root=<path>`.
+  `Warning: protoc plugins whose executable is missing (<task and plugin list>); generating without them.`.
+  A generator failure without only user-compile errors prints
+  `Warning: some of the build's source generators failed; their output is missing from the model.`.
+  A generator invocation that cannot run prints
+  `Warning: the build's source generators did not run: <error>`.
 - For each generator the Gradle init script cannot create or resolve,
   and each task generation leaves out because Gradle cannot plan it,
   sync prints `Warning: <message>`, naming the project or task and the
@@ -1517,13 +1522,14 @@ JVM selection in `sync/gradle/jvm.rs`, invocation in
    `~/.sdkman/candidates/java` and `SDKMAN_DIR/candidates/java`, and
    mise's `installs/java` under `MISE_DATA_DIR`, `XDG_DATA_HOME/mise`,
    Windows `LOCALAPPDATA/mise`, or `~/.local/share/mise` in that order.
-   Home discovery uses the platform home directory. A candidate must
-   have `bin/java` or `bin/java.exe`, `bin/javac` or `bin/javac.exe`,
-   and a readable `release` file naming its Java feature version. When
-   the launcher resolves to Java 8's nested `jre`, discovery uses its
-   enclosing JDK if that home satisfies these checks. Homes are sorted
-   by feature version and path. When no installed JDK satisfies `>= N`,
-   the original `SyncError::GradleFailed` stands without a retry.
+   Home discovery uses the sync environment's home directory. A
+   candidate must have `bin/java` or `bin/java.exe`, `bin/javac` or
+   `bin/javac.exe`, and a readable `release` file naming its Java
+   feature version. When the launcher resolves to Java 8's nested `jre`,
+   discovery uses its enclosing JDK if that home satisfies these checks.
+   Homes are sorted by feature version and path. When no installed JDK
+   satisfies `>= N`, the original `SyncError::GradleFailed` stands
+   without a retry.
 2. **Compatibility-table downward retry (`supported_java_home`)**: Fires
    when Gradle reports an unsupported class file major version or when
    the model run writes no `.vlie/sync-output.json` on a JVM outside
@@ -1841,6 +1847,65 @@ JVM selection in `sync/gradle/jvm.rs`, invocation in
   stray class-name operands from `java_compiler_args` for
   non-command-line compiles (REQ-6948).
 
+The sync resolves from the repositories the build declares and from no
+other, because a repository the build never named could serve another
+artifact under the same coordinates. A project that resolves from
+JCenter, a repository named `jcenter` or one at `jcenter.bintray.com`,
+which is read-only, emits one warning through the
+`SyncOptions::with_progress` sink, or `tracing` when none is attached
+(written to stderr by `vlie sync` and `check-corpus`),
+`Warning: <project> resolves from JCenter, which is read-only; an artifact it no longer serves stays unresolved`,
+so a dependency JCenter lost reads as the build's to fix.
+
+A protoc plugin a `GenerateProtoTask` locates by a local executable that
+doesn't exist or is empty, as a plugin the build compiles from C++ is on
+a host with no C++ toolchain, fails that generator; the init script
+reads each task's plugins once every project is evaluated, because a
+build such as grpc-java adds them in `generateProtoTasks`, which the
+protobuf plugin runs in its own `afterEvaluate`, names each such task
+and plugin, and when the generation run fails with one named, it runs
+once more with `-PvlieSkipNativeCodegen=true` and carries that property
+to `vlieProjectModel`. With `-PvlieSkipNativeCodegen=true`, the init
+script removes only the missing plugins from their tasks, prunes each
+dependency (task, task provider, resolved task path, or unresolved
+`CharSequence` path targeting a subproject whose `projectDir`/`buildDir`
+is an ancestor of a missing native executable), leaves an empty
+placeholder at the missing path so declared task inputs stay satisfied,
+and registers existing checked-in fallback directories
+`${projectDir}/src/generated/${sourceSetOrVariant}/${pluginName}` onto
+the corresponding Java or Android source set. Android admits only the
+selected variant and its matching unit, instrumentation and fixture
+trees alongside shared roots (REQ-9761).
+
+An Android module's compilations are its debug `main`, unit `test`,
+`androidTest`, and `testFixtures` source sets, and `main` gains existing
+generated roots under the build directory
+(`generated/source/buildConfig/debug`, `generated/source/aidl/debug`,
+`generated/ap_generated_sources/debug/out`, and
+`generated/source/proto/debug/*`) as `generated`. When
+`applicationVariants`/`libraryVariants` exist (AGP 7–8), `vlieGenerate`
+filters pre-compile dependencies from the debug variant's compile
+providers through the shared compile-task prerequisite filter (keeping
+source producers, tasks writing into Android source or generated
+directories, and tasks that do not reach a compile task, and reporting
+per-prerequisite resolution failures via `vlie-generator-warning:`) and
+`vlieProjectModel` reads each variant's `javaCompileProvider` classpath;
+when those variant collections are absent (AGP 9+), `vlieGenerate` and
+`vlieProjectModel` fall back directly to `compileDebugJavaWithJavac`,
+`compileDebugUnitTestJavaWithJavac`, and
+`compileDebugAndroidTestJavaWithJavac` (and lenient
+`debug*CompileClasspath` configurations). Java and Kotlin Android
+compilations share the selected variant's boot classpath, seeded from
+its Java compile task's `options.bootstrapClasspath.files`, then
+`androidExt.bootClasspath`. If needed, sync looks for `android.jar` in
+the platform directory matching `androidExt.compileSdk` or
+`androidExt.compileSdkVersion` exactly. The SDK location comes from
+`androidExt.sdkDirectory`, `sdk.dir` in the root project's
+`local.properties`, `$ANDROID_HOME`, or `$ANDROID_SDK_ROOT`, in that
+order. A different API level cannot satisfy the configured platform.
+When the required platform is unavailable, sync reports the missing SDK
+and sets `classpath_incomplete: true` on the affected compilations.
+
 ### Maven sync
 
 `maven::extract` (`crates/vlie-project/src/sync/maven.rs`) returns the
@@ -2022,8 +2087,8 @@ packaged or shaded JAR resolves the class directory instead):
 
 With generation on, when a module of the reactor uses a plugin the
 reactor itself builds, the modules the model run skipped run
-`process-test-sources` for their generators in one further
-lifecycle-less run before the resolve run.
+`process-test-sources` (`-Dmaven.main.skip=true`) for their generators
+in one further run before the resolve run.
 
 - **Reactor module discovery and fallback (REQ-1138)**: `sync_maven`
   avoids `mvn help:evaluate -Dexpression=project.modules` because
@@ -2112,12 +2177,13 @@ lifecycle-less run before the resolve run.
   the `default-compile`/`default-testCompile` execution first, then
   plugin-level `jdkToolchain`, then `maven-toolchains-plugin`'s
   `<toolchains><jdk><version>` matched against `~/.m2/toolchains.xml` by
-  exact version or Maven version range (for example, `[21,22)`,
-  REQ-9985), pools archives in `jar_pool` (REQ-8701), places a module's
-  own `main` compilation first in its `test` compilation's `classpath`
-  before resolved dependencies (matching Maven's test classpath order,
-  REQ-9995), and converts reactor sibling classpath entries into
-  `module_deps` edges with `module_edges_complete`.
+  exact normalized version (ignoring trailing zeros) or Maven version
+  range (for example, `[21,22)`, REQ-9985), pools archives in `jar_pool`
+  (REQ-8701), places a module's own `main` compilation first in its
+  `test` compilation's `classpath` before resolved dependencies
+  (matching Maven's test classpath order, REQ-9995), and converts
+  reactor sibling classpath entries into `module_deps` edges with
+  `module_edges_complete`.
 - **Extra compiler executions**: An extra `maven-compiler-plugin`
   execution that names `<compileSourceRoots>` becomes a compilation of
   its own. With no `<includes>` or `<excludes>` (`<testIncludes>` and
@@ -2142,91 +2208,12 @@ lifecycle-less run before the resolve run.
   source 7 uses `[7,20)` above 19. If no entry matches, `java_home`
   stays unset.
 
-The sync resolves from the repositories the build declares and from no
-other, because a repository the build never named could serve another
-artifact under the same coordinates. A project that resolves from
-JCenter, a repository named `jcenter` or one at `jcenter.bintray.com`,
-which is read-only, emits one warning through the
-`SyncOptions::with_progress` sink, or `tracing` when none is attached
-(written to stderr by `vlie sync` and `check-corpus`),
-`Warning: <project> resolves from JCenter, which is read-only; an artifact it no longer serves stays unresolved`,
-so a dependency JCenter lost reads as the build's to fix. A protoc
-plugin a `GenerateProtoTask` locates by a local executable that doesn't
-exist or is empty, as a plugin the build compiles from C++ is on a host
-with no C++ toolchain, fails that generator; the init script reads each
-task's plugins once every project is evaluated, because a build such as
-grpc-java adds them in `generateProtoTasks`, which the protobuf plugin
-runs in its own `afterEvaluate`, names each such task and plugin, and
-when the generation run fails with one named, it runs once more with
-`-PvlieSkipNativeCodegen=true`, which takes only the missing plugins off
-their tasks, with each dependency, a task, a task provider or a path,
-whose task or a task below it writes a missing executable, and leaves an
-empty placeholder at the missing path, because a build may declare the
-executable an input of the task, as grpc-java does, so protoc still
-generates the messages and every plugin it can run, such as gRPC's from
-its artifact (REQ-9761). The sync emits that warning through the
-`SyncOptions::with_progress` sink, or `tracing` when none is attached,
-before the retry.
-
 Ant fileset includes and excludes select input archives. Pattern sets
 select entries within each archive. Sync writes the selected entries to
 a filtered JAR under `.vlie/unpacked` through the shared atomic
 publication protocol (SPC-0170). A failure while writing the replacement
 leaves the prior JAR intact. Sync applies `process-classes` cleanup
 rules to the test view. Unselected classes stay outside the compilation.
-
-The sync resolves from the repositories the build declares and from no
-other, because a repository the build never named could serve another
-artifact under the same coordinates.
-
-A protoc plugin a `GenerateProtoTask` locates by a local executable that
-doesn't exist or is empty, as a plugin the build compiles from C++ is on
-a host with no C++ toolchain, fails that generator; the init script
-reads each task's plugins once every project is evaluated, because a
-build such as grpc-java adds them in `generateProtoTasks`, which the
-protobuf plugin runs in its own `afterEvaluate`, names each such task
-and plugin, and when the generation run fails with one named, it runs
-once more with `-PvlieSkipNativeCodegen=true` and carries that property
-to `vlieProjectModel`. With `-PvlieSkipNativeCodegen=true`, the init
-script removes only the missing plugins from their tasks, prunes each
-dependency (task, task provider, resolved task path, or unresolved
-`CharSequence` path targeting a subproject whose `projectDir`/`buildDir`
-is an ancestor of a missing native executable), leaves an empty
-placeholder at the missing path so declared task inputs stay satisfied,
-and registers existing checked-in fallback directories
-`${projectDir}/src/generated/${sourceSetOrVariant}/${pluginName}` onto
-the corresponding Java or Android source set. Android admits only the
-selected variant and its matching unit, instrumentation and fixture
-trees alongside shared roots (REQ-9761).
-
-An Android module's compilations are its debug `main`, unit `test`,
-`androidTest`, and `testFixtures` source sets, and `main` gains existing
-generated roots under the build directory
-(`generated/source/buildConfig/debug`, `generated/source/aidl/debug`,
-`generated/ap_generated_sources/debug/out`, and
-`generated/source/proto/debug/*`) as `generated`. When
-`applicationVariants`/`libraryVariants` exist (AGP 7–8), `vlieGenerate`
-filters pre-compile dependencies from the debug variant's compile
-providers through the shared compile-task prerequisite filter (keeping
-source producers, tasks writing into Android source or generated
-directories, and tasks that do not reach a compile task, and reporting
-per-prerequisite resolution failures via `vlie-generator-warning:`) and
-`vlieProjectModel` reads each variant's `javaCompileProvider` classpath;
-when those variant collections are absent (AGP 9+), `vlieGenerate` and
-`vlieProjectModel` fall back directly to `compileDebugJavaWithJavac`,
-`compileDebugUnitTestJavaWithJavac`, and
-`compileDebugAndroidTestJavaWithJavac` (and lenient
-`debug*CompileClasspath` configurations). Java and Kotlin Android
-compilations share the selected variant's boot classpath, seeded from
-its Java compile task's `options.bootstrapClasspath.files`, then
-`androidExt.bootClasspath`. If needed, sync looks for `android.jar` in
-the platform directory matching `androidExt.compileSdk` or
-`androidExt.compileSdkVersion` exactly. The SDK location comes from
-`androidExt.sdkDirectory`, `sdk.dir` in the root project's
-`local.properties`, `$ANDROID_HOME`, or `$ANDROID_SDK_ROOT`, in that
-order. A different API level cannot satisfy the configured platform.
-When the required platform is unavailable, sync reports the missing SDK
-and sets `classpath_incomplete: true` on the affected compilations.
 
 ### Bazel sync
 

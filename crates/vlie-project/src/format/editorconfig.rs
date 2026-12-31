@@ -108,12 +108,6 @@ impl EditorConfigProperties {
             .map(|(name, value)| (name.as_str(), value.as_str()))
     }
 
-    /// Whether no property applies to the file.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     fn set(&mut self, name: String, value: &str) {
         let value = if CASE_INSENSITIVE_VALUES.contains(&name.as_str()) {
             value.to_ascii_lowercase()
@@ -133,16 +127,28 @@ impl EditorConfigProperties {
             self.set("indent_size".to_owned(), "tab");
         }
         if self.get("indent_size") == Some("tab")
-            && let Some(width) = self.0.get("tab_width").cloned()
+            && let Some(width) = self
+                .0
+                .get("tab_width")
+                .filter(|width| is_positive_integer(width))
+                .cloned()
         {
             self.0.insert("indent_size".to_owned(), width);
         }
         if self.get("tab_width").is_none()
-            && let Some(size) = self.0.get("indent_size").filter(|size| *size != "tab")
+            && let Some(size) = self
+                .0
+                .get("indent_size")
+                .filter(|size| is_positive_integer(size))
+                .cloned()
         {
-            self.0.insert("tab_width".to_owned(), size.clone());
+            self.0.insert("tab_width".to_owned(), size);
         }
     }
+}
+
+fn is_positive_integer(value: &str) -> bool {
+    value.parse::<usize>().is_ok_and(|n| n > 0)
 }
 
 /// How `.editorconfig` files are looked up. The default is what the formatter
@@ -171,33 +177,61 @@ impl EditorConfigLookup {
     /// and a file with `root = true` ends the search.
     #[must_use]
     pub fn properties(&self, path: &Path) -> EditorConfigProperties {
+        const MAX_EDITORCONFIG_BYTES: u64 = 1024 * 1024;
         let path = normalize_path(path);
-        let mut files: Vec<(&Path, String)> = Vec::new();
+        let mut files: Vec<(&Path, Vec<(String, Vec<(String, String)>)>)> = Vec::new();
         for dir in path.ancestors().skip(1) {
             if vlie_common::filesystem::check_workspace(dir).is_err() {
                 break;
             }
             let config = dir.join(&self.file_name);
-            let Ok(text) = vlie_common::filesystem::check_workspace(&config)
-                .and_then(|()| fs::read_to_string(&config))
-            else {
+            let Ok(text) = vlie_common::filesystem::check_workspace(&config).and_then(|()| {
+                use std::io::Read as _;
+                let file = fs::File::open(&config)?;
+                let mut bytes = Vec::new();
+                file.take(MAX_EDITORCONFIG_BYTES + 1)
+                    .read_to_end(&mut bytes)?;
+                if bytes.len() as u64 > MAX_EDITORCONFIG_BYTES {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "editorconfig exceeds size limit",
+                    ));
+                }
+                String::from_utf8(bytes)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+            }) else {
                 continue;
             };
-            let root = parser::parse(&text).root;
-            files.push((dir, text));
+            let parsed = parser::parse(&text);
+            let root = parsed.root;
+            let owned_sections: Vec<(String, Vec<(String, String)>)> = parsed
+                .sections
+                .into_iter()
+                .map(|section| {
+                    (
+                        section.name.to_owned(),
+                        section
+                            .pairs
+                            .into_iter()
+                            .map(|(k, v)| (k, v.to_owned()))
+                            .collect(),
+                    )
+                })
+                .collect();
+            files.push((dir, owned_sections));
             if root {
                 break;
             }
         }
         let mut properties = EditorConfigProperties::default();
-        for (dir, text) in files.into_iter().rev() {
+        for (dir, sections) in files.into_iter().rev() {
             let Some(relative) = relative_path(dir, &path) else {
                 continue;
             };
-            for section in parser::parse(&text).sections {
-                if Glob::new(section.name).matches(&relative) {
-                    for (name, value) in section.pairs {
-                        properties.set(name, value);
+            for (name, pairs) in sections {
+                if Glob::new(&name).matches(&relative) {
+                    for (key, value) in pairs {
+                        properties.set(key, &value);
                     }
                 }
             }

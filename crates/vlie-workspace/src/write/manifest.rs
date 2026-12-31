@@ -40,7 +40,7 @@ pub(crate) struct WorkspaceLock {
 }
 
 /// Check a recovery path against the workspace even in a standalone process.
-fn check_recovery_path(workspace_root: &Path, path: &Path) -> io::Result<()> {
+pub(crate) fn check_recovery_path(workspace_root: &Path, path: &Path) -> io::Result<()> {
     let root = workspace_root.canonicalize()?;
     let canonical = vlie_common::filesystem::canonical_target(&std::path::absolute(path)?)?;
     vlie_common::filesystem::require_under(&canonical, [&*root])?;
@@ -155,7 +155,7 @@ pub(crate) struct Manifest {
 
 /// Path to `<workspace_root>/.vlie/transactions`.
 pub(crate) fn transactions_root(workspace_root: &Path) -> PathBuf {
-    workspace_root.join(TRANSACTIONS_DIR)
+    vlie_common::join_path(workspace_root, Path::new(TRANSACTIONS_DIR))
 }
 
 /// Path to `<workspace_root>/.vlie/transactions/<run_id>`.
@@ -222,20 +222,19 @@ pub(crate) fn init_run_dir(workspace_root: &Path, run_id: &str) -> io::Result<Pa
     Ok(dir)
 }
 
-/// Copy `src` into `<run_dir>/files/<backup_name>` with original permissions
-/// and `sync_all()` so the backup copy is durable before source mutation.
-pub(crate) fn copy_backup<H: FaultHook>(
-    src: &Path,
+/// Write already-verified `bytes` and `perms` into
+/// `<run_dir>/files/<backup_name>` with `sync_all()` so the backup copy is
+/// durable before source mutation without re-reading disk.
+pub(crate) fn write_backup_bytes<H: FaultHook>(
+    bytes: &[u8],
+    perms: &fs::Permissions,
     dir: &Path,
     backup_name: &str,
     hook: &mut H,
 ) -> io::Result<()> {
-    vlie_common::filesystem::check_read(src)?;
-    let bytes = vlie_vfs::read_bytes(src)?;
-    let perms = fs::metadata(src)?.permissions();
     let dst = backup_path(dir, backup_name);
     let mut file = open_exclusive_temp(&dst)?;
-    write_and_sync_temp(&mut file, &bytes, &perms)?;
+    write_and_sync_temp(&mut file, bytes, perms)?;
     hook.on_backup_synced(&dst);
     Ok(())
 }
@@ -284,6 +283,18 @@ pub(crate) fn validate_run_id(run_id: &str) -> io::Result<()> {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("invalid transaction run id: {run_id}"),
+        ));
+    }
+    Ok(())
+}
+
+/// Validate that a manifest `backup` filename is a single normal path component
+/// inside `<run>/files/`.
+pub(crate) fn validate_backup_name(backup: &str) -> io::Result<()> {
+    if backup.is_empty() || backup == "." || backup == ".." || backup.contains(['/', '\\', '\0']) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid manifest backup filename: {backup}"),
         ));
     }
     Ok(())

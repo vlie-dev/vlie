@@ -555,7 +555,9 @@ pub fn referenced_build_inputs<'a>(
     collector.walks_trees = false;
     if let Ok(settings) = crate::config::load_sync_from(&root) {
         for script in settings.gradle.init_scripts {
-            collector.record_file(&root.join(script), &root);
+            let script = root.join(script);
+            collector.expect_file(&script);
+            collector.record_file(&script, &root);
         }
     }
     for relative in build_files {
@@ -568,8 +570,8 @@ pub fn referenced_build_inputs<'a>(
     }
     collector.drain_worklists();
     collector
-        .visited_files
-        .iter()
+        .inputs
+        .files()
         .filter_map(|file| file.strip_prefix(&root).ok().map(Path::to_path_buf))
         .collect()
 }

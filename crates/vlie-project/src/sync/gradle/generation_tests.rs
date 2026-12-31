@@ -398,3 +398,35 @@ fn ignored_compile_failure_attributes_blocked_downstream_generators() {
         vec![(":mix".into(), "main".into())]
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn compile_java_proto_is_not_ignored_and_non_task_failure_fails_only_user_compile_check() {
+    let owners = FxHashMap::default();
+    let no_deps = FxHashMap::default();
+    let mut outcome = GenerationOutcome::default();
+    let proto_out = fake_output(
+        "> Task :app:compileJavaProto FAILED\n",
+        "* What went wrong:\n\
+         Execution failed for task ':app:compileJavaProto'.\n\
+         > Compilation failed; see the compiler error output for details.\n",
+    );
+    let summary = collect_failed_generator_tasks(&proto_out, &owners, &no_deps, &mut outcome);
+    assert_eq!(summary.ignored_compile_failures, 0);
+    assert_eq!(summary.generator_failures, 1);
+    assert!(!super::is_only_user_compile_failure(&proto_out));
+
+    // User compile failure alongside a non-task Gradle failure must NOT return true.
+    let mixed = fake_output(
+        "> Task :app:compileJava FAILED\n",
+        "1: Task failed with an exception.\n\
+         * What went wrong:\n\
+         Execution failed for task ':app:compileJava'.\n\
+         > Compilation failed; see the compiler error output for details.\n\
+         ==============================================================================\n\
+         2: Build failed with an exception.\n\
+         * What went wrong:\n\
+         Gradle build finished with deprecation errors.\n",
+    );
+    assert!(!super::is_only_user_compile_failure(&mixed));
+}

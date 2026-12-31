@@ -24,7 +24,8 @@ pub(super) fn is_compile_task(task: &str) -> bool {
 fn is_java_compile_task(task: &str) -> bool {
     let name = task.rsplit(':').next().unwrap_or(task);
     name.strip_prefix("compile").is_some_and(|rest| {
-        rest.chars().next().is_some_and(char::is_uppercase) && rest.contains("Java")
+        rest.chars().next().is_some_and(char::is_uppercase)
+            && (rest.ends_with("Java") || rest.ends_with("JavaWithJavac"))
     })
 }
 

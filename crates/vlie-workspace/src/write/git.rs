@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use rustc_hash::FxHashSet;
-use vlie_common::path_from_bytes;
+use vlie_common::{join_path, path_from_bytes};
 use vlie_project::{discover_git_dirs, is_workspace_trusted, is_workspace_trusted_in};
+use vlie_vfs::Vfs;
 
 /// Outcome of querying a workspace for uncommitted Git changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,8 +24,6 @@ pub enum GitDirtyStatus {
     /// absolute paths of all files with uncommitted changes (staged, unstaged,
     /// or untracked).
     TrustedRepo {
-        /// Canonical top-level directory of the Git worktree.
-        worktree_top: PathBuf,
         /// Paths reported as dirty by `git status --porcelain=v1 -z -uall`.
         dirty: FxHashSet<PathBuf>,
     },
@@ -36,21 +35,9 @@ pub enum GitDirtyStatus {
     Untrusted,
 }
 
-/// Query which files in `workspace_root` have uncommitted changes.
-///
-/// Uses the default per-user trust list via
-/// [`vlie_project::is_workspace_trusted`].
-///
-/// # Errors
-///
-/// Returns an I/O error if `git status` fails to start or exits non-zero in a
-/// trusted Git workspace.
-pub fn git_dirty_files(workspace_root: &Path) -> io::Result<GitDirtyStatus> {
-    git_dirty_files_with_trust_dir(workspace_root, None)
-}
-
-/// Like [`git_dirty_files`], using an explicit per-user `trust_config_dir`
-/// when `Some` instead of reading environment variables.
+/// Query which files in `workspace_root` have uncommitted changes, using an
+/// explicit per-user `trust_config_dir` when `Some` instead of reading
+/// environment variables.
 ///
 /// # Errors
 ///
@@ -90,10 +77,7 @@ pub fn git_dirty_files_with_trust_dir(
     }
 
     let dirty = parse_porcelain_z(&dirs.top, &output.stdout);
-    Ok(GitDirtyStatus::TrustedRepo {
-        worktree_top: dirs.top,
-        dirty,
-    })
+    Ok(GitDirtyStatus::TrustedRepo { dirty })
 }
 
 /// Parse the NUL-delimited output of `git status --porcelain=v1 -z -uall` into
@@ -129,22 +113,14 @@ pub(crate) fn parse_porcelain_z(worktree_top: &Path, stdout: &[u8]) -> FxHashSet
 fn insert_path(dirty: &mut FxHashSet<PathBuf>, worktree_top: &Path, rel_bytes: &[u8]) {
     if !rel_bytes.is_empty() {
         let rel = path_from_bytes(rel_bytes);
-        dirty.insert(worktree_top.join(rel));
+        dirty.insert(join_path(worktree_top, &rel));
     }
 }
 
 /// Normalize a candidate path against `worktree_top` for membership checks in
 /// [`GitDirtyStatus::TrustedRepo::dirty`].
 pub(crate) fn normalize_for_dirty_check(path: &Path) -> PathBuf {
-    if let Ok(canon) = path.canonicalize() {
-        return canon;
-    }
-    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
-        && let Ok(canon_parent) = parent.canonicalize()
-    {
-        return canon_parent.join(name);
-    }
-    path.to_path_buf()
+    Vfs::canonical_path(path)
 }
 
 #[cfg(test)]
@@ -156,10 +132,29 @@ mod tests {
         let top = Path::new("/repo");
         let raw = b" M src/A.java\0?? src/New.kt\0R  src/NewName.java\0src/OldName.java\0";
         let dirty = parse_porcelain_z(top, raw);
-        assert!(dirty.contains(&top.join("src/A.java")));
-        assert!(dirty.contains(&top.join("src/New.kt")));
-        assert!(dirty.contains(&top.join("src/NewName.java")));
-        assert!(dirty.contains(&top.join("src/OldName.java")));
+        assert!(dirty.contains(&join_path(top, Path::new("src/A.java"))));
+        assert!(dirty.contains(&join_path(top, Path::new("src/New.kt"))));
+        assert!(dirty.contains(&join_path(top, Path::new("src/NewName.java"))));
+        assert!(dirty.contains(&join_path(top, Path::new("src/OldName.java"))));
         assert_eq!(dirty.len(), 4);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn normalize_for_dirty_check_resolves_deleted_nested_dirs_through_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let expected = real
+            .canonicalize()
+            .unwrap()
+            .join("src")
+            .join("deleted_pkg")
+            .join("Foo.java");
+        let actual = normalize_for_dirty_check(&link.join("src/deleted_pkg/Foo.java"));
+        assert_eq!(actual, expected);
     }
 }

@@ -196,8 +196,23 @@ fn remove_if_present(path: &Path) -> Result<(), SyncError> {
 }
 
 /// Returns `true` when every failed task in `output` was a user-source Java or
-/// Kotlin compilation error (with no non-compile producer or generator failures).
+/// Kotlin compilation error (with no non-compile producer, generator, or
+/// non-task build failures).
 pub(super) fn is_only_user_compile_failure(output: &std::process::Output) -> bool {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // Reject if any `* What went wrong:` block reports a non-task build failure
+    // alongside a user compile failure.
+    let mut lines = stderr.lines();
+    while let Some(line) = lines.next() {
+        if line.trim().starts_with("* What went wrong:") {
+            let first_problem = lines.by_ref().map(str::trim).find(|l| !l.is_empty());
+            if let Some(problem) = first_problem
+                && !problem.starts_with("Execution failed for task '")
+            {
+                return false;
+            }
+        }
+    }
     let mut outcome = GenerationOutcome::default();
     let summary = collect_failed_generator_tasks(
         output,
@@ -584,27 +599,34 @@ pub(super) fn apply_generation_outcome(config: &mut ProjectConfig, outcome: &Gen
             }
         }
     } else {
-        for mod_id in &outcome.failed_modules {
-            if let Some(module) = config.modules.iter_mut().find(|m| &m.id == mod_id) {
-                for compilation in &mut module.compilations {
-                    compilation.generated_sources_incomplete = true;
-                }
-            }
-        }
+        let failed_mods: FxHashSet<&str> =
+            outcome.failed_modules.iter().map(String::as_str).collect();
+        let mut failed_comps: FxHashMap<&str, FxHashSet<&str>> = FxHashMap::default();
         for (mod_id, ss) in &outcome.failed_compilations {
-            let Some(module) = config.modules.iter_mut().find(|m| &m.id == mod_id) else {
-                continue;
-            };
-            let mut matched = false;
-            for compilation in &mut module.compilations {
-                if &compilation.name == ss {
-                    compilation.generated_sources_incomplete = true;
-                    matched = true;
-                }
-            }
-            if !matched {
+            failed_comps
+                .entry(mod_id.as_str())
+                .or_default()
+                .insert(ss.as_str());
+        }
+        for module in &mut config.modules {
+            if failed_mods.contains(module.id.as_str()) {
                 for compilation in &mut module.compilations {
                     compilation.generated_sources_incomplete = true;
+                }
+                continue;
+            }
+            if let Some(names) = failed_comps.get(module.id.as_str()) {
+                let mut matched = 0usize;
+                for compilation in &mut module.compilations {
+                    if names.contains(compilation.name.as_str()) {
+                        compilation.generated_sources_incomplete = true;
+                        matched += 1;
+                    }
+                }
+                if matched < names.len() {
+                    for compilation in &mut module.compilations {
+                        compilation.generated_sources_incomplete = true;
+                    }
                 }
             }
         }

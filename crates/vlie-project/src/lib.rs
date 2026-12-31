@@ -52,6 +52,22 @@
 //! | Invalid sync settings given by the caller name no file | configuration, project-model or command-line parsing | REQ-3302 | `sync::options::tests::invalid_settings_given_by_the_caller_name_no_file` |
 //! | A rejected value stays reachable through the error source chain | configuration, project-model or command-line parsing | REQ-3302 | `config::tests::a_rejected_value_keeps_its_source_chain` |
 //! | Two Gradle tests seeded from one read-only store keep isolated writable homes and see neither each other's state nor the user's | concurrency or cancellation | — | `sync::gradle::invocation_tests::two_gradle_tests_do_not_see_each_others_state` |
+//! | Dangling trust-list symlinks and symlinked trust locks are refused | an error path that no source file can reach | REQ-0756 | `trust::tests::dangling_symlink_trust_file_and_symlinked_lock_are_rejected` |
+//! | Directories named like build descriptors are ignored and dotted Java versions parse their major version | configuration, project-model or command-line parsing | REQ-8720 | `detector::tests::directory_named_like_descriptor_is_ignored_and_dotted_java_versions_parse_major` |
+//! | `.editorconfig` indentation derivation ignores `unset` and non-numeric values | configuration, project-model or command-line parsing | REQ-3314 | `format::editorconfig::tests::derive_indentation_ignores_unset_and_non_numeric_values` |
+//! | `.vlie.toml` strips UTF-8 BOMs and compares user configuration paths canonically | configuration, project-model or command-line parsing | REQ-3300 | `config::tests::parse_strips_utf8_bom_and_compares_user_config_canonically` |
+//! | Worktree path relocation orders longer symlink spellings before shorter prefixes | configuration, project-model or command-line parsing | REQ-6223 | `cache_identity::tests::symlink_inside_worktree_produces_same_fingerprint_as_canonical_root` |
+//! | Maven `newest_modified` terminates on cyclic directory symlinks while still walking non-cyclic symlinked source directories | an error path that no source file can reach | REQ-9518 | `sync::maven::build::tests::newest_modified_does_not_recurse_on_cyclic_directory_symlink` |
+//! | Maven `bound_goals` ignores `<phase>none</phase>` and nested `<configuration><goal>` elements | configuration, project-model or command-line parsing | REQ-9760 | `sync::maven::compiler::tests::bound_goals_ignores_phase_none_and_configuration_goal_tags` |
+//! | Maven toolchain version matching normalizes trailing zeros without prefix-matching patch versions | configuration, project-model or command-line parsing | REQ-9985 | `sync::maven::toolchain::tests::version_meets_matches_normalized_minor_and_patch_versions` |
+//! | Bazel worker `--flag=value` tokens do not corrupt preceding multi-value flags | configuration, project-model or command-line parsing | REQ-9520 | `sync::bazel::actions::tests::worker_equals_flag_does_not_corrupt_preceding_multivalue_flag` |
+//! | Credential redaction hides secret assignments, proxy passwords with `/`, and proxy auth headers without corrupting JSON keys or Maven coordinates | an error path that no source file can reach | REQ-1140 | `sync::redact::tests::redacts_key_assignments_json_colons_proxy_at_in_path_and_non_secret_property_urls` |
+//! | Maven settings selection honors first-flag precedence, proxy parsing handles `/` in passwords and `@` in paths, and plain Gradle URL properties keep hosts visible | configuration, project-model or command-line parsing | REQ-1140 | `sync::network::tests::maven_settings_uses_first_flag_and_variable_proxy_handles_slash_in_password_and_at_in_path` |
+//! | Download classification recognizes Bazel fatal offline/404 errors and multiline Gradle search locations while ignoring warnings | an error path that no source file can reach | REQ-1140 | `sync::download::tests::bazel_404_offline_and_gradle_multiline_search_locations_are_classified` |
+//! | Empty `SyncEnvironment` does not leak the daemon host home directory and accepts tab-delimited `export` lines | an error path that no source file can reach | REQ-1140 | `sync::environment::tests::empty_sync_environment_does_not_leak_host_home_and_supports_export_tab` |
+//! | Directories named `pom.xml` or `build.gradle` are not selected as build systems | configuration, project-model or command-line parsing | REQ-8721 | `sync::selection::tests::directory_named_pom_or_build_gradle_is_not_selected_as_build_system` |
+//! | Non-standard compile tasks such as `compileJavaProto` and non-task Gradle failures are not dismissed as user compile errors | an error path that no source file can reach | REQ-8698 | `sync::gradle::generation::tests::compile_java_proto_is_not_ignored_and_non_task_failure_fails_only_user_compile_check` |
+//! | Bare `.gradle` and bare `settings` prefixes are not matched as Gradle build inputs | configuration, project-model or command-line parsing | REQ-1132 | `sync::hashes::tests::dot_gradle_and_bare_settings_prefix_are_not_build_inputs` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -66,7 +82,6 @@ mod repo_group;
 pub mod resolve;
 pub mod sync;
 pub mod trust;
-pub mod user_config;
 pub mod wrapper;
 
 pub use cache_identity::{
@@ -112,4 +127,4 @@ pub use trust::{
     is_workspace_trusted_in, list_trusted_workspaces, list_trusted_workspaces_in, revoke_workspace,
     revoke_workspace_in, trust_workspace, trust_workspace_in,
 };
-pub use wrapper::{BuildSystem, WrapperKind, find_wrapper};
+pub use wrapper::BuildSystem;

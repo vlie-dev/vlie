@@ -103,7 +103,11 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
     // The classpath is one input, so it holds one default JDK view across
     // all modeled roots: the highest `--release` when every Java compilation
     // across every root is release-filtered, else the runtime image.
-    let release = jdk_view_release_across(configs.iter().map(|(_, config)| config));
+    let mut platform_cache = PlatformCache::default();
+    let release = jdk_view_release_across(
+        configs.iter().map(|(_, config)| config),
+        &mut platform_cache,
+    );
 
     // JDK: its `ct.sym` view at the release every Java module compiles with,
     // as `javac --release` reads it, else the runtime image (jimage or rt.jar).
@@ -122,7 +126,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
     // the runtime image of each other JDK a compilation's toolchain compiles
     // against, each of which only its compilations read (REQ-9985,
     // ADR-0571, ADR-0645).
-    let host = detected_compiler();
+    let host = platform_cache.host_compiler();
     let host_platform =
         platform_view(None).map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
     let mut releases: FxHashMap<PathBuf, BTreeSet<u16>> = FxHashMap::default();
@@ -131,27 +135,42 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
         vlie_common::cancellation::checkpoint();
         for module in &config.modules {
             let module_dir = root.join(module.path.as_deref().unwrap_or(""));
-            let module_archives = module.module_archives(config);
+            let mut module_archives_cache: Option<Vec<PathBuf>> = None;
+            let module_javac = module
+                .compiler
+                .as_ref()
+                .map(|c| vlie_salsa::JavacOptions::parse(&c.java_compiler_args));
+            let module_kotlin_jdk = module.compiler.as_ref().and_then(|c| {
+                vlie_salsa::KotlincOptions::parse(&c.kotlin_compiler_args).jdk_release
+            });
             for compilation in module.effective_compilations() {
-                let comp_args = compilation
+                let own_javac = compilation
                     .java_compiler_args
                     .as_ref()
-                    .or(module.compiler.as_ref().map(|c| &c.java_compiler_args));
-                let options = comp_args
-                    .map(|args| vlie_salsa::JavacOptions::parse(args))
+                    .map(|args| vlie_salsa::JavacOptions::parse(args));
+                let options = own_javac.as_ref().or(module_javac.as_ref());
+                let preview = options.is_some_and(|o| o.enable_preview);
+                let view = jar_release(module, &compilation, host, &mut platform_cache);
+                let mp_archives = options
+                    .filter(|o| !o.module_path.is_empty())
+                    .map(|o| {
+                        let module_archives = module_archives_cache
+                            .get_or_insert_with(|| module.module_archives(config));
+                        module_path_archives(module_archives, &o.module_path)
+                    })
                     .unwrap_or_default();
-                let preview = options.enable_preview;
-                let view = jar_release(module, &compilation, host);
                 for path in module
                     .compilation_archives(config, &compilation)
                     .into_iter()
-                    .chain(module_path_archives(&module_archives, &options.module_path))
+                    .chain(mp_archives)
                 {
                     releases.entry(path).or_default().insert(view);
                 }
-                for patch in patch_archives(&options, &module_dir) {
-                    releases.entry(patch.path.clone()).or_default().insert(view);
-                    patches.push(patch.path);
+                if let Some(options) = options {
+                    for patch in patch_archives(options, &module_dir) {
+                        releases.entry(patch.path.clone()).or_default().insert(view);
+                        patches.push(patch.path);
+                    }
                 }
                 let (java_platform, java_unreadable) = java_compilation_platform(
                     module,
@@ -159,14 +178,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
                     preview,
                     host,
                     host_platform.as_ref(),
-                    &mut |release, java_home| {
-                        release_ct_sym(release.into(), java_home).map(|path| {
-                            vlie_salsa::PlatformArchive {
-                                path,
-                                release: Some(release.into()),
-                            }
-                        })
-                    },
+                    &mut platform_cache,
                 );
                 if let Some(warning) = java_unreadable
                     && seen_toolchains.insert(warning.home.clone())
@@ -176,16 +188,16 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
                 if let Some(platform) = java_platform {
                     push_platform_archive(&mut jars, platform);
                 }
-                let kotlin_jdk_release = compilation
-                    .kotlin_compiler_args
-                    .as_ref()
-                    .or_else(|| module.compiler.as_ref().map(|c| &c.kotlin_compiler_args))
-                    .and_then(|args| vlie_salsa::KotlincOptions::parse(args).jdk_release);
+                let kotlin_jdk_release = match compilation.kotlin_compiler_args.as_ref() {
+                    Some(args) => vlie_salsa::KotlincOptions::parse(args).jdk_release,
+                    None => module_kotlin_jdk,
+                };
                 let (kotlin_platform, kotlin_unreadable) = kotlin_compilation_platform(
                     module,
                     &compilation,
                     kotlin_jdk_release,
                     host_platform.as_ref(),
+                    &mut platform_cache,
                 );
                 if let Some(warning) = kotlin_unreadable
                     && seen_toolchains.insert(warning.home.clone())

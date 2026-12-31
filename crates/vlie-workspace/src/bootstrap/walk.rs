@@ -42,6 +42,24 @@ pub(crate) fn walk_source_files(
     root: &Path,
     unread: &mut Vec<PathBuf>,
 ) -> Vec<(PathBuf, FileLanguage)> {
+    walk_source_files_inner(root, None, unread)
+}
+
+/// Like [`walk_source_files`], pruning directories excluded by `reader` on
+/// untrusted roots so `.git`, `node_modules`, and similar trees are skipped.
+pub(crate) fn walk_source_files_pruned(
+    root: &Path,
+    reader: &vlie_vfs::DiskReader,
+    unread: &mut Vec<PathBuf>,
+) -> Vec<(PathBuf, FileLanguage)> {
+    walk_source_files_inner(root, Some(reader), unread)
+}
+
+fn walk_source_files_inner(
+    root: &Path,
+    prune_reader: Option<&vlie_vfs::DiskReader>,
+    unread: &mut Vec<PathBuf>,
+) -> Vec<(PathBuf, FileLanguage)> {
     let span = tracing::debug_span!(
         "walk_source_files",
         stage = "vfs_scan",
@@ -55,6 +73,13 @@ pub(crate) fn walk_source_files(
         .into_iter()
         .filter_entry(|entry| {
             vlie_common::cancellation::checkpoint();
+            if entry.depth() > 0 && entry.file_type().is_dir() {
+                if let Some(reader) = prune_reader
+                    && reader.prunes(entry.path())
+                {
+                    return false;
+                }
+            }
             // Only a `src/main` or `src/test` the walk reaches below its
             // own root counts: the root is a directory the build or the
             // convention named as sources, and a synced module can itself
@@ -122,31 +147,41 @@ pub(crate) fn walk_source_files(
 /// omitting paths absent at the ref when `overlay` is present.
 pub(super) fn walk_source_files_with_overlay(
     root: &Path,
+    prune_reader: Option<&vlie_vfs::DiskReader>,
     unread: &mut Vec<PathBuf>,
     overlay: Option<&VirtualRefOverlay<'_>>,
 ) -> Vec<(PathBuf, FileLanguage)> {
     let Some(overlay) = overlay else {
-        return walk_source_files(root, unread);
+        return walk_source_files_inner(root, prune_reader, unread);
     };
     let mut files = if root.is_dir() {
-        walk_source_files(root, unread)
+        walk_source_files_inner(root, prune_reader, unread)
     } else {
         Vec::new()
     };
     files.retain(|(path, _)| !overlay.removed.contains(path));
-    let present: FxHashSet<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
-    for path in overlay.files.keys() {
-        let Ok(relative) = path.strip_prefix(root) else {
-            continue;
-        };
-        if present.contains(path) || !crate::layout::walked_below(relative) {
-            continue;
-        }
-        if let Some(language) = crate::layout::walked_language(path) {
-            files.push((path.clone(), language));
-        }
+    if overlay.files.is_empty() {
+        return files;
     }
-    files.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    let additions: Vec<(PathBuf, FileLanguage)> = {
+        let present: FxHashSet<&Path> = files.iter().map(|(path, _)| path.as_path()).collect();
+        overlay
+            .files
+            .keys()
+            .filter_map(|path| {
+                let relative = path.strip_prefix(root).ok()?;
+                if present.contains(path.as_path()) || !crate::layout::walked_below(relative) {
+                    return None;
+                }
+                let language = crate::layout::walked_language(path)?;
+                Some((path.clone(), language))
+            })
+            .collect()
+    };
+    if !additions.is_empty() {
+        files.extend(additions);
+        files.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    }
     files
 }
 

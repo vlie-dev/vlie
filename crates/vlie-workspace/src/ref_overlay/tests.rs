@@ -469,3 +469,49 @@ fn ref_overlay_does_not_alias_working_tree_symlink() {
         vec![canonical.join("a/Real.java"), canonical.join("z/Link.java")]
     );
 }
+
+#[test]
+fn working_tree_snapshot_skips_unloaded_lazy_files() {
+    use vlie_salsa::{Db, Durability, VfsChange, apply_vfs_changes};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(root.join("Loaded.java"), "class Loaded {}\n").unwrap();
+    std::fs::write(root.join("Lazy.java"), "class Lazy {}\n").unwrap();
+
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let canonical = root.canonicalize().unwrap();
+    let loaded_id = vfs.intern_file(canonical.join("Loaded.java"), vlie_vfs::FileLanguage::Java);
+    let lazy_id = vfs.intern_file(canonical.join("Lazy.java"), vlie_vfs::FileLanguage::Java);
+    vfs.load_file(loaded_id).unwrap();
+
+    apply_vfs_changes(
+        &mut db,
+        &[
+            VfsChange::create(
+                loaded_id,
+                vfs.content(loaded_id),
+                vlie_common::Language::Java,
+                vlie_common::logical_path(&canonical.join("Loaded.java")),
+                Durability::MEDIUM,
+            ),
+            VfsChange::create(
+                lazy_id,
+                Arc::from("class Lazy {}\n"),
+                vlie_common::Language::Java,
+                vlie_common::logical_path(&canonical.join("Lazy.java")),
+                Durability::MEDIUM,
+            ),
+        ],
+    );
+    let ws = vlie_salsa::Workspace::new(&db, Arc::from([loaded_id, lazy_id]));
+    db.set_workspace(ws);
+
+    let snapshot = WorkingTreeSnapshot::from_workspace(&db, &vfs);
+    assert!(snapshot.get(&canonical.join("Loaded.java")).is_some());
+    assert!(
+        snapshot.get(&canonical.join("Lazy.java")).is_none(),
+        "unloaded lazy file must be skipped by WorkingTreeSnapshot"
+    );
+}

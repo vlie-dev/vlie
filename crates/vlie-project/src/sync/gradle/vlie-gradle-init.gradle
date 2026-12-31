@@ -1563,8 +1563,9 @@ def vlieAndroidPlatform = { proj, androidExt ->
     for (key in ['compileSdk', 'compileSdkVersion']) {
         try {
             def value = androidExt."$key"
-            if (value != null) {
-                sdk = value.toString()
+            def trimmed = value != null ? value.toString().trim() : ''
+            if (!trimmed.isEmpty()) {
+                sdk = trimmed
                 break
             }
         } catch (Exception ignored) {
@@ -1573,6 +1574,8 @@ def vlieAndroidPlatform = { proj, androidExt ->
     def platform = sdk == null ? null : (sdk.startsWith('android-') ? sdk : "android-${sdk}")
     def files = [] as LinkedHashSet
     def missing = false
+    def missingOther = false
+    def missingOtherFile = null
     def hasPlatform = { files.any { it.name == 'android.jar' } }
     def needsPlatform = { platform != null && !hasPlatform() }
     def readBoot = { read ->
@@ -1582,6 +1585,10 @@ def vlieAndroidPlatform = { proj, androidExt ->
                     files << f
                 } else {
                     missing = true
+                    if (f.name != 'android.jar') {
+                        missingOther = true
+                        missingOtherFile = missingOtherFile ?: f.name
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -1591,6 +1598,8 @@ def vlieAndroidPlatform = { proj, androidExt ->
     readBoot { proj.tasks.findByName("compile${selectedVariantName.capitalize()}JavaWithJavac")?.options?.bootstrapClasspath?.files }
     if (files.isEmpty() || missing || needsPlatform()) {
         missing = false
+        missingOther = false
+        missingOtherFile = null
         readBoot { androidExt.bootClasspath }
     }
     if (files.isEmpty() || missing || needsPlatform()) {
@@ -1612,13 +1621,21 @@ def vlieAndroidPlatform = { proj, androidExt ->
             def jar = new File(proj.rootProject.file(sdkHome), "platforms/${platform}/android.jar")
             if (jar.isFile()) {
                 files << jar
-                missing = false
+                missing = missingOther
             }
         }
     }
-    def unavailable = missing || needsPlatform()
+    def unavailable = missing || needsPlatform() || files.isEmpty()
+    def unavailableReason = null
+    if (unavailable) {
+        if (!needsPlatform() && !files.isEmpty() && missingOtherFile) {
+            unavailableReason = "Android boot classpath archive ${missingOtherFile} unavailable".toString()
+        } else {
+            unavailableReason = "Android SDK ${platform ?: 'boot classpath'} unavailable".toString()
+        }
+    }
     [variant: chosenVariant, variantName: selectedVariantName, files: files,
-        unavailable: unavailable ? "Android SDK ${platform ?: 'boot classpath'} unavailable".toString() : null]
+        unavailable: unavailableReason]
 }
 
 // Extract just the variant that supplies the Android compilation.
@@ -2076,22 +2093,32 @@ allprojects {
                         }
                     }
                 }
+                def ownIntermediates = p.extensions.findByName('android') != null ?
+                    vlieNormalized(new File(p.buildDir, 'intermediates')) : null
+                def ownJarTasks = [] as HashSet
+                if (p.plugins.hasPlugin('java') && p.hasProperty('sourceSets')) {
+                    inspect { p.sourceSets.each { ownJarTasks << it.jarTaskName } }
+                }
+                if (kotlin != null && kotlin.hasProperty('targets')) {
+                    inspect {
+                        kotlin.targets.each { t ->
+                            if (t.hasProperty('artifactsTaskName') && t.artifactsTaskName) {
+                                ownJarTasks << t.artifactsTaskName
+                            }
+                        }
+                    }
+                }
                 def isOwnCompilationArchive = { proj, producer ->
                     if (producer.project != proj) return false
-                    if (proj.extensions.findByName('android') != null) {
-                        def intermediates = vlieNormalized(new File(proj.buildDir, 'intermediates'))
+                    if (ownIntermediates != null) {
                         def outs = producer.outputs.files.files
                         if (!outs.isEmpty() &&
-                                outs.every { vlieNormalized(it).startsWith(intermediates) } &&
+                                outs.every { vlieNormalized(it).startsWith(ownIntermediates) } &&
                                 !vlieCompilesNothing(producer)) {
                             return true
                         }
                     }
-                    if (proj.plugins.hasPlugin('java') && proj.hasProperty('sourceSets')) {
-                        def jarTasks = proj.sourceSets.collect { it.jarTaskName } as Set
-                        if (jarTasks.contains(producer.name)) return true
-                    }
-                    false
+                    ownJarTasks.contains(producer.name)
                 }
                 compiles.each { compile ->
                     def tasks = [] as LinkedHashSet
@@ -3929,22 +3956,40 @@ allprojects {
                         (readsModuleClasspath || module.source_roots.any { it.language != null })) {
                     try {
                         // Lenient, so one dependency that doesn't resolve, or
-                        // ships no sources, leaves the others theirs.
+                        // ships no sources, leaves the others theirs. Skip
+                        // internal project deps and GAVs whose source_path is
+                        // already populated.
                         def artifacts = sourceConf.resolvedConfiguration.lenientConfiguration.artifacts
-                        def sourceDeps = artifacts.collect { art ->
-                            def mid = art.moduleVersion.id
-                            "${mid.group}:${mid.name}:${mid.version}:sources"
+                        def seenInProject = [] as HashSet
+                        def createdDeps = []
+                        artifacts.each { art ->
+                            if (art.id?.componentIdentifier instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier) {
+                                return
+                            }
+                            def mid = art.moduleVersion?.id
+                            if (!mid || !mid.group || !mid.name || !mid.version) {
+                                return
+                            }
+                            def gav = "${mid.group}:${mid.name}:${mid.version}".toString()
+                            def pooled = jarById[gav]
+                            if (!pooled || pooled.source_path || !seenInProject.add(gav)) {
+                                return
+                            }
+                            try {
+                                createdDeps << proj.dependencies.create("${gav}:sources")
+                            } catch (Exception ignored) {
+                            }
                         }
-                        def detached = proj.configurations.detachedConfiguration(
-                            *sourceDeps.collect { proj.dependencies.create(it) }
-                        )
-                        detached.transitive = false
-                        detached.resolvedConfiguration.lenientConfiguration.artifacts.each { art ->
-                            def mid = art.moduleVersion.id
-                            def gav = "${mid.group}:${mid.name}:${mid.version}"
-                            def pooled = jarById[gav.toString()]
-                            if (pooled) {
-                                pooled.source_path = art.file.absolutePath
+                        if (!createdDeps.isEmpty()) {
+                            def detached = proj.configurations.detachedConfiguration(*createdDeps)
+                            detached.transitive = false
+                            detached.resolvedConfiguration.lenientConfiguration.artifacts.each { art ->
+                                def mid = art.moduleVersion.id
+                                def gav = "${mid.group}:${mid.name}:${mid.version}".toString()
+                                def pooled = jarById[gav]
+                                if (pooled) {
+                                    pooled.source_path = art.file.absolutePath
+                                }
                             }
                         }
                     } catch (Exception ignored) {

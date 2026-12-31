@@ -13,10 +13,12 @@ use vlie_common::ContentHash;
 
 use super::apply::stage_backups_and_manifest;
 use super::fs_ops::{
-    atomic_rename, open_create_new, open_exclusive_temp, sibling_temp_path, write_and_sync_temp,
+    atomic_move_new, atomic_rename, open_create_new, open_exclusive_temp, sibling_temp_path,
+    write_and_sync_temp,
 };
 use super::manifest::{
-    Manifest, generate_run_id, init_run_dir, read_manifest, write_manifest_and_flush_tree,
+    Manifest, ManifestEntry, generate_run_id, init_run_dir, read_manifest,
+    write_manifest_and_flush_tree,
 };
 use super::preflight::preflight_checks;
 use super::{
@@ -728,4 +730,185 @@ fn the_manifest_has_the_permissions_of_a_new_file() {
         permissions(&run.join("manifest.json")),
         permissions(&ordinary)
     );
+}
+
+#[test]
+fn rejects_non_canonical_duplicate_paths_across_batch_operations() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let a = root.join("src/A.java");
+    let a_dot = root.join("src/./A.java");
+    let dest = root.join("src/B.java");
+    write_file(&a, "class A {}");
+    let hash = ContentHash::of("class A {}");
+    let opts = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+
+    let replace_and_delete = WriteBatch {
+        replacements: vec![FileReplacement::new(&a, hash, "class A { int x; }")],
+        deletes: vec![FileDelete::new(&a_dot, hash)],
+        ..WriteBatch::default()
+    };
+    assert!(matches!(
+        unchecked_write(root, &replace_and_delete, &opts),
+        Err(WriteError::InvalidBatch { .. })
+    ));
+
+    let dup_replace = WriteBatch {
+        replacements: vec![
+            FileReplacement::new(&a, hash, "class A { int x; }"),
+            FileReplacement::new(&a_dot, hash, "class A { int y; }"),
+        ],
+        ..WriteBatch::default()
+    };
+    assert!(matches!(
+        unchecked_write(root, &dup_replace, &opts),
+        Err(WriteError::InvalidBatch { .. })
+    ));
+    assert_eq!(read_text(&a), "class A {}");
+
+    // Replace + move with differently spelled paths for the same file succeeds
+    // and shares one canonical backup snapshot.
+    let replace_and_move = WriteBatch {
+        replacements: vec![FileReplacement::new(&a, hash, "class B {}")],
+        moves: vec![FileMove::new(&a_dot, &dest, hash)],
+        ..WriteBatch::default()
+    };
+    unchecked_write(root, &replace_and_move, &opts).unwrap();
+    assert!(!a.exists());
+    assert_eq!(read_text(&dest), "class B {}");
+}
+
+#[test]
+fn restore_rejects_tampered_manifest_escape_and_bad_backup_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("ws");
+    let outside = dir.path().join("outside.java");
+    fs::create_dir_all(&root).unwrap();
+    write_file(&outside, "class Outside {}");
+    let inside = root.join("src/A.java");
+    write_file(&inside, "class A {}");
+
+    // Tampered manifest with path escaping workspace root.
+    let run_escape = generate_run_id();
+    let rdir_escape = init_run_dir(&root, &run_escape).unwrap();
+    let manifest_escape = Manifest {
+        run_id: run_escape.clone(),
+        entries: vec![ManifestEntry::Create {
+            path: root.join("../outside.java"),
+            written_hash: ContentHash::of("class Outside {}"),
+            encoding: "utf-8".to_string(),
+        }],
+    };
+    write_manifest_and_flush_tree(&root, &rdir_escape, &manifest_escape, &mut NoFault).unwrap();
+    assert!(matches!(
+        restore(&root, &run_escape),
+        Err(WriteError::Io { .. })
+    ));
+    assert_eq!(read_text(&outside), "class Outside {}");
+    discard(&root, &run_escape).unwrap();
+
+    // Tampered manifest with traversal in backup name.
+    let run_bak = generate_run_id();
+    let rdir_bak = init_run_dir(&root, &run_bak).unwrap();
+    let manifest_bak = Manifest {
+        run_id: run_bak.clone(),
+        entries: vec![ManifestEntry::Replace {
+            path: inside.clone(),
+            original_hash: ContentHash::of("class A {}"),
+            written_hash: ContentHash::of("class A { int x; }"),
+            backup: "../outside.java".to_string(),
+            temp_path: sibling_temp_path(&inside).unwrap(),
+            encoding: "utf-8".to_string(),
+        }],
+    };
+    write_manifest_and_flush_tree(&root, &rdir_bak, &manifest_bak, &mut NoFault).unwrap();
+    assert!(matches!(
+        restore(&root, &run_bak),
+        Err(WriteError::Io { .. })
+    ));
+    discard(&root, &run_bak).unwrap();
+}
+
+#[test]
+fn restore_spares_move_conflict_even_when_hashes_match_and_normalizes_manifest_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let from = root.join("src/From.java");
+    let to = root.join("src/To.java");
+    write_file(&from, "class From {}");
+    let hash = ContentHash::of("class From {}");
+
+    // 1. REQ-0648: When both `from` and `to` exist, `restore` treats it as a
+    // conflict and deletes neither file even if both hashes match the manifest.
+    let run_id = generate_run_id();
+    let rdir = init_run_dir(root, &run_id).unwrap();
+    let manifest = Manifest {
+        run_id: run_id.clone(),
+        entries: vec![ManifestEntry::Move {
+            from: from.clone(),
+            to: to.clone(),
+            original_hash: hash,
+            written_hash: hash,
+            backup: "backup-0".to_string(),
+            encoding: "utf-8".to_string(),
+        }],
+    };
+    write_file(&to, "class From {}");
+    write_manifest_and_flush_tree(root, &rdir, &manifest, &mut NoFault).unwrap();
+
+    let outcome = restore(root, &run_id).unwrap();
+    assert!(outcome.restored.is_empty(), "{outcome:?}");
+    assert_eq!(outcome.skipped, vec![from.clone(), to.clone()]);
+    assert_eq!(read_text(&from), "class From {}");
+    assert_eq!(read_text(&to), "class From {}");
+    discard(root, &run_id).unwrap();
+    fs::remove_file(&to).unwrap();
+
+    // 2. Replace + Move of one file spelled differently (`src/./From.java`)
+    // records canonical paths in the manifest so interrupted recovery before
+    // the move matches Replace and Move entries and restores `from` cleanly.
+    let from_dot = root.join("src/./From.java");
+    let batch = WriteBatch {
+        replacements: vec![FileReplacement::new(&from, hash, "class Replaced {}")],
+        moves: vec![FileMove::new(&from_dot, &to, hash)],
+        ..WriteBatch::default()
+    };
+    let prepared = preflight_checks(
+        root,
+        &batch,
+        &WriteOptions {
+            allow_dirty: true,
+            ..WriteOptions::default()
+        },
+    )
+    .unwrap();
+    let run2 = generate_run_id();
+    let rdir2 = init_run_dir(root, &run2).unwrap();
+    let _m =
+        stage_backups_and_manifest(root, &rdir2, &run2, &batch, &prepared, &mut NoFault).unwrap();
+    // Simulate crash right after Replace finished and before Move executed.
+    write_file(&from, "class Replaced {}");
+
+    let outcome2 = restore(root, &run2).unwrap();
+    assert!(outcome2.skipped.is_empty(), "{outcome2:?}");
+    assert_eq!(read_text(&from), "class From {}");
+    assert!(!to.exists());
+    assert!(list_unfinished_runs(root).unwrap().is_empty());
+}
+
+#[test]
+fn atomic_move_new_refuses_existing_destination_without_overwriting() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src.java");
+    let dst = dir.path().join("dst.java");
+    write_file(&src, "class Src {}");
+    write_file(&dst, "class Dst {}");
+
+    let err = atomic_move_new(&src, &dst).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(read_text(&src), "class Src {}");
+    assert_eq!(read_text(&dst), "class Dst {}");
 }

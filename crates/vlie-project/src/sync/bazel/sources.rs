@@ -19,7 +19,14 @@ use crate::sync::options::SyncError;
 /// Directory under the workspace root where Bazel generated JVM sources,
 /// unpacked `.srcjar` files, and external-repo sources are materialized so
 /// source roots stay workspace-relative (REQ-8721, REQ-9520).
-pub(super) const GENERATED_DIR: &str = ".vlie/bazel-gen";
+const GENERATED_DIR: &str = ".vlie/bazel-gen";
+
+/// Maximum decompressed bytes per generated `.srcjar` entry (32 MiB) to guard
+/// against zip bombs.
+const MAX_SRCJAR_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
+/// Maximum prefix length in `target_gen_dir_name` so `prefix_<8-hex>` stays
+/// well below the 255-byte filesystem component limit.
+const MAX_TARGET_DIR_PREFIX_LEN: usize = 120;
 
 static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -36,6 +43,7 @@ fn target_gen_dir_name(label: &str) -> String {
                 '_'
             }
         })
+        .take(MAX_TARGET_DIR_PREFIX_LEN)
         .collect();
     let hash = blake3::hash(label.as_bytes()).to_hex();
     let prefix = if sanitized.is_empty() {
@@ -210,7 +218,7 @@ fn unpack_srcjar(
         ))
     })?;
     for idx in 0..archive.len() {
-        let mut entry = archive.by_index(idx).map_err(|err| {
+        let entry = archive.by_index(idx).map_err(|err| {
             SyncError::ParseError(format!(
                 "failed to read entry {idx} in {}: {err}",
                 jar_path.display()
@@ -234,7 +242,16 @@ fn unpack_srcjar(
             fs::create_dir_all(parent)?;
         }
         let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes)?;
+        entry
+            .take(MAX_SRCJAR_ENTRY_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_SRCJAR_ENTRY_BYTES {
+            return Err(SyncError::ParseError(format!(
+                "generated srcjar entry {name} in {} exceeds {} byte limit",
+                jar_path.display(),
+                MAX_SRCJAR_ENTRY_BYTES
+            )));
+        }
         fs::write(&dest, bytes)?;
         let rel_str = slash_string(&rel_file);
         if seen.insert(rel_str.clone()) {
@@ -357,12 +374,16 @@ pub(super) fn build_target_sources(
 
     let mut source_roots = Vec::new();
     let mut comp_source_roots = Vec::new();
+    let normalized_local: Vec<PathBuf> = local_srcs
+        .iter()
+        .filter_map(|src| safe_relative_path(&src.path))
+        .collect();
     for root_path in &hand_roots {
         for language in source_languages(
-            local_srcs
+            normalized_local
                 .iter()
-                .map(|src| src.path.as_str())
-                .filter(|path| root_path == "." || Path::new(path).starts_with(root_path)),
+                .filter(|path| root_path == "." || path.starts_with(root_path))
+                .filter_map(|path| path.to_str()),
         ) {
             source_roots.push(SourceRootConfig {
                 path: root_path.clone(),
@@ -471,8 +492,12 @@ impl StagingDirGuard {
             return Err(err.into());
         }
         self.committed = true;
-        if had_live {
-            fs::remove_dir_all(&backup_dir)?;
+        if had_live && let Err(err) = fs::remove_dir_all(&backup_dir) {
+            tracing::warn!(
+                path = %backup_dir.display(),
+                error = %err,
+                "failed to remove previous Bazel generated-source backup after swap"
+            );
         }
         Ok(())
     }

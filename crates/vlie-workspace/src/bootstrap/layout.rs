@@ -116,14 +116,14 @@ impl SourceLayout {
             return true;
         }
         let mut unread = Vec::new();
-        let paths = self.order.candidate_paths(&mut unread);
+        let paths = self.order.candidate_paths(&snapshot.reader, &mut unread);
         if unread.iter().any(|path| !snapshot.reader.prunes(path)) {
             return true;
         }
         if paths.len() != self.candidates.len() || !paths.iter().eq(self.candidates.keys()) {
             return true;
         }
-        let known: BTreeMap<_, _> = snapshot
+        let known: rustc_hash::FxHashMap<_, _> = snapshot
             .files
             .iter()
             .filter_map(|file| {
@@ -314,8 +314,57 @@ impl SourceLayout {
         })
     }
 
-    pub(crate) fn position(&self, vfs: &Vfs, files: &[FileId], file: FileId) -> usize {
-        self.order.position(vfs, files, file)
+    pub(crate) fn insert_files(&self, vfs: &Vfs, files: &mut Vec<FileId>, added: &[FileId]) {
+        if added.is_empty() {
+            return;
+        }
+        let mut present: rustc_hash::FxHashSet<FileId> = files.iter().copied().collect();
+        let mut new_entries: Vec<(FileId, Option<_>)> = Vec::new();
+        for &file in added {
+            if present.insert(file) {
+                new_entries.push((file, self.order.order(vfs, file)));
+            }
+        }
+        if new_entries.is_empty() {
+            return;
+        }
+        if new_entries.len() == 1 {
+            let (file, _) = new_entries[0];
+            let at = self.order.position(vfs, files, file);
+            files.insert(at, file);
+            return;
+        }
+        // Sort only the new additions using their precomputed order keys so
+        // existing members (including compilation views and provisional
+        // arrivals) retain their relative order.
+        new_entries.sort_by(|(_, oa), (_, ob)| match (oa, ob) {
+            (Some(a), Some(b)) => a.cmp(b),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+        let existing_keys: Vec<_> = files.iter().map(|&f| self.order.order(vfs, f)).collect();
+        let mut merged = Vec::with_capacity(files.len() + new_entries.len());
+        let mut new_iter = new_entries.into_iter().peekable();
+        for (&existing, existing_key) in files.iter().zip(existing_keys) {
+            while let Some(&(_, ref new_key)) = new_iter.peek() {
+                let insert_before = match (new_key, &existing_key) {
+                    (Some(nk), Some(ek)) => ek > nk,
+                    (Some(_), None) => true,
+                    (None, _) => false,
+                };
+                if insert_before {
+                    if let Some((file, _)) = new_iter.next() {
+                        merged.push(file);
+                    }
+                } else {
+                    break;
+                }
+            }
+            merged.push(existing);
+        }
+        merged.extend(new_iter.map(|(file, _)| file));
+        *files = merged;
     }
 
     /// The module this root's layout claims for `path` (a canonical path):
