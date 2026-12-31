@@ -70,6 +70,7 @@ pub(crate) fn run(args: DeltaArgs) -> Result<()> {
     let record = Record {
         kind: "delta".to_string(),
         label: args.label.unwrap_or_else(|| "delta".to_string()),
+        gated: false,
         conditions: Conditions::current(&super::probe::own_profile(), None, false),
         projects: vec![ProjectRecord {
             language: None,

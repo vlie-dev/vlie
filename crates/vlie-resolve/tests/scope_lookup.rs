@@ -1,11 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Process-isolated work-counter benchmark for REQ-7424 and REQ-8554.
+//! The counted work of name lookup (REQ-7424, REQ-8554, REQ-2508).
+//!
+//! The work counters are process-wide, so these tests run as their own binary
+//! and one at a time, where no other test can raise a count meanwhile.
 
-use vlie_hir::{Expr, FunctionLoc, ItemLoc, function_body};
-use vlie_resolve::{Namespace, ResolvedName, WrittenFacts, resolve_name_in_body, visible_names_at};
+use vlie_test_support as _;
+
+use parking_lot::Mutex;
+use vlie_hir::{BodyWithSourceMap, Expr, FunctionLoc, ItemLoc, ScopeIdx, function_body};
+use vlie_resolve::{
+    CompletionCandidateKind, Namespace, ResolvedName, WrittenFacts, file_import_map,
+    resolve_name_in_body, visible_names_at,
+};
 use vlie_salsa::TestDb;
+
+/// Held by each test while it reads the counters.
+static COUNTERS: Mutex<()> = Mutex::new(());
 
 #[derive(Debug)]
 struct Work {
@@ -97,6 +109,7 @@ fn measure(n: usize) -> Work {
 
 #[test]
 fn doubling_the_body_keeps_lookup_work_linear() {
+    let _counters = COUNTERS.lock();
     let small = measure(256);
     let large = measure(512);
     for (n, work) in [(256, &small), (512, &large)] {
@@ -109,4 +122,118 @@ fn doubling_the_body_keeps_lookup_work_linear() {
         large.probes <= 2 * small.probes + 8,
         "{small:?} vs {large:?}"
     );
+}
+
+fn path_expr_scope<'db>(bws: &BodyWithSourceMap<'db>, ident: &str) -> ScopeIdx<'db> {
+    bws.body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| match expr {
+            Expr::Path(p) if p.segments.first().is_some_and(|s| s.as_str() == ident) => Some(
+                bws.scopes
+                    .expr_scopes
+                    .get(&id)
+                    .copied()
+                    .unwrap_or(bws.scopes.root),
+            ),
+            _ => None,
+        })
+        .expect("expected path expression for identifier")
+}
+
+fn resolve_type<'db>(
+    db: &'db TestDb,
+    map: &vlie_resolve::FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    resolve_name_in_body(
+        db.db(),
+        map,
+        func,
+        body,
+        scope,
+        name,
+        Namespace::Type,
+        &WrittenFacts,
+    )
+}
+
+#[test]
+fn negative_dependency_invalidates_scope_answers_memo_when_new_file_is_added() {
+    let _counters = COUNTERS.lock();
+    let mut db = TestDb::new();
+    let (j_sf, _) = db.add_java("package p; class User { void m() { Object x = Added; } }");
+    let (k_sf, _) = db.add_kotlin("package p\nfun use() { val x = Added }");
+    db.seal_workspace();
+
+    let nonlocal_lookups = || work().layers;
+
+    // Query at the actual `Expr::Path("Added")` scope so `scope_answers` holds
+    // the negative entry in both Java and Kotlin, and verify the second lookup
+    // hits the memo (zero additional `nonlocal_lookups`).
+    for (label, sf) in [("Java", j_sf), ("Kotlin", k_sf)] {
+        let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+        let bws = function_body(db.db(), func);
+        let map = file_import_map(db.db(), sf);
+        let scope = path_expr_scope(&bws, "Added");
+
+        let before = nonlocal_lookups();
+        assert!(resolve_type(&db, &map, func, &bws, scope, "Added").is_empty());
+        let after_first = nonlocal_lookups();
+        assert!(
+            after_first > before,
+            "{label}: first lookup should populate scope_answers"
+        );
+        assert!(resolve_type(&db, &map, func, &bws, scope, "Added").is_empty());
+        let after_second = nonlocal_lookups();
+        assert_eq!(
+            after_second, after_first,
+            "{label}: second lookup at Expr::Path scope must hit memoized scope_answers"
+        );
+        assert!(
+            !visible_names_at(
+                db.db(),
+                func,
+                scope,
+                Namespace::Type,
+                Some("Added"),
+                &WrittenFacts
+            )
+            .iter()
+            .any(|c| c.name == "Added")
+        );
+    }
+
+    db.add_java("package p; public class Added {}");
+    db.seal_workspace();
+
+    for (label, sf) in [("Java", j_sf), ("Kotlin", k_sf)] {
+        let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+        let bws = function_body(db.db(), func);
+        let map = file_import_map(db.db(), sf);
+        let scope = path_expr_scope(&bws, "Added");
+        assert!(
+            matches!(
+                resolve_type(&db, &map, func, &bws, scope, "Added").as_slice(),
+                [ResolvedName::Type(_)]
+            ),
+            "{label}: memoized negative scope_answers must invalidate after adding file"
+        );
+        assert!(
+            visible_names_at(
+                db.db(),
+                func,
+                scope,
+                Namespace::Type,
+                Some("Added"),
+                &WrittenFacts,
+            )
+            .iter()
+            .any(|c| c.name == "Added" && matches!(c.kind, CompletionCandidateKind::Type(_))),
+            "{label}: visible_names_in_scope must invalidate after adding file"
+        );
+    }
 }

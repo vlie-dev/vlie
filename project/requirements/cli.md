@@ -1084,7 +1084,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   crates/vlied/tests/it/script.rs, crates/vlied/src/transaction.rs,
   crates/vlie-common/src/path.rs,
   crates/vlie-workspace/src/write/tests.rs,
-  crates/vlie-workspace/tests/write.rs, tests/it/daemon/mcp.rs,
+  crates/vlie-workspace/tests/it/write.rs, tests/it/daemon/mcp.rs,
   tests/it/daemon/address/mcp.rs,
   crates/vlied/src/workspace_session/script/tests/gate.rs,
   crates/vlied/src/refactor.rs, tests/it/unsaved_buffers.rs]
@@ -1323,7 +1323,7 @@ baseline path MUST be relative to the workspace root.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/download.rs,
-  crates/vlie-corpus/tests/cli.rs]
+  crates/vlie-corpus/tests/it/cli.rs]
 
 The check-corpus harness MUST download its real-world projects from
 GitHub into cache directories under the workspace root.
@@ -1369,7 +1369,7 @@ level with `--verbose`.
   crates/vlie-testsuite/tests/counts.rs,
   crates/vlie-salsa/src/inputs.rs,
   crates/vlie-analysis/src/driver/pool.rs,
-  crates/vlie-analysis/tests/jobs_invariance.rs]
+  crates/vlie-analysis/tests/it/jobs_invariance.rs]
 
 Tracing spans carrying file, function, and query fields SHOULD cover
 each major analysis stage (project detection, workspace bootstrap, VFS

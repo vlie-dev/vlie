@@ -8,6 +8,9 @@ repository.workspace = true
 publish.workspace = true
 description = "Downloads the upstream corpora and checks Vlie against them"
 
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
 [lib]
 path = "src/lib.rs"
 

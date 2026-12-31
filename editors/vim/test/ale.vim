@@ -112,6 +112,26 @@ function! s:Units() abort
 
     " The root is the project directory, a path with a space in it.
     call s:Equal(g:vlie_fixture, ale#vlie#FindProjectRoot(l:buffer), 'the project root is the .vlie.toml directory')
+
+    " Without a build file it is the repository, whose `.git` can be a file, and
+    " without a repository the file's directory.
+    let l:scratch = resolve(tempname())
+    call mkdir(l:scratch . '/repository/.git', 'p')
+    call mkdir(l:scratch . '/repository/src', 'p')
+    call mkdir(l:scratch . '/worktree/src', 'p')
+    call mkdir(l:scratch . '/plain/src', 'p')
+    call writefile(['gitdir: elsewhere'], l:scratch . '/worktree/.git')
+    for [l:file, l:root] in [
+    \   ['repository/src/App.java', 'repository'],
+    \   ['worktree/src/App.java', 'worktree'],
+    \   ['plain/src/App.java', 'plain/src'],
+    \]
+        let l:outside = bufadd(l:scratch . '/' . l:file)
+        call s:Equal(l:scratch . '/' . l:root, ale#vlie#FindProjectRoot(l:outside), 'the project root of ' . l:file)
+        execute 'bwipeout ' . l:outside
+    endfor
+    call delete(l:scratch, 'rf')
+
     let l:command = ale#vlie#CheckCommand(l:buffer)
     call s:Check(l:command =~# '%e check --format json --quiet --limit 0 ', 'the command runs vlie check as JSON, unlimited', l:command)
     let g:ale_vlie_check_options = '--limit=5'

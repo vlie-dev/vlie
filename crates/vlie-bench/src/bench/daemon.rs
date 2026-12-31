@@ -176,6 +176,7 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
     let record = Record {
         kind: "daemon".into(),
         label: "daemon".into(),
+        gated: false,
         conditions,
         projects: records,
     };

@@ -12,25 +12,25 @@ run = "cargo fmt --check"
 [tasks.lint]
 description = "Lint the crate for wasm32-wasip2, failing on any warning"
 depends = ["target"]
-run = "cargo clippy --target wasm32-wasip2 --all-targets -- -D warnings"
+run = "cargo clippy --locked --target wasm32-wasip2 --all-targets -- -D warnings"
 
 [tasks.test]
 description = "Run the crate's unit tests and the parity check's tests"
 run = [
-  "cargo test",
-  "cargo test --manifest-path {{config_root}}/../../Cargo.toml -p vlie-xtask check_zed",
+  "cargo test --locked",
+  "cargo test --locked --manifest-path {{config_root}}/../../Cargo.toml -p vlie-xtask check_zed",
 ]
 
 [tasks.parity]
 description = "Check the grammar pins and the version against the repository"
 dir = "{{config_root}}/../.."
-run = "cargo xtask check-zed"
+run = "{{vars.xtask}} check-zed"
 
 [tasks.build]
 description = "Compile the extension to wasm32-wasip2 with no warnings"
 depends = ["target"]
 env = { RUSTFLAGS = "-D warnings" }
-run = "cargo build --release --target wasm32-wasip2"
+run = "cargo build --locked --release --target wasm32-wasip2"
 
 [tasks.ci]
 description = "Run every stage the Zed extension's CI job runs"

@@ -8,6 +8,9 @@ repository.workspace = true
 description = "Theme-organized gold test suite for the Vlie platform — full-pipeline diagnostics and structure"
 publish.workspace = true
 
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
 [lints]
 workspace = true
 
@@ -17,6 +20,7 @@ serde_json = "1"
 tempfile = "3"
 
 [dev-dependencies]
+vlie-test-support = { path = "../vlie-test-support" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-def = { path = "../vlie-def" }
 vlie-hir = { path = "../vlie-hir" }

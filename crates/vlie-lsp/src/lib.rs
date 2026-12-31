@@ -89,6 +89,9 @@
 //! | An accepted build change checks trust again when the prompt is answered. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::an_accepted_build_change_does_not_sync_after_trust_revocation` |
 //! | Directory file operations settle before later editor requests compute results. | concurrency or cancellation | REQ-9868 | `tests/it/session.rs::directory_file_operations_settle_before_the_next_request` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod actions;
 pub mod assist;
 pub mod bridge;

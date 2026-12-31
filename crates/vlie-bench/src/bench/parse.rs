@@ -397,6 +397,7 @@ fn run_in(args: ParseArgs, workspace_root: &Path) -> Result<PathBuf> {
         label: args
             .label
             .unwrap_or_else(|| format!("parse-{}-{}", language.display_name(), args.mode.label())),
+        gated: false,
         conditions,
         projects: vec![ProjectRecord {
             language: None,

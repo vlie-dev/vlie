@@ -74,7 +74,7 @@ project-model Salsa input for the file it checks, not a global constant.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/old_kotlin_libraries.rs]
+- tests: [crates/vlie-analysis/tests/it/old_kotlin_libraries.rs]
 
 The oldest supported Kotlin language version MUST NOT limit the compiled
 libraries Vlie reads. Class files, `@Metadata` annotations and
@@ -92,7 +92,7 @@ old.
   crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/maven/pom_tests.rs,
   crates/vlie-salsa/src/kotlinc_options.rs,
-  crates/vlie-workspace/tests/kotlin_compilations.rs]
+  crates/vlie-workspace/tests/it/kotlin_compilations.rs]
 
 The project model MUST record the version of the Kotlin compiler that
 builds each module of a Gradle or Maven project, from the Kotlin plugin

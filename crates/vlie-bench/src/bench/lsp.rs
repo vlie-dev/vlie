@@ -36,7 +36,7 @@ use serde_json::{Value, json};
 use super::budgets::Budget;
 use super::keystroke::keystroke_line;
 use super::probe;
-use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+use super::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
 use crate::facts;
 use crate::facts::positions::Site;
 use crate::facts::schema::Pos;
@@ -53,8 +53,15 @@ use sample::{FAILED_LOOKUPS, PRIVATE_REFERENCES, Sampled};
 pub(crate) use sources::measured_file;
 use sources::{Gaps, measured_file_up_to};
 
+/// The budget of a count of failures: none.
+const NO_ERRORS: Bound = Bound::at_most(0.0);
+
 /// How long one request may take before the session fails.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// The keystrokes timed in one run. From 20 samples on, a p95 is below the
+/// slowest sample's rank, so one outlier doesn't decide it (REQ-3949).
+const KEYSTROKES: usize = 25;
 
 /// Largest document covered by the formatting goal (REQ-3902).
 const SHORT_DOCUMENT_LINES: usize = 1000;
@@ -116,35 +123,26 @@ impl Class {
         }
     }
 
-    /// The budget in seconds; the workspace class streams and has none.
-    fn budget(self) -> Option<f64> {
+    /// The p95's budget; the workspace class streams and has none.
+    fn budget(self) -> Option<Bound> {
         match self {
-            Class::Syntax => Some(Budget::Syntax.seconds()),
-            Class::PrivateReferences => Some(Budget::PrivateReferences.seconds()),
-            Class::Formatting => Some(Budget::Formatting.seconds()),
-            Class::Semantics => Some(Budget::Semantics.seconds()),
-            Class::Typing => Some(Budget::Typing.seconds()),
+            Class::Syntax => Some(Budget::Syntax.bound()),
+            Class::PrivateReferences => Some(Budget::PrivateReferences.bound()),
+            Class::Formatting => Some(Budget::Formatting.bound()),
+            Class::Semantics => Some(Budget::Semantics.bound()),
+            Class::Typing => Some(Budget::Typing.bound()),
             Class::Workspace => None,
         }
     }
-
-    /// Whether `p95` seconds misses the budget. REQ-3900 asks for under
-    /// 20 ms, and the other classes' budgets include their bound.
-    fn over(self, p95: f64) -> bool {
-        self.budget().is_some_and(|budget| match self {
-            Class::PrivateReferences | Class::Formatting => p95 >= budget,
-            _ => p95 > budget,
-        })
-    }
 }
 
-/// The cold start's budget in seconds: from `initialized` to the first
-/// syntax answer (REQ-9894).
-const COLD_START_BUDGET: f64 = Budget::ColdStart.seconds();
+/// The cold start's budget: from `initialized` to the first syntax answer
+/// (REQ-9894).
+const COLD_START_BUDGET: Bound = Budget::ColdStart.bound();
 
-/// One keystroke's budget in seconds: the reparse and, over the protocol,
-/// the syntax answer that needs the new tree (ADR-0431).
-pub(crate) const KEYSTROKE_BUDGET: f64 = Budget::Keystroke.seconds();
+/// One keystroke's budget: the reparse and, over the protocol, the syntax
+/// answer that needs the new tree (ADR-0431).
+pub(crate) const KEYSTROKE_BUDGET: Bound = Budget::Keystroke.bound();
 
 pub(crate) fn run(args: LspArgs) -> Result<()> {
     ensure!(args.runs > 0, "--runs must be at least 1");
@@ -183,12 +181,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
     if let Some(workspace) = &args.workspace {
         targets.push(("large-workspace".to_string(), workspace.clone()));
     }
-    let mut conditions = Conditions::current(profile, None, false);
-    if args.gate
-        && let Ok(class) = std::env::var("VLIE_BENCH_RUNNER_CLASS")
-    {
-        conditions.machine = format!("{class}: {}", conditions.machine);
-    }
+    let conditions = Conditions::current(profile, None, false);
     let mut jdk = None;
     let mut projects = Vec::new();
     let mut gaps = Gaps::default();
@@ -264,7 +257,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                 language: probe::language_for(&name),
                 invalid_reason: None,
                 name: project,
-                figures: figures(&runs),
+                figures: figures(&runs, language, args.gate),
             });
         }
         if projects.len() == before {
@@ -277,6 +270,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
     let record = Record {
         kind: if args.gate { "lsp-gate" } else { "lsp" }.to_string(),
         label: args.label.unwrap_or_else(|| "lsp".to_string()),
+        gated: args.gate,
         conditions,
         projects,
     };
@@ -561,11 +555,12 @@ fn readiness(client: &mut Client, uri: &str, timeout: Duration) -> Result<Respon
     }
 }
 
-/// Ten keystrokes inside the method or function body nearest the middle of the
-/// file, each a space typed at a line's start and then deleted, every one timed
-/// from `didChange` to the folding ranges, which need the reparsed tree
-/// (REQ-9883). Warms the document's syntax tree once before timing so keystroke
-/// 0 measures incremental reparsing rather than an LRU-evicted full parse.
+/// [`KEYSTROKES`] keystrokes inside the method or function body nearest the
+/// middle of the file, each a space typed at a line's start and then deleted,
+/// every one timed from `didChange` to the folding ranges, which need the
+/// reparsed tree (REQ-9883). Warms the document's syntax tree once before
+/// timing so keystroke 0 measures incremental reparsing rather than an
+/// LRU-evicted full parse.
 fn keystrokes(client: &mut Client, uri: &str, text: &str) -> Result<Vec<f64>> {
     let warm = client.request(
         "textDocument/foldingRange",
@@ -577,7 +572,9 @@ fn keystrokes(client: &mut Client, uri: &str, text: &str) -> Result<Vec<f64>> {
     }
     let line = keystroke_line(uri, text);
     let mut times = Vec::new();
-    for keystroke in 0..10 {
+    // Every space typed is deleted again, the last one untimed when the count
+    // is odd, because the later requests' positions are the original text's.
+    for keystroke in 0..KEYSTROKES.next_multiple_of(2) {
         let at = json!({"line": line, "character": 0});
         let change = if keystroke % 2 == 0 {
             json!({"range": {"start": at, "end": at}, "text": " "})
@@ -593,7 +590,9 @@ fn keystrokes(client: &mut Client, uri: &str, text: &str) -> Result<Vec<f64>> {
         if folding.result.is_err() {
             bail!("keystroke syntax request failed");
         }
-        times.push(seconds(folding.first, typed));
+        if keystroke < KEYSTROKES {
+            times.push(seconds(folding.first, typed));
+        }
     }
     Ok(times)
 }
@@ -603,25 +602,35 @@ fn seconds(end: Instant, start: Instant) -> f64 {
     end.saturating_duration_since(start).as_secs_f64()
 }
 
-/// Each run's p50 and p95 per method, and the cold start, as figures.
-fn figures(runs: &[Run]) -> Vec<Figure> {
-    let mut figures = vec![Figure::new(
-        "cold start: syntax answer",
-        Unit::Seconds,
-        runs.iter().map(|r| r.cold_start).collect(),
-    )];
+/// Each run's p50 and p95 per method, and the cold start, as figures of a
+/// `language` file. A budgeted figure is there even when no run measured it,
+/// so a reader of the record sees that it's missing. Only the semantic-tokens
+/// rows are left out then, because a project may have no file to ask for them.
+/// The soak has its figures in the record of a `gate` alone, which runs it.
+fn figures(runs: &[Run], language: &str, gate: bool) -> Vec<Figure> {
+    let mut figures = vec![
+        Figure::new(
+            "cold start: syntax answer",
+            Unit::Seconds,
+            runs.iter().map(|r| r.cold_start).collect(),
+        )
+        .with_budget(COLD_START_BUDGET),
+    ];
     figures.push(Figure::new(
         "index: time to indexed",
         Unit::Seconds,
         runs.iter().map(|r| r.index).collect(),
     ));
-    figures.push(Figure::new(
-        "keystroke: p95 reparse and syntax answer",
-        Unit::Seconds,
-        runs.iter()
-            .map(|r| percentile(&r.keystrokes, 0.95))
-            .collect(),
-    ));
+    figures.push(
+        Figure::new(
+            "keystroke: p95 reparse and syntax answer",
+            Unit::Seconds,
+            runs.iter()
+                .map(|r| percentile(&r.keystrokes, 0.95))
+                .collect(),
+        )
+        .with_budget(KEYSTROKE_BUDGET),
+    );
     figures.push(Figure::new(
         "warm-up: background collection",
         Unit::Seconds,
@@ -632,33 +641,32 @@ fn figures(runs: &[Run]) -> Vec<Figure> {
         .iter()
         .any(|r| r.sampled.samples.contains_key(PRIVATE_REFERENCES))
     {
-        figures.push(Figure::new(
-            FAILED_LOOKUPS,
-            Unit::Count,
-            vec![failed as f64],
-        ));
+        figures.push(
+            Figure::new(FAILED_LOOKUPS, Unit::Count, vec![failed as f64]).with_budget(NO_ERRORS),
+        );
     }
     for &(method, class, _) in sample::METHODS {
         // A failed lookup's latency measures no answer, so the file gets no
-        // private-references figure at all.
-        if class == Class::PrivateReferences && failed > 0 {
+        // private-references figure at all. javac derives no private symbols
+        // for a Kotlin file, so none is asked for there.
+        if class == Class::PrivateReferences && (failed > 0 || language == "kt") {
             continue;
         }
-        for (label, quantile) in [("p50", 0.50), ("p95", 0.95)] {
+        let budget = report::budget(method, class);
+        for (label, quantile, budget) in [("p50", 0.50, None), ("p95", 0.95, budget)] {
             let per_run: Vec<f64> = runs
                 .iter()
                 .filter_map(|r| r.sampled.samples.get(method))
                 .map(|samples| percentile(samples, quantile))
                 .collect();
-            figures.push(Figure::new(
-                format!("{label} {method}"),
-                Unit::Seconds,
-                per_run,
-            ));
+            figures.push(
+                Figure::new(format!("{label} {method}"), Unit::Seconds, per_run)
+                    .with_budget(budget),
+            );
         }
     }
-    for &(row, _) in tokens::ROWS {
-        for (label, quantile) in [("p50", 0.50), ("p95", 0.95)] {
+    for &(row, budget) in tokens::ROWS {
+        for (label, quantile, budget) in [("p50", 0.50, None), ("p95", 0.95, budget)] {
             let per_run: Vec<f64> = runs
                 .iter()
                 .filter_map(|r| {
@@ -671,25 +679,26 @@ fn figures(runs: &[Run]) -> Vec<Figure> {
                 })
                 .collect();
             if !per_run.is_empty() {
-                figures.push(Figure::new(
-                    format!("{label} {row}"),
-                    Unit::Seconds,
-                    per_run,
-                ));
+                figures.push(
+                    Figure::new(format!("{label} {row}"), Unit::Seconds, per_run)
+                        .with_budget(budget),
+                );
             }
         }
     }
-    for &(method, _, _) in sample::METHODS {
-        figures.push(Figure::new(
-            report::errors_figure(method),
-            Unit::Count,
-            runs.iter()
-                .map(|r| r.sampled.errors.get(method).copied().unwrap_or(0) as f64)
-                .collect(),
-        ));
+    for &(method, class, _) in sample::METHODS {
+        let errors = runs
+            .iter()
+            .map(|r| r.sampled.errors.get(method).copied().unwrap_or(0) as f64)
+            .collect();
+        figures.push(
+            Figure::new(report::errors_figure(method), Unit::Count, errors)
+                .with_budget(class.budget().map(|_| NO_ERRORS)),
+        );
     }
     for run in runs {
-        for figure in &run.soak {
+        // The growth of a session is taken before its windows join the others'.
+        for figure in run.soak.iter().chain(&gate::growth(&run.soak)) {
             if let Some(existing) = figures.iter_mut().find(|f| f.name == figure.name) {
                 existing.samples.extend(&figure.samples);
             } else {
@@ -697,9 +706,13 @@ fn figures(runs: &[Run]) -> Vec<Figure> {
             }
         }
     }
+    if gate {
+        gate::complete_soak(&mut figures);
+    }
     figures
 }
 
+/// The sample at rank `ceil(n * quantile)`, by the nearest-rank method.
 pub(crate) fn percentile(samples: &[f64], quantile: f64) -> f64 {
     let mut sorted = samples.to_vec();
     sorted.sort_by(f64::total_cmp);

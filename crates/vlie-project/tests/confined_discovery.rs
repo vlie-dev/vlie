@@ -3,6 +3,8 @@
 
 //! Convention discovery in an isolated, confined worker process.
 
+use vlie_test_support as _;
+
 #[cfg(unix)]
 #[test]
 fn discovery_ignores_outside_descriptors_modules_and_source_roots() {

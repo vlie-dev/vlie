@@ -50,6 +50,9 @@
 //! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `version::tests::primitive_patterns_preview_window` |
 //! | A comment in a fixture's file declares no module | pure algorithm | REQ-9424 | `fixture::tests::a_comment_names_no_module` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 pub mod alloc_stats;
 pub mod cancellation;
 pub mod config_defaults;

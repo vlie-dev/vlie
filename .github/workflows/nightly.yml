@@ -1,6 +1,15 @@
 # The one scheduled workflow. It runs the full CI and everything the
 # merge queue doesn't: fuzzing, the editors on three systems, the corpora, the
-# compiler oracle and the latency budgets. Each part is its own workflow, which can be started by hand.
+# compiler oracle and the latency budgets. Each part is its own workflow, which
+# can be started by hand.
+#
+# `binaries.yml` builds every program once, and the parts behind it download
+# them. On `main`, the release builds are packaged and published as the
+# pre-release `nightly-YYYYMMDD`, unless a part failed that has to pass. The
+# comparisons with the compilers and the performance measurements may fail, and
+# the text of the release names them. `mise run nightly:decide` holds the list
+# (`crates/vlie-xtask/src/nightly/parts.rs`). While the run fails, one issue is
+# open.
 name: Nightly
 
 on:
@@ -19,37 +28,31 @@ concurrency:
 
 jobs:
   gate:
-    name: Detect new commits
+    name: Look for new commits
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
       run: ${{ steps.check.outputs.run }}
     steps:
-      # A commit whose nightly run finished, green or red, isn't run again.
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      # The first job of the run, so the later ones restore `xtask`.
+      - uses: ./.github/actions/setup-xtask
+      # A commit that passed isn't run again, and one that failed is.
       - id: check
+        run: mise run nightly:gate
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          RUN_ID: ${{ github.run_id }}
-          CURRENT_SHA: ${{ github.sha }}
-        run: |
-          run=true
-          if [ "$EVENT" = schedule ]; then
-            last_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&event=schedule&status=completed&per_page=10" \
-              --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion != \"cancelled\")][0].head_sha // \"\"" 2>/dev/null || true)
-            if [ "$last_sha" = "$CURRENT_SHA" ]; then
-              run=false
-              echo "No new commits since the last nightly run ($last_sha)." >> "$GITHUB_STEP_SUMMARY"
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
 
-  # New advisories appear without new commits, so this part always runs.
   # Advisories appear without new commits, so the dependencies are checked every
-  # night.
+  # night, whatever the gate says.
   policies:
     name: Policies
     needs: [gate]
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/policies.yml
     with:
       repository: ${{ needs.gate.outputs.run == 'true' }}
@@ -62,43 +65,44 @@ jobs:
     uses: ./.github/workflows/code-checks.yml
     with:
       full: true
-      fuzz: true
 
-  # An hour for each target, and a finding fails only this run.
+  # An hour for each target. A finding fails the run, and the build is still
+  # published.
   fuzz:
     name: Fuzzing
     needs: [gate]
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/fuzz.yml
 
+  # `tools` adds the programs of the benchmarks, the corpora and the oracle.
   binaries:
-    name: Binaries
+    name: Build
     needs: [gate]
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/binaries.yml
     with:
       tests: true
       release: all
-      bench: true
+      tools: true
 
   # A system whose build fails doesn't stop the parts that don't need it.
   build-and-test:
-    name: Build and test
+    name: Tests
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/build-and-test.yml
     with:
       full: true
-      memory: true
 
   editors:
-    name: Editor integrations
+    name: Editors
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/editors.yml
     with:
       editors: all
       systems: all
+      neovim-nightly: true
 
   grammars:
     name: Grammars
@@ -108,30 +112,36 @@ jobs:
 
   guide:
     name: User guide
-    needs: [gate, binaries]
-    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/guide.yml
 
   platforms:
-    name: Platform tests
+    name: Platforms
     needs: [gate]
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/platforms.yml
 
   lsp-budgets:
-    name: Language server budgets
-    needs: [gate]
-    if: needs.gate.outputs.run == 'true'
+    name: "Performance: language server"
+    needs: [gate, binaries]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/lsp-budgets.yml
 
+  memory:
+    name: "Performance: memory"
+    needs: [gate, binaries]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/memory.yml
+
   kotlin-probes:
-    name: Kotlin probe benchmarks
-    needs: [gate]
-    if: needs.gate.outputs.run == 'true'
+    name: "Performance: Kotlin probes"
+    needs: [gate, binaries]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/kotlin-probes.yml
 
   first-use:
-    name: First-use benchmark
+    name: "Performance: first use"
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/first-use.yml
@@ -139,7 +149,7 @@ jobs:
   # The long parts run one after another, so they leave runners for the merge
   # queue.
   corpora:
-    name: Corpus checks
+    name: Corpora
     needs: [gate, build-and-test]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/corpora.yml
@@ -150,8 +160,9 @@ jobs:
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/oracle.yml
 
+  # Fails when a part did, or when a figure breaks its budget.
   report:
-    name: Summary
+    name: Report
     needs:
       - gate
       - policies
@@ -164,17 +175,253 @@ jobs:
       - guide
       - platforms
       - lsp-budgets
+      - memory
       - kotlin-probes
       - first-use
       - corpora
       - oracle
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
+    # The parts that the failures of the report come from, for `decide`.
+    outputs:
+      failed: ${{ steps.report.outputs.failed }}
     steps:
-      - env:
-          NEEDS_JSON: ${{ toJSON(needs) }}
+      - *checkout
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/setup-xtask
+      - name: Download what the parts measured
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{corpus-report-*,oracle-*,lsp-ubuntu-*,kotlin-probes-*,memory-*,first-use-timings,release-binaries-*,cache-use*}"
+          path: ${{ runner.temp }}/artifacts
+      # The figures of the last published night, or without one of the latest
+      # release, to compare with.
+      - name: Download the previous figures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          jq -r '"| Part | Result |", "| --- | --- |", (to_entries[] | select(.key != "gate") | "| \(.key) | \(.value.result) |")' \
-            <<< "$NEEDS_JSON" >> "$GITHUB_STEP_SUMMARY"
-          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS_JSON"
+          mkdir -p "$RUNNER_TEMP/artifacts" "$RUNNER_TEMP/previous"
+          tag=$(gh release list --limit 100 --json tagName,isDraft \
+            --jq '[.[] | select(.isDraft | not) | .tagName] | ([.[] | select(test("^nightly-[0-9]{8}$"))] | sort | last) // ([.[] | select(startswith("v"))] | first) // empty')
+          if [ -n "$tag" ]; then
+            gh release download "$tag" --pattern perf-snapshot.json --dir "$RUNNER_TEMP/previous" ||
+              echo "::warning::$tag has no figures to compare with"
+          fi
+      # A missing file of earlier figures means there are none.
+      - name: Write the report
+        id: report
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: >-
+          mise run nightly:report
+          --artifacts "$RUNNER_TEMP/artifacts"
+          --needs "$NEEDS_JSON"
+          --previous "$RUNNER_TEMP/previous/perf-snapshot.json"
+          --out "$RUNNER_TEMP/report"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-report
+          path: ${{ runner.temp }}/report/
+          overwrite: true
+          retention-days: 14
+          if-no-files-found: error
+
+  # The channel. The jobs behind this one read its output and not the result of
+  # the run, which stays red when a part failed that may.
+  decide:
+    name: "Nightly build: decide"
+    needs:
+      - gate
+      - policies
+      - code-checks
+      - fuzz
+      - binaries
+      - build-and-test
+      - editors
+      - grammars
+      - guide
+      - platforms
+      - lsp-budgets
+      - memory
+      - kotlin-probes
+      - first-use
+      - corpora
+      - oracle
+      - report
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.gate.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      publish: ${{ steps.decide.outputs.publish }}
+      failed: ${{ steps.decide.outputs.failed }}
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/setup-xtask
+      - id: decide
+        run: mise run nightly:decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+
+  # The archives have the names of a release's, and the pair in each is the
+  # release build that the parts tested, without profile training or a
+  # signature. The report always writes the figures, also when it fails; those of
+  # a failed measurement are missing from them.
+  package-nightly:
+    name: "Nightly build: package"
+    needs: [decide]
+    if: ${{ !cancelled() && needs.decide.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - run: tools/attempt.sh "Rust toolchain" rustup toolchain install
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: github:EmbarkStudios/cargo-about
+      - uses: ./.github/actions/setup-xtask
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-binaries-*
+          path: ${{ runner.temp }}/binaries
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-report
+          path: ${{ runner.temp }}/report
+      # The notices and the inventories read every package.
+      - run: tools/attempt.sh "Rust packages" cargo fetch --locked
+      - name: Package
+        run: >-
+          mise exec github:EmbarkStudios/cargo-about --
+          mise run nightly:package
+          --binaries "$RUNNER_TEMP/binaries"
+          --attach "$RUNNER_TEMP/report/perf-snapshot.json"
+          --out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-packages
+          path: dist/
+          overwrite: true
+          retention-days: 14
+          if-no-files-found: error
+
+  # The installers accept an attestation of this file on `main` and no other, so
+  # the job can't move to a workflow that this one calls. It runs before the
+  # publication, so no published build lacks an attestation.
+  attest-nightly:
+    name: "Nightly build: attest"
+    needs: [package-nightly]
+    if: ${{ !cancelled() && needs.package-nightly.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-packages
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+
+  # Only this job and the next can write to the repository. They compile nothing:
+  # `xtask` is the one that `binaries.yml` built, and one step of each gets the
+  # token.
+  publish-nightly:
+    name: "Nightly build: publish"
+    needs: [decide, attest-nightly]
+    if: ${{ !cancelled() && needs.attest-nightly.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-mise
+      - &built-xtask
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debug-binaries
+          path: ${{ runner.temp }}/debug-binaries
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-packages
+          path: dist
+      - &name-xtask
+        run: |
+          chmod +x "$RUNNER_TEMP/debug-binaries/xtask"
+          echo "VLIE_XTASK=$RUNNER_TEMP/debug-binaries/xtask" >> "$GITHUB_ENV"
+      # A second attempt finds what the first one published.
+      - name: Publish
+        run: tools/attempt.sh "Nightly release" mise run nightly:publish dist
+        env:
+          FAILED: ${{ needs.decide.outputs.failed }}
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT_LIMIT: 600
+
+  # A night deletes what an earlier one couldn't, so this doesn't depend on
+  # whether there is a build to publish.
+  prune-nightly:
+    name: "Nightly build: delete old ones"
+    needs: [gate, binaries, publish-nightly]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.gate.outputs.run == 'true' && needs.binaries.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-mise
+      - *built-xtask
+      - *name-xtask
+      - name: Delete older nightly builds
+        run: mise run nightly:prune --keep 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  track:
+    name: Track failures
+    needs:
+      - gate
+      - policies
+      - code-checks
+      - fuzz
+      - binaries
+      - build-and-test
+      - editors
+      - grammars
+      - guide
+      - platforms
+      - lsp-budgets
+      - memory
+      - kotlin-probes
+      - first-use
+      - corpora
+      - oracle
+      - report
+      - decide
+      - package-nightly
+      - attest-nightly
+      - publish-nightly
+      - prune-nightly
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/setup-xtask
+      - run: mise run nightly:track
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS_JSON: ${{ toJSON(needs) }}

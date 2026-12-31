@@ -1,0 +1,17 @@
+# The JDKs that a leg of `release-build.yml` prepares its training projects
+# with: first the one that runs the builds, which is the root mise.toml's, then
+# those that some of the builds ask Gradle for. A platform that Temurin has no
+# build of one for has a folder of its own beside this one, and the matrix of
+# `release-build.yml` names the folder of each leg. `mise run
+# release:check-tools` checks them all. Run `mise lock` here after moving one,
+# for the platforms that `mise.lock` names.
+
+[tools]
+java = [
+  "temurin-27.0.1.1+4",
+  "temurin-11.0.33.1+1",
+  "temurin-17.0.21.1+2",
+  "temurin-21.0.13.1+2.0.LTS",
+  "temurin-25.0.5+8.0.LTS",
+  "temurin-26.0.2.1+1",
+]

@@ -1,15 +1,28 @@
-name: First-use benchmark
+# Installs a build the way a new user does, and measures the time to the first
+# diagnostics in small Maven, Gradle, and Android projects (REQ-2043). The
+# nightly run measures the release build of `binaries.yml`, and
+# `release-verify.yml` the assembled distribution of a release.
+name: "Performance: First use"
 
 on:
   workflow_call:
     inputs:
+      distribution:
+        description: "The artifact that holds an assembled distribution. Empty measures the release build of `binaries.yml`"
+        type: string
+        default: ""
+      xtask:
+        description: "The artifact that holds an `xtask` for Linux. Empty restores or builds one"
+        type: string
+        default: ""
       standalone:
+        description: "Build the binaries first, as no other workflow has"
         type: boolean
         default: false
   workflow_dispatch:
     inputs:
       standalone:
-        description: Build release binaries first
+        description: "Build the binaries first, as no other workflow has"
         type: boolean
         default: true
 
@@ -17,52 +30,92 @@ permissions:
   contents: read
   actions: read
 
+# A called run gets a group of its own, so it can't wait for its caller.
+concurrency:
+  group: "first-use-${{ github.workflow == 'Performance: First use' && github.ref || github.run_id }}"
+  cancel-in-progress: false
+
 jobs:
   binaries:
+    name: Build
     if: inputs.standalone
     uses: ./.github/workflows/binaries.yml
     with:
       release: Linux
 
   acceptance:
-    needs: [binaries]
-    if: ${{ !cancelled() && (needs.binaries.result == 'success' || needs.binaries.result == 'skipped') }}
+    name: Timing
+    needs: binaries
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: java maven gradle
+      - if: inputs.xtask == ''
+        uses: ./.github/actions/setup-xtask
+      - if: inputs.xtask != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.xtask }}
+          path: ${{ runner.temp }}/xtask
+      - if: inputs.xtask != ''
+        run: |
+          chmod +x "$RUNNER_TEMP/xtask/xtask"
+          echo "VLIE_XTASK=$RUNNER_TEMP/xtask/xtask" >> "$GITHUB_ENV"
+      - name: Install the Android SDK
+        run: tools/install-android-sdk.sh "$ANDROID_HOME"
+      - if: inputs.distribution != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.distribution }}
+          path: dist
+      - if: inputs.distribution == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-binaries-Linux
           path: ${{ runner.temp }}/binaries
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
-        with:
-          version: 2026.12.5
-          install: false
-          cache: false
-      - run: mise install java maven gradle
-      - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
-      - name: Assemble candidate installer assets
+      # What `install.sh` reads: an archive with the pair, and its checksum.
+      - name: Assemble the installer's assets
+        if: inputs.distribution == ''
         run: |
           mkdir -p dist
           chmod +x "$RUNNER_TEMP/binaries/"{vlie,vlied}
           version=$("$RUNNER_TEMP/binaries/vlie" version | awk '{print $2}')
           cp install.sh dist/
           tar -czf "dist/vlie-$version-linux-x64-glibc.tar.gz" -C "$RUNNER_TEMP/binaries" vlie vlied
-          (cd dist && sha256sum ./*.tar.gz | sed 's|\./||' > SHA256SUMS)
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-      - run: rustup toolchain install
-      - name: Build acceptance tooling
-        run: cargo build --locked -p vlie-xtask
+          (cd dist && sha256sum -- *.tar.gz > SHA256SUMS)
+      # The one archive for this platform names the version.
       - name: Measure first use
-        run: mise exec java maven gradle -- target/debug/xtask release-first-use dist "$VERSION" "$RUNNER_TEMP/first-use.json"
-      - name: Upload phase timings
-        if: always()
+        run: |
+          # Without a match, the pattern itself would count as an archive.
+          shopt -s nullglob
+          archives=(dist/vlie-*-linux-x64-glibc.tar.gz)
+          if [ "${#archives[@]}" -ne 1 ]; then echo "::error::expected one archive for Linux"; exit 1; fi
+          version=${archives[0]#dist/vlie-}
+          version=${version%-linux-x64-glibc.tar.gz}
+          mise exec java maven gradle -- "$VLIE_XTASK" release-first-use dist "$version" "$RUNNER_TEMP/first-use.json"
+      # A failed measurement writes its timings too.
+      - name: Upload the timings of a night
+        if: ${{ !cancelled() && inputs.distribution == '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: first-use-timings
           path: ${{ runner.temp }}/first-use.json
           if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+      # A release keeps them as long as its other reports.
+      - name: Upload the timings of a release
+        if: ${{ !cancelled() && inputs.distribution != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: first-use-timings
+          path: ${{ runner.temp }}/first-use.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90

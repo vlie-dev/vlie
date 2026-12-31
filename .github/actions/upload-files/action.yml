@@ -11,7 +11,9 @@ inputs:
 runs:
   using: composite
   steps:
-    - run: npm ci --ignore-scripts --no-audit --no-fund
+    - run: |
+        "$GITHUB_ACTION_PATH/../../../tools/attempt.sh" "Upload client" \
+          npm ci --ignore-scripts --no-audit --no-fund
       shell: bash
       working-directory: ${{ github.action_path }}
     # Only an action gets the token that uploads an artifact.

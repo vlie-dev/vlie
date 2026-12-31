@@ -166,14 +166,15 @@ pub(crate) fn benchmark_binary(root: &Path) -> Result<(PathBuf, &'static str)> {
 /// the analyzer linked into this binary and the `vlie` binary of the same
 /// profile, so one run measures one build.
 pub(crate) fn own_profile() -> String {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| {
-            exe.parent()
-                .and_then(Path::file_name)
-                .map(|name| name.to_string_lossy().into_owned())
-        })
-        .unwrap_or_else(|| "unknown".to_string())
+    std::env::current_exe().map_or_else(|_| "unknown".to_string(), |exe| profile_of(&exe))
+}
+
+/// The build profile of the binary at `path`, a `target/<profile>/` path.
+pub(crate) fn profile_of(path: &Path) -> String {
+    path.parent().and_then(Path::file_name).map_or_else(
+        || "unknown".to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 pub(crate) fn workspace_root() -> Result<PathBuf> {

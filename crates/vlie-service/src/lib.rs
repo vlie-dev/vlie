@@ -56,10 +56,10 @@
 //! | Cyclic hierarchies and mutually inferred declarations reach a fixed point. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_terminates_on_cycles` |
 //! | A changed declaration that syntax reaches without a word asks for the whole workspace. | a pure data structure or algorithm | REQ-0734 | `dependents::tests::a_declaration_reached_by_syntax_takes_the_whole_workspace` |
 //! | A deep supertype chain uses no stack, and a coverage question about it ends early. | a pure data structure or algorithm | REQ-9889 | `dependencies::graph::tests::a_deep_chain_uses_no_stack_and_no_unbounded_walk` |
-//! | A restart resolves again only the usage lists a change can reach, and answers as a cold start. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::every_change_answers_as_a_cold_start` |
-//! | An overload a class file declares over workspace types follows their hierarchy. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::an_overload_over_types_only_a_library_names_follows_them` |
-//! | A module-only reassignment makes the lists it changes stale. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::moving_a_file_to_another_module_reaches_its_users` |
-//! | In one database, a remote declaration edit reaches a two-level subtype, and a body edit no other file. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::an_edit_in_one_database_answers_as_a_cold_start` |
+//! | A restart resolves again only the usage lists a change can reach, and answers as a cold start. | incremental recomputation | REQ-8305 | `tests/it/usage_freshness.rs::every_change_answers_as_a_cold_start` |
+//! | An overload a class file declares over workspace types follows their hierarchy. | incremental recomputation | REQ-8305 | `tests/it/usage_freshness.rs::an_overload_over_types_only_a_library_names_follows_them` |
+//! | A module-only reassignment makes the lists it changes stale. | incremental recomputation | REQ-8305 | `tests/it/usage_freshness.rs::moving_a_file_to_another_module_reaches_its_users` |
+//! | In one database, a remote declaration edit reaches a two-level subtype, and a body edit no other file. | incremental recomputation | REQ-8305 | `tests/it/usage_freshness.rs::an_edit_in_one_database_answers_as_a_cold_start` |
 //! | Validating a workspace's stored usage lists stays within its time budget. | incremental recomputation | REQ-8305 | `tests/scale.rs::stored_usages_are_validated_without_a_walk_per_file` |
 //! | A type with an implicit workspace supertype is its subtype, cold and warm. | incremental recomputation | REQ-9850 | `hierarchy::tests::an_implicit_supertype_in_the_workspace_has_its_subtypes` |
 //! | JVM-signature usage keys distinguish overloads and match across library copies. | a pure data structure or algorithm | REQ-9920 | `symbol::tests::library_usage_keys_distinguish_jvm_and_metadata_overloads` |
@@ -79,11 +79,14 @@
 //! | Default-package library targets emit no leading slash and library-index fallback filters workspace duplicates deterministically. | a pure data structure or algorithm | REQ-0723, REQ-0724 | `target::tests::default_package_target_has_no_leading_slash_form` |
 //! | Library source text search preserves release suffixes across shared source archives with disjoint class views. | a pure data structure or algorithm | REQ-8609 | `text_search::tests::shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes` |
 //! | Outer SAM type-parameter widening respects lexical shadowing and chained enclosing bounds. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_respects_shadowed_and_chained_enclosing_sam_bounds` |
-//! | Typealias usage freshness resolves alias targets in the declaring scope rather than the using file's imports. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::type_alias_dependency_resolves_in_declaring_scope_not_using_scope` |
+//! | Typealias usage freshness resolves alias targets in the declaring scope rather than the using file's imports. | incremental recomputation | REQ-8305 | `tests/it/usage_freshness.rs::type_alias_dependency_resolves_in_declaring_scope_not_using_scope` |
 //! | Kotlin generic extension-property rename conflicts compare erased receiver bounds. | a pure data structure or algorithm | REQ-1452 | `rename::kotlin_spelling_tests::kotlin_generic_extension_property_conflicts_by_erased_receiver` |
 //! | Rename validates primary identifiers before accessor checks, supports Windows path separators, and handles nested scope shadowing. | a pure data structure or algorithm | REQ-1440, REQ-1452 | `rename::tests::invalid_name_rejected_before_accessor_override_check` |
 //! | Private, internal, nested, and friend Kotlin typealiases narrow reference candidates and keep deterministic reference and usage tie ordering. | a pure data structure or algorithm | REQ-1335 | `references::tests::nested_and_friend_type_alias_visibility_narrows_candidates` |
 //! | Expect/actual and definition navigation deduplicate shared targets while preserving order. | a pure data structure or algorithm | REQ-8608, REQ-9834 | `multiplatform_tests::expect_actual_navigation_deduplicates_shared_source_set_views` |
+
+#[cfg(test)]
+use vlie_test_support as _;
 
 mod access;
 mod add_override;
@@ -248,7 +251,7 @@ pub use structure::{
 };
 
 #[cfg(test)]
-#[path = "../tests/support/library_jar.rs"]
+#[path = "../tests/it/library_jar.rs"]
 mod library_jar;
 #[cfg(test)]
 mod multiplatform_tests;

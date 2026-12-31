@@ -2,7 +2,7 @@
 id: SPC-0831
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-31
 states:
   [
     REQ-3930,
@@ -490,10 +490,10 @@ and serialize every run:
   spread percentage.
 - **Provenance (`REQ-3931`, `REQ-3942`):** Every scenario records
   explicit `start` and `stop` protocol events. `ComparisonRecord` stores
-  `conditions` (revision, profile, machine, jobs, cache), `comparison`
-  (JDK release, heap, collector, page-cache state, network state,
-  position rule, runs), and per-server `id`, `name`, `version`,
-  `settings`, and `import` mode. Saved to
+  `conditions` (revision, profile, machine, runner class, CPU model,
+  jobs, cache, load), `comparison` (JDK release, heap, collector,
+  page-cache state, network state, position rule, runs), and per-server
+  `id`, `name`, `version`, `settings`, and `import` mode. Saved to
   `target/bench/<revision>-servers-<label>.json`.
 - **Unit tests:** `vlie-bench` tests verify client byte-level
   timestamping within 1 ms at p50 over TCP sockets, split first-byte vs.

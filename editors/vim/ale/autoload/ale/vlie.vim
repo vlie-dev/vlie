@@ -42,13 +42,16 @@ function! ale#vlie#FindProjectRoot(buffer) abort
         endif
     endfor
 
-    let l:git = ale#path#FindNearestFileOrDirectory(a:buffer, '.git')
+    let l:directory = fnamemodify(bufname(a:buffer), ':p:h')
 
-    if !empty(l:git)
-        return fnamemodify(l:git, ':h')
-    endif
+    " `.git` is a file in a worktree and in a submodule.
+    for l:path in ale#path#Upwards(l:directory)
+        if !empty(getftype(l:path . '/.git'))
+            return l:path
+        endif
+    endfor
 
-    return fnamemodify(bufname(a:buffer), ':p:h')
+    return l:directory
 endfunction
 
 " The linters selected for one filetype, resolved as ALE resolves them: a

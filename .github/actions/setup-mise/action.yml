@@ -1,0 +1,66 @@
+# The one place that pins mise. Every workflow gets mise, and the tools it runs,
+# through this action, so a tool's version comes from `mise.toml` or from the
+# `mise.toml` of a part of the repository, and its checksum from `mise.lock`.
+#
+# `sha256` is that of the program itself, not of an archive. For another
+# version, take the sums of the files without an extension, or with `.exe` for
+# Windows, from the `SHASUMS256.txt` of its release.
+#
+# The checkout must come first: the tools are installed by `tools/attempt.sh`,
+# which gives each download a time limit and logs how long it took.
+name: Set up mise
+description: Install mise and the named tools at the versions the repository pins
+
+inputs:
+  tools:
+    description: "The tools to install, separated by spaces, as `mise.toml` names them. Empty installs none"
+    default: ""
+  directory:
+    description: "The folder whose `mise.toml` pins the tools"
+    default: "."
+  limit:
+    description: "Time limit of one attempt to install one tool, in seconds"
+    default: "170"
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      with:
+        version: 2026.12.5
+        sha256: >-
+          ${{ fromJSON('{
+          "Linux-X64": "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624",
+          "Linux-ARM64": "6a229559d0f862ab0d336bea6878fe969b4833c3ee334506fb1c9b20c65365c6",
+          "macOS-X64": "582f71aeba34add163cb8be19e62bc5400ce9cf41ce4b12bee6fec106ebba4e2",
+          "macOS-ARM64": "77e95271456565d59bd4139a1f8a685ff6edce658e65255c96c2c5d17db4ca03",
+          "Windows-X64": "863c093c7b136e81cd2a47da85e9fbddc8e86c9fbb041b7985d8e9c660dffd3c",
+          "Windows-ARM64": "1fcdc92a7ffaeb8a6aa9a8fccd8fdff62e265802ab29fd4295a45726cb9f5338"
+          }')[format('{0}-{1}', runner.os, runner.arch)] }}
+        install: false
+        cache: false
+    # A job installs only the tools it names. Without this, `mise run` would
+    # first install every tool `mise.toml` lists. On Windows, mise would run
+    # the tasks in `cmd`.
+    - shell: bash
+      run: |
+        {
+          echo "MISE_TASK_RUN_AUTO_INSTALL=false"
+          echo "MISE_EXEC_AUTO_INSTALL=false"
+          echo "MISE_WINDOWS_DEFAULT_INLINE_SHELL_ARGS=bash -c"
+        } >> "$GITHUB_ENV"
+    # mise can ask GitHub's API about a release, and every job on the runner's
+    # address shares the limit of calls without a token. Only this step gets
+    # the token: a later one may run a build that isn't ours.
+    - if: inputs.tools != ''
+      shell: bash
+      env:
+        MISE_GITHUB_TOKEN: ${{ github.token }}
+        TOOLS: ${{ inputs.tools }}
+        DIRECTORY: ${{ inputs.directory }}
+        ATTEMPT_LIMIT: ${{ inputs.limit }}
+      run: |
+        read -ra tools <<< "$TOOLS"
+        for tool in "${tools[@]}"; do
+          "$GITHUB_ACTION_PATH/../../../tools/attempt.sh" "$tool" mise -C "$GITHUB_WORKSPACE/$DIRECTORY" install "$tool"
+        done

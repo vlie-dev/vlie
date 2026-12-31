@@ -7,6 +7,9 @@
 //! configuration locally, and runs every other engine command,
 //! or any the caller keeps from the daemon, as its sibling `vlied --oneshot`.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod client;
 mod engine;
 mod hook;

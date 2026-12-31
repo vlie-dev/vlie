@@ -42,6 +42,9 @@
 //! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `decl_provider::kotlin_api::tests::annotation_facts_gate_properties_and_preserve_experimental_apis` |
 //! | Internal overload annotations resolve package identity through imports and aliases without matching user-declared classes. | pure data structure or algorithm | REQ-6054 | `kotlin_internal_annotations::tests::internal_overload_annotations_resolve_identity_with_imports_and_aliases` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod actuals;
 mod api_declarations;
 mod api_model;

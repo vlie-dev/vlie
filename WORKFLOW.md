@@ -45,31 +45,42 @@ Pull requests get formatting, codegen, workflow lint, Markdown, SPDX
 header, Python-file policy, and contribution checks.
 `cargo xtask check-python` refuses any tracked `.py` file outside the
 short allowlist for `editors/sublime/` (corpus and test data excluded),
-so building, checking, and releasing Vlie requires only the Rust,
+and any call of Python in a workflow, a local action or `tools/`. So
+building, checking, and releasing Vlie requires only the Rust,
 JVM/Kotlin, Node.js, and auxiliary tools pinned in the root `mise.toml`
-(and no Python toolchain). Unless no Rust test reads what changed, they
-also get Clippy, the API documentation, and the tests that
-`cargo xtask verify --fast` picks for the change. Each crate with a
-selected test gets a job named after it, and so does each topic of the
-gold tests; the merge queue and the nightly run get a job for every
-crate and topic. `cargo xtask test-jobs` lists the jobs from the tests
-in the built binaries and the fixture folders, so a new crate or topic
-needs no change to a workflow. If a crate's tests start a tool, such as
-Gradle or `kotlinc`, name it under `[package.metadata.vlie]` in the
-crate's manifest: only that crate's job installs it. A pull request that
-changes an editor package also runs the VS Code and thin-client checks,
-and the Vim or Zed checks if it changes theirs. Merge Queue runs every
-test on the synthetic merge commit, including applicable dependency,
-grammar, and editor checks. It skips the Rust jobs for a change that no
-Rust test reads. The required check is **CI**, and all of its jobs run
-on Linux. `ci.yml` selects what a change can affect and calls one
-workflow per area: `policies.yml`, `code-checks.yml`,
-`build-and-test.yml`, `grammars.yml`, `editors.yml`, and `guide.yml`.
-`binaries.yml` builds `vlie`, `vlied`, and the tests once for the whole
-run, and the other jobs download what they run: a crate's test job gets
-the archive of its crate. CodeQL code scanning is off: its analyses held
-the runners the merge queue needs. Use `workflow_dispatch` of `ci.yml`
-for a full main verification run before tagging.
+(and no Python toolchain). Unless no Rust check reads what changed, they
+also get Clippy, the API documentation, the tests of the changed crates
+and of the crates that depend on them directly, and the gold fixtures
+that `cargo xtask verify --fast` picks for the change. A change to a
+workflow or a tool gets the tests of `vlie-xtask`, which hold those to
+their rules. A changed manifest, grammar or editor gets the dependency,
+grammar or editor checks. The merge queue and the nightly run get every
+test.
+
+A crate whose tests start a tool, such as Gradle or `kotlinc`, gets a
+test job of its own, or several if its manifest splits its tests
+(`test-jobs` and `test-group`). The other crates share jobs of about the
+same size, and so do the gold fixtures. `cargo xtask test-jobs` lists
+the jobs from the tests in the built binaries and the fixture folders,
+so a new crate or topic needs no change to a workflow. If a crate's
+tests start a tool or look for a JDK, name it under
+`[package.metadata.vlie]` in the crate's manifest: only the jobs of such
+crates install it.
+
+Merge Queue runs every test on the synthetic merge commit, including
+applicable dependency, grammar, and editor checks. It skips the Rust
+jobs for a change that no Rust check reads. The required check is
+**CI**, and all of its jobs run on Linux. `ci.yml` selects what a change
+can affect, with the rules in `crates/vlie-xtask/src/verify/scope.rs`
+that `mise run verify` uses as well, and calls one workflow per area:
+`policies.yml`, `code-checks.yml`, `build-and-test.yml`, `grammars.yml`,
+`editors.yml`, and `guide.yml`. `binaries.yml` builds `vlie`, `vlied`,
+and the tests once for each commit, and the other jobs download what
+they run. A second run of the same commit, such as one after the merge
+queue, takes that build and compiles nothing. CodeQL code scanning is
+off: its analyses held the runners the merge queue needs. Use
+`workflow_dispatch` of `ci.yml` for a full main verification run before
+tagging.
 
 The merge queue merges up to eight pull requests as one batch. Each
 entry holds the changes ahead of it, so a new entry cancels the run of
@@ -83,33 +94,44 @@ runs the full CI and everything the merge queue doesn't: the editors on
 Linux, macOS, and Windows, the grammars, local IPC and the daemon on the
 other systems, the latency budgets, the corpora, the compiler oracle,
 and an hour of fuzzing for each target. The dependency policy runs every
-night, because advisories appear without new commits. The **Summary**
-job lists each part's result.
+night, because advisories appear without new commits. The **Report** job
+lists each part's result.
+
+On `main`, the run then publishes its release builds as the pre-release
+`nightly-YYYYMMDD` and keeps the newest seven. A failure of `corpora`,
+`oracle`, `lsp-budgets`, `kotlin-probes`, `first-use`, `memory` or
+`fuzz`, or a missed budget, doesn't stop it: the text of the pre-release
+names what failed. Every other part has to pass.
+`crates/vlie-xtask/src/nightly/parts.rs` holds the list. A run in which
+any part fails is red. It opens the issue labeled `nightly-failure`, or
+comments on it, and the next run that passes closes it.
 
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
 
-| Workflow             | What it checks                                      |
-| -------------------- | --------------------------------------------------- |
-| `build-and-test.yml` | The tests and the memory budgets                    |
-| `code-checks.yml`    | Clippy, API docs, EditorConfig, MSRV, and fuzzing   |
-| `corpora.yml`        | Every corpus, one language after another            |
-| `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus   |
-| `policies.yml`       | Contribution, static checks, and dependencies       |
-| `fuzz.yml`           | An hour of fuzzing for each target in `fuzz/`       |
-| `editors.yml`        | Every editor integration, or the ones you name      |
-| `first-use.yml`      | First-use diagnostic latency and clean installation |
-| `grammars.yml`       | The grammars and editing rules                      |
-| `guide.yml`          | The user guide's links and verified commands        |
-| `kotlin-probes.yml`  | `bench check` and `bench edit` on Kotlin probes     |
-| `lsp-budgets.yml`    | Language server and reparse latency, editing memory |
-| `oracle.yml`         | Agreement with the compilers' own diagnostic tests  |
-| `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios     |
+| Workflow             | Name on GitHub                 | What it checks                                       |
+| -------------------- | ------------------------------ | ---------------------------------------------------- |
+| `build-and-test.yml` | Test: Crates and gold fixtures | The tests of the crates and the gold fixtures        |
+| `code-checks.yml`    | Check: Code                    | Clippy, API docs, EditorConfig, and MSRV             |
+| `corpora.yml`        | Test: All corpora              | Every corpus, one language after another             |
+| `corpus.yml`         | Test: One corpus               | `vlie check` on the Java, Kotlin, or mixed corpus    |
+| `editors.yml`        | Editor: All                    | Every editor integration, or the ones you name       |
+| `first-use.yml`      | Performance: First use         | First-use diagnostic latency and clean installation  |
+| `fuzz.yml`           | Test: Fuzzing                  | An hour of fuzzing for each target in `fuzz/`        |
+| `grammars.yml`       | Check: Grammars                | The grammars and editing rules                       |
+| `guide.yml`          | Check: User guide              | The user guide's links and pages                     |
+| `kotlin-probes.yml`  | Performance: Kotlin probes     | `bench check` and `bench edit` on Kotlin probes      |
+| `lsp-budgets.yml`    | Performance: Language server   | Language server and reparse latency, editing memory  |
+| `memory.yml`         | Performance: Memory            | The memory budgets of the server and the batch check |
+| `oracle.yml`         | Test: Compiler oracle          | Agreement with the compilers' own diagnostic tests   |
+| `platforms.yml`      | Test: Platforms                | Local IPC, the daemon, and end-to-end scenarios      |
+| `policies.yml`       | Check: Policies                | Contribution, static checks, and dependencies        |
 
-A job that runs `vlie` takes it from `binaries.yml` instead of building
-it. The workflows that need it build it themselves when started by hand
-(`standalone`). The corpora, the oracle, the latency budgets, the Kotlin
-probes, and the platform tests still build their own.
+A job that runs `vlie`, a corpus, the oracle or a benchmark takes the
+program from `binaries.yml` instead of building it: the debug build in
+CI, and one release build for each system at night. The workflows that
+need it call `binaries.yml` themselves when started by hand
+(`standalone`).
 
 Benchmarks and release builds run only at night, never on a pull request
 or in the merge queue: they take a release build, and a slow runner
@@ -120,25 +142,58 @@ latency gate to `lsp-budgets.yml` or another nightly part, not to
 Add a check that needs a schedule to `nightly.yml`, as a workflow with
 `workflow_call` and `workflow_dispatch` and no schedule of its own.
 `editors.yml` calls one workflow per editor, `editor-<name>.yml`. Each
-has a **Checks** job, and an end-to-end job for Java, Kotlin, and mixed
-projects. A job that isn't written yet is a skipped placeholder that
-names its issue.
+has a **Checks** job, and an **End to end** job for Java, Kotlin, and
+mixed projects. A job that isn't written yet is a skipped placeholder
+that names its issue.
+
+CI tests Neovim's oldest supported release and its stable one, both
+pinned in `editors/neovim/mise.toml`. Only the nightly run tests
+Neovim's nightly build. To move an editor, change its version in
+`editors/<name>/mise.toml`, oldest release first for Neovim, and run
+`mise lock` in that folder.
 
 CI builds everything in the debug profile. The nightly run alone builds
 release binaries: it checks the reference workspace memory budgets with
 them and opens the editors against them.
 
-The nightly CI run and the manual run before a release also fuzz the
-extension manifest parser for 30 seconds. Merge Queue does so for
-changes to the extension engine and `fuzz/`, and to `ci.yml` or
-`code-checks.yml`.
-
 A push to `main` links to a successful merge group CI run for the exact
-commit when available. A separate cache-only build warms the main
-compiler cache and publishes the exact build artifact after such a push.
-CI runs the full gate when the commit needs verification. The cache-only
-build and retirement of obsolete compiler archives are outside the
-required CI verdict.
+commit when available, and then only fills the compiler cache of `main`
+if Rust changed. CI runs the full gate when the commit needs
+verification. Filling the cache and retiring the caches that newer ones
+replace are outside the required CI verdict.
+
+### Changing a workflow
+
+A workflow is a graph of jobs. Put what a job does into a `mise` task,
+and anything that needs more than one command into `cargo xtask ci`,
+`nightly`, `release` or `pgo`, where a test can run it. The tests in
+`crates/vlie-xtask/tests/it/workflow_rules.rs` hold every workflow and
+local action to these rules:
+
+- `.github/actions/setup-mise` installs each tool, at the version in a
+  `mise.toml` and with the checksum in the `mise.lock` beside it. After
+  a change to a pin, run `mise lock` for all six systems. The action
+  pins `mise` itself, with a checksum of its program for each of them.
+- `tools/attempt.sh` runs each download, and `tools/download.sh` fetches
+  a file with a pinned SHA-256. A release installs a system package from
+  such a file, through `tools/install-packages.sh`, and never by its
+  name.
+- Each job has a time limit, each Cargo command `--locked`, and each
+  action the commit of its release.
+- Each upload has `overwrite: true` and says how many days it is kept: 1
+  for what the same run reads, 7 for the parts of a release, 14 for
+  reports, and 90 for the records of a release.
+- Only `main` saves caches, except the two that later jobs of the same
+  run read. A new family of cache keys needs a quota in
+  `crates/vlie-xtask/src/ci/caches.rs`.
+- A workflow that can be started by hand limits its concurrent runs.
+- The name of a workflow starts with its group, such as `Test: ` or
+  `Performance: `, because GitHub sorts the list by name. `CI` and
+  `Nightly` have no group, and the two steps of a release are
+  `Release 1` and `Release 2`.
+- Each job has a name. GitHub shows a job of a called workflow behind
+  its caller, as in `Tests / Gold layers`, so it doesn't repeat the
+  caller's name. The required check is the job named `CI`.
 
 ## Commits and pull requests
 
@@ -194,11 +249,11 @@ days, record the blocker and next action in the alert or its pull
 request.
 
 CI accepts GitHub-verified Dependabot commits that modify supported
-dependency manifests, lockfiles, or workflow YAML files. The metadata
-workflow runs from `main` and prepares the squash title, short body, and
-`Refs` link to the PR itself. The bot's verified identity supplies
-provenance for these generated updates. Human contributions require
-author DCO sign-off.
+dependency manifests, lockfiles, workflows, or local actions, as
+`.github/dependabot.yml` lists them. The metadata workflow runs from
+`main` and prepares the squash title, short body, and `Refs` link to the
+PR itself. The bot's verified identity supplies provenance for these
+generated updates. Human contributions require author DCO sign-off.
 
 ## Review
 
@@ -250,30 +305,38 @@ issues.
 
 Rerun the same command with `--apply` on a clean release branch. Review
 the manifests, lockfiles, Agent Skills (`skills/*/SKILL.md`), and
-changelog in the release PR. After the PR merges and a full manual CI
-run is green on that exact `main` commit, run **Release preparation**
-(`.github/workflows/release-prepare.yml`) manually on that commit before
-creating any tag. Preparation uses debug builds only, checks every
-manifest version, changelog notes, the closed milestone, and CI status,
+changelog in the release PR. After the PR merges, preparation needs a
+passed CI run on that exact `main` commit in which the Rust jobs ran. A
+run of the merge queue or of the push to `main` counts. If neither ran
+those jobs, start `ci.yml` by hand on `main`. Then run **Release
+preparation** (`.github/workflows/release-prepare.yml`) manually on that
+commit before creating any tag. Preparation uses debug builds only,
+checks every manifest version, changelog notes, the closed milestone, CI
+status, and that each tool the release installs has a pinned download,
 runs the shared packaging workflow
 (`.github/workflows/release-package.yml`), and exercises the local
 installers, Linux packages, and acceptance tests without publishing.
 Once preparation passes, sign and push `v<version>`. The tag triggers
 `.github/workflows/release.yml`, which requires that passing preparation
 run on the exact tagged commit before starting any build, then builds
-optimized binaries with profile training, signs, packages, attests,
-verifies the final files, and publishes. During pre-alpha, GitHub
-Releases distributes the server and VSIX files. Publishing the
-`coc-vlie` extension to npm is off until the repository variable
-`PUBLISH_NPM` is `true`. Then the release workflow publishes a
+optimized binaries, signs, packages, attests, verifies the final files,
+repeats the Linux package and acceptance tests on them, and publishes.
+Each of the two workflows ends with a report in its summary. During
+pre-alpha, GitHub Releases distributes the server and VSIX files.
+Publishing the `coc-vlie` extension to npm is off until the repository
+variable `PUBLISH_NPM` is `true`. Then the release workflow publishes a
 `coc-vlie` pre-release under the `next` tag and a stable version under
-`latest`. Every release engine (`vlied`) is built with profile-guided
-optimization, and the Linux engines, except x64 musl, also with BOLT
-(`tools/pgo.sh`); developer builds and release preparation use neither.
-A manual run of `release.yml` is not part of releasing, and stays
-available to test changes to the optimized build itself; set `measure`
-to time the optimized binary against the plain `dist` binary on the
-training projects.
+`latest`. A manual run of `release.yml` is not part of releasing, and
+stays available to test changes to the optimized build itself.
+
+Two optimization passes of the engine (`cargo xtask pgo`) are off: a tag
+always builds the plain `dist` profile. A manual run of `release.yml`
+can turn on each of them, alone or together: `pgo` for profile-guided
+optimization on every platform, and `bolt` for the layout by BOLT of the
+Linux engines except x64 musl. With one of them, `measure` times the
+engine against the plain `dist` engine on the training projects. To turn
+a pass on for releases, change what `Passes::of_run` in
+`crates/vlie-xtask/src/release/passes.rs` gives a run that publishes.
 
 npm authenticates the publishing job by trusted publishing, with no
 stored token. An owner of the `coc-vlie` npm package sets this up once,

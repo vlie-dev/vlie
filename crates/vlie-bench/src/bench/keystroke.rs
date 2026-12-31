@@ -21,12 +21,15 @@ use rowan::{TextRange, TextSize};
 use vlie_parser::token_cache::{Edit, TokenCache};
 use vlie_parser::{Language, ParseMode, TextEdit};
 
-use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+use super::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
 
 /// Each method has a declaration, 39 local initializers, a return, and a
 /// closing brace. With the class delimiters this gives 5,000 lines.
 const METHODS: usize = 119;
 const LOCALS_PER_METHOD: usize = 39;
+
+/// The budget of the keystrokes that fall back to a whole parse.
+const NONE_DECLINED: Bound = Bound::at_most(0.0);
 
 #[derive(Args)]
 pub(crate) struct KeystrokeArgs {
@@ -42,7 +45,8 @@ pub(crate) struct KeystrokeArgs {
     /// Keystrokes per tree and file.
     #[arg(long, default_value_t = 200)]
     keystrokes: usize,
-    /// Fail when any file and tree mode has a minimum reparse above 5 ms.
+    /// Fail when any file and tree mode has a minimum reparse above 5 ms, or
+    /// a keystroke the parser declines to reparse.
     #[arg(long)]
     check: bool,
     /// The name the results are saved under in `target/bench/`.
@@ -94,6 +98,7 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
     let record = Record {
         kind: "keystroke".to_string(),
         label: args.label.unwrap_or_else(|| "keystroke".to_string()),
+        gated: args.check,
         conditions,
         projects,
     };
@@ -188,22 +193,37 @@ fn reparse_figure(mode: ParseMode) -> &'static str {
     }
 }
 
+fn declined_figure(mode: ParseMode) -> &'static str {
+    match mode {
+        ParseMode::Full => "full: declined reparses",
+        ParseMode::Diet => "diet: declined reparses",
+    }
+}
+
+/// Fails when a file's fastest reparse in either mode is over the budget, or
+/// when the parser declined a keystroke. Every edited line was seen to
+/// reparse incrementally before the run, so a declined one is a defect that
+/// the minimum of the other samples would hide.
 fn check_budget(projects: &[ProjectRecord]) -> Result<()> {
     let mut failures = Vec::new();
     for project in projects {
         for mode in [ParseMode::Full, ParseMode::Diet] {
-            let name = reparse_figure(mode);
-            let stats = project
-                .figure(name)
-                .and_then(Figure::stats)
-                .with_context(|| format!("{}: missing {name} samples", project.name))?;
-            if stats.min > super::lsp::KEYSTROKE_BUDGET {
-                failures.push(format!(
-                    "{}: {name} {:.3} ms exceeds {:.0} ms",
-                    project.name,
-                    stats.min * 1000.0,
-                    super::lsp::KEYSTROKE_BUDGET * 1000.0
-                ));
+            for (name, budget) in [
+                (reparse_figure(mode), super::lsp::KEYSTROKE_BUDGET),
+                (declined_figure(mode), NONE_DECLINED),
+            ] {
+                let figure = project.figure(name);
+                let (unit, measured) = figure
+                    .and_then(|figure| Some((figure.unit, figure.measured()?)))
+                    .with_context(|| format!("{}: missing {name} samples", project.name))?;
+                if !budget.admits(measured) {
+                    failures.push(format!(
+                        "{}: {name} {} exceeds {}",
+                        project.name,
+                        unit.show(measured),
+                        unit.show(budget.limit)
+                    ));
+                }
             }
         }
     }
@@ -301,12 +321,10 @@ fn measure(
             Unit::Seconds,
             vec![super::lsp::percentile(&reparses, 0.5)],
         ),
-        Figure::new(reparse_figure(mode), Unit::Seconds, reparses),
-        Figure::new(
-            format!("{tree}: declined reparses"),
-            Unit::Count,
-            vec![declined as f64],
-        ),
+        Figure::new(reparse_figure(mode), Unit::Seconds, reparses)
+            .with_budget(super::lsp::KEYSTROKE_BUDGET),
+        Figure::new(declined_figure(mode), Unit::Count, vec![declined as f64])
+            .with_budget(NONE_DECLINED),
     ])
 }
 
@@ -413,8 +431,8 @@ fn report(record: &Record) {
     }
     println!();
     println!(
-        "budget: a keystroke's reparse under {:.0} ms (ADR-0431)",
-        super::lsp::KEYSTROKE_BUDGET * 1000.0
+        "budget: a keystroke's reparse under {:.0} ms (ADR-0431), none declined",
+        super::lsp::KEYSTROKE_BUDGET.limit * 1000.0
     );
 }
 
@@ -519,28 +537,35 @@ mod tests {
 
     #[test]
     fn keystroke_gate_checks_minimum_per_file_and_mode() {
-        let budget = super::super::lsp::KEYSTROKE_BUDGET;
+        let budget = super::super::lsp::KEYSTROKE_BUDGET.limit;
         let mut projects = ["Keystroke.java", "Keystroke.kt"].map(|name| ProjectRecord {
             language: None,
             invalid_reason: None,
             name: name.to_string(),
             figures: [ParseMode::Full, ParseMode::Diet]
-                .map(|mode| {
-                    Figure::new(
-                        reparse_figure(mode),
-                        Unit::Seconds,
-                        vec![budget * 2.0, budget],
-                    )
+                .into_iter()
+                .flat_map(|mode| {
+                    [
+                        Figure::new(
+                            reparse_figure(mode),
+                            Unit::Seconds,
+                            vec![budget * 2.0, budget],
+                        ),
+                        Figure::new(declined_figure(mode), Unit::Count, vec![0.0]),
+                    ]
                 })
-                .to_vec(),
+                .collect(),
         });
         assert!(check_budget(&projects).is_ok());
         projects[0].figures[0].samples = vec![budget * 2.0];
-        projects[1].figures[1].samples = vec![budget * 3.0];
+        projects[1].figures[2].samples = vec![budget * 3.0];
         let error = check_budget(&projects).unwrap_err().to_string();
-        assert!(error.contains("Keystroke.java: full: minimum keystroke reparse 10.000 ms"));
-        assert!(error.contains("Keystroke.kt: diet: minimum keystroke reparse 15.000 ms"));
-        projects[1].figures[1].samples.clear();
+        assert_eq!(
+            error,
+            "Keystroke.java: full: minimum keystroke reparse 10.000 ms exceeds 5.000 ms\n\
+             Keystroke.kt: diet: minimum keystroke reparse 15.000 ms exceeds 5.000 ms"
+        );
+        projects[1].figures[2].samples.clear();
         assert!(
             check_budget(&projects)
                 .unwrap_err()
@@ -548,6 +573,50 @@ mod tests {
                 .contains("missing")
         );
         assert!(measure("", Language::Java, ParseMode::Full, 0).is_err());
+    }
+
+    /// A declined keystroke fails the gate however fast the others are, and
+    /// so does a record that doesn't count them.
+    #[test]
+    fn keystroke_gate_rejects_a_declined_reparse() {
+        let source = "class A {\n    void f() {\n        int a = 1;\n    }\n}\n";
+        let mut project = ProjectRecord {
+            language: None,
+            invalid_reason: None,
+            name: "A.java".to_string(),
+            figures: [ParseMode::Full, ParseMode::Diet]
+                .into_iter()
+                .flat_map(|mode| measure(source, Language::Java, mode, 2).unwrap())
+                .collect(),
+        };
+        for figure in &mut project.figures {
+            let budget = if figure.name.ends_with("minimum keystroke reparse") {
+                // The clock isn't under test here.
+                figure.samples = vec![0.001];
+                Some(super::super::lsp::KEYSTROKE_BUDGET)
+            } else if figure.name.ends_with("declined reparses") {
+                Some(NONE_DECLINED)
+            } else {
+                None
+            };
+            assert_eq!(figure.budget, budget, "{}", figure.name);
+        }
+        assert!(check_budget(std::slice::from_ref(&project)).is_ok());
+
+        let declined = project
+            .figures
+            .iter()
+            .position(|figure| figure.name == declined_figure(ParseMode::Diet))
+            .unwrap();
+        project.figures[declined].samples = vec![3.0];
+        assert_eq!(
+            check_budget(std::slice::from_ref(&project))
+                .unwrap_err()
+                .to_string(),
+            "A.java: diet: declined reparses 3 exceeds 0"
+        );
+        project.figures.remove(declined);
+        assert!(check_budget(&[project]).is_err());
     }
 
     #[test]

@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeZip } from "./zip.ts";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   PLATFORMS,
   SERVER_NOTICES,
@@ -52,6 +52,24 @@ describe("VS Code package version metadata", () => {
   ] as const)("uses registry version %s for %s", (numeric, full, args) => {
     const editor = packageFixture(onTestFinished, { version: numeric, vlieVersion: full });
     expect(packageVersion(editor)).toEqual({ version: full, args });
+  });
+
+  it("runs the xtask that VLIE_XTASK names, without Cargo", ({ onTestFinished }) => {
+    const editor = packageFixture(onTestFinished, {
+      version: "1.0.0",
+      vlieVersion: "1.0.0",
+    });
+    const xtask = join(editor, "xtask");
+    writeFileSync(
+      xtask,
+      '#!/bin/sh\ncase "$1 $2 $3" in\n"release-version 1.0.0 numeric") echo 1.0.0 ;;\n"release-version 1.0.0 prerelease") echo true ;;\nesac\n',
+      { mode: 0o755 },
+    );
+    vi.stubEnv("VLIE_XTASK", xtask);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    expect(packageVersion(editor)).toEqual({ version: "1.0.0", args: ["--pre-release"] });
   });
 
   it("rejects a numeric version that disagrees with the full version", ({ onTestFinished }) => {
@@ -117,6 +135,8 @@ describe("npm run package (REQ-0950, REQ-0954, REQ-0965)", () => {
       encoding: "utf8",
     });
     expect(result.status, result.stderr).toBe(0);
+    // One bundle serves all eight packages.
+    expect(result.stdout.match(/esbuild src\/extension\.ts/g)).toHaveLength(1);
 
     for (const platform of PLATFORMS) {
       const vsix = join(out, `vlie-${version}-${platform}.vsix`);

@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `cargo xtask check-python`: refuse tracked `.py` files outside the
-//! documented allowlist and corpus/test-data trees.
+//! documented allowlist and corpus/test-data trees, and calls of Python in the
+//! workflows, the local actions, and `tools/`.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
+use regex::Regex;
 
 /// Every tracked `.py` file permitted outside corpus and test-data trees,
 /// paired with the reason it remains in Python.
@@ -22,6 +25,17 @@ pub(crate) const ALLOWED_PYTHON_FILES: &[(&str, &str)] = &[
         "Sublime Text unit tests import editors/sublime/plugin.py directly in Python against stand-in sublime and LSP.plugin modules.",
     ),
 ];
+
+/// The one workflow that starts Python: it tests the Sublime Text package.
+const PYTHON_WORKFLOW: &str = ".github/workflows/editor-sublime.yml";
+
+/// Python as a word of a command or a value, such as `python3 -c` or
+/// `shell: python`. A longer name that holds the word, such as `check-python`,
+/// isn't one.
+static PYTHON_CALL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:^|[\s;&|()`'"/=])python[0-9.]*(?:$|[\s;&|()`'"])"#)
+        .unwrap_or_else(|error| unreachable!("the pattern is valid: {error}"))
+});
 
 #[derive(clap::Args)]
 pub(crate) struct CheckPythonArgs {
@@ -45,6 +59,17 @@ pub(crate) fn run(args: &CheckPythonArgs) -> Result<ExitCode> {
     let root = git_top_level(&cwd)?;
     let tracked = git_ls_files(&root)?;
     let report = check_paths(tracked.iter().map(String::as_str));
+    let mut calls = Vec::new();
+    for path in tracked.iter().filter(|path| runs_in_ci(path)) {
+        // A path that is tracked and deleted has no text, and neither does a
+        // binary file.
+        if let Ok(text) = std::fs::read_to_string(root.join(path)) {
+            calls.extend(python_calls(&text).map(|line| format!("{path}:{line}")));
+        }
+    }
+    for call in &calls {
+        eprintln!("error: Python is called outside the Sublime Text checks: {call}");
+    }
 
     for path in &report.disallowed {
         eprintln!("error: tracked Python file is not allowed: {path}");
@@ -64,7 +89,35 @@ pub(crate) fn run(args: &CheckPythonArgs) -> Result<ExitCode> {
         }
         return Ok(ExitCode::FAILURE);
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(if calls.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// Whether `path` is a workflow, part of a local action, or a tool. The texts
+/// of others and the data of tests are not.
+fn runs_in_ci(path: &str) -> bool {
+    let markdown = Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
+    path != PYTHON_WORKFLOW
+        && [".github/workflows/", ".github/actions/", "tools/"]
+            .iter()
+            .any(|prefix| path.starts_with(prefix))
+        && !path.starts_with("tools/third-party/")
+        && !markdown
+        && !is_corpus_or_test_data(path)
+}
+
+/// The numbers of the lines of `text` that call Python. A comment calls
+/// nothing, unless it is the first line and names the interpreter.
+fn python_calls(text: &str) -> impl Iterator<Item = usize> + '_ {
+    text.lines().enumerate().filter_map(|(index, line)| {
+        let comment = line.trim_start().starts_with('#') && !line.starts_with("#!");
+        (!comment && PYTHON_CALL.is_match(line)).then_some(index + 1)
+    })
 }
 
 fn check_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> Report {
@@ -166,7 +219,7 @@ mod tests {
             "Cargo.toml",
             "editors/sublime/plugin.py",
             "editors/sublime/test/test_client.py",
-            "tools/pgo.sh",
+            "tools/install-bolt.sh",
             "crates/vlie-xtask/src/main.rs",
         ]);
         assert_eq!(report.allowed, 2);
@@ -209,6 +262,53 @@ mod tests {
                 "scripts/BUILD.PY",
             ]
         );
+    }
+
+    #[test]
+    fn finds_calls_of_python_and_no_other_mention() {
+        for line in [
+            "python3 - <<'PY'",
+            "  run: python -c 'print(1)'",
+            "  shell: python",
+            "version=$(python3.12 --version)",
+            "/usr/bin/python3 script",
+            "#!/usr/bin/env python3",
+            "          tools: python",
+            "command -v python3 && exit",
+        ] {
+            assert_eq!(python_calls(line).collect::<Vec<_>>(), [1], "{line}");
+        }
+        for line in [
+            "# python3 isn't installed here",
+            "run: mise run check-python",
+            "run: cargo test --locked -p vlie-xtask check_python",
+            "name: Test Python file policy",
+            "path: tools/pythonic.sh",
+        ] {
+            assert_eq!(python_calls(line).count(), 0, "{line}");
+        }
+        assert_eq!(python_calls("a\nb\npython3 x\n").collect::<Vec<_>>(), [3]);
+    }
+
+    #[test]
+    fn reads_what_ci_runs_except_the_sublime_text_checks() {
+        for path in [
+            ".github/workflows/ci.yml",
+            ".github/actions/setup-mise/action.yml",
+            "tools/install-bolt.sh",
+            "tools/acceptance/run",
+        ] {
+            assert!(runs_in_ci(path), "{path}");
+        }
+        for path in [
+            PYTHON_WORKFLOW,
+            "editors/sublime/mise.toml",
+            "tools/README.md",
+            "tools/third-party/server-notices/PSF",
+            "tools/test-fixtures/sample.sh",
+        ] {
+            assert!(!runs_in_ci(path), "{path}");
+        }
     }
 
     #[test]
@@ -256,6 +356,21 @@ mod tests {
             root: Some(root.to_path_buf()),
         })?;
         assert_eq!(fail, ExitCode::FAILURE);
+
+        git(root, ["rm", "-qf", "tools/rogue.py"])?;
+        fs::create_dir_all(root.join(".github/workflows"))?;
+        let step = "steps:\n  - run: python3 -c 'print(1)'\n";
+        for (workflow, expected) in [
+            (PYTHON_WORKFLOW, ExitCode::SUCCESS),
+            (".github/workflows/ci.yml", ExitCode::FAILURE),
+        ] {
+            fs::write(root.join(workflow), step)?;
+            git(root, ["add", workflow])?;
+            let outcome = run(&CheckPythonArgs {
+                root: Some(root.to_path_buf()),
+            })?;
+            assert_eq!(outcome, expected, "{workflow}");
+        }
         Ok(())
     }
 }

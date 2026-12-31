@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use anyhow::{Context, Result};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::support::{
     prepend_path, release_workflows, repo_root, sha256_hex, tools_dir, workflow, workflow_jobs,
@@ -24,27 +24,255 @@ use vlie_test_support::write_executable;
 
 #[test]
 fn release_acceptance_assembled_artifacts_and_acceptance_gate_publication() -> Result<()> {
+    let shared = workflow("release-acceptance")?;
+    let shared_jobs = workflow_jobs(&shared)?;
+    let editors = shared_jobs["editors"];
+    assert!(editors.contains("release-acceptance dist \"$VERSION\""));
+    assert!(editors.contains("artifact: xtask-linux-x64-glibc"));
+    assert!(editors.contains("name: ${{ inputs.artifact }}"));
+    assert!(!shared.contains("cargo build"));
+
+    // The debug pairs of the preparation and the final pairs of the release
+    // pass the same jobs.
     let prepare = workflow("release-prepare")?;
     let prepare_jobs = workflow_jobs(&prepare)?;
-    let acceptance = prepare_jobs["acceptance"];
-    assert!(acceptance.contains("needs: [meta, packaging]"));
-    assert!(acceptance.contains("needs.packaging.outputs.artifact"));
-    assert!(acceptance.contains("release-acceptance dist \"$VERSION\""));
-    assert!(acceptance.contains("name: xtask-linux-x64-glibc"));
-    assert!(!acceptance.contains("cargo build"));
-    assert!(prepare_jobs["meta"].contains("milestones?state=all"));
-    assert!(prepare_jobs["meta"].contains("check-milestone"));
-
     let release = release_workflows()?;
     let jobs = workflow_jobs(&release)?;
-    assert!(!jobs.contains_key("acceptance"));
+    for (stage, artifact) in [
+        (&prepare_jobs, "needs.packaging.outputs.artifact"),
+        (&jobs, "inputs.artifact"),
+    ] {
+        let acceptance = stage["acceptance"];
+        assert!(acceptance.contains("uses: ./.github/workflows/release-acceptance.yml"));
+        assert!(acceptance.contains(&format!("artifact: ${{{{ {artifact} }}}}")));
+    }
+    assert!(prepare_jobs["acceptance"].contains("needs: [meta, packaging]"));
+    assert!(prepare_jobs["meta"].contains("mise run release:check-prepare"));
+
     assert!(jobs["first-use"].contains("needs: [verify]"));
-    assert!(jobs["first-use"].contains("release-first-use dist \"$VERSION\""));
-    assert!(jobs["publish"].contains("needs: [meta, packaging, verify]"));
+    assert!(jobs["first-use"].contains("uses: ./.github/workflows/first-use.yml"));
+    assert!(jobs["first-use"].contains("distribution: ${{ inputs.artifact }}"));
+    assert!(jobs["publish"].contains("needs: [meta, packaging, verify, report]"));
     assert!(jobs["publish"].contains("preparation_run: ${{ needs.meta.outputs.prep_run }}"));
     assert!(jobs["release"].contains("needs: [draft, verify-installers]"));
-    assert!(jobs["draft"].contains("release acceptance run"));
-    assert!(jobs["draft"].contains("$PREP_RUN_ID"));
+    assert!(jobs["draft"].contains("PREP_RUN_ID: ${{ inputs.preparation_run }}"));
+    Ok(())
+}
+
+/// `setup-editor` installs the editor that the job names, at the version of the
+/// editor's own `mise.toml`, and touches no cache.
+#[test]
+fn a_release_takes_its_editors_from_their_pins() -> Result<()> {
+    let version = regex::Regex::new(r"\b(?:neovim|vim)@")?;
+    for (name, job, editor) in [
+        ("release-acceptance", "editors", "neovim"),
+        ("release-publish", "npm-coc-vlie", "vim"),
+    ] {
+        let text = workflow(name)?;
+        assert!(!version.is_match(&text), "{name}.yml names a version");
+        let parsed: Value = oneyaml::from_str(&text)?;
+        let steps = parsed["jobs"][job]["steps"].as_array().context("steps")?;
+        let setups: Vec<_> = steps
+            .iter()
+            .filter(|step| step["uses"] == "./.github/actions/setup-editor")
+            .map(|step| &step["with"])
+            .collect();
+        // Without `release`, that is the oldest pinned one.
+        assert_eq!(
+            setups,
+            [&json!({"editor": editor, "cache": false})],
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+/// A job of a release that has an `xtask` to download doesn't compile one, and
+/// none reads a cache, which a run of another branch could have filled.
+#[test]
+fn only_the_first_job_and_the_native_builds_compile() -> Result<()> {
+    let compiles = regex::Regex::new(r"\bcargo (?:--locked )?(?:build|run|test|check|xtask)\b")?;
+    let mut compiling = Vec::new();
+    for name in [
+        "release-prepare",
+        "release-acceptance",
+        "release",
+        "release-build",
+        "release-package",
+        "release-verify",
+        "release-publish",
+    ] {
+        let text = workflow(name)?;
+        for cache in ["setup-xtask", "actions/cache", "rust-cache"] {
+            assert!(!text.contains(cache), "{name}.yml uses {cache}");
+        }
+        let parsed: Value = oneyaml::from_str(&text)?;
+        let jobs = parsed["jobs"].as_object().context("jobs")?.values();
+        for step in jobs.flat_map(|job| job["steps"].as_array().into_iter().flatten()) {
+            if step["uses"] == "./.github/actions/setup-editor" {
+                assert_eq!(step["with"]["cache"], false, "{name}.yml: {step}");
+            }
+        }
+        for (job, body) in workflow_jobs(&text)? {
+            if compiles.is_match(body) {
+                compiling.push(format!("{name}/{job}"));
+            }
+        }
+    }
+    assert_eq!(
+        compiling,
+        [
+            "release-prepare/build",
+            "release-prepare/meta",
+            "release/meta",
+            "release/verify-cargo-install",
+            "release-build/build",
+        ]
+    );
+    Ok(())
+}
+
+/// The signing secrets of Apple are out of reach of the build scripts and of
+/// the training projects.
+#[test]
+fn the_apple_secrets_are_read_by_the_signing_step_alone() -> Result<()> {
+    let build = workflow("release-build")?;
+    let parsed: Value = oneyaml::from_str(&build)?;
+    let mut readers = Vec::new();
+    for (name, job) in parsed["jobs"].as_object().context("jobs")? {
+        for (index, step) in job["steps"].as_array().context("steps")?.iter().enumerate() {
+            if step.to_string().contains("secrets.APPLE_") {
+                readers.push((name.as_str(), index, step));
+            }
+        }
+        let mut job = job.clone();
+        job["steps"] = Value::Null;
+        assert!(!job.to_string().contains("secrets."), "{name}");
+    }
+    let [(job, _, step)] = readers[..] else {
+        panic!("{} steps read the secrets", readers.len());
+    };
+    assert_eq!(job, "sign-macos");
+    assert_eq!(
+        step["run"],
+        "mise run release:sign-macos \"$PLATFORM\" handoff"
+    );
+    for secret in [
+        "APPLE_CERTIFICATE_P12",
+        "APPLE_CERTIFICATE_PASSWORD",
+        "APPLE_TEAM_ID",
+        "APPLE_ID",
+        "APPLE_APP_PASSWORD",
+    ] {
+        assert_eq!(step["env"][secret], format!("${{{{ secrets.{secret} }}}}"));
+    }
+    let jobs = workflow_jobs(&build)?;
+    let sign = jobs["sign-macos"];
+    assert!(sign.contains("needs: [build]"));
+    for needle in ["cargo", "pgo:", "rustup"] {
+        assert!(!sign.contains(needle), "sign-macos runs {needle}");
+    }
+    // Both executables start after they were rewritten (REQ-9962).
+    let signed = sign
+        .find("release:sign-macos")
+        .context("the signing step")?;
+    for check in [
+        "release-smoke handoff/vlie",
+        "release:verify-pair handoff/vlie",
+    ] {
+        assert!(sign.find(check).context(check)? > signed);
+    }
+    Ok(())
+}
+
+/// The report judges the runs, so it is written after a failure too, and it
+/// comes before the publication. The first job builds the `xtask` that writes
+/// it, and hands it on before a check of its own can fail. Without that build
+/// the report fails and says so.
+#[test]
+fn each_stage_ends_with_a_report() -> Result<()> {
+    for (name, stage) in [("release-prepare", "prepare"), ("release", "release")] {
+        let parsed: Value = oneyaml::from_str(&workflow(name)?)?;
+        let report = &parsed["jobs"]["report"];
+        assert_eq!(report["if"], "${{ !cancelled() }}");
+        let meta = &parsed["jobs"]["meta"];
+        assert_eq!(meta["outputs"]["xtask"], "${{ steps.xtask.outcome }}");
+        let steps = meta["steps"].as_array().context("steps")?;
+        let build = steps
+            .iter()
+            .position(|step| step["name"] == "Build xtask")
+            .context("the build of xtask")?;
+        assert_eq!(steps[build + 1]["id"], "xtask", "{name}");
+        assert_eq!(steps[build + 1]["with"]["name"], "xtask-tools", "{name}");
+        let is_check = |step: &Value| step["run"].to_string().contains("release:check-");
+        assert!(!steps[..build].iter().any(is_check), "{name}");
+        assert!(steps[build..].iter().any(is_check), "{name}");
+        let first = &report["steps"][0];
+        assert_eq!(first["if"], "${{ needs.meta.outputs.xtask != 'success' }}");
+        assert!(first["run"].to_string().contains("exit 1"), "{name}");
+        let mut needed: Vec<_> = report["needs"]
+            .as_array()
+            .context("needs")?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let mut others: Vec<_> = parsed["jobs"]
+            .as_object()
+            .context("jobs")?
+            .keys()
+            .map(String::as_str)
+            .filter(|job| !["report", "publish"].contains(job))
+            .collect();
+        needed.sort_unstable();
+        others.sort_unstable();
+        assert_eq!(needed, others, "{name}");
+        let command = format!("mise run release:report --stage {stage} ");
+        assert!(report["steps"].to_string().contains(&command), "{name}");
+    }
+    Ok(())
+}
+
+/// A release that isn't ready has a report too. No other job ran then, and none
+/// of their artifacts is missing.
+#[test]
+fn a_rejected_release_still_has_a_report() -> Result<()> {
+    for (name, stage) in [("release-prepare", "prepare"), ("release", "release")] {
+        let parsed: Value = oneyaml::from_str(&workflow(name)?)?;
+        let jobs = parsed["jobs"]["report"]["needs"]
+            .as_array()
+            .context("needs")?;
+        let needs: serde_json::Map<String, Value> = jobs
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|job| {
+                let result = if job == "meta" { "failure" } else { "skipped" };
+                (job.to_owned(), json!({"result": result, "outputs": {}}))
+            })
+            .collect();
+        let directory = tempfile::tempdir()?;
+        let artifacts = directory.path().join("artifacts");
+        let out = directory.path().join("report");
+        fs::create_dir(&artifacts)?;
+        let output = Command::new(crate::xtask())
+            .args(["release", "report", "--stage", stage, "--artifacts"])
+            .arg(&artifacts)
+            .arg("--out")
+            .arg(&out)
+            .env("NEEDS_JSON", Value::Object(needs).to_string())
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .output()?;
+        assert_eq!(output.status.code(), Some(1), "{name}");
+        let report: Value = serde_json::from_slice(&fs::read(out.join("report.json"))?)?;
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["status"], "fail");
+        let findings = json!([
+            {"severity": "fail", "section": "jobs", "message": "meta ended with failure"}
+        ]);
+        assert_eq!(report["findings"], findings, "{name}");
+        for file in ["summary.md", "perf-snapshot.json"] {
+            assert!(out.join(file).is_file(), "{name}: {file}");
+        }
+    }
     Ok(())
 }
 
@@ -116,9 +344,17 @@ fn release_verification_checks_cargo_install_on_linux_macos_and_windows() -> Res
     assert!(job.contains("cargo install --locked --git"));
     assert!(job.contains("--tag \"$TAG\""));
     assert!(job.contains("--rev \"$COMMIT\""));
-    assert!(job.contains("--root \"$root_cargo\" vlie vlied"));
-    assert!(job.contains("tools/verify-server-pair.sh"));
-    assert!(jobs["publish"].contains("needs: [meta, packaging, verify]"));
+    assert!(job.contains("--root \"$root\" vlie vlied"));
+    assert!(job.contains("mise run release:verify-pair"));
+    // The oldest Rust that the workspace supports builds it.
+    assert!(job.contains("s/^rust-version = "));
+    assert!(job.contains("RUSTUP_TOOLCHAIN=$rust"));
+    // It fails beside the builds, and the report then stops the publication.
+    assert!(job.contains("needs: meta\n"));
+    let release: Value = oneyaml::from_str(&self::workflow("release")?)?;
+    let needs = |job: &str| release["jobs"][job]["needs"].to_string();
+    assert!(needs("report").contains("\"verify-cargo-install\""));
+    assert!(needs("publish").contains("\"report\""));
     Ok(())
 }
 
@@ -200,45 +436,51 @@ exit 0
 
 // --- ServerPairVerification ---
 
+/// Runs `release verify-pair` on two stand-ins.
+fn verify_pair(client: &str, engine: &str) -> Result<Output> {
+    let dir = tempfile::tempdir()?;
+    let paths = [("vlie.exe", client), ("vlied.exe", engine)]
+        .map(|(name, body)| (dir.path().join(name), body));
+    for (path, body) in &paths {
+        write_executable(path, format!("#!/bin/sh\n{body}\n"))?;
+    }
+    Ok(Command::new(crate::xtask())
+        .args(["release", "verify-pair"])
+        .args(paths.map(|(path, _)| path))
+        .arg("1.2.3")
+        .output()?)
+}
+
 #[test]
 fn release_server_pair_accepts_matching_build_ids_from_native_windows_tools() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let root = dir.path();
-    let stubs = [
-        (
-            "vlie.exe",
-            r#"if [ "$2" = "--json" ]; then
+    let client = r#"if [ "$2" = "--json" ]; then
   printf '{"build_id":"fixture-build"}\r\n'
 else
   printf 'vlie 1.2.3\r\n'
-fi"#,
-        ),
-        ("vlied.exe", r#"printf 'fixture-build\r\n'"#),
+fi"#;
+    let result = verify_pair(client, r"printf 'fixture-build\r\n'")?;
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{stderr}");
+
+    let no_id = client.replace("build_id", "other");
+    let long_only = format!("test \"$1\" = version || exit 2\n{client}");
+    for (client, engine, message) in [
+        (client, "echo another-build", "expected 'fixture-build'"),
+        (client, "exit 2", "vlied --build-id failed"),
+        (no_id.as_str(), "echo fixture-build", "reported no build ID"),
         (
-            "jq",
-            r#"read -r json
-case "$json" in
-  *'"build_id":"fixture-build"'*) printf 'fixture-build\r\n' ;;
-  *) exit 1 ;;
-esac"#,
+            long_only.as_str(),
+            "echo fixture-build",
+            "vlie --version failed",
         ),
-    ];
-    for (name, body) in stubs {
-        let stub = root.join(name);
-        write_executable(&stub, format!("#!/bin/sh\n{body}\n"))?;
+        ("echo 'vlie 9.9.9'", "echo b", "printed 'vlie 9.9.9'"),
+    ] {
+        let result = verify_pair(client, engine)?;
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(1), "{message}");
+        assert!(stderr.contains("::error::"), "{stderr}");
+        assert!(stderr.contains(message), "{message}: {stderr}");
     }
-    let result = Command::new("bash")
-        .arg(tools_dir()?.join("verify-server-pair.sh"))
-        .arg(root.join("vlie.exe"))
-        .arg(root.join("vlied.exe"))
-        .arg("1.2.3")
-        .env("PATH", prepend_path(root)?)
-        .output()?;
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
     Ok(())
 }
 
@@ -256,9 +498,30 @@ else
   echo 'vlie 1.2.3'
 fi"#;
 
+/// A stand-in client that answers the smoke test after the version.
+fn macos_client(version: &str) -> String {
+    format!(
+        "if [ \"$1\" = version ] || [ \"$1\" = --version ]; then\n{version}\nexit\nfi\nVLIE_TEST_STUB_MODE=smoke exec '{}' \"$@\"",
+        crate::test_stub().display()
+    )
+}
+
 fn run_macos_verify(
     status_arg: Option<&str>,
-    binary: &str,
+    version: &str,
+    engine: &str,
+    checksum: Option<&str>,
+    extra_env: &[(&str, &str)],
+) -> Result<Output> {
+    run_macos_verifier(true, status_arg, version, engine, checksum, extra_env)
+}
+
+/// Runs `tools/verify-macos-release.sh` with stand-ins for the tools of macOS.
+/// `prebuilt` names xtask in `VLIE_XTASK`, and otherwise a `cargo` answers.
+fn run_macos_verifier(
+    prebuilt: bool,
+    status_arg: Option<&str>,
+    version: &str,
     engine: &str,
     checksum: Option<&str>,
     extra_env: &[(&str, &str)],
@@ -290,27 +553,15 @@ esac"#,
         let stub = root.join(name);
         write_executable(&stub, format!("#!/bin/sh\n{body}\n"))?;
     }
-    let verifier = root.join("verify-macos-release.sh");
-    vlie_test_support::copy_executable(tools_dir()?.join("verify-macos-release.sh"), &verifier)?;
-    let pair_check = root.join("verify-server-pair.sh");
-    write_executable(
-        &pair_check,
-        fs::read(tools_dir()?.join("verify-server-pair.sh"))?,
-    )?;
-    let smoke = root.join("release-smoke.sh");
-    write_executable(
-        &smoke,
-        "#!/bin/sh\ntest -x \"$1\" && test \"${STUB_FAIL:-}\" != smoke\n",
-    )?;
 
     let archive = root.join("vlie-1.2.3-darwin-arm64.tar.gz");
-    let vlie_body = format!("#!/bin/sh\n{binary}\n");
+    let vlie_body = format!("#!/bin/sh\n{}\n", macos_client(version));
     let vlied_body = format!("#!/bin/sh\n{engine}\n");
     write_tar_gz(
         &archive,
         &[
-            ("LICENSE", b"license", 0o755),
-            ("THIRD-PARTY-NOTICES.txt", b"notices", 0o755),
+            ("LICENSE", b"license", 0o644),
+            ("THIRD-PARTY-NOTICES.txt", b"notices", 0o644),
             ("vlie", vlie_body.as_bytes(), 0o755),
             ("vlied", vlied_body.as_bytes(), 0o755),
         ],
@@ -325,16 +576,37 @@ esac"#,
     )?;
 
     let mut cmd = Command::new("bash");
-    cmd.arg(&verifier).arg(root).args(["1.2.3", "darwin-arm64"]);
-    if let Some(status) = status_arg {
-        cmd.arg(status);
+    cmd.arg(tools_dir()?.join("verify-macos-release.sh"))
+        .args([".", "1.2.3", "darwin-arm64"])
+        .args(status_arg)
+        .current_dir(root)
+        .env("STUB_SIGNATURE", MACOS_SIGNATURE)
+        .env("SMOKE_FAILURE", "")
+        .env("VLIE_NO_DAEMON", "1");
+    if prebuilt {
+        cmd.env("VLIE_XTASK", crate::xtask());
+    } else {
+        write_cargo_xtask(root)?;
+        cmd.env_remove("VLIE_XTASK");
     }
-    cmd.env("PATH", prepend_path(root)?)
-        .env("STUB_SIGNATURE", MACOS_SIGNATURE);
+    cmd.env("PATH", prepend_path(root)?);
     for &(k, v) in extra_env {
         cmd.env(k, v);
     }
     Ok(cmd.output()?)
+}
+
+#[test]
+fn release_macos_script_builds_xtask_when_none_is_named() -> Result<()> {
+    let result = run_macos_verifier(false, None, MACOS_CLIENT, "echo fixture-build", None, &[])?;
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{stderr}");
+    let usage = Command::new("bash")
+        .arg(tools_dir()?.join("verify-macos-release.sh"))
+        .arg("downloads")
+        .output()?;
+    assert_eq!(usage.status.code(), Some(2));
+    Ok(())
 }
 
 #[test]
@@ -374,7 +646,7 @@ fn release_macos_reports_every_failed_check() -> Result<()> {
             &[("STUB_ARCH", "x86_64")],
         ),
         (
-            "the signature does not verify",
+            "the check of the signature failed",
             MACOS_CLIENT,
             None,
             &[("STUB_FAIL", "signature")],
@@ -407,7 +679,7 @@ fn release_macos_reports_every_failed_check() -> Result<()> {
             "release smoke test failed",
             MACOS_CLIENT,
             None,
-            &[("STUB_FAIL", "smoke")],
+            &[("SMOKE_FAILURE", "missing-cli")],
         ),
         ("printed 'vlie 9.9.9'", "echo 'vlie 9.9.9'", None, &[]),
         ("vlie version failed", "exit 2", None, &[]),
@@ -432,7 +704,7 @@ fn release_macos_rejects_an_engine_with_wrong_build_arch_or_notarization() -> Re
     let cases: &[(&str, &str, &[EnvPair<'_>])] = &[
         ("expected 'fixture-build'", "echo incompatible-build", &[]),
         (
-            "vlied is not built for arm64",
+            "vlied is built for x86_64, not for arm64",
             "echo fixture-build",
             &[("STUB_FILE_ARCH", "x86_64")],
         ),
@@ -499,7 +771,7 @@ fn release_macos_checks_an_unsigned_binary_without_claiming_it_verified() -> Res
             MACOS_CLIENT,
             "echo fixture-build",
             None,
-            &[("STUB_FAIL", "smoke")],
+            &[("SMOKE_FAILURE", "missing-cli")],
         )?
         .status
         .code(),
@@ -521,25 +793,21 @@ fn linux_packages_are_built_checksummed_attested_and_verified_before_publication
     let build = jobs["linux-packages"];
     assert!(build.contains("needs: [checksums]"));
     assert!(build.contains("name: server-archives"));
-    assert!(build.contains("tools/package-linux.sh \"$arch\" \"$VERSION\""));
-    assert!(build.contains("for arch in x64 arm64; do"));
+    assert!(build.contains("mise run release:package-linux \"$VERSION\""));
     assert!(!build.contains("cargo build"));
     assert!(jobs["bundle"].contains("needs: [checksums, vscode, linux-packages]"));
-    assert!(
-        jobs["bundle"].contains("sha256sum \"${extensions[@]}\" \"${packages[@]}\" >> SHA256SUMS")
-    );
+    assert!(jobs["bundle"].contains("name: linux-packages\n"));
+    assert!(jobs["bundle"].contains("mise run release:bundle dist \"$VERSION\""));
     for format in ["deb", "rpm"] {
         assert!(jobs["sbom"].contains(&format!("${{{{ matrix.target }}}}.{format}\n")));
     }
-    assert!(!jobs.contains_key("verify-linux-packages"));
-    let prepare = workflow("release-prepare")?;
-    let prepare_jobs = workflow_jobs(&prepare)?;
-    let verify = prepare_jobs["verify-linux-packages"];
-    assert!(verify.contains("needs: [meta, packaging]"));
-    assert!(verify.contains("runner: ubuntu-24.04-arm"));
-    assert!(verify.contains("name: linux-packages-previous"));
-    assert!(verify.contains("tools/verify-linux-packages.sh"));
-    assert!(verify.contains("name: xtask-linux-${{ matrix.arch }}-glibc"));
+    // Both stages call this workflow.
+    let acceptance = workflow("release-acceptance")?;
+    let verify = workflow_jobs(&acceptance)?["linux-packages"];
+    assert!(verify.contains("{ arch: x64, runner: ubuntu-24.04 }"));
+    assert!(verify.contains("{ arch: arm64, runner: ubuntu-24.04-arm }"));
+    assert!(verify.contains("mise run release:verify-linux-packages \"$ARCH\" \"$VERSION\" dist"));
+    assert!(verify.contains("artifact: xtask-linux-${{ matrix.arch }}-glibc"));
     Ok(())
 }
 
@@ -838,7 +1106,8 @@ fn release_coc_vlie_job_publishes_only_tagged_tested_tarball_via_oidc() -> Resul
         assert!(!job.contains(token), "unexpected {token}");
     }
     let tested = r#"run.sh "$RUNNER_TEMP/server/vlie" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz""#;
-    let published = r#"publish-coc-vlie.sh "$VERSION" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz""#;
+    let published =
+        r#"mise run release:publish-npm "$VERSION" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz""#;
     assert!(job.find(tested).unwrap() < job.find(published).unwrap());
     assert_eq!(job.matches("npm run build").count(), 1);
     Ok(())
@@ -874,18 +1143,15 @@ fn run_coc_publish(
     let root = dir.path();
     let npm = root.join("npm");
     write_executable(&npm, NPM_STUB)?;
-    write_cargo_xtask(root)?;
     let tarball = root.join("coc-vlie.tgz");
     fs::write(&tarball, b"tested")?;
     if let Some(bytes) = served {
         fs::write(root.join("registry"), bytes)?;
     }
     let log_path = root.join("log");
-    let mut cmd = Command::new("bash");
-    cmd.arg(tools_dir()?.join("publish-coc-vlie.sh"))
-        .arg(version)
+    let mut cmd = Command::new(crate::xtask());
+    cmd.args(["release", "publish-npm", version])
         .arg(&tarball)
-        .env("VLIE_XTASK", crate::xtask())
         .env("PATH", prepend_path(root)?)
         .env("LOG", &log_path)
         .env("REGISTRY", root.join("registry"))

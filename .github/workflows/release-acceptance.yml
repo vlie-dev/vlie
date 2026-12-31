@@ -1,0 +1,87 @@
+# Uses an assembled distribution the way a Linux user does: the packages of each
+# distribution, and the archive, the Visual Studio Code extension, and Neovim in
+# real projects. Both stages of a release call it, so the debug binaries of the
+# preparation and the final binaries pass the same checks.
+name: "Release part: Acceptance"
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "The version to release"
+        required: true
+        type: string
+      artifact:
+        description: "The artifact that holds the assembled distribution"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # Each architecture's packages install, upgrade and remove in the current
+  # Debian, Ubuntu and Fedora, and an older glibc refuses them (REQ-0967).
+  linux-packages:
+    name: Linux packages (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # nfpm packages the version that the upgrade starts from.
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: nfpm
+      - uses: ./.github/actions/release-xtask
+        with:
+          artifact: xtask-linux-${{ matrix.arch }}-glibc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist
+      - name: Install, upgrade, and remove the packages
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: mise run release:verify-linux-packages "$ARCH" "$VERSION" dist
+
+  # Installs the archive and the VSIX with `install.sh` and in Visual Studio
+  # Code, and works on a Maven and a Gradle project with both and with Neovim.
+  editors:
+    name: Editors and MCP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: java maven gradle node
+      - uses: ./.github/actions/setup-editor
+        with:
+          editor: neovim
+          cache: false
+      - uses: ./.github/actions/release-xtask
+        with:
+          artifact: xtask-linux-x64-glibc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist
+      - run: tools/attempt.sh "npm packages" mise run //vscode:install
+      - name: Run acceptance scenario
+        env:
+          VERSION: ${{ inputs.version }}
+        run: >-
+          mise exec java maven gradle node --
+          "$VLIE_XTASK" release-acceptance dist "$VERSION"

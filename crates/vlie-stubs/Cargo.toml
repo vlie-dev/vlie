@@ -8,6 +8,9 @@ repository.workspace = true
 publish.workspace = true
 description = "Bytecode stubs: .class parsing, ClassStub model, JVM signature parser for the Vlie platform"
 
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
 [lints]
 workspace = true
 
@@ -32,6 +35,7 @@ parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
 
 [dev-dependencies]
+vlie-test-support = { path = "../vlie-test-support" }
 proptest = "1"
 tempfile = "3"
 

@@ -13,7 +13,7 @@ use std::process::{Command, Output};
 use anyhow::{Context, Result};
 use tempfile::TempDir;
 
-use crate::support::{prepend_path, release_workflows, repo_root, tools_dir};
+use crate::support::{prepend_path, release_workflows, repo_root};
 use crate::xtask;
 
 const ELF_MAGIC: &[u8] = b"\x7fELF";
@@ -127,12 +127,13 @@ impl PgoFixture {
     }
 
     fn pgo(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Result<Output> {
-        let mut command = Command::new("bash");
+        let mut command = Command::new(xtask());
         command
-            .arg(tools_dir()?.join("pgo.sh"))
+            .arg("pgo")
             .args(args)
             .env("VLIE_PGO_CORPUS", &self.corpus)
-            .env("VLIE_XTASK", xtask());
+            .env("PLATFORM", "fixture")
+            .env_remove("GITHUB_STEP_SUMMARY");
         for &(k, v) in extra_env {
             command.env(k, v);
         }
@@ -540,7 +541,11 @@ fn compare_reports_both_binaries_and_a_ratio() -> Result<()> {
     let fast = fx.engine(0, "", "")?;
     fx.bolt_projects()?;
     let fast_str = fast.to_string_lossy().into_owned();
-    let result = fx.pgo(&["compare", &fast_str, &fast_str, "1"], &[])?;
+    let json = fx.dir.join("compare.json").to_string_lossy().into_owned();
+    let result = fx.pgo(
+        &["compare", &fast_str, &fast_str, "1", "--json", &json],
+        &[("PGO", "false"), ("BOLT", "true")],
+    )?;
     assert!(
         result.status.success(),
         "{}{}",
@@ -549,19 +554,34 @@ fn compare_reports_both_binaries_and_a_ratio() -> Result<()> {
     );
     let stdout = String::from_utf8_lossy(&result.stdout);
     assert!(stdout.contains("| baseline `dist` |"));
+    assert!(stdout.contains("| BOLT |"));
     assert!(stdout.contains("Optimized / baseline wall time:"));
+    let comparison: serde_json::Value = serde_json::from_str(&fs::read_to_string(&json)?)?;
+    assert_eq!(comparison["platform"], "fixture");
+    assert_eq!(comparison["passes"], serde_json::json!(["BOLT"]));
+    assert_eq!(comparison["runs"], 1);
+    assert!(
+        comparison["ratio"]
+            .as_f64()
+            .is_some_and(|ratio| ratio > 0.0)
+    );
+    let unnamed = fx.pgo(&["compare", &fast_str, &fast_str, "1"], &[])?;
+    assert!(!unnamed.status.success());
+    assert!(String::from_utf8_lossy(&unnamed.stderr).contains("name the passes"));
     Ok(())
 }
 
 #[test]
-fn release_builds_with_a_collected_profile_and_bolt_on_linux_only() -> Result<()> {
+fn the_release_build_can_collect_a_profile_and_lay_out_the_engine() -> Result<()> {
     let text = release_workflows()?;
     for needle in [
         "-C profile-generate",
-        "-C profile-use=$RUNNER_TEMP/vlie.profdata",
-        "tools/pgo.sh train",
-        "tools/pgo.sh merge",
-        r#""$VLIE_XTASK" pgo-train list"#,
+        "-C profile-use=$PROFILE",
+        "mise run pgo:prepare",
+        "mise run pgo:train",
+        "mise run pgo:merge target/pgo-raw target/vlie.profdata",
+        "echo \"PROFILE=$directory/target/vlie.profdata\"",
+        "mise run pgo:bolt \"$ENGINE\"",
     ] {
         assert!(text.contains(needle), "missing {needle}");
     }
@@ -580,45 +600,37 @@ fn release_builds_with_a_collected_profile_and_bolt_on_linux_only() -> Result<()
         !prep.contains("python"),
         "Prepare the training projects should not install or run python"
     );
-    let build_start = text
-        .find("      - name: Build the client and engine\n")
-        .context("missing Build the client and engine step")?;
-    let build_end = text
-        .find("      - name: Install BOLT")
-        .context("missing Install BOLT step")?;
-    let build = &text[build_start..build_end];
-    assert!(build.contains("--emit-relocs"));
-    assert!(build.contains(r#"[ "$RUNNER_OS" = "Linux" ]"#));
-
-    for step in ["Install BOLT", "Lay out the engine with BOLT"] {
-        let marker = format!("- name: {step}");
-        let start = text.find(&marker).context("missing BOLT step")?;
-        let body = text[start..].split("\n      - ").next().unwrap_or("");
-        assert!(
-            body.contains("if: runner.os == 'Linux' && matrix.platform != 'linux-x64-musl'"),
-            "{step} missing Linux/non-x64-musl guard"
-        );
-    }
+    // The unit tests of `release/passes.rs` hold which steps run.
     Ok(())
 }
 
 #[test]
 fn developer_builds_never_enable_the_passes() -> Result<()> {
     let root = repo_root()?;
-    for rel in [
-        "Cargo.toml",
-        "mise.toml",
-        ".cargo/config.toml",
-        "rust-toolchain.toml",
-    ] {
+    let check = |place: &str, text: &str| {
+        let text = text.to_ascii_lowercase();
+        for flag in ["profile-generate", "profile-use", "emit-relocs", "bolt"] {
+            assert!(!text.contains(flag), "{place} names {flag}");
+        }
+    };
+    for rel in ["Cargo.toml", ".cargo/config.toml", "rust-toolchain.toml"] {
         let file = root.join(rel);
         if file.exists() {
-            let text = fs::read_to_string(&file)?.to_ascii_lowercase();
-            for flag in ["profile-generate", "profile-use", "emit-relocs", "bolt"] {
-                assert!(!text.contains(flag), "{rel} names {flag}");
-            }
+            check(rel, &fs::read_to_string(&file)?);
         }
     }
+    // The `pgo:*` tasks belong to the release build, and no other task uses one.
+    let mut config: toml::Table = toml::from_str(&fs::read_to_string(root.join("mise.toml"))?)?;
+    let tasks = config
+        .get_mut("tasks")
+        .and_then(toml::Value::as_table_mut)
+        .context("the tasks of mise.toml")?;
+    let all = tasks.len();
+    tasks.retain(|name, _| !name.starts_with("pgo:"));
+    assert_eq!(all - tasks.len(), 5);
+    let text = config.to_string();
+    check("mise.toml", &text);
+    assert!(!text.contains("pgo"), "a task of mise.toml trains a build");
     Ok(())
 }
 
@@ -830,61 +842,6 @@ fn training_exercises_complete_cli_lsp_and_mcp_sequences_in_order() -> Result<()
                     .is_none()
             );
         }
-    }
-    Ok(())
-}
-
-#[test]
-fn pgo_sh_fallback_invokes_cargo_run_with_manifest_path_when_vlie_xtask_is_unset() -> Result<()> {
-    let fx = PgoFixture::new()?;
-    let engine = fx.engine(1, "", "")?;
-    let repo = repo_root()?;
-    let caller_dir = fx.dir.join("outside");
-    fs::create_dir_all(&caller_dir)?;
-
-    let stub_bin = fx.dir.join("stub-cargo");
-    fs::create_dir_all(&stub_bin)?;
-    let cargo_stub = stub_bin.join("cargo");
-    vlie_test_support::write_executable(
-        &cargo_stub,
-        r#"#!/bin/sh
-set -eu
-test "$1" = "run"
-test "$2" = "--manifest-path"
-test "$3" = "$EXPECTED_MANIFEST"
-test "$4" = "--locked"
-test "$5" = "--quiet"
-test "$6" = "-p"
-test "$7" = "vlie-xtask"
-test "$8" = "--"
-test "$9" = "pgo-train"
-shift 8
-exec "$XTASK_BINARY" "$@"
-"#,
-    )?;
-
-    let raw = fx.dir.join("raw-fallback");
-    let result = Command::new("bash")
-        .arg(repo.join("tools/pgo.sh"))
-        .args(["train"])
-        .arg(&engine)
-        .arg(&raw)
-        .args(["--project", "jsoup"])
-        .current_dir(&caller_dir)
-        .env("PATH", prepend_path(&stub_bin)?)
-        .env("EXPECTED_MANIFEST", repo.join("Cargo.toml"))
-        .env("XTASK_BINARY", xtask())
-        .env("VLIE_PGO_CORPUS", &fx.corpus)
-        .env_remove("VLIE_XTASK")
-        .output()?;
-    assert!(
-        result.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
-    for scenario in ["cli", "lsp", "mcp"] {
-        assert!(raw.join(scenario).join("vlie-0.profraw").is_file());
     }
     Ok(())
 }

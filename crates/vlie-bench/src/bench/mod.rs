@@ -37,6 +37,7 @@ mod record;
 mod references;
 mod servers;
 mod soak;
+mod summary;
 mod workspace;
 
 use anyhow::Result;

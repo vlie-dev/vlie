@@ -160,6 +160,114 @@ fn trainer_rejects_static_profile_without_merge_fdata() -> Result<()> {
 
 #[cfg(unix)]
 #[test]
+fn a_running_binary_is_found_by_its_literal_path() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    // Each of these characters means something else in a pattern.
+    let folder = dir.path().join(r"a+b (1) [x] {2} c*d? e|f ^g$ h\i");
+    fs::create_dir(&folder)?;
+    let binary = folder.join("vlied");
+    vlie_test_support::write_executable(&binary, "#!/bin/sh\nread -r line\n")?;
+    let pgrep = Path::new("pgrep");
+    let nobody = BTreeSet::new();
+    assert!(!runs(pgrep, &binary, &nobody)?);
+
+    let mut child = Command::new(&binary).stdin(Stdio::piped()).spawn()?;
+    let found = runs(pgrep, &binary, &nobody);
+    let callers = BTreeSet::from([child.id().to_string()]);
+    let others = runs(pgrep, &binary, &callers);
+    drop(child.stdin.take());
+    child.wait()?;
+    assert!(found?);
+    assert!(!others?, "a caller doesn't count");
+    assert!(!runs(pgrep, &binary, &nobody)?);
+    Ok(())
+}
+
+/// The writer ends after the run that it belongs to, however long it takes.
+#[cfg(unix)]
+#[test]
+fn the_profile_is_complete_once_its_writer_has_ended() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let profile = dir.path().join("profile.fdata");
+    let mut writer = Command::new("sh")
+        .args([
+            "-c",
+            "printf half > \"$1\"; read -r line; printf ' done' >> \"$1\"",
+            "sh",
+        ])
+        .arg(&profile)
+        .stdin(Stdio::piped())
+        .spawn()?;
+    let mut looks = 0;
+    let mut input = writer.stdin.take();
+    let waited = wait_for_writer(&profile, TIMEOUT, Duration::from_millis(1), || {
+        looks += 1;
+        if looks == 3 {
+            drop(input.take());
+        }
+        Ok(writer.try_wait()?.is_none())
+    })?;
+    assert!(looks > 3 && waited < TIMEOUT);
+    assert_eq!(fs::read_to_string(&profile)?, "half done");
+    Ok(())
+}
+
+#[test]
+fn a_writer_that_never_ends_is_reported_with_its_time_and_profile() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let profile = dir.path().join("profile.fdata");
+    let failure = |profile: &Path| {
+        let result = wait_for_writer(profile, Duration::ZERO, Duration::ZERO, || Ok(true));
+        result.map_err(|error| error.to_string())
+    };
+    assert_eq!(
+        failure(&profile).unwrap_err(),
+        "the BOLT profile writer still runs after 0 s and has written no profile"
+    );
+    fs::write(&profile, "12345")?;
+    assert!(
+        failure(&profile)
+            .unwrap_err()
+            .ends_with("0 s and has written a profile of 5 bytes")
+    );
+    // A failed look isn't the end of the writer.
+    let look = || bail!("pgrep failed");
+    assert!(wait_for_writer(&profile, TIMEOUT, Duration::ZERO, look).is_err());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn only_exit_status_1_of_pgrep_means_that_nothing_runs() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let binary = Path::new("/vlied");
+    let nobody = BTreeSet::new();
+    let pgrep = dir.path().join("pgrep");
+    assert!(runs(&pgrep, binary, &nobody).is_err(), "no pgrep");
+    for (body, expected) in [
+        ("echo 7; exit 0", Some(true)),
+        ("exit 1", Some(false)),
+        ("echo 'regex error' >&2; exit 2", None),
+        ("exit 3", None),
+        ("kill -9 $$", None),
+    ] {
+        vlie_test_support::write_executable(&pgrep, format!("#!/bin/sh\n{body}\n"))?;
+        match (runs(&pgrep, binary, &nobody), expected) {
+            (Ok(found), Some(expected)) => assert_eq!(found, expected, "{body}"),
+            (Err(error), None) => {
+                assert!(
+                    error.to_string().contains("pgrep failed"),
+                    "{body}: {error}"
+                );
+            }
+            (result, _) => bail!("{body}: {result:?}"),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn trainer_command_inherits_parent_env_and_applies_overrides() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let out = dir.path().join("env.out");

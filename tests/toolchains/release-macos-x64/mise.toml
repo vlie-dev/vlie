@@ -1,0 +1,12 @@
+# The JDKs of `../release/mise.toml` for Intel Macs. Temurin has no JDK 27 for
+# them, so Zulu's build of the same version runs the builds.
+
+[tools]
+java = [
+  "zulu-27.30.201.0",
+  "temurin-11.0.33.1+1",
+  "temurin-17.0.21.1+2",
+  "temurin-21.0.13.1+2.0.LTS",
+  "temurin-25.0.5+8.0.LTS",
+  "temurin-26.0.2.1+1",
+]

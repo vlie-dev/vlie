@@ -5,8 +5,8 @@ name: CI
 # The nightly run (`nightly.yml`) starts the same workflows itself.
 #
 # A merge group runs a job only when its paths can change that job's result.
-# The extension manifest fuzz run always runs at night and in the manual run a
-# release needs; a merge group runs it for the paths listed in `changes`.
+# `cargo xtask ci select` decides that, with the rules that `cargo xtask verify`
+# uses on a contributor's machine.
 #
 # Everything here is built in the debug profile. What needs release binaries, as
 # the memory budgets do, runs at night.
@@ -21,6 +21,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Dependabot rewrites the text of a pull request right after it pushes, which
+# starts a second run. That run checks nothing: the first one checks the commit,
+# and `dependabot.yml` sets the text. An edit of the base is a new comparison,
+# and a person's edit is checked.
+run-name: ${{ github.event.action == 'edited' && github.actor == 'dependabot[bot]' && !github.event.changes.base && 'CI (text edit)' || '' }}
+
 permissions:
   contents: read
   actions: read
@@ -28,15 +34,20 @@ permissions:
 
 # The merge queue shares one group: a newer entry holds every change ahead of
 # it, so its run replaces theirs, and the queue merges them together. A push to
-# `main` has a group of its own, as nothing may cancel it.
+# `main` has a group of its own, as nothing may cancel it. The empty run of a
+# text edit must not cancel the run of the commit.
 concurrency:
   group: >-
     ci-${{ github.event_name }}-${{
       github.event_name == 'merge_group' && 'queue' ||
       github.event_name == 'push' && github.sha ||
+      github.event.action == 'edited' && github.actor == 'dependabot[bot]' && !github.event.changes.base && github.run_id ||
       github.ref
     }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+
+env:
+  CARGO_TERM_COLOR: always
 
 # Every job runs on Ubuntu 24.04: a merge group that gets no macOS runner drops
 # its PR and restarts every group behind it. `platforms.yml` tests local IPC on
@@ -48,161 +59,42 @@ concurrency:
 jobs:
   changes:
     name: Select checks
+    if: ${{ !(github.event.action == 'edited' && github.actor == 'dependabot[bot]' && !github.event.changes.base) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # The first run after a change to `xtask` builds it.
+    timeout-minutes: 15
     outputs:
-      rust: ${{ steps.filter.outputs.rust }}
-      full: ${{ steps.filter.outputs.full }}
-      quick: ${{ steps.filter.outputs.quick }}
-      fuzz: ${{ steps.filter.outputs.fuzz }}
-      deny: ${{ steps.filter.outputs.deny }}
-      grammars: ${{ steps.filter.outputs.grammars }}
-      editors: ${{ steps.filter.outputs.editors }}
-      guide: ${{ steps.filter.outputs.guide }}
-      pr-base: ${{ steps.filter.outputs.pr-base }}
+      policies: ${{ steps.select.outputs.policies }}
+      rust: ${{ steps.select.outputs.rust }}
+      tests: ${{ steps.select.outputs.tests }}
+      full: ${{ steps.select.outputs.full }}
+      deny: ${{ steps.select.outputs.deny }}
+      grammars: ${{ steps.select.outputs.grammars }}
+      editors: ${{ steps.select.outputs.editors }}
+      guide: ${{ steps.select.outputs.guide }}
+      debug: ${{ steps.select.outputs.debug }}
+      binaries: ${{ steps.select.outputs.binaries }}
+      warm: ${{ steps.select.outputs.warm }}
+      expected: ${{ steps.select.outputs.expected }}
+      pr-base: ${{ steps.select.outputs.pr-base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'merge_group' || github.event_name == 'pull_request'
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Select verification scope
-        id: filter
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/setup-xtask
+      - name: Select the checks
+        id: select
+        run: mise run ci:select
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          CURRENT_SHA: ${{ github.sha }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: |
-          quick=true
-          rust=true
-          full=true
-          fuzz=true
-          deny=false
-          grammars=false
-          vscode=false
-          clients=false
-          vim=false
-          zed=false
-          guide=false
-          BASE_SHA=
-          case "$EVENT" in
-            merge_group)
-              # The queue merges this commit together with the entries ahead of
-              # it, whose own runs may have failed or been cancelled. The base in
-              # the event is the entry just ahead, so compare with `main`.
-              BASE_SHA=$(git merge-base origin/main "$CURRENT_SHA") || BASE_SHA=
-              ;;
-            pull_request)
-              # Clippy, the API documentation, and the tests picked for the
-              # change, one job for each crate and gold topic; the merge queue
-              # runs every test.
-              full=false
-              fuzz=false
-              ;;
-            push | workflow_dispatch)
-              queue_run=
-              if [ "$EVENT" = push ]; then
-                queue_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=merge_group&status=success&head_sha=$CURRENT_SHA&per_page=1" \
-                  --jq ".workflow_runs[] | select(.head_sha == \"$CURRENT_SHA\" and .event == \"merge_group\" and .conclusion == \"success\") | .html_url // empty") || queue_run=
-              fi
-              if [ -n "$queue_run" ]; then
-                quick=false
-                rust=false
-                fuzz=false
-                printf 'Full CI for %s passed in the [merge queue run](%s).\n' \
-                  "$CURRENT_SHA" "$queue_run" >> "$GITHUB_STEP_SUMMARY"
-              else
-                deny=true
-                grammars=true
-                vscode=true
-                clients=true
-                vim=true
-                zed=true
-                guide=true
-              fi
-              ;;
-          esac
-          # No Rust test reads these paths. The record under `project/` is not
-          # among them: the `meta` tests parse it.
-          no_rust='^(editors/|guide/|[A-Z_]+\.md$|\.github/|tools/[^/]+\.(sh|ps1)$)'
-          rust_workflows='^\.github/(workflows/(ci|binaries|build-and-test|code-checks|fuzz|nightly)\.yml$|actions/)'
-          # A pull request that changes an editor package opens real projects in
-          # VS Code and Neovim, and checks Vim or Zed if it changes theirs. A
-          # change under `crates/vlie-lsp/` does so in the merge queue, on the
-          # commit that lands.
-          if [ "$EVENT" = pull_request ]; then
-            pr_base=$(git rev-parse --verify "$CURRENT_SHA^1")
-            if pr_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" --); then
-              if [ -n "$pr_paths" ] && ! grep -Evq "$no_rust" <<< "$pr_paths" && ! grep -Eq "$rust_workflows" <<< "$pr_paths"; then rust=false; fi
-            fi
-            if editor_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" -- ':(exclude,glob)**/*.md'); then
-              if grep -Eq '^(editors/|\.github/workflows/(binaries|editor(s|-[a-z]+))\.yml$)' <<< "$editor_paths"; then vscode=true; clients=true; fi
-              if grep -Eq '^(editors/vim/|\.github/workflows/(binaries|editors|editor-vim)\.yml$)' <<< "$editor_paths"; then vim=true; fi
-              if grep -Eq '^(editors/zed/|\.github/workflows/(editors|editor-zed)\.yml$)' <<< "$editor_paths"; then zed=true; fi
-            else
-              vscode=true
-              clients=true
-              vim=true
-              zed=true
-            fi
-          fi
-          # Guide pages are Markdown, so this list keeps what the one above drops.
-          # The guide job also checks the supported platforms page against the
-          # files its values come from, that each editor client has a page, and
-          # runs those pages' setup from `editors/`.
-          guide_inputs='^(guide/|\.github/workflows/(guide|release-build|binaries|build-and-test)\.yml$|editors/|SECURITY\.md$|mise\.toml$)'
-          if [ "$EVENT" = pull_request ]; then
-            if guide_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" --); then
-              if grep -Eq "$guide_inputs" <<< "$guide_paths"; then guide=true; fi
-            else
-              guide=true
-            fi
-          fi
-          if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; then
-            # The first parent of GitHub's test merge commit is the base used
-            # for this run. The PR's recorded base SHA can lag behind main.
-            BASE_SHA=$(git rev-parse --verify "$CURRENT_SHA^1")
-            printf 'pr-base=%s\n' "$BASE_SHA" >> "$GITHUB_OUTPUT"
-          fi
-          if [ "$EVENT" = merge_group ] || { [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; }; then
-            if paths=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE_SHA" "$CURRENT_SHA" --); then
-              if [ "$EVENT" = merge_group ]; then
-                if [ -n "$paths" ] && ! grep -Evq "$no_rust" <<< "$paths" && ! grep -Eq "$rust_workflows" <<< "$paths"; then rust=false; fi
-                if ! grep -Eq '^(crates/(vlie-starlark|vlie-ext-abi)/|extensions/|fuzz/|\.github/workflows/(ci|code-checks)\.yml$)' <<< "$paths"; then fuzz=false; fi
-              fi
-              # The verified commands run the built `vlie`, so a change to it
-              # runs them too.
-              if { [ "$rust" = true ] && [ "$full" = true ]; } || grep -Eq "$guide_inputs|^(mise\.toml|\.github/workflows/ci\.yml)$" <<< "$paths"; then guide=true; fi
-              if grep -Eq '^(editors/|crates/vlie-lsp/)' <<< "$paths"; then vscode=true; clients=true; fi
-              if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.hbs|crates/vlie-xtask/src/server_notices(\.rs|/.*)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|policies)\.yml)$' <<< "$paths"; then deny=true; fi
-              if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
-              if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|binaries|editors|editor-vscode|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then vscode=true; fi
-              if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime|testing)/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|binaries|editors|editor-(neovim|emacs|helix|sublime))\.yml)$' <<< "$paths"; then clients=true; fi
-              if grep -Eq '^(grammars/tree-sitter/|editors/zed/|crates/vlie-xtask/src/check_zed\.rs)|^(mise\.toml|Cargo\.toml|rust-toolchain\.toml|project/specs/SPC-08(80-editor-integrations|88-zed-extension)\.md|\.github/workflows/(ci|editors|editor-zed|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then zed=true; fi
-              if grep -Eq '^editors/vim/|^(mise\.toml|project/specs/SPC-08(80-editor-integrations|86-vim-integration)\.md|\.github/workflows/(ci|binaries|editors|editor-vim|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then vim=true; fi
-            else
-              deny=true
-              grammars=true
-              vscode=true
-              clients=true
-              vim=true
-              zed=true
-              guide=true
-            fi
-          fi
-          editors=
-          if [ "$vscode" = true ]; then editors+=" vscode"; fi
-          if [ "$clients" = true ]; then editors+=" neovim emacs helix sublime"; fi
-          if [ "$vim" = true ]; then editors+=" vim"; fi
-          if [ "$zed" = true ]; then editors+=" zed"; fi
-          printf 'quick=%s\nrust=%s\nfull=%s\nfuzz=%s\ndeny=%s\ngrammars=%s\neditors=%s\nguide=%s\n' \
-            "$quick" "$rust" "$full" "$fuzz" "$deny" "$grammars" "${editors# }" "$guide" >> "$GITHUB_OUTPUT"
+          BEFORE: ${{ github.event.before }}
 
   policies:
     name: Policies
     needs: changes
-    if: needs.changes.outputs.quick == 'true'
+    if: needs.changes.outputs.policies == 'true'
     uses: ./.github/workflows/policies.yml
     with:
       repository: true
@@ -215,84 +107,56 @@ jobs:
     uses: ./.github/workflows/code-checks.yml
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
-      fuzz: ${{ needs.changes.outputs.fuzz == 'true' }}
 
-  # Everything below that runs `vlie` runs the binaries built here. `vim` is in
-  # `neovim` too.
+  # Everything below that runs `vlie` runs the binaries built here.
   binaries:
-    name: Binaries
+    name: Build
     needs: changes
-    if: >-
-      needs.changes.outputs.rust == 'true' ||
-      needs.changes.outputs.guide == 'true' ||
-      contains(needs.changes.outputs.editors, 'vscode') ||
-      contains(needs.changes.outputs.editors, 'vim')
+    if: needs.changes.outputs.binaries == 'true'
     uses: ./.github/workflows/binaries.yml
     with:
-      debug: ${{ needs.changes.outputs.guide == 'true' || contains(needs.changes.outputs.editors, 'vscode') || contains(needs.changes.outputs.editors, 'vim') }}
-      tests: ${{ needs.changes.outputs.rust == 'true' }}
+      debug: ${{ needs.changes.outputs.debug == 'true' }}
+      tests: ${{ needs.changes.outputs.tests == 'true' }}
       full: ${{ needs.changes.outputs.full == 'true' }}
 
-  # A verified merge group cannot publish a cache that later PRs can read.
-  # Warm main after landing without repeating verification or test job artifacts.
+  # No pull request can read a cache that a merge group saved. So a push that
+  # changes Rust fills the compiler cache of `main`, without its tests.
   warm-compiler-cache:
-    name: Warm main compiler cache
+    name: Fill the compiler cache
     needs: changes
-    if: github.event_name == 'push' && needs.changes.outputs.rust == 'false'
+    if: github.event_name == 'push' && needs.changes.outputs.warm == 'true'
     uses: ./.github/workflows/binaries.yml
     with:
       tests: true
       cache-only: true
 
-  # Cache keys are immutable. Retire older compiler archives after a new
-  # main archive is available, so revisions do not consume the shared quota.
-  # Retire keys whose workflows no longer restore them as well.
-  retire-compiler-caches:
-    name: Retire obsolete caches
+  # Cache keys are immutable. Once `main` has a new cache, the ones it replaces
+  # only use up the quota.
+  retire-caches:
+    name: Delete old caches
     needs: [binaries, warm-compiler-cache]
     if: >-
       !cancelled() && github.event_name == 'push' &&
       (needs.binaries.result == 'success' || needs.warm-compiler-cache.result == 'success')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       actions: write
       contents: read
     steps:
-      - shell: bash
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/setup-xtask
+      - run: mise run ci:retire-caches
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [ "$main" != "$GITHUB_SHA" ]; then exit 0; fi
-          caches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=debug-sccache-v1-&per_page=100" \
-            --jq '.actions_caches[] | select(.ref == "refs/heads/main" and (.key | startswith("debug-sccache-v1-")))' | jq -s .)
-          current=$(jq -r --arg sha "$GITHUB_SHA" '[.[] | select(.key | endswith($sha))] | map(.created_at) | max // empty' <<< "$caches")
-          if [ -z "$current" ]; then exit 0; fi
-          jq -r --arg created "$current" --arg sha "$GITHUB_SHA" '.[] | select(.created_at < $created and (.key | endswith($sha) | not)) | .id' <<< "$caches" |
-            while read -r id; do
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"
-            done
-          # These are the retired shared-key and job-key families, and
-          # the implicit tool/download caches replaced by explicit ones.
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&per_page=100" \
-            --jq '.actions_caches[] | select(.ref == "refs/heads/main") | select(.key | test("^(v0-rust-(ci-build|ci-release|bench|references|keystroke|build)-|v0-rust-editor-e2e-(Darwin|Windows_NT)-|editor-e2e-maven-v1-(macOS|Windows)-|fuzz-corpus-|mise-v1-|mise-bin-|node-cache-)")) | .id' |
-            while read -r id; do
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"
-            done
-          # The total includes all cache families and ref scopes, including
-          # the Android fixture. GitHub reports compressed archive bytes.
-          bytes=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" \
-            --jq '.actions_caches[].size_in_bytes' | jq -s 'add // 0')
-          echo "Repository cache usage: $bytes bytes (budget: 10000000000 bytes)." >> "$GITHUB_STEP_SUMMARY"
-          if [ "$bytes" -gt 10000000000 ]; then
-            echo "::warning::Repository caches exceed the 10 GB budget"
-          fi
 
   build-and-test:
-    name: Build and test
+    name: Tests
     needs: [changes, binaries]
-    if: ${{ !failure() && !cancelled() && needs.changes.outputs.rust == 'true' }}
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.tests == 'true' }}
     uses: ./.github/workflows/build-and-test.yml
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
@@ -304,7 +168,7 @@ jobs:
     uses: ./.github/workflows/grammars.yml
 
   editors:
-    name: Editor integrations
+    name: Editors
     needs: [changes, binaries]
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.editors != '' }}
     uses: ./.github/workflows/editors.yml
@@ -313,15 +177,15 @@ jobs:
 
   guide:
     name: User guide
-    needs: [changes, binaries]
+    needs: changes
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.guide == 'true' }}
     uses: ./.github/workflows/guide.yml
 
   # Single required check for branch protection and GitHub Merge Queue: passes
-  # when every upstream job succeeded or was intentionally skipped on a
-  # docs-only pull request, and fails if any check failed or was cancelled.
+  # when every selected job succeeded and no other one failed or was cancelled.
+  # The run of a text edit must not report a check of this name.
   ci:
-    name: CI
+    name: ${{ github.event.action == 'edited' && github.actor == 'dependabot[bot]' && !github.event.changes.base && 'CI (text edit)' || 'CI' }}
     needs:
       - changes
       - policies
@@ -331,44 +195,79 @@ jobs:
       - grammars
       - editors
       - guide
-    if: always()
+    if: ${{ always() && !(github.event.action == 'edited' && github.actor == 'dependabot[bot]' && !github.event.changes.base) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # A dependency update builds the contribution check without a cache.
+    timeout-minutes: 20
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/setup-xtask
       - name: Verify all CI jobs passed
+        run: mise run ci:verify-gate
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          QUICK: ${{ needs.changes.outputs.quick }}
-          RUST: ${{ needs.changes.outputs.rust }}
-          GRAMMARS: ${{ needs.changes.outputs.grammars }}
-          EDITORS: ${{ needs.changes.outputs.editors }}
-          GUIDE: ${{ needs.changes.outputs.guide }}
-        run: |
-          expected=(changes)
-          if [ "$QUICK" = true ]; then expected+=(policies); fi
-          if [ "$RUST" = true ]; then expected+=(code-checks build-and-test); fi
-          if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
-          if [ -n "$EDITORS" ]; then expected+=(editors); fi
-          if [ "$GUIDE" = true ]; then expected+=(guide); fi
-          required=$(printf '%s\n' "${expected[@]}" | jq -R . | jq -s .)
-          jq -e --argjson required "$required" '
-            . as $jobs
-            | all($required[]; $jobs[.].result == "success")
-              and all(.[]; .result == "success" or .result == "skipped")
-          ' <<< "$NEEDS_JSON" || { jq 'map_values(.result)' <<< "$NEEDS_JSON"; exit 1; }
+          EXPECTED: ${{ needs.changes.outputs.expected }}
+      # The check of a dependency update comes from the base, and is built there
+      # without a cache that the update could have filled, and without the token.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
         with:
           ref: ${{ needs.changes.outputs.pr-base }}
+          path: base
           persist-credentials: false
-      # Built from the base checkout above, without the token.
       - name: Build the contribution check
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+        working-directory: base
         run: |
-          rustup toolchain install
-          cargo build --locked -p vlie-xtask
+          tools/attempt.sh "Rust toolchain" rustup toolchain install
+          tools/attempt.sh "Rust packages" cargo fetch --locked
+          cargo build --locked -p vlie-xtask --bin xtask
       - name: Verify the Dependabot update and squash text
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+        working-directory: base
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./target/debug/xtask check-contribution
+
+  # What the run did, for people and for tools. It decides nothing.
+  report:
+    name: Report
+    needs:
+      - changes
+      - policies
+      - code-checks
+      - binaries
+      - build-and-test
+      - grammars
+      - editors
+      - guide
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/setup-xtask
+      # A run that built nothing has neither, which is no error.
+      - name: Download the binaries and the use of the cache
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{debug-binaries,cache-use-*}"
+          path: ${{ runner.temp }}/artifacts
+      - run: mkdir -p "$RUNNER_TEMP/artifacts"
+      - run: mise run ci:report --artifacts "$RUNNER_TEMP/artifacts" --out "$RUNNER_TEMP/report"
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ci-report
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14

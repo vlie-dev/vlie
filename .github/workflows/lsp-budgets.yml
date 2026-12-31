@@ -1,23 +1,54 @@
 # Measures the language server's latency and editing memory on two pinned corpus
 # projects, reference search, and the reparse after a keystroke, and fails on a
-# breached budget (SPC-0830). Only the nightly run calls it: a benchmark builds
-# with the release profile, and a noisy runner must not hold up the merge queue.
-name: Language server budgets
+# breached budget (SPC-0830). Only the nightly run calls it: a benchmark needs
+# the release build, and a noisy runner must not hold up the merge queue.
+name: "Performance: Language server"
 
 on:
   workflow_call:
+    inputs:
+      standalone:
+        description: "Build the binaries first, as no other workflow has"
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      standalone:
+        description: "Build the binaries first, as no other workflow has"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
+  actions: read
+
+# A called run gets a group of its own, so it can't wait for its caller.
+concurrency:
+  group: "lsp-budgets-${{ github.workflow == 'Performance: Language server' && github.ref || github.run_id }}"
+  cancel-in-progress: false
+
+env:
+  VLIE_BENCH: ${{ github.workspace }}/target/release/vlie-bench
+  VLIE_CORPUS: ${{ github.workspace }}/target/release/vlie-corpus
 
 jobs:
+  binaries:
+    name: Build
+    if: inputs.standalone
+    uses: ./.github/workflows/binaries.yml
+    with:
+      release: Linux
+      tools: true
+
   bench:
     name: ${{ matrix.name }}
+    needs: binaries
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 75
     env:
+      PROJECT: ${{ matrix.project }}
       VLIE_BENCH_RUNNER_CLASS: github-hosted-ubuntu-24.04
-    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -27,90 +58,92 @@ jobs:
           - name: Kittinunf Result (Kotlin)
             project: kittinunf-result
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - &download
+        name: Download the binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          version: 2026.12.5
-          install: false
-          cache: false
-      - name: Install build tools
+          name: release-binaries-Linux
+          path: target/release
+      - &executable
+        run: chmod +x target/release/vlie*
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: java kotlin gradle maven
+      - &compilers
+        name: Name the compilers
         run: |
-          mise install java kotlin gradle maven
           echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
           echo "$(mise where kotlin)/kotlinc/bin" >> "$GITHUB_PATH"
-      - run: cargo build --locked --release -p vlie -p vlied -p vlie-bench -p vlie-corpus
-      - run: target/release/vlie-corpus corpus toolchains
-      - name: Prepare pinned corpus project
+      - name: Install the toolchain JDKs
         env:
-          PROJECT: ${{ matrix.project }}
-        run: target/release/vlie-corpus check-corpus --project "$PROJECT" --prepare --vlie target/release/vlie
+          ATTEMPT_LIMIT: 600
+        run: tools/attempt.sh "toolchain JDKs" "$VLIE_CORPUS" corpus toolchains
+      # The project's own build downloads its dependencies.
+      - name: Prepare the pinned project
+        env:
+          ATTEMPT_LIMIT: 900
+          ATTEMPTS: 2
+        run: tools/attempt.sh "$PROJECT" "$VLIE_CORPUS" check-corpus --project "$PROJECT" --prepare --vlie target/release/vlie
       - name: Measure and gate
-        env:
-          PROJECT: ${{ matrix.project }}
-        run: target/release/vlie-bench bench lsp --project "$PROJECT" --runs 1 --gate --label "nightly-ubuntu-24.04-$PROJECT"
+        run: mise run bench:lsp:gate --project "$PROJECT" --runs 1 --label "nightly-ubuntu-24.04-$PROJECT"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lsp-ubuntu-24.04-${{ matrix.project }}
           path: target/bench/*-nightly-ubuntu-24.04-*.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
   keystroke:
     name: Keystroke reparse (Java, Kotlin)
+    needs: binaries
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
-      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      VLIE_BENCH_RUNNER_CLASS: github-hosted-ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
-        with:
-          version: 2026.12.5
-          install: false
-          cache: false
-      - run: mise run bench-keystroke-check
+      - *checkout
+      - *download
+      - *executable
+      - uses: ./.github/actions/setup-mise
+      - run: mise run bench:keystroke --label nightly-ubuntu-24.04-keystroke
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lsp-ubuntu-24.04-keystroke
-          path: target/bench/*.json
+          path: target/bench/*-nightly-ubuntu-24.04-keystroke.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
   references:
     name: Reference search (Java, Kotlin, mixed)
+    needs: binaries
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     env:
       VLIE_BENCH_RUNNER_CLASS: github-hosted-ubuntu-24.04
-    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *download
+      - *executable
+      - uses: ./.github/actions/setup-mise
         with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
-        with:
-          version: 2026.12.5
-          install: false
-          cache: false
-      - name: Install build tools
-        run: |
-          mise install java kotlin
-          echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
-          echo "$(mise where kotlin)/kotlinc/bin" >> "$GITHUB_PATH"
-      - run: cargo build --locked --release -p vlie -p vlied -p vlie-bench
-      - run: target/release/vlie-bench bench references --gate --label nightly-ubuntu-24.04-references
+          tools: java kotlin
+      - *compilers
+      - run: mise run bench:references --gate --label nightly-ubuntu-24.04-references
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lsp-ubuntu-24.04-references
           path: target/bench/*-nightly-ubuntu-24.04-references.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 14

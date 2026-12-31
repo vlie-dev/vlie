@@ -158,7 +158,8 @@ not resolve, the resolver MUST NOT report a diagnostic.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-resolve/tests/name_lookup.rs,
+- tests: [crates/vlie-resolve/tests/it/name_lookup.rs,
+  crates/vlie-resolve/tests/scope_lookup.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
 Resolution of a simple name in a function body MUST search, from highest
@@ -231,7 +232,7 @@ member of `C` named `member` into scope.
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries.rs,
   crates/vlie-infer/src/lib.rs,
-  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfIterableExtremaIsClean.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_dependency_module_import.kt,
@@ -326,7 +327,7 @@ In a qualified class instance creation `outer.new Inner()`, the name
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-resolve/tests/name_lookup.rs,
+- tests: [crates/vlie-resolve/tests/it/name_lookup.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
 When the same name is visible from several scope layers at a position,
@@ -350,7 +351,7 @@ MUST return only candidates whose names start with that prefix.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-resolve/tests/member_closure_erasure.rs,
+- tests: [crates/vlie-resolve/tests/it/member_closure_erasure.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
@@ -502,7 +503,7 @@ to another top-level type of the default package.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-resolve/tests/name_lookup.rs,
+- tests: [crates/vlie-resolve/tests/it/name_lookup.rs,
   crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution MUST NOT panic; an unresolved name yields an empty
@@ -617,7 +618,7 @@ resolved prefix.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/AndroidTestFriendMembersAreVisible.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_internal_from_friends_ancestor.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_internal_through_refined_friend.kt,
@@ -731,13 +732,13 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/11-call-application/RecursionInInline_property-not-invoked.kt,
   tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt,
   tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt,
-  crates/vlie-infer/tests/kotlin_constructors.rs,
-  crates/vlie-infer/tests/kotlin_multifile_overload.rs,
+  crates/vlie-infer/tests/it/kotlin_constructors.rs,
+  crates/vlie-infer/tests/it/kotlin_multifile_overload.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-testsuite/tests/ktor_dsl_receivers.rs,
-  crates/vlie-testsuite/tests/nullable_java_generic_call_chain.rs,
+  crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs,
+  crates/vlie-testsuite/tests/it/nullable_java_generic_call_chain.rs,
   tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt,
-  crates/vlie-infer/tests/java_kotlin_overload.rs]
+  crates/vlie-infer/tests/it/java_kotlin_overload.rs]
 
 When resolving a Kotlin name, the analyzer MUST search the scope tower
 in priority order and select candidates only from the first level that
@@ -1117,8 +1118,8 @@ name to a different declaration than kotlinc does.
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/semantic/kotlin/resolution.rs,
   crates/vlie-def/src/type_aliases/tests.rs,
-  crates/vlie-resolve/tests/hierarchy.rs,
-  crates/vlie-resolve/tests/type_aliases.rs,
+  crates/vlie-resolve/tests/it/hierarchy.rs,
+  crates/vlie-resolve/tests/it/type_aliases.rs,
   tests/diagnostics/kotlin/06-resolution/OversizedTypeAliasRecovery.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasLexicalShadowingIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_alias_of_an_interface.kt,

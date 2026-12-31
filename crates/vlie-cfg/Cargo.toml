@@ -8,6 +8,9 @@ repository.workspace = true
 publish.workspace = true
 description = "Control-flow graph and dataflow analyses — definite assignment, liveness, reachability, and flow diagnostics for the Vlie platform"
 
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
 [lints]
 workspace = true
 
@@ -28,5 +31,6 @@ rowan = "0.17"
 salsa = "0.28"
 
 [dev-dependencies]
+vlie-test-support = { path = "../vlie-test-support" }
 expect-test = "1"
 vlie-gold = { path = "../vlie-gold" }

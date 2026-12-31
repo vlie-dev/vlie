@@ -147,7 +147,7 @@ moves must project cross-language JVM names consistently.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/write.rs,
-  crates/vlie-workspace/tests/write.rs]
+  crates/vlie-workspace/tests/it/write.rs]
 
 When any part of applying a Starlark script's edits is refused or fails,
 Vlie MUST leave every file touched by the script unchanged on disk.
@@ -162,7 +162,7 @@ broken, uncompilable state.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/write.rs,
+- tests: [crates/vlie-workspace/tests/it/write.rs,
   crates/vlied/src/transaction.rs, crates/vlied/tests/it/script.rs]
 
 Vlie MUST refuse to write any file whose contents on disk changed after
@@ -181,7 +181,7 @@ silently overwritten.
 - tests: [tests/it/unsaved_buffers.rs,
   tests/it/unsaved_buffers/transactions.rs,
   tests/it/unsaved_buffers/transactions/snapshots.rs,
-  crates/vlie-workspace/tests/write.rs,
+  crates/vlie-workspace/tests/it/write.rs,
   crates/vlied/src/daemon/editors.rs]
 
 Applying edits from the CLI or MCP MUST NOT overwrite a file that a
@@ -289,7 +289,7 @@ transform leaves its own output unchanged on repeated runs.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/write.rs,
+- tests: [crates/vlie-workspace/tests/it/write.rs,
   tests/it/unsaved_buffers/transactions.rs]
 
 Applying a script's edits from the CLI MUST NOT write to a file that has
@@ -338,7 +338,7 @@ preview a proposed change.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/write.rs]
+- tests: [crates/vlie-workspace/tests/it/write.rs]
 
 Vlie MUST refuse a script or refactoring transaction that attempts to
 create a file at a path that already exists on disk.
@@ -353,7 +353,7 @@ existing user file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 A refactoring MUST return either a complete, conflict-free workspace
 edit or an error, never a partial edit.
@@ -364,7 +364,7 @@ edit or an error, never a partial edit.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 When two edits of one file in a transaction overlap, validation MUST
 reject the whole transaction with `ValidationError::OverlappingEdits`.
@@ -375,7 +375,7 @@ reject the whole transaction with `ValidationError::OverlappingEdits`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 When a file changed between computing a transaction's edits and
 validating them, validation MUST reject the whole transaction with
@@ -387,7 +387,7 @@ validating them, validation MUST reject the whole transaction with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 When applying a transaction's edits would leave a file with syntax
 errors, validation MUST reject the whole transaction with
@@ -399,7 +399,7 @@ errors, validation MUST reject the whole transaction with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 For an LSP-triggered refactoring, the server MUST NOT mutate its own
 VFS; it returns a `WorkspaceEdit` that the client applies.
@@ -410,7 +410,7 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-service/src/fixes/options_tests.rs,
@@ -432,7 +432,7 @@ A refactoring MUST detect conflicts before it computes any edit.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 A refactoring MUST produce the same edits given the same semantic state.
 
@@ -442,7 +442,7 @@ A refactoring MUST produce the same edits given the same semantic state.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/tests/splice.rs,
+- tests: [crates/vlie-service/tests/it/splice.rs,
   crates/vlie-service/src/refactor/extract/tests.rs,
   crates/vlie-service/src/refactor/change_signature/tests/layout.rs,
   crates/vlie-service/src/refactor/signature/tests/rewrites.rs]
@@ -503,7 +503,7 @@ names commonly override library contracts.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/src/rename/kotlin_spelling_tests.rs]
 
@@ -529,7 +529,7 @@ the other providers' actions without crashing.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 An action provider's applicability check MUST complete in under 1 ms.
@@ -563,7 +563,7 @@ response.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 When the client requests only specific code-action kinds, the server

@@ -2,7 +2,7 @@
 # the static checks of the repository, and the dependency policy. `ci.yml` calls
 # it, and `nightly.yml` calls it for the dependencies, whose advisories appear
 # without new commits.
-name: Policies
+name: "Check: Policies"
 
 on:
   workflow_call:
@@ -31,46 +31,57 @@ permissions:
   actions: read
   pull-requests: read
 
+# A run by hand replaces an older one of the same branch and inputs. A run that
+# another workflow calls has a group of its own.
+concurrency:
+  group: "policies-${{ github.workflow == 'Check: Policies' && format('{0}-{1}-{2}', github.ref, inputs.repository, inputs.dependencies) || github.run_id }}"
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-D warnings"
 
 jobs:
   contribution:
-    name: Contribution
+    name: Contribution rules
     if: inputs.repository && github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: rustup toolchain install
-      - run: cargo xtask check-contribution
+      - uses: ./.github/actions/setup-xtask
+      - run: '"$VLIE_XTASK" check-contribution'
 
   # The checks that need no build of an analysis crate, in one job because each
-  # takes seconds. A failed step doesn't hide the ones after it. The code
-  # generator builds in seconds, so the job keeps no cache.
+  # takes seconds. A failed step doesn't hide the ones after it.
   static:
-    name: Static checks
+    name: Formatting and static checks
     if: inputs.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    # The job installs only the tools it runs; without this, `mise run` would
-    # first install every tool `mise.toml` lists.
-    env:
-      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !cancelled() }}
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: rustup toolchain install
+      - name: Install the Rust toolchain
+        if: ${{ !cancelled() }}
+        run: tools/attempt.sh "Rust toolchain" rustup toolchain install
+      - uses: ./.github/actions/setup-xtask
+        if: ${{ !cancelled() }}
+      # The checks are the `mise` tasks a contributor runs, at the versions
+      # `mise.toml` pins, so the two can't disagree.
+      - uses: ./.github/actions/setup-mise
+        if: ${{ !cancelled() }}
       - name: Test editor protocol guard
+        if: ${{ !cancelled() }}
         run: cargo test --locked -p vlie-xtask editor_protocol
       - name: Check editor protocol changes
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             BASE=$(git rev-parse HEAD^1)
@@ -78,51 +89,47 @@ jobs:
             # The queue merges the entries ahead of this one together with it.
             BASE=$(git merge-base origin/main HEAD)
           fi
-          cargo xtask check-editor-protocol --base "$BASE"
+          "$VLIE_XTASK" check-editor-protocol --base "$BASE"
       - name: Test release commands and first-use benchmark
+        if: ${{ !cancelled() }}
         run: cargo test --locked -p vlie-xtask release
       - name: Test installers
         if: ${{ !cancelled() }}
         run: cargo test --locked -p vlie-xtask installers
       - name: Check SPDX headers
         if: ${{ !cancelled() }}
-        run: cargo xtask license-headers
+        run: mise run license-headers
       - name: Test Python file policy
         if: ${{ !cancelled() }}
         run: cargo test --locked -p vlie-xtask check_python
       - name: Check tracked Python files
         if: ${{ !cancelled() }}
-        run: cargo xtask check-python
+        run: mise run check-python
       - name: Check Rust formatting
         if: ${{ !cancelled() }}
-        run: cargo fmt --all -- --check
+        run: mise run fmt-check
       # Fails when a committed generated file differs from a fresh run, so a
       # grammar edit can't land without its regeneration (REQ-9462).
       - name: Check generated code
         if: ${{ !cancelled() }}
-        run: cargo xtask codegen --check
-      # The same `mise` tasks a contributor runs, at the versions `mise.toml`
-      # pins, so the two can't disagree.
-      - name: Install mise
-        if: ${{ !cancelled() }}
-        uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
-        with:
-          version: 2026.12.5
-          install: false
-          cache: false
+        run: mise run codegen-check
       # A workflow that doesn't parse fails only where it runs, and the nightly
       # and release workflows don't run on a pull request.
       - name: Install the workflow lint
         if: ${{ !cancelled() }}
         id: workflow-lint
-        run: mise install actionlint shellcheck
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: actionlint shellcheck
       - name: Lint workflows
         if: ${{ !cancelled() && steps.workflow-lint.outcome == 'success' }}
         run: mise run lint-workflows
       - name: Install the Markdown tools
         if: ${{ !cancelled() }}
         id: markdown-tools
-        run: mise install node npm:markdownlint-cli2 npm:prettier
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: node npm:markdownlint-cli2 npm:prettier
       - name: Lint Markdown
         if: ${{ !cancelled() && steps.markdown-tools.outcome == 'success' }}
         run: mise run lint-md
@@ -130,36 +137,41 @@ jobs:
         if: ${{ !cancelled() && steps.markdown-tools.outcome == 'success' }}
         run: mise run fmt-md-check
 
-  # Runs `cargo deny`, as `mise run deny` does, and generates the third-party
-  # notices of every release target.
+  # Checks every dependency tree of the repository, and generates the
+  # third-party notices of every release target.
   dependencies:
     name: Dependencies
     if: inputs.dependencies
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    # The job installs only cargo-deny and cargo-about; without this, `mise run` would first
-    # install every tool `mise.toml` lists.
+    timeout-minutes: 30
+    # `cargo deny` and `cargo about` find their programs on the PATH.
     env:
-      MISE_TASK_RUN_AUTO_INSTALL: "false"
       MISE_ACTIVATE_AGGRESSIVE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # cargo-deny reads the dependency graph through `cargo metadata`.
-      - run: rustup toolchain install
-      # The same task a contributor runs, with the cargo-deny `mise.toml` pins.
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - run: tools/attempt.sh "Rust toolchain" rustup toolchain install
+      - uses: ./.github/actions/setup-xtask
+      - uses: ./.github/actions/setup-mise
         with:
-          version: 2026.12.5
-          install: false
-          cache: false
-      - run: mise install github:EmbarkStudios/cargo-deny github:EmbarkStudios/cargo-about
+          tools: github:EmbarkStudios/cargo-deny github:EmbarkStudios/cargo-about node
+      - run: tools/attempt.sh "Advisory database" mise exec github:EmbarkStudios/cargo-deny -- cargo deny --locked fetch db
+      # A failed audit doesn't hide the ones after it.
       - run: mise run deny
+      - name: Check the crates of the Zed extension and the fuzz targets
+        if: ${{ !cancelled() }}
+        run: mise run deny-parts
+      - name: Check the npm packages
+        if: ${{ !cancelled() }}
+        run: mise run audit-npm
       - name: Generate third-party notices for each release target
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          mise exec github:EmbarkStudios/cargo-about -- cargo xtask server-notices \
+          tools/attempt.sh "Rust crates" cargo fetch --locked
+          mise exec github:EmbarkStudios/cargo-about -- "$VLIE_XTASK" server-notices \
             --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu \
             --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl \
             --target x86_64-apple-darwin --target aarch64-apple-darwin \

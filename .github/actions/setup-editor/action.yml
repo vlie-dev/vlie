@@ -1,0 +1,88 @@
+# Puts a pinned editor on the PATH, and makes it the one that `mise exec` runs
+# in any folder of the job. The editors come from a cache whose key
+# holds their versions, in the editor's `mise.toml` and `mise.lock`, and the
+# runner image, so a run with a full cache downloads none of them. One job saves
+# each editor's cache, in the editor's own workflow, and on `main` only. A
+# release job sets `cache` to false: a run of another branch could have filled
+# the cache.
+name: Set up an editor
+description: Install a pinned editor from the cache or its publisher
+
+inputs:
+  editor:
+    description: "emacs, neovim, or vim"
+    required: true
+  release:
+    description: "For Neovim: oldest or stable, which are pinned, or nightly"
+    default: oldest
+  cache:
+    description: "Take the editor from the cache. A release job must not"
+    default: "true"
+  save:
+    description: "Save the cache when it was empty"
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: bash
+      env:
+        EDITOR_NAME: ${{ inputs.editor }}
+        RELEASE: ${{ inputs.release }}
+        CACHE: ${{ inputs.cache }}
+      run: |
+        case "$EDITOR_NAME" in
+          emacs | vim) tool="conda:$EDITOR_NAME" ;;
+          neovim) tool="$EDITOR_NAME" ;;
+          *) echo "::error::no pinned editor $EDITOR_NAME"; exit 1 ;;
+        esac
+        # The nightly build has no version to pin or to cache. Only Linux jobs
+        # run often enough to be worth a cache.
+        install=$tool cached=$CACHE
+        if [ "$RELEASE" = nightly ]; then install="$tool@nightly" cached=false; fi
+        if [ "$RUNNER_OS" != Linux ]; then cached=false; fi
+        pins=$(cat "editors/$EDITOR_NAME/mise.toml" "editors/$EDITOR_NAME/mise.lock" | git hash-object --stdin)
+        {
+          echo "tool=$tool"
+          echo "install=$install"
+          echo "cached=$cached"
+          echo "path=${MISE_DATA_DIR:-$HOME/.local/share/mise}/installs/${tool/:/-}"
+          echo "key=editor-v1-$EDITOR_NAME-$ImageOS-$ImageVersion-$RUNNER_ARCH-$pins"
+        } >> "$GITHUB_OUTPUT"
+    - if: steps.pin.outputs.cached == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      with:
+        path: ${{ steps.pin.outputs.path }}
+        key: ${{ steps.pin.outputs.key }}
+    # An installed tool is not downloaded again.
+    - uses: ./.github/actions/setup-mise
+      with:
+        tools: ${{ steps.pin.outputs.install }}
+        directory: editors/${{ inputs.editor }}
+    - if: steps.pin.outputs.cached == 'true' && inputs.save == 'true' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.pin.outputs.path }}
+        key: ${{ steps.pin.outputs.key }}
+    - shell: bash
+      env:
+        DIRECTORY: editors/${{ inputs.editor }}
+        TOOL: ${{ steps.pin.outputs.tool }}
+        RELEASE: ${{ inputs.release }}
+      run: |
+        case "$RELEASE" in
+          oldest) version=$(mise -C "$DIRECTORY" current "$TOOL" | awk '{ print $1 }') ;;
+          stable) version=$(mise -C "$DIRECTORY" current "$TOOL" | awk '{ print $2 }') ;;
+          nightly) version=nightly ;;
+          *) echo "::error::no release $RELEASE"; exit 1 ;;
+        esac
+        path=
+        if [ -n "$version" ]; then path=$(mise -C "$DIRECTORY" bin-paths "$TOOL@$version"); fi
+        test -d "$path" || { echo "::error::$TOOL has no $RELEASE release installed"; exit 1; }
+        # `mise exec` drops this path, and finds an editor only if a
+        # configuration names it. The one in the editor's folder doesn't apply
+        # elsewhere. This only writes the runner's own one, and installs nothing.
+        mise config set --global --type string "tools.$TOOL" "$version"
+        echo "$path" >> "$GITHUB_PATH"

@@ -1,7 +1,9 @@
 # Tests what depends on the operating system: local IPC on Linux, macOS and
-# Windows, daemon upgrades on all three, other daemon tests on Windows, and the
-# end-to-end scenarios on macOS and Windows. The required CI runs on Linux only.
-name: Platform tests
+# Windows, daemon upgrades on all three, other daemon tests on Windows, file
+# operations and the end-to-end scenarios on macOS and Windows, and the release
+# build on the architectures that no other job runs on. The required CI runs on
+# x64 Linux only.
+name: "Test: Platforms"
 
 on:
   workflow_call:
@@ -10,11 +12,20 @@ on:
 permissions:
   contents: read
 
+# A called run gets a group of its own, so it can't wait for its caller.
+concurrency:
+  group: "platforms-${{ github.workflow == 'Test: Platforms' && github.ref || github.run_id }}"
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   local-ipc:
     name: Local IPC (${{ matrix.system }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -25,14 +36,16 @@ jobs:
             runner: macos-15
           - system: Windows
             runner: windows-2025
+    env:
+      RUSTFLAGS: "-D warnings"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
+      - &toolchain
+        run: tools/attempt.sh "Rust toolchain" rustup toolchain install
       - run: cargo test --locked -p vlie-ipc
-        env:
-          RUSTFLAGS: "-D warnings"
 
   # The crate jobs of `ci.yml` run these on Linux.
   windows-daemon:
@@ -42,10 +55,8 @@ jobs:
     env:
       RUSTFLAGS: "-D warnings"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
+      - *checkout
+      - *toolchain
       # `vlie` runs the `vlied` beside it.
       - run: cargo build --locked -p vlie -p vlied
       - run: cargo test --locked -p vlied --test it
@@ -58,14 +69,13 @@ jobs:
     timeout-minutes: 45
     env:
       RUSTFLAGS: "-D warnings"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
+    steps: &lsp-steps
+      - *checkout
+      - *toolchain
       - run: |
           cargo test --locked -p vlie-common --lib path::
-      - run: cargo test --locked -p vlie-project --test path_map
+      - run: |
+          cargo test --locked -p vlie-project --test it path_map::
       - run: |
           cargo test --locked -p vlie-analysis --lib configuration::
       - run: cargo test --locked -p vlied --lib path_translation
@@ -79,6 +89,16 @@ jobs:
           cargo test --locked -p vlie-lsp --lib diagnostics::tests::related_information_maps_locations_through_uri_mapper
       - run: |
           cargo test --locked -p vlie-lsp --test it -- session::file_ops::
+
+  # The file system of a Mac ignores case and reaches a temporary folder through
+  # a link.
+  macos-lsp:
+    name: LSP file operations (macOS)
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps: *lsp-steps
 
   daemon-upgrade:
     name: Daemon upgrade (${{ matrix.system }})
@@ -97,13 +117,10 @@ jobs:
     env:
       RUSTFLAGS: "-D warnings"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
+      - *checkout
+      - *toolchain
       - run: cargo build --locked -p vlie -p vlied
       - name: Preserve the old installation
-        shell: bash
         run: |
           mkdir -p target/upgrade-old
           suffix=""
@@ -134,11 +151,56 @@ jobs:
     env:
       RUSTFLAGS: "-D warnings"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
+      - *checkout
+      - *toolchain
       # `vlie` runs the `vlied` beside it.
       - run: cargo build --locked -p vlie -p vlied
       - run: |
           cargo test --locked -p vlie --test it -- daemon_e2e::
+
+  # `binaries.yml` builds for x64 Linux, ARM64 macOS, and x64 Windows. These are
+  # the other architectures, on the runners and with the settings of
+  # `release-build.yml`. The nightly run packages the binaries.
+  release-build:
+    name: Release build (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-arm64-glibc
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - platform: darwin-x64
+            target: x86_64-apple-darwin
+            runner: macos-15-intel
+          - platform: win32-arm64
+            target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-release-toolchain
+        with:
+          platform: ${{ matrix.platform }}
+          target: ${{ matrix.target }}
+      - uses: ./.github/actions/setup-xtask
+      - run: cargo build --locked --release -p vlie -p vlied
+      - name: Collect the binaries
+        run: |
+          suffix=
+          if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
+          mkdir -p binaries
+          cp "target/release/vlie$suffix" "target/release/vlied$suffix" binaries/
+          echo "BINARY=binaries/vlie$suffix" >> "$GITHUB_ENV"
+      - name: Smoke test
+        run: '"$VLIE_XTASK" release-smoke "$BINARY"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-binaries-${{ matrix.platform }}
+          path: binaries/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1

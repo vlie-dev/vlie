@@ -35,7 +35,7 @@ fuzzy subsequence modes.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/tests/scale.rs]
 
 A fuzzy `workspace/symbol` query over 1M symbols SHOULD complete in
@@ -47,7 +47,7 @@ under 10 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/tests/scale.rs]
 
 Rebuilding the symbol index after one file changes SHOULD take under 5
@@ -59,7 +59,7 @@ ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/tests/scale.rs]
 
 Updating the word index for one file SHOULD take under 1 ms.
@@ -97,7 +97,7 @@ content hash, so a cold start does not rebuild them.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 Reference and navigation results MUST identify a declaration by `DefId`,
 not by name.
@@ -108,7 +108,7 @@ not by name.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-lsp/tests/it/conformance.rs]
 
 A navigation target's `DefId` MUST stay valid as long as its declaration
@@ -176,7 +176,7 @@ protected one.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 Find references on a Kotlin property MUST search for the property name,
 its getter name, and its setter name.
@@ -187,7 +187,7 @@ its getter name, and its setter name.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/src/library/tests.rs,
@@ -216,7 +216,7 @@ release runner (`SPC-0830`).
 - status: approved
 - revised: 2026-12-26
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-bench/src/bench/references.rs,
   .github/workflows/lsp-budgets.yml]
 
@@ -229,7 +229,7 @@ ms.
 - status: approved
 - revised: 2026-12-26
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-bench/src/bench/references.rs,
   .github/workflows/lsp-budgets.yml]
 
@@ -278,7 +278,7 @@ otherwise crowd it out of a capped result list.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp/gate.rs,
+- tests: [crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml,
   crates/vlie-lsp/tests/it/invalidation.rs]
 
@@ -351,7 +351,7 @@ grouping rules.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/src/completion/callables.rs]
 
 After a Kotlin `?.` safe-call operator, completion MUST check extension
@@ -366,7 +366,7 @@ receiver accepts null.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/tests/sweep.rs]
+  crates/vlie-service/tests/it/sweep.rs]
 
 Inside an import directive, completion MUST offer only types and
 packages.
@@ -378,7 +378,7 @@ packages.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/tests/sweep.rs]
+  crates/vlie-service/tests/it/sweep.rs]
 
 Completion MUST restrict members to those visible from the current
 module, package and enclosing class and applicable to the receiver. It
@@ -436,7 +436,7 @@ of the values the user expects to inspect.
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp.rs,
   crates/vlie-bench/src/bench/lsp/report.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Hover MUST respond within 100 ms.
@@ -447,8 +447,8 @@ Hover MUST respond within 100 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Signature help MUST respond within 50 ms, because it fires on every
@@ -463,7 +463,7 @@ keystroke inside an argument list.
 - tests: [crates/vlie-service/src/hover.rs,
   crates/vlie-service/src/library/tests.rs,
   crates/vlie-service/src/signature/tests.rs,
-  crates/vlie-service/tests/signature_help.rs]
+  crates/vlie-service/tests/it/signature_help.rs]
 
 When a Java symbol is hovered from a Kotlin file, hover MUST render it
 in Kotlin style with platform-type nullability shown as `T!`.
@@ -521,7 +521,7 @@ A comment-only edit MUST NOT invalidate the `ItemTree`.
 - tests: [crates/vlie-service/src/hover.rs,
   crates/vlie-service/src/library/tests.rs,
   crates/vlie-service/src/signature/tests.rs,
-  crates/vlie-service/tests/signature_help.rs]
+  crates/vlie-service/tests/it/signature_help.rs]
 
 Hover MUST render a signature in the language of the file being hovered,
 Kotlin style in a `.kt` file and Java style in a `.java` file.
@@ -533,7 +533,7 @@ Kotlin style in a `.kt` file and Java style in a `.java` file.
 - revised: 2026-12-24
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp/tokens.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 A cold full-semantic token request for a 1,000-line file MUST complete
@@ -545,9 +545,9 @@ within 30 ms at p95.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-bench/src/bench/lsp/tokens.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 A cached semantic-token delta request MUST complete within 5 ms at p95.
@@ -638,7 +638,7 @@ refer to the full package prefix through that segment.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/tests/scale.rs]
 
 Symbol indexing SHOULD serve `workspace/symbol`, go-to-definition, and
@@ -663,7 +663,7 @@ up to 2), and camel-case subsequence matching, ranked by relevance.
 - verification: behavioural
 - tests: [crates/vlie-def/src/module_units.rs,
   crates/vlie-service/src/workspace_symbols.rs,
-  crates/vlie-resolve/tests/source_callables.rs]
+  crates/vlie-resolve/tests/it/source_callables.rs]
 
 When a file changes, only the symbol index of its source root MUST be
 rebuilt, leaving library symbol indexes untouched.
@@ -674,7 +674,7 @@ rebuilt, leaving library symbol indexes untouched.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/src/implementation.rs,
@@ -692,7 +692,7 @@ Java accessor methods that share the property override relation.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-service/src/navigation.rs,
-  crates/vlie-service/tests/overload_navigation.rs]
+  crates/vlie-service/tests/it/overload_navigation.rs]
 
 Go-to-definition MUST navigate from local variables, parameters, fields,
 methods, types, packages, and imports, and return every candidate for an
@@ -732,7 +732,7 @@ or abstract class and every overriding method of a method. On a Kotlin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-lsp/tests/it/conformance.rs]
 
 Navigation to a library declaration MUST open a decompiled view or stub

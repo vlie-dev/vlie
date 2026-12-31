@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 
 use self::sources::{Source, sources};
@@ -102,6 +102,10 @@ const BOLT: &[&str] = &[
 /// Per-command and per-RPC timeout shared across all training scenarios.
 pub(super) const TIMEOUT: Duration = Duration::from_secs(1800);
 
+/// How long the BOLT runtime may write the profile of one run. It took over a
+/// minute for `vavr` on ARM64.
+const WRITER_LIMIT: Duration = Duration::from_secs(1800);
+
 /// An instrumented engine is several times slower, so a script that takes ten
 /// seconds for a user can pass the default deadline of a minute here.
 const CONFIG: &str = "[starlark]\nscript_deadline_seconds = 600\n";
@@ -121,47 +125,47 @@ enum PgoTrainCommand {
     Run(RunArgs),
 }
 
-#[derive(Args, Clone)]
-struct FilterArgs {
+#[derive(Args, Clone, Default)]
+pub(crate) struct FilterArgs {
     /// Select only the BOLT training subset.
     #[arg(long)]
-    bolt: bool,
+    pub(crate) bolt: bool,
     /// Select every other project of each kind.
     #[arg(long)]
-    half: bool,
+    pub(crate) half: bool,
     /// Restrict to one language category.
     #[arg(long, value_enum)]
-    language: Option<Language>,
+    pub(crate) language: Option<Language>,
     /// Select a single training project by name.
     #[arg(long)]
-    project: Option<String>,
+    pub(crate) project: Option<String>,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
-enum Language {
+pub(crate) enum Language {
     Java,
     Kotlin,
     Mixed,
 }
 
-#[derive(Args)]
-struct RunArgs {
+#[derive(Args, Default)]
+pub(crate) struct RunArgs {
     /// Path to the `vlied` executable to train.
-    binary: PathBuf,
+    pub(crate) binary: PathBuf,
     /// Directory where per-scenario raw LLVM profiles are written.
     #[arg(long)]
-    profiles: Option<PathBuf>,
+    pub(crate) profiles: Option<PathBuf>,
     /// Use one thread per engine and train projects in parallel.
     #[arg(long)]
-    parallel: bool,
+    pub(crate) parallel: bool,
     /// Fixed profile path written by a static BOLT-instrumented binary.
     #[arg(long)]
-    static_profile: Option<PathBuf>,
+    pub(crate) static_profile: Option<PathBuf>,
     /// Path to `merge-fdata` used to validate static BOLT profiles.
     #[arg(long)]
-    merge_fdata: Option<PathBuf>,
+    pub(crate) merge_fdata: Option<PathBuf>,
     #[command(flatten)]
-    filter: FilterArgs,
+    pub(crate) filter: FilterArgs,
 }
 
 /// One of the three workload scenarios executed per training project.
@@ -174,6 +178,13 @@ pub(super) enum Scenario {
     /// Model Context Protocol session running the `tools/pgo-scripts/*.star` scripts.
     Mcp,
 }
+
+/// The folder of each scenario's raw profiles.
+pub(crate) const SCENARIOS: [&str; 3] = [
+    Scenario::Cli.as_str(),
+    Scenario::Lsp.as_str(),
+    Scenario::Mcp.as_str(),
+];
 
 impl Scenario {
     const ALL: [Self; 3] = [Self::Cli, Self::Lsp, Self::Mcp];
@@ -231,20 +242,22 @@ fn run_inner(args: &PgoTrainArgs) -> Result<()> {
             println!("{}", names.join("\n"));
             Ok(())
         }
-        PgoTrainCommand::Run(run_args) => {
-            let names = selected(&run_args.filter)?;
-            let repo_root = workspace_root()?;
-            let corpus = match std::env::var_os("VLIE_PGO_CORPUS") {
-                Some(val) if !val.is_empty() => PathBuf::from(val),
-                _ => repo_root.join("tests/.cache/check-corpus"),
-            };
-            let trainer = Trainer::new(repo_root, corpus, run_args)?;
-            trainer.run(&names)
-        }
+        PgoTrainCommand::Run(run_args) => train(run_args),
     }
 }
 
-fn selected(filter: &FilterArgs) -> Result<Vec<&'static str>> {
+/// Runs the training workload.
+pub(crate) fn train(args: &RunArgs) -> Result<()> {
+    let names = selected(&args.filter)?;
+    let repo_root = workspace_root()?;
+    let corpus = match std::env::var_os("VLIE_PGO_CORPUS") {
+        Some(val) if !val.is_empty() => PathBuf::from(val),
+        _ => repo_root.join("tests/.cache/check-corpus"),
+    };
+    Trainer::new(repo_root, corpus, args)?.run(&names)
+}
+
+pub(crate) fn selected(filter: &FilterArgs) -> Result<Vec<&'static str>> {
     let step = if filter.half { 2 } else { 1 };
     let mut names: Vec<&'static str> = PROJECTS
         .iter()
@@ -277,6 +290,71 @@ fn callers() -> BTreeSet<String> {
         };
     }
     found
+}
+
+/// Whether a process other than `callers` names `binary` in its command line.
+/// `pgrep` exits with 1 when it finds none, and any other failure is an error:
+/// a profile that is still being written must not count as complete.
+fn runs(pgrep: &Path, binary: &Path, callers: &BTreeSet<String>) -> Result<bool> {
+    let name = binary
+        .to_str()
+        .with_context(|| format!("the path {} is not UTF-8", binary.display()))?;
+    let output = Command::new(pgrep)
+        .args(["-f", &literal_pattern(name)])
+        .output()
+        .context("running pgrep")?;
+    match output.status.code() {
+        Some(0) => Ok(String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .any(|pid| !callers.contains(pid))),
+        Some(1) => Ok(false),
+        _ => bail!(
+            "pgrep failed: {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ),
+    }
+}
+
+/// Waits until the writer of `profile` has ended, and returns how long that
+/// took.
+fn wait_for_writer(
+    profile: &Path,
+    limit: Duration,
+    pause: Duration,
+    mut runs: impl FnMut() -> Result<bool>,
+) -> Result<Duration> {
+    let start = Instant::now();
+    while runs()? {
+        let waited = start.elapsed();
+        ensure!(
+            waited < limit,
+            "the BOLT profile writer still runs after {} s and has written {}",
+            waited.as_secs(),
+            profile_size(profile)
+        );
+        thread::sleep(pause);
+    }
+    Ok(start.elapsed())
+}
+
+fn profile_size(profile: &Path) -> String {
+    fs::metadata(profile).map_or_else(
+        |_| "no profile".to_owned(),
+        |file| format!("a profile of {} bytes", file.len()),
+    )
+}
+
+/// The POSIX extended regular expression that matches exactly `text`.
+fn literal_pattern(text: &str) -> String {
+    let mut pattern = String::with_capacity(text.len());
+    for character in text.chars() {
+        if r"\.[(*+?{|^$)".contains(character) {
+            pattern.push('\\');
+        }
+        pattern.push(character);
+    }
+    pattern
 }
 
 fn resolve_optional_path(path: &Path) -> Result<PathBuf> {
@@ -384,28 +462,15 @@ impl Trainer {
             .as_deref()
             .ok_or_else(|| anyhow!("--static-profile requires --merge-fdata"))?;
 
-        let binary_str = self.binary.to_string_lossy();
-        let mut finished = false;
-        for _ in 0..600 {
-            let output = Command::new("pgrep")
-                .args(["-f", binary_str.as_ref()])
-                .output();
-            let active = match output {
-                Ok(out) => String::from_utf8_lossy(&out.stdout)
-                    .split_whitespace()
-                    .any(|pid| !self.callers.contains(pid)),
-                Err(_) => false,
-            };
-            if !active {
-                finished = true;
-                break;
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
-        if !finished {
-            return Err(TrainError::Failure(anyhow!(
-                "the BOLT profile writer still runs after 60 s"
-            )));
+        let waited = wait_for_writer(path, WRITER_LIMIT, Duration::from_millis(100), || {
+            runs(Path::new("pgrep"), &self.binary, &self.callers)
+        })?;
+        if waited >= Duration::from_secs(10) {
+            println!(
+                "the BOLT profile writer ended after {} s and left {}",
+                waited.as_secs(),
+                profile_size(path)
+            );
         }
 
         let usable = path.is_file()

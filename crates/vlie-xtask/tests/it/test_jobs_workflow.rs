@@ -66,37 +66,50 @@ fn running<'a>(job: &'a Value, part: &str) -> Result<&'a Value> {
     Ok(step)
 }
 
+/// The first step of `job` that uses an action whose name starts with `action`.
+fn using<'a>(job: &'a Value, action: &str) -> Result<&'a Value> {
+    steps(job)?
+        .iter()
+        .find(|step| text(step, "uses").starts_with(action))
+        .with_context(|| format!("no step uses {action}"))
+}
+
 #[test]
-fn each_crate_and_gold_topic_has_a_job_of_the_plan() -> Result<()> {
+fn the_jobs_are_those_of_the_plan() -> Result<()> {
     let jobs = jobs(TESTS)?;
     let plan = text(running(&jobs["prepare"], "test-jobs/outputs")?, "run");
     assert!(plan.contains(r#"/outputs" >> "$GITHUB_OUTPUT""#), "{plan}");
 
     let test = &jobs["test"];
-    assert_eq!(test["name"], "${{ matrix.crate }}");
+    assert_eq!(test["name"], "${{ matrix.name }}");
     assert_eq!(
         test["strategy"]["matrix"]["include"],
         "${{ fromJSON(needs.prepare.outputs.crates) }}"
     );
-    let run = text(running(test, "nextest run")?, "run");
-    assert!(run.contains(r#"/nextest-$CRATE.tar.zst""#), "{run}");
-    // The archive holds the crate's tests, and the job runs all of them.
-    for part in ["--partition", "--filterset", "-E "] {
-        assert!(!run.contains(part), "{run}");
+    // The archives hold the tests of the crates, and a job runs all of them or
+    // the part that the list gives it.
+    let run = running(test, "ci:test-crates")?;
+    assert_eq!(run["run"], "mise run ci:test-crates");
+    for (name, value) in [
+        ("CRATES", "${{ matrix.crates }}"),
+        ("FILTER", "${{ matrix.filter }}"),
+        ("PARTITION", "${{ matrix.partition }}"),
+    ] {
+        assert_eq!(run["env"][name], value);
     }
 
     let gold = &jobs["gold"];
-    assert_eq!(gold["name"], "Gold ${{ matrix.topic }}");
+    assert_eq!(gold["name"], "Gold fixtures ${{ matrix.share }}");
     assert_eq!(
-        gold["strategy"]["matrix"]["topic"],
-        "${{ fromJSON(needs.prepare.outputs.topics) }}"
+        gold["strategy"]["matrix"]["share"],
+        "${{ fromJSON(needs.prepare.outputs.gold) }}"
     );
     let run = text(running(gold, "/diagnostics\"\n")?, "run");
-    assert!(run.contains("/test-jobs/gold/$TOPIC.txt"), "{run}");
+    assert!(run.contains("/test-jobs/gold/$SHARE.txt"), "{run}");
     let run = text(running(&jobs["layers"], "/layers\"\n")?, "run");
     assert!(!run.contains("VLIE_GOLD_ONLY"), "{run}");
 
-    for (name, empty) in [("test", "crates"), ("gold", "topics")] {
+    for (name, empty) in [("test", "crates"), ("gold", "gold")] {
         assert_eq!(jobs[name]["strategy"]["fail-fast"], false, "{name}");
         let condition = text(&jobs[name], "if");
         // A matrix of no job is an error.
@@ -107,30 +120,13 @@ fn each_crate_and_gold_topic_has_a_job_of_the_plan() -> Result<()> {
     Ok(())
 }
 
-/// The list that gives a crate its job also gives it an archive, and a job
-/// downloads that one only.
+/// The archives stay with the run that built them, which can be an earlier one.
 #[test]
-fn each_crate_job_downloads_the_archive_of_its_crate() -> Result<()> {
+fn a_test_job_downloads_the_archives_of_its_crates() -> Result<()> {
     let build = &jobs(BINARIES)?["debug"];
-    let all = steps(build)?;
-    let position = |found: &dyn Fn(&Value) -> bool| all.iter().position(found);
-    let built = position(&|step| text(step, "run").contains("cargo nextest list"));
-    let plan = running(build, "test-jobs \"${arguments[@]}\"")?;
-    let run = text(plan, "run");
-    assert!(
-        run.contains(r#"$RUNNER_TEMP/exact-build/archives/nextest-$crate.tar.zst"#),
-        "{run}"
-    );
-    assert!(run.contains(r#"if [ "$FULL" != true ]; then arguments+=(--base "$BASE"); fi"#));
-    // The plan must succeed before its selected archives are staged.
-    assert_eq!(plan["shell"], "bash");
-    assert!(run.contains(r#" > "$jobs/outputs""#));
-    assert!(!run.contains("--archives"));
-    assert_eq!(plan["env"]["FULL"], "${{ inputs.full }}");
-    let planned = position(&|step| step == plan);
-    let uploaded = position(&|step| text(step, "uses") == format!("./{UPLOAD}"));
-    assert!(built < planned && planned < uploaded && built.is_some());
-    let upload = &all[uploaded.context("the upload")?];
+    let make = running(build, "ci:exact-build make")?;
+    assert!(text(make, "run").contains(r#"--archives "$RUNNER_TEMP/archives""#));
+    let upload = using(build, &format!("./{UPLOAD}"))?;
     assert_eq!(upload["with"]["directory"], "${{ runner.temp }}/archives");
     // The builds of a run are one: whoever starts them names the same tests.
     let full = "${{ needs.changes.outputs.full == 'true' }}";
@@ -141,17 +137,27 @@ fn each_crate_job_downloads_the_archive_of_its_crate() -> Result<()> {
 
     let tests = jobs(TESTS)?;
     assert_eq!(tests["binaries"]["with"]["full"], "${{ inputs.full }}");
-    let archives: Vec<_> = tests
-        .as_object()
-        .context("the jobs")?
-        .iter()
-        .flat_map(|(job, value)| {
-            let steps = value["steps"].as_array().into_iter().flatten();
-            steps.map(move |step| (job.as_str(), text(&step["with"], "name")))
-        })
-        .filter(|(_, artifact)| artifact.starts_with("nextest"))
-        .collect();
-    assert_eq!(archives, [("test", "nextest-${{ matrix.crate }}")]);
+    let download = using(&tests["test"], "actions/download-artifact@")?;
+    let with = &download["with"];
+    assert_eq!(with["run-id"], "${{ needs.prepare.outputs.archives-run }}");
+    assert_eq!(with["github-token"], "${{ github.token }}");
+    assert_eq!(with["merge-multiple"], true);
+
+    let pattern = running(&tests["test"], "pattern=nextest-")?;
+    let directory = tempfile::tempdir()?;
+    for (crates, expected) in [
+        ("vlie", "pattern=nextest-vlie\n"),
+        ("vlie-cfg vlie-ipc", "pattern=nextest-{vlie-cfg,vlie-ipc}\n"),
+    ] {
+        let output = directory.path().join(crates);
+        let status = Command::new("bash")
+            .args(["-eo", "pipefail", "-c", text(pattern, "run")])
+            .env("CRATES", crates)
+            .env("GITHUB_OUTPUT", &output)
+            .status()?;
+        assert!(status.success());
+        assert_eq!(fs::read_to_string(output)?, expected);
+    }
     Ok(())
 }
 
@@ -161,7 +167,7 @@ fn each_crate_job_downloads_the_archive_of_its_crate() -> Result<()> {
 fn the_archive_upload_installs_locked_packages() -> Result<()> {
     let action: Value = oneyaml::from_str(&read(&format!("{UPLOAD}/action.yml"))?)?;
     let install = running(&action["runs"], "npm")?;
-    assert!(text(install, "run").starts_with("npm ci --ignore-scripts"));
+    assert!(text(install, "run").contains(" npm ci --ignore-scripts"));
     let lock: Value = serde_json::from_str(&read(&format!("{UPLOAD}/package-lock.json"))?)?;
     let package: Value = serde_json::from_str(&read(&format!("{UPLOAD}/package.json"))?)?;
     let locked = &lock["packages"][""]["dependencies"];
@@ -169,35 +175,67 @@ fn the_archive_upload_installs_locked_packages() -> Result<()> {
     Ok(())
 }
 
-/// A job that prepared what all of them share would repeat it.
+/// A job that prepared what several of them share would repeat it, and a job
+/// that restored what its tests don't read would wait for nothing.
 #[test]
-fn only_one_job_prepares_what_the_test_jobs_share() -> Result<()> {
+fn a_job_restores_only_the_layers_its_tests_read() -> Result<()> {
     let jobs = jobs(TESTS)?;
-    for shared in ["mise install java ", "sha256sum"] {
-        let with: Vec<_> = jobs
-            .as_object()
-            .context("the jobs")?
-            .iter()
-            .filter(|(_, job)| {
-                job["steps"]
-                    .as_array()
-                    .is_some_and(|steps| steps.iter().any(|s| text(s, "run").contains(shared)))
-            })
-            .map(|(name, _)| name.as_str())
-            .collect();
-        assert_eq!(with, ["prepare"], "{shared}");
-    }
-    for name in ["test", "gold", "layers", "jobs-invariance", "memory"] {
+    const SETUP: &str = "./.github/actions/setup-test-environment";
+    for (name, layers) in [
+        (
+            "test",
+            json!({
+                "runner": true,
+                "jdk": "${{ contains(matrix.tools, 'jdk') }}",
+                "gold": "${{ contains(matrix.tools, 'gold') }}",
+            }),
+        ),
+        ("gold", json!({"jdk": true, "gold": true})),
+        // A fixture of this tree can name a javac release too.
+        ("layers", json!({"jdk": true, "gold": true})),
+        ("jobs-invariance", json!({"jdk": true})),
+    ] {
         assert_eq!(jobs[name]["needs"], "prepare", "{name}");
-        running(&jobs[name], "test-environment\"")?;
+        assert_eq!(using(&jobs[name], SETUP)?["with"], layers, "{name}");
+        let prepares = steps(&jobs[name])?
+            .iter()
+            .any(|step| text(step, "run").contains("ci:prepare-env"));
+        assert!(!prepares, "{name}");
     }
     Ok(())
 }
 
-/// A tool a manifest names without a step to install it would fail the
-/// crate's job, and a step that installs one always would slow every job.
+/// The action that restores a layer names the key that `prepare` saved it
+/// under, or no job would find it.
 #[test]
-fn a_crate_job_installs_the_tools_its_manifest_names() -> Result<()> {
+fn a_layer_is_restored_under_the_key_it_was_saved_with() -> Result<()> {
+    let action: Value =
+        oneyaml::from_str(&read(".github/actions/setup-test-environment/action.yml")?)?;
+    let keys = |job: &Value| -> Result<Vec<(String, String)>> {
+        Ok(steps(job)?
+            .iter()
+            .filter(|step| text(step, "uses").starts_with("actions/cache/restore@"))
+            .map(|step| {
+                let part = |key| text(&step["with"], key).to_owned();
+                (part("path"), part("key"))
+            })
+            .collect())
+    };
+    let restored = keys(&action["runs"])?;
+    assert_eq!(restored.len(), 3);
+    assert_eq!(restored, keys(&jobs(TESTS)?["prepare"])?);
+    for step in steps(&action["runs"])? {
+        if text(step, "uses").starts_with("actions/cache/restore@") {
+            assert_eq!(step["with"]["fail-on-cache-miss"], true);
+        }
+    }
+    Ok(())
+}
+
+/// Every condition of a step names a tool that some manifest names, or the step
+/// never runs. `vlie-xtask` turns the other tools into the names to install.
+#[test]
+fn a_step_for_a_tool_names_one_of_a_manifest() -> Result<()> {
     let root = repo_root()?;
     let mut named = BTreeSet::new();
     let mut manifests = vec![root.join("Cargo.toml")];
@@ -206,28 +244,31 @@ fn a_crate_job_installs_the_tools_its_manifest_names() -> Result<()> {
     }
     for manifest in manifests.iter().filter(|path| path.is_file()) {
         let table: toml::Table = toml::from_str(&fs::read_to_string(manifest)?)?;
-        let tools = table
+        let needs = table
             .get("package")
-            .and_then(|package| package.get("metadata")?.get("vlie")?.get("test-tools"));
-        for tool in tools.and_then(toml::Value::as_array).into_iter().flatten() {
-            named.insert(tool.as_str().context("a tool's name")?.to_owned());
+            .and_then(|package| package.get("metadata")?.get("vlie"));
+        let group = needs.and_then(|needs| needs.get("test-group"));
+        for table in needs.into_iter().chain(group) {
+            let tools = table.get("test-tools").and_then(toml::Value::as_array);
+            for tool in tools.into_iter().flatten() {
+                named.insert(tool.as_str().context("a tool's name")?.to_owned());
+            }
         }
     }
 
     let jobs = jobs(TESTS)?;
-    let mut installed = BTreeSet::new();
+    // These are layers of the test environment.
+    let mut used = BTreeSet::from(["gold", "jdk"].map(str::to_owned));
     for step in steps(&jobs["test"])? {
         let tool = text(step, "if")
             .strip_prefix("contains(matrix.tools, '")
             .and_then(|rest| rest.split_once('\''))
             .map(|(tool, _)| tool.to_owned());
-        let run = text(step, "run");
-        if run.contains("mise install") || run.contains("bazel build") {
-            assert!(tool.is_some(), "every crate runs {}", text(step, "name"));
-        }
-        installed.extend(tool);
+        used.extend(tool);
     }
-    assert_eq!(installed, named);
+    assert_eq!(used, named);
+    let install = using(&jobs["test"], "./.github/actions/setup-mise")?;
+    assert_eq!(install["with"]["tools"], "${{ matrix.mise }}");
     Ok(())
 }
 
@@ -238,12 +279,12 @@ fn a_change_builds_its_tests_once_and_measures_nothing() -> Result<()> {
     let binaries = &ci["binaries"];
     assert_eq!(
         binaries["with"]["tests"],
-        "${{ needs.changes.outputs.rust == 'true' }}"
+        "${{ needs.changes.outputs.tests == 'true' }}"
     );
-    for input in ["release", "bench"] {
+    for input in ["release", "tools"] {
         assert!(binaries["with"][input].is_null(), "{input}");
     }
-    assert!(ci["build-and-test"]["with"]["memory"].is_null());
+    assert!(!called_workflows("ci")?.contains("memory"));
 
     let tests = jobs(TESTS)?;
     for name in ["prepare", "test", "gold", "layers"] {
@@ -263,42 +304,115 @@ fn a_change_builds_its_tests_once_and_measures_nothing() -> Result<()> {
     Ok(())
 }
 
-/// The required check reads the result of the whole test workflow, which is a
-/// failure when one of its jobs fails and `cancelled` when one is cut off.
+/// The required check reads the result of every workflow. A selected one that was
+/// skipped, as after a failed build, fails it like a failure does.
 #[test]
-fn the_required_check_fails_with_any_test_job() -> Result<()> {
-    if which::which("jq").is_err() && std::env::var_os("CI").is_none() {
-        return Ok(());
-    }
+fn the_required_check_fails_with_any_selected_job() -> Result<()> {
     let ci = jobs(".github/workflows/ci.yml")?;
-    assert_eq!(ci["ci"]["if"], "always()");
-    let script = text(running(&ci["ci"], "NEEDS_JSON")?, "run");
-    let needs = ci["ci"]["needs"].as_array().context("the needed jobs")?;
+    let gate = &ci["ci"];
+    assert!(text(gate, "if").contains("always()"));
+    let verify = running(gate, "ci:verify-gate")?;
+    assert_eq!(verify["env"]["NEEDS_JSON"], "${{ toJSON(needs) }}");
+    assert_eq!(
+        verify["env"]["EXPECTED"],
+        "${{ needs.changes.outputs.expected }}"
+    );
+
+    let needs: Vec<_> = gate["needs"]
+        .as_array()
+        .context("the needed jobs")?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
     let passes = |results: &[(&str, &str)]| -> Result<bool> {
         let mut jobs = serde_json::Map::new();
-        for name in needs {
-            let name = name.as_str().context("a job's name")?;
-            let result = results.iter().find(|(job, _)| *job == name);
+        for name in &needs {
+            let result = results.iter().find(|(job, _)| job == name);
             let result = result.map_or("success", |(_, result)| *result);
-            jobs.insert(name.to_owned(), json!({ "result": result }));
+            jobs.insert(
+                (*name).to_owned(),
+                json!({ "result": result, "outputs": {} }),
+            );
         }
-        let output = Command::new("bash")
-            .args(["-e", "-c", script])
+        let output = Command::new(crate::xtask())
+            .args(["ci", "verify-gate"])
             .env("NEEDS_JSON", Value::from(jobs).to_string())
-            .envs([("QUICK", "true"), ("RUST", "true"), ("GUIDE", "false")])
-            .envs([("GRAMMARS", "false"), ("EDITORS", "")])
+            .env(
+                "EXPECTED",
+                "changes policies code-checks binaries build-and-test",
+            )
             .output()?;
         Ok(output.status.success())
     };
     // GitHub calls a workflow whose unneeded jobs were skipped a success.
     assert!(passes(&[("grammars", "skipped"), ("editors", "skipped")])?);
-    for result in ["failure", "cancelled", "skipped"] {
-        assert!(!passes(&[("build-and-test", result)])?, "{result}");
+    for job in ["build-and-test", "binaries"] {
+        for result in ["failure", "cancelled", "skipped"] {
+            assert!(!passes(&[(job, result)])?, "{job} {result}");
+        }
     }
-    assert!(!passes(&[
-        ("binaries", "failure"),
-        ("build-and-test", "skipped")
-    ])?);
+    assert!(!passes(&[("grammars", "failure")])?);
+    Ok(())
+}
+
+/// Dependabot edits the text of a request right after it pushes. The run of that
+/// edit has another name and group, so it neither reports the required check nor
+/// stops the run of the commit.
+#[test]
+fn a_text_edit_of_dependabot_checks_nothing() -> Result<()> {
+    let workflow: Value = oneyaml::from_str(&read(".github/workflows/ci.yml")?)?;
+    let edit = "github.event.action == 'edited' && github.actor == 'dependabot[bot]' \
+                && !github.event.changes.base";
+    assert_eq!(
+        workflow["run-name"],
+        format!("${{{{ {edit} && 'CI (text edit)' || '' }}}}")
+    );
+    let group = text(&workflow["concurrency"], "group");
+    assert!(
+        group.contains(&format!("{edit} && github.run_id")),
+        "{group}"
+    );
+    let gate = &workflow["jobs"]["ci"];
+    assert_eq!(
+        gate["name"],
+        format!("${{{{ {edit} && 'CI (text edit)' || 'CI' }}}}")
+    );
+    for name in ["changes", "ci"] {
+        let condition = text(&workflow["jobs"][name], "if");
+        assert!(
+            condition.contains(&format!("!({edit})")),
+            "{name}: {condition}"
+        );
+    }
+    // Every other job needs an output or the success of `changes`.
+    for (name, job) in workflow["jobs"].as_object().context("the jobs")? {
+        if !matches!(name.as_str(), "changes" | "ci" | "retire-caches") {
+            assert!(text(job, "if").contains("needs.changes."), "{name}");
+        }
+    }
+    Ok(())
+}
+
+/// The check of an update must not come from the update, or from a cache that its
+/// own run may have filled.
+#[test]
+fn the_check_of_a_dependency_update_is_built_from_the_base() -> Result<()> {
+    let ci = jobs(".github/workflows/ci.yml")?;
+    let gate = &ci["ci"];
+    let base = steps(gate)?
+        .iter()
+        .find(|step| step["with"]["path"] == "base")
+        .context("the checkout of the base")?;
+    assert_eq!(base["with"]["ref"], "${{ needs.changes.outputs.pr-base }}");
+    assert_eq!(base["with"]["persist-credentials"], false);
+    let build = running(gate, "cargo build --locked -p vlie-xtask")?;
+    assert!(build["env"].is_null(), "the build gets no token");
+    let check = running(gate, "check-contribution")?;
+    assert_eq!(check["run"], "./target/debug/xtask check-contribution");
+    for step in [build, check] {
+        assert_eq!(step["working-directory"], "base");
+        assert!(text(step, "if").contains("'dependabot[bot]'"));
+    }
     Ok(())
 }
 
@@ -310,27 +424,20 @@ fn compiler_cache_is_shared_by_debug_builds_and_warmed_on_main() -> Result<()> {
     assert_eq!(debug["env"]["SCCACHE_CACHE_SIZE"], "2G");
     assert_eq!(debug["env"]["SCCACHE_CACHE_PROC_MACROS"], "1");
     let all = steps(debug)?;
-    let position = |prefix: &str| {
-        all.iter()
-            .position(|step| text(step, "uses").starts_with(prefix))
-    };
-    let restore_at = position("actions/cache/restore@").context("compiler restore")?;
-    let save_at = position("actions/cache/save@").context("compiler save")?;
-    let build_at = all
-        .iter()
-        .position(|step| text(step, "run").contains("cargo nextest list"))
-        .context("test build")?;
-    assert!(restore_at < build_at && build_at < save_at);
-    assert!(text(&all[build_at], "if").contains("steps.exact-build.outputs.hit != 'true'"));
+    let position = |found: &Value| all.iter().position(|step| step == found);
+    let restore = using(debug, "actions/cache/restore@")?;
+    let save = using(debug, "actions/cache/save@")?;
+    let make = running(debug, "ci:exact-build make")?;
+    let warm = running(debug, "cargo test --locked --workspace --no-run")?;
+    for build in [make, warm] {
+        assert!(position(restore) < position(build) && position(build) < position(save));
+    }
+    assert_eq!(restore["with"]["path"], save["with"]["path"]);
     assert_eq!(
-        all[restore_at]["with"]["path"],
-        all[save_at]["with"]["path"]
-    );
-    assert_eq!(
-        all[save_at]["with"]["key"],
+        save["with"]["key"],
         "${{ steps.compiler-cache.outputs.cache-primary-key }}"
     );
-    assert!(text(&all[save_at], "if").contains("github.ref == 'refs/heads/main'"));
+    assert!(text(save, "if").contains("github.ref == 'refs/heads/main'"));
     assert!(text(running(debug, "--show-stats")?, "run").contains("GITHUB_STEP_SUMMARY"));
     assert!(
         steps(&binaries["release"])?
@@ -340,7 +447,11 @@ fn compiler_cache_is_shared_by_debug_builds_and_warmed_on_main() -> Result<()> {
 
     let ci = jobs(".github/workflows/ci.yml")?;
     let warm = &ci["warm-compiler-cache"];
-    assert!(text(warm, "if").contains("github.event_name == 'push'"));
+    // A push without a change of Rust has nothing to compile.
+    assert_eq!(
+        warm["if"],
+        "github.event_name == 'push' && needs.changes.outputs.warm == 'true'"
+    );
     assert_eq!(warm["with"]["tests"], true);
     assert_eq!(warm["with"]["cache-only"], true);
     assert!(
@@ -349,12 +460,9 @@ fn compiler_cache_is_shared_by_debug_builds_and_warmed_on_main() -> Result<()> {
             .context("required jobs")?
             .contains(&Value::from("warm-compiler-cache"))
     );
-    let retire = &ci["retire-compiler-caches"];
+    let retire = &ci["retire-caches"];
     assert!(text(retire, "if").contains("github.event_name == 'push'"));
-    let cleanup = text(running(retire, "actions/caches/$id")?, "run");
-    assert!(cleanup.contains(r#"startswith("debug-sccache-v1-")"#));
-    assert!(cleanup.contains(r#"if [ -z "$current" ]; then exit 0; fi"#));
-    assert!(cleanup.contains("GITHUB_STEP_SUMMARY"));
+    running(retire, "ci:retire-caches")?;
     Ok(())
 }
 
@@ -368,6 +476,7 @@ fn nightly_only_and_release_workflows_have_no_actions_caches() -> Result<()> {
     uncached.extend(
         [
             "release",
+            "release-acceptance",
             "release-prepare",
             "release-build",
             "release-package",
@@ -381,16 +490,13 @@ fn nightly_only_and_release_workflows_have_no_actions_caches() -> Result<()> {
         for (job, value) in workflow.as_object().context("workflow jobs")? {
             for step in value["steps"].as_array().into_iter().flatten() {
                 let uses = text(step, "uses");
-                assert!(
-                    !uses.starts_with("actions/cache") && !uses.starts_with("Swatinem/rust-cache"),
-                    "{name}/{job}: {uses}"
-                );
-                if uses.starts_with("jdx/mise-action") {
-                    assert_eq!(step["with"]["cache"], false, "{name}/{job}");
-                }
-                if uses.starts_with("actions/setup-node") {
-                    assert_eq!(step["with"]["package-manager-cache"], false, "{name}/{job}");
-                }
+                // The corpora of the nights before are the state of the fuzzing.
+                let corpus = name == "fuzz" && text(step, "name").ends_with(" the corpus");
+                let caches = uses.starts_with("actions/cache")
+                    || uses.starts_with("Swatinem/rust-cache")
+                    // What a release publishes comes from its own run alone.
+                    || name.starts_with("release") && uses == "./.github/actions/setup-xtask";
+                assert!(corpus || !caches, "{name}/{job}: {uses}");
             }
         }
     }
@@ -409,166 +515,44 @@ fn nightly_only_and_release_workflows_have_no_actions_caches() -> Result<()> {
     Ok(())
 }
 
+/// A run that finds the build of its commit installs no compiler and uploads no
+/// archive again. The mark comes after them, so it proves that they are there.
 #[test]
-fn exact_build_skips_compilation_but_reselects_tests() -> Result<()> {
+fn an_exact_build_compiles_nothing_and_is_marked_last() -> Result<()> {
     let binaries = jobs(BINARIES)?;
     let debug = &binaries["debug"];
-    let find = text(running(debug, "actions/artifacts?name=")?, "run");
-    for input in [
-        "HEAD^{tree}",
-        "rustc -vV",
-        "GITHUB_REF",
-        "ImageVersion",
-        "RUSTFLAGS",
-        "TESTS",
-        "head_repository_id",
-        "head_sha",
-    ] {
-        assert!(find.contains(input), "missing exact build input {input}");
-    }
-    let restore = text(running(debug, "Workspace crate compilations: 0")?, "run");
-    assert!(restore.contains("archive-names"));
-    assert!(restore.contains("chmod +x"));
-    assert!(restore.contains("hit=true"));
-    let miss = "steps.exact-build.outputs.hit != 'true'";
+    let miss = "steps.restored.outputs.hit != 'true'";
     for command in [
-        "cargo test --locked --workspace --no-run",
-        "cargo nextest list",
-        "--archives \"$RUNNER_TEMP/exact-build/archives\"",
+        "rustup toolchain install",
+        "mise which sccache",
+        "cargo fetch",
+        "ci:exact-build make",
     ] {
         assert!(
             text(running(debug, command)?, "if").contains(miss),
             "{command}"
         );
     }
-    let stage = running(debug, "test-jobs \"${arguments[@]}\"")?;
-    assert_eq!(stage["if"], "inputs.tests && !inputs.cache-only");
-    assert!(text(stage, "run").contains("--base"));
-    assert!(text(stage, "run").contains("nextest-$crate.tar.zst"));
-    let publish = steps(debug)?
-        .iter()
-        .find(|step| step["name"] == "Publish exact build")
-        .context("exact artifact")?;
-    assert_eq!(publish["with"]["retention-days"], 1);
-    assert_eq!(publish["with"]["path"], "${{ runner.temp }}/exact-build/");
-    assert!(text(publish, "if").contains(miss));
-    Ok(())
-}
+    let upload = using(debug, &format!("./{UPLOAD}"))?;
+    assert!(text(upload, "if").contains(miss));
 
-#[cfg(target_os = "linux")]
-#[test]
-fn exact_build_restore_preserves_executables_and_rejects_wrong_mode() -> Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let binaries = jobs(BINARIES)?;
-    let restore = text(
-        running(&binaries["debug"], "Workspace crate compilations: 0")?,
-        "run",
-    );
-    // The staged binaries-only sibling must not be mistaken for a full
-    // workspace test build.
-    for (tests, full, expected) in [
-        ("false", false, "true"),
-        ("true", false, "false"),
-        ("true", true, "true"),
-    ] {
-        let runner = tempfile::tempdir()?;
-        let download = runner.path().join("exact-download");
-        fs::create_dir_all(download.join("binaries"))?;
-        for name in ["vlie", "vlied", "xtask"] {
-            let file = download.join("binaries").join(name);
-            fs::write(&file, b"binary")?;
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o644))?;
-        }
-        fs::write(download.join("key"), "debug-build-v1-test\n")?;
-        if full {
-            for name in ["vlie-corpus", "layers", "diagnostics"] {
-                fs::write(download.join("binaries").join(name), b"binary")?;
-            }
-            fs::write(download.join("tests.json"), "{}")?;
-            fs::create_dir(download.join("archives"))?;
-            fs::write(download.join("archive-names"), "nextest-vlie.tar.zst\n")?;
-            fs::write(download.join("archives/nextest-vlie.tar.zst"), b"archive")?;
-        }
-        let output = runner.path().join("output");
-        let summary = runner.path().join("summary");
-        assert!(
-            Command::new("bash")
-                .args(["-eo", "pipefail", "-c", restore])
-                .env("RUNNER_TEMP", runner.path())
-                .env("GITHUB_OUTPUT", &output)
-                .env("GITHUB_STEP_SUMMARY", &summary)
-                .env("DOWNLOADED", "success")
-                .env("EXACT_NAME", "debug-build-v1-test")
-                .env("TESTS", tests)
-                .status()?
-                .success()
-        );
-        assert_eq!(
-            fs::read_to_string(output)?.trim(),
-            format!("hit={expected}")
-        );
-        let restored = runner.path().join("exact-build/binaries/vlie");
-        if expected == "true" {
-            assert_ne!(fs::metadata(restored)?.permissions().mode() & 0o111, 0);
-            assert!(fs::read_to_string(summary)?.contains("Workspace crate compilations: 0"));
-        } else {
-            assert!(!restored.exists());
-        }
+    let find = running(debug, "ci:exact-build find")?;
+    for variable in ["GH_TOKEN", "HEAD_REPO", "HEAD_BRANCH", "HEAD_SHA"] {
+        assert!(find["env"][variable].is_string(), "{variable}");
     }
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn exact_build_lookup_rejects_artifacts_from_another_event() -> Result<()> {
-    let binaries = jobs(BINARIES)?;
-    let lookup = text(
-        running(&binaries["debug"], "actions/artifacts?name=")?,
-        "run",
+    let all = steps(debug)?;
+    let named = |name: &str| all.iter().position(|step| step["with"]["name"] == name);
+    let marked = named("${{ steps.exact.outputs.name }}").context("the mark")?;
+    let archives = all.iter().position(|step| step == upload);
+    let binaries = named("debug-binaries").context("the upload of the binaries")?;
+    assert!(archives < Some(marked) && binaries < marked);
+    let mark = &all[marked];
+    assert_eq!(
+        mark["with"]["path"],
+        "${{ runner.temp }}/binaries/build.json"
     );
-    let dir = tempfile::tempdir()?;
-    vlie_test_support::write_executable(
-        dir.path().join("gh"),
-        r#"#!/bin/bash
-case "$*" in
-  *actions/artifacts*)
-    echo '{"id": 10, "created_at":"2026-12-30T12:00:00Z", "expired":false,"workflow_run":{"id":20,"head_repository_id":42,"head_branch":"main","head_sha":"sha"}}'
-    echo '{"id": 11, "created_at":"2026-12-30T11:00:00Z", "expired":false,"workflow_run":{"id":21,"head_repository_id":42,"head_branch":"main","head_sha":"sha"}}'
-    ;;
-  *actions/runs/20*) echo pull_request ;;
-  *actions/runs/21*) echo push ;;
-  *) exit 1 ;;
-esac
-"#,
-    )?;
-    let output = dir.path().join("output");
-    assert!(
-        Command::new("bash")
-            .args(["-eo", "pipefail", "-c", lookup])
-            .current_dir(repo_root()?)
-            .env("PATH", crate::support::prepend_path(dir.path())?)
-            .env("GITHUB_OUTPUT", &output)
-            .env("GITHUB_REPOSITORY", "example/repo")
-            .env("GITHUB_RUN_ID", "99")
-            .env("GITHUB_SHA", "sha")
-            .env("GITHUB_REF", "refs/heads/main")
-            .env("GITHUB_EVENT_NAME", "push")
-            .env("GITHUB_WORKSPACE", repo_root()?)
-            .env("HEAD_REPO", "42")
-            .env("HEAD_BRANCH", "main")
-            .env("HEAD_SHA", "sha")
-            .env("ImageOS", "ubuntu24")
-            .env("ImageVersion", "test")
-            .env("RUSTFLAGS", "-D warnings")
-            .env("CARGO_INCREMENTAL", "0")
-            .env("TESTS", "true")
-            .status()?
-            .success()
-    );
-    let output = fs::read_to_string(output)?;
-    assert!(output.contains("artifact=11\nrun=21\n"), "{output}");
-    assert!(!output.contains("artifact=10"));
+    assert_eq!(mark["with"]["retention-days"], 1);
+    assert!(text(mark, "if").contains(miss));
     Ok(())
 }
 
@@ -584,19 +568,14 @@ fn pull_request_and_merge_queue_never_run_release_build_or_training() -> Result<
                 && !uses.contains("lsp-budgets")
                 && !uses.contains("kotlin-probes")
                 && !uses.contains("corpus")
-                && !uses.contains("oracle"),
+                && !uses.contains("oracle")
+                && !uses.contains("memory"),
             "ci/{name} calls release or benchmark workflow {uses}"
         );
         if uses.ends_with("/binaries.yml") {
             assert!(
                 job["with"].get("release").is_none(),
                 "ci/{name} must not request release binaries"
-            );
-        }
-        if uses.ends_with("/build-and-test.yml") {
-            assert!(
-                job["with"].get("memory").is_none() || job["with"]["memory"] == false,
-                "ci/{name} must not request release memory budgets"
             );
         }
         if uses.ends_with("/editors.yml") {
@@ -619,7 +598,7 @@ fn pull_request_and_merge_queue_never_run_release_build_or_training() -> Result<
             fs::read_to_string(repo_root()?.join(format!(".github/workflows/{name}.yml")))?;
         assert!(
             !workflow_text.contains("--profile dist")
-                && !workflow_text.contains("pgo.sh")
+                && !workflow_text.contains("pgo:")
                 && !workflow_text.contains("pgo-train"),
             "{name} must not run dist builds or PGO training"
         );

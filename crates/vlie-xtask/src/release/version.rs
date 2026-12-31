@@ -77,7 +77,7 @@ pub(super) fn numeric(v: &Version) -> String {
 /// The stage follows `~`, which `dpkg` and `rpm` order before the plain
 /// numeric version. RPM allows no `-` in a version, so `pre-alpha` is
 /// written `pre.alpha`.
-fn package(v: &Version) -> String {
+pub(super) fn package(v: &Version) -> String {
     if v.pre.is_empty() {
         numeric(v)
     } else {

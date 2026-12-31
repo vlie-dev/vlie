@@ -12,7 +12,7 @@ revised: 2026-12-23
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/liveness.rs,
+- tests: [crates/vlie-cfg/tests/it/liveness.rs,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_call_before_declaration.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_captured_or_ignored.kt,
@@ -46,7 +46,7 @@ the locals it reads.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/liveness.rs,
+- tests: [crates/vlie-cfg/tests/it/liveness.rs,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_lambda_write_of_unread_local.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_needs_extra.kt,
@@ -69,7 +69,7 @@ local reports K29003 when that code is enabled.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/liveness.rs,
+- tests: [crates/vlie-cfg/tests/it/liveness.rs,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_assignment_operator.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_lambda_write_of_unread_local.kt,
@@ -101,7 +101,7 @@ value to the local.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/liveness.rs,
+- tests: [crates/vlie-cfg/tests/it/liveness.rs,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_call_before_declaration.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_needs_extra.kt,

@@ -27,6 +27,7 @@ import {
   PLATFORMS,
   SERVER_NOTICES,
   binaryName,
+  bundle,
   engineName,
   packageVersion,
   type Platform,
@@ -115,6 +116,10 @@ if (import.meta.main) {
         copyFileSync(notices, stagedNotices);
       } else {
         const output = openSync(stagedNotices, "w");
+        // CI names an xtask that is built already.
+        const xtask = process.env.VLIE_XTASK
+          ? [process.env.VLIE_XTASK]
+          : ["cargo", "--locked", "xtask"];
         try {
           execFileSync(
             "mise",
@@ -122,9 +127,7 @@ if (import.meta.main) {
               "exec",
               "github:EmbarkStudios/cargo-about",
               "--",
-              "cargo",
-              "--locked",
-              "xtask",
+              ...xtask,
               "server-notices",
               "--offline",
               "--target",
@@ -162,6 +165,7 @@ if (import.meta.main) {
     } else {
       rmSync(serverDir, { recursive: true, force: true });
     }
+    bundle(root);
     execFileSync("node", ["scripts/check-package.ts"], {
       cwd: root,
       stdio: "inherit",

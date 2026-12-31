@@ -29,6 +29,9 @@
 //!   single-write locals and fields, collection mutations, and per-use
 //!   nullability flow.
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod bitset;
 mod builder;
 mod cfg;

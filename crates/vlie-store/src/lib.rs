@@ -54,6 +54,9 @@
 //! | Reclaim removes only entries no checkout references that are older than the limit. | pure data structure or algorithm | REQ-6223 | `reclaim::tests::reclaim_removes_only_old_entries_no_checkout_references` |
 //! | Opening a cursor over lost pages aborts the read and substitutes no zero page. | concurrency or error path | REQ-8632 | `sys::tests::a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod format_version;
 mod lock;
 mod maintenance;

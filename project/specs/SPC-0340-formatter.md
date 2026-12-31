@@ -360,7 +360,7 @@ configuration file reads in `vlie-lsp`.
   never drops source text. A range request pays whole-file print time;
   the edit is trimmed through the source map and reaches past the
   expanded span only to replace punctuation that moves before a trailing
-  comment (`crates/vlie-formatter/tests/range.rs`,
+  comment (`crates/vlie-formatter/tests/it/range.rs`,
   `tests/fixtures/range/`).
 - **`splice::format_splices` (`REQ-8359`, `REQ-1442`)** prints a spliced
   tree once and returns one edit per `SplicedRegion`. An edit for an

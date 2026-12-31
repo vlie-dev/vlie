@@ -1,3 +1,10 @@
+# The Helix configuration's tasks and pins, a part of the repository's mise
+# monorepo. `mise.lock` holds the checksum of each archive; run `mise lock` here
+# after moving a version.
+
+[tools]
+helix = "25.07.1"
+
 [tasks.ci]
 description = "Check the Vlie helix client"
-run = "cargo xtask editor-test helix"
+run = "{{vars.xtask}} editor-test helix"

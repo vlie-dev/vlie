@@ -1,43 +1,55 @@
 # Runs `bench check` and `bench edit` on the Kotlin and mixed probe projects
 # and retains their JSON records, which name each project's language
 # (SPC-0830). Only the nightly run calls it: no job of a pull request or of
-# the merge queue runs a benchmark.
-name: Kotlin probe benchmarks
+# the merge queue runs a benchmark. It measures the release build of
+# `binaries.yml`.
+name: "Performance: Kotlin probes"
 
 on:
   workflow_call:
+    inputs:
+      standalone:
+        description: "Build the binaries first, as no other workflow has"
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      standalone:
+        description: "Build the binaries first, as no other workflow has"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
+  actions: read
+
+# A called run gets a group of its own, so it can't wait for its caller.
+concurrency:
+  group: "kotlin-probes-${{ github.workflow == 'Performance: Kotlin probes' && github.ref || github.run_id }}"
+  cancel-in-progress: false
+
+env:
+  VLIE_BENCH: ${{ github.workspace }}/target/release/vlie-bench
+  VLIE_CORPUS: ${{ github.workspace }}/target/release/vlie-corpus
 
 jobs:
-  build:
-    name: Build binaries
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: cargo build --locked --release -p vlie -p vlied -p vlie-bench -p vlie-corpus
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: kotlin-probe-binaries
-          path: |
-            target/release/vlie
-            target/release/vlied
-            target/release/vlie-bench
-            target/release/vlie-corpus
-          if-no-files-found: error
-          retention-days: 1
+  binaries:
+    name: Build
+    if: inputs.standalone
+    uses: ./.github/workflows/binaries.yml
+    with:
+      release: Linux
+      tools: true
 
   measure:
     name: ${{ matrix.name }}
-    needs: build
+    needs: binaries
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
+    env:
+      PROJECT: ${{ matrix.project }}
+      VLIE_BENCH_RUNNER_CLASS: github-hosted-ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -54,37 +66,40 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: kotlin-probe-binaries
+          name: release-binaries-Linux
           path: target/release
-      - run: chmod +x target/release/vlie target/release/vlied target/release/vlie-bench target/release/vlie-corpus
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+      - run: chmod +x target/release/vlie*
+      - uses: ./.github/actions/setup-mise
         with:
-          version: 2026.12.5
-          install: false
-          cache: false
-      - name: Install build tools
+          tools: java kotlin gradle maven
+      - name: Name the compilers
         run: |
-          mise install java kotlin gradle maven
           echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
           echo "$(mise where kotlin)/kotlinc/bin" >> "$GITHUB_PATH"
-          [ -x /usr/bin/time ] || sudo apt-get install --yes --no-install-recommends time
-          target/release/vlie-corpus corpus toolchains
-      - name: Prepare pinned probe project
+      # `bench check` reads the peak memory from `/usr/bin/time`.
+      - name: Install time
+        run: |
+          if [ ! -x /usr/bin/time ]; then
+            sudo tools/attempt.sh "package lists" apt-get update
+            sudo tools/attempt.sh time apt-get install --yes --no-install-recommends time
+          fi
+      - name: Install the toolchain JDKs
         env:
-          PROJECT: ${{ matrix.project }}
-        run: target/release/vlie-corpus check-corpus --project "$PROJECT" --prepare --vlie target/release/vlie
-      - name: Measure bench check
+          ATTEMPT_LIMIT: 600
+        run: tools/attempt.sh "toolchain JDKs" "$VLIE_CORPUS" corpus toolchains
+      # The project's own build downloads its dependencies.
+      - name: Prepare the pinned project
         env:
-          PROJECT: ${{ matrix.project }}
-        run: target/release/vlie-bench bench check --project "$PROJECT" --runs 3 --label "nightly-ubuntu-24.04-check-$PROJECT"
-      - name: Measure bench edit
-        env:
-          PROJECT: ${{ matrix.project }}
-        run: target/release/vlie-bench bench edit --project "$PROJECT" --runs 3 --label "nightly-ubuntu-24.04-edit-$PROJECT"
+          ATTEMPT_LIMIT: 900
+          ATTEMPTS: 2
+        run: tools/attempt.sh "$PROJECT" "$VLIE_CORPUS" check-corpus --project "$PROJECT" --prepare --vlie target/release/vlie
+      - run: mise run bench:check --project "$PROJECT" --runs 3 --label "nightly-ubuntu-24.04-check-$PROJECT"
+      - run: mise run bench:edit --project "$PROJECT" --runs 3 --label "nightly-ubuntu-24.04-edit-$PROJECT"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kotlin-probes-ubuntu-24.04-${{ matrix.project }}
           path: target/bench/*-nightly-ubuntu-24.04-*.json
           if-no-files-found: error
+          overwrite: true
           retention-days: 14

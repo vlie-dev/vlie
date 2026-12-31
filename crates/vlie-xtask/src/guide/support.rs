@@ -214,18 +214,12 @@ fn languages(root: &Path) -> Result<Table> {
     ))
 }
 
-/// The toolchain `mise.toml` pins, and the legacy one CI installs for the
-/// Gradle model test.
+/// The toolchain `mise.toml` pins, and the oldest one that the sync tests
+/// run on.
 fn tools(root: &Path) -> Result<Table> {
-    const CI: &str = ".github/workflows/build-and-test.yml";
-    let legacy = capture(
-        &read(root, CI)?,
-        CI,
-        r"mise install java@temurin-(\d+)[\s\S]*?mise install gradle@([\d.]+)",
-    )?;
-    let [jdk, gradle] = legacy.as_slice() else {
-        bail!("{CI}: the legacy toolchain is incomplete");
-    };
+    const OLDEST: &str = "tests/toolchains/sync/mise.toml";
+    let jdk = value(root, OLDEST, r#"(?m)^java = "temurin-(\d+)"#)?;
+    let gradle = value(root, OLDEST, r#"(?m)^gradle = "([\d.]+)""#)?;
     let pinned = |pattern: &str| value(root, "mise.toml", pattern);
     let pinned_jdk = pinned(r#"(?m)^java = "temurin-(\d+)"#)?;
     let pinned_gradle = pinned(r#"(?m)^gradle = "([\d.]+)""#)?;
@@ -453,7 +447,7 @@ mod tests {
     use crate::workspace::workspace_root;
 
     const WORKFLOW: &str = ".github/workflows/release-build.yml";
-    const CI: &str = ".github/workflows/build-and-test.yml";
+    const OLDEST: &str = "tests/toolchains/sync/mise.toml";
     const VERSIONS: &str = "crates/vlie-common/src/version.rs";
     const CLIENTS: &[&str] = &[
         "emacs", "helix", "neovim", "sublime", "vim", "vscode", "zed",
@@ -464,7 +458,7 @@ mod tests {
         "guide/src/SUMMARY.md",
         "mise.toml",
         WORKFLOW,
-        CI,
+        OLDEST,
         VERSIONS,
         "editors/vscode/package.json",
         "editors/neovim/plugin/vlie.lua",
@@ -535,8 +529,8 @@ mod tests {
             ("mise.toml", "temurin-27.", "temurin-28."),
             ("mise.toml", "gradle = \"", "gradle = \"1"),
             ("mise.toml", "maven = \"", "maven = \"1"),
-            (CI, "gradle@5.5.1", "gradle@5.6"),
-            (CI, "java@temurin-11.", "java@temurin-17."),
+            (OLDEST, "gradle = \"5.5.1", "gradle = \"5.6"),
+            (OLDEST, "temurin-11.", "temurin-17."),
             (
                 "editors/vscode/package.json",
                 r#""vscode": "^"#,

@@ -135,7 +135,7 @@ limit: 1907 MiB, configurable via `[analysis] memory_limit`).
   and diet modes):**
 
 ```sh
-mise run bench-keystroke-check
+mise run bench:keystroke
 ```
 
 - **Interactive LSP latency and 5,000-edit memory growth:** after
@@ -172,18 +172,16 @@ cargo xtask release-first-use dist VERSION report.json
 - **Linux release acceptance scenario:** exercises assembled release
   artifacts on mixed Java/Kotlin projects and a cross-language MCP
   caller query; see [the scenario](tools/acceptance/scenario.md).
-- **Release smoke checks:** run `cargo xtask release-smoke <binary>`,
-  `tools/release-smoke.sh <binary>` (Linux/macOS), or
-  `./tools/release-smoke.ps1 -Binary <binary>` (Windows).
+- **Release smoke checks:** run `cargo xtask release-smoke <binary>`.
 
 ## Fuzzing
 
-To run the 30-second extension manifest fuzz check locally with the
-pinned nightly and `cargo-fuzz`:
+To fuzz the extension manifest parser for 30 seconds with the pinned
+nightly and `cargo-fuzz`:
 
 ```sh
 rustup toolchain install nightly-2026-12-23 --profile minimal
-mise install rust cargo:cargo-fuzz
+mise install rust sccache cargo:cargo-fuzz
 mkdir -p fuzz/corpus/extension_manifest
 mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
   extension_manifest --no-default-features \

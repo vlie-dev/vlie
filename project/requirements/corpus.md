@@ -22,7 +22,7 @@ empty.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-corpus/tests/corpus_check.rs,
+- tests: [crates/vlie-corpus/tests/it/corpus_check.rs,
   crates/vlie-corpus/src/corpus/check_common.rs,
   crates/vlie-corpus/src/corpus/check/unit.rs,
   crates/vlie-corpus/src/corpus/check/mod.rs]
@@ -68,7 +68,7 @@ never from `CorpusProject.language`, which is reporting metadata only.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/corpus/check/report.rs,
-  crates/vlie-corpus/tests/cli.rs]
+  crates/vlie-corpus/tests/it/cli.rs]
 
 The corpus xtask MUST reject, at startup, an allowlist entry whose
 `reason` is missing or empty. Both exact and prefix matches MUST use
@@ -348,7 +348,7 @@ as javac's alone.
 - revised: 2026-12-22
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/corpus/compare.rs,
-  crates/vlie-corpus/tests/cli.rs]
+  crates/vlie-corpus/tests/it/cli.rs]
 
 `corpus compare` MUST read two `corpus-report.json` files, print the net
 mismatch delta, and fail when any unit fails in the candidate report
@@ -425,7 +425,7 @@ whichever worker ran the project.
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
   crates/vlie-project/src/sync/maven/generated.rs,
   crates/vlie-project/src/sync/maven/processor_availability_tests.rs,
   crates/vlie-workspace/src/bootstrap/model/generator_tests.rs,
@@ -453,7 +453,7 @@ including Kotlin source-set refinement.
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/bootstrap/dedup/tests.rs,
   crates/vlie-workspace/src/bootstrap/discovery/generated_tests.rs,
-  crates/vlie-workspace/tests/changes.rs]
+  crates/vlie-workspace/tests/it/changes.rs]
 
 A source file whose content is identical to a file already analyzed in
 the same project from another source root SHOULD be analyzed once.
@@ -640,7 +640,7 @@ measured per-project peak memory as well as from the core count.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/mod.rs,
-  crates/vlie-corpus/src/main.rs, crates/vlie-corpus/tests/cli.rs]
+  crates/vlie-corpus/src/main.rs, crates/vlie-corpus/tests/it/cli.rs]
 
 When run detached, the harness MUST deliver on completion the exit code,
 the report and the difference against the most recent earlier run's
@@ -971,7 +971,8 @@ giving Java↔Kotlin interoperability its own 100-project suite.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/main.rs,
-  crates/vlie-corpus/src/check_corpus/check/tests.rs]
+  crates/vlie-corpus/src/check_corpus/check/tests.rs,
+  crates/vlie-xtask/tests/it/nightly_workflow.rs]
 
 One GitHub Actions workflow (`corpus.yml`) MUST run the `java`,
 `kotlin`, or `mixed` corpus, on manual dispatch and from the nightly

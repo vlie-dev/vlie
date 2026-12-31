@@ -22,42 +22,45 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Formatting is idempotent. | a pure data structure or algorithm | REQ-1420 | `tests/formatting.rs::fixtures_match_their_golds` |
-//! | Where lines break never changes the code, at any line width. | a pure data structure or algorithm | REQ-1420, REQ-8207 | `tests/formatting.rs::fixtures_keep_their_code_at_every_width` |
-//! | Whitespace between tokens never decides what the output says. | a property over generated input | REQ-1420 | `tests/properties.rs::other_whitespace_between_tokens_keeps_the_code` |
-//! | Generated Java programs keep their tokens, comments and tree. | a property over generated input | REQ-1420, REQ-1421 | `tests/properties.rs::java_formatting_is_idempotent_and_preserves_comments` |
-//! | Generated Kotlin programs keep their tokens, comments and tree. | a property over generated input | REQ-1420, REQ-1421 | `tests/properties.rs::kotlin_formatting_is_idempotent_and_preserves_comments` |
-//! | A comment at any Java token boundary stays, in order. | a property over generated input | REQ-1421, REQ-8203 | `tests/properties.rs::a_comment_at_any_java_token_boundary_survives` |
-//! | A comment at any Kotlin token boundary stays, in order. | a property over generated input | REQ-1421, REQ-8203 | `tests/properties.rs::a_comment_at_any_kotlin_token_boundary_survives` |
+//! | Formatting is idempotent. | a pure data structure or algorithm | REQ-1420 | `tests/it/formatting.rs::fixtures_match_their_golds` |
+//! | Where lines break never changes the code, at any line width. | a pure data structure or algorithm | REQ-1420, REQ-8207 | `tests/it/formatting.rs::fixtures_keep_their_code_at_every_width` |
+//! | Whitespace between tokens never decides what the output says. | a property over generated input | REQ-1420 | `tests/it/properties.rs::other_whitespace_between_tokens_keeps_the_code` |
+//! | Generated Java programs keep their tokens, comments and tree. | a property over generated input | REQ-1420, REQ-1421 | `tests/it/properties.rs::java_formatting_is_idempotent_and_preserves_comments` |
+//! | Generated Kotlin programs keep their tokens, comments and tree. | a property over generated input | REQ-1420, REQ-1421 | `tests/it/properties.rs::kotlin_formatting_is_idempotent_and_preserves_comments` |
+//! | A comment at any Java token boundary stays, in order. | a property over generated input | REQ-1421, REQ-8203 | `tests/it/properties.rs::a_comment_at_any_java_token_boundary_survives` |
+//! | A comment at any Kotlin token boundary stays, in order. | a property over generated input | REQ-1421, REQ-8203 | `tests/it/properties.rs::a_comment_at_any_kotlin_token_boundary_survives` |
 //! | A comment attaches to its nearest meaningful node. | a pure data structure or algorithm | REQ-8203 | `comments::tests::comments_attach_to_what_they_describe` |
 //! | An inline comment before closing punctuation belongs to what the punctuation closes. | a pure data structure or algorithm | REQ-8203 | `comments::tests::inline_comments_attach_inside_their_punctuation` |
 //! | A comment inside a verbatim region is never attached. | a pure data structure or algorithm | REQ-1422 | `comments::tests::comments_inside_verbatim_regions_stay_unattached` |
 //! | A node's trimmed range holds no trivia. | a pure data structure or algorithm | REQ-8203 | `comments::tests::trimmed_ranges_hold_no_trivia` |
-//! | A Java `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/properties.rs::java_error_regions_are_preserved_verbatim` |
-//! | A Kotlin `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/properties.rs::kotlin_error_regions_are_preserved_verbatim` |
-//! | An unfinished Java file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/properties.rs::an_unfinished_java_file_keeps_its_code` |
-//! | An unfinished Kotlin file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/properties.rs::an_unfinished_kotlin_file_keeps_its_code` |
-//! | A region beside the block of a lambda prints each comment once. | a pure data structure or algorithm | REQ-1421 | `tests/formatting.rs::a_region_beside_the_block_of_a_lambda_prints_each_comment_once` |
-//! | A file that ends inside a comment or literal gets no line break there. | a pure data structure or algorithm | REQ-1421, REQ-1422 | `tests/formatting.rs::a_file_that_ends_inside_a_token_gets_no_final_line_break` |
-//! | Two source texts never join into another token. | a pure data structure or algorithm | REQ-1420 | `tests/printer.rs::texts_that_would_join_get_a_space` |
-//! | A group breaks when it exceeds the line width. | a pure data structure or algorithm | REQ-8207 | `tests/printer.rs::group_breaks_when_exceeding_line_width` |
-//! | A best-fitting element prints its flattest layout that fits. | a pure data structure or algorithm | REQ-8217 | `tests/printer.rs::best_fitting_picks_flattest_fitting_variant` |
-//! | A queued line comment prints before the next line break and at the end of the file. | a pure data structure or algorithm | REQ-8217 | `tests/printer.rs::line_suffix_flushes_before_next_hard_break_and_eof` |
-//! | A trailing block comment counts in the line and forces no break. | a pure data structure or algorithm | REQ-1420 | `tests/printer.rs::an_inline_suffix_counts_in_the_line_and_forces_no_break` |
-//! | The source map follows the source order. | a pure data structure or algorithm | REQ-1424 | `tests/formatting.rs::source_map_follows_source_order_across_deferred_comments` |
-//! | Deep nesting never overflows the stack. | a pure data structure or algorithm | REQ-9889 | `tests/formatting.rs::deep_nesting_formats_without_overflowing_the_stack` |
-//! | A Java range edit stays in its statement. | a pure data structure or algorithm | REQ-1424, REQ-8206 | `tests/range.rs::java_range_fixture_matches_gold` |
-//! | A Kotlin range edit stays in its statement. | a pure data structure or algorithm | REQ-1424, REQ-8206 | `tests/range.rs::kotlin_range_fixture_matches_gold` |
-//! | A range request at any token keeps the code of the file. | a property over generated input | REQ-1421, REQ-1424 | `tests/range.rs::a_request_at_any_token_keeps_the_code` |
-//! | A range request in broken code stays in the broken region. | a pure data structure or algorithm | REQ-1422, REQ-1424 | `tests/range.rs::a_request_in_a_broken_region_stays_in_the_region` |
-//! | A line's target indentation is the formatter's. | a pure data structure or algorithm | REQ-9860 | `tests/range.rs::line_indentation_matches_formatter_indent_for_java_and_kotlin` |
-//! | A spliced region takes the formatter's layout on the file's indentation. | a pure data structure or algorithm | REQ-8359 | `tests/splice.rs::a_replaced_region_is_laid_out_on_the_files_indentation` |
-//! | A splice inside verbatim text has no edit. | a pure data structure or algorithm | REQ-1422, REQ-8359 | `tests/splice.rs::a_region_inside_verbatim_text_gives_no_edit` |
-//! | A blank line in a spliced region gets no indentation. | a pure data structure or algorithm | REQ-8359 | `tests/splice.rs::a_blank_line_in_a_region_gets_no_indentation` |
-//! | A splice range that is no range of the text has no edit. | a pure data structure or algorithm | REQ-8359 | `tests/splice.rs::a_region_that_is_no_range_of_the_text_gives_no_edit` |
+//! | A Java `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/it/properties.rs::java_error_regions_are_preserved_verbatim` |
+//! | A Kotlin `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/it/properties.rs::kotlin_error_regions_are_preserved_verbatim` |
+//! | An unfinished Java file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/it/properties.rs::an_unfinished_java_file_keeps_its_code` |
+//! | An unfinished Kotlin file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/it/properties.rs::an_unfinished_kotlin_file_keeps_its_code` |
+//! | A region beside the block of a lambda prints each comment once. | a pure data structure or algorithm | REQ-1421 | `tests/it/formatting.rs::a_region_beside_the_block_of_a_lambda_prints_each_comment_once` |
+//! | A file that ends inside a comment or literal gets no line break there. | a pure data structure or algorithm | REQ-1421, REQ-1422 | `tests/it/formatting.rs::a_file_that_ends_inside_a_token_gets_no_final_line_break` |
+//! | Two source texts never join into another token. | a pure data structure or algorithm | REQ-1420 | `tests/it/printer.rs::texts_that_would_join_get_a_space` |
+//! | A group breaks when it exceeds the line width. | a pure data structure or algorithm | REQ-8207 | `tests/it/printer.rs::group_breaks_when_exceeding_line_width` |
+//! | A best-fitting element prints its flattest layout that fits. | a pure data structure or algorithm | REQ-8217 | `tests/it/printer.rs::best_fitting_picks_flattest_fitting_variant` |
+//! | A queued line comment prints before the next line break and at the end of the file. | a pure data structure or algorithm | REQ-8217 | `tests/it/printer.rs::line_suffix_flushes_before_next_hard_break_and_eof` |
+//! | A trailing block comment counts in the line and forces no break. | a pure data structure or algorithm | REQ-1420 | `tests/it/printer.rs::an_inline_suffix_counts_in_the_line_and_forces_no_break` |
+//! | The source map follows the source order. | a pure data structure or algorithm | REQ-1424 | `tests/it/formatting.rs::source_map_follows_source_order_across_deferred_comments` |
+//! | Deep nesting never overflows the stack. | a pure data structure or algorithm | REQ-9889 | `tests/it/formatting.rs::deep_nesting_formats_without_overflowing_the_stack` |
+//! | A Java range edit stays in its statement. | a pure data structure or algorithm | REQ-1424, REQ-8206 | `tests/it/range.rs::java_range_fixture_matches_gold` |
+//! | A Kotlin range edit stays in its statement. | a pure data structure or algorithm | REQ-1424, REQ-8206 | `tests/it/range.rs::kotlin_range_fixture_matches_gold` |
+//! | A range request at any token keeps the code of the file. | a property over generated input | REQ-1421, REQ-1424 | `tests/it/range.rs::a_request_at_any_token_keeps_the_code` |
+//! | A range request in broken code stays in the broken region. | a pure data structure or algorithm | REQ-1422, REQ-1424 | `tests/it/range.rs::a_request_in_a_broken_region_stays_in_the_region` |
+//! | A line's target indentation is the formatter's. | a pure data structure or algorithm | REQ-9860 | `tests/it/range.rs::line_indentation_matches_formatter_indent_for_java_and_kotlin` |
+//! | A spliced region takes the formatter's layout on the file's indentation. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_replaced_region_is_laid_out_on_the_files_indentation` |
+//! | A splice inside verbatim text has no edit. | a pure data structure or algorithm | REQ-1422, REQ-8359 | `tests/it/splice.rs::a_region_inside_verbatim_text_gives_no_edit` |
+//! | A blank line in a spliced region gets no indentation. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_blank_line_in_a_region_gets_no_indentation` |
+//! | A splice range that is no range of the text has no edit. | a pure data structure or algorithm | REQ-8359 | `tests/it/splice.rs::a_region_that_is_no_range_of_the_text_gives_no_edit` |
 //! | Java static imports sort last, or first where the setting says so. | a pure data structure or algorithm | REQ-3313, REQ-9934 | `imports::tests::java_statics_can_sort_before_the_type_imports` |
 //! | Kotlin alias imports sort by path, or last where the setting says so. | a pure data structure or algorithm | REQ-3313 | `imports::tests::kotlin_aliases_can_sort_into_a_trailing_section` |
-//! | Another language is an error that names it. | an error path that no source file can reach | — | `tests/formatting.rs::other_languages_are_an_error` |
+//! | Another language is an error that names it. | an error path that no source file can reach | — | `tests/it/formatting.rs::other_languages_are_an_error` |
+
+#[cfg(test)]
+use vlie_test_support as _;
 
 pub mod comments;
 mod cst;

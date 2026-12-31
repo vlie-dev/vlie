@@ -6,8 +6,15 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::dependabot::{message, scope};
+use super::dependabot::{SupportedFiles, message, scope};
 use super::{check_message, check_signoffs};
+use crate::workspace::workspace_root;
+
+/// What the repository's own `.github/dependabot.yml` allows.
+fn supported() -> SupportedFiles {
+    let root = workspace_root().expect("the workspace");
+    SupportedFiles::load(&root).expect("the Dependabot configuration")
+}
 
 #[test]
 fn closing_and_partial_changes() {
@@ -115,6 +122,7 @@ impl Update {
         scope(
             &self.pr,
             REPOSITORY,
+            &supported(),
             std::slice::from_ref(&self.commit),
             std::slice::from_ref(&self.file),
         )
@@ -157,7 +165,11 @@ fn rejects_an_unverified_commit_or_a_changed_head() {
 
 #[test]
 fn prepares_text_for_a_verified_workflow_update() {
-    for path in [".github/workflows/ci.yml", ".github/workflows/release.yaml"] {
+    for path in [
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yaml",
+        ".github/actions/upload-files/action.yml",
+    ] {
         let mut update = Update::new();
         update.file["filename"] = json!(path);
         assert_eq!(
@@ -201,4 +213,71 @@ fn rejects_other_paths_or_forks() {
     let mut update = Update::new();
     update.pr["head"]["repo"]["full_name"] = json!("fork/vlie");
     assert!(update.rejection().contains("this repository"));
+}
+
+/// Every folder with a lock file or an action gets updates, and every update
+/// is accepted, so neither Dependabot nor the check can miss one.
+#[test]
+fn dependabot_updates_every_locked_package_and_action() {
+    let root = workspace_root().expect("the workspace");
+    let tracked = git(&root, &["ls-files"]);
+    let supported = supported();
+    let mut checked = 0;
+    for path in tracked.lines() {
+        let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let manifest = match name {
+            "Cargo.lock" => "Cargo.toml",
+            "package-lock.json" => "package.json",
+            "action.yml" => "action.yml",
+            _ => continue,
+        };
+        // A fixture is read by a test and built by nobody.
+        if folder.split('/').any(|part| part == "fixtures") {
+            continue;
+        }
+        checked += 1;
+        for name in [name, manifest] {
+            let path = format!("{folder}/{name}");
+            let path = path.trim_start_matches('/');
+            assert!(supported.contains(path), "{path} gets no accepted update");
+        }
+    }
+    assert!(checked > 5, "only {checked} files were checked");
+    for path in ["crates/vlie-hir/Cargo.toml", "editors/zed/Cargo.lock"] {
+        assert!(supported.contains(path), "{path}");
+    }
+}
+
+#[test]
+fn the_configuration_alone_decides_what_an_update_changes() {
+    let files = SupportedFiles::parse(
+        r#"
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/web"]
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/*"]
+"#,
+    )
+    .expect("a configuration");
+    for path in [
+        "web/package.json",
+        "web/package-lock.json",
+        ".github/workflows/ci.yml",
+        ".github/actions/setup/action.yml",
+    ] {
+        assert!(files.contains(path), "{path}");
+    }
+    for path in [
+        "package.json",
+        "web/src/package.json",
+        "Cargo.lock",
+        ".github/actions/setup/run.mjs",
+        ".github/actions/a/b/action.yml",
+    ] {
+        assert!(!files.contains(path), "{path}");
+    }
+    let unknown = "updates: [{package-ecosystem: gomod, directories: [/]}]";
+    assert!(SupportedFiles::parse(unknown).is_err());
 }

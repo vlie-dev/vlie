@@ -2,7 +2,7 @@
 id: SPC-0770
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-1130,
@@ -648,11 +648,11 @@ elsewhere it is part of a name.
 
 **Conformance.** The official core test suite
 (`editorconfig/editorconfig-core-test`, pinned to commit
-`895b3a65d0d823dbd0acf2bc402376381995d1b1`) runs in the
-`EditorConfig core tests` CI job. It drives the `editorconfig` example
-of `vlie-project` (`crates/vlie-project/examples/editorconfig.rs`),
-which implements the core command line: `-f <name>`, `-b <version>`
-(before 0.9.0, `indent_style = tab` implies no `indent_size`), `-v` and
+`895b3a65d0d823dbd0acf2bc402376381995d1b1`) runs in the `EditorConfig`
+job of `code-checks.yml`. It drives the `editorconfig` example of
+`vlie-project` (`crates/vlie-project/examples/editorconfig.rs`), which
+implements the core command line: `-f <name>`, `-b <version>` (before
+0.9.0, `indent_style = tab` implies no `indent_size`), `-v` and
 `--version`, and several file arguments, each reported under a
 `[<file>]` header. `EditorConfigLookup` holds the file name and version
 the adapter changes. The adapter is not part of a release.

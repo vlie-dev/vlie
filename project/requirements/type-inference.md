@@ -146,7 +146,7 @@ empty initial result instead of panicking.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-infer/tests/kotlin_extensions.rs]
+  crates/vlie-infer/tests/it/kotlin_extensions.rs]
 
 `InferenceResult` MUST record, for navigation, the resolved target of
 every call, field access, and method reference as a `DefId`.
@@ -201,7 +201,7 @@ MUST supply type arguments for sibling subtypes when it determines them.
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_classifier_qualifier_distinct_receivers.kt,
   crates/vlie-infer/src/refinements/tests.rs,
   crates/vlie-infer/src/kotlin_view.rs,
-  crates/vlie-infer/tests/refinements.rs,
+  crates/vlie-infer/tests/it/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
   tests/diagnostics/kotlin/17-smart-casts/EqualityOfTypeParameter_before_compiler_2_4.kt,
@@ -316,7 +316,7 @@ receiver MUST preserve the identity of the receiver's place.
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_intermediate_chain.kt,
   tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
-  crates/vlie-infer/tests/refinements.rs]
+  crates/vlie-infer/tests/it/refinements.rs]
 
 When a binding is reassigned, inference MUST clear every narrowing
 recorded for that binding and for every property read through it.
@@ -401,7 +401,7 @@ common to the continuing paths. If one branch diverges with non-null
   tests/diagnostics/kotlin/17-smart-casts/UnreachableCode_unreachable_after_condition.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_unrelated_types.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
-  crates/vlie-infer/tests/refinements.rs]
+  crates/vlie-infer/tests/it/refinements.rs]
 
 When `if (a == null || b == null)` guards a diverging branch, inference
 MUST narrow both `a` and `b` to non-null in the fall-through
@@ -459,7 +459,7 @@ normally.
   tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_after_postponed_lambda.kt,
   tests/layers/flow/kotlin/StagedJumps.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null-stdlib.kt,
-  crates/vlie-infer/tests/refinements.rs]
+  crates/vlie-infer/tests/it/refinements.rs]
 
 Inference MUST read Kotlin `returns(...) implies (...)` and
 `callsInPlace` contracts from decoded `@kotlin.Metadata` and source
@@ -478,7 +478,7 @@ complete bare generic target arguments from the argument type.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-infer/tests/refinements.rs,
+- tests: [crates/vlie-infer/tests/it/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/AliasIdentityWritesAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/AliasStableAtItsGuardIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedInferredAliasNearMissIsClean.kt,
@@ -585,7 +585,7 @@ phase and re-analyze it if its variable is resolved by then.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-infer/tests/kotlin_operators.rs,
+- tests: [crates/vlie-infer/tests/it/kotlin_operators.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_operator-results-are-typed-from-their-functions.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-operands-take-the-operators-parameter-types.kt,
@@ -1045,7 +1045,7 @@ arguments in their original lexical order.
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinaryProperties.kt,
   tests/diagnostics/kotlin/06-resolution/DslReceiverConformanceBinarySamProperty.kt,
   crates/vlie-infer/src/walk/tests.rs,
-  crates/vlie-infer/tests/java_callback_captures.rs,
+  crates/vlie-infer/tests/it/java_callback_captures.rs,
   tests/layers/types/java/CallbackProjection_generic_method_reference.java,
   tests/layers/types/java/CallbackProjection_collector_method_reference.java,
   tests/layers/types/java/CallbackProjection_stream_map_lambda.java,
@@ -2050,7 +2050,7 @@ and javac reports a bound naming no type only where the name is written.
   [tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_class_file_thrown_parameter_negative.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_source_thrown_parameter.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_source_path_thrown_parameter.java,
-  crates/vlie-infer/tests/java_diamonds.rs]
+  crates/vlie-infer/tests/it/java_diamonds.rs]
 
 When a Java diamond creates a class that reaches the compilation as a
 class file, from an archive, the JDK or another compilation of the
@@ -2358,7 +2358,7 @@ the `Function` method, as javac 25 does.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 The common-supertype (LUB) computation MUST treat a postponed
 builder-receiver variable (`TypeKind::InferVar` with

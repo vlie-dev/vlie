@@ -6,20 +6,21 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::io::Write as _;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::path::Path;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::process::Command;
 
 use anyhow::{Context as _, Result, ensure};
+use regex::Regex;
 use serde_json::Value;
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use crate::support::prepend_path;
 use crate::support::{repo_root, workflow_jobs};
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use vlie_test_support::write_executable;
 
 fn read(path: &str) -> Result<String> {
@@ -56,6 +57,14 @@ fn step(steps: &[Value], matches: impl Fn(&Value) -> bool) -> Result<(usize, &Va
 
 fn named<'a>(steps: &'a [Value], name: &str) -> Result<(usize, &'a Value)> {
     step(steps, |step| step["name"] == name)
+}
+
+fn using<'a>(steps: &'a [Value], action: &str) -> Result<(usize, &'a Value)> {
+    step(steps, |step| {
+        step["uses"]
+            .as_str()
+            .is_some_and(|uses| uses.starts_with(action))
+    })
 }
 
 /// The one step that uploads the run artifact `artifact`.
@@ -100,34 +109,75 @@ fn fuzzing_runs_at_night_and_by_hand_but_never_for_a_change() -> Result<()> {
     let jobs = workflow_jobs(&nightly)?;
     assert!(jobs["fuzz"].contains("uses: ./.github/workflows/fuzz.yml"));
     assert!(jobs["fuzz"].contains("if: needs.gate.outputs.run == 'true'"));
-    assert!(!read(".github/workflows/ci.yml")?.contains("workflows/fuzz.yml"));
+    for entry in fs::read_dir(repo_root()?.join(".github/workflows"))? {
+        let name = entry?.file_name();
+        let name = name.to_str().context("a UTF-8 name")?;
+        if !["fuzz.yml", "nightly.yml"].contains(&name) {
+            let workflow = read(&format!(".github/workflows/{name}"))?;
+            for part in ["workflows/fuzz.yml", "cargo fuzz", "ci:fuzz-"] {
+                assert!(!workflow.contains(part), "{name} has {part}");
+            }
+        }
+    }
     Ok(())
 }
 
+/// A finding reproduces only with the compiler that found it, so one place names
+/// it, and a job installs it from there before it uses the name.
 #[test]
-fn both_fuzz_workflows_pin_the_same_toolchain() -> Result<()> {
-    let workflow = read(".github/workflows/fuzz.yml")?;
-    let toolchain = workflow
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("FUZZ_TOOLCHAIN: "))
-        .context("`FUZZ_TOOLCHAIN`")?;
-    let code_checks = read(".github/workflows/code-checks.yml")?;
-    assert!(code_checks.contains(&format!("rustup run {toolchain} cargo fuzz run")));
-    Ok(())
-}
-
-#[test]
-fn each_target_fuzzes_for_an_hour_and_uploads_its_corpus() -> Result<()> {
+fn the_fuzz_job_takes_its_toolchain_from_the_tasks() -> Result<()> {
+    let pin = Regex::new(r"nightly-\d{4}-\d{2}-\d{2}")?;
+    let text = read("mise.toml")?;
+    assert_eq!(pin.find_iter(&text).count(), 1);
+    let tasks: toml::Table = toml::from_str(&text)?;
+    assert!(pin.is_match(&tasks["vars"]["fuzz_toolchain"].to_string()));
+    let install = tasks["tasks"]["ci:fuzz-toolchain"]["run"].to_string();
+    assert!(
+        install.contains("FUZZ_TOOLCHAIN={{vars.fuzz_toolchain}}"),
+        "{install}"
+    );
+    assert!(!pin.is_match(&read(".github/workflows/fuzz.yml")?));
     let steps = steps()?;
+    let runs = |part: &str| {
+        let mut steps = steps.iter();
+        steps.position(|step| step["run"].as_str().is_some_and(|run| run.contains(part)))
+    };
+    assert!(runs("ci:fuzz-toolchain") < runs("$FUZZ_TOOLCHAIN"));
+    Ok(())
+}
+
+/// The targets never ship, so nobody receives them under a license.
+#[test]
+fn the_crates_of_the_fuzz_targets_are_checked_without_their_licenses() -> Result<()> {
+    let tasks: toml::Table = toml::from_str(&read("mise.toml")?)?;
+    let commands = tasks["tasks"]["deny-parts"]["run"]
+        .as_array()
+        .context("commands")?;
+    let check = |manifest: &str| {
+        let mut commands = commands.iter().filter_map(toml::Value::as_str);
+        let command =
+            commands.find(|command| command.contains("cargo deny") && command.contains(manifest));
+        command.with_context(|| format!("no check of {manifest}"))
+    };
+    let fuzz = check("fuzz/Cargo.toml")?;
+    assert!(fuzz.ends_with(" check advisories bans sources"), "{fuzz}");
+    let zed = check("editors/zed/Cargo.toml")?;
+    assert!(
+        zed.ends_with(" check advisories bans licenses sources"),
+        "{zed}"
+    );
+    Ok(())
+}
+
+/// The night after continues from the corpus of this one.
+#[test]
+fn each_target_fuzzes_for_an_hour_and_keeps_its_corpus() -> Result<()> {
+    let steps = steps()?;
+    let (restore_at, restore) = using(&steps, "actions/cache/restore@")?;
     let (fuzz_at, fuzz) = named(&steps, "Fuzz for an hour")?;
     let (cmin_at, cmin) = named(&steps, "Minimize the corpus")?;
-    let (upload_at, upload) = uploading(&steps, "fuzz-corpus-${{ matrix.target }}")?;
-    assert!(fuzz_at < cmin_at && cmin_at < upload_at);
-    assert!(steps.iter().all(|step| {
-        !step["uses"]
-            .as_str()
-            .is_some_and(|uses| uses.starts_with("actions/cache"))
-    }));
+    let (save_at, save) = using(&steps, "actions/cache/save@")?;
+    assert!(restore_at < fuzz_at && fuzz_at < cmin_at && cmin_at < save_at);
 
     assert_eq!(fuzz["id"], "fuzz");
     assert!(fuzz["continue-on-error"].is_null());
@@ -142,15 +192,35 @@ fn each_target_fuzzes_for_an_hour_and_uploads_its_corpus() -> Result<()> {
         assert!(run.contains(part), "missing {part}");
     }
 
-    assert_eq!(upload["with"]["path"], "fuzz/corpus/${{ matrix.target }}");
-    assert_eq!(upload["with"]["retention-days"], 1);
-    // A finding fails the fuzz step, and the corpus is still kept.
-    for step in [cmin, upload] {
-        assert_eq!(
-            step["if"],
-            "${{ !cancelled() && steps.fuzz.outcome != 'skipped' }}"
-        );
+    // A key never changes its content, so each run saves one of its own and
+    // restores the newest of the target.
+    let key = restore["with"]["key"].as_str().context("the key")?;
+    let prefix = restore["with"]["restore-keys"]
+        .as_str()
+        .context("the prefix of older keys")?;
+    assert_eq!(prefix, "fuzz-corpus-v1-${{ matrix.target }}-");
+    assert_eq!(
+        key.strip_prefix(prefix),
+        Some("${{ github.run_id }}-${{ github.run_attempt }}")
+    );
+    assert_eq!(
+        save["with"]["key"],
+        "${{ steps.corpus.outputs.cache-primary-key }}"
+    );
+    for step in [restore, save] {
+        assert_eq!(step["with"]["path"], "fuzz/corpus/${{ matrix.target }}");
     }
+
+    // A finding fails the fuzz step, and the corpus is still kept.
+    assert_eq!(
+        cmin["if"],
+        "${{ !cancelled() && steps.fuzz.outcome != 'skipped' }}"
+    );
+    assert_eq!(cmin["id"], "minimize");
+    assert_eq!(
+        save["if"],
+        "${{ !cancelled() && steps.minimize.outcome == 'success' && github.ref == 'refs/heads/main' }}"
+    );
     Ok(())
 }
 
@@ -191,23 +261,34 @@ fn a_finding_fails_the_job_and_uploads_its_input() -> Result<()> {
     Ok(())
 }
 
-/// Runs a step's script in `dir` as Actions runs `shell: bash`.
-#[cfg(target_os = "linux")]
-fn bash(dir: &Path, script: &str) -> Command {
-    let mut command = Command::new("bash");
-    command
-        .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", script])
-        .current_dir(dir);
-    command
+/// Runs `xtask ci fuzz` in the checkout `root`, whose `mise` is a stub.
+#[cfg(unix)]
+fn fuzz(root: &Path, command: &str, target: &str) -> Result<Command> {
+    let mut fuzz = Command::new(crate::xtask());
+    fuzz.args(["ci", "fuzz", command])
+        .current_dir(root)
+        .env("PATH", prepend_path(root)?)
+        .env("TARGET", target)
+        .env("FEATURES", "")
+        .env("FUZZ_TOOLCHAIN", "nightly")
+        .env("RSS_LIMIT_MB", "4096");
+    Ok(fuzz)
 }
 
-// The scripts use GNU `cp`, as the workflow's Ubuntu runner has it.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
+fn checkout() -> Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    fs::write(dir.path().join("Cargo.toml"), "[workspace]\n")?;
+    Ok(dir)
+}
+
+#[cfg(unix)]
 #[test]
 fn the_seed_step_gives_every_target_its_inputs() -> Result<()> {
     let steps = steps()?;
     let seed = script(named(&steps, "Collect seed inputs")?.1)?;
-    let dir = tempfile::tempdir()?;
+    assert_eq!(seed, "mise run ci:fuzz-seeds");
+    let dir = checkout()?;
     let root = dir.path();
     let write = |path: &str, content: &[u8]| -> Result<()> {
         let path = root.join(path);
@@ -229,22 +310,13 @@ fn the_seed_step_gives_every_target_its_inputs() -> Result<()> {
     }
 
     for target in targets()? {
-        let status = bash(root, seed).env("TARGET", &target).status()?;
+        let status = fuzz(root, "seeds", &target)?.status()?;
         assert!(status.success(), "{target}: {status}");
     }
     let seeds = |target: &str| -> Result<BTreeSet<Vec<u8>>> {
-        let mut pending = vec![root.join("fuzz/target/seeds").join(target)];
-        let mut contents = BTreeSet::new();
-        while let Some(path) = pending.pop() {
-            if path.is_dir() {
-                for entry in fs::read_dir(path)? {
-                    pending.push(entry?.path());
-                }
-            } else {
-                contents.insert(fs::read(path)?);
-            }
-        }
-        Ok(contents)
+        fs::read_dir(root.join("fuzz/target/seeds").join(target))?
+            .map(|entry| Ok(fs::read(entry?.path())?))
+            .collect()
     };
     let set = |inputs: &[&[u8]]| -> BTreeSet<Vec<u8>> {
         inputs.iter().map(|input| input.to_vec()).collect()
@@ -257,62 +329,57 @@ fn the_seed_step_gives_every_target_its_inputs() -> Result<()> {
     );
     assert_eq!(seeds("class_reader")?, set(&[b"classes"]));
     assert_eq!(seeds("extension_manifest")?, set(&[b"id = 1"]));
-    let unknown = bash(root, seed).env("TARGET", "unknown").status()?;
-    assert!(!unknown.success());
+    assert!(!fuzz(root, "seeds", "unknown")?.status()?.success());
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
 fn a_failed_minimization_fails_its_step() -> Result<()> {
     let steps = steps()?;
     let (_, cmin) = named(&steps, "Minimize the corpus")?;
-    assert_eq!(cmin["shell"], "bash");
-    let dir = tempfile::tempdir()?;
-    let root = dir.path();
-    fs::create_dir_all(root.join("fuzz/target"))?;
+    assert_eq!(script(cmin)?, "mise run ci:fuzz-cmin");
+    let dir = checkout()?;
     let run = |mise: &str| -> Result<bool> {
-        write_executable(root.join("mise"), mise)?;
-        Ok(bash(root, script(cmin)?)
-            .env("PATH", prepend_path(root)?)
-            .env("TARGET", "java_parser")
-            .env("FUZZ_TOOLCHAIN", "nightly")
-            .status()?
-            .success())
+        write_executable(dir.path().join("mise"), mise)?;
+        Ok(fuzz(dir.path(), "cmin", "java_parser")?.status()?.success())
     };
     assert!(run("#!/bin/sh\necho MERGE\n")?);
     // What `cargo fuzz cmin` prints before it exits with 0.
     assert!(!run(
-        "#!/bin/sh\necho 'Failed to minimize corpus: exit status: 77'\n"
+        "#!/bin/sh\necho 'Failed to minimize corpus: exit status: 77' >&2\n"
     )?);
     assert!(!run("#!/bin/sh\nexit 1\n")?);
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
 fn fuzzing_and_minimizing_pass_the_memory_limits_to_libfuzzer() -> Result<()> {
     let steps = steps()?;
-    let dir = tempfile::tempdir()?;
+    let dir = checkout()?;
     let root = dir.path();
-    fs::create_dir_all(root.join("fuzz/target"))?;
     // Records one argument a line.
     write_executable(
         root.join("mise"),
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > arguments\n",
     )?;
-    let cases: [(&str, &[&str]); 2] = [
-        ("Fuzz for an hour", &["-max_total_time=3600", "-timeout=60"]),
-        ("Minimize the corpus", &["-timeout=60"]),
-    ];
-    for (name, times) in cases {
-        let status = bash(root, script(named(&steps, name)?.1)?)
-            .env("PATH", prepend_path(root)?)
-            .env("TARGET", "full_pipeline")
-            .env("FEATURES", "")
-            .env("FUZZ_TOOLCHAIN", "nightly")
-            .env("RSS_LIMIT_MB", "4096")
-            .status()?;
+    let mut hour = fuzz(root, "seeds", "full_pipeline")?;
+    let environment: Vec<_> = hour
+        .get_envs()
+        .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))
+        .collect();
+    // As Actions runs a step without a `shell:`.
+    hour = Command::new("bash");
+    hour.args(["-e", "-c", script(named(&steps, "Fuzz for an hour")?.1)?])
+        .current_dir(root)
+        .envs(environment);
+    let cmin = fuzz(root, "cmin", "full_pipeline")?;
+    for (name, mut command, times) in [
+        ("fuzz", hour, &["-max_total_time=3600", "-timeout=60"][..]),
+        ("cmin", cmin, &["-timeout=60"]),
+    ] {
+        let status = command.status()?;
         assert!(status.success(), "{name}: {status}");
         let arguments = fs::read_to_string(root.join("arguments"))?;
         let arguments: Vec<&str> = arguments.lines().collect();

@@ -8,6 +8,9 @@ repository.workspace = true
 publish.workspace = true
 description = "Measures Vlie's time and memory locally"
 
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
 [[bin]]
 name = "vlie-bench"
 path = "src/main.rs"
@@ -49,4 +52,5 @@ walkdir = "2"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 [dev-dependencies]
+vlie-test-support = { path = "../vlie-test-support" }
 salsa = "0.28"

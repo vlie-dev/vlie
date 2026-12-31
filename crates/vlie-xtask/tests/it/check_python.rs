@@ -87,8 +87,8 @@ fn root_mise_has_no_python_and_policies_workflow_enforces_check_python() -> Resu
 
     let policies = fs::read_to_string(root.join(".github/workflows/policies.yml"))?;
     assert!(
-        policies.contains("cargo xtask check-python"),
-        "policies.yml must run cargo xtask check-python"
+        policies.contains("mise run check-python"),
+        "policies.yml must run the check-python task"
     );
     Ok(())
 }
@@ -114,9 +114,10 @@ fn no_vlie_xtask_rust_source_launches_python3() -> Result<()> {
                 .replace('\\', "/");
             // `license_headers/tests.rs` only feeds an in-memory Python header
             // byte slice to the SPDX insertion logic; it never spawns Python.
+            // `check_python.rs` tests the search for the word itself.
             if matches!(
                 rel.as_str(),
-                "src/license_headers/tests.rs" | "tests/it/check_python.rs"
+                "src/license_headers/tests.rs" | "src/check_python.rs" | "tests/it/check_python.rs"
             ) {
                 continue;
             }

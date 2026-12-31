@@ -15,7 +15,7 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Undetected roots inherit reloadable configuration even with an older detected JDK. | configuration, project-model or command-line parsing | REQ-3311 | `bootstrap::model::version_tests::undetected_root_inherits_configured_target_on_an_older_jdk` |
-//! | A generated source compiled by main and test has one visible declaration in the test compilation | configuration, project-model or command-line parsing | REQ-7028 | `tests/kotlin_compilations.rs::shared_generated_source_on_test_classpath_is_seen_once` |
+//! | A generated source compiled by main and test has one visible declaration in the test compilation | configuration, project-model or command-line parsing | REQ-7028 | `tests/it/kotlin_compilations.rs::shared_generated_source_on_test_classpath_is_seen_once` |
 //! | The Git scope distinguishes staged and working-tree source changes and preserves HEAD bytes | pure data structure or algorithm | REQ-0734 | `git_scope::tests::working_tree_and_index_changes` |
 //! | A merge-base scope includes committed source changes and reports reasons for fallback | error path that no source file can reach | REQ-3222 | `git_scope::tests::fallbacks_and_merge_base` |
 //! | Configured Git filters cannot rewrite returned HEAD bytes | configuration, project-model or command-line parsing | REQ-0734 | `git_scope::tests::raw_head_and_git_failure` |
@@ -35,23 +35,26 @@
 //! | Bootstrap settings differ between two links to one folder that a configuration above them tells apart | configuration, project-model or command-line parsing | REQ-6222 | `freshness::tests::bootstrap_settings_tell_links_apart_that_path_globs_do` |
 //! | A bootstrap fingerprint stays current for a folder named by another path than the canonical one | configuration, project-model or command-line parsing | REQ-6222 | `freshness::tests::a_fingerprint_taken_through_another_path_of_the_root_is_current` |
 //! | A bootstrap fingerprint sees a configuration above its folder's link and a link that leads elsewhere | configuration, project-model or command-line parsing | REQ-6222 | `freshness::tests::a_fingerprint_follows_the_link_its_folder_was_named_by` |
-//! | A compilation reads source path classes through its own source path alone, in entry order | configuration, project-model or command-line parsing | REQ-9509 | `tests/source_paths.rs::a_compilation_reads_the_classes_of_its_own_source_path_in_entry_order` |
-//! | A descriptor counts only for the compilation whose source path holds it | configuration, project-model or command-line parsing | REQ-6836 | `tests/source_paths.rs::a_descriptor_puts_only_the_compilation_whose_source_path_holds_it_in_its_module` |
+//! | A compilation reads source path classes through its own source path alone, in entry order | configuration, project-model or command-line parsing | REQ-9509 | `tests/it/source_paths.rs::a_compilation_reads_the_classes_of_its_own_source_path_in_entry_order` |
+//! | A descriptor counts only for the compilation whose source path holds it | configuration, project-model or command-line parsing | REQ-6836 | `tests/it/source_paths.rs::a_descriptor_puts_only_the_compilation_whose_source_path_holds_it_in_its_module` |
 //! | A missing platform dependency constrains metadata visibility according to the consuming plugin rule. | pure data structure or algorithm | REQ-9716 | `kmp_metadata::tests::omitted_platforms_obey_the_consuming_visibility_rule` |
-//! | Maven and convention source roots supply test membership. | configuration, project-model or command-line parsing | REQ-9204 | `tests/test_sources.rs::test_sources_from_maven_and_conventions` |
-//! | Gradle and Kotlin test compilations use their model marking. | configuration, project-model or command-line parsing | REQ-9204 | `tests/test_sources.rs::test_sources_from_gradle_and_kotlin_compilations` |
-//! | Bazel Starlark test targets retain their test marking through bootstrap. | configuration, project-model or command-line parsing | REQ-9204 | `tests/test_sources.rs::test_sources_from_bazel_starlark_targets` |
-//! | Test-source membership follows the file-to-compilation and test-compilation inputs. | incremental recomputation | REQ-9204 | `tests/test_sources.rs::test_sources_follow_input_changes_and_unknown_compilations` |
-//! | A lazy database matches eager analysis across Java, Kotlin, and non-UTF-8 encodings while skipping disk reads on persisted hits | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::lazy_database_matches_eager_analysis_and_skips_reads_on_persisted_hits` |
-//! | A hash mismatch between creation and first load routes through the VFS pipeline so subsequent queries see the new text | incremental recomputation | REQ-1160 | `tests/lazy_text.rs::hash_mismatch_between_creation_and_first_load_routes_through_pipeline` |
-//! | Same-hash encoding-only edits on a lazy file update and clear `J00033` across every compilation view | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::same_hash_encoding_edits_on_lazy_file_update_and_clear_j00033` |
-//! | Missing and oversized lazy files map onto the VFS deleted and too-large pipeline states | an error path that no source file can reach | REQ-1089 | `tests/lazy_text.rs::missing_and_too_large_lazy_files_map_onto_pipeline_deleted_and_too_large_states` |
-//! | Multi-compilation views of one file share a lazy slot and update together on hash mismatch | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::multi_compilation_views_share_lazy_slot_and_update_together_on_mismatch` |
-//! | Replacing a lazy file with a directory classifies it as unread without deleting it and recovers when restored | an error path that no source file can reach | REQ-1089 | `tests/lazy_text.rs::unreadable_lazy_file_cancels_without_deleting_entry` |
-//! | `place_arrivals` skips unloaded lazy entries and `reconcile_membership` loads real disk text when admitting them | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::lazy_nonmember_loads_real_text_on_reconcile_and_place_arrivals_skips_unloaded` |
-//! | `intern_lazy_into_db` rejects invalid registrations and routes active overlays and replacements through `apply_vfs_changes` | an error path that no source file can reach | REQ-8304 | `tests/lazy_text.rs::intern_lazy_into_db_handles_active_overlays_and_rejects_invalid_registration` |
-//! | Temporary source revisions save and restore lazy files without reading disk | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::temporary_sources_preserve_lazy_file_without_loading_from_disk` |
-//! | A concurrent `PropagatedPanic` caused by a stale lazy load cancels cleanly without `J90001` | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::concurrent_propagated_panic_during_stale_lazy_load_cancels_cleanly` |
+//! | Maven and convention source roots supply test membership. | configuration, project-model or command-line parsing | REQ-9204 | `tests/it/test_sources.rs::test_sources_from_maven_and_conventions` |
+//! | Gradle and Kotlin test compilations use their model marking. | configuration, project-model or command-line parsing | REQ-9204 | `tests/it/test_sources.rs::test_sources_from_gradle_and_kotlin_compilations` |
+//! | Bazel Starlark test targets retain their test marking through bootstrap. | configuration, project-model or command-line parsing | REQ-9204 | `tests/it/test_sources.rs::test_sources_from_bazel_starlark_targets` |
+//! | Test-source membership follows the file-to-compilation and test-compilation inputs. | incremental recomputation | REQ-9204 | `tests/it/test_sources.rs::test_sources_follow_input_changes_and_unknown_compilations` |
+//! | A lazy database matches eager analysis across Java, Kotlin, and non-UTF-8 encodings while skipping disk reads on persisted hits | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::lazy_database_matches_eager_analysis_and_skips_reads_on_persisted_hits` |
+//! | A hash mismatch between creation and first load routes through the VFS pipeline so subsequent queries see the new text | incremental recomputation | REQ-1160 | `tests/it/lazy_text.rs::hash_mismatch_between_creation_and_first_load_routes_through_pipeline` |
+//! | Same-hash encoding-only edits on a lazy file update and clear `J00033` across every compilation view | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::same_hash_encoding_edits_on_lazy_file_update_and_clear_j00033` |
+//! | Missing and oversized lazy files map onto the VFS deleted and too-large pipeline states | an error path that no source file can reach | REQ-1089 | `tests/it/lazy_text.rs::missing_and_too_large_lazy_files_map_onto_pipeline_deleted_and_too_large_states` |
+//! | Multi-compilation views of one file share a lazy slot and update together on hash mismatch | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::multi_compilation_views_share_lazy_slot_and_update_together_on_mismatch` |
+//! | Replacing a lazy file with a directory classifies it as unread without deleting it and recovers when restored | an error path that no source file can reach | REQ-1089 | `tests/it/lazy_text.rs::unreadable_lazy_file_cancels_without_deleting_entry` |
+//! | `place_arrivals` skips unloaded lazy entries and `reconcile_membership` loads real disk text when admitting them | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::lazy_nonmember_loads_real_text_on_reconcile_and_place_arrivals_skips_unloaded` |
+//! | `intern_lazy_into_db` rejects invalid registrations and routes active overlays and replacements through `apply_vfs_changes` | an error path that no source file can reach | REQ-8304 | `tests/it/lazy_text.rs::intern_lazy_into_db_handles_active_overlays_and_rejects_invalid_registration` |
+//! | Temporary source revisions save and restore lazy files without reading disk | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::temporary_sources_preserve_lazy_file_without_loading_from_disk` |
+//! | A concurrent `PropagatedPanic` caused by a stale lazy load cancels cleanly without `J90001` | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::concurrent_propagated_panic_during_stale_lazy_load_cancels_cleanly` |
+
+#[cfg(test)]
+use vlie_test_support as _;
 
 mod attach;
 mod baseline;

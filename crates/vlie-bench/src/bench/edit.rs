@@ -36,7 +36,7 @@ use vlie_common::counters::WorkCount;
 use vlie_parser::AstNode as _;
 
 use super::probe::{self, Selected};
-use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+use super::record::{Bound, Conditions, Figure, ProjectRecord, Record, Unit};
 
 #[derive(Args)]
 pub(crate) struct EditArgs {
@@ -68,8 +68,8 @@ pub(crate) struct EditArgs {
 }
 
 /// The time a body edit may take to its file's current diagnostics
-/// (REQ-7112), in seconds.
-const EDIT_BUDGET: f64 = 0.050;
+/// (REQ-7112).
+const EDIT_BUDGET: Bound = Bound::at_most(0.050);
 
 /// The two edits an editor sees most.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -144,6 +144,7 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
     let record = Record {
         kind: "edit".to_string(),
         label,
+        gated: args.check,
         conditions,
         projects,
     };
@@ -154,7 +155,10 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
     if args.check {
         let over = over_budget(&record, &edited_files);
         if !over.is_empty() {
-            bail!("body edit over the budget:\n{}", over.join("\n"));
+            bail!(
+                "body edit over the budget or not measured:\n{}",
+                over.join("\n")
+            );
         }
     }
     Ok(())
@@ -172,31 +176,28 @@ fn default_label(cache: &str, all_diagnostics: bool) -> String {
     format!("edit-{cache}{mode}")
 }
 
-/// Whether `minimum` seconds is within [`EDIT_BUDGET`].
-fn within_budget(minimum: f64) -> bool {
-    minimum <= EDIT_BUDGET
-}
-
-/// One line per project whose `body:file` minimum exceeds [`EDIT_BUDGET`],
-/// naming the project, the edited file and the figure.
+/// One line per project whose `body:file` minimum exceeds [`EDIT_BUDGET`] or
+/// wasn't measured, naming the project, the edited file and the figure.
 fn over_budget(record: &Record, edited: &[(String, String)]) -> Vec<String> {
     record
         .projects
         .iter()
         .filter_map(|project| {
-            let minimum = project.figure("body:file").and_then(Figure::stats)?.min;
-            (!within_budget(minimum)).then(|| {
-                let file = edited
-                    .iter()
-                    .find(|(name, _)| *name == project.name)
-                    .map_or("?", |(_, file)| file.as_str());
-                format!(
-                    "{} ({file}): body:file {:.1} ms, budget {:.0} ms",
-                    project.name,
-                    minimum * 1000.0,
-                    EDIT_BUDGET * 1000.0
-                )
-            })
+            let minimum = project.figure("body:file").and_then(Figure::measured);
+            let measured = match minimum {
+                Some(minimum) if EDIT_BUDGET.admits(minimum) => return None,
+                Some(minimum) => format!("{:.1} ms", minimum * 1000.0),
+                None => "missing".to_string(),
+            };
+            let file = edited
+                .iter()
+                .find(|(name, _)| *name == project.name)
+                .map_or("?", |(_, file)| file.as_str());
+            Some(format!(
+                "{} ({file}): body:file {measured}, budget {:.0} ms",
+                project.name,
+                EDIT_BUDGET.limit * 1000.0
+            ))
         })
         .collect()
 }
@@ -432,7 +433,9 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
             session.diagnostics(&all)?;
         }
         let name = kind.name();
-        figures.push(Figure::new(format!("{name}:file"), Unit::Seconds, to_file));
+        let budget = (kind == EditKind::Body).then_some(EDIT_BUDGET);
+        figures
+            .push(Figure::new(format!("{name}:file"), Unit::Seconds, to_file).with_budget(budget));
         figures.push(Figure::new(
             format!("{name}:project"),
             Unit::Seconds,
@@ -501,17 +504,19 @@ fn report(record: &Record, all_diagnostics: bool) {
     println!();
     println!(
         "Body edit to the file's diagnostics against the {:.0} ms budget:",
-        EDIT_BUDGET * 1000.0
+        EDIT_BUDGET.limit * 1000.0
     );
     for p in &record.projects {
-        if let Some(stats) = p.figure("body:file").and_then(Figure::stats) {
-            let verdict = if within_budget(stats.min) {
-                "within"
-            } else {
-                "OVER"
-            };
-            println!("  {:<18} {:.1} ms, {verdict}", p.name, stats.min * 1000.0);
-        }
+        let Some(stats) = p.figure("body:file").and_then(Figure::stats) else {
+            println!("  {:<18} missing", p.name);
+            continue;
+        };
+        let verdict = if EDIT_BUDGET.admits(stats.min) {
+            "within"
+        } else {
+            "OVER"
+        };
+        println!("  {:<18} {:.1} ms, {verdict}", p.name, stats.min * 1000.0);
     }
     println!();
     println!("Work re-run per phase after each edit:");

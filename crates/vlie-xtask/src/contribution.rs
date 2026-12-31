@@ -8,14 +8,15 @@ mod dependabot;
 #[cfg(test)]
 mod tests;
 
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode};
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde_json::Value;
+
+use crate::github::{GitHub, pipe};
 
 static SUBJECT: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"^(?:feat|fix|perf|docs|refactor|test|chore|build|ci)\([a-z0-9][a-z0-9-]*\)!?: \S.+$")
@@ -58,16 +59,14 @@ fn variable(name: &str) -> Result<String> {
 
 fn event_problems(event: &Value, normalize: bool) -> Result<Vec<String>> {
     if normalize {
-        dependabot::normalize(event, &variable("GITHUB_REPOSITORY")?)?;
+        dependabot::normalize(event, &GitHub::from_env()?)?;
         return Ok(Vec::new());
     }
     let pr = field(event, "pull_request")?;
     if dependabot::is_dependabot(pr) {
-        let repository = variable("GITHUB_REPOSITORY")?;
         let number = integer(pr, "number")?;
-        let endpoint = format!("repos/{repository}/pulls/{number}");
         let head = text(field(pr, "head")?, "sha")?;
-        let (pr, _paths) = dependabot::read(&endpoint, &repository, Some(head))?;
+        let (pr, _paths) = dependabot::read(&GitHub::from_env()?, number, Some(head))?;
         return message_problems(&pr);
     }
     let mut problems = message_problems(pr)?;
@@ -196,26 +195,4 @@ fn git(cwd: &Path, args: &[&str], input: Option<&str>) -> Result<String> {
     }
     let text = String::from_utf8(output.stdout).context("git printed non-UTF-8 text")?;
     Ok(text.replace("\r\n", "\n").replace('\r', "\n"))
-}
-
-/// Runs `command` with `input` on its standard input.
-fn pipe(mut command: Command, input: Option<&str>) -> Result<std::process::Output> {
-    let program = command.get_program().to_string_lossy().into_owned();
-    let mut child = command
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::inherit()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("running {program}"))?;
-    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-        // A child that exits without reading reports through its status.
-        let _ = stdin.write_all(input.as_bytes());
-    }
-    child
-        .wait_with_output()
-        .with_context(|| format!("waiting for {program}"))
 }

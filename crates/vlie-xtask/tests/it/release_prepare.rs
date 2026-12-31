@@ -22,15 +22,18 @@ fn release_preparation_uses_debug_builds_only_and_no_training() -> Result<()> {
     for forbidden in [
         "--release",
         "--profile dist",
-        "pgo.sh",
+        "pgo:",
         "pgo-train",
         "llvm-tools",
-        "bolt-20",
+        "install-bolt",
+        "sign-macos",
+        "secrets.",
         "codesign",
         "notarytool",
         "artifact-signing-action",
         "actions/attest",
         "gh release create",
+        "release:publish",
         "cargo install",
     ] {
         assert!(
@@ -40,21 +43,28 @@ fn release_preparation_uses_debug_builds_only_and_no_training() -> Result<()> {
     }
     assert!(prepare.contains("workflow_dispatch:"));
     assert!(!prepare.contains("push:"));
-    assert!(jobs["meta"].contains("check-tags"));
-    assert!(jobs["meta"].contains("release-notes notes"));
-    assert!(jobs["meta"].contains("check-milestone"));
-    assert!(jobs["meta"].contains("workflows/ci.yml/runs"));
+    // `release.rs` tests what these commands refuse.
+    assert!(jobs["meta"].contains("mise run release:check-prepare"));
+    assert!(jobs["meta"].contains("mise run release:check-tools"));
     assert!(jobs["build"].contains("uses: ./.github/actions/setup-release-toolchain"));
     assert!(jobs["build"].contains("cargo build --locked -p vlie -p vlied -p vlie-xtask"));
     assert_eq!(jobs["build"].matches("- platform:").count(), 8);
-    assert!(jobs["check-vscode"].contains("npm run check-package"));
-    assert!(jobs["check-vscode"].contains("npm run settings -- --check"));
-    assert!(jobs["check-vscode"].contains("npm run assets -- --check"));
+    assert!(jobs["check-vscode"].contains("mise run //vscode:build"));
+    let tasks: toml::Table = toml::from_str(&fs::read_to_string(
+        repo_root()?.join("editors/vscode/mise.toml"),
+    )?)?;
+    let build = tasks["tasks"]["build"]["run"].to_string();
+    for check in [
+        "npm run -s check-package",
+        "npm run -s settings -- --check",
+        "npm run -s assets -- --check",
+    ] {
+        assert!(build.contains(check), "{check}: {build}");
+    }
     assert!(jobs["packaging"].contains("uses: ./.github/workflows/release-package.yml"));
     assert!(jobs["verify-local-installers"].contains("installer-smoke --assets dist"));
     assert!(jobs["verify-local-installers"].contains("installer-smoke --assets /dist"));
-    assert!(jobs["verify-linux-packages"].contains("tools/verify-linux-packages.sh"));
-    assert!(jobs["acceptance"].contains("release-acceptance dist"));
+    assert!(jobs["acceptance"].contains("uses: ./.github/workflows/release-acceptance.yml"));
     Ok(())
 }
 
@@ -88,12 +98,30 @@ fn release_stages_share_packaging_and_never_repeat_checks() -> Result<()> {
         }
     }
 
-    // Both `build` jobs share the exact same platform matrix and toolchain action.
+    // Both `build` jobs share the exact same platforms, targets and runners, and
+    // the toolchain action. Only the release names the JDKs of its training, and
+    // the platforms that BOLT supports.
     let prepare_doc: Value = oneyaml::from_str(&prepare)?;
     let release_build_doc: Value = oneyaml::from_str(&release_build)?;
+    let rows = |doc: &Value| -> Result<Vec<Value>> {
+        let rows = doc["jobs"]["build"]["strategy"]["matrix"]["include"]
+            .as_array()
+            .context("the matrix")?;
+        Ok(rows
+            .iter()
+            .cloned()
+            .map(|mut row| {
+                if let Some(row) = row.as_object_mut() {
+                    row.remove("toolchain");
+                    row.remove("bolt");
+                }
+                row
+            })
+            .collect())
+    };
     assert_eq!(
-        prepare_doc["jobs"]["build"]["strategy"]["matrix"]["include"],
-        release_build_doc["jobs"]["build"]["strategy"]["matrix"]["include"],
+        rows(&prepare_doc)?,
+        rows(&release_build_doc)?,
         "release-prepare.yml and release-build.yml must build the exact same platform matrix"
     );
     assert_eq!(
@@ -113,15 +141,8 @@ fn release_stages_share_packaging_and_never_repeat_checks() -> Result<()> {
         "{release_top}\n{release_build}\n{release_package}\n{release_verify}\n{release_publish}"
     );
     for prep_only in [
-        "check-tags",
-        "check-milestone",
-        "workflows/ci.yml/runs",
-        "editors/vscode/package.json",
-        "npm run check-package",
-        "npm run settings -- --check",
-        "npm run assets -- --check",
-        "tools/verify-linux-packages.sh",
-        "release-acceptance",
+        "release:check-prepare",
+        "mise run //vscode:build",
         "installer-smoke --assets",
     ] {
         assert!(prepare.contains(prep_only), "prepare missing {prep_only}");
@@ -131,18 +152,23 @@ fn release_stages_share_packaging_and_never_repeat_checks() -> Result<()> {
         );
     }
 
+    // The final binaries come from other compiler passes than the debug ones, so
+    // both stages use the assembled packages and editors.
+    for text in [&prepare, &release_verify] {
+        assert!(text.contains("uses: ./.github/workflows/release-acceptance.yml"));
+    }
+
     // Release-only checks never appear in preparation or shared packaging.
     let release_stage =
         format!("{release_top}\n{release_build}\n{release_verify}\n{release_publish}");
     let non_release = format!("{prepare}\n{release_package}");
     for release_only in [
         "--profile dist",
-        "tools/pgo.sh",
-        "tools/release-smoke.sh",
-        "tools/verify-macos-release.sh",
-        "tools/verify-windows-release.ps1",
+        "mise run pgo:",
+        "release-smoke",
+        "mise run release:verify-archive",
         "tools/verify-release.sh",
-        "release-first-use",
+        "uses: ./.github/workflows/first-use.yml",
         "cargo install --locked --git",
         "actions/attest-build-provenance@",
     ] {
@@ -163,6 +189,7 @@ fn release_stages_share_packaging_and_never_repeat_checks() -> Result<()> {
         ("release", &release_top),
         ("release-build", &release_build),
         ("release-package", &release_package),
+        ("release-acceptance", &workflow("release-acceptance")?),
         ("release-verify", &release_verify),
         ("release-publish", &release_publish),
     ] {
@@ -196,20 +223,14 @@ fn tag_without_successful_preparation_stops_release_before_any_build() -> Result
     let parsed: Value = oneyaml::from_str(&release_top)?;
     assert_eq!(parsed["jobs"]["build"]["needs"], "meta");
 
-    let meta_script = parsed["jobs"]["meta"]["steps"]
+    let gate = parsed["jobs"]["meta"]["steps"]
         .as_array()
         .context("meta steps")?
         .iter()
         .find(|step| step["id"] == "version")
-        .and_then(|step| step["run"].as_str())
-        .context("meta version step script")?;
-
-    // Preparation runs on any ref at an ancestor commit of `origin/main`, so
-    // the release gate must not filter out non-`main` branch runs.
-    assert!(
-        !meta_script.contains("branch=main"),
-        "release preparation query must match by commit rather than branch=main"
-    );
+        .context("meta version step")?;
+    assert_eq!(gate["run"], "mise run release:check-tag");
+    assert_eq!(gate["env"]["GH_TOKEN"], "${{ github.token }}");
 
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -239,12 +260,12 @@ fn tag_without_successful_preparation_stops_release_before_any_build() -> Result
         Ok(())
     };
     git(&["init", "-q", "-b", "main"])?;
-    git(&[
-        "commit",
-        "--allow-empty",
-        "-qm",
-        "chore: release v0.0.5-pre-alpha",
-    ])?;
+    fs::write(
+        repo.join("Cargo.toml"),
+        "[workspace]\n[workspace.package]\nversion = \"0.0.5-pre-alpha\"\n",
+    )?;
+    git(&["add", "."])?;
+    git(&["commit", "-qm", "chore: release v0.0.5-pre-alpha"])?;
     git(&["update-ref", "refs/remotes/origin/main", "HEAD"])?;
     let commit = String::from_utf8(
         Command::new("git")
@@ -257,49 +278,41 @@ fn tag_without_successful_preparation_stops_release_before_any_build() -> Result
     .to_owned();
 
     write_executable(
-        bin.join("cargo"),
-        r#"#!/bin/sh
-echo '{"packages":[{"name":"vlie","version":"0.0.5-pre-alpha"}]}'
-"#,
-    )?;
-    write_executable(
         bin.join("gh"),
-        r#"#!/bin/bash
+        r#"#!/bin/sh
 case "$*" in
-  *git/ref/tags/*) echo "tagsha123" ;;
-  *git/tags/tagsha123*) echo "true" ;;
+  *git/ref/tags/v0.0.5-pre-alpha)
+    echo "{\"object\": {\"type\": \"${TAG_TYPE:-tag}\", \"sha\": \"tagsha123\"}}" ;;
+  *git/tags/tagsha123)
+    echo "{\"tag\": \"${SIGNED_TAG:-v0.0.5-pre-alpha}\", \"object\": {\"type\": \"${SIGNED_TYPE:-commit}\", \"sha\": \"${SIGNED_COMMIT:-$(git rev-parse HEAD)}\"}, \"verification\": {\"verified\": ${TAG_VERIFIED:-true}}}" ;;
+  *branch=main*) exit 1 ;;
   *actions/workflows/release-prepare.yml/runs*)
     if [ -n "${GH_API_FAIL:-}" ]; then
-      echo "gh: HTTP 500 Internal Server Error" >&2
+      echo "gh: Forbidden (HTTP 403)" >&2
       exit 1
     fi
-    printf '%s\n' "${PREP_RUNS_JSON}" | jq -r "$4"
-    ;;
+    printf '%s\n' "$PREP_RUNS_JSON" ;;
   *) exit 1 ;;
 esac
 "#,
     )?;
 
-    let run_meta =
-        |event: &str, prep_runs_json: &str, fail_api: bool| -> Result<(Output, String)> {
-            let output_file = root.join("github-output");
-            fs::write(&output_file, "")?;
-            let mut cmd = Command::new("bash");
-            cmd.args(["-c", meta_script])
-                .current_dir(&repo)
-                .env("PATH", prepend_path(&bin)?)
-                .env("EVENT", event)
-                .env("REF_NAME", "v0.0.5-pre-alpha")
-                .env("GITHUB_REPOSITORY", "vlie-dev/vlie")
-                .env("GITHUB_OUTPUT", &output_file)
-                .env("PREP_RUNS_JSON", prep_runs_json);
-            if fail_api {
-                cmd.env("GH_API_FAIL", "1");
-            }
-            let out = cmd.output()?;
-            let outputs = fs::read_to_string(&output_file)?;
-            Ok((out, outputs))
-        };
+    let check_tag = |event: &str, runs: &str, env: &[(&str, &str)]| -> Result<(Output, String)> {
+        let output_file = root.join("github-output");
+        fs::write(&output_file, "")?;
+        let out = Command::new(crate::xtask())
+            .args(["release", "check-tag"])
+            .current_dir(&repo)
+            .env("PATH", prepend_path(&bin)?)
+            .env("GITHUB_EVENT_NAME", event)
+            .env("GITHUB_REF_NAME", "v0.0.5-pre-alpha")
+            .env("GITHUB_REPOSITORY", "vlie-dev/vlie")
+            .env("GITHUB_OUTPUT", &output_file)
+            .env("PREP_RUNS_JSON", runs)
+            .envs(env.iter().copied())
+            .output()?;
+        Ok((out, fs::read_to_string(&output_file)?))
+    };
 
     // Missing, wrong-commit, or non-success preparation stops before any build.
     for (label, runs) in [
@@ -313,7 +326,7 @@ esac
             json!({"workflow_runs": [{"id": 78, "head_sha": commit, "conclusion": "failure"}]}),
         ),
     ] {
-        let (out, _) = run_meta("push", &runs.to_string(), false)?;
+        let (out, _) = check_tag("push", &runs.to_string(), &[])?;
         let combined = format!(
             "{}{}",
             String::from_utf8_lossy(&out.stdout),
@@ -327,14 +340,14 @@ esac
     }
 
     // An API error must propagate its own error instead of reporting a missing preparation.
-    let (out, _) = run_meta("push", r#"{"workflow_runs":[]}"#, true)?;
+    let (out, _) = check_tag("push", r#"{"workflow_runs":[]}"#, &[("GH_API_FAIL", "1")])?;
     let combined = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(!out.status.success());
-    assert!(combined.contains("HTTP 500"), "{combined}");
+    assert!(combined.contains("HTTP 403"), "{combined}");
     assert!(
         !combined.contains("run Release preparation"),
         "API failure should not be masked as missing preparation: {combined}"
@@ -350,7 +363,7 @@ esac
             "conclusion": "success"
         }]
     });
-    let (out, outputs) = run_meta("push", &passing.to_string(), false)?;
+    let (out, outputs) = check_tag("push", &passing.to_string(), &[])?;
     assert!(
         out.status.success(),
         "{}{}",
@@ -360,8 +373,39 @@ esac
     assert!(outputs.contains("publish=true\n"), "{outputs}");
     assert!(outputs.contains("prep_run=4242\n"), "{outputs}");
 
+    // A tag builds without PGO and BOLT, also when something asks for them.
+    let asked = [("PGO", "true"), ("BOLT", "true"), ("MEASURE", "true")];
+    let empty = asked.map(|(name, _)| (name, ""));
+    for env in [&asked, &empty] {
+        let (out, outputs) = check_tag("push", &passing.to_string(), env)?;
+        assert!(out.status.success(), "{out:?}");
+        assert!(outputs.contains("pgo=false\nbolt=false\n"), "{outputs}");
+    }
+
+    // The tag must be annotated and signed, name the version, and be on `main`.
+    for (env, message) in [
+        (("TAG_TYPE", "commit"), "must be an annotated, signed tag"),
+        (("TAG_VERIFIED", "false"), "has no verified signature"),
+        (("SIGNED_TAG", "v0.0.4"), "signed as tag 'v0.0.4'"),
+        (("SIGNED_TYPE", "tag"), "of type 'tag'"),
+        (
+            ("SIGNED_COMMIT", "deadbeef"),
+            "the tag of commit 'deadbeef'",
+        ),
+        (
+            ("GITHUB_REF_NAME", "v0.0.6"),
+            "doesn't name the workspace version",
+        ),
+    ] {
+        let (out, outputs) = check_tag("push", &passing.to_string(), &[env])?;
+        assert_eq!(out.status.code(), Some(1), "{message}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(message), "{message}: {stderr}");
+        assert_eq!(outputs, "");
+    }
+
     // Manual workflow_dispatch remains possible without preparation, and never publishes.
-    let (out, outputs) = run_meta("workflow_dispatch", r#"{"workflow_runs":[]}"#, false)?;
+    let (out, outputs) = check_tag("workflow_dispatch", r#"{"workflow_runs":[]}"#, &[])?;
     assert!(
         out.status.success(),
         "{}{}",
@@ -369,5 +413,31 @@ esac
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(outputs.contains("publish=false\n"), "{outputs}");
+
+    // It has the passes that it asks for. The inputs are empty on a tag.
+    for (pgo, bolt) in [
+        ("", ""),
+        ("false", "false"),
+        ("false", "true"),
+        ("true", "false"),
+        ("true", "true"),
+    ] {
+        let asked = [("PGO", pgo), ("BOLT", bolt)];
+        let (out, outputs) = check_tag("workflow_dispatch", "", &asked)?;
+        assert!(out.status.success(), "{out:?}");
+        let expected = format!("pgo={}\nbolt={}\n", pgo == "true", bolt == "true");
+        assert!(outputs.contains(&expected), "{outputs}");
+        // Without a pass there is nothing to compare with the plain build.
+        let measured = [asked[0], asked[1], ("MEASURE", "true")];
+        let (out, outputs) = check_tag("workflow_dispatch", "", &measured)?;
+        let any = pgo == "true" || bolt == "true";
+        assert_eq!(out.status.success(), any, "{out:?}");
+        assert_eq!(outputs.is_empty(), !any, "{outputs}");
+    }
+
+    git(&["commit", "--allow-empty", "-qm", "fix(cli): not on main"])?;
+    let (out, _) = check_tag("push", &passing.to_string(), &[])?;
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("a release needs a commit of main"));
     Ok(())
 }

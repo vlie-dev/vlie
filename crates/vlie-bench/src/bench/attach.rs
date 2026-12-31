@@ -76,6 +76,7 @@ pub(crate) fn run(args: AttachArgs) -> Result<()> {
     let record = Record {
         kind: "attach".to_string(),
         label: args.label.unwrap_or_else(|| "attach".to_string()),
+        gated: false,
         conditions,
         projects,
     };

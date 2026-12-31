@@ -22,6 +22,9 @@
 //! - [`BodySourceMap`] — Bidirectional CST ↔ HIR mapping
 //! - [`InferenceResult`] — Type inference side tables
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod binding;
 mod bodies;
 mod call_labels;

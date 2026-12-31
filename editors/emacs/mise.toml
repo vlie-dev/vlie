@@ -1,3 +1,10 @@
+# The Emacs client's tasks and pins, a part of the repository's mise monorepo.
+# `mise.lock` holds the checksum of each package; run `mise lock` here after
+# moving a version.
+
+[tools]
+"conda:emacs" = "31.1"
+
 [tasks.ci]
 description = "Check the Vlie emacs client"
-run = "cargo xtask editor-test emacs"
+run = "{{vars.xtask}} editor-test emacs"

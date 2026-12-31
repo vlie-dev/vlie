@@ -206,24 +206,32 @@ fn a_file_without_a_body_has_no_edit() {
 
 #[test]
 fn a_figure_within_the_budget_passes_and_one_over_fails() {
-    assert!(within_budget(0.049));
-    assert!(within_budget(EDIT_BUDGET));
-    assert!(!within_budget(0.051));
+    assert!(EDIT_BUDGET.admits(0.049));
+    assert!(EDIT_BUDGET.admits(0.050));
+    assert!(!EDIT_BUDGET.admits(0.051));
 }
 
 #[test]
-fn check_names_each_project_over_the_budget() {
-    let project = |name: &str, seconds: f64| ProjectRecord {
+fn check_names_each_project_over_the_budget_or_unmeasured() {
+    let project = |name: &str, samples: &[f64]| ProjectRecord {
         language: None,
         invalid_reason: None,
         name: name.to_string(),
-        figures: vec![Figure::new("body:file", Unit::Seconds, vec![seconds])],
+        figures: vec![Figure::new("body:file", Unit::Seconds, samples.to_vec())],
     };
+    let mut absent = project("absent", &[]);
+    absent.figures.clear();
     let record = Record {
         kind: "edit".to_string(),
         label: "t".to_string(),
+        gated: true,
         conditions: Conditions::current("debug", None, false),
-        projects: vec![project("fast", 0.010), project("slow", 0.080)],
+        projects: vec![
+            project("fast", &[0.010]),
+            project("slow", &[0.080, 0.090]),
+            project("empty", &[]),
+            absent,
+        ],
     };
     let edited = vec![
         ("fast".to_string(), "A.java".to_string()),
@@ -231,7 +239,11 @@ fn check_names_each_project_over_the_budget() {
     ];
     assert_eq!(
         over_budget(&record, &edited),
-        vec!["slow (B.java): body:file 80.0 ms, budget 50 ms".to_string()]
+        [
+            "slow (B.java): body:file 80.0 ms, budget 50 ms",
+            "empty (?): body:file missing, budget 50 ms",
+            "absent (?): body:file missing, budget 50 ms",
+        ]
     );
 }
 

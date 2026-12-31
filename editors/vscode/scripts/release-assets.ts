@@ -13,14 +13,26 @@ const run = promisify(execFile);
 
 export const SERVER_NOTICES = "THIRD-PARTY-NOTICES.txt";
 
+/** Bundles the extension as a package ships it. `vsce` packages what this wrote. */
+export function bundle(root: string): void {
+  execFileSync("npm", ["run", "build", "--", "--minify"], {
+    cwd: root,
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+}
+
 /** Reads the full release version and the corresponding VSCE arguments. */
 export function packageVersion(root: string, offline = false): { version: string; args: string[] } {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
     version: string;
     vlieVersion: string;
   };
+  // CI names an xtask that is built already.
+  const [program, ...first] = process.env.VLIE_XTASK
+    ? [process.env.VLIE_XTASK]
+    : ["cargo", "--locked", "xtask"];
   const field = (name: string) =>
-    execFileSync("cargo", ["--locked", "xtask", "release-version", manifest.vlieVersion, name], {
+    execFileSync(program, [...first, "release-version", manifest.vlieVersion, name], {
       cwd: root,
       encoding: "utf8",
       env: offline ? { ...process.env, CARGO_NET_OFFLINE: "true" } : process.env,

@@ -100,6 +100,7 @@ pub(crate) fn run(args: FormatArgs) -> Result<()> {
     let record = Record {
         kind: "format".to_string(),
         label: args.label.unwrap_or_else(|| "format".to_string()),
+        gated: false,
         conditions,
         projects,
     };

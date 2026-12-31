@@ -11,7 +11,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-const RELEASES: &str = "https://api.github.com/repos/vlie-dev/vlie/releases?per_page=20";
+/// The release feed. Nightly builds share it: a page has room for the seven
+/// that are kept and for more than 20 versioned releases, so nightly builds
+/// push none of those out. A larger page nears the limit of [`fetch`].
+const RELEASES: &str = "https://api.github.com/repos/vlie-dev/vlie/releases?per_page=30";
 const DAY: u64 = 86_400;
 
 /// The private argument used by a detached CLI release worker.
@@ -338,8 +341,9 @@ mod tests {
         });
     }
 
-    #[test]
-    fn release_notice_uses_channel_and_is_once_per_version() {
+    /// Serve one page of `releases` at the feed's query. The thread returns the
+    /// request it answered.
+    fn serve(releases: Vec<serde_json::Value>) -> (String, std::thread::JoinHandle<String>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let query = RELEASES.split_once('?').unwrap().1;
         let url = format!("http://{}/?{query}", listener.local_addr().unwrap());
@@ -356,22 +360,6 @@ mod tests {
                 }
                 request.push_str(&line);
             }
-            assert!(request.starts_with("GET /?per_page=20 HTTP/1.1"));
-            assert!(!request.contains("1.0.0"));
-            assert!(!request.to_ascii_lowercase().contains("authorization:"));
-            let mut releases = vec![
-                serde_json::json!({"tag_name":"v2.0.0","draft":false,"prerelease":false}),
-                serde_json::json!({"tag_name":"v3.0.0-beta","draft":false,"prerelease":true}),
-                serde_json::json!({"tag_name":"v9.0.0","draft":true,"prerelease":false}),
-            ];
-            for _ in 0..17 {
-                releases.push(serde_json::json!({
-                    "tag_name":"v1.0.0", "draft":false, "prerelease":false,
-                }));
-            }
-            for release in &mut releases {
-                release["body"] = serde_json::Value::String("x".repeat(90_000));
-            }
             let body = serde_json::to_string(&releases).unwrap();
             write!(
                 socket,
@@ -379,7 +367,58 @@ mod tests {
                 body.len()
             )
             .unwrap();
+            request
         });
+        (url, server)
+    }
+
+    fn release(tag: &str, draft: bool, prerelease: bool) -> serde_json::Value {
+        // A release with all its assets takes about this much of the feed.
+        let body = "x".repeat(100_000);
+        serde_json::json!({
+            "tag_name": tag, "draft": draft, "prerelease": prerelease, "body": body,
+        })
+    }
+
+    #[test]
+    fn release_notice_ignores_nightly_builds_and_sees_past_them() {
+        let page: usize = RELEASES.rsplit_once('=').unwrap().1.parse().unwrap();
+        let mut releases: Vec<_> = (24..=30)
+            .map(|day| release(&format!("nightly-202612{day}"), false, true))
+            .collect();
+        assert_eq!(
+            fetch_from(releases.clone()),
+            Some((None, None)),
+            "a nightly build is no update"
+        );
+        while releases.len() < page - 2 {
+            releases.push(release("v1.0.0", false, false));
+        }
+        assert!(releases.len() + 2 - 7 >= 20, "20 versioned releases fit");
+        releases.push(release("v2.0.0", false, false));
+        releases.push(release("v2.1.0-alpha", false, true));
+        assert_eq!(
+            fetch_from(releases),
+            Some((Some("2.0.0".to_owned()), Some("2.1.0-alpha".to_owned())))
+        );
+    }
+
+    fn fetch_from(releases: Vec<serde_json::Value>) -> Option<(Option<String>, Option<String>)> {
+        let (url, server) = serve(releases);
+        let newest = fetch(&url, None);
+        server.join().unwrap();
+        newest
+    }
+
+    #[test]
+    fn release_notice_uses_channel_and_is_once_per_version() {
+        let mut releases = vec![
+            release("v2.0.0", false, false),
+            release("v3.0.0-beta", false, true),
+            release("v9.0.0", true, false),
+        ];
+        releases.resize_with(30, || release("v1.0.0", false, false));
+        let (url, server) = serve(releases);
         let dir = tempfile::tempdir().unwrap();
         let current = Version::parse("1.0.0").unwrap();
         let path = Path::new("/home/user/.cargo/bin/vlie");
@@ -396,7 +435,10 @@ mod tests {
             },
         )
         .unwrap();
-        server.join().unwrap();
+        let request = server.join().unwrap();
+        assert!(request.starts_with("GET /?per_page=30 HTTP/1.1"));
+        assert!(!request.contains("1.0.0"));
+        assert!(!request.to_ascii_lowercase().contains("authorization:"));
         check(
             dir.path(),
             || fetch(&url, None),

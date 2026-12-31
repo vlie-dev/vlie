@@ -2,7 +2,7 @@
 id: SPC-0820
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-0312,
@@ -648,25 +648,30 @@ runs it for each language in turn, and a manual dispatch names the
 language and the projects (`REQ-7079`). Pull-request `ci.yml` never runs
 corpus downloads or checks (`REQ-9401`).
 
-1. **`build` job:** builds `vlie` and `vlie-corpus` once in `--release`,
-   uploads them without reading or writing an Actions cache, and
-   computes the project matrix from
-   `vlie-corpus check-corpus --list --language <lang>` (filtering to
-   `inputs.projects` or `all`).
+Every job downloads the release builds of `vlie`, `vlied`, and
+`vlie-corpus` that the run's `binaries.yml` made. Both workflows call
+`binaries.yml` themselves only when they are started by hand
+(`standalone`). A run started by hand waits for an earlier one of the
+same language and branch. Every artifact is kept for 14 days.
+
+1. **`list` job:** computes the project matrix from
+   `vlie-corpus check-corpus --list --language <lang>`, filtered to
+   `inputs.projects` unless that is `all`. A name that isn't in the
+   language's corpus fails the job.
 2. **`check` matrix (`max-parallel: 20`, 120-minute timeout per
    project):** for `java` runs other than projects whose sync runs an
    Android Gradle subproject or nested build (`commonmark-java`,
    `nullaway`), frees the runner's preinstalled Android SDK (~10 GB) for
    extra disk space while keeping it for `kotlin`, `mixed`, and those
-   Android-bearing Java projects (`REQ-7079`); installs `mise` tools
-   (`java`, `gradle`, `maven`, plus `kotlin` for Kotlin and Mixed), runs
-   `vlie-corpus corpus toolchains`, runs
-   `check-corpus --project <p> --vlie target/release/vlie --no-cache`,
-   and uploads the run artifact and log. The nightly check also supplies
-   `--record-types`, which requests attributed source types from the
-   same local project analysis. It requires a fresh capture instead of
-   reusing cached diagnostics, resolves file names relative to the
-   project, and uploads
+   Android-bearing Java projects (`REQ-7079`); installs the `mise` tools
+   `java`, `gradle`, and `maven`, plus `kotlin` for Kotlin and Mixed;
+   runs `vlie-corpus corpus toolchains`, again when a download fails;
+   runs
+   `check-corpus --project <p> --vlie target/release/vlie --no-cache --record-types`;
+   and uploads the run artifact and log. `--record-types` requests
+   attributed source types from the same local project analysis. It
+   requires a fresh capture instead of reusing cached diagnostics,
+   resolves file names relative to the project, and uploads
    `tests/.cache/check-corpus/.types/<project>.json` separately from the
    diagnostic run artifact. The type array uses SPC-0790's source-range
    and semantic type representation.
@@ -685,17 +690,22 @@ system, nightly and on manual dispatch. `local-ipc` runs
 `cargo test --locked -p vlie-ipc` on Linux, macOS, and Windows.
 `windows-daemon` builds `vlie` and `vlied` on Windows and runs the
 integration tests of `vlied` and the daemon, engine, and language server
-process tests of `vlie`. `windows-lsp` runs the tests of Windows paths
-in the crates below them. `daemon-upgrade` runs on Linux, macOS, and
-Windows. It builds and preserves an ordinary client/engine pair, builds
-an alternate pair with `VLIE_TEST_UPGRADE_BUILD`, and runs
+process tests of `vlie`. `windows-lsp` and `macos-lsp` run the same
+tests of paths and file operations in the crates below them.
+`daemon-upgrade` runs on Linux, macOS, and Windows. It builds and
+preserves an ordinary client/engine pair, builds an alternate pair with
+`VLIE_TEST_UPGRADE_BUILD`, and runs
 `daemon::upgrade::daemon_upgrade_coexistence` and
 `daemon::mcp::daemon_management_stops_open_mcp` with `--exact`. The
 coexistence test is compiled only for the alternate build and requires
-the ordinary client's path in `VLIE_TEST_OLD_CLIENT` when executed. The
-platform jobs run outside `ci.yml`, whose jobs run on Linux only. The
-required build-and-test workflow also compiles the `vlie` integration
-test target with `VLIE_TEST_UPGRADE_BUILD` and warnings denied.
+the ordinary client's path in `VLIE_TEST_OLD_CLIENT` when executed.
+`end-to-end` runs the `daemon_e2e` scenarios of `vlie` on macOS and
+Windows. `release-build` makes and smoke-tests the release build on
+ARM64 Linux, x64 macOS, and ARM64 Windows, with the runners and the
+toolchain setup of `release-build.yml`. The platform jobs run outside
+`ci.yml`, whose jobs run on Linux only. `code-checks.yml` also compiles
+the `vlie` integration test target with `VLIE_TEST_UPGRADE_BUILD` and
+warnings denied.
 
 ### Closed disagreements
 

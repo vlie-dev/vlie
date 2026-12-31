@@ -7,17 +7,24 @@ use super::sample::{FAILED_LOOKUPS, METHODS};
 use super::tokens;
 use super::{COLD_START_BUDGET, Class, KEYSTROKE_BUDGET};
 use crate::bench::budgets::Budget;
-use crate::bench::record::{Figure, ProjectRecord, Record, Stats};
+use crate::bench::record::{Bound, Figure, ProjectRecord, Record, Stats};
 
-/// The methods with a hard limit in seconds beside their class's budget:
-/// hover's 100 ms (REQ-1365) beside the warm 50 ms (REQ-1478).
-pub(super) const HARD_LIMITS: &[(&str, f64)] = &[("textDocument/hover", Budget::Hover.seconds())];
+/// The method with a hard limit of its own, 100 ms (REQ-1365), beside a warm
+/// target it meets only under 50 ms (REQ-1478).
+const HOVER: &str = "textDocument/hover";
 
-/// The hard limit in seconds `method` has, if any.
-pub(super) fn hard_limit(method: &str) -> Option<f64> {
-    HARD_LIMITS
-        .iter()
-        .find_map(|&(limited, limit)| (limited == method).then_some(limit))
+/// The hard limit `method` has beside its budget, if any.
+pub(super) fn hard_limit(method: &str) -> Option<Bound> {
+    (method == HOVER).then_some(Budget::Hover.bound())
+}
+
+/// The budget of `method`'s p95: its class's, or hover's warm target.
+pub(super) fn budget(method: &str, class: Class) -> Option<Bound> {
+    if method == HOVER {
+        Some(Budget::WarmHover.bound())
+    } else {
+        class.budget()
+    }
 }
 
 /// The name of the figure that counts `method`'s error replies in each run.
@@ -25,21 +32,21 @@ pub(super) fn errors_figure(method: &str) -> String {
     format!("errors {method}")
 }
 
-/// What a method's row says about its p95: `OVER` its class's budget, or,
-/// for a method with a hard limit, a verdict against each of the two. The
-/// warm target beside a hard limit is met only under it (REQ-1478), and the
-/// hard limit up to and including it (REQ-1365).
-fn verdict(p95: f64, class: Class, limit: Option<f64>) -> String {
-    let budget = class.budget();
+/// What a method's row says about its p95: `OVER` its budget, or, for a
+/// method with a hard limit, a verdict against each of the two.
+fn verdict(p95: f64, budget: Option<Bound>, limit: Option<Bound>) -> String {
     let Some(limit) = limit else {
-        return if class.over(p95) { "  OVER" } else { "" }.to_string();
+        let over = budget.is_some_and(|budget| !budget.admits(p95));
+        return if over { "  OVER" } else { "" }.to_string();
     };
-    let word = |over: bool, bound: f64| {
-        let word = if over { "OVER" } else { "within" };
-        format!("{word} {:.0}ms", bound * 1000.0)
-    };
-    let budget = budget.map_or(String::new(), |b| format!("{}, ", word(p95 >= b, b)));
-    format!("  {budget}{}", word(p95 > limit, limit))
+    let budget = budget.map_or(String::new(), |b| format!("{}, ", judged(p95, b)));
+    format!("  {budget}{}", judged(p95, limit))
+}
+
+/// The verdict on `p95` seconds against one budget.
+fn judged(p95: f64, budget: Bound) -> String {
+    let word = if budget.admits(p95) { "within" } else { "OVER" };
+    format!("{word} {:.0}ms", budget.limit * 1000.0)
 }
 
 /// The report: each method's p50 and p95 against its class's budget.
@@ -52,7 +59,7 @@ pub(super) fn print(record: &Record) {
             .figure("cold start: syntax answer")
             .and_then(Figure::stats)
         {
-            let verdict = if stats.min <= COLD_START_BUDGET {
+            let verdict = if COLD_START_BUDGET.admits(stats.min) {
                 "within"
             } else {
                 "OVER"
@@ -62,7 +69,7 @@ pub(super) fn print(record: &Record) {
                  {verdict} the {:.0} ms budget",
                 stats.min * 1000.0,
                 stats.spread() * 100.0,
-                COLD_START_BUDGET * 1000.0
+                COLD_START_BUDGET.limit * 1000.0
             );
         }
         if let Some(index) = project.figure("index: time to indexed") {
@@ -87,7 +94,7 @@ pub(super) fn print(record: &Record) {
                  budget {:.0} ms",
                 stats.min * 1000.0,
                 stats.spread() * 100.0,
-                KEYSTROKE_BUDGET * 1000.0
+                KEYSTROKE_BUDGET.limit * 1000.0
             );
         }
         if let Some(stats) = project
@@ -148,28 +155,22 @@ fn method_rows(project: &ProjectRecord) -> Vec<String> {
             }
             continue;
         };
-        let budget = class.budget();
+        let budget = budget(method, class);
         rows.push(format!(
             "  {:<34} {:<26} {:>8} {:>6.1}ms {:>6.1}ms {:>6.0}%{}{failed}",
             method,
             class.name(),
-            budget.map_or("streamed".to_string(), |b| format!("{:.0}ms", b * 1000.0)),
+            budget.map_or("streamed".to_string(), |b| format!(
+                "{:.0}ms",
+                b.limit * 1000.0
+            )),
             p50.min * 1000.0,
             p95.min * 1000.0,
             p95.spread() * 100.0,
-            verdict(p95.min, class, hard_limit(method))
+            verdict(p95.min, budget, hard_limit(method))
         ));
     }
     rows
-}
-
-/// A semantic-tokens row's verdict on `p95` seconds against `limit`. A
-/// latency budget includes its bound (REQ-1380); the computation must stay
-/// under its own (REQ-8385).
-fn token_verdict(row: &str, p95: f64, limit: f64) -> String {
-    let over = tokens::over(row, p95, limit);
-    let word = if over { "OVER" } else { "within" };
-    format!("{word} {:.0}ms", limit * 1000.0)
 }
 
 /// The report's row for each semantic-tokens request `project` has figures
@@ -184,7 +185,7 @@ fn token_rows(project: &ProjectRecord) -> Vec<String> {
                     .and_then(Figure::stats)
             };
             let (p50, p95) = (stats("p50")?, stats("p95")?);
-            let verdict = budget.map(|limit| token_verdict(row, p95.min, limit));
+            let verdict = budget.map(|budget| judged(p95.min, budget));
             Some(format!(
                 "  {row:<34} {:<26} {:>8} {:>6.1}ms {:>6.1}ms {:>6.0}%  {}",
                 "semantic tokens",
@@ -275,10 +276,17 @@ mod tests {
     /// A latency budget includes its bound; the computation's doesn't.
     #[test]
     fn a_token_budget_is_judged_at_its_boundary() {
-        let full = |p95| token_verdict(tokens::FULL_COLD, p95, 0.030);
+        let budget = |row: &str| {
+            tokens::ROWS
+                .iter()
+                .find(|(name, _)| *name == row)
+                .and_then(|&(_, budget)| budget)
+                .unwrap()
+        };
+        let full = |p95| judged(p95, budget(tokens::FULL_COLD));
         assert_eq!(full(0.030), "within 30ms");
         assert_eq!(full(0.0301), "OVER 30ms");
-        let computation = |p95| token_verdict(tokens::COMPUTE_COLD, p95, 0.020);
+        let computation = |p95| judged(p95, budget(tokens::COMPUTE_COLD));
         assert_eq!(computation(0.0199), "within 20ms");
         assert_eq!(computation(0.020), "OVER 20ms");
     }

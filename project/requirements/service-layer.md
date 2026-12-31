@@ -12,7 +12,7 @@ revised: 2026-12-27
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 Service-layer functions MUST NOT accept or return LSP-specific types
 such as `Uri`, `Position`, or LSP `TextEdit`.
@@ -134,7 +134,7 @@ panic frequency.
 - revised: 2026-12-19
 - verification: static
 - tests: [crates/vlie-service/src/formatting.rs,
-  crates/vlie-service/tests/sweep.rs]
+  crates/vlie-service/tests/it/sweep.rs]
 
 The service layer MUST expose completion, navigation, hover, symbols,
 signature help, and formatting as protocol-agnostic APIs that delegate
@@ -170,7 +170,7 @@ top-level class.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs,
+- tests: [crates/vlie-service/tests/it/sweep.rs,
   crates/vlied/src/transaction.rs, crates/vlied/src/refactor.rs]
 
 A refactoring MUST be able to return its edits as a preview without
@@ -212,7 +212,7 @@ broken expression with a placeholder.
   crates/vlie-lsp/tests/it/session/file_ops.rs,
   crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
   crates/vlie-service/src/file_moves.rs,
-  crates/vlie-service/tests/sweep.rs]
+  crates/vlie-service/tests/it/sweep.rs]
 
 Refactoring edits sent to the client MUST be LSP `WorkspaceEdit`
 document changes carrying document versions. A file-move transaction
@@ -235,7 +235,7 @@ it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 Hovering a local variable MUST show its inferred type.
 
@@ -267,7 +267,7 @@ Hover content MUST be valid CommonMark markdown.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/it/sweep.rs]
 
 When no documentation source exists for a JDK or library symbol, hover
 MUST still show its signature.
@@ -408,7 +408,7 @@ parameter at the cursor's argument index.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/signature_help.rs]
+- tests: [crates/vlie-service/tests/it/signature_help.rs]
 
 When a generic method's type arguments can be inferred, signature help
 SHOULD show the instantiated signature.

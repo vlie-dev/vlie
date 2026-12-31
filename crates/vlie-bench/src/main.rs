@@ -14,6 +14,9 @@
     reason = "vlie-bench is a command-line binary that writes progress and diagnostics to stderr"
 )]
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod bench;
 mod facts;
 mod install;

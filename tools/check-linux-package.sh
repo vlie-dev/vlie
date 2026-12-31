@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Vlie Development Team
 # SPDX-License-Identifier: Apache-2.0
 
-# Runs inside a container for `tools/verify-linux-packages.sh`:
+# Runs inside a container for `cargo xtask release verify-linux-packages`:
 #
 #   check-linux-package.sh <lifecycle|refused> <deb|rpm> <version> <package-version> <glibc-floor>
 #

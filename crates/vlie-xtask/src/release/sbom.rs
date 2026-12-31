@@ -81,41 +81,12 @@ enum Inventory {
 
 pub(crate) fn run(args: SbomArgs) -> Result<()> {
     let root = crate::workspace::workspace_root()?;
-    let (bom, out) = match args.command {
+    match args.command {
         Inventory::Server {
             target,
             version,
             out,
-        } => {
-            let metadata: Value = serde_json::from_str(&output(
-                &root,
-                "cargo",
-                &[
-                    "metadata",
-                    "--locked",
-                    "--format-version",
-                    "1",
-                    "--filter-platform",
-                    &target,
-                ],
-            )?)?;
-            let tree = output(
-                &root,
-                "cargo",
-                &[
-                    "tree", "--locked", "-p", "vlied", "-e", "normal", "--target", &target,
-                    "--prefix", "none", "--format", "{p}",
-                ],
-            )?;
-            let mut bom = server(
-                &metadata,
-                &metadata["resolve"],
-                &version,
-                Some(&parse_tree(&tree)?),
-            )?;
-            lock_checksums(&mut bom, &fs::read_to_string(root.join("Cargo.lock"))?)?;
-            (bom, out)
-        }
+        } => write_server(&root, &target, &version, &out),
         Inventory::Vsix {
             server_sbom,
             package_lock,
@@ -127,10 +98,45 @@ pub(crate) fn run(args: SbomArgs) -> Result<()> {
             let lock = read_json(
                 &package_lock.unwrap_or_else(|| root.join("editors/vscode/package-lock.json")),
             )?;
-            (vsix(&server, &lock, &version, &platform)?, out)
+            write(&vsix(&server, &lock, &version, &platform)?, &out)
         }
-    };
-    fs::write(&out, format!("{}\n", serde_json::to_string_pretty(&bom)?))?;
+    }
+}
+
+/// Writes the inventory of the server that `Cargo.lock` describes.
+pub(super) fn write_server(root: &Path, target: &str, version: &str, out: &Path) -> Result<()> {
+    let metadata: Value = serde_json::from_str(&output(
+        root,
+        "cargo",
+        &[
+            "metadata",
+            "--locked",
+            "--format-version",
+            "1",
+            "--filter-platform",
+            target,
+        ],
+    )?)?;
+    let tree = output(
+        root,
+        "cargo",
+        &[
+            "tree", "--locked", "-p", "vlied", "-e", "normal", "--target", target, "--prefix",
+            "none", "--format", "{p}",
+        ],
+    )?;
+    let mut bom = server(
+        &metadata,
+        &metadata["resolve"],
+        version,
+        Some(&parse_tree(&tree)?),
+    )?;
+    lock_checksums(&mut bom, &fs::read_to_string(root.join("Cargo.lock"))?)?;
+    write(&bom, out)
+}
+
+fn write(bom: &Value, out: &Path) -> Result<()> {
+    fs::write(out, format!("{}\n", serde_json::to_string_pretty(bom)?))?;
     println!(
         "{}: {} components",
         out.display(),

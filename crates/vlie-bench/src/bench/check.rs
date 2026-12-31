@@ -93,6 +93,7 @@ pub(crate) fn run(args: &CheckArgs) -> Result<()> {
     let record = Record {
         kind: "check".to_string(),
         label,
+        gated: false,
         conditions,
         projects,
     };

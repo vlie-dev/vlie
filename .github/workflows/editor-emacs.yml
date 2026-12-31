@@ -1,5 +1,6 @@
-# Checks the Emacs client (editors/emacs). `editors.yml` calls it.
-name: Emacs
+# Checks the Emacs client (editors/emacs). `editors.yml` calls it. The client
+# runs against a stand-in for the server, so the job needs no `vlie`.
+name: "Editor: Emacs"
 
 on:
   workflow_call:
@@ -9,30 +10,24 @@ permissions:
 
 jobs:
   checks:
-    name: Emacs checks
+    name: Checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Download the debug binaries
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/setup-xtask
+      - uses: ./.github/actions/setup-editor
         with:
-          name: debug-binaries
-          path: target/debug
-      - run: chmod +x target/debug/*
-      - name: Install Emacs
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends emacs-nox
+          editor: emacs
+          save: true
       - name: Fetch lsp-mode and its dependencies
         run: |
           set -euo pipefail
           fetch() {
             git init -q "$RUNNER_TEMP/plugins/$2"
-            git -C "$RUNNER_TEMP/plugins/$2" fetch -q --depth 1 "https://github.com/$1/$2" "$3"
+            tools/attempt.sh "$2" git -C "$RUNNER_TEMP/plugins/$2" fetch -q --depth 1 "https://github.com/$1/$2" "$3"
             git -C "$RUNNER_TEMP/plugins/$2" checkout -q FETCH_HEAD
           }
           fetch emacs-lsp lsp-mode a478e03cd1a5dc84ad496234fd57241ff9dca57a
@@ -44,13 +39,13 @@ jobs:
           fetch jrblevin markdown-mode 193b61605f44c85d261b8bd82e0a213fd8f1ff32
           fetch abo-abo hydra 59a2a45a35027948476d1d7751b0f0215b1e61aa
       - name: Check the client
-        run: |
-          VLIE_TEST_PLUGINS="$RUNNER_TEMP/plugins" VLIE_TEST_REQUIRE=1 \
-            target/debug/xtask editor-test emacs
+        env:
+          VLIE_TEST_REQUIRE: "1"
+        run: VLIE_TEST_PLUGINS="$RUNNER_TEMP/plugins" mise run //emacs:ci
 
   # Not written yet: #2244.
   java:
-    name: Emacs end-to-end (Java)
+    name: End to end (Java)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -59,7 +54,7 @@ jobs:
 
   # Not written yet: #2244.
   kotlin:
-    name: Emacs end-to-end (Kotlin)
+    name: End to end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -68,7 +63,7 @@ jobs:
 
   # Not written yet: #2244.
   mixed:
-    name: Emacs end-to-end (Mixed)
+    name: End to end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

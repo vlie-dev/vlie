@@ -5,6 +5,8 @@
 //! relinks one executable instead of one per file. `layer_hir` stays its own
 //! binary, because it runs its own harness.
 
+use vlie_test_support as _;
+
 mod body_invariants;
 mod common;
 mod deep_nesting_default_stack;

@@ -2,7 +2,7 @@
 id: SPC-0890
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-31
 states: []
 ---
 
@@ -20,11 +20,11 @@ states: []
 `.github/dependabot.yml` configures Dependabot version checks on the
 default branch for the following locations.
 
-| Ecosystem      | Locations                                                                                                 |
-| -------------- | --------------------------------------------------------------------------------------------------------- |
-| Cargo          | Repository root and `fuzz/`                                                                               |
-| npm            | `.github/actions/upload-files/`, `editors/sublime/`, `editors/vim/coc-vlie/`, and `editors/vscode/`       |
-| GitHub Actions | Repository root, which selects the workflows in `.github/workflows/`, and `.github/actions/upload-files/` |
+| Ecosystem      | Locations                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Cargo          | Repository root, `editors/zed/`, and `fuzz/`                                                                     |
+| npm            | `.github/actions/upload-files/`, `editors/sublime/`, `editors/vim/coc-vlie/`, `editors/vscode/`, and `grammars/` |
+| GitHub Actions | Repository root, which selects the workflows in `.github/workflows/`, and each action in `.github/actions/`      |
 
 The schedule is Monday at 09:00 UTC for all three ecosystems. Each
 ecosystem has one group for minor and patch version updates. Security
@@ -48,7 +48,35 @@ default branch and uses `cargo xtask check-contribution` to prepare
 squash text. The contribution check accepts an open Dependabot pull
 request targeting `main` from the same repository when its commits match
 the reviewed head, are signed and verified by GitHub, and only modify
-supported dependency manifests, lockfiles, or direct workflow YAML files
-under `.github/workflows/`. The supported manifests include
+supported files. Those are the manifests and lock files of each location
+in `.github/dependabot.yml`, which the check reads, the workflows, and
+the local actions. Also supported is
 `editors/vscode/test/e2e/maven/pom.xml`, which receives security updates
 only. Generated squash text includes a reference to the pull request.
+
+Dependabot pushes an update and edits the text of its pull request right
+after, and each starts CI. `ci.yml` names the run for the edit
+`CI (text edit)`. That run checks nothing and doesn't stop the run of
+the commit, and the metadata job leaves it out, so each update is
+checked and prepared once. The metadata job has a write token, which
+only its last step gets. It checks out the default branch, and its
+`workflow_run` event belongs to that branch, so it reads only caches
+that `main` saved. Runs for one branch wait for each other.
+
+In the required CI, the contribution check of an update is built from
+the base commit, without a cache or a token, so an update can't change
+the check that accepts it.
+
+## Audits
+
+The `dependencies` job of `policies.yml` runs for a change to a
+manifest, a lock file, a tool pin or the policy itself, and every night.
+It checks the workspace and the Zed extension with `cargo deny` against
+`deny.toml`. For the fuzz targets, which are never shipped, it checks
+advisories, bans, and sources but no licenses, after it brings their
+lock file up to date with the workspace. `npm audit` reads the lock file
+of `editors/vscode`, `editors/vim/coc-vlie`, `grammars`, and
+`.github/actions/upload-files`. An advisory of high or critical severity
+fails the job. Lower ones are printed: these packages are build tools
+that read only the repository's own files. A failed check doesn't hide
+the ones after it.

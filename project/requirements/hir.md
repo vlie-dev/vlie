@@ -366,7 +366,7 @@ object, at every nesting depth and inside other bodies.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs,
+- tests: [crates/vlie-cfg/tests/it/cfg.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_assert_and_for_update.java]
 
 A `continue` in a basic `for` MUST run the loop's update list before its
@@ -379,7 +379,7 @@ condition test.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs,
+- tests: [crates/vlie-cfg/tests/it/cfg.rs,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_assert_and_for_update.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_assert_statement.java]
 
@@ -393,7 +393,7 @@ condition is `boolean` or `Boolean` and whose message has a value.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs,
+- tests: [crates/vlie-cfg/tests/it/cfg.rs,
   tests/pipeline/java/02-statements/TryWithResources.java]
 
 Each resource of a Java try-with-resources MUST be closed on its own,

@@ -3,16 +3,17 @@
 #
 # - Checks: format, lint, types, unit tests and package, as far as the editor
 #   has them.
-# - Java, Kotlin and Mixed end-to-end: open Maven and Gradle projects of that
+# - End to end (Java, Kotlin and Mixed): open Maven and Gradle projects of that
 #   type in the editor, against a server built from the same commit. On Linux
 #   alone, as in `ci.yml`, that is the debug build. The nightly run opens them on
 #   every system against the release build.
 #
-# Vim also has Plugin tests, which run ALE and coc.nvim in headless Vim. A job
+# Vim also has Plugins, which runs ALE and coc.nvim in headless Vim. A job
 # that isn't written yet is skipped and names its issue. The jobs run the
-# commands that the `mise run ci:*` tasks wrap, on the `vlie`, `vlied` and
-# `xtask` that `binaries.yml` built.
-name: Editor integrations
+# `mise` tasks of the editor's folder. VS Code, Neovim, and Vim start a server,
+# which `binaries.yml` built. The other editors need no build of it.
+name: "Editor: All"
+run-name: "Editors: ${{ inputs.editors }} (${{ inputs.systems }})"
 
 on:
   workflow_call:
@@ -25,6 +26,10 @@ on:
         description: "System for the end-to-end jobs of VS Code and Neovim: Linux, macOS, Windows, or all"
         default: Linux
         type: string
+      neovim-nightly:
+        description: "Test the nightly build of Neovim too"
+        type: boolean
+        default: false
       standalone:
         description: "Build the binaries first, as no other workflow has"
         type: boolean
@@ -41,6 +46,10 @@ on:
         type: choice
         default: Linux
         options: [Linux, macOS, Windows, all]
+      neovim-nightly:
+        description: "Test the nightly build of Neovim too"
+        type: boolean
+        default: false
       standalone:
         description: "Build the binaries first, as no other workflow has"
         type: boolean
@@ -50,16 +59,33 @@ permissions:
   contents: read
   actions: read
 
+# A run by hand replaces an older one of the same branch and inputs. A run that another
+# workflow calls has a group of its own.
+concurrency:
+  group: "editors-${{ github.workflow == 'Editor: All' && format('{0}-{1}-{2}', github.ref, inputs.editors, inputs.systems) || github.run_id }}"
+  cancel-in-progress: true
+
 jobs:
   # Only for a run by hand: `ci.yml` and `nightly.yml` build them for the whole
-  # run.
+  # run. The checks of Neovim and Vim start the debug build. The end-to-end jobs
+  # start it too on Linux alone, and the release build otherwise.
   binaries:
-    name: Binaries
-    if: inputs.standalone
+    name: Build
+    if: >-
+      inputs.standalone && (inputs.editors == 'all'
+      || contains(format(' {0} ', inputs.editors), ' vscode ')
+      || contains(format(' {0} ', inputs.editors), ' neovim ')
+      || contains(format(' {0} ', inputs.editors), ' vim '))
     uses: ./.github/workflows/binaries.yml
     with:
-      debug: true
-      release: ${{ inputs.systems != 'Linux' && inputs.systems || '' }}
+      debug: >-
+        ${{ inputs.systems == 'Linux' || inputs.editors == 'all'
+        || contains(format(' {0} ', inputs.editors), ' neovim ')
+        || contains(format(' {0} ', inputs.editors), ' vim ') }}
+      release: >-
+        ${{ inputs.systems != 'Linux' && (inputs.editors == 'all'
+        || contains(format(' {0} ', inputs.editors), ' vscode ')
+        || contains(format(' {0} ', inputs.editors), ' neovim ')) && inputs.systems || '' }}
 
   vscode:
     name: VS Code
@@ -76,6 +102,7 @@ jobs:
     uses: ./.github/workflows/editor-neovim.yml
     with:
       systems: ${{ inputs.systems }}
+      nightly: ${{ inputs.neovim-nightly }}
 
   vim:
     name: Vim
@@ -85,14 +112,12 @@ jobs:
 
   emacs:
     name: Emacs
-    needs: binaries
-    if: ${{ !failure() && !cancelled() && (inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' emacs ')) }}
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' emacs ')
     uses: ./.github/workflows/editor-emacs.yml
 
   helix:
     name: Helix
-    needs: binaries
-    if: ${{ !failure() && !cancelled() && (inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' helix ')) }}
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' helix ')
     uses: ./.github/workflows/editor-helix.yml
 
   sublime:

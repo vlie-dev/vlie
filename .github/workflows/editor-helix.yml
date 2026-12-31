@@ -1,5 +1,6 @@
-# Checks the Helix configuration (editors/helix). `editors.yml` calls it.
-name: Helix
+# Checks the Helix configuration (editors/helix). `editors.yml` calls it. The
+# check reads the configuration alone, and starts no Helix.
+name: "Editor: Helix"
 
 on:
   workflow_call:
@@ -9,24 +10,20 @@ permissions:
 
 jobs:
   checks:
-    name: Helix checks
+    name: Checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Download the debug binaries
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: debug-binaries
-          path: target/debug
-      - run: chmod +x target/debug/*
-      - run: target/debug/xtask editor-test helix
+      - uses: ./.github/actions/setup-xtask
+      - uses: ./.github/actions/setup-mise
+      - run: mise run //helix:ci
 
   # Not written yet: #2245.
   java:
-    name: Helix end-to-end (Java)
+    name: End to end (Java)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -35,7 +32,7 @@ jobs:
 
   # Not written yet: #2245.
   kotlin:
-    name: Helix end-to-end (Kotlin)
+    name: End to end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -44,7 +41,7 @@ jobs:
 
   # Not written yet: #2245.
   mixed:
-    name: Helix end-to-end (Mixed)
+    name: End to end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -1,17 +1,26 @@
 # Stage 2 of a release: triggered by a signed version tag after Release
 # preparation (`release-prepare.yml`) passed on that exact `main` commit. Builds
-# optimized binaries with profile training, signs, packages, attests, verifies
-# the final files, and publishes. Manual runs test the optimized build without
-# publishing.
-name: Release
+# optimized binaries, signs, packages, attests, verifies the final files, and
+# publishes. A tag builds without PGO and BOLT. A manual run can turn on each of
+# them, and never publishes.
+name: "Release 2: Build and publish"
+run-name: Release ${{ github.ref_name }}
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      pgo:
+        description: Build the engine with profile-guided optimization, which trains on every platform
+        type: boolean
+        default: false
+      bolt:
+        description: Lay out the engine with BOLT on the Linux platforms that support it
+        type: boolean
+        default: false
       measure:
-        description: Time the PGO and BOLT binary against the plain dist binary on the training projects
+        description: Time the engine with PGO, BOLT or both against the plain dist engine. Needs one of them
         type: boolean
         default: false
 
@@ -28,67 +37,53 @@ env:
 
 jobs:
   meta:
-    name: Verify tag and preparation
+    name: Check the tag
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     outputs:
+      xtask: ${{ steps.xtask.outcome }}
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
       build_id: ${{ steps.version.outputs.build_id }}
       prep_run: ${{ steps.version.outputs.prep_run }}
+      pgo: ${{ steps.version.outputs.pgo }}
+      bolt: ${{ steps.version.outputs.bolt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      # `cargo metadata` runs the toolchain rust-toolchain.toml names, as the
-      # build does, so the version is read with the compiler that builds it.
-      - name: Install the toolchain
+      - uses: ./.github/actions/setup-mise
+      - run: tools/attempt.sh "Rust toolchain" rustup toolchain install
+      - run: tools/attempt.sh "Rust packages" cargo fetch --locked
+      - name: Build xtask
         run: |
-          rustup toolchain install
-          cargo --version
+          cargo build --locked -p vlie-xtask --bin xtask
+          echo "VLIE_XTASK=$PWD/target/debug/xtask" >> "$GITHUB_ENV"
+      # The jobs that compile nothing run this one, the report also after a
+      # check below that failed.
+      - id: xtask
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xtask-tools
+          path: ${{ env.VLIE_XTASK }}
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
       # A tag run requires a signed tag on `main` and a successful Release
-      # preparation run on that exact commit before any build starts.
+      # preparation run on that exact commit before any build starts. The outputs
+      # `pgo` and `bolt` are false for a tag. A run by hand gets what it asks for.
       - id: version
         env:
-          EVENT: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version=$(cargo metadata --no-deps --format-version 1 \
-            | jq -r '.packages[] | select(.name == "vlie") | .version')
-          if [ -z "$version" ]; then
-            echo "::error::cargo metadata reported no version for the vlie package"
-            exit 1
-          fi
-          publish=false
-          build_version=dev
-          prep_run=
-          if [ "$EVENT" = "push" ]; then
-            if [ "$REF_NAME" != "v$version" ]; then
-              echo "::error::tag $REF_NAME doesn't name the workspace version v$version"
-              exit 1
-            fi
-            commit=$(git rev-parse HEAD)
-            git merge-base --is-ancestor "$commit" origin/main
-            tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$REF_NAME" --jq '.object | select(.type == "tag") | .sha')
-            test -n "$tag_sha" || { echo "::error::$REF_NAME must be an annotated, signed tag"; exit 1; }
-            verified=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_sha" --jq '.verification.verified')
-            test "$verified" = true || { echo "::error::$REF_NAME has no verified signature"; exit 1; }
-            prep_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-prepare.yml/runs?head_sha=$commit&event=workflow_dispatch&status=success&per_page=100" \
-              --jq "[.workflow_runs[] | select(.head_sha == \"$commit\" and .conclusion == \"success\")][0].id // empty")
-            if [ -z "$prep_run" ]; then
-              echo "::error::run Release preparation (.github/workflows/release-prepare.yml) successfully on $commit before tagging $REF_NAME"
-              exit 1
-            fi
-            publish=true
-            build_version="$version"
-          fi
-          date=$(date -u -d "@$(git show -s --format=%ct HEAD)" +%Y%m%d)
-          sha=$(git rev-parse --short=12 HEAD)
-          printf 'version=%s\npublish=%s\nbuild_id=%s\nprep_run=%s\n' \
-            "$version" "$publish" "$build_version+$date.g$sha" "$prep_run" >> "$GITHUB_OUTPUT"
+          PGO: ${{ inputs.pgo }}
+          BOLT: ${{ inputs.bolt }}
+          MEASURE: ${{ inputs.measure }}
+        run: mise run release:check-tag
+      - env:
+          PGO: ${{ steps.version.outputs.pgo }}
+          BOLT: ${{ steps.version.outputs.bolt }}
+        run: mise run release:check-tools
 
   build:
     name: Build
@@ -100,8 +95,72 @@ jobs:
     uses: ./.github/workflows/release-build.yml
     with:
       version: ${{ needs.meta.outputs.version }}
+      pgo: ${{ needs.meta.outputs.pgo == 'true' }}
+      bolt: ${{ needs.meta.outputs.bolt == 'true' }}
       measure: ${{ inputs.measure == true }}
     secrets: inherit
+
+  # Exercises the documented `cargo install` command from the release tag into
+  # an empty root on Linux, macOS and Windows (REQ-0966), with the oldest Rust
+  # that the workspace promises to build with. It reads the commit and none of
+  # the builds, so it runs beside them and fails early.
+  verify-cargo-install:
+    name: Cargo install (${{ matrix.runner }})
+    needs: meta
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04 }
+          - { runner: macos-15 }
+          - { runner: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - run: tools/attempt.sh "Rust toolchain" rustup toolchain install
+      - run: tools/attempt.sh "Rust packages" cargo fetch --locked
+      - name: Build xtask
+        run: |
+          directory=$PWD suffix=
+          if [ "$RUNNER_OS" = Windows ]; then directory=$(cygpath -m "$PWD") suffix=.exe; fi
+          cargo build --locked -p vlie-xtask --bin xtask
+          echo "VLIE_XTASK=$directory/target/debug/xtask$suffix" >> "$GITHUB_ENV"
+      - name: Install the oldest supported Rust
+        run: |
+          set -euo pipefail
+          rust=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$rust" || { echo "::error::Cargo.toml names no rust-version"; exit 1; }
+          tools/attempt.sh "Rust $rust" rustup toolchain install "$rust" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$rust" >> "$GITHUB_ENV"
+      - name: Install vlie and vlied from source into an empty root
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          PUBLISH: ${{ needs.meta.outputs.publish }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          rustc --version
+          root=$RUNNER_TEMP exe=
+          if [ "$RUNNER_OS" = Windows ]; then root=$(cygpath -m "$RUNNER_TEMP") exe=.exe; fi
+          root="$root/cargo-install-root"
+          rm -rf "$root"
+          mkdir -p "$root"
+          if [ "$PUBLISH" = true ]; then
+            ref_args=(--tag "$TAG")
+          else
+            ref_args=(--rev "$COMMIT")
+          fi
+          cargo install --locked --git "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "${ref_args[@]}" \
+            --root "$root" vlie vlied
+          mise run release:verify-pair "$root/bin/vlie$exe" "$root/bin/vlied$exe" "$VERSION"
 
   packaging:
     name: Package
@@ -119,7 +178,7 @@ jobs:
   # bind each final asset digest to this workflow run. A manual
   # run attests and verifies the same way as a tag run, but never publishes.
   provenance:
-    name: Attest build provenance
+    name: Attest provenance
     needs: [packaging]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -194,12 +253,49 @@ jobs:
     uses: ./.github/workflows/release-verify.yml
     with:
       version: ${{ needs.meta.outputs.version }}
-      publish: ${{ needs.meta.outputs.publish }}
       artifact: ${{ needs.packaging.outputs.artifact }}
+
+  # A failure in the report, such as a missed budget, stops the publication.
+  report:
+    name: Report
+    needs: [meta, build, verify-cargo-install, packaging, provenance, sbom, verify]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Nothing can write a report then, and no other job ran.
+      - name: Check that xtask was built
+        if: ${{ needs.meta.outputs.xtask != 'success' }}
+        run: |
+          echo "::error::There is no report, as the first job didn't build and upload xtask"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/release-xtask
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{binary-*,build-info,verification-*,first-use-timings,pgo-compare}"
+          path: ${{ runner.temp }}/artifacts
+      - name: Write the report
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/artifacts"
+          mise run release:report --stage release --artifacts "$RUNNER_TEMP/artifacts" --out "$RUNNER_TEMP/report"
+      - if: ${{ !cancelled() && needs.meta.outputs.xtask == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-report
+          path: ${{ runner.temp }}/report/*
+          overwrite: true
+          retention-days: 90
+          if-no-files-found: error
 
   publish:
     name: Publish
-    needs: [meta, packaging, verify]
+    needs: [meta, packaging, verify, report]
     if: needs.meta.outputs.publish == 'true'
     permissions:
       contents: write

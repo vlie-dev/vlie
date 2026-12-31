@@ -59,6 +59,9 @@
 //! | Cancellation during staged snapshot construction returns `ScriptError::Cancelled` cleanly. | concurrency or cancellation | REQ-0788 | `tests/it/limits.rs::cancellation_during_staged_snapshot_returns_clean_error` |
 //! | The semantic gate delta counts fixed errors and renders introduced errors without mutating the workspace. | incremental recomputation | REQ-6221 | `tests/it/semantic.rs::semantic_gate_delta_counts_fixed_and_renders_introduced` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod api;
 mod arguments;
 mod declaration;

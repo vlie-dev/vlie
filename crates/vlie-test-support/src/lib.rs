@@ -1,8 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the tests of several crates share: writing a program that a test
-//! then runs.
+//! What the tests of several crates share: a configuration root of its own
+//! for each test process, and writing a program that a test then runs.
+//!
+//! An executable that links this crate gets a new empty `XDG_CONFIG_HOME`
+//! before `main` runs, so no test reads the developer's settings. Every test
+//! target of the workspace links it, and no program that ships does.
 //!
 //! Tests run on threads of one process, and a process that one of them
 //! starts holds a copy of every open file until it runs its own program. On
@@ -14,13 +18,20 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | A written program runs while other threads start processes | concurrency or cancellation | — | `tests/it/main.rs::a_written_program_runs_while_other_threads_start_processes` |
-//! | Writing and copying don't depend on the caller's `PATH` | unit | — | `tests/it/main.rs::a_program_is_written_and_copied_with_an_empty_path` |
+//! | A written program runs while other threads start processes | concurrency or cancellation | — | `tests/it/programs.rs::a_written_program_runs_while_other_threads_start_processes` |
+//! | Writing and copying don't depend on the caller's `PATH` | unit | — | `tests/it/programs.rs::a_program_is_written_and_copied_with_an_empty_path` |
 //! | Seeding a Gradle home copies read-only store files as writable without mutating the store | unit | — | `tests::seeding_copies_read_only_store_as_writable_and_preserves_existing_home` |
+//! | Each test process has an empty configuration root of its own, whatever root its caller has, and removes it at its end | configuration | — | `tests/it/config_home.rs::a_test_process_leaves_the_configuration_root_of_its_caller` |
+//! | A test may give its own executable a configuration root | configuration | — | `tests/it/config_home.rs::a_test_run_again_by_a_test_keeps_the_root_it_is_given` |
+//! | Tools that mise manages keep their versions when the root changes | configuration | — | `config_home::tests::mise_keeps_the_configuration_the_caller_had` |
+
+mod config_home;
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+pub use config_home::TEST_CONFIG_HOME_ENV;
 
 /// Environment variable pointing to a prepared, read-only Gradle store whose
 /// derived caches seed each test's isolated `GRADLE_USER_HOME`.

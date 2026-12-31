@@ -8,6 +8,9 @@ repository.workspace = true
 publish.workspace = true
 description = "Gold test infrastructure for Vlie: the diagnostics gold, the layer gold trees and their one entry point"
 
+[package.metadata.vlie]
+test-tools = ["gold", "jdk"]
+
 [lints]
 workspace = true
 
@@ -25,7 +28,6 @@ vlie-types = { path = "../vlie-types" }
 vlie-vfs = { path = "../vlie-vfs" }
 smol_str = { workspace = true }
 rowan = "0.17"
-la-arena = "0.3"
 parking_lot = { workspace = true }
 expect-test = "1"
 libtest-mimic = "0.8"
@@ -33,4 +35,5 @@ salsa = "0.28"
 serde_json = { workspace = true }
 
 [dev-dependencies]
+vlie-test-support = { path = "../vlie-test-support" }
 tempfile = "3"

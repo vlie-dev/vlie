@@ -2,7 +2,7 @@
 id: SPC-0880
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-31
 states:
   [
     REQ-6951,
@@ -532,8 +532,8 @@ legend (`SPC-0320`) adds the `label` type and the modifiers `smartCast`,
 `mutable`, `extension`, `nullable` and `platformType`, and every client
 that shows semantic tokens declares or maps each of them, with a
 fallback a theme styles and a way for the user to override it.
-`crates/vlie-service/tests/editor_legend.rs` fails when a client lacks a
-legend entry.
+`crates/vlie-service/tests/it/editor_legend.rs` fails when a client
+lacks a legend entry.
 
 | Client             | Where                                                           | Mapping                                                                                                                                                                                                                     | User override                                                      |
 | ------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -600,69 +600,83 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   subdirectory packages.
 - **Monorepo `mise` and CI tool pinning**: Root `mise.toml` runs the
   repository in `mise` monorepo mode (`monorepo_root = true`,
-  `config_roots = ["grammars", "editors/*"]`), holding shared tool pins
-  (`node`, `java`, `kotlin`) while each part's `mise.toml` declares only
-  its own tasks (invocable via `//grammars:<task>`, `//vscode:<task>`,
-  or `ci:*`) and any differing tool versions. `grammars/mise.toml` and
-  `editors/vscode/mise.toml` pin no tools of their own and inherit
-  Node.js, JDK, and Kotlin from root `mise.toml`. The grammar workflow
-  sets `MISE_TASK_RUN_AUTO_INSTALL=false` and installs only the tools
-  its tasks use. The installed-client jobs use pinned `jdx/mise-action`
-  with `install: false`, explicitly install their build and editor
-  tools, and invoke them with `mise exec`. Only the install step
-  receives the job's read-only `GITHUB_TOKEN`, so its GitHub API
-  requests don't draw on the anonymous rate limit. The server under test
-  comes from `.github/workflows/binaries.yml`, which builds it once for
-  the whole run. `.github/workflows/editors.yml` calls one workflow per
-  editor, `editor-<name>.yml`, and all have the same jobs. A `checks`
-  job covers an editor's format, lint, types, unit tests, and package.
-  The Neovim job runs the headless specs against the debug `vlie` and
-  `vlied` on Neovim 0.11.5, the stable release and the nightly build,
-  with pinned nvim-cmp, blink.cmp and nvim-treesitter and the pinned
-  grammars, where a missing tool fails the run. The Java, Kotlin, and
-  Mixed end-to-end jobs open Maven and Gradle projects of that type in
-  the editor against a real server. A job that isn't written yet is a
-  skipped placeholder. VS Code and Neovim have the Java job, and #2248
-  covers their other two and all three of Vim, whose `plugins` job runs
-  ALE and coc.nvim on a project without a build. The jobs of Emacs
-  (#2244), Helix (#2245), Sublime Text (#2246), and Zed (#2247) are
-  placeholders. The `checks` job of VS Code runs its five static and
-  stub-server stages without `mise` and repeats root `mise.toml`'s
-  pinned Node.js version. Its `end-to-end` job uses mise.
-- `.github/workflows/ci.yml` names the editors to check when it calls
-  `editors.yml`. It selects both VS Code and the thin clients, with
-  their ordinary and installed-client checks, on merge groups for
-  changes under `editors/` or `crates/vlie-lsp/`. On pull requests it
-  selects both for changes under `editors/` other than Markdown and for
-  changes to `binaries.yml`, `editors.yml` or an `editor-<name>.yml`,
-  and Vim or Zed for changes to their own directory, their own workflow,
-  or `editors.yml`. A change to `binaries.yml` selects Vim too. On merge
-  groups and Dependabot pull requests, their component-specific filters
-  also select them for shared grammar, specification, tool-pin, and
-  relevant workflow changes. The grammar workflow is selected on merge
-  groups and Dependabot pull requests for changes to `grammars/`,
-  `mise.toml`, or its own or the CI workflow file (`REQ-9988`). The Zed
-  check runs for changes to `editors/zed/`, `grammars/tree-sitter/`,
-  `cargo xtask check-zed`, the root `mise.toml`, `Cargo.toml` and
-  `rust-toolchain.toml`, this specification, `SPC-0888`, and
-  `.github/workflows/{ci,editors,editor-zed,release}.yml`.
+  `config_roots = ["grammars", "editors/*", "tests/toolchains/*"]`),
+  holding shared tool pins (`node`, `java`, `kotlin`) while each part's
+  `mise.toml` declares only its own tasks (invocable via
+  `//grammars:<task>`, `//vscode:<task>`, or `ci:*`) and any differing
+  tool versions. `grammars/mise.toml` and `editors/vscode/mise.toml` pin
+  no tools of their own and inherit Node.js, JDK, and Kotlin from root
+  `mise.toml`.
+
+  Each editor's `mise.toml` pins the editor its checks run: Neovim's
+  oldest supported release (0.11.5) and its stable one (0.12.7), Vim,
+  Emacs, and Helix. `editors/sublime/mise.toml` pins Python, which no
+  other part uses. `.github/actions/setup-editor` puts a pinned editor
+  on the `PATH` and names it in the runner's global `mise`
+  configuration, so `mise exec` runs it in any folder. It restores it
+  from a cache whose key holds the pins, the lock file, and the runner
+  image, so a run with a full cache downloads none of it. A release job
+  sets `cache: false` and neither restores nor saves one, and the
+  nightly build of Neovim is never cached. Each download has a time
+  limit and three attempts, and a job whose attempts all fail names the
+  download. One job saves each cache, on `main` only:
+  `editor-emacs.yml`, the `plugins` job of `editor-vim.yml`, and the
+  oldest leg of `editor-neovim.yml`.
+
+  `.github/workflows/editors.yml` calls one workflow per editor,
+  `editor-<name>.yml`, and all have the same jobs. The jobs run the
+  `mise` tasks of the editor's folder. A `checks` job covers an editor's
+  format, lint, types, unit tests, and package. The Neovim job runs the
+  headless specs against the debug `vlie` and `vlied` on the oldest and
+  the stable release, with pinned nvim-cmp, blink.cmp and
+  nvim-treesitter and the pinned grammars, where a missing tool fails
+  the run. The input `neovim-nightly`, which only `nightly.yml` sets,
+  adds the nightly build, which has no version to pin. VS Code, Neovim,
+  and Vim start a server, which `binaries.yml` builds once for the whole
+  run. Emacs runs against a stand-in for the server, and Helix, Sublime
+  Text, and Zed start none, so these four need no build of it. The Java,
+  Kotlin, and Mixed end-to-end jobs open Maven and Gradle projects of
+  that type in the editor against a real server. A job that isn't
+  written yet is a skipped placeholder. VS Code and Neovim have the Java
+  job. Their other two are placeholders, as are all three of Vim, Emacs,
+  Helix, Sublime Text, and Zed. The `plugins` job of Vim runs ALE and
+  coc.nvim on a project without a build.
+
+  A grammar job installs what its task uses: the JDK and kotlinc for the
+  corpus compilation, and Node.js with the npm tools for the others.
+
+- **Selection:** `ChangeScope::classify` in
+  `crates/vlie-xtask/src/verify/scope.rs` decides which editors a change
+  is checked in, for `ci.yml` and for `cargo xtask verify` (`REQ-9988`).
+  A change runs the checks of an editor, with its installed-client
+  checks, when it touches that editor's folder, its workflow, or a file
+  that only its checks read, such as `SPC-0888` and `Cargo.toml` for
+  Zed. Every editor is checked after a change to `crates/vlie-lsp/`, to
+  a file under `editors/` that no editor owns, to the tests in
+  `crates/vlie-xtask/src/editor_test/`, to `mise.toml` or its lock file,
+  to a shared action, to `ci.yml`, `binaries.yml` or `editors.yml`, and
+  to this specification. Markdown selects an editor only under
+  `editors/vscode/`, whose package ships it. The same rules hold for a
+  pull request and for the merge queue. The grammar workflow runs for
+  changes to `grammars/` and to what its jobs read.
 
 ### Installed-client end-to-end checks
 
 The `end-to-end` jobs of `.github/workflows/editor-vscode.yml` and
-`editor-neovim.yml` take the release-profile `vlie` and `vlied` from
-`binaries.yml` and run on Linux through the required CI workflow for
-pull requests and merge groups touching `editors/` or
-`crates/vlie-lsp/`, and on Linux, macOS, and Windows nightly. Manual
-dispatch selects one runner, Linux by default, or all three. Both open
-fresh copies of the Maven and Gradle projects in
-`editors/vscode/test/e2e/`. Each has a pinned Commons Lang dependency
-and one deliberate Java type mismatch. Maven and Gradle use the mise
-pins and the prepared local Maven repository. The Maven invocation is
-offline during the editor scenarios, and Gradle resolves offline from
-Maven Local. Linux jobs restore shared Rust dependency and Maven
-repository caches, which main runs populate. macOS and Windows jobs
-prepare the repository and build their tooling without Actions caches.
+`editor-neovim.yml` take `vlie` and `vlied` from `binaries.yml`. The
+required CI workflow runs them on Linux with a debug build for a change
+that selects the editor, and the nightly run on Linux, macOS, and
+Windows with a release build. Manual dispatch selects one runner, Linux
+by default, or all three. Both open fresh copies of the Maven and Gradle
+projects in `editors/vscode/test/e2e/`. Each has a pinned Commons Lang
+dependency and one deliberate Java type mismatch. Maven and Gradle use
+the mise pins and the prepared local Maven repository. The Maven
+invocation is offline during the editor scenarios, and Gradle resolves
+offline from Maven Local. Linux jobs restore the Maven repository from a
+cache that the VS Code job saves on `main`. macOS and Windows jobs
+prepare the repository without it. Every job takes `xtask` from
+`setup-xtask`, and the local packager runs the one that `VLIE_XTASK`
+names.
 
 VS Code installs a local VSIX that bundles both binaries in an isolated
 extension directory, accepts workspace trust and the first-sync
@@ -728,8 +742,8 @@ to the file `GITHUB_ENV` names, so the server's own Maven runs stay
 offline. With `--model-project` it prepares a copy of that
 mixed-language project instead: it always warms the sync goals, runs
 them offline, and exports nothing. `neovim-e2e` reads `VLIE_E2E_BINARY`
-and `VLIE_E2E_FIXTURES`. The release acceptance job builds `xtask`
-before it isolates `HOME` and runs that binary.
+and `VLIE_E2E_FIXTURES`. The release acceptance job downloads the
+`xtask` of its run before it isolates `HOME` and runs that binary.
 
 The Sublime Text test stays a Python script, because Sublime Text runs
 the package's `plugin.py` in the interpreter it brings, and the test

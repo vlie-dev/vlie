@@ -900,7 +900,7 @@ location holds.
 - tests: [tests/diagnostics/java/25-modules/FileNotOnSourcePath.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_own_source_path.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_sibling_source_path_negative.java,
-  crates/vlie-workspace/tests/source_paths.rs,
+  crates/vlie-workspace/tests/it/source_paths.rs,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_compiled_descriptor.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_descriptor_below_root_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_mixed_scope_negative.java,

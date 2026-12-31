@@ -24,7 +24,7 @@ import {
 
 import { useReleaseXtask } from "./release-xtask.ts";
 
-useReleaseXtask(true);
+const builtXtask = useReleaseXtask(true);
 
 const root = join(import.meta.dirname, "..");
 
@@ -183,42 +183,50 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
     }
   }, 120_000);
 
-  it("generates notices offline for a freshly built server", () => {
-    const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
-    const { server, notices: adjacentNotices } = stageServer(out);
-    const platform = localPlatform(
-      process.platform,
-      process.arch,
-      existsSync("/etc/alpine-release"),
-    );
-    const mise = join(out, "mise");
-    writeFileSync(
-      mise,
-      `#!/bin/sh
+  it.each([
+    ["the xtask that Cargo builds", "", "cargo --locked xtask"],
+    ["the xtask that VLIE_XTASK names", builtXtask, builtXtask],
+  ])(
+    "generates notices offline for a freshly built server with %s",
+    (_, named, command) => {
+      const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
+      const { server, notices: adjacentNotices } = stageServer(out);
+      const platform = localPlatform(
+        process.platform,
+        process.arch,
+        existsSync("/etc/alpine-release"),
+      );
+      const mise = join(out, "mise");
+      writeFileSync(
+        mise,
+        `#!/bin/sh
 set -eu
 test "$MISE_EXEC_AUTO_INSTALL" = false
 test "$MISE_OFFLINE" = true
 test "$MISE_ACTIVATE_AGGRESSIVE" = true
 test "$CARGO_NET_OFFLINE" = true
-test "$*" = "exec github:EmbarkStudios/cargo-about -- cargo --locked xtask server-notices --offline --target ${rustTarget(platform)}"
+test "$*" = "exec github:EmbarkStudios/cargo-about -- ${command} server-notices --offline --target ${rustTarget(platform)}"
 printf 'generated notices\n'
 `,
-      { mode: 0o755 },
-    );
-    const result = run(["--server", server, "--out", out], {
-      ...process.env,
-      PATH: [out, process.env.PATH].join(delimiter),
-    });
-    expect(result.status, result.stderr).toBe(0);
-    const packageFile = join(out, localPackageName(vlieVersion, platform));
-    expect(
-      execFileSync("unzip", ["-p", packageFile, "extension/server/THIRD-PARTY-NOTICES.txt"], {
-        encoding: "utf8",
-      }),
-    ).toBe("generated notices\n");
-    expect(existsSync(adjacentNotices)).toBe(false);
-    expect(existsSync(join(root, "server"))).toBe(false);
-  }, 120_000);
+        { mode: 0o755 },
+      );
+      const result = run(["--server", server, "--out", out], {
+        ...process.env,
+        VLIE_XTASK: named,
+        PATH: [out, process.env.PATH].join(delimiter),
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const packageFile = join(out, localPackageName(vlieVersion, platform));
+      expect(
+        execFileSync("unzip", ["-p", packageFile, "extension/server/THIRD-PARTY-NOTICES.txt"], {
+          encoding: "utf8",
+        }),
+      ).toBe("generated notices\n");
+      expect(existsSync(adjacentNotices)).toBe(false);
+      expect(existsSync(join(root, "server"))).toBe(false);
+    },
+    120_000,
+  );
 
   it("rejects a sibling from another build", () => {
     const out = mkdtempSync(join(tmpdir(), "vlie-local-"));

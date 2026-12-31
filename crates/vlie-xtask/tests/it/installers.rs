@@ -5,6 +5,11 @@
 
 #![cfg(unix)]
 
+mod channels;
+mod environment;
+mod smoke;
+mod workflows;
+
 use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsString;
@@ -31,6 +36,10 @@ struct InstallerFixture {
     bin: PathBuf,
     assets: PathBuf,
     destination: PathBuf,
+    /// The release list that the GitHub API stand-in answers with.
+    feed: PathBuf,
+    /// Every request and `gh` command, one per line.
+    log: PathBuf,
     archive: PathBuf,
     archive_platform: String,
     env: BTreeMap<String, OsString>,
@@ -94,10 +103,18 @@ exec /bin/mv "$@"
             &wrapper,
             r#"
 function Invoke-RestMethod {
-    [pscustomobject]@{ tag_name = 'v1.2.3' }
+    param($Uri, $Headers, $MaximumRedirection)
+    Add-Content -LiteralPath $env:LOG -Value $Uri
+    if ($Headers) {
+        $follows = if ($MaximumRedirection -eq 0) { 'no redirect' } else { 'redirects' }
+        Add-Content -LiteralPath $env:LOG -Value "sent $($Headers.Authorization) to $Uri, following $follows"
+        if ($env:TOKEN_STATUS -and $env:TOKEN_STATUS -ne '200') { throw "status $env:TOKEN_STATUS" }
+    }
+    Get-Content -LiteralPath $env:FEED -Raw | ConvertFrom-Json
 }
 function Invoke-WebRequest {
     param($Uri, $OutFile)
+    Add-Content -LiteralPath $env:LOG -Value $Uri
     Microsoft.PowerShell.Management\Copy-Item -LiteralPath (Join-Path $env:ASSETS ($Uri -split '/')[-1]) -Destination $OutFile
 }
 function Copy-Item {
@@ -148,47 +165,70 @@ function Move-Item {
         env_map.insert("GH_TOKEN".to_owned(), OsString::from("fixture"));
         env_map.insert("ASSETS".to_owned(), assets.as_os_str().to_owned());
         env_map.remove("GITHUB_TOKEN");
+        let feed = root.join("releases.json");
+        fs::write(&feed, r#"[{"tag_name":"v1.2.3","draft":false}]"#)?;
+        env_map.insert("FEED".to_owned(), feed.as_os_str().to_owned());
+        let log = root.join("requests.log");
+        fs::write(&log, "")?;
+        env_map.insert("LOG".to_owned(), log.as_os_str().to_owned());
+        // PowerShell then reports an error without color codes.
+        env_map.insert("NO_COLOR".to_owned(), OsString::from("1"));
 
-        let archive = assets.join(format!("vlie-1.2.3-{archive_platform}.tar.gz"));
-        let client_body = b"#!/bin/sh\nif [ \"${2:-}\" = \"--json\" ]; then echo '{\"build_id\":\"fixture-build\"}'; else echo 'vlie 1.2.3'; fi\n";
-        let engine_body = b"#!/bin/sh\nif [ \"${1:-}\" = \"--build-id\" ]; then echo 'fixture-build'; else echo 'vlie 1.2.3'; fi\n";
-        write_tar_gz(
-            &archive,
-            &[("vlie", client_body, 0o755), ("vlied", engine_body, 0o755)],
-        )?;
-        let digest = sha256_hex(&archive)?;
-        let archive_name = archive
-            .file_name()
-            .and_then(|n| n.to_str())
-            .context("archive file name")?;
-        fs::write(
-            assets.join("SHA256SUMS"),
-            format!("{digest}  {archive_name}\n"),
-        )?;
-
-        let fixture = Self {
+        let mut fixture = Self {
             _temp: temp,
             root,
             bin,
             assets,
             destination,
-            archive,
+            feed,
+            log,
+            archive: PathBuf::new(),
             archive_platform: archive_platform.to_owned(),
             env: env_map,
             flavor,
         };
+        fixture.publish("1.2.3")?;
+        // The status that GitHub answers a call with a token with is
+        // `TOKEN_STATUS`. A redirect has a body, and `-f` accepts it.
         fixture.stub(
             "curl",
             r#"
-case "$2" in
-    *api.github.com*) printf '{\n "tag_name": "v1.2.3"\n}\n' ;;
-    *) cp "$ASSETS/${2##*/}" "$4" ;;
+url="" out="" sent="" format="" follows="no redirect" curlrc="the user's configuration"
+if [ "$1" = -q ]; then curlrc="no configuration"; shift; fi
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -o) out=$2; shift 2 ;;
+        -w) format=$2; shift 2 ;;
+        --config)
+            while IFS= read -r line; do sent="$sent${line#header = }"; done
+            shift 2 ;;
+        --no-location) follows="no redirect"; shift ;;
+        --location* | -[!-]*L*) follows=redirects; shift ;;
+        -*) shift ;;
+        *) url=$1; shift ;;
+    esac
+done
+echo "$url" >> "$LOG"
+if [ -n "$sent" ]; then
+    sent=${sent#\"Authorization: }
+    echo "sent ${sent%\"} to $url, following $follows and $curlrc" >> "$LOG"
+    case "${TOKEN_STATUS:-200}" in
+        200) ;;
+        3*) echo '{"message":"Moved Permanently"}' > "$out"; printf %s "$TOKEN_STATUS"; exit 0 ;;
+        *) printf %s "$TOKEN_STATUS"; exit 22 ;;
+    esac
+fi
+case "$url" in
+    *api.github.com*) cp "$FEED" "$out" ;;
+    *) cp "$ASSETS/${url##*/}" "$out" ;;
 esac
+if [ -n "$format" ]; then printf 200; fi
 "#,
         )?;
         fixture.stub(
             "gh",
             r#"
+echo "$*" >> "$LOG"
 case "$1" in
     --version) echo "gh version ${GH_VERSION:-2.108.0}" ;;
     auth) test "${GH_UNAUTHENTICATED:-}" != yes ;;
@@ -201,6 +241,36 @@ esac
         Ok(fixture)
     }
 
+    /// Make the archive of `version` the only asset, with its checksum.
+    fn publish(&mut self, version: &str) -> Result<()> {
+        if self.archive.is_file() {
+            fs::remove_file(&self.archive)?;
+        }
+        let name = format!("vlie-{version}-{}.tar.gz", self.archive_platform);
+        self.archive = self.assets.join(&name);
+        let client = format!(
+            "#!/bin/sh\nif [ \"${{2:-}}\" = \"--json\" ]; then \
+             echo '{{\"build_id\":\"fixture-build\"}}'; else echo 'vlie {version}'; fi\n"
+        );
+        let engine = format!(
+            "#!/bin/sh\nif [ \"${{1:-}}\" = \"--build-id\" ]; then \
+             echo 'fixture-build'; else echo 'vlie {version}'; fi\n"
+        );
+        write_tar_gz(
+            &self.archive,
+            &[
+                ("vlie", client.as_bytes(), 0o755),
+                ("vlied", engine.as_bytes(), 0o755),
+            ],
+        )?;
+        let digest = sha256_hex(&self.archive)?;
+        fs::write(
+            self.assets.join("SHA256SUMS"),
+            format!("{digest}  {name}\n"),
+        )?;
+        Ok(())
+    }
+
     fn stub(&self, name: &str, body: &str) -> Result<()> {
         let script = self.bin.join(name);
         write_executable(&script, format!("#!/bin/sh\nset -eu\n{body}\n"))?;
@@ -208,6 +278,16 @@ esac
     }
 
     fn install(&self, args: &[&str]) -> Result<Output> {
+        let mut cmd = self.installer()?;
+        Ok(cmd
+            .arg("--dir")
+            .arg(&self.destination)
+            .args(args)
+            .output()?)
+    }
+
+    /// The installer in the fixture's environment, with no argument yet.
+    fn installer(&self) -> Result<Command> {
         let mut cmd = match &self.flavor {
             Flavor::Shell => {
                 let mut c = Command::new("sh");
@@ -220,13 +300,8 @@ esac
                 c
             }
         };
-        Ok(cmd
-            .arg("--dir")
-            .arg(&self.destination)
-            .args(args)
-            .env_clear()
-            .envs(&self.env)
-            .output()?)
+        cmd.env_clear().envs(&self.env);
+        Ok(cmd)
     }
 }
 
@@ -587,198 +662,5 @@ fn installers_powershell_local_candidate_install_checks_checksum_and_installs_pa
         let out = Command::new(destination.join(name)).output()?;
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "vlie 1.2.3");
     }
-    Ok(())
-}
-
-#[test]
-fn installers_xtask_installer_smoke_local_checks_install_reinstall_and_corruption() -> Result<()> {
-    let f = InstallerFixture::new_shell()?;
-    vlie_test_support::copy_executable(
-        repo_root()?.join("install.sh"),
-        f.assets.join("install.sh"),
-    )?;
-    // Preparation runs offline with --assets and must not need gh or curl.
-    f.stub("gh", "exit 1")?;
-    f.stub("curl", "exit 1")?;
-    let res = Command::new(crate::xtask())
-        .args(["installer-smoke", "--assets"])
-        .arg(&f.assets)
-        .arg("1.2.3")
-        .env_clear()
-        .envs(&f.env)
-        .output()?;
-    assert!(
-        res.status.success(),
-        "stdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&res.stdout),
-        String::from_utf8_lossy(&res.stderr)
-    );
-    Ok(())
-}
-
-#[test]
-fn installers_xtask_installer_smoke_draft_verifies_download_attestation_and_version() -> Result<()>
-{
-    let f = InstallerFixture::new_shell()?;
-    vlie_test_support::copy_executable(
-        repo_root()?.join("install.sh"),
-        f.assets.join("install.sh"),
-    )?;
-    let gh_log = f.root.join("gh.log");
-    f.stub(
-        "gh",
-        &format!(
-            r#"
-echo "$*" >> "{}"
-case "$1" in
-    --version) echo "gh version 2.108.0" ;;
-    auth) exit 0 ;;
-    release)
-        pattern=""; dir=""
-        while [ "$#" -gt 0 ]; do
-            case "$1" in
-                --pattern) pattern="$2"; shift 2 ;;
-                --dir) dir="$2"; shift 2 ;;
-                *) shift ;;
-            esac
-        done
-        cp "$ASSETS/$pattern" "$dir/$pattern" ;;
-    attestation) exit 0 ;;
-    *) exit 1 ;;
-esac
-"#,
-            gh_log.display()
-        ),
-    )?;
-    let res = Command::new(crate::xtask())
-        .args(["installer-smoke", "1.2.3"])
-        .env_clear()
-        .envs(&f.env)
-        .output()?;
-    assert!(
-        res.status.success(),
-        "stdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&res.stdout),
-        String::from_utf8_lossy(&res.stderr)
-    );
-    let log = fs::read_to_string(&gh_log)?;
-    assert!(log.contains("release download v1.2.3"), "{log}");
-    assert!(log.contains("attestation verify"), "{log}");
-    Ok(())
-}
-
-fn run_local_installer_smoke_with_stub_installer(installer_body: &str) -> Result<Output> {
-    let f = InstallerFixture::new_shell()?;
-    write_executable(f.assets.join("install.sh"), installer_body)?;
-    Ok(Command::new(crate::xtask())
-        .args(["installer-smoke", "--assets"])
-        .arg(&f.assets)
-        .arg("1.2.3")
-        .env_clear()
-        .envs(&f.env)
-        .output()?)
-}
-
-#[test]
-fn installers_xtask_installer_smoke_refuses_accepted_corrupted_archive() -> Result<()> {
-    let res = run_local_installer_smoke_with_stub_installer(
-        r#"#!/bin/sh
-set -eu
-dir=""
-while [ "$#" -gt 0 ]; do
-    case "$1" in --dir) dir="$2"; shift 2 ;; *) shift ;; esac
-done
-mkdir -p "$dir"
-printf '#!/bin/sh\nif [ "${2:-}" = "--json" ]; then echo '\''{"build_id":"fixture-build"}'\''; else echo "vlie 1.2.3"; fi\n' > "$dir/vlie"
-printf '#!/bin/sh\necho "fixture-build"\n' > "$dir/vlied"
-chmod +x "$dir/vlie" "$dir/vlied"
-"#,
-    )?;
-    assert!(!res.status.success());
-    let stderr = String::from_utf8_lossy(&res.stderr);
-    assert!(
-        stderr.contains("Corrupted archive was accepted"),
-        "{stderr}"
-    );
-    Ok(())
-}
-
-#[test]
-fn installers_xtask_installer_smoke_refuses_mismatched_build_ids() -> Result<()> {
-    let res = run_local_installer_smoke_with_stub_installer(
-        r#"#!/bin/sh
-set -eu
-dir=""
-while [ "$#" -gt 0 ]; do
-    case "$1" in --dir) dir="$2"; shift 2 ;; *) shift ;; esac
-done
-mkdir -p "$dir"
-printf '#!/bin/sh\nif [ "${2:-}" = "--json" ]; then echo '\''{"build_id":"AAA"}'\''; else echo "vlie 1.2.3"; fi\n' > "$dir/vlie"
-printf '#!/bin/sh\necho "BBB"\n' > "$dir/vlied"
-chmod +x "$dir/vlie" "$dir/vlied"
-"#,
-    )?;
-    assert!(!res.status.success());
-    let stderr = String::from_utf8_lossy(&res.stderr);
-    assert!(
-        stderr.contains("installed build IDs differ")
-            && stderr.contains("AAA")
-            && stderr.contains("BBB"),
-        "{stderr}"
-    );
-    Ok(())
-}
-
-#[test]
-fn installers_xtask_installer_smoke_refuses_wrong_installed_version() -> Result<()> {
-    let res = run_local_installer_smoke_with_stub_installer(
-        r#"#!/bin/sh
-set -eu
-dir=""
-while [ "$#" -gt 0 ]; do
-    case "$1" in --dir) dir="$2"; shift 2 ;; *) shift ;; esac
-done
-mkdir -p "$dir"
-for name in vlie vlied; do
-    printf '#!/bin/sh\necho "vlie 9.9.9"\n' > "$dir/$name"
-    chmod +x "$dir/$name"
-done
-"#,
-    )?;
-    assert!(!res.status.success());
-    let stderr = String::from_utf8_lossy(&res.stderr);
-    assert!(stderr.contains("vlie 9.9.9"), "{stderr}");
-    Ok(())
-}
-
-#[test]
-fn installers_xtask_installer_smoke_refuses_pair_mutation_on_failed_install() -> Result<()> {
-    let res = run_local_installer_smoke_with_stub_installer(
-        r#"#!/bin/sh
-set -eu
-dir=""
-while [ "$#" -gt 0 ]; do
-    case "$1" in --dir) dir="$2"; shift 2 ;; *) shift ;; esac
-done
-mkdir -p "$dir"
-if [ -f "$dir/vlie" ] && [ -f "$dir/reinstalled" ]; then
-    printf 'tampered' > "$dir/vlie"
-    echo "does not match SHA256SUMS" >&2
-    exit 1
-fi
-if [ -f "$dir/vlie" ]; then
-    : > "$dir/reinstalled"
-fi
-printf '#!/bin/sh\nif [ "${2:-}" = "--json" ]; then echo '\''{"build_id":"fixture-build"}'\''; else echo "vlie 1.2.3"; fi\n' > "$dir/vlie"
-printf '#!/bin/sh\necho "fixture-build"\n' > "$dir/vlied"
-chmod +x "$dir/vlie" "$dir/vlied"
-"#,
-    )?;
-    assert!(!res.status.success());
-    let stderr = String::from_utf8_lossy(&res.stderr);
-    assert!(
-        stderr.contains("Failed install changed the pair"),
-        "{stderr}"
-    );
     Ok(())
 }

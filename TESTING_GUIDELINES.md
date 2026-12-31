@@ -33,10 +33,16 @@ can carry a compiler verdict and a source inside a Rust string can't.
 | ---------------- | ----------------------------------------------------------- |
 | Gold fixture     | `tests/diagnostics/` or `tests/layers/` at the workspace    |
 | Unit test        | Inline `#[cfg(test)] mod tests` at the bottom of the source |
-| Integration test | `tests/<feature>.rs` at the crate root                      |
+| Integration test | A module of `tests/it/main.rs`, the one binary of a crate   |
 | Inline snapshot  | `expect_test` in the test that owns it                      |
 
 Keep no separate test files under `src/`.
+
+A new integration test file is `tests/it/<feature>.rs` with its `mod`
+line in `tests/it/main.rs`. A file stays a binary of its own, and says
+why in its comment, only when another test in its process would change
+its result: it reads process-wide counters, sets a process-wide hook or
+policy, has its own global allocator, or runs its own harness.
 
 ## What a fixture states
 
@@ -253,8 +259,7 @@ same change.
   `full_pipeline`, which runs one Java or Kotlin file through the whole
   analysis driver (REQ-9892). Run any of them locally with
   `cargo +nightly fuzz run <target>`. `fuzz.yml` runs each for an hour
-  at night, and `extension_manifest` also runs for 30 seconds for
-  changes to the extension engine.
+  at night, and no pull request or merge queue run fuzzes.
   [CONTRIBUTING.md](CONTRIBUTING.md#fuzzing) shows how to reproduce a CI
   run with the pinned tools. Land each crash as a property test case or
   a gold fixture before fixing it (#83). A new target gets a matrix
@@ -301,11 +306,15 @@ same change.
   `PATH` or a common install root holds
   (`crates/vlie-stubs/src/kotlin_stdlib.rs`). A local result matches
   CI's only with the same jar.
-- Cargo and nextest test executables run with a temporary per-process
-  `XDG_CONFIG_HOME` through the target runner in `.cargo/config.toml`.
-  Tests that need particular user settings may supply their own root to
-  a child process. The direct gold binaries and CI doctests also receive
-  an isolated configuration root.
+- Every test process gets a new empty `XDG_CONFIG_HOME` before `main`,
+  whatever root its caller has, and removes it when it ends.
+  `vlie-test-support` does this inside the process, so it also holds for
+  a test binary started by hand and a nextest archive. Each test target
+  links the crate with `use vlie_test_support as _;` in its root file,
+  with `#[cfg(test)]` above it in `src/`, and a documentation example
+  that runs hides the same line behind `#`. The `config_isolation` meta
+  test names a target that lacks it. A test that needs particular user
+  settings gives a child process its own root.
 - Run one `cargo test` or `cargo nextest` invocation at a time, because
   they contend for one build lock and target directory.
 - When the owner asks for a full local run, or a CI failure needs one to
@@ -454,7 +463,7 @@ shows both.
   benchmarks locally. Nightly runs check the fixed reference workspace
   memory gate and the LSP latency and editing-session memory gate
   (`SPC-0830`). Run the `vlie check` timing on the eight-project
-  multilingual probe set with `mise run bench-check`, which saves its
+  multilingual probe set with `mise run bench:check`, which saves its
   figures under `target/bench/`.
 - If a performance change alters documented behavior, update the
   specification in the same pull request.

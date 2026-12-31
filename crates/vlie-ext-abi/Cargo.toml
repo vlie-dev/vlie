@@ -17,5 +17,6 @@ smol_str = { workspace = true }
 thiserror = "2"
 
 [dev-dependencies]
+vlie-test-support = { path = "../vlie-test-support" }
 syn = { version = "2", features = ["full"] }
 wit-parser = { version = "0.264", default-features = false, features = ["std"] }

@@ -148,7 +148,7 @@ default-run = "vlie"
 
 # What the tests start: CI installs it in this crate's job only.
 [package.metadata.vlie]
-test-tools = ["gradle", "kotlinc", "maven"]
+test-tools = ["gradle", "jdk", "kotlinc", "maven"]
 test-binaries = ["vlied"]
 
 [[bin]]
@@ -211,7 +211,6 @@ vlie-workspace = { path = "crates/vlie-workspace" }
 heed = { version = "0.23.1", default-features = false }
 # The workspace benchmark test names the store format directory.
 vlie-store = { path = "crates/vlie-store" }
-parking_lot = { workspace = true }
 pulldown-cmark = { workspace = true }
 # The IPC protocol test reads the message types out of the sources.
 proptest = "1"

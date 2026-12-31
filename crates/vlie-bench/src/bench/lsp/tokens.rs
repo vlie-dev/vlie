@@ -19,8 +19,9 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 use super::sources::source_files;
-use super::{REQUEST_TIMEOUT, file_uri};
+use super::{REQUEST_TIMEOUT, file_uri, readiness};
 use crate::bench::budgets::Budget as Threshold;
+use crate::bench::record::Bound;
 use crate::lsp_client::Client;
 
 /// The line count a measured file is chosen by, and how far from it a file
@@ -46,27 +47,18 @@ pub(super) const DELTA_WARM: &str = "semanticTokens/full/delta, warm";
 const RANGE_COLD: &str = "semanticTokens/range, cold";
 const RANGE_WARM: &str = "semanticTokens/range, warm";
 
-/// Every row measured, with its budget at p95 in seconds, if it has one:
-/// REQ-1380's for a cold full request, REQ-8385's for its computation,
-/// REQ-1381's for a cached delta.
-pub(super) const ROWS: &[(&str, Option<f64>)] = &[
-    (FULL_COLD, Some(Threshold::ColdFullTokens.seconds())),
-    (COMPUTE_COLD, Some(Threshold::SemanticTokens.seconds())),
+/// Every row measured, with its budget at p95, if it has one: REQ-1380's for
+/// a cold full request, REQ-8385's for its computation, REQ-1381's for a
+/// cached delta.
+pub(super) const ROWS: &[(&str, Option<Bound>)] = &[
+    (FULL_COLD, Some(Threshold::ColdFullTokens.bound())),
+    (COMPUTE_COLD, Some(Threshold::SemanticTokens.bound())),
     (FULL_WARM, None),
     (DELTA_COLD, None),
-    (DELTA_WARM, Some(Threshold::CachedDeltaTokens.seconds())),
+    (DELTA_WARM, Some(Threshold::CachedDeltaTokens.bound())),
     (RANGE_COLD, None),
     (RANGE_WARM, None),
 ];
-
-/// Computation must stay strictly below its budget; latency includes its bound.
-pub(super) fn over(row: &str, p95: f64, limit: f64) -> bool {
-    if row == COMPUTE_COLD {
-        p95 >= limit
-    } else {
-        p95 > limit
-    }
-}
 
 /// Each row's latencies in seconds.
 pub(super) type Samples = Vec<(&'static str, f64)>;
@@ -151,7 +143,8 @@ struct Document<'a> {
 
 impl Document<'_> {
     /// Type a space in the middle of the file, or delete it again, and wait
-    /// for the diagnostics of the new text, so the file is analyzed.
+    /// for the diagnostics of the new text, so the file is analyzed. A pull
+    /// that the server cancels for a newer revision is sent again.
     fn edit(&mut self) -> Result<()> {
         let start = json!({"line": self.line, "character": 0});
         let (end, text) = if self.edited {
@@ -164,7 +157,8 @@ impl Document<'_> {
             json!([{"range": {"start": start, "end": end}, "text": text}]),
         )?;
         self.edited = !self.edited;
-        self.request("textDocument/diagnostic", json!({}))?;
+        readiness(self.client, &self.uri, REQUEST_TIMEOUT)
+            .context("textDocument/diagnostic answered with an error")?;
         Ok(())
     }
 
@@ -255,6 +249,8 @@ mod tests {
     #[derive(Copy, Clone)]
     enum Fault {
         None,
+        /// The first diagnostics are cancelled for a newer revision.
+        Cancelled,
         /// An error reply to this method.
         Error(&'static str),
         /// This result for this method.
@@ -307,6 +303,7 @@ mod tests {
         std::thread::spawn(move || {
             let mut input = BufReader::new(stream.try_clone().unwrap());
             let mut answered = 0;
+            let mut cancels = matches!(fault, Fault::Cancelled);
             while let Some(message) = read(&mut input) {
                 let _ = log.send(message.clone());
                 if message["id"].is_null() {
@@ -326,6 +323,11 @@ mod tests {
                 };
                 let mut reply = json!({"jsonrpc": "2.0", "id": message["id"], "result": result});
                 match fault {
+                    Fault::Cancelled if diagnostic && cancels => {
+                        cancels = false;
+                        reply = json!({"jsonrpc": "2.0", "id": message["id"],
+                            "error": {"code": -32802, "message": "a newer revision"}});
+                    }
                     Fault::Error(failing) if failing == method => {
                         reply = json!({"jsonrpc": "2.0", "id": message["id"],
                             "error": {"code": -32603, "message": "failed"}});
@@ -457,6 +459,29 @@ mod tests {
                     last_tokens = answered.to_string();
                 }
             }
+        }
+    }
+
+    /// Diagnostics that a newer revision cancelled are pulled again before the
+    /// first request is timed.
+    #[test]
+    fn a_cancelled_pull_is_sent_again() {
+        for language in ["java", "kt"] {
+            let (samples, log) = run(language, Fault::Cancelled, 1);
+            assert_eq!(samples.unwrap().len(), ROWS.len());
+            let methods: Vec<&str> = log[1..5]
+                .iter()
+                .filter_map(|message| message["method"].as_str())
+                .collect();
+            assert_eq!(
+                methods,
+                [
+                    "textDocument/didChange",
+                    "textDocument/diagnostic",
+                    "textDocument/diagnostic",
+                    "textDocument/semanticTokens/full"
+                ]
+            );
         }
     }
 

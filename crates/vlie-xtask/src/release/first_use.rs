@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::ffi::{OsStr, OsString};
+use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Read, Seek, Write};
 use std::os::unix::fs::DirBuilderExt;
@@ -23,6 +24,7 @@ use url::Url;
 
 use super::server::{Framing, JsonRpcServer};
 use super::{canonical_path, copy_dir_all, signal_group};
+use crate::actions;
 use crate::workspace::workspace_root;
 
 #[cfg(test)]
@@ -542,13 +544,36 @@ fn trial(input: &Trial<'_>, report: &mut Value) -> Result<()> {
     validate(report)
 }
 
+/// Measures every trial, and passes the summary of those that ran to
+/// `summarize`, also when one of them failed.
 fn report_rows(
     args: &FirstUseArgs,
     fixtures: &Path,
+    measure: impl FnMut(&Trial<'_>, &mut Value) -> Result<()>,
+    summarize: impl FnOnce(&str) -> Result<()>,
+) -> Result<()> {
+    let mut reports = Vec::new();
+    let measured = measure_rows(args, fixtures, measure, &mut reports);
+    let summarized = if reports.is_empty() {
+        Ok(())
+    } else {
+        summarize(&markdown(&reports))
+    };
+    measured?;
+    ensure!(
+        reports.iter().all(|report| report.get("error").is_none()),
+        "first-use benchmark failed; see report"
+    );
+    summarized
+}
+
+fn measure_rows(
+    args: &FirstUseArgs,
+    fixtures: &Path,
     mut measure: impl FnMut(&Trial<'_>, &mut Value) -> Result<()>,
+    reports: &mut Vec<Value>,
 ) -> Result<()> {
     let assets = canonical_path(&args.assets)?;
-    let mut reports = Vec::new();
     for name in PROJECTS {
         let temporary = tempfile::Builder::new()
             .prefix("vlie-first-use-")
@@ -582,7 +607,7 @@ fn report_rows(
             }
             writeln!(io::stdout(), "{report}")?;
             reports.push(report);
-            fs::write(&args.report, serde_json::to_string_pretty(&reports)? + "\n")?;
+            fs::write(&args.report, serde_json::to_string_pretty(reports)? + "\n")?;
         }
         if let Err(error) = temporary.close() {
             let report = reports.last_mut().context("missing trial report")?;
@@ -590,16 +615,65 @@ fn report_rows(
             if report.get("error").is_none() {
                 report["error"] = json!("trial directory cleanup failed");
             }
-            fs::write(&args.report, serde_json::to_string_pretty(&reports)? + "\n")?;
+            fs::write(&args.report, serde_json::to_string_pretty(reports)? + "\n")?;
         }
     }
-    ensure!(
-        reports.iter().all(|report| report.get("error").is_none()),
-        "first-use benchmark failed; see report"
-    );
     Ok(())
 }
 
+/// The trials as a table, and below it the error of each that failed. A phase
+/// that a trial didn't reach has a dash.
+fn markdown(reports: &[Value]) -> String {
+    let mut text = "### First use of an installed release\n\n\
+        | Project | Caches | Installed | First syntax error | Synced | First correct diagnostic | Result |\n\
+        | --- | --- | --- | --- | --- | --- | --- |\n"
+        .to_owned();
+    let mut errors = String::new();
+    for report in reports {
+        let name = |key: &str| escape(report[key].as_str().unwrap_or("unknown"));
+        let seconds = |key: &str| {
+            report[key]
+                .as_f64()
+                .map_or_else(|| "–".to_owned(), |value| format!("{value:.1} s"))
+        };
+        let (project, cache) = (name("project"), name("cache"));
+        let result = if report.get("error").is_some() {
+            "failed"
+        } else {
+            "passed"
+        };
+        let _ = writeln!(
+            text,
+            "| {project} | {cache} | {} | {} | {} | {} | {result} |",
+            seconds("install_s"),
+            seconds("first_syntax_s"),
+            seconds("sync_end_s"),
+            seconds("first_correct_semantic_s"),
+        );
+        for key in ["error", "cleanup_error"] {
+            if let Some(error) = report[key].as_str() {
+                let _ = writeln!(errors, "- {project}, {cache}: {}", escape(error));
+            }
+        }
+    }
+    if !errors.is_empty() {
+        let _ = write!(text, "\nErrors:\n\n{errors}");
+    }
+    text
+}
+
+/// `text` on one line, which can't end a cell or open an HTML element.
+fn escape(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('\\', r"\\")
+        .replace('|', r"\|")
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+}
+
 pub(crate) fn run(args: &FirstUseArgs) -> Result<()> {
-    report_rows(args, &workspace_root()?.join("tools/acceptance"), trial)
+    let fixtures = workspace_root()?.join("tools/acceptance");
+    report_rows(args, &fixtures, trial, actions::summary)
 }

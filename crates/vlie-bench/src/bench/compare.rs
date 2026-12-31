@@ -15,13 +15,17 @@
 //!
 //! The base is `main` at the branch point, measured on the same machine in
 //! the same session as the change, so the comparison warns when the two
-//! records name different conditions.
+//! records name different conditions. Runs of one runner class compare
+//! across the processors the class hands out, and the comparison then names
+//! both.
+
+use std::fmt::Write as _;
 
 use anyhow::{Result, bail};
 use clap::Args;
 
 use super::probe;
-use super::record::{Figure, Record, Stats, Unit};
+use super::record::{Conditions, Figure, Record, Stats, Unit};
 
 #[derive(Args)]
 pub(crate) struct CompareArgs {
@@ -56,6 +60,34 @@ struct Row {
     regression: bool,
 }
 
+impl Row {
+    /// How far the change's minimum is from the base's. A base of zero has no
+    /// percentage.
+    fn difference(&self) -> String {
+        let (base, change) = (self.base.min, self.change.min);
+        if base > 0.0 {
+            format!("{:+.1}%", 100.0 * (change - base) / base)
+        } else {
+            "n/a".to_string()
+        }
+    }
+
+    fn render(&self) -> String {
+        format!(
+            "| {} | {} | {} ({:.1}%) | {} ({:.1}%) | {} | {:.1}% | {} |",
+            self.project,
+            self.figure,
+            format_value(self.unit, self.base.min),
+            100.0 * self.base.spread(),
+            format_value(self.unit, self.change.min),
+            100.0 * self.change.spread(),
+            self.difference(),
+            100.0 * threshold(&self.base, &self.change),
+            if self.regression { "regression" } else { "" }
+        )
+    }
+}
+
 /// Compare every timing and memory figure the two records share.
 fn compare(base: &Record, change: &Record) -> Vec<Row> {
     let phases_comparable = base.conditions.jobs == "1" && change.conditions.jobs == "1";
@@ -65,7 +97,7 @@ fn compare(base: &Record, change: &Record) -> Vec<Row> {
             continue;
         };
         for figure in &project.figures {
-            if figure.unit == Unit::Count {
+            if !matches!(figure.unit, Unit::Seconds | Unit::Bytes) {
                 continue;
             }
             if figure.name.starts_with("phase:") && !phases_comparable {
@@ -90,6 +122,12 @@ fn compare(base: &Record, change: &Record) -> Vec<Row> {
     rows
 }
 
+/// The highest count of all runs, and zero for a counter that a record lacks:
+/// a run names only the counters it raised.
+fn highest_count(figure: Option<&Figure>) -> f64 {
+    figure.and_then(Figure::measured).unwrap_or(0.0)
+}
+
 /// Counted work that differs between the two records, as
 /// `(project, counter, base, change)`.
 fn changed_counts(base: &Record, change: &Record) -> Vec<(String, String, f64, f64)> {
@@ -99,11 +137,8 @@ fn changed_counts(base: &Record, change: &Record) -> Vec<(String, String, f64, f
             continue;
         };
         for figure in project.figures.iter().filter(|f| f.unit == Unit::Count) {
-            let after = figure.samples.first().copied().unwrap_or(0.0);
-            let before = base_project
-                .figure(&figure.name)
-                .and_then(|f| f.samples.first().copied())
-                .unwrap_or(0.0);
+            let after = highest_count(Some(figure));
+            let before = highest_count(base_project.figure(&figure.name));
             if after != before {
                 out.push((project.name.clone(), figure.name.clone(), before, after));
             }
@@ -116,7 +151,7 @@ fn changed_counts(base: &Record, change: &Record) -> Vec<(String, String, f64, f
             if project.figure(&figure.name).is_some() {
                 continue;
             }
-            let before = figure.samples.first().copied().unwrap_or(0.0);
+            let before = highest_count(Some(figure));
             if before != 0.0 {
                 out.push((project.name.clone(), figure.name.clone(), before, 0.0));
             }
@@ -129,8 +164,32 @@ fn format_value(unit: Unit, value: f64) -> String {
     match unit {
         Unit::Seconds => format!("{value:.3}s"),
         Unit::Bytes => probe::format_mb(Some(value)),
-        Unit::Count => format!("{value}"),
+        Unit::Count | Unit::Percent => format!("{value}"),
     }
+}
+
+/// What the two records' conditions say about the comparison: a warning when
+/// they don't compare, and the processors when those differ. Empty when
+/// nothing does.
+fn conditions_note(base: &Conditions, change: &Conditions) -> String {
+    let mut note = String::new();
+    if !base.comparable_with(change) {
+        note.push_str(
+            "\nwarning: the two records were measured under different conditions, so a \
+             difference may come from the conditions rather than the change. Measure \
+             both in one session on one machine.\n",
+        );
+    }
+    if base.cpu_model != change.cpu_model {
+        let _ = writeln!(
+            note,
+            "\nnote: the CPU model changed from {} to {}, so a difference may come from \
+             the processor rather than the change.",
+            base.cpu(),
+            change.cpu()
+        );
+    }
+    note
 }
 
 /// Invalid measurements cannot be compared; gate records require matching conditions.
@@ -155,15 +214,8 @@ fn validate_records(base: &Record, change: &Record) -> Result<()> {
         }
     }
 
-    if base.kind == "lsp-gate" {
-        let (b, c) = (&base.conditions, &change.conditions);
-        if b.machine != c.machine
-            || b.profile != c.profile
-            || b.jobs != c.jobs
-            || b.cache != c.cache
-        {
-            bail!("LSP gate records require the same runner class and measurement conditions");
-        }
+    if base.kind == "lsp-gate" && !base.conditions.comparable_with(&change.conditions) {
+        bail!("LSP gate records require the same runner class and measurement conditions");
     }
     Ok(())
 }
@@ -176,15 +228,7 @@ pub(crate) fn run(args: &CompareArgs) -> Result<()> {
 
     println!("base:   {}", base.conditions.describe());
     println!("change: {}", change.conditions.describe());
-    let (b, c) = (&base.conditions, &change.conditions);
-    if b.machine != c.machine || b.profile != c.profile || b.jobs != c.jobs || b.cache != c.cache {
-        println!();
-        println!(
-            "warning: the two records were measured under different conditions, so a \
-             difference may come from the conditions rather than the change. Measure \
-             both in one session on one machine."
-        );
-    }
+    print!("{}", conditions_note(&base.conditions, &change.conditions));
 
     let rows = compare(&base, &change);
     println!();
@@ -193,23 +237,7 @@ pub(crate) fn run(args: &CompareArgs) -> Result<()> {
          | --- | --- | --- | --- | --- | --- | --- |"
     );
     for row in &rows {
-        let difference = if row.base.min > 0.0 {
-            100.0 * (row.change.min - row.base.min) / row.base.min
-        } else {
-            0.0
-        };
-        println!(
-            "| {} | {} | {} ({:.1}%) | {} ({:.1}%) | {:+.1}% | {:.1}% | {} |",
-            row.project,
-            row.figure,
-            format_value(row.unit, row.base.min),
-            100.0 * row.base.spread(),
-            format_value(row.unit, row.change.min),
-            100.0 * row.change.spread(),
-            difference,
-            100.0 * threshold(&row.base, &row.change),
-            if row.regression { "regression" } else { "" }
-        );
+        println!("{}", row.render());
     }
 
     let counts = changed_counts(&base, &change);
@@ -299,10 +327,13 @@ mod tests {
         Record {
             kind: "check".to_string(),
             label: "test".to_string(),
+            gated: false,
             conditions: Conditions {
                 revision: "abc".to_string(),
                 profile: "dist".to_string(),
                 machine: "m".to_string(),
+                runner_class: None,
+                cpu_model: Some("old CPU".to_string()),
                 jobs: jobs.to_string(),
                 cache: "warm".to_string(),
                 load: None,
@@ -329,15 +360,53 @@ mod tests {
     fn nightly_records_compare_only_on_the_same_runner_class() {
         let mut base = record("4", vec![]);
         base.kind = "lsp-gate".into();
+        base.conditions.runner_class = Some("hosted".into());
         let mut change = base.clone();
         assert!(validate_records(&base, &change).is_ok());
         // Records of two runs compare whatever the load of each was.
         change.conditions.load = Some("3.10, 2.00, 1.00".into());
         assert!(validate_records(&base, &change).is_ok());
-        change.conditions.machine = "another runner class".into();
+        change.conditions.cpu_model = Some("new CPU".into());
+        assert!(validate_records(&base, &change).is_ok());
+        change.conditions.runner_class = Some("another runner class".into());
+        assert!(validate_records(&base, &change).is_err());
+        change.conditions.runner_class = None;
         assert!(validate_records(&base, &change).is_err());
         change.kind = "lsp".into();
         assert!(validate_records(&base, &change).is_err());
+    }
+
+    /// A runner class compares across its processors and names them; without
+    /// one, another processor is another machine.
+    #[test]
+    fn a_changed_processor_is_named_and_warns_only_without_a_runner_class() {
+        let mut base = record("4", vec![]).conditions;
+        let mut change = base.clone();
+        assert_eq!(conditions_note(&base, &change), "");
+
+        change.cpu_model = Some("new CPU".into());
+        let note = "note: the CPU model changed from old CPU to new CPU";
+        let alone = conditions_note(&base, &change);
+        assert!(alone.contains("warning: "), "{alone}");
+        assert!(alone.contains(note), "{alone}");
+
+        base.runner_class = Some("hosted".into());
+        change.runner_class = Some("hosted".into());
+        let hosted = conditions_note(&base, &change);
+        assert!(!hosted.contains("warning: "), "{hosted}");
+        assert!(hosted.contains(note), "{hosted}");
+    }
+
+    /// A share moves with the figure it's of, so it's never a row of its own.
+    #[test]
+    fn compare_leaves_out_shares() {
+        let with_growth = |growth| {
+            let figures = vec![Figure::new("growth", Unit::Percent, vec![growth])];
+            record("4", figures)
+        };
+        let (base, change) = (with_growth(1.0), with_growth(9.0));
+        assert!(compare(&base, &change).is_empty());
+        assert!(changed_counts(&base, &change).is_empty());
     }
 
     /// Phase times compare only between two `--jobs 1` records, and counts
@@ -373,6 +442,45 @@ mod tests {
         );
     }
 
+    /// An error in a later run counts as much as one in the first.
+    #[test]
+    fn changed_counts_reads_every_run() {
+        let errors = |samples: &[f64]| {
+            record(
+                "1",
+                vec![Figure::new("errors", Unit::Count, samples.to_vec())],
+            )
+        };
+        let changed = |before, after| vec![("vavr".into(), "errors".into(), before, after)];
+        let (clean, failed) = (errors(&[0.0, 0.0, 0.0]), errors(&[0.0, 0.0, 2.0]));
+        assert_eq!(changed_counts(&clean, &failed), changed(0.0, 2.0));
+        assert_eq!(changed_counts(&failed, &clean), changed(2.0, 0.0));
+        assert_eq!(
+            changed_counts(&failed, &record("1", vec![])),
+            changed(2.0, 0.0)
+        );
+        assert!(changed_counts(&failed, &failed).is_empty());
+    }
+
+    #[test]
+    fn a_base_of_zero_has_no_percentage() {
+        let of = |samples: &[f64]| {
+            record(
+                "1",
+                vec![Figure::new("wait", Unit::Seconds, samples.to_vec())],
+            )
+        };
+        let row = |base: &[f64]| compare(&of(base), &of(&[0.5])).remove(0).render();
+        assert_eq!(
+            row(&[0.0]),
+            "| vavr | wait | 0.000s (0.0%) | 0.500s (0.0%) | n/a | 5.0% | regression |"
+        );
+        assert_eq!(
+            row(&[1.0]),
+            "| vavr | wait | 1.000s (0.0%) | 0.500s (0.0%) | -50.0% | 5.0% |  |"
+        );
+    }
+
     #[test]
     fn changed_counts_reports_removed_base_counters() {
         let base = record(
@@ -394,10 +502,13 @@ mod tests {
         let make = |secs: f64, bytes: f64| Record {
             kind: "parse".into(),
             label: "parse".into(),
+            gated: false,
             conditions: Conditions {
                 revision: "abc".into(),
                 profile: "dist".into(),
                 machine: "m".into(),
+                runner_class: None,
+                cpu_model: None,
                 jobs: "auto".into(),
                 cache: "warm".into(),
                 load: None,

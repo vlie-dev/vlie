@@ -2,7 +2,7 @@
 id: SPC-0888
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-31
 states: [REQ-8829, REQ-0797]
 ---
 
@@ -161,19 +161,18 @@ refactoring with an option that has none (`SPC-0370`).
 ## CI
 
 The `checks` job of `.github/workflows/editor-zed.yml` runs nightly and
-on changes to `editors/zed/`, `grammars/tree-sitter/`,
-`cargo xtask check-zed`, the root `mise.toml`, `Cargo.toml` and
-`rust-toolchain.toml`, this specification, `SPC-0880`, and
-`.github/workflows/{ci,editors,editor-zed,release}.yml`, selected by
-`.github/workflows/ci.yml`. It checks formatting, Clippy with
-`-D warnings` for `wasm32-wasip2`, the crate's unit tests, the tests of
+on the changes that `SPC-0880` lists, to which `grammars/tree-sitter/`,
+`cargo xtask check-zed`, the root `Cargo.toml` and
+`rust-toolchain.toml`, this specification, and the release workflows
+add. It runs `mise run //zed:format`, `lint`, `test`, `parity`, and
+`build`, the stages of `mise run //zed:ci`: formatting, Clippy with
+`-D warnings` for `wasm32-wasip2`, the crate's unit tests,
 `cargo xtask check-zed`, and a release build to `wasm32-wasip2` with
 `RUSTFLAGS=-D warnings`. `cargo xtask check-zed` fails when a grammar's
 `repository` or `commit` in `extension.toml` differs from `pins.toml`,
 when the two name different grammars, or when the version in
 `extension.toml`, `Cargo.toml` or `Cargo.lock` differs from the
-workspace's server version. `mise run //zed:ci` runs the same stages
-locally.
+workspace's server version.
 
 ## Failure paths
 

@@ -48,7 +48,7 @@
 //! | A preparatory panic permits diagnostic collection and marks the report partial. | an error path that no source file can reach | REQ-1228 | `driver::longest_first::tests::a_one_time_panic_is_reported_even_when_a_retry_would_succeed` |
 //! | Collected findings survive a panic in diagnostic post-processing. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::diagnostic_post_processing_panic_keeps_collected_findings` |
 //! | Every failed stage remains visible alongside a source error at the same position. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::multiple_stage_errors_survive_suppression_and_a_shared_source_error_position` |
-//! | Both analysis pool schedules carry the caller's tracing context to worker events. | concurrency or cancellation | REQ-8875 | `tests/jobs_invariance.rs::analysis_workers_inherit_the_callers_tracing_context` |
+//! | Both analysis pool schedules carry the caller's tracing context to worker events. | concurrency or cancellation | REQ-8875 | `tests/it/jobs_invariance.rs::analysis_workers_inherit_the_callers_tracing_context` |
 //! | Oversized and 2^30-shared Kotlin typealias expansions recover with zero spurious diagnostics. | pure data structure or algorithm | REQ-6953 | `semantic::kotlin::resolution::tests::oversized_and_exponential_typealiases_emit_no_spurious_diagnostics` |
 //! | Deeply nested use-site Kotlin typealias applications stay bounded in inference and emit no spurious diagnostics. | pure data structure or algorithm | REQ-6953 | `semantic::kotlin::resolution::tests::nested_use_site_typealias_application_is_bounded` |
 //! | Shared scheduler workers enter the coordinator's tracing span. | concurrency or cancellation | REQ-8875 | `driver::pool::tests::shared_pass_uses_exactly_the_session_jobs` |
@@ -63,13 +63,16 @@
 //! | Package-level Kotlin top-level redeclarations recompute on top-level edits and backdate on body edits. | incremental recomputation | REQ-5802 | `semantic::kotlin::redeclaration::package::tests::package_redeclarations_recompute_on_top_level_edit_and_backdate_on_body_edit` |
 //! | Nested Kotlin class primary constructor parameters shadow outer instance members in property delegate expressions and recompute on parameter edits. | incremental recomputation | REQ-5904 | `hir::kotlin::outer_receivers::tests::nested_constructor_param_in_delegate_recomputes_on_param_edit` |
 //! | A compiler `-opt-in` option accepts exactly the markers it names. | configuration, project-model or command-line parsing | REQ-6301 | `hir::kotlin::optin::tests::a_compiler_opt_in_option_accepts_only_the_markers_it_names` |
-//! | A library class's member signatures, bounds, delegates and low priority are read from its metadata as from its source. | bytecode decoding | REQ-9433 | `tests/member_signatures.rs::a_library_member_is_matched_by_its_metadata_signature` |
+//! | A library class's member signatures, bounds, delegates and low priority are read from its metadata as from its source. | bytecode decoding | REQ-9433 | `tests/it/member_signatures.rs::a_library_member_is_matched_by_its_metadata_signature` |
 //! | Descriptor edits reexecute only module checks whose graph projection changes. | incremental recomputation | REQ-9422 | `module_graph::incremental_tests::a_descriptor_edit_recomputes_only_the_files_that_read_it` |
 //! | Exported API type qualifiers tolerate deeply nested syntax. | property over generated input | REQ-9889 | `module_graph::exports_leaks::type_syntax::tests::deep_class_type_qualifiers_use_a_worklist` |
 //! | Exported API nested type arguments preserve diagnostic order on a small stack. | property over generated input | REQ-9889 | `module_graph::exports_leaks::type_syntax::tests::deep_nested_type_arguments_preserve_emission_order` |
 //! | Compilation findings preserve the maximum multiplicity across groups and discovery order. | pure data structure or algorithm | REQ-9420 | `compilation::tests::merge_findings_preserves_multiset_maximum_and_discovery_order` |
 //! | Rendered declarations preserve identity across databases. | pure data structure or algorithm | REQ-9420 | `incremental_property::render::rendered_declarations_preserve_identity_across_databases` |
 //! | Incremental observations include parameterized supertype arguments. | incremental recomputation | REQ-9420 | `incremental_property::single_file::rendered_parameterized_supertypes_preserve_arguments` |
+
+#[cfg(test)]
+use vlie_test_support as _;
 
 pub mod argument_labels;
 pub mod body_classes;

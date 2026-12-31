@@ -17,6 +17,7 @@ mod table;
 /// by that name.
 ///
 /// ```
+/// # use vlie_test_support as _;
 /// assert_eq!(vlie_common::java_charset("utf8"), Some("UTF-8"));
 /// assert_eq!(vlie_common::java_charset("Cp1252"), Some("windows-1252"));
 /// assert_eq!(vlie_common::java_charset("UNSUPPORTED"), None);

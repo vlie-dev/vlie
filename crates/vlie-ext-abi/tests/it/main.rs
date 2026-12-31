@@ -3,4 +3,6 @@
 
 //! Integration tests of `vlie-ext-abi`.
 
+use vlie_test_support as _;
+
 mod wit;

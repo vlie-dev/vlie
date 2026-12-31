@@ -36,6 +36,9 @@
 //! | Concurrent loads never observe partial cache files. | concurrency or cancellation | REQ-1428 | `tests::concurrent_cache_loads_never_observe_partial_files` |
 //! | Refused packs are never cached and symlinks at cache paths are ignored. | an error path that no source file can reach | REQ-8810, REQ-8816 | `tests::refused_pack_is_never_cached_and_symlink_cache_entry_is_ignored` |
 
+#[cfg(test)]
+use vlie_test_support as _;
+
 mod admission;
 mod cache;
 mod imports;

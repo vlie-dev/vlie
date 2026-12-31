@@ -37,6 +37,8 @@ verified; a failed attestation rejects the installation.
   `%LOCALAPPDATA%\Programs\vlie` on Windows. Add it to your `PATH`.
 - Use `--dir` to choose another directory and `--version` to pin a
   release, including a deliberate downgrade.
+- Without `--version`, the installer selects the newest release, never a
+  [nightly build](#nightly-builds).
 - Both binaries are staged before replacing the installed pair, and a
   failed engine replacement restores the client.
 - On Windows, the engine cannot be replaced while a background `vlied`
@@ -54,6 +56,34 @@ $ vlie version
 vlie ...
 ```
 
+### Nightly builds
+
+A nightly build holds the newest state of the `main` branch, before it
+is released.
+[GitHub Releases](https://github.com/vlie-dev/vlie/releases) keeps the
+last seven as pre-releases named `nightly-YYYYMMDD`. Install the newest
+one on Linux or macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vlie-dev/vlie/main/install.sh | sh -s -- --channel nightly
+```
+
+On Windows, in PowerShell 7 or later:
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/vlie-dev/vlie/main/install.ps1))) -Channel nightly
+```
+
+To go back to an earlier nightly build, name it with
+`--version nightly-YYYYMMDD` instead of `--channel nightly`. To return
+to a release, name its version, such as `--version 0.1.0`: the installer
+refuses to replace a newer version with an older one unless you name it.
+
+The installer checks a nightly archive as it checks a release: its
+checksum, and its attestation when GitHub CLI is available. Vlie's
+[release notices](#release-notices-and-privacy) never announce a nightly
+build.
+
 ### Verify a downloaded release
 
 Releases with attestations list the verification command in their notes
@@ -63,8 +93,8 @@ Releases with attestations list the verification command in their notes
 gh attestation verify <asset> --repo vlie-dev/vlie
 ```
 
-On macOS, verify a download from a checkout of this repository with `jq`
-and a Rust toolchain (or a prebuilt `xtask` binary in `VLIE_XTASK`):
+On macOS, verify a download from a checkout of this repository with a
+Rust toolchain (or a prebuilt `xtask` binary in `VLIE_XTASK`):
 
 ```sh
 tools/verify-macos-release.sh <dir> <version> <platform>
@@ -126,9 +156,9 @@ cargo build --locked --profile dist -p vlie -p vlied
 
 The build takes its revision from the Git checkout; to build a source
 tree without one, set `VLIE_BUILD_COMMIT` to its revision. A source
-build has no profile-guided optimization (PGO) profile or release
-attestation, so the prebuilt [server archives](#server-archive) are the
-faster and verifiable choice when one is available for your platform.
+build has no release attestation, so the prebuilt
+[server archives](#server-archive) are the verifiable choice when one is
+available for your platform.
 
 ### Inspecting the installation
 

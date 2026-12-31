@@ -1,0 +1,29 @@
+# Gives a job of a release the `xtask` that an earlier job of the same run has
+# built, and names it in VLIE_XTASK for the `mise` tasks. No release job reads
+# a cache, and none but the first and the native builds compiles. The checkout
+# comes first.
+name: Take the release's xtask
+description: Download an xtask of this run, and name it in VLIE_XTASK
+
+inputs:
+  artifact:
+    description: "The artifact that holds it. By default the one for x64 Linux that the first job of the run built"
+    default: xtask-tools
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/xtask
+    # An artifact keeps no file mode, and the tasks run in Bash on Windows too.
+    - shell: bash
+      run: |
+        directory=$RUNNER_TEMP suffix=
+        if [ "$RUNNER_OS" = Windows ]; then
+          directory=$(cygpath -m "$RUNNER_TEMP") suffix=.exe
+        else
+          chmod +x "$RUNNER_TEMP/xtask/xtask"
+        fi
+        echo "VLIE_XTASK=$directory/xtask/xtask$suffix" >> "$GITHUB_ENV"

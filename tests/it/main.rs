@@ -6,6 +6,8 @@
 //! workspace. A client-only run rebuilds a missing or stale local engine
 //! before using the pair.
 
+use vlie_test_support as _;
+
 mod agent_cli;
 mod agent_daemon;
 mod agent_daemon_status;

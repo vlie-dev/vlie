@@ -16,7 +16,7 @@ revised: 2026-12-19
   crates/vlie-workspace/src/bootstrap/discovery/tests.rs,
   crates/vlie-workspace/src/bootstrap/layout/tests.rs,
   crates/vlie-workspace/src/lib.rs, tests/it/daemon/management.rs,
-  crates/vlie-workspace/tests/changes.rs]
+  crates/vlie-workspace/tests/it/changes.rs]
 
 Workspace bootstrap MUST analyze every recognized source file under the
 workspace root, including files that neither the synced project model
@@ -132,7 +132,7 @@ dropping an identical descriptor would hide both diagnostics.
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
-  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
   crates/vlie-workspace/src/lib.rs]
 
 When Vlie cannot read the runtime image of the Java Development Kit
@@ -151,7 +151,7 @@ errors on standard platform classes.
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
-  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
   crates/vlie-workspace/src/lib.rs]
 
 When Vlie cannot read the runtime image of the Java Development Kit
@@ -172,8 +172,8 @@ class into an error.
 - verification: behavioural
 - tests: [tests/it/smoke.rs, tests/it/base_overlay.rs,
   crates/vlie-def/src/persist/tests.rs,
-  crates/vlie-def/tests/warm_types.rs,
-  crates/vlie-store/tests/processes.rs,
+  crates/vlie-def/tests/it/warm_types.rs,
+  crates/vlie-store/tests/it/processes.rs,
   crates/vlie-store/src/references/tests.rs,
   crates/vlie-store/src/reclaim/tests.rs,
   crates/vlie-service/src/usages/tests.rs,
