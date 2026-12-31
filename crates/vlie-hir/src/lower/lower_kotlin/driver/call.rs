@@ -20,7 +20,7 @@ use crate::lower::lower_kotlin::expr::{
 use crate::lower::lower_kotlin::kind::{is_kt_type, kt_type_after_colon, kt_type_ref};
 use crate::lower::lower_kotlin::{
     alloc_param_binding_pat, function_signature, lower_context_params, lower_param_types, members,
-    param_default_node, param_list_end, significant_range, states_return_type,
+    param_default_node, param_list_end, record_brace, significant_range, states_return_type,
 };
 use crate::lower::{
     child_node, kt_value_arg_expr, kt_value_arg_name, node_ident_range, node_ident_text,
@@ -338,6 +338,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
             self.tasks.push(KtLowerTask::FinishLambda(state));
             if let Some(b) = body_block {
                 self.tasks.push(KtLowerTask::Block(b));
+            } else if let Some(error) = child_node(&node, SyntaxKind::ERROR) {
+                self.tasks.push(KtLowerTask::Expr(error));
             } else {
                 self.tasks.push(KtLowerTask::AbsentExpr(node));
             }
@@ -354,7 +356,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 .push(KtLowerTask::FinishLambdaDestructured(state));
             self.tasks.push(KtLowerTask::BlockContents(b));
         } else {
-            let tail = self.ctx.absent_expr(&node);
+            let tail = match child_node(&node, SyntaxKind::ERROR) {
+                Some(error) => self.ctx.alloc_expr_with_ptr(Expr::Missing, &error),
+                None => self.ctx.absent_expr(&node),
+            };
             let body = self.ctx.alloc_expr(
                 Expr::Block {
                     stmts: destructure_stmts.into_boxed_slice(),
@@ -418,6 +423,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             },
             b,
         );
+        record_brace(self.ctx, body, b);
         let id = self.ctx.alloc_expr_with_ptr(
             Expr::Lambda {
                 params: state.params,

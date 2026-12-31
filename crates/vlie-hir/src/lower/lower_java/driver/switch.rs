@@ -328,6 +328,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 label_scopes: std::mem::take(&mut state.pending_label_scopes),
                 keyword: state.first_keyword.take(),
                 pattern_head: None,
+                case_ptr: None,
             });
         }
         state.guards = Vec::with_capacity(state.raw_cases.len());
@@ -373,6 +374,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 label_scopes: std::mem::take(&mut state.pending_label_scopes),
                 keyword: state.first_keyword.take(),
                 pattern_head,
+                case_ptr: Some(ptr_of(case_node)),
             });
         }
         self.step_switch_colon_phase1(state);
@@ -461,15 +463,15 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .stmts
             .pop()
             .expect("invariant: SwitchColonGroup has active stmt buffer");
+        let group = &state.raw_cases[i];
         let body = self.ctx.alloc_expr(
             Expr::Block {
                 stmts: stmts.into_boxed_slice(),
                 tail: None,
                 label: None,
             },
-            None,
+            group.case_ptr.clone(),
         );
-        let group = &state.raw_cases[i];
         if let Some(keyword) = group.keyword {
             self.ctx.source_map.statement_keywords.insert(body, keyword);
         }

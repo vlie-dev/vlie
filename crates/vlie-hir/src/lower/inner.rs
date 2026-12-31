@@ -133,7 +133,7 @@ pub fn function_declaration_node<'db>(
     }
     let tree = vlie_def::queries::item_tree(db, source_file);
     let item = func.function_item(db, tree)?;
-    vlie_def::declaration_node(&cst_root, item.ast_id, source_file.language(db))
+    crate::bodies::declaration_node_in_file(db, source_file, &cst_root, item.ast_id)
 }
 
 /// [`inner_member_item`] when it is a method, which a constructor isn't.

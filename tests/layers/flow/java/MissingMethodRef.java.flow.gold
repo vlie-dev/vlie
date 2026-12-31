@@ -1,0 +1,51 @@
+## Source
+class MissingMethodRef {
+    void f() {
+        Object a = Foo::;
+        Object b = Foo::new;
+    }
+}
+
+## Skeleton (MissingMethodRef.f)
+body-entry --Normal--> e3.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> s0.out
+e2.in --Normal--> e2.out
+e2.out --Normal--> s1.out
+e3.in --Normal--> s0.in
+e3.out --Normal--> body-exit
+s0.in --Normal--> e1.in
+s0.out --Normal--> s1.in
+s1.in --Normal--> e2.in
+s1.out --Normal--> e3.out
+
+## Typed flow (MissingMethodRef.f)
+body-entry --Normal--> e3.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> s0.out
+e2.in --Normal--> e2.out
+e2.out --Normal--> s1.out
+e3.in --Normal--> s0.in
+e3.out --Normal--> body-exit
+s0.in --Normal--> e1.in
+s0.out --Normal--> s1.in
+s1.in --Normal--> e2.in
+s1.out --Normal--> e3.out
+
+## CFG (MissingMethodRef.f)
+entry=bb0 exit=bb1 locals=2
+bb0:
+    expr e0
+    expr e1
+    declare v0
+    write v0
+    expr e2
+    declare v1
+    write v1
+    goto bb1
+bb1:
+    unreachable

@@ -23,7 +23,8 @@ pub use identity::{source_alias_at, source_alias_item, type_alias_name};
 pub use lookup::{
     ClassifierLookup, ClassifierScope, companion_classifier_scope, lookup_kotlin_classifier,
     lookup_kotlin_classifier_including_inaccessible, lookup_kotlin_inherited_classifier,
-    resolve_kotlin_classifier, star_imported_classifier, value_of_ambiguous_classifier,
+    resolve_kotlin_classifier, resolve_kotlin_classifier_with_imports, star_imported_classifier,
+    value_of_ambiguous_classifier,
 };
 
 use std::sync::Arc;

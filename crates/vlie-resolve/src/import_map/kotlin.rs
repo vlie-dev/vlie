@@ -13,28 +13,7 @@ use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 use crate::types::ImportTarget;
 
 use super::java::resolve_nested_type_path;
-use super::{ImportAt, dotted, resolve_type_path, static_star_owner};
-
-/// The class a Kotlin import of `path` brings in, as
-/// [`resolve_kotlin_named_import`] finds it: one of the package before the
-/// last name, or one nested in the class before it. A typealias of the
-/// package takes the name first and is no class.
-pub(crate) fn kotlin_import_class<'db>(
-    db: &'db dyn Db,
-    path: &[Name],
-    index: &vlie_def::ScopedTypeIndex<'db>,
-) -> Option<TypeId<'db>> {
-    if let Some(class) = resolve_type_path(db, path, index) {
-        return Some(class);
-    }
-    let (last, owner) = path.split_last()?;
-    if vlie_def::package_type_alias(db, index.from(), &dotted(owner), last.as_str()).is_some() {
-        return None;
-    }
-    let (owner, _) = static_star_owner(db, Language::Kotlin, owner, index)?;
-    let view = vlie_def::ClassViewKey::of_file(db, index.from());
-    vlie_def::declared_nested_type_id_in(db, view, owner, last.as_str())
-}
+use super::{ImportAt, dotted, resolve_type_path};
 
 /// Returns true when `type_id` is an `object` or `companion object` declaration
 /// in the compilation view of `from`.
@@ -231,9 +210,9 @@ pub(super) fn resolve_kotlin_named_import<'db>(
     let from_package = package_of_file(db, from);
     // K04002: every declaration the import names is private to another file
     // (REQ-2527), internal to a module this one is no friend of, or a
-    // package-private Java source class in another package. The import still
-    // binds them, so each use reports the same access and navigation keeps
-    // the declaration.
+    // package-private Java class in another package. The import still binds
+    // them, so each use reports the same access and navigation keeps the
+    // declaration.
     let hidden_by = |visibility, file| match visibility {
         Visibility::Private => {
             (!vlie_salsa::same_declaring_file(db, file, from)).then_some("private")
@@ -251,16 +230,43 @@ pub(super) fn resolve_kotlin_named_import<'db>(
         }
         _ => None,
     };
-    let hidden = match type_id.map(|class| (class, class.origin(db))) {
+    let hidden: Option<(&'static str, SmolStr)> = match type_id.map(|class| (class, class.origin(db)))
+    {
         Some((class, DeclOrigin::Source(file))) => {
             hidden_by(vlie_def::type_decl_from(db, from, class).visibility(db), file)
-                .map(|word| (word, file))
+                .map(|word| (word, declaring_file_name(db, file)))
+        }
+        Some((class, DeclOrigin::Bytecode)) => {
+            let view = vlie_def::ClassViewKey::of_file(db, from);
+            let decl = vlie_def::type_decl_from(db, from, class);
+            vlie_def::declaring_language(db, view, class).and_then(|lang| {
+                let owner_display = if owner_package.is_empty() {
+                    SmolStr::new(last)
+                } else {
+                    SmolStr::new(&owner_package)
+                };
+                match decl.visibility(db) {
+                    Visibility::PackagePrivate
+                        if lang == Language::Java && owner_package != from_package =>
+                    {
+                        Some(("package-private", owner_display))
+                    }
+                    Visibility::Internal if !vlie_def::is_friend_archive(db, view, class) => {
+                        Some(("internal", owner_display))
+                    }
+                    Visibility::Private => Some(("private", owner_display)),
+                    _ => None,
+                }
+            })
         }
         Some(_) => None,
         None if alias.is_some() => None,
-        None => source
-            .first()
-            .and_then(|first| Some((hidden_by(first.visibility, first.file)?, first.file))),
+        None => source.first().and_then(|first| {
+            Some((
+                hidden_by(first.visibility, first.file)?,
+                declaring_file_name(db, first.file),
+            ))
+        }),
     };
     let all_source_hidden = source
         .iter()
@@ -286,18 +292,14 @@ pub(super) fn resolve_kotlin_named_import<'db>(
         );
         has_classpath_callable = callables.len() > before;
     }
-    if let Some((word, file)) = hidden
+    if let Some((word, owner)) = hidden
         && all_source_hidden
         && !has_classpath_callable
     {
         diagnostics.push(Diagnostic::with_args(
             DiagnosticKind::KInvisibleReference,
             at.span(),
-            [
-                SmolStr::new(last),
-                SmolStr::new_static(word),
-                declaring_file_name(db, file),
-            ],
+            [SmolStr::new(last), SmolStr::new_static(word), owner],
         ));
     }
     let of_package = type_id.is_some() || alias.is_some() || !callables.is_empty();

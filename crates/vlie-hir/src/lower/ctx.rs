@@ -231,6 +231,11 @@ impl<'db> LoweringCtx<'db> {
         }
     }
 
+    /// Current nesting depth of the lexical scope stack (always at least 1).
+    pub(crate) fn scope_depth(&self) -> usize {
+        self.scope_stack.len()
+    }
+
     /// Pop the current scope. Panics in debug builds if the stack would go empty.
     pub(crate) fn pop_scope(&mut self) {
         debug_assert!(

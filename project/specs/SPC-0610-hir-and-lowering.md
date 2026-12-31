@@ -148,13 +148,48 @@ target. The cached control instructions expose region structure through
 `control`, `children`, and `controls`. Java completion reads these
 instructions and applies its own reachability policy to loop tests,
 switch arms and cleanup regions. Synthetic bodies compute the same graph
-from their own HIR: `FlowSkeleton::of_body` recovers local and anonymous
-class `FlowPoint::Class` nodes from `BodyWithSourceMap`. Plain
+from their own HIR: `FlowSkeleton::of_body` recovers local class
+`FlowPoint::Class` nodes via an `O((B + L) log B)` sorted sweep
+(matching Java colon-form switch groups whose `Expr::Block` maps to
+`SWITCH_CASE`) and matches unmatched `Expr::NewAnonymous` creations in
+`O(E)` by exact range or largest contained range so nested anonymous
+creations never misattribute an inner class to an outer one. Plain
 signatureless Kotlin local and anonymous functions block non-local jumps
 just like functions with explicit signatures.
 `FlowSkeleton::reachable_using` bounds nested-`finally` state
-exploration with `MAX_REACHABLE_STATES`, falling back to a context-free
-point walk when that budget is reached.
+exploration with `MAX_REACHABLE_STATES`, drops the context-sensitive
+visited set upon entering the context-free fallback, shares unchanged
+`FlowContext` route slices without cloning, and guards `FlowContext`
+against cyclic duplicate `(clause, route)` re-entry.
+
+### Source Kotlin contracts
+
+`crates/vlie-hir/src/contracts.rs` extracts normalized
+`vlie_def::ContractEffect`s from the leading `contract { ... }` block of
+a source Kotlin block-body function or property getter without requiring
+a full parse for files that cannot contain a contract.
+
+- `file_has_contract_candidate` is a per-file memoized pre-check that
+  rejects non-Kotlin files and files lacking `"contract"`, then accepts
+  only files that allow unqualified `contract` or mention both
+  `"kotlin"` and `"contracts"` (tolerating whitespace and newlines in
+  qualified `kotlin.contracts.contract` calls).
+- `function_contract` decodes `returns()`, `returns(true/false/null)`,
+  `returnsNotNull()`, `implies`, and `callsInPlace` (including named
+  arguments and `InvocationKind`), backdating structurally across body
+  edits outside the contract block. Nested `&&`/`||`/`!` condition
+  decoding is capped at `MAX_CONTRACT_DEPTH` (64).
+- `file_contracts` collects `function_contract` in item-tree declaration
+  order over declared block-body functions, class methods, and property
+  getters without descending into local or anonymous classes.
+- Unqualified `contract { ... }` is disqualified whenever shadowed by a
+  local binding, an enclosing class/object/companion object member
+  function, property, or nested type named `contract` (keeping enclosing
+  `object` and `companion object` receivers in scope across non-`inner`
+  intermediate classes while dropping ordinary class instance receivers
+  at non-`inner` boundaries), a top-level function, property, class, or
+  typealias named `contract`, or a single-name import (or alias) binding
+  `contract` to another target over `import kotlin.contracts.*`.
 
 ### Crate layout
 
@@ -202,6 +237,9 @@ pub fn body_sites<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<BodySites
 
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn decl_name_ranges(db: &dyn Db, file: SourceFile) -> Arc<[TextRange]>;
+
+#[salsa::tracked(lru = 128, returns(clone))]
+pub(crate) fn declaration_ptrs(db: &dyn Db, file: SourceFile) -> Arc<[CstPtr]>;
 
 #[salsa::tracked(lru = 128, returns(clone))]
 fn declaration_starts(db: &dyn Db, file: SourceFile) -> Arc<[u32]>;
@@ -348,14 +386,16 @@ pub struct FunctionLoc {
 No HIR structure retains a Rowan `SyntaxNode` (`REQ-2600`), and lowered
 `Body` values are immutable across revisions (`REQ-2622`).
 
-Lowering reuses one local `DeclarationNodeTable` (SPC-0710) when
-resolving several item-tree IDs in the same full CST. Kotlin property
-lowering uses it for the property and the enclosing class that supplies
-its primary constructor parameters. `JavaFieldInitLowering`
-(`lower/java_field_init.rs`) owns one table for the file-level flow pass
-and uses it for every class, written constructor, and plugin cause. Its
-local and anonymous class pass uses the same table to find the file's
-top-level classes. The context stays local to the consuming query.
+Per-body lowering resolves item-tree `FileAstId`s in `O(depth)` via the
+memoized per-file `declaration_ptrs` query (`declaration_node_in_file`
+in `bodies.rs`), avoiding repeated full-CST declaration walks across
+members, accessors, default constructors, class initializers, annotation
+bodies, and `function_declaration_node`. `JavaFieldInitLowering`
+(`lower/java_field_init.rs`) owns one local `DeclarationNodeTable` for
+the file-level flow pass and uses it for every class, written
+constructor, and plugin cause; its local and anonymous class pass uses
+the same table to find the file's top-level classes. The context stays
+local to the consuming query.
 
 ### `Body`, arenas, and IDs
 
@@ -438,10 +478,11 @@ invalid modifiers (SPC-1720). Member properties do not enter this list.
 Java integer literals retain their two's-complement bits at the declared
 width. The decimal magnitude `9223372036854775808L` is legal only under
 unary minus (JLS 3.10.1). Lowering preserves its high bit so wrapping
-negation produces `Long.MIN_VALUE` during constant evaluation. Likewise,
-`parse_kotlin_int_literal` preserves `i64::MIN` for decimal
-`9223372036854775808` so wrapping negation folds `-9223372036854775808`
-to `Long.MIN_VALUE`.
+negation produces `Long.MIN_VALUE` during constant evaluation. In
+Kotlin, `parse_kotlin_int_literal` saturates any literal past `Long`'s
+range (including `9223372036854775808`, which `kotlinc` rejects with
+`K00016` even under unary minus) to `i64::MAX` so no downstream check
+reads an overflowed literal as zero.
 
 Defined in `crates/vlie-hir/src/expr.rs`:
 
@@ -692,14 +733,15 @@ walk visits each link of a chain once.
    over `class_init_parts` with the primary constructor's parameters.
    `BodyOwner::Accessor` -> the accessor's own lowering.
 6. Otherwise resolves the `ItemTree` member/top-level function via
-   `DeclarationNodeTable::get`, creates `LoweringCtx`, and dispatches to
+   `declaration_node_in_file`, creates `LoweringCtx`, and dispatches to
    `lower_java` (methods, constructors, initializers, field
    initializers, enum constants) or `lower_kotlin` (both
    `Language::Kotlin` and `Language::KotlinScript`). If the CST node is
    missing, returns `empty_body_with_source_map` (`body_expr: None`).
 
-The accessor, default-constructor, class-init, and Java annotation
-declaration paths resolve single IDs with `vlie_def::declaration_node`.
+The accessor, default-constructor, class-init, annotation declaration,
+and `function_declaration_node` paths all resolve IDs through the cached
+`declaration_ptrs` table (`declaration_node_in_file`).
 
 Lowering records lexical scopes in `BodyScopes`
 (`crates/vlie-hir/src/scopes.rs`, re-exported by `vlie-resolve::scopes`)
@@ -925,11 +967,13 @@ retains a synthetic component access and an annotated `Stmt::Let` with
 constraint without introducing a binding (SPC-0580).
 
 - **Bodies and ordering**: `lower_kotlin::lower_function_body` checks
-  `KT_FUNCTION_BODY`, `EXPRESSION_BODY_STUB`, direct `= expr`,
-  `KT_BLOCK`, or an `ERROR` child (lowered to `Some(Expr::Missing)`
-  mapped to that node). Top-level functions after classes with
-  `val`/`var` primary-constructor parameters lower normally
-  (`REQ-8519`).
+  `EXPRESSION_BODY_STUB`, direct `= expr`, `KT_BLOCK`, or an `ERROR`
+  child in body position (after the parameter list and any return type,
+  and never on header-only `abstract`, `expect`, `external`, or
+  interface declarations without `=` or `{`), lowering such a body-error
+  to `Some(Expr::Missing)` mapped to that error node. Top-level
+  functions after classes with `val`/`var` primary-constructor
+  parameters lower normally (`REQ-8519`).
 - **Callable references**: An explicit nullable qualifier such as
   `Obj?::ext` lowers into `MethodRef.type_ref` with its nullability,
   rather than an expression receiver. A generic type operand also lowers

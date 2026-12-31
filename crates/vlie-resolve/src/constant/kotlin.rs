@@ -14,6 +14,8 @@ mod literals;
 mod resolve;
 
 use std::borrow::Cow;
+#[cfg(test)]
+use std::cell::Cell;
 
 use intrinsics::{compare_to, inc_dec, kotlin_equals, string_get};
 use literals::{is_of_integer_literals, is_unsigned_literal_operator_tree, unsigned_literal};
@@ -32,6 +34,12 @@ use vlie_types::{Nullability, PrimitiveType};
 
 use crate::import_map::{FileImportMap, file_import_map};
 use crate::types::{PathResolution, ResolvedName};
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static STRING_CONCAT_PART_STEPS: Cell<usize> = const { Cell::new(0) };
+    pub(super) static STRING_CONCAT_UNITS_COPIED: Cell<usize> = const { Cell::new(0) };
+}
 
 /// The value of `expr` in the Kotlin body `func`, when it is a constant
 /// expression.
@@ -391,11 +399,24 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         let bwsm = self.bwsm;
         Some(match &bwsm.body.exprs[expr] {
             Expr::Literal(literal) => Value(match literal.kind {
-                // One past `Int` is a `Long`.
-                LiteralKind::Int(v) => match i32::try_from(v) {
-                    Ok(v) => Constant::Int(v),
-                    Err(_) => Constant::Long(v),
-                },
+                // One past `Int` is a `Long`. Any negative signed literal value
+                // represents an overflowing `2^63` literal (K00016), which is
+                // non-constant in kotlinc 2.5.0.
+                LiteralKind::Int(v) => {
+                    if v < 0 {
+                        return None;
+                    }
+                    match i32::try_from(v) {
+                        Ok(v) => Constant::Int(v),
+                        Err(_) => Constant::Long(v),
+                    }
+                }
+                LiteralKind::Long(v) => {
+                    if v < 0 {
+                        return None;
+                    }
+                    Constant::Long(v)
+                }
                 LiteralKind::UInt(v) => Constant::Unsigned(match u32::try_from(v) {
                     Ok(v) => UnsignedConstant::Int(v),
                     Err(_) => UnsignedConstant::Long(v),
@@ -569,15 +590,37 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         let mut units: Option<Vec<u16>> = None;
         for &part in parts {
             let piece = kotlin_string(self.value(part)?);
+            #[cfg(test)]
+            STRING_CONCAT_PART_STEPS.with(|steps| steps.set(steps.get() + 1));
             match (&mut units, piece.as_str()) {
-                (None, Some(s)) => text.push_str(s),
+                (None, Some(s)) => {
+                    #[cfg(test)]
+                    STRING_CONCAT_UNITS_COPIED
+                        .with(|copied| copied.set(copied.get() + piece.utf16_len()));
+                    text.push_str(s);
+                }
                 (None, None) => {
                     let mut buf: Vec<u16> = text.encode_utf16().collect();
-                    buf.extend(piece.to_units());
+                    let piece_units = piece.to_units();
+                    #[cfg(test)]
+                    STRING_CONCAT_UNITS_COPIED
+                        .with(|copied| copied.set(copied.get() + buf.len() + piece_units.len()));
+                    buf.extend(piece_units);
                     units = Some(buf);
                 }
-                (Some(buf), Some(s)) => buf.extend(s.encode_utf16()),
-                (Some(buf), None) => buf.extend(piece.to_units()),
+                (Some(buf), Some(s)) => {
+                    #[cfg(test)]
+                    STRING_CONCAT_UNITS_COPIED
+                        .with(|copied| copied.set(copied.get() + piece.utf16_len()));
+                    buf.extend(s.encode_utf16());
+                }
+                (Some(buf), None) => {
+                    let piece_units = piece.to_units();
+                    #[cfg(test)]
+                    STRING_CONCAT_UNITS_COPIED
+                        .with(|copied| copied.set(copied.get() + piece_units.len()));
+                    buf.extend(piece_units);
+                }
             }
         }
         let result = match units {

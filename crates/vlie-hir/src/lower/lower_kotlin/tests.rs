@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Regression unit tests for Kotlin HIR lowering and Kotlin syntax sites.
+//! Regression unit tests for Kotlin HIR lowering covering generated-depth
+//! stack safety and synthetic CST recovery shapes that no source fixture can
+//! directly construct (`REQ-9420`).
 
 use rowan::GreenNodeBuilder;
 use vlie_common::{SyntaxKind, depth};
@@ -9,49 +11,11 @@ use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TestDb;
 
+use crate::lower::class_init::{class_init_parts, supertype_by_delegate};
 use crate::lower::lower_kotlin::driver::{run_block, run_expr, run_stmt_or_expr};
+use crate::lower::lower_kotlin::{lower_function_body, lower_script_statements, members};
 use crate::lower::test_support::{raw, with_ctx};
-use crate::{
-    BodyWithSourceMap, ConventionSiteKind, Expr, FunctionLoc, Literal, LiteralKind, MISSING_NAME,
-    Pat, ScopeKind, Stmt, body_base_offset, file_annotation_bodies, function_body, validate_body,
-};
-
-fn with_kotlin_fun(
-    source: &str,
-    fun_name: &str,
-    check: impl for<'db> FnOnce(
-        &'db dyn vlie_salsa::Db,
-        vlie_salsa::SourceFile,
-        FunctionLoc<'db>,
-        &BodyWithSourceMap<'db>,
-    ),
-) {
-    let mut db = TestDb::new();
-    let (sf, file_id) = db.add_kotlin(source);
-    db.seal_workspace();
-    let db = db.db();
-    let tree = vlie_def::queries::item_tree(db, sf);
-    let func = tree
-        .items
-        .iter()
-        .enumerate()
-        .find_map(|(top_idx, item)| match item {
-            vlie_def::Item::Function(f) if f.name.as_str() == fun_name => {
-                Some(FunctionLoc::of_member(
-                    db,
-                    file_id,
-                    vlie_def::ItemLoc::top_level(top_idx as u32),
-                    0,
-                ))
-            }
-            _ => None,
-        })
-        .expect("target Kotlin function");
-    let body = function_body(db, func);
-    let violations = validate_body(&body.body);
-    assert!(violations.is_empty(), "body violations: {violations:?}");
-    check(db, sf, func, &body);
-}
+use crate::{Expr, FunctionLoc, Literal, LiteralKind, Pat, ScopeKind, Stmt};
 
 #[test]
 fn deeply_nested_local_fun_with_context_params_does_not_overflow_stack() {
@@ -259,161 +223,6 @@ fn malformed_for_param_default_does_not_pollute_param_defaults() {
 }
 
 #[test]
-fn lambda_destructuring_with_comment_and_newline_records_type_and_convention_site() {
-    let source = "fun f(xs: List<Pair<Int, String>>) { \
-        xs.forEach { (a: /* c */ Int, b:\n String) -> a } }";
-    with_kotlin_fun(source, "f", |db, sf, func, lowered| {
-        let root = vlie_parser::queries::full_cst(db, sf).cst();
-        let base = body_base_offset(db, func);
-        let mut found_a = false;
-        let mut found_b = false;
-        let mut component_calls = Vec::new();
-        for (_, stmt) in lowered.body.stmts.iter() {
-            let Stmt::Let {
-                pat,
-                type_ref,
-                initializer: Some(init),
-                ..
-            } = stmt
-            else {
-                continue;
-            };
-            let Pat::Bind { binding, .. } = lowered.body.pats[*pat] else {
-                continue;
-            };
-            let name = lowered.body.bindings[binding].name.as_str();
-            if name == "a" {
-                found_a = true;
-                assert!(matches!(
-                    type_ref,
-                    Some(TypeRef::Named { name, .. }) if name.as_str() == "Int"
-                ));
-                let ptr = lowered
-                    .source_map
-                    .binding_map_back
-                    .get(binding)
-                    .and_then(|p| p.as_ref())
-                    .expect("binding CstPtr");
-                assert!(ptr.node_in_file(&root, base).is_some());
-                component_calls.push(*init);
-            } else if name == "b" {
-                found_b = true;
-                assert!(matches!(
-                    type_ref,
-                    Some(TypeRef::Named { name, .. }) if name.as_str() == "String"
-                ));
-                component_calls.push(*init);
-            }
-        }
-        assert!(found_a && found_b);
-        for call in component_calls {
-            assert!(
-                lowered.source_map.convention_sites.iter().any(|site| {
-                    site.expr == call && site.kind == ConventionSiteKind::Unnamed
-                }),
-                "lambda destructuring componentN must record ConventionSiteKind::Unnamed"
-            );
-        }
-    });
-}
-
-#[test]
-fn when_as_subject_or_condition_of_statement_when_is_expression() {
-    with_kotlin_fun(
-        "fun f(a: Int, b: Int) { \
-         when (when (a) { 1 -> 1 else -> 2 }) { \
-             when (b) { 1 -> 1 else -> 2 } -> {} \
-         } }",
-        "f",
-        |_, _, _, lowered| {
-            let mut statement_whens = 0;
-            let mut expression_whens = 0;
-            for (_, expr) in lowered.body.exprs.iter() {
-                if let Expr::Match { is_expression, .. } = expr {
-                    if *is_expression {
-                        expression_whens += 1;
-                    } else {
-                        statement_whens += 1;
-                    }
-                }
-            }
-            assert_eq!(statement_whens, 1, "outer when is a statement");
-            assert_eq!(
-                expression_whens, 2,
-                "both subject and condition inner whens must be expressions"
-            );
-        },
-    );
-}
-
-#[test]
-fn for_iterator_call_records_report_site() {
-    with_kotlin_fun("fun f(xs: List<Int>) { for (x in xs) {} }", "f", |_, _, _, lowered| {
-        let iter_call = lowered
-            .body
-            .exprs
-            .iter()
-            .find_map(|(id, expr)| match expr {
-                Expr::Call { method_name, .. } if method_name == "iterator" => Some(id),
-                _ => None,
-            })
-            .expect("synthetic iterator() call");
-        assert!(
-            lowered.source_map.report_sites.contains_key(&iter_call),
-            "iterator() call must record its report_site at the iterable"
-        );
-    });
-}
-
-#[test]
-fn malformed_for_missing_iterable_preserves_body() {
-    with_kotlin_fun("fun f() { for (x in ) { body() } }", "f", |_, _, _, lowered| {
-        let has_body_call = lowered.body.exprs.iter().any(|(_, expr)| {
-            matches!(expr, Expr::Call { method_name, .. } if method_name == "body")
-        });
-        assert!(
-            has_body_call,
-            "malformed `for (x in ) {{ body() }}` must preserve its body"
-        );
-    });
-}
-
-#[test]
-fn malformed_do_without_while_preserves_body() {
-    with_kotlin_fun("fun f() { do { body() } }", "f", |_, _, _, lowered| {
-        let (loop_body, step) = lowered
-            .body
-            .exprs
-            .iter()
-            .find_map(|(_, expr)| match expr {
-                Expr::Loop { body, step, .. } => Some((*body, *step)),
-                _ => None,
-            })
-            .expect("expected Expr::Loop");
-        let Expr::Block {
-            ref stmts, tail, ..
-        } = lowered.body.exprs[loop_body]
-        else {
-            panic!("expected loop body block");
-        };
-        let body_has_call = tail
-            .into_iter()
-            .chain(stmts.iter().filter_map(|&s| match lowered.body.stmts[s] {
-                Stmt::Expr(e) => Some(e),
-                Stmt::Let { .. } => None,
-            }))
-            .any(|e| {
-                matches!(
-                    &lowered.body.exprs[e],
-                    Expr::Call { method_name, .. } if method_name == "body"
-                )
-            });
-        assert!(body_has_call, "malformed `do {{ body() }}` must keep body");
-        assert!(step.is_some());
-    });
-}
-
-#[test]
 fn malformed_when_entry_without_else_lowers_to_missing_pat() {
     let mut b = GreenNodeBuilder::new();
     b.start_node(raw(SyntaxKind::KT_WHEN_EXPR));
@@ -456,53 +265,358 @@ fn malformed_when_entry_without_else_lowers_to_missing_pat() {
 }
 
 #[test]
-fn kotlin_annotation_body_direct_lookup_lowers_file_top_level_and_member_annotations() {
-    let source = "\
-@file:A(1)
-annotation class A(val v: Int)
-@A(2) fun top() {}
-@A(3) class C {
-    @A(4) val p: Int = 0
-    @A(5) fun m() {}
-}
-";
-    let mut db = TestDb::new();
-    let (sf, _) = db.add_kotlin(source);
-    db.seal_workspace();
-    let db = db.db();
-    let mut values: Vec<i64> = file_annotation_bodies(db, sf)
-        .into_iter()
-        .flat_map(|func| {
-            let lowered = function_body(db, func);
-            lowered
-                .body
-                .exprs
-                .iter()
-                .filter_map(|(_, expr)| match expr {
-                    Expr::Literal(Literal {
-                        kind: LiteralKind::Int(v),
-                    }) => Some(*v),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    values.sort_unstable();
-    assert_eq!(values, [1, 2, 3, 4, 5]);
+fn fun_decl_error_body_only_triggers_in_body_position_of_non_header_only_fun() {
+    // 1. Header-only `abstract fun f() <ERROR>` must return `None`.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_FUN_DECL));
+    b.start_node(raw(SyntaxKind::KT_MODIFIER_LIST));
+    b.token(raw(SyntaxKind::IDENT), "abstract");
+    b.finish_node();
+    b.token(raw(SyntaxKind::KT_FUN_KW), "fun");
+    b.start_node(raw(SyntaxKind::KT_NAME));
+    b.token(raw(SyntaxKind::IDENT), "f");
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::KT_PARAM_LIST));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::ERROR));
+    b.token(raw(SyntaxKind::IDENT), "bad");
+    b.finish_node();
+    b.finish_node();
+    let abstract_fun = SyntaxNode::new_root(b.finish());
+    with_ctx(|ctx| {
+        assert_eq!(lower_function_body(ctx, &abstract_fun, false), None);
+    });
+
+    // 2. Interface member `interface I { fun f() <ERROR> }` must return `None`.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_CLASS_DECL));
+    b.token(raw(SyntaxKind::KT_INTERFACE_KW), "interface");
+    b.start_node(raw(SyntaxKind::KT_NAME));
+    b.token(raw(SyntaxKind::IDENT), "I");
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::KT_CLASS_BODY));
+    b.start_node(raw(SyntaxKind::KT_FUN_DECL));
+    b.token(raw(SyntaxKind::KT_FUN_KW), "fun");
+    b.start_node(raw(SyntaxKind::KT_NAME));
+    b.token(raw(SyntaxKind::IDENT), "f");
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::KT_PARAM_LIST));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::ERROR));
+    b.token(raw(SyntaxKind::IDENT), "bad");
+    b.finish_node();
+    b.finish_node();
+    b.finish_node();
+    b.finish_node();
+    let iface = SyntaxNode::new_root(b.finish());
+    let iface_fun = iface
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::KT_FUN_DECL)
+        .expect("interface fun");
+    with_ctx(|ctx| {
+        assert_eq!(lower_function_body(ctx, &iface_fun, false), None);
+    });
+
+    // 3. Header error BEFORE parameter list must return `None`.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_FUN_DECL));
+    b.token(raw(SyntaxKind::KT_FUN_KW), "fun");
+    b.start_node(raw(SyntaxKind::ERROR));
+    b.token(raw(SyntaxKind::IDENT), "bad");
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::KT_PARAM_LIST));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.finish_node();
+    let header_err_fun = SyntaxNode::new_root(b.finish());
+    with_ctx(|ctx| {
+        assert_eq!(lower_function_body(ctx, &header_err_fun, false), None);
+    });
+
+    // 4. Concrete fun with ERROR in body position after return type returns Some(Missing) mapped to ERROR.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_FUN_DECL));
+    b.token(raw(SyntaxKind::KT_FUN_KW), "fun");
+    b.start_node(raw(SyntaxKind::KT_NAME));
+    b.token(raw(SyntaxKind::IDENT), "f");
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::KT_PARAM_LIST));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.token(raw(SyntaxKind::COLON), ":");
+    b.start_node(raw(SyntaxKind::KT_USER_TYPE));
+    b.start_node(raw(SyntaxKind::KT_NAME_REF));
+    b.token(raw(SyntaxKind::IDENT), "Int");
+    b.finish_node();
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::ERROR));
+    b.token(raw(SyntaxKind::IDENT), "bad");
+    b.finish_node();
+    b.finish_node();
+    let body_err_fun = SyntaxNode::new_root(b.finish());
+    with_ctx(|ctx| {
+        let id = lower_function_body(ctx, &body_err_fun, false).expect("body-position ERROR");
+        assert!(matches!(ctx.exprs[id], Expr::Missing));
+        let ptr = ctx.source_map.expr_source(id).and_then(Option::as_ref);
+        assert_eq!(ptr.map(|p| p.kind()), Some(SyntaxKind::ERROR));
+    });
 }
 
 #[test]
-fn missing_callable_ref_name_uses_missing_name() {
-    with_kotlin_fun("fun f() { Foo:: }", "f", |_, _, _, lowered| {
-        let method_name = lowered
-            .body
-            .exprs
-            .iter()
-            .find_map(|(_, expr)| match expr {
-                Expr::MethodRef { method_name, .. } => Some(method_name.as_str()),
-                _ => None,
-            })
-            .expect("callable ref");
-        assert_eq!(method_name, MISSING_NAME);
+fn script_statements_lower_destructuring_annotations_blocks_and_errors() {
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_SOURCE_FILE));
+    // Annotated destructuring decl
+    b.start_node(raw(SyntaxKind::KT_PROPERTY_DECL));
+    b.start_node(raw(SyntaxKind::KT_ANNOTATION));
+    b.token(raw(SyntaxKind::AT), "@");
+    b.start_node(raw(SyntaxKind::KT_NAME_REF));
+    b.token(raw(SyntaxKind::IDENT), "Ann");
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::KT_VALUE_ARG_LIST));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.start_node(raw(SyntaxKind::KT_VALUE_ARG));
+    b.start_node(raw(SyntaxKind::KT_LITERAL_EXPR));
+    b.token(raw(SyntaxKind::INT_LITERAL), "7");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.finish_node(); // KT_ANNOTATION
+    b.token(raw(SyntaxKind::KT_VAL_KW), "val");
+    b.start_node(raw(SyntaxKind::KT_DESTRUCTURING_DECL));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.start_node(raw(SyntaxKind::KT_DESTRUCTURING_COMPONENT));
+    b.start_node(raw(SyntaxKind::KT_NAME));
+    b.token(raw(SyntaxKind::IDENT), "a");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.finish_node(); // KT_PROPERTY_DECL
+    // Top-level KT_BLOCK
+    b.start_node(raw(SyntaxKind::KT_BLOCK));
+    b.token(raw(SyntaxKind::L_BRACE), "{");
+    b.start_node(raw(SyntaxKind::KT_LITERAL_EXPR));
+    b.token(raw(SyntaxKind::INT_LITERAL), "1");
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_BRACE), "}");
+    b.finish_node();
+    // Top-level ERROR
+    b.start_node(raw(SyntaxKind::ERROR));
+    b.token(raw(SyntaxKind::IDENT), "oops");
+    b.finish_node();
+    b.finish_node(); // KT_SOURCE_FILE
+    let root = SyntaxNode::new_root(b.finish());
+
+    with_ctx(|ctx| {
+        let before = ctx.scope_depth();
+        let body = lower_script_statements(ctx, &root);
+        assert_eq!(ctx.scope_depth(), before, "script scopes must balance");
+        assert!(
+            ctx.annotation_values.iter().any(|&id| matches!(
+                ctx.exprs[id],
+                Expr::Literal(Literal {
+                    kind: LiteralKind::Int(7)
+                })
+            )),
+            "destructuring annotation value must be lowered"
+        );
+        let Expr::Block { ref stmts, .. } = ctx.exprs[body] else {
+            panic!("expected script root block");
+        };
+        assert!(
+            stmts.iter().any(|&s| matches!(
+                ctx.stmts[s],
+                Stmt::Expr(e) if matches!(ctx.exprs[e], Expr::Block { .. })
+            )),
+            "top-level KT_BLOCK must be lowered"
+        );
+        assert!(
+            stmts.iter().any(|&s| matches!(
+                ctx.stmts[s],
+                Stmt::Expr(e) if matches!(ctx.exprs[e], Expr::Missing)
+            )),
+            "top-level ERROR must be lowered"
+        );
+    });
+}
+
+#[test]
+fn destructured_lambda_records_brace_and_maps_missing_block_error() {
+    // 1. Destructured lambda with KT_BLOCK carrying L_BRACE records block_braces.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_LAMBDA_EXPR));
+    b.token(raw(SyntaxKind::L_BRACE), "{");
+    b.start_node(raw(SyntaxKind::KT_LAMBDA_PARAM_LIST));
+    b.start_node(raw(SyntaxKind::KT_LAMBDA_PARAM));
+    b.start_node(raw(SyntaxKind::KT_DESTRUCTURING_DECL));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.start_node(raw(SyntaxKind::KT_DESTRUCTURING_COMPONENT));
+    b.start_node(raw(SyntaxKind::KT_NAME));
+    b.token(raw(SyntaxKind::IDENT), "a");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::ARROW), "->");
+    b.start_node(raw(SyntaxKind::KT_BLOCK));
+    b.token(raw(SyntaxKind::L_BRACE), "{");
+    b.start_node(raw(SyntaxKind::KT_LITERAL_EXPR));
+    b.token(raw(SyntaxKind::INT_LITERAL), "1");
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_BRACE), "}");
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_BRACE), "}");
+    b.finish_node();
+    let braced = SyntaxNode::new_root(b.finish());
+    with_ctx(|ctx| {
+        let lam = run_expr(ctx, &braced);
+        let Expr::Lambda { body, .. } = ctx.exprs[lam] else {
+            panic!("expected Lambda");
+        };
+        assert!(
+            ctx.source_map.block_braces.contains_key(&body),
+            "destructured lambda body block must record its brace offset"
+        );
+    });
+
+    // 2. Destructured lambda missing KT_BLOCK with an ERROR child maps tail to ERROR.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_LAMBDA_EXPR));
+    b.token(raw(SyntaxKind::L_BRACE), "{");
+    b.start_node(raw(SyntaxKind::KT_LAMBDA_PARAM_LIST));
+    b.start_node(raw(SyntaxKind::KT_LAMBDA_PARAM));
+    b.start_node(raw(SyntaxKind::KT_DESTRUCTURING_DECL));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.start_node(raw(SyntaxKind::KT_DESTRUCTURING_COMPONENT));
+    b.start_node(raw(SyntaxKind::KT_NAME));
+    b.token(raw(SyntaxKind::IDENT), "a");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::ARROW), "->");
+    b.start_node(raw(SyntaxKind::ERROR));
+    b.token(raw(SyntaxKind::IDENT), "bad");
+    b.finish_node();
+    b.finish_node();
+    let missing_blk = SyntaxNode::new_root(b.finish());
+    with_ctx(|ctx| {
+        let lam = run_expr(ctx, &missing_blk);
+        let Expr::Lambda { body, .. } = ctx.exprs[lam] else {
+            panic!("expected Lambda");
+        };
+        let Expr::Block {
+            tail: Some(tail), ..
+        } = ctx.exprs[body]
+        else {
+            panic!("expected Block with tail");
+        };
+        assert!(matches!(ctx.exprs[tail], Expr::Missing));
+        let ptr = ctx.source_map.expr_source(tail).and_then(Option::as_ref);
+        assert_eq!(ptr.map(|p| p.kind()), Some(SyntaxKind::ERROR));
+    });
+}
+
+#[test]
+fn supertype_initializer_handles_malformed_by_with_args_and_missing_supertype() {
+    // Malformed class:
+    //   1. `Base(1) by d` (both args and delegate)
+    //   2. `(2)` (missing supertype with args)
+    //   3. `by <ERROR>` (missing supertype and missing delegate expression with ERROR child)
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_CLASS_DECL));
+    b.token(raw(SyntaxKind::KT_CLASS_KW), "class");
+    b.start_node(raw(SyntaxKind::KT_NAME));
+    b.token(raw(SyntaxKind::IDENT), "C");
+    b.finish_node();
+    b.token(raw(SyntaxKind::COLON), ":");
+    b.start_node(raw(SyntaxKind::KT_SUPER_TYPE_LIST));
+    // Specifier 1: Base(1) by d
+    b.start_node(raw(SyntaxKind::KT_DELEGATION_SPECIFIER));
+    b.start_node(raw(SyntaxKind::KT_USER_TYPE));
+    b.start_node(raw(SyntaxKind::KT_NAME_REF));
+    b.token(raw(SyntaxKind::IDENT), "Base");
+    b.finish_node();
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::KT_VALUE_ARG_LIST));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.start_node(raw(SyntaxKind::KT_VALUE_ARG));
+    b.start_node(raw(SyntaxKind::KT_LITERAL_EXPR));
+    b.token(raw(SyntaxKind::INT_LITERAL), "1");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.token(raw(SyntaxKind::IDENT), "by");
+    b.start_node(raw(SyntaxKind::KT_NAME_EXPR));
+    b.start_node(raw(SyntaxKind::KT_NAME_REF));
+    b.token(raw(SyntaxKind::IDENT), "d");
+    b.finish_node();
+    b.finish_node();
+    b.finish_node();
+    // Specifier 2: (2) with no supertype
+    b.start_node(raw(SyntaxKind::KT_DELEGATION_SPECIFIER));
+    b.start_node(raw(SyntaxKind::KT_VALUE_ARG_LIST));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.start_node(raw(SyntaxKind::KT_VALUE_ARG));
+    b.start_node(raw(SyntaxKind::KT_LITERAL_EXPR));
+    b.token(raw(SyntaxKind::INT_LITERAL), "2");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.finish_node();
+    // Specifier 3: <ERROR> by (no node after `by`, ERROR before `by`)
+    b.start_node(raw(SyntaxKind::KT_DELEGATION_SPECIFIER));
+    b.start_node(raw(SyntaxKind::ERROR));
+    b.token(raw(SyntaxKind::IDENT), "bad");
+    b.finish_node();
+    b.token(raw(SyntaxKind::IDENT), "by");
+    b.finish_node();
+    b.finish_node(); // KT_SUPER_TYPE_LIST
+    b.finish_node(); // KT_CLASS_DECL
+    let class_node = SyntaxNode::new_root(b.finish());
+
+    let parts = class_init_parts(&class_node);
+    assert_eq!(parts.len(), 3);
+    assert!(matches!(supertype_by_delegate(&parts[0]), Some(Some(_))));
+    assert!(supertype_by_delegate(&parts[1]).is_none());
+    assert!(matches!(supertype_by_delegate(&parts[2]), Some(None)));
+
+    with_ctx(|ctx| {
+        let init = members::lower_class_init(ctx, &class_node).expect("class init block");
+        let Expr::Block { ref stmts, .. } = ctx.exprs[init] else {
+            panic!("expected block");
+        };
+        // Specifier 1 -> 2 stmts (Call + Let), Specifier 2 -> 1 stmt (Call), Specifier 3 -> 1 stmt (Let).
+        assert_eq!(stmts.len(), 4);
+        assert_eq!(ctx.constructor_delegations.len(), 2);
+        assert_eq!(ctx.constructor_delegations[1].1, TypeRef::Error);
+
+        // Specifier 3's Missing initializer must prefer the ERROR child over specifier.
+        let Stmt::Let {
+            type_ref: Some(ref ty),
+            initializer: Some(missing),
+            ..
+        } = ctx.stmts[stmts[3]]
+        else {
+            panic!("expected Stmt::Let for specifier 3");
+        };
+        assert_eq!(*ty, TypeRef::Error);
+        assert!(matches!(ctx.exprs[missing], Expr::Missing));
+        let ptr = ctx.source_map.expr_source(missing).and_then(Option::as_ref);
+        assert_eq!(ptr.map(|p| p.kind()), Some(SyntaxKind::ERROR));
     });
 }

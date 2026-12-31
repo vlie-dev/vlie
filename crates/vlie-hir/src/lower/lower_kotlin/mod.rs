@@ -194,16 +194,73 @@ pub(crate) fn lower_function_body<'db>(
         return Some(lower_kt_block(ctx, &block));
     }
     // No KT_BLOCK or expression body found.
-    // If there is an ERROR node child, the parser marked this as a no-body function;
-    // return Some(Missing) so the HIR reflects the absent-but-expected-body position.
-    if let Some(error) = func_node
-        .children()
-        .find(|child| child.kind() == SyntaxKind::ERROR)
+    // Only treat an ERROR child as a missing body when it appears in body
+    // position (after the parameter list and any return type) and the
+    // declaration is not header-only (`abstract`, `expect`, `external`, or
+    // an interface member without `=` or `{`).
+    if !is_header_only_fun(func_node)
+        && let Some(error) = trailing_body_error(func_node)
     {
         return Some(ctx.alloc_expr_with_ptr(Expr::Missing, &error));
     }
     // No body marker at all — truly declaration-only (abstract / expect / etc.) or
     // CST mismatch. Return None.
+    None
+}
+
+/// Whether `func_node` is a header-only declaration (`abstract`, `expect`,
+/// `external`, or a member of an interface) that does not require a body.
+fn is_header_only_fun(func_node: &SyntaxNode) -> bool {
+    let has_header_only_mod = child_node(func_node, SyntaxKind::KT_MODIFIER_LIST).is_some_and(
+        |modifiers| {
+            modifiers
+                .children_with_tokens()
+                .filter_map(NodeOrToken::into_token)
+                .any(|token| matches!(token.text(), "abstract" | "expect" | "external"))
+        },
+    );
+    if has_header_only_mod {
+        return true;
+    }
+    func_node
+        .parent()
+        .filter(|parent| parent.kind() == SyntaxKind::KT_CLASS_BODY)
+        .and_then(|body| body.parent())
+        .filter(|class| class.kind() == SyntaxKind::KT_CLASS_DECL)
+        .is_some_and(|class| {
+            class
+                .children_with_tokens()
+                .any(|child| child.kind() == SyntaxKind::KT_INTERFACE_KW)
+        })
+}
+
+/// An `ERROR` direct child of `func_node` in body position (after its
+/// parameter list and any declared return type).
+fn trailing_body_error(func_node: &SyntaxNode) -> Option<SyntaxNode> {
+    let mut past_params = false;
+    let mut expecting_return_type = false;
+    for child in func_node.children_with_tokens() {
+        match child {
+            NodeOrToken::Node(n) if n.kind() == SyntaxKind::KT_PARAM_LIST => {
+                past_params = true;
+            }
+            NodeOrToken::Token(t) if t.kind() == SyntaxKind::R_PAREN => {
+                past_params = true;
+            }
+            NodeOrToken::Token(t) if past_params && t.kind() == SyntaxKind::COLON => {
+                expecting_return_type = true;
+            }
+            NodeOrToken::Node(n) if expecting_return_type && kind::is_kt_type(n.kind()) => {
+                expecting_return_type = false;
+            }
+            NodeOrToken::Node(n)
+                if past_params && !expecting_return_type && n.kind() == SyntaxKind::ERROR =>
+            {
+                return Some(n);
+            }
+            _ => {}
+        }
+    }
     None
 }
 
@@ -224,19 +281,21 @@ pub(super) fn lower_script_statements<'db>(
     for child in root.children() {
         match child.kind() {
             SyntaxKind::KT_DESTRUCTURING_DECL => {
-                driver::run_destructuring_decl(ctx, &child, &mut stmts);
-                opened += 1;
+                super::annotations::lower_on_kotlin(ctx, &child);
+                opened += driver::run_destructuring_decl(ctx, &child, &mut stmts);
             }
             SyntaxKind::KT_PROPERTY_DECL
                 if child_node(&child, SyntaxKind::KT_DESTRUCTURING_DECL).is_some() =>
             {
-                driver::run_destructuring_decl(ctx, &child, &mut stmts);
-                opened += 1;
+                super::annotations::lower_on_kotlin(ctx, &child);
+                opened += driver::run_destructuring_decl(ctx, &child, &mut stmts);
             }
             SyntaxKind::KT_ASSIGNMENT_STMT
             | SyntaxKind::KT_FOR_STMT
             | SyntaxKind::KT_WHILE_STMT
-            | SyntaxKind::KT_DO_WHILE_STMT => {
+            | SyntaxKind::KT_DO_WHILE_STMT
+            | SyntaxKind::KT_BLOCK
+            | SyntaxKind::ERROR => {
                 let expr = lower_stmt_or_expr(ctx, &child);
                 stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
             }

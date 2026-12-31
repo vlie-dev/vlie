@@ -751,6 +751,50 @@ fn carry_item_trees_preserves_existing_table_bits_and_handles_unknown_hash() {
 }
 
 #[test]
+fn carry_item_trees_memory_fallback_preserves_existing_other_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(dir.path());
+
+    let mut db = VlieDatabase::new();
+    db.set_availability(AvailabilityLevel::FullyParsed);
+    let known = file(&db, 1, "p/A.java", "package p; class A {}");
+    let sibling = file(&db, 2, "p/B.java", "package p; class B {}");
+    assert_eq!(
+        persist(
+            &db,
+            &store,
+            &[known, sibling],
+            &[erased::<TypeIndexPersist>()],
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        load(
+            &mut db,
+            &store,
+            &[known, sibling],
+            &[erased::<TypeIndexPersist>()],
+        ),
+        2
+    );
+    assert!(known.persisted(&db).unwrap().has_table(Table::TypeIndex.bit()));
+    assert!(!known.persisted(&db).unwrap().has_table(Table::ItemTree.bit()));
+
+    carry_item_trees(&mut db, None, &[known, sibling]);
+
+    let known_after = known.persisted(&db).unwrap();
+    let sibling_after = sibling.persisted(&db).unwrap();
+    assert!(Arc::ptr_eq(&known_after.reader, &sibling_after.reader));
+    assert!(known_after.has_table(Table::TypeIndex.bit()));
+    assert!(known_after.has_table(Table::ItemTree.bit()));
+    assert!(stored::<TypeIndexPersist>(&db, known).is_some());
+    assert!(stored::<ItemTreeIndex>(&db, known).is_some());
+    assert!(stored::<TypeIndexPersist>(&db, sibling).is_some());
+    assert!(stored::<ItemTreeIndex>(&db, sibling).is_some());
+}
+
+#[test]
 fn batch_write_excludes_modified_entries_from_references() {
     let dir = tempfile::tempdir().unwrap();
     let store = store_in(dir.path());

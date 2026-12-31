@@ -139,7 +139,8 @@ use crate::jdk_modules::ModuleDescriptor;
 // 84: a value class's instance method that bridges to its static `-impl` is
 //     the Kotlin function's one member.
 // 85: retain structural candidates of ambiguous Kotlin function reconciliation.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 85;
+// 86: KotlinType records raw_class_id when a class segment contains a literal '$'.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 86;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so

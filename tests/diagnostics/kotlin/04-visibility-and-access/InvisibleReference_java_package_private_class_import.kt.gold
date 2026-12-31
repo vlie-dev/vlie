@@ -1,0 +1,16 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=9c851bac7bdd133a INVISIBLE_REFERENCE@10:10
+// ===== file: p/PkgPrivate.java =====
+package p;
+
+class PkgPrivate {}
+
+// ===== file: q/Use.kt =====
+package q
+
+import p.PkgPrivate
+//~^ K04002
+
+## Diagnostics
+  (count: 1)
+K04002    KInvisibleReference                  Cannot access 'PkgPrivate': it is package-private in 'PkgPrivate.java'. Widen its visibility, or move the access into scope.  10:1..10:20   "import p.PkgPrivate"

@@ -3203,57 +3203,60 @@ fn return_frame<'db>(ctx: &InferenceContext<'db>, ret_expr: ExprId<'db>) -> Opti
 
 /// Collect the normal value-producing tail expressions of `expr` within a
 /// single callable body, descending through control-flow wrappers (`Block`,
-/// `If`, `Match`, `Try` body and catches, `Annotated`, `Opaque`) without
-/// entering nested callables or diverging jumps (`Return`, `Throw`, loops).
-/// A branching expression comes before its branches, because a smart cast
+/// `If`, `Match`, `Try` body and catches, `Annotated`) without entering
+/// nested callables or diverging jumps (`Return`, `Throw`, loops). A
+/// branching expression comes before its branches, because a smart cast
 /// that decides its type waits on the whole expression.
 fn collect_normal_exit_exprs<'db>(
     body: &vlie_hir::Body<'db>,
     expr: ExprId<'db>,
     out: &mut Vec<ExprId<'db>>,
 ) {
-    match &body.exprs[expr] {
-        Expr::Block {
-            tail: Some(tail), ..
-        } => collect_normal_exit_exprs(body, *tail, out),
-        Expr::Block { tail: None, .. }
-        | Expr::Return { .. }
-        | Expr::Throw(_)
-        | Expr::Break { .. }
-        | Expr::Continue { .. }
-        | Expr::Loop { .. } => {}
-        Expr::If {
-            then_branch,
-            else_branch,
-            ..
-        } => {
-            out.push(expr);
-            collect_normal_exit_exprs(body, *then_branch, out);
-            if let Some(eb) = else_branch {
-                collect_normal_exit_exprs(body, *eb, out);
+    let mut stack = vec![expr];
+    while let Some(current) = stack.pop() {
+        match &body.exprs[current] {
+            Expr::Block {
+                tail: Some(tail), ..
+            } => stack.push(*tail),
+            Expr::Block { tail: None, .. }
+            | Expr::Return { .. }
+            | Expr::Throw(_)
+            | Expr::Break { .. }
+            | Expr::Continue { .. }
+            | Expr::Loop { .. } => {}
+            Expr::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                out.push(current);
+                if let Some(eb) = else_branch {
+                    stack.push(*eb);
+                }
+                stack.push(*then_branch);
             }
-        }
-        Expr::Match { arms, .. } => {
-            out.push(expr);
-            for arm in arms {
-                collect_normal_exit_exprs(body, arm.body, out);
+            Expr::Match { arms, .. } => {
+                out.push(current);
+                for arm in arms.iter().rev() {
+                    stack.push(arm.body);
+                }
             }
-        }
-        Expr::Try {
-            body: try_body,
-            catches,
-            ..
-        } => {
-            out.push(expr);
-            collect_normal_exit_exprs(body, *try_body, out);
-            for catch in catches {
-                collect_normal_exit_exprs(body, catch.body, out);
+            Expr::Try {
+                body: try_body,
+                catches,
+                ..
+            } => {
+                out.push(current);
+                for catch in catches.iter().rev() {
+                    stack.push(catch.body);
+                }
+                stack.push(*try_body);
             }
+            Expr::Annotated { expr: inner, .. } => {
+                stack.push(*inner);
+            }
+            _ => out.push(current),
         }
-        Expr::Annotated { expr: inner, .. } => {
-            collect_normal_exit_exprs(body, *inner, out);
-        }
-        _ => out.push(expr),
     }
 }
 

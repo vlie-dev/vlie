@@ -853,3 +853,147 @@ fn empty_module_name_yields_none_and_no_bare_dollar() {
     let s = class(&p.tree, "S");
     assert_eq!(method(s, "f").name.as_str(), "f");
 }
+
+#[test]
+fn type_parameters_shadow_kotlin_builtins_in_projection() {
+    let p = projection(
+        "class C<Int, Unit, String, Nothing> {\n\
+             fun all(i: Int, u: Unit, s: String, n: Nothing): Unit = u\n\
+             fun nullable(i: Int?): Nothing? = null\n\
+         }\n\
+         class Methods {\n\
+             suspend fun <Nothing> f(): Nothing = TODO()\n\
+             fun <Unit> g(): Unit = TODO()\n\
+             fun <Int> h(x: Int): Int = x\n\
+             fun <Map> mapEntry(e: Map.Entry): Map = TODO()\n\
+         }\n",
+        None,
+    );
+
+    let is_unqualified = |ty: &TypeRef, expected: &str, expected_nullability: Nullability| {
+        matches!(
+            ty,
+            TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                nullable,
+                ..
+            } if qualifier.is_empty()
+                && name.as_str() == expected
+                && type_args.is_empty()
+                && *nullable == expected_nullability
+        )
+    };
+
+    let c = class(&p.tree, "C");
+    let all = method(c, "all");
+    assert!(is_unqualified(&all.params[0].type_ref, "Int", Nullability::NotNull));
+    assert!(is_unqualified(&all.params[1].type_ref, "Unit", Nullability::NotNull));
+    assert!(is_unqualified(&all.params[2].type_ref, "String", Nullability::NotNull));
+    assert!(is_unqualified(&all.params[3].type_ref, "Nothing", Nullability::NotNull));
+    assert!(is_unqualified(
+        all.return_type.as_ref().unwrap(),
+        "Unit",
+        Nullability::NotNull
+    ));
+
+    let nullable = method(c, "nullable");
+    assert!(is_unqualified(
+        &nullable.params[0].type_ref,
+        "Int",
+        Nullability::Nullable
+    ));
+    assert!(is_unqualified(
+        nullable.return_type.as_ref().unwrap(),
+        "Nothing",
+        Nullability::Nullable
+    ));
+
+    let methods = class(&p.tree, "Methods");
+    let f = method(methods, "f");
+    let TypeRef::Named {
+        name, type_args, ..
+    } = &f.params[0].type_ref
+    else {
+        panic!("expected Continuation parameter");
+    };
+    assert_eq!(name.as_str(), "Continuation");
+    assert!(matches!(
+        type_args.as_ref(),
+        [TypeRef::Wildcard {
+            bound: Some((WildcardBound::Super, inner))
+        }] if is_unqualified(inner.as_ref(), "Nothing", Nullability::NotNull)
+    ));
+
+    let g = method(methods, "g");
+    assert!(is_unqualified(
+        g.return_type.as_ref().unwrap(),
+        "Unit",
+        Nullability::NotNull
+    ));
+
+    let h = method(methods, "h");
+    assert!(is_unqualified(&h.params[0].type_ref, "Int", Nullability::NotNull));
+    assert!(is_unqualified(
+        h.return_type.as_ref().unwrap(),
+        "Int",
+        Nullability::NotNull
+    ));
+
+    let map_entry = method(methods, "mapEntry");
+    assert!(matches!(
+        &map_entry.params[0].type_ref,
+        TypeRef::Named { qualifier, name, .. }
+            if qualifier.iter().map(Name::as_str).eq(["Map"]) && name.as_str() == "Entry"
+    ));
+}
+
+#[test]
+fn companion_statics_scans_only_companion_appended_members() {
+    use std::fmt::Write;
+
+    let mut source = String::new();
+    // Many earlier classes with appended members (overloads and getters/setters).
+    for i in 0..30 {
+        writeln!(
+            source,
+            "class Earlier{i} {{\n\
+                 @JvmOverloads fun f(a: Int = 1, b: Int = 2, c: Int = 3): Int = a + b + c\n\
+                 var prop: Int = 0\n\
+             }}"
+        )
+        .unwrap();
+    }
+    source.push_str("class Target {\n    companion object {\n");
+    for i in 0..40 {
+        writeln!(
+            source,
+            "        @JvmStatic @JvmOverloads fun m{i}(a: Int, b: Int = 1, c: Int = 2): Int = a + b + c"
+        )
+        .unwrap();
+    }
+    source.push_str("    }\n}\n");
+
+    super::class::reset_companion_appended_scans();
+    let p = projection(&source, None);
+    let scans = super::class::companion_appended_scans();
+
+    // 40 methods * 2 generated overloads each = 80 appended members in the companion.
+    assert_eq!(scans, 80);
+
+    let target = class(&p.tree, "Target");
+    let static_m_count = target
+        .members
+        .iter()
+        .filter(|m| {
+            matches!(
+                m,
+                MemberItem::Method(f)
+                    if f.name.as_str().starts_with('m') && f.modifiers.contains(Modifiers::STATIC)
+            )
+        })
+        .count();
+    // 40 base static methods + 80 static overloads = 120.
+    assert_eq!(static_m_count, 120);
+}

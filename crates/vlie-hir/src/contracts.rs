@@ -284,24 +284,42 @@ fn allows_unqualified_contract(tree: &ItemTree, loc: Option<&vlie_def::ItemLoc>)
         return true;
     }
 
-    let shadowed_top_level = tree
-        .items
-        .iter()
-        .any(|item| matches!(item, Item::Function(f) if f.name.as_str() == "contract"));
+    let shadowed_top_level = tree.items.iter().any(|item| match item {
+        Item::Function(f) => f.name.as_str() == "contract",
+        Item::Property(p) => p.name.as_str() == "contract",
+        Item::Class(c) => c.name.as_ref().is_some_and(|n| n.as_str() == "contract"),
+        Item::TypeAlias(ta) => ta.name.as_str() == "contract",
+        _ => false,
+    });
+
+    let shadowed_by_named_import = tree.imports.iter().any(|import| match import {
+        ImportItem::Named { path, alias } => {
+            let imported_name = alias
+                .as_ref()
+                .map(Name::as_str)
+                .or_else(|| path.last().map(Name::as_str));
+            imported_name == Some("contract")
+                && !segments_eq(path, &["kotlin", "contracts", "contract"])
+        }
+        _ => false,
+    });
 
     tree.imports.iter().any(|import| match import {
         ImportItem::Named { path, alias } => {
             alias.is_none() && segments_eq(path, &["kotlin", "contracts", "contract"])
         }
         ImportItem::Star { path } => {
-            !shadowed_top_level && segments_eq(path, &["kotlin", "contracts"])
+            !shadowed_top_level
+                && !shadowed_by_named_import
+                && segments_eq(path, &["kotlin", "contracts"])
         }
         _ => false,
     })
 }
 
 /// Whether an enclosing class (or its companion object / outer receiver chain)
-/// declares a member `fun contract` that shadows `kotlin.contracts.contract`.
+/// declares a member function, property, or nested type named `contract` that
+/// shadows `kotlin.contracts.contract`.
 fn member_shadows_contract(tree: &ItemTree, loc: &vlie_def::ItemLoc) -> bool {
     let Some(Item::Class(top)) = tree.items.get(loc.top_level as usize) else {
         return false;
@@ -316,34 +334,34 @@ fn member_shadows_contract(tree: &ItemTree, loc: &vlie_def::ItemLoc) -> bool {
         current = next;
         chain.push(current);
     }
-    let mut has_receiver = true;
-    for (idx, &class) in chain.iter().enumerate().rev() {
+    let mut has_instance_receiver = true;
+    for &class in chain.iter().rev() {
+        let in_receiver_scope = has_instance_receiver
+            || matches!(
+                class.kind,
+                vlie_def::ClassKind::Object | vlie_def::ClassKind::CompanionObject
+            );
         let shadowed = class.members.iter().any(|member| match member {
-            vlie_def::MemberItem::Method(f) => has_receiver && f.name.as_str() == "contract",
-            vlie_def::MemberItem::Nested(nested)
-                if nested.kind == vlie_def::ClassKind::CompanionObject =>
-            {
-                nested.members.iter().any(|m| {
-                    matches!(
-                        m,
-                        vlie_def::MemberItem::Method(f) if f.name.as_str() == "contract"
-                    )
-                })
+            vlie_def::MemberItem::Method(f) => in_receiver_scope && f.name.as_str() == "contract",
+            vlie_def::MemberItem::Property(p) => in_receiver_scope && p.name.as_str() == "contract",
+            vlie_def::MemberItem::Nested(nested) => {
+                nested.name.as_ref().is_some_and(|n| n.as_str() == "contract")
+                    || (nested.kind == vlie_def::ClassKind::CompanionObject
+                        && nested.members.iter().any(|m| match m {
+                            vlie_def::MemberItem::Method(f) => f.name.as_str() == "contract",
+                            vlie_def::MemberItem::Property(p) => p.name.as_str() == "contract",
+                            vlie_def::MemberItem::Nested(c) => {
+                                c.name.as_ref().is_some_and(|n| n.as_str() == "contract")
+                            }
+                            _ => false,
+                        }))
             }
             _ => false,
         });
         if shadowed {
             return true;
         }
-        if idx > 0 {
-            let parent = chain[idx - 1];
-            has_receiver = has_receiver
-                && (class.modifiers.contains(vlie_def::Modifiers::INNER)
-                    || matches!(
-                        parent.kind,
-                        vlie_def::ClassKind::Object | vlie_def::ClassKind::CompanionObject
-                    ));
-        }
+        has_instance_receiver &= class.modifiers.contains(vlie_def::Modifiers::INNER);
     }
     false
 }
@@ -1019,5 +1037,109 @@ class Custom {
             })
             .expect("check method");
         assert!(function_contract(db, check).is_empty());
+    }
+
+    #[test]
+    fn enclosing_object_property_nested_class_and_named_import_shadow_contract() {
+        let check_effects = |source: &str| {
+            let (mut db, file) = TestDb::single_kotlin(source);
+            db.seal_workspace();
+            let db = db.db();
+            let tree = vlie_def::queries::item_tree(db, file);
+            let check = crate::file_functions(db, file)
+                .into_iter()
+                .find(|f| {
+                    f.function_item(db, tree)
+                        .is_some_and(|item| item.name.as_str() == "check")
+                })
+                .expect("check method");
+            function_contract(db, check).to_vec()
+        };
+
+        // Enclosing `object` stays in scope across multiple non-`inner` classes.
+        let object_across_nested = "\
+import kotlin.contracts.*
+object Outer {
+    fun contract(block: () -> Unit) {}
+    class Mid {
+        class Leaf {
+            fun check(x: Any?) {
+                contract { returns() implies (x != null) }
+            }
+        }
+    }
+}";
+        assert!(check_effects(object_across_nested).is_empty());
+
+        // Ordinary enclosing class's instance method does NOT shadow inside non-`inner` nested class.
+        let non_inner_no_shadow = "\
+import kotlin.contracts.*
+class Outer {
+    fun contract(block: () -> Unit) {}
+    class Nested {
+        fun check(x: Any?) {
+            contract { returns() implies (x != null) }
+        }
+    }
+}";
+        assert_eq!(check_effects(non_inner_no_shadow).len(), 1);
+
+        // Member property named `contract` shadows unqualified `contract`.
+        let member_prop = "\
+import kotlin.contracts.*
+class Custom {
+    val contract: (() -> Unit) -> Unit = {}
+    fun check(x: Any?) {
+        contract { returns() implies (x != null) }
+    }
+}";
+        assert!(check_effects(member_prop).is_empty());
+
+        // Nested class named `contract` shadows even inside a non-`inner` sibling class.
+        let nested_class = "\
+import kotlin.contracts.*
+class Outer {
+    class contract(block: () -> Unit)
+    class Nested {
+        fun check(x: Any?) {
+            contract { returns() implies (x != null) }
+        }
+    }
+}";
+        assert!(check_effects(nested_class).is_empty());
+
+        // Top-level property and class named `contract` shadow star import.
+        let top_prop = "\
+import kotlin.contracts.*
+val contract: (() -> Unit) -> Unit = {}
+fun check(x: Any?) {
+    contract { returns() implies (x != null) }
+}";
+        assert!(check_effects(top_prop).is_empty());
+
+        let top_class = "\
+import kotlin.contracts.*
+class contract(block: () -> Unit)
+fun check(x: Any?) {
+    contract { returns() implies (x != null) }
+}";
+        assert!(check_effects(top_class).is_empty());
+
+        // Explicit named or aliased import of `contract` disqualifies `import kotlin.contracts.*`.
+        let named_import = "\
+import other.contract
+import kotlin.contracts.*
+fun check(x: Any?) {
+    contract { returns() implies (x != null) }
+}";
+        assert!(check_effects(named_import).is_empty());
+
+        let aliased_import = "\
+import other.foo as contract
+import kotlin.contracts.*
+fun check(x: Any?) {
+    contract { returns() implies (x != null) }
+}";
+        assert!(check_effects(aliased_import).is_empty());
     }
 }

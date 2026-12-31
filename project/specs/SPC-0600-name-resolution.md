@@ -969,9 +969,12 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   `Double.compare` ordering where all NaNs compare equal and greater
   than `+Infinity` and `-0.0 < +0.0`), and simple, qualified, and `.kts`
   script top-level `const val` references (`script_property_constant`,
-  with Salsa cycle recovery). Negated minimum magnitudes fold
-  `-2147483648` to `Int.MIN_VALUE` and `-9223372036854775808` to
-  `Long.MIN_VALUE`. Floating-point `==` and `!=` use IEEE 754 equality
+  with Salsa cycle recovery). Matching kotlinc 2.5.0, negated
+  `-2147483648` folds to `Int.MIN_VALUE`, while overflowing `2^63`
+  literals (`9223372036854775808`, `-9223372036854775808`,
+  `-9223372036854775808L`) are out of range (`K00016`) and do not fold
+  to `Long.MIN_VALUE` (`-9223372036854775807L - 1L` folds to
+  `Long.MIN_VALUE`). Floating-point `==` and `!=` use IEEE 754 equality
   semantics (where `NaN != NaN` and `-0.0 == +0.0`), while `.equals()`
   remains bitwise. Extension intrinsics verify declaration identity
   against written scopes (`resolve_extension_in_written_scopes`) and
@@ -1532,13 +1535,18 @@ arms.
 - **Per-file word filter (`word_filter.rs`)**: `WordFilter::may_contain`
   (and `ArchivedWordFilter::may_contain`) treats corrupted
   non-power-of-two bitsets conservatively by returning `true`.
-  `spelled_name` strips backticks and accepts any non-empty Kotlin
-  backticked identifier, including digit- or symbol-leading names.
+  `spelled_name` strips backticks, accepts any non-empty Kotlin
+  backticked identifier or `IDENT` token, and classifies remaining
+  tokens with `vlie_common::is_java_identifier` so Unicode currency,
+  connector, letter-number, and combining-mark Java identifiers are
+  never omitted.
 - **Kotlin typealias classifier lookup, identity, and expansion
   (`vlie-def/src/type_aliases/`, `REQ-5854`, `REQ-6953`)**: Alias
   identity (`type_alias_named`, `enclosing_type_alias_named`,
   `type_alias_in_scope`), alias right-hand-side expansion, ordinary
-  Kotlin type-reference lookup (`vlie-resolve`), and declaration-level
+  Kotlin type-reference lookup (`vlie-resolve`, for both live and
+  hypothetical `import_map_with` maps via
+  `resolve_kotlin_classifier_with_imports`), and declaration-level
   alias expansion (`expand_alias_in`) all resolve written classifier
   names through one shared lookup (`lookup_kotlin_classifier`) in a
   `ClassifierScope` (file, enclosing classes innermost first, lexical

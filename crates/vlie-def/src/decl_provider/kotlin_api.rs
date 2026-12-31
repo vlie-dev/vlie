@@ -5,9 +5,9 @@
 //! `@WasExperimental`, hidden `API_VERSION` metadata requirements, and the
 //! hidden level of `@Deprecated` and `@DeprecatedSinceKotlin`).
 
-use std::sync::Arc;
-
+use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
+use smol_str::SmolStr;
 use vlie_common::{FileId, KotlinVersion};
 use vlie_salsa::Db;
 use vlie_stubs::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue, KotlinProperty};
@@ -15,8 +15,7 @@ use vlie_stubs::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue, KotlinPr
 use crate::decl_queries::{ClassViewKey, ScopedTypeIndex, resolve_type_id_from, type_decl_in};
 use crate::declaration_resolver::class_named;
 use crate::item_tree::{
-    Annotation, AnnotationArgument, FileHeader, ImportItem, Item, MemberItem, Name,
-    PropertyAccessor, TypeRef,
+    Annotation, AnnotationArgument, ImportItem, Item, MemberItem, Name, PropertyAccessor, TypeRef,
 };
 use crate::queries::{file_header, item_tree};
 use crate::type_aliases::{TypeAliasLoc, aliased_type, source_alias_item, source_type_alias};
@@ -467,10 +466,33 @@ fn resolve_expanded_class<'db>(
     resolve_type_id_from(db, from, &package, name.as_str())
 }
 
+#[cfg(test)]
+thread_local! {
+    static IMPORT_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn reset_import_visits() {
+    IMPORT_VISITS.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub(super) fn import_visits() -> usize {
+    IMPORT_VISITS.with(std::cell::Cell::get)
+}
+
+enum NamedImport {
+    /// `import kotlin.<target>` or `import kotlin.<target> as <alias>`.
+    KotlinStd(Name),
+    /// Any other explicit named import shadowing the simple name.
+    Other,
+}
+
 struct LoadedHeader {
-    header: Arc<FileHeader>,
-    /// Indices into `header.imports` of aliased `kotlin.*` imports.
-    aliased_kotlin_imports: SmallVec<[usize; 2]>,
+    /// First explicit named import bound to each simple name.
+    named_imports: FxHashMap<Name, NamedImport>,
+    /// Non-`kotlin` star-imported packages, deduplicated in source order.
+    star_packages: SmallVec<[SmolStr; 4]>,
     package: String,
 }
 
@@ -480,10 +502,65 @@ struct SourceAnnotationResolver<'db> {
     db: &'db dyn Db,
     file: FileId,
     loaded: Option<Option<LoadedHeader>>,
+    scoped_index: Option<ScopedTypeIndex<'db>>,
+    default_std_unshadowed: FxHashMap<&'static str, bool>,
 }
 
 fn is_kotlin_package(path: &[Name]) -> bool {
     path.len() == 1 && path[0].as_str() == "kotlin"
+}
+
+fn load_header(db: &dyn Db, file: FileId) -> Option<LoadedHeader> {
+    let source = db.lookup_file(file)?;
+    // Import existence itself reads availability; use the raw header and
+    // type index here, so resolving an annotation never re-enters it.
+    let header = file_header(db, source);
+    let mut named_imports: FxHashMap<Name, NamedImport> = FxHashMap::default();
+    let mut star_packages: SmallVec<[SmolStr; 4]> = SmallVec::new();
+    for import in header.imports.iter() {
+        #[cfg(test)]
+        IMPORT_VISITS.with(|c| c.set(c.get() + 1));
+        match import {
+            ImportItem::Named { path, alias } => {
+                if let Some(bound) = alias.as_ref().or_else(|| path.last()) {
+                    let target = if path.len() == 2 && is_kotlin_package(&path[..1]) {
+                        NamedImport::KotlinStd(path[1].clone())
+                    } else {
+                        NamedImport::Other
+                    };
+                    named_imports.entry(bound.clone()).or_insert(target);
+                }
+            }
+            ImportItem::Star { path } if !is_kotlin_package(path) => {
+                let pkg: SmolStr = path
+                    .iter()
+                    .map(Name::as_str)
+                    .collect::<Vec<_>>()
+                    .join(".")
+                    .into();
+                if !star_packages.contains(&pkg) {
+                    star_packages.push(pkg);
+                }
+            }
+            _ => {}
+        }
+    }
+    let package = header
+        .package
+        .as_ref()
+        .map(|p| {
+            p.segments()
+                .iter()
+                .map(Name::as_str)
+                .collect::<Vec<_>>()
+                .join(".")
+        })
+        .unwrap_or_default();
+    Some(LoadedHeader {
+        named_imports,
+        star_packages,
+        package,
+    })
 }
 
 impl<'db> SourceAnnotationResolver<'db> {
@@ -492,110 +569,55 @@ impl<'db> SourceAnnotationResolver<'db> {
             db,
             file,
             loaded: None,
+            scoped_index: None,
+            default_std_unshadowed: FxHashMap::default(),
         }
     }
 
-    fn loaded_header(&mut self) -> Option<&LoadedHeader> {
-        let db = self.db;
-        let file = self.file;
-        self.loaded
-            .get_or_insert_with(|| {
-                let source = db.lookup_file(file)?;
-                // Import existence itself reads availability; use the raw header and
-                // type index here, so resolving an annotation never re-enters it.
-                let header = file_header(db, source);
-                let aliased_kotlin_imports = header
-                    .imports
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(idx, import)| match import {
-                        ImportItem::Named {
-                            path,
-                            alias: Some(_),
-                        } if path.len() == 2 && is_kotlin_package(&path[..1]) => Some(idx),
-                        _ => None,
-                    })
-                    .collect();
-                let package = header
-                    .package
-                    .as_ref()
-                    .map(|p| {
-                        p.segments()
-                            .iter()
-                            .map(Name::as_str)
-                            .collect::<Vec<_>>()
-                            .join(".")
-                    })
-                    .unwrap_or_default();
-                Some(LoadedHeader {
-                    header,
-                    aliased_kotlin_imports,
-                    package,
-                })
-            })
-            .as_ref()
+    fn ensure_loaded(&mut self) -> bool {
+        if self.loaded.is_none() {
+            self.loaded = Some(load_header(self.db, self.file));
+        }
+        self.loaded.as_ref().is_some_and(Option::is_some)
     }
 
     /// Whether `annotation`, written in the Kotlin source `file`, names the
     /// standard library's annotation class `kotlin.<class>`.
-    fn is_kotlin_std_annotation(&mut self, annotation: &Annotation, class: &str) -> bool {
+    fn is_kotlin_std_annotation(&mut self, annotation: &Annotation, class: &'static str) -> bool {
         if let Some(qualifier) = &annotation.qualifier {
             return annotation.name.as_str() == class && is_kotlin_package(qualifier);
         }
-        let db = self.db;
-        let file = self.file;
-        let name = annotation.name.as_str();
-        let Some(loaded) = self.loaded_header() else {
+        if !self.ensure_loaded() {
+            return false;
+        }
+        let Some(loaded) = self.loaded.as_ref().and_then(Option::as_ref) else {
             return false;
         };
-        let matches_alias = loaded.aliased_kotlin_imports.iter().any(|&idx| {
-            matches!(
-                &loaded.header.imports[idx],
-                ImportItem::Named {
-                    path,
-                    alias: Some(alias),
-                } if alias.as_str() == name && path[1].as_str() == class
-            )
-        });
-        if name != class && !matches_alias {
-            return false;
+        if let Some(import) = loaded.named_imports.get(&annotation.name) {
+            return matches!(import, NamedImport::KotlinStd(target) if target.as_str() == class);
         }
-        for import in loaded.header.imports.iter() {
-            if let ImportItem::Named { path, alias } = import
-                && alias
-                    .as_ref()
-                    .or_else(|| path.last())
-                    .is_some_and(|n| n.as_str() == name)
-            {
-                return path.len() == 2
-                    && is_kotlin_package(&path[..1])
-                    && path[1].as_str() == class;
-            }
-        }
-        if name != class {
+        if annotation.name.as_str() != class {
             return false;
         }
         if loaded.package == "kotlin" {
             return true;
         }
-        let index = ScopedTypeIndex::new(db, file);
+        if let Some(&unshadowed) = self.default_std_unshadowed.get(class) {
+            return unshadowed;
+        }
+        let db = self.db;
+        let file = self.file;
+        let index = self
+            .scoped_index
+            .get_or_insert_with(|| ScopedTypeIndex::new(db, file));
         let declares = |package: &str| {
-            !index.lookup(package, name).is_empty()
-                || crate::classpath_type_id_from(db, file, package, name).is_some()
+            !index.lookup(package, class).is_empty()
+                || crate::classpath_type_id_from(db, file, package, class).is_some()
         };
-        if declares(&loaded.package) {
-            return false;
-        }
-        // Written star imports take precedence over the default Kotlin imports.
-        for import in loaded.header.imports.iter() {
-            if let ImportItem::Star { path } = import
-                && !is_kotlin_package(path)
-                && declares(&path.iter().map(Name::as_str).collect::<Vec<_>>().join("."))
-            {
-                return false;
-            }
-        }
-        true
+        let unshadowed = !declares(&loaded.package)
+            && !loaded.star_packages.iter().any(|pkg| declares(pkg));
+        self.default_std_unshadowed.insert(class, unshadowed);
+        unshadowed
     }
 
     fn since_for(
@@ -766,253 +788,4 @@ fn binary_since_from(annotations: &[KotlinAnnotation]) -> Option<SinceKotlinVers
 }
 
 #[cfg(test)]
-mod tests {
-    use smol_str::SmolStr;
-    use vlie_common::KotlinVersion;
-    use vlie_salsa::TestDb;
-    use vlie_stubs::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue};
-
-    use super::*;
-
-    fn src_ann(
-        qualifier: Option<&[&str]>,
-        name: &str,
-        use_site: Option<&str>,
-        version: Option<&str>,
-    ) -> Annotation {
-        Annotation {
-            name: Name::new(name),
-            qualifier: qualifier.map(|q| q.iter().copied().map(Name::new).collect()),
-            arguments: version
-                .map(|v| {
-                    vec![AnnotationArgument {
-                        name: None,
-                        class_literal: None,
-                        enum_constant: None,
-                        boolean: None,
-                        number: None,
-                        string_value: Some(SmolStr::new(v)),
-                        elements: None,
-                        annotation: None,
-                    }]
-                })
-                .unwrap_or_default()
-                .into_boxed_slice(),
-            use_site: use_site.map(Name::new),
-        }
-    }
-
-    #[test]
-    fn source_since_kotlin_honors_qualifiers_use_sites_patch_and_was_experimental() {
-        let (fixture, source) = TestDb::single_kotlin("");
-        let db = fixture.db();
-        let file = source.file_id(db);
-        let plain =
-            source_api_availability(db, file, &[src_ann(None, "SinceKotlin", None, Some("2.1"))]);
-        assert_eq!(plain.property, Some(SinceKotlinVersion::new(2, 1, 0)));
-        assert!(!plain.available_at(KotlinVersion::V2_0, KotlinApiUseSite::Read));
-        assert!(plain.available_at(KotlinVersion::V2_1, KotlinApiUseSite::Read));
-
-        // Patch version 2.0.20 is newer than API 2.0, available at 2.1.
-        let patched = source_api_availability(
-            db,
-            file,
-            &[src_ann(None, "SinceKotlin", None, Some("2.0.20"))],
-        );
-        assert_eq!(patched.property, Some(SinceKotlinVersion::new(2, 0, 20)));
-        assert!(!patched.available_at(KotlinVersion::V2_0, KotlinApiUseSite::Read));
-        assert!(patched.available_at(KotlinVersion::V2_1, KotlinApiUseSite::Read));
-
-        let qualified = source_api_availability(
-            db,
-            file,
-            &[src_ann(Some(&["kotlin"]), "SinceKotlin", None, Some("2.2"))],
-        );
-        assert_eq!(qualified.property, Some(SinceKotlinVersion::new(2, 2, 0)));
-
-        let foreign = source_api_availability(
-            db,
-            file,
-            &[src_ann(
-                Some(&["com", "example"]),
-                "SinceKotlin",
-                None,
-                Some("2.3"),
-            )],
-        );
-        assert_eq!(foreign, KotlinApiAvailability::ALWAYS);
-
-        let was_exp = source_api_availability(
-            db,
-            file,
-            &[
-                src_ann(None, "SinceKotlin", None, Some("2.2")),
-                src_ann(None, "WasExperimental", None, None),
-            ],
-        );
-        assert_eq!(was_exp, KotlinApiAvailability::ALWAYS);
-
-        // `@set:SinceKotlin("2.1")` blocks Write only; Read and Reference stay available.
-        let setter_only = source_property_api_availability(
-            db,
-            file,
-            &[src_ann(None, "SinceKotlin", Some("set"), Some("2.1"))],
-            &[],
-        );
-        assert!(setter_only.available_at(KotlinVersion::V2_0, KotlinApiUseSite::Read));
-        assert!(setter_only.available_at(KotlinVersion::V2_0, KotlinApiUseSite::Reference));
-        assert!(!setter_only.available_at(KotlinVersion::V2_0, KotlinApiUseSite::Write));
-        assert!(setter_only.available_at(KotlinVersion::V2_1, KotlinApiUseSite::Write));
-
-        // `@get:SinceKotlin("2.1")` blocks Read only; Write and Reference stay available.
-        let getter_only = source_property_api_availability(
-            db,
-            file,
-            &[src_ann(None, "SinceKotlin", Some("get"), Some("2.1"))],
-            &[],
-        );
-        assert!(!getter_only.available_at(KotlinVersion::V2_0, KotlinApiUseSite::Read));
-        assert!(getter_only.available_at(KotlinVersion::V2_0, KotlinApiUseSite::Write));
-        assert!(getter_only.available_at(KotlinVersion::V2_0, KotlinApiUseSite::Reference));
-    }
-
-    #[test]
-    fn annotation_facts_gate_properties_and_preserve_experimental_apis() {
-        let (fixture, source) = TestDb::single_kotlin(
-            r#"
-            import kotlin.Deprecated as Old
-            @kotlin.Deprecated("old", level = DeprecationLevel.HIDDEN)
-            val hidden: Long = 1L
-            @Old("old", level = DeprecationLevel.HIDDEN)
-            val hiddenByAlias: Long = 1L
-            @Deprecated("old", level = DeprecationLevel.ERROR)
-            val deprecated: Long = 1L
-            @kotlin.SinceKotlin("2.1")
-            val future: Long = 1L
-            @kotlin.SinceKotlin("2.1")
-            @kotlin.WasExperimental(Marker::class)
-            val experimental: Long = 1L
-        "#,
-        );
-        let db = fixture.db();
-        let file = source.file_id(db);
-        let actual: Vec<_> = item_tree(db, source)
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                Item::Property(property) => Some(property),
-                _ => None,
-            })
-            .map(|property| {
-                source_property_api_availability(
-                    db,
-                    file,
-                    &property.annotations,
-                    &property.accessors,
-                )
-                .available_at(KotlinVersion::V2_0, KotlinApiUseSite::Reference)
-            })
-            .collect();
-        assert_eq!(actual, [false, false, true, false, true]);
-    }
-
-    #[test]
-    fn an_annotation_class_of_the_file_hides_nothing() {
-        let (mut fixture, source) = TestDb::single_kotlin(
-            r#"
-            package p
-            annotation class Deprecated(val message: String, val level: DeprecationLevel)
-            @Deprecated("old", level = DeprecationLevel.HIDDEN)
-            val kept: Long = 1L
-        "#,
-        );
-        fixture.seal_workspace();
-        let db = fixture.db();
-        let Some(Item::Property(kept)) = item_tree(db, source).items.last() else {
-            panic!("the property `kept`");
-        };
-        assert_eq!(
-            source_property_api_availability(
-                db,
-                source.file_id(db),
-                &kept.annotations,
-                &kept.accessors,
-            ),
-            KotlinApiAvailability::ALWAYS
-        );
-    }
-
-    #[test]
-    fn binary_since_kotlin_combines_annotations_and_hidden_version_requirements() {
-        let ann = KotlinAnnotation {
-            class: SmolStr::new("kotlin.SinceKotlin"),
-            arguments: vec![(
-                SmolStr::new("version"),
-                KotlinAnnotationValue::String(SmolStr::new("2.0.20")),
-            )],
-        };
-        let avail = binary_api_availability(std::slice::from_ref(&ann), None);
-        assert_eq!(avail.property, Some(SinceKotlinVersion::new(2, 0, 20)));
-        assert!(!avail.available_at(KotlinVersion::V2_0, KotlinApiUseSite::Read));
-        assert!(avail.available_at(KotlinVersion::V2_1, KotlinApiUseSite::Read));
-
-        let with_req = binary_api_availability(std::slice::from_ref(&ann), Some((2, 4, 1)));
-        assert_eq!(with_req.property, Some(SinceKotlinVersion::new(2, 4, 1)));
-
-        let was_exp = binary_api_availability(
-            &[
-                ann,
-                KotlinAnnotation {
-                    class: SmolStr::new("kotlin.WasExperimental"),
-                    arguments: Vec::new(),
-                },
-            ],
-            None,
-        );
-        assert_eq!(was_exp.property, None);
-    }
-
-    #[test]
-    fn stdlib_builtins_and_classfile_declarations_expose_api_availability() {
-        let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
-            if std::env::var_os("CI").is_some() {
-                panic!("CI must provide kotlin-stdlib");
-            }
-            return;
-        };
-        let mut fixture = TestDb::new();
-        let pool = vlie_salsa::ClasspathInput::new(
-            fixture.db_mut(),
-            std::sync::Arc::from([vlie_salsa::JarEntry::new(stdlib, [0; 16])]),
-        );
-        fixture.db_mut().set_classpath(pool);
-        fixture.seal_workspace();
-        let db = fixture.db();
-
-        // `.kotlin_builtins` class declaration: `@SinceKotlin("2.1") class AtomicInt`.
-        let atomic_int =
-            crate::classpath_type_id(db, "kotlin.concurrent.atomics", "AtomicInt").unwrap();
-        let atomic_decl = crate::type_decl(db, atomic_int);
-        assert_eq!(
-            atomic_decl.kotlin_api_availability(db).property,
-            Some(SinceKotlinVersion::new(2, 1, 0))
-        );
-
-        // `.class` file facade callable: `@SinceKotlin("2.1") fun AtomicInteger.asKotlinAtomic()`.
-        let members: Vec<_> = crate::classpath_package_members(
-            db,
-            ClassViewKey::POOL,
-            "kotlin.concurrent.atomics",
-            "asKotlinAtomic",
-        )
-        .collect();
-        assert!(!members.is_empty());
-        for (owner, index) in members {
-            let decl = crate::type_decl(db, owner);
-            assert_eq!(
-                decl.member_kotlin_api_availability(db, index).property,
-                Some(SinceKotlinVersion::new(2, 1, 0))
-            );
-        }
-    }
-}
+mod tests;

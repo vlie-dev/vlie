@@ -177,7 +177,8 @@ pub use type_aliases::{
     expand_enclosing_type_alias_in_scope, expand_type_alias, expand_type_alias_loc,
     expand_type_alias_loc_resolved, expanded_alias_decl, lookup_kotlin_classifier,
     lookup_kotlin_classifier_including_inaccessible, lookup_kotlin_inherited_classifier,
-    package_type_alias, resolve_kotlin_classifier, source_alias_at, source_alias_item,
+    package_type_alias, resolve_kotlin_classifier, resolve_kotlin_classifier_with_imports,
+    source_alias_at, source_alias_item,
     source_type_alias, star_imported_classifier, type_alias_decl, type_alias_in_declaration_scope,
     type_alias_in_scope, type_alias_name, type_alias_named, value_of_ambiguous_classifier,
 };

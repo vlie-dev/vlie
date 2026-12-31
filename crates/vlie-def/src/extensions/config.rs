@@ -95,18 +95,41 @@ fn flatten_imports(
     visited: &mut FxHashSet<SmolStr>,
     out: &mut Vec<api::ImportedConfig>,
 ) {
-    for path in paths {
-        if !visited.insert(path.clone()) {
-            continue;
+    struct Frame<'a> {
+        imports: &'a [SmolStr],
+        next: usize,
+        emit: Option<(SmolStr, &'a ExtensionConfigFile)>,
+    }
+
+    let mut stack = vec![Frame {
+        imports: paths,
+        next: 0,
+        emit: None,
+    }];
+    while let Some(frame) = stack.last_mut() {
+        if frame.next < frame.imports.len() {
+            let path = &frame.imports[frame.next];
+            frame.next += 1;
+            if !visited.insert(path.clone()) {
+                continue;
+            }
+            let Some(&file) = by_path.get(path) else {
+                continue;
+            };
+            stack.push(Frame {
+                imports: &file.imports,
+                next: 0,
+                emit: Some((path.clone(), file)),
+            });
+        } else {
+            let finished = stack.pop().expect("invariant: stack is non-empty");
+            if let Some((path, file)) = finished.emit {
+                out.push(api::ImportedConfig {
+                    path,
+                    text: file.text.clone(),
+                });
+            }
         }
-        let Some(file) = by_path.get(path) else {
-            continue;
-        };
-        flatten_imports(&file.imports, by_path, visited, out);
-        out.push(api::ImportedConfig {
-            path: path.clone(),
-            text: file.text.clone(),
-        });
     }
 }
 

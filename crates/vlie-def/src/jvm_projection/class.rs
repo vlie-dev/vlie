@@ -3,8 +3,12 @@
 
 //! Class, companion-object static forwarding, and file-facade JVM projection.
 
+#[cfg(test)]
+use std::cell::Cell;
+use std::ops::Range;
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 
 use crate::ItemLoc;
@@ -21,6 +25,21 @@ use super::members::{
 use super::types::{Position, is_object};
 use super::wildcards::WildcardPolicy;
 use super::{AppendedMember, KotlinDecl, Members, Projector};
+
+#[cfg(test)]
+thread_local! {
+    static COMPANION_APPENDED_SCANS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn reset_companion_appended_scans() {
+    COMPANION_APPENDED_SCANS.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+pub(super) fn companion_appended_scans() -> usize {
+    COMPANION_APPENDED_SCANS.with(Cell::get)
+}
 
 impl Projector<'_> {
     /// The projection of `class`, the Kotlin class at `loc` whose class path
@@ -139,15 +158,18 @@ impl Projector<'_> {
                     } else if nested.kind == ClassKind::CompanionObject {
                         nested_path.push(Name::new("Companion"));
                     }
+                    let appended_start = self.appended.len();
                     let projected =
                         self.class(nested, &loc.clone().nested(index as u32), &nested_path);
                     if nested.kind == ClassKind::CompanionObject {
+                        let appended_range = appended_start..self.appended.len();
                         self.companion_statics(
                             nested,
                             &projected,
                             loc,
                             index as u32,
                             &nested_path,
+                            appended_range,
                             &mut members,
                         );
                     }
@@ -266,6 +288,7 @@ impl Projector<'_> {
         outer: &ItemLoc,
         index: u32,
         path: &[Name],
+        appended_range: Range<usize>,
         members: &mut Members,
     ) {
         let saved_wildcards = self.wildcards;
@@ -273,6 +296,20 @@ impl Projector<'_> {
         self.wildcards = self.wildcards.apply(&companion.annotations);
 
         let companion_loc = outer.clone().nested(index);
+        let mut overloads_by_member: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
+        for appended in &self.appended[appended_range] {
+            #[cfg(test)]
+            COMPANION_APPENDED_SCANS.with(|count| count.set(count.get() + 1));
+            if appended.class == companion_loc
+                && appended.kotlin.loc == companion_loc
+                && let Some(member_index) = appended.kotlin.member_index
+            {
+                overloads_by_member
+                    .entry(member_index)
+                    .or_default()
+                    .push(appended.member_index as usize);
+            }
+        }
         let name = companion
             .name
             .clone()
@@ -371,17 +408,15 @@ impl Projector<'_> {
                         copy.modifiers |= Modifiers::STATIC;
                         members.append(MemberItem::Method(copy), kotlin.clone());
                     }
-                    let overload_indices: Vec<usize> = self
-                        .appended
-                        .iter()
-                        .filter(|a| a.class == companion_loc && a.kotlin == kotlin)
-                        .map(|a| a.member_index as usize)
-                        .collect();
-                    for idx in overload_indices {
-                        if let Some(MemberItem::Method(m)) = projected.members.get(idx) {
-                            let mut copy = m.clone();
-                            copy.modifiers |= Modifiers::STATIC;
-                            members.append(MemberItem::Method(copy), kotlin.clone());
+                    if let Some(overload_indices) =
+                        overloads_by_member.get(&(member_index as u32))
+                    {
+                        for &idx in overload_indices {
+                            if let Some(MemberItem::Method(m)) = projected.members.get(idx) {
+                                let mut copy = m.clone();
+                                copy.modifiers |= Modifiers::STATIC;
+                                members.append(MemberItem::Method(copy), kotlin.clone());
+                            }
                         }
                     }
                 }

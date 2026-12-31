@@ -1,0 +1,246 @@
+## Source
+fun missingIterable() {
+    for (x in ) {
+        body()
+    }
+}
+
+fun missingWhile() {
+    do {
+        body()
+    }
+}
+
+fun missingCallableRef() {
+    Foo::
+}
+
+## Skeleton (missingIterable)
+body-entry --Normal--> e14.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> s0.out
+e10.in --Normal--> e9.in
+e10.out --Normal--> s3.out
+e11.in --Normal--> s1.in
+e11.out --Back--> e11.in
+e12.in --Normal--> e11.in
+e12.in --Dead--> e12.out
+e12.out --Normal--> s4.out
+e13.in --Normal--> s0.in
+e13.out --Normal--> e14.out
+e14.in --Normal--> e13.in
+e14.out --Normal--> body-exit
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e3.false --Normal--> e5.true
+e3.in --Normal--> e2.in
+e3.out --True--> e3.true
+e3.out --False--> e3.false
+e3.true --Normal--> e5.false
+e4.in --Jump--> e12.out
+e4.in --Dead--> e4.out
+e4.out --Normal--> e6.out
+e5.false --Normal--> e6.out
+e5.in --Normal--> e3.in
+e5.true --Normal--> e4.in
+e6.in --Normal--> e5.in
+e6.out --Normal--> s1.out
+e7.in --Normal--> e7.out
+e7.out --Normal--> e8.out
+e8.in --Normal--> e7.in
+e8.out --Normal--> s2.out
+e9.in --Normal--> e9.out
+e9.out --Normal--> e10.out
+s0.in --Normal--> e1.in
+s0.out --Normal--> s4.in
+s1.in --Normal--> e6.in
+s1.out --Normal--> s2.in
+s2.in --Normal--> e8.in
+s2.out --Normal--> s3.in
+s3.in --Normal--> e10.in
+s3.out --Normal--> e11.out
+s4.in --Normal--> e12.in
+s4.out --Normal--> e13.out
+
+## Typed flow (missingIterable)
+body-entry --Normal--> e14.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> s0.out
+e10.in --Normal--> e9.in
+e10.out --Normal--> s3.out
+e11.in --Normal--> s1.in
+e11.out --Back--> e11.in
+e12.in --Normal--> e11.in
+e12.in --Dead--> e12.out
+e12.out --Normal--> s4.out
+e13.in --Normal--> s0.in
+e13.out --Normal--> e14.out
+e14.in --Normal--> e13.in
+e14.out --Normal--> body-exit
+e2.in --Normal--> e2.out
+e2.out --Normal--> e3.out
+e3.false --Normal--> e5.true
+e3.in --Normal--> e2.in
+e3.out --True--> e3.true
+e3.out --False--> e3.false
+e3.true --Normal--> e5.false
+e4.in --Jump--> e12.out
+e4.in --Dead--> e4.out
+e4.out --Normal--> e6.out
+e5.false --Normal--> e6.out
+e5.in --Normal--> e3.in
+e5.true --Normal--> e4.in
+e6.in --Normal--> e5.in
+e6.out --Normal--> s1.out
+e7.in --Normal--> e7.out
+e7.out --Normal--> e8.out
+e8.in --Normal--> e7.in
+e8.out --Normal--> s2.out
+e9.in --Normal--> e9.out
+e9.out --Normal--> e10.out
+s0.in --Normal--> e1.in
+s0.out --Normal--> s4.in
+s1.in --Normal--> e6.in
+s1.out --Normal--> s2.in
+s2.in --Normal--> e8.in
+s2.out --Normal--> s3.in
+s3.in --Normal--> e10.in
+s3.out --Normal--> e11.out
+s4.in --Normal--> e12.in
+s4.out --Normal--> e13.out
+
+## CFG (missingIterable)
+entry=bb0 exit=bb1 locals=2
+bb0:
+    expr e0
+    expr e1
+    declare v0
+    write v0
+    goto bb2
+bb1:
+    unreachable
+bb2:
+    read v0
+    expr e3
+    branch -> bb5 | bb4
+bb3:
+    goto bb1
+bb4:
+    goto bb3
+    dead -> bb6
+bb5:
+    goto bb7
+bb6:
+    goto bb7
+bb7:
+    read v0
+    expr e8
+    declare v1
+    write v1
+    expr e9
+    goto bb2
+
+## Skeleton (missingWhile)
+body-entry --Normal--> e7.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e2.out
+e1.false --Normal--> e4.true
+e1.in --Normal--> e1.out
+e1.out --True--> e1.true
+e1.out --False--> e1.false
+e1.true --Normal--> e4.false
+e2.in --Normal--> e0.in
+e2.out --Back--> e5.in
+e3.in --Jump--> e6.out
+e3.in --Dead--> e3.out
+e3.out --Normal--> e5.out
+e4.false --Normal--> e5.out
+e4.in --Normal--> e1.in
+e4.true --Normal--> e3.in
+e5.in --Normal--> e4.in
+e5.out --Back--> e2.in
+e6.in --Normal--> e2.in
+e6.in --Dead--> e6.out
+e6.out --Normal--> e7.out
+e7.in --Normal--> e6.in
+e7.out --Normal--> body-exit
+
+## Typed flow (missingWhile)
+body-entry --Normal--> e7.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e2.out
+e1.false --Normal--> e4.true
+e1.in --Normal--> e1.out
+e1.out --True--> e1.true
+e1.out --False--> e1.false
+e1.true --Normal--> e4.false
+e2.in --Normal--> e0.in
+e2.out --Back--> e5.in
+e3.in --Jump--> e6.out
+e3.in --Dead--> e3.out
+e3.out --Normal--> e5.out
+e4.false --Normal--> e5.out
+e4.in --Normal--> e1.in
+e4.true --Normal--> e3.in
+e5.in --Normal--> e4.in
+e5.out --Back--> e2.in
+e6.in --Normal--> e2.in
+e6.in --Dead--> e6.out
+e6.out --Normal--> e7.out
+e7.in --Normal--> e6.in
+e7.out --Normal--> body-exit
+
+## CFG (missingWhile)
+entry=bb0 exit=bb1 locals=0
+bb0:
+    goto bb2
+bb1:
+    unreachable
+bb2:
+    expr e0
+    goto bb3
+bb3:
+    expr e1
+    branch -> bb6 | bb5
+bb4:
+    goto bb1
+bb5:
+    goto bb4
+    dead -> bb7
+bb6:
+    goto bb8
+bb7:
+    goto bb8
+bb8:
+    goto bb2
+
+## Skeleton (missingCallableRef)
+body-entry --Normal--> e2.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> e2.out
+e2.in --Normal--> e1.in
+e2.out --Normal--> body-exit
+
+## Typed flow (missingCallableRef)
+body-entry --Normal--> e2.in
+e0.in --Normal--> e0.out
+e0.out --Normal--> e1.out
+e1.in --Normal--> e0.in
+e1.out --Normal--> e2.out
+e2.in --Normal--> e1.in
+e2.out --Normal--> body-exit
+
+## CFG (missingCallableRef)
+entry=bb0 exit=bb1 locals=0
+bb0:
+    expr e0
+    expr e1
+    goto bb1
+bb1:
+    unreachable

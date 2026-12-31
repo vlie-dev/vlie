@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
@@ -17,7 +18,7 @@ use super::bytecode::{BytecodeTypeDecl, bytecode_type_param_bound_vars};
 use super::bytecode_mapping::stub_type_ref_to_def_type_ref;
 use super::item_nav::class_member;
 use super::source::SourceTypeDecl;
-use super::source_supertypes::{push_bound_ids, push_bound_var_indices};
+use super::source_supertypes::{push_bound_ids, source_type_param_bound_vars};
 use super::{
     BuildMembersToken, DeclKind, DeclProvider, ItemLoc, MemberDecl, SourceLocation, TypeDeclKind,
     TypeParamDecl,
@@ -176,6 +177,9 @@ impl DeclProvider for MethodTypeParamsDecl {
         let Some(tp) = self.type_params.get(index) else {
             return Arc::from([]);
         };
+        if tp.bounds.is_empty() {
+            return Arc::from([]);
+        }
         let enclosing = self.enclosing_type_ids(db);
         let own: Vec<&str> = self.type_params.iter().map(|p| p.name.as_str()).collect();
         let scope = TypeScope {
@@ -196,16 +200,7 @@ impl DeclProvider for MethodTypeParamsDecl {
     }
 
     fn type_param_bound_vars(&self, _db: &dyn Db, index: usize) -> Arc<[u16]> {
-        let tps = &self.type_params;
-        let Some(tp) = tps.get(index) else {
-            return Arc::from([]);
-        };
-        let names: Vec<&str> = tps.iter().map(|p| p.name.as_str()).collect();
-        let mut out: Vec<u16> = Vec::new();
-        for type_ref in tp.bounds.iter() {
-            push_bound_var_indices(type_ref, &names, &mut out);
-        }
-        Arc::from(out)
+        source_type_param_bound_vars(&self.type_params, index)
     }
 
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
@@ -269,7 +264,6 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
                     copy: self.class.copy.clone(),
                     compilation: Some(compilation),
                     java_view: self.class.java_view,
-                    scope_defaults: Arc::clone(&self.class.scope_defaults),
                 },
                 member_index: self.member_index,
                 origin: self.origin.clone(),
@@ -302,10 +296,22 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
                 _ => None,
             })
             .unwrap_or_default();
+        let kotlin_by_name: Option<FxHashMap<&str, &vlie_stubs::KotlinTypeParameter>> =
+            (kotlin.len() > 8).then(|| {
+                let mut map =
+                    FxHashMap::with_capacity_and_hasher(kotlin.len(), Default::default());
+                for k in kotlin {
+                    map.entry(k.name.as_str()).or_insert(k);
+                }
+                map
+            });
         self.stub_type_params()
             .iter()
             .map(|tp| {
-                let km = kotlin.iter().find(|k| k.name == tp.name);
+                let km = match &kotlin_by_name {
+                    Some(map) => map.get(tp.name.as_str()).copied(),
+                    None => kotlin.iter().find(|k| k.name == tp.name),
+                };
                 TypeParamDecl {
                     name: Name::new(tp.name.as_str()),
                     bounds: tp
@@ -334,6 +340,9 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
         let Some(tp) = self.stub_type_params().get(index) else {
             return Arc::from([]);
         };
+        if tp.bounds.is_empty() {
+            return Arc::from([]);
+        }
         tp.bounds
             .iter()
             .filter_map(|b| self.class.resolve_type_ref(db, b))

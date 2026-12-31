@@ -293,12 +293,12 @@ Body {
   ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(3), type_ref: Primitive(Int), init: None, mut: false) @Some(CstPtr { range: 126..128, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(3)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(6)) @None
-    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(7)) @None
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 100..129, kind: LOCAL_VAR_DECL })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 129..153, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 153..232, kind: CLASS_DECL })
     Idx::<Stmt<'_>>(4) = Stmt::Let(pat: Idx::<Pat<'_>>(4), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(8)), mut: true) @Some(CstPtr { range: 255..271, kind: DECLARATOR })
-    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(9)) @None
-    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 232..272, kind: LOCAL_VAR_DECL })
+    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 292..315, kind: BREAK_STMT })
     Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 55..325, kind: SWITCH_STMT })
   ]
   exprs: [
@@ -312,9 +312,9 @@ Body {
     Idx::<Expr<'_>>(7) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 153..232, kind: CLASS_DECL })
     Idx::<Expr<'_>>(8) = Expr::New(Named { qualifier: [], name: Name("Local"), type_args: [], qualifier_args: [], nullable: Unknown }, [], []) @Some(CstPtr { range: 259..271, kind: NEW_EXPR })
     Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 232..272, kind: LOCAL_VAR_DECL })
-    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(5)], tail: None, ) @None
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 80..272, kind: SWITCH_CASE })
     Idx::<Expr<'_>>(11) = Expr::Break(, value: None) @Some(CstPtr { range: 292..315, kind: BREAK_STMT })
-    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6)], tail: None, ) @None
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6)], tail: None, ) @Some(CstPtr { range: 272..315, kind: SWITCH_CASE })
     Idx::<Expr<'_>>(13) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(10), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(12), falls_through: false }]) @Some(CstPtr { range: 55..325, kind: SWITCH_STMT })
     Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(7)], tail: None, ) @Some(CstPtr { range: 53..331, kind: BLOCK })
   ]
@@ -348,9 +348,9 @@ Scopes {
   153..232    ""                    Block               Unit
   259..271    " new Local()"        New                 Local
   232..272    ""                    Block               Unit
-  <no range>  <?>                   Block               Unit
+  80..272     ""                    Block               Unit
   292..315    ""                    Break               Nothing
-  <no range>  <?>                   Block               Unit
+  272..315    ""                    Block               Unit
   55..325     ""                    Match               Unit
   53..331     " {"                  Block               Unit
 

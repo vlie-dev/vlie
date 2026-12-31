@@ -1,35 +1,31 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Bytecode class-file declarations (`BytecodeTypeDecl`), nullability scope
-//! resolution, and class-file supertype/member queries.
+//! Bytecode class-file declarations (`BytecodeTypeDecl`) and their
+//! [`DeclProvider`] implementation.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 
-use crate::item_tree::{Annotation, Modifiers, Name, Nullability, TypeRef, Visibility};
+use crate::item_tree::{Annotation, Modifiers, Name, TypeRef, Visibility};
 
 use super::bytecode_mapping::{
-    decoded_annotations, kotlin_metadata_type_is_inlinable, map_kotlin_variance, map_stub_constant,
-    map_stub_kind, map_stub_member, map_stub_modality, map_stub_visibility, named_type_ref,
-    stated_nullability, stub_fqn_to_def_fqn, stub_type_is_primitive_or_void,
-    stub_type_ref_shadowed, stub_type_ref_to_def_type_ref, stub_type_ref_to_def_type_ref_with,
-    with_top_level_nullability,
+    decoded_annotations, map_kotlin_variance, map_stub_kind, map_stub_member, map_stub_modality,
+    map_stub_visibility, stub_fqn_to_def_fqn, stub_type_ref_shadowed,
+    stub_type_ref_to_def_type_ref, stub_type_ref_to_def_type_ref_with,
 };
-use super::bytecode_supertypes::ScopeDefaults;
 use super::kotlin_api::{self, KotlinApiAvailability};
-use super::kotlin_types;
-use super::types::synthetic_enum_entries_type_ref_for;
 use super::{
     BuildMembersToken, CompanionFact, DeclKind, DeclProvider, InlineParamKind,
-    JavaMemberNullabilityInfo, MemberDecl, SYNTHETIC_ENUM_ENTRIES_INDEX, SourceLocation,
-    SupertypeTypeArg, TypeDeclKind, TypeParamDecl,
+    JavaMemberNullabilityInfo, MemberDecl, SourceLocation, SupertypeTypeArg, TypeDeclKind,
+    TypeParamDecl,
 };
 
 /// A library class declaration read from a JVM class file or `.kotlin_builtins`.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct BytecodeTypeDecl {
     /// Parsed class-file stub.
     pub stub: Arc<vlie_stubs::ClassStub>,
@@ -42,25 +38,7 @@ pub struct BytecodeTypeDecl {
     pub compilation: Option<crate::CompilationView>,
     /// Whether this declaration exposes the Java/JVM source member view.
     pub java_view: bool,
-    /// Memoized nullability scope defaults composed from `module-info`,
-    /// `package-info`, and enclosing outer classes in the same archive.
-    /// Thread-safe via `OnceLock`: computed outside any lock before calling
-    /// `OnceLock::set`, and tied to this immutable archive snapshot
-    /// (`class_copy_decl` recreates the declaration if the archive changes).
-    pub(super) scope_defaults: Arc<OnceLock<ScopeDefaults>>,
 }
-
-impl PartialEq for BytecodeTypeDecl {
-    fn eq(&self, other: &Self) -> bool {
-        self.stub == other.stub
-            && self.origin == other.origin
-            && self.copy == other.copy
-            && self.compilation == other.compilation
-            && self.java_view == other.java_view
-    }
-}
-
-impl Eq for BytecodeTypeDecl {}
 
 /// Collect sibling-parameter bound indices from bytecode `TypeParam` bounds.
 pub(super) fn bytecode_type_param_bound_vars(
@@ -70,6 +48,33 @@ pub(super) fn bytecode_type_param_bound_vars(
     let Some(tp) = type_params.get(index) else {
         return Arc::from([]);
     };
+    let var_count = tp
+        .bounds
+        .iter()
+        .filter(|b| matches!(b, vlie_stubs::TypeRef::TypeVariable(_)))
+        .count();
+    if var_count == 0 {
+        return Arc::from([]);
+    }
+    if var_count > 1 && type_params.len() > 8 {
+        let mut by_name: FxHashMap<&str, u16> =
+            FxHashMap::with_capacity_and_hasher(type_params.len(), Default::default());
+        for (pos, p) in type_params.iter().enumerate() {
+            if let Ok(idx) = u16::try_from(pos) {
+                by_name.entry(p.name.as_str()).or_insert(idx);
+            }
+        }
+        return tp
+            .bounds
+            .iter()
+            .filter_map(|bound| {
+                let vlie_stubs::TypeRef::TypeVariable(name) = bound else {
+                    return None;
+                };
+                by_name.get(name.as_str()).copied()
+            })
+            .collect();
+    }
     tp.bounds
         .iter()
         .filter_map(|bound| {
@@ -94,7 +99,6 @@ impl BytecodeTypeDecl {
             copy,
             compilation: None,
             java_view: false,
-            scope_defaults: Arc::default(),
         }
     }
 
@@ -105,7 +109,6 @@ impl BytecodeTypeDecl {
             copy: self.copy.clone(),
             compilation: self.compilation.clone(),
             java_view: true,
-            scope_defaults: Arc::clone(&self.scope_defaults),
         }
     }
 }
@@ -125,7 +128,6 @@ impl DeclProvider for BytecodeTypeDecl {
             copy: self.copy.clone(),
             compilation: Some(compilation),
             java_view: self.java_view,
-            scope_defaults: Arc::clone(&self.scope_defaults),
         }))
     }
 
@@ -147,21 +149,11 @@ impl DeclProvider for BytecodeTypeDecl {
     }
 
     fn member_param_count(&self, _db: &dyn Db, member_index: u32) -> Option<usize> {
-        Some(
-            self.stub
-                .members
-                .get(member_index as usize)?
-                .signature
-                .param_types
-                .len(),
-        )
+        self.member_param_count_impl(member_index)
     }
 
     fn member_declares_type_params(&self, _db: &dyn Db, member_index: u32) -> bool {
-        self.stub
-            .members
-            .get(member_index as usize)
-            .is_some_and(|member| !member.signature.type_params.is_empty())
+        self.member_declares_type_params_impl(member_index)
     }
 
     fn kind(&self, _db: &dyn Db) -> DeclKind {
@@ -324,29 +316,41 @@ impl DeclProvider for BytecodeTypeDecl {
             .as_ref()
             .map(|ki| ki.type_parameters.as_slice())
             .unwrap_or_default();
+        let kotlin_by_name: Option<FxHashMap<&str, &vlie_stubs::KotlinTypeParameter>> =
+            (kotlin.len() > 8).then(|| {
+                let mut map =
+                    FxHashMap::with_capacity_and_hasher(kotlin.len(), Default::default());
+                for k in kotlin {
+                    map.entry(k.name.as_str()).or_insert(k);
+                }
+                map
+            });
         let params: Vec<TypeParamDecl> = self
             .stub
             .type_params
             .iter()
-            .map(|tp| TypeParamDecl {
-                name: Name::new(tp.name.as_str()),
-                bounds: tp
-                    .bounds
-                    .iter()
-                    .map(stub_type_ref_to_def_type_ref)
-                    .collect(),
-                variance: kotlin
-                    .iter()
-                    .find(|k| k.name == tp.name)
-                    .map_or(crate::Variance::Invariant, |k| {
+            .map(|tp| {
+                let km = match &kotlin_by_name {
+                    Some(map) => map.get(tp.name.as_str()).copied(),
+                    None => kotlin.iter().find(|k| k.name == tp.name),
+                };
+                TypeParamDecl {
+                    name: Name::new(tp.name.as_str()),
+                    bounds: tp
+                        .bounds
+                        .iter()
+                        .map(stub_type_ref_to_def_type_ref)
+                        .collect(),
+                    variance: km.map_or(crate::Variance::Invariant, |k| {
                         map_kotlin_variance(k.variance)
                     }),
-                is_reified: false,
-                is_only_input_types: kotlin.iter().find(|k| k.name == tp.name).is_some_and(|k| {
-                    k.annotations
-                        .iter()
-                        .any(|a| a.class == "kotlin.internal.OnlyInputTypes")
-                }),
+                    is_reified: false,
+                    is_only_input_types: km.is_some_and(|k| {
+                        k.annotations
+                            .iter()
+                            .any(|a| a.class == "kotlin.internal.OnlyInputTypes")
+                    }),
+                }
             })
             .collect();
         Arc::from(params)
@@ -362,6 +366,9 @@ impl DeclProvider for BytecodeTypeDecl {
         let Some(tp) = self.stub.type_params.get(index) else {
             return Arc::from([]);
         };
+        if tp.bounds.is_empty() {
+            return Arc::from([]);
+        }
         let ids: Vec<TypeId<'db>> = tp
             .bounds
             .iter()
@@ -394,25 +401,7 @@ impl DeclProvider for BytecodeTypeDecl {
         db: &'db dyn Db,
         supertype: TypeId<'db>,
     ) -> Arc<[SupertypeTypeArg<'db>]> {
-        let own_param_names: Vec<&str> = self
-            .stub
-            .type_params
-            .iter()
-            .map(|tp| tp.name.as_str())
-            .collect();
-        let Some(written) = self.supertype_ref(db, supertype) else {
-            return Arc::from([]);
-        };
-        let metadata_projection = (!self.java_view)
-            .then(|| self.restored_supertype(written))
-            .flatten();
-        let vlie_stubs::TypeRef::Generic { base, args, .. } =
-            metadata_projection.as_ref().unwrap_or(written)
-        else {
-            return Arc::from([]);
-        };
-        let metadata = kotlin_types::declared_supertype(&self.stub, base);
-        self.resolve_supertype_arguments(db, &own_param_names, args, metadata)
+        self.resolve_supertype_type_args(db, supertype)
     }
 
     fn supertype_enclosing_type_args<'db>(
@@ -420,40 +409,7 @@ impl DeclProvider for BytecodeTypeDecl {
         db: &'db dyn Db,
         supertype: TypeId<'db>,
     ) -> Arc<[Arc<[SupertypeTypeArg<'db>]>]> {
-        let own_param_names: Vec<&str> = self
-            .stub
-            .type_params
-            .iter()
-            .map(|tp| tp.name.as_str())
-            .collect();
-        let Some(written) = self.supertype_ref(db, supertype) else {
-            return Arc::from([]);
-        };
-        let metadata_projection = (!self.java_view)
-            .then(|| self.restored_supertype(written))
-            .flatten();
-        let vlie_stubs::TypeRef::Generic { base, outer, .. } =
-            metadata_projection.as_ref().unwrap_or(written)
-        else {
-            return Arc::from([]);
-        };
-        let mut metadata_outer =
-            kotlin_types::declared_supertype(&self.stub, base).and_then(|ty| ty.outer.as_deref());
-        std::iter::successors(outer.as_deref(), |level| match level {
-            vlie_stubs::TypeRef::Generic { outer, .. } => outer.as_deref(),
-            _ => None,
-        })
-        .map(|level| {
-            let metadata = metadata_outer;
-            metadata_outer = metadata.and_then(|ty| ty.outer.as_deref());
-            match level {
-                vlie_stubs::TypeRef::Generic { args, .. } => {
-                    self.resolve_supertype_arguments(db, &own_param_names, args, metadata)
-                }
-                _ => Arc::from([]),
-            }
-        })
-        .collect()
+        self.resolve_supertype_enclosing_type_args(db, supertype)
     }
 
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
@@ -542,27 +498,7 @@ impl DeclProvider for BytecodeTypeDecl {
         _db: &dyn Db,
         member_index: u32,
     ) -> KotlinApiAvailability {
-        use vlie_stubs::kotlin_model::KotlinMemberInfo;
-        let Some(info) = self
-            .stub
-            .members
-            .get(member_index as usize)
-            .and_then(|m| m.kotlin_info.as_ref())
-        else {
-            return KotlinApiAvailability::ALWAYS;
-        };
-        match info {
-            KotlinMemberInfo::Function(f) => {
-                kotlin_api::binary_api_availability(&f.annotations, f.hidden_api_since)
-            }
-            KotlinMemberInfo::Constructor(c) => {
-                kotlin_api::binary_api_availability(&c.annotations, c.hidden_api_since)
-            }
-            KotlinMemberInfo::Property(p) => kotlin_api::binary_property_api_availability(p),
-            KotlinMemberInfo::PropertyPart { .. } | KotlinMemberInfo::DefaultBridge { .. } => {
-                KotlinApiAvailability::ALWAYS
-            }
-        }
+        self.member_kotlin_api_availability_impl(member_index)
     }
 
     fn source_location(&self, _db: &dyn Db) -> Option<SourceLocation> {
@@ -577,66 +513,20 @@ impl DeclProvider for BytecodeTypeDecl {
         Some(self.copy.clone())
     }
 
-    /// The type's own nullability is the one the member states — from its
-    /// Kotlin metadata or a nullability annotation — and the class default
-    /// otherwise.
     fn member_type_ref(&self, db: &dyn Db, member_index: u32) -> Option<TypeRef> {
-        if member_index == SYNTHETIC_ENUM_ENTRIES_INDEX && self.kind(db) == DeclKind::Enum {
-            let owner_ty = named_type_ref(&self.stub.fqn, Box::new([]), Nullability::NotNull);
-            return Some(synthetic_enum_entries_type_ref_for(owner_ty));
-        }
-        let member = self.stub.members.get(member_index as usize)?;
-        if matches!(member.kind, vlie_stubs::MemberKind::EnumConstant) {
-            // An enum constant is an instance of the declaring enum in
-            // both source languages, including constants read from metadata.
-            return Some(stub_type_ref_to_def_type_ref_with(
-                &vlie_stubs::TypeRef::simple(self.stub.fqn.clone()),
-                Nullability::NotNull,
-            ));
-        }
-        let stub_type_ref = member.signature.return_type.as_ref()?;
-        let ty = stub_type_ref_to_def_type_ref_with(stub_type_ref, self.default_nullability(db));
-        Some(match stated_nullability(member.nullability) {
-            Some(n) => with_top_level_nullability(ty, n),
-            None => ty,
-        })
+        self.member_type_ref_impl(db, member_index)
     }
 
-    /// The value has to match the field's type as javac's class reader
-    /// checks it: an `Int` for `boolean`, `byte`, `short`, `char` and `int`,
-    /// in that type's range, a `Long`, `Float` or `Double` for its own type,
-    /// and a string for `String`. A mismatch, which javac rejects as a bad
-    /// class file, gives no constant.
     fn member_constant(
         &self,
         _db: &dyn Db,
         member_index: u32,
     ) -> Option<vlie_types::constant::Constant> {
-        let member = self.stub.members.get(member_index as usize)?;
-        if !matches!(member.kind, vlie_stubs::MemberKind::Field { .. }) {
-            return None;
-        }
-        let (_, value) = self
-            .stub
-            .field_constants
-            .iter()
-            .find(|(name, _)| *name == member.name)?;
-        let vlie_stubs::TypeRef::Single(ty) = member.signature.return_type.as_ref()? else {
-            return None;
-        };
-        map_stub_constant(ty.as_str(), value)
+        self.member_constant_impl(member_index)
     }
 
     fn member_throws(&self, _db: &dyn Db, member_index: u32) -> Option<Box<[TypeRef]>> {
-        let member = self.stub.members.get(member_index as usize)?;
-        Some(
-            member
-                .signature
-                .throws
-                .iter()
-                .map(stub_type_ref_to_def_type_ref)
-                .collect(),
-        )
+        self.member_throws_impl(member_index)
     }
 
     fn java_member_nullability_info(
@@ -644,62 +534,15 @@ impl DeclProvider for BytecodeTypeDecl {
         db: &dyn Db,
         member_index: u32,
     ) -> Option<JavaMemberNullabilityInfo> {
-        if self.stub.kotlin_info.is_some() {
-            return None;
-        }
-        let member = self.stub.members.get(member_index as usize)?;
-        if matches!(member.kind, vlie_stubs::MemberKind::EnumConstant) {
-            return None;
-        }
-        let defaults = self.effective_scope_defaults(db);
-        Some(JavaMemberNullabilityInfo {
-            class_default_fqn: defaults.class_default_annotation,
-            params_default_fqn: defaults.params_default_annotation,
-            member: member.nullability_annotation.clone(),
-            params: member.param_nullability_annotations.clone(),
-            return_is_primitive: member
-                .signature
-                .return_type
-                .as_ref()
-                .is_some_and(stub_type_is_primitive_or_void),
-            params_are_primitive: member
-                .signature
-                .param_types
-                .iter()
-                .map(stub_type_is_primitive_or_void)
-                .collect(),
-        })
+        self.java_member_nullability_info_impl(db, member_index)
     }
 
     fn member_param_names(&self, member_index: u32) -> &[Option<SmolStr>] {
-        self.stub
-            .members
-            .get(member_index as usize)
-            .map_or(&[], |member| &member.signature.param_names)
+        self.member_param_names_impl(member_index)
     }
 
     fn member_param_type_refs(&self, db: &dyn Db, member_index: u32) -> Box<[TypeRef]> {
-        let Some(member) = self.stub.members.get(member_index as usize) else {
-            return Box::new([]);
-        };
-        let nullable = self.default_nullability(db);
-        member
-            .signature
-            .param_types
-            .iter()
-            .enumerate()
-            .map(|(i, t)| {
-                let ty = stub_type_ref_to_def_type_ref_with(t, nullable);
-                match member
-                    .param_nullability
-                    .get(i)
-                    .and_then(|n| stated_nullability(*n))
-                {
-                    Some(n) => with_top_level_nullability(ty, n),
-                    None => ty,
-                }
-            })
-            .collect()
+        self.member_param_type_refs_impl(db, member_index)
     }
 
     fn member_generic_signature(
@@ -707,75 +550,19 @@ impl DeclProvider for BytecodeTypeDecl {
         _db: &dyn Db,
         member_index: u32,
     ) -> Option<Box<[TypeParamDecl]>> {
-        let member = self.stub.members.get(member_index as usize)?;
-        if member.signature.type_params.is_empty() {
-            return None;
-        }
-        let type_params: Box<[TypeParamDecl]> = member
-            .signature
-            .type_params
-            .iter()
-            .map(|tp| TypeParamDecl {
-                name: Name::new(tp.name.as_str()),
-                bounds: tp
-                    .bounds
-                    .iter()
-                    .map(stub_type_ref_to_def_type_ref)
-                    .collect(),
-                variance: crate::item_tree::Variance::Invariant,
-                is_reified: false,
-                is_only_input_types: false,
-            })
-            .collect();
-        Some(type_params)
+        self.member_generic_signature_impl(member_index)
     }
 
     fn member_is_kotlin_property(&self, _db: &dyn Db, member_index: u32) -> bool {
-        use vlie_stubs::MemberKind;
-        if self.stub.kotlin_info.is_none() {
-            return false;
-        }
-        let Some(m) = self.stub.members.get(member_index as usize) else {
-            return false;
-        };
-        match &m.kind {
-            // A property decoded from `@Metadata` (REQ-9890).
-            MemberKind::Property { .. } => true,
-            // A field is a Kotlin property's when a decoded property names it
-            // as its backing field, which is how by-name resolution reaching
-            // the class file's own field learns it belongs to a property.
-            MemberKind::Field { .. } => self.stub.members.iter().any(|other| {
-                matches!(
-                    &other.kind,
-                    MemberKind::Property { backing_field: Some(field), .. } if *field == m.name
-                )
-            }),
-            _ => false,
-        }
+        self.member_is_kotlin_property_impl(member_index)
     }
 
     fn member_is_kotlin_synthetic_or_property_part(&self, _db: &dyn Db, member_index: u32) -> bool {
-        let Some(m) = self.stub.members.get(member_index as usize) else {
-            return false;
-        };
-        match m.kotlin_info.as_ref() {
-            Some(vlie_stubs::KotlinMemberInfo::PropertyPart { .. }) => true,
-            Some(vlie_stubs::KotlinMemberInfo::Function(f)) => {
-                f.member_kind == vlie_stubs::kotlin_model::KotlinMemberKind::Synthesized
-            }
-            _ => false,
-        }
+        self.member_is_kotlin_synthetic_or_property_part_impl(member_index)
     }
 
     fn member_kotlin_param_shape(&self, _db: &dyn Db, member_index: u32) -> Option<(bool, usize)> {
-        let func = self
-            .stub
-            .members
-            .get(member_index as usize)?
-            .kotlin_info
-            .as_ref()?
-            .function()?;
-        Some((func.receiver.is_some(), func.value_parameters.len()))
+        self.member_kotlin_param_shape_impl(member_index)
     }
 
     fn member_kotlin_value_params(
@@ -783,52 +570,11 @@ impl DeclProvider for BytecodeTypeDecl {
         _db: &dyn Db,
         member_index: u32,
     ) -> Option<Vec<vlie_stubs::KotlinValueParam>> {
-        let info = self
-            .stub
-            .members
-            .get(member_index as usize)?
-            .kotlin_info
-            .as_ref()?;
-        let parameters = match info {
-            vlie_stubs::kotlin_model::KotlinMemberInfo::Function(function) => {
-                &function.value_parameters
-            }
-            vlie_stubs::kotlin_model::KotlinMemberInfo::Constructor(constructor) => {
-                &constructor.value_parameters
-            }
-            _ => return None,
-        };
-        Some(
-            parameters
-                .iter()
-                .map(|param| vlie_stubs::KotlinValueParam {
-                    name: param.name.clone(),
-                    has_default: param.declares_default,
-                    is_vararg: param.vararg_element_type.is_some(),
-                })
-                .collect(),
-        )
+        self.member_kotlin_value_params_impl(member_index)
     }
 
     fn member_contract(&self, _db: &dyn Db, member_index: u32) -> Arc<[crate::ContractEffect]> {
-        let Some(contract) = self
-            .stub
-            .members
-            .get(member_index as usize)
-            .and_then(|m| m.kotlin_info.as_ref())
-            .and_then(|info| match info {
-                vlie_stubs::kotlin_model::KotlinMemberInfo::Function(function) => {
-                    function.contract.as_ref()
-                }
-                vlie_stubs::kotlin_model::KotlinMemberInfo::Property(property) => {
-                    property.getter_contract.as_ref()
-                }
-                _ => None,
-            })
-        else {
-            return Arc::from([]);
-        };
-        crate::contracts::from_kotlin_contract(contract)
+        self.member_contract_impl(member_index)
     }
 
     fn member_inline_param_kind(
@@ -837,25 +583,6 @@ impl DeclProvider for BytecodeTypeDecl {
         member_index: u32,
         param_index: usize,
     ) -> Option<InlineParamKind> {
-        let func = self
-            .stub
-            .members
-            .get(member_index as usize)?
-            .kotlin_info
-            .as_ref()?
-            .function()?;
-        if !func.modifiers.contains(vlie_stubs::KotlinModifiers::INLINE) {
-            return Some(InlineParamKind::NonInline);
-        }
-        let param = func.value_parameters.get(param_index)?;
-        Some(if param.noinline {
-            InlineParamKind::Noinline
-        } else if !kotlin_metadata_type_is_inlinable(&param.ty) {
-            InlineParamKind::NonInline
-        } else if param.crossinline {
-            InlineParamKind::Crossinline
-        } else {
-            InlineParamKind::Inline
-        })
+        self.member_inline_param_kind_impl(member_index, param_index)
     }
 }

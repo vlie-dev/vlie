@@ -28,7 +28,7 @@ use crate::types::{ImportTarget, StarImport, StarImportSource};
 pub use self::java::uncompletable_prefix;
 pub(crate) use self::java::{resolve_java_import_owner, resolve_nested_type_path};
 pub use self::kotlin::declaring_file_name;
-pub(crate) use self::kotlin::{kotlin_import_class, members_through_class};
+pub(crate) use self::kotlin::members_through_class;
 
 use self::java::{
     declares_top_level_type, inaccessible_import, is_own_top_level_type, prefix_names_type,
@@ -80,6 +80,10 @@ pub struct FileImportMap<'db> {
     /// The file this map belongs to, whose module decides which workspace
     /// types a name in it can reach (ADR-0387).
     pub file: FileId,
+    /// When built hypothetically via [`import_map_with`], the override import
+    /// list to evaluate Kotlin classifiers against instead of the file's live
+    /// header; `None` for the file's own tracked [`file_import_map`].
+    pub(crate) custom_imports: Option<Box<[ImportItem]>>,
     /// Diagnostics produced while resolving imports (E3001).
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -174,9 +178,16 @@ pub(super) struct ImportAt<'a, 'db> {
 
 impl ImportAt<'_, '_> {
     /// The whole import declaration.
+    ///
+    /// A hypothetical import list (`spans == None`) has no source syntax and
+    /// clears its diagnostics in [`import_map_with`]; use a non-empty synthetic
+    /// range so debug assertions on diagnostic construction never fire while
+    /// resolving hypothetical conflicting imports.
     pub(super) fn span(self) -> TextRange {
-        self.spans
-            .map_or_else(TextRange::default, |spans| spans.get(self.position).span)
+        self.spans.map_or_else(
+            || TextRange::new(TextSize::from(0), TextSize::from(1)),
+            |spans| spans.get(self.position).span,
+        )
     }
 
     /// Where javac reports about the class a single-type import names.
@@ -538,6 +549,7 @@ fn build_import_map<'db>(
         package: tree.package.clone(),
         language,
         file: file_id,
+        custom_imports: spans.is_none().then(|| imports.into()),
         diagnostics,
     }
 }

@@ -185,9 +185,59 @@ pub enum WhenCoverage {
 
 /// The pending continuations of shared finally clauses on a control path.
 /// A materializer can use this in a block key to keep routes distinct.
+///
+/// Backed by an optional shared slice so unchanged paths clone in `O(1)`
+/// without heap allocation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 struct FlowContext<'db> {
-    routes: SmallVec<[(ExprId<'db>, usize); 2]>,
+    routes: Option<Arc<[(ExprId<'db>, usize)]>>,
+}
+
+impl<'db> FlowContext<'db> {
+    fn as_slice(&self) -> &[(ExprId<'db>, usize)] {
+        self.routes.as_deref().unwrap_or(&[])
+    }
+
+    fn from_vec(routes: Vec<(ExprId<'db>, usize)>) -> Self {
+        Self {
+            routes: (!routes.is_empty()).then(|| Arc::from(routes)),
+        }
+    }
+
+    fn push_unique(&self, entry: (ExprId<'db>, usize)) -> Self {
+        let slice = self.as_slice();
+        if slice.contains(&entry) {
+            return self.clone();
+        }
+        let mut next = Vec::with_capacity(slice.len() + 1);
+        next.extend_from_slice(slice);
+        next.push(entry);
+        Self::from_vec(next)
+    }
+
+    fn pop(&self) -> Self {
+        let slice = self.as_slice();
+        if slice.len() <= 1 {
+            Self::default()
+        } else {
+            Self {
+                routes: Some(Arc::from(&slice[..slice.len() - 1])),
+            }
+        }
+    }
+
+    fn retain_not_in(&self, abandoned: &[ExprId<'db>]) -> Self {
+        let slice = self.as_slice();
+        if !slice.iter().any(|(clause, _)| abandoned.contains(clause)) {
+            return self.clone();
+        }
+        let next: Vec<_> = slice
+            .iter()
+            .copied()
+            .filter(|(clause, _)| !abandoned.contains(clause))
+            .collect();
+        Self::from_vec(next)
+    }
 }
 
 /// The untyped structural edges of a HIR body. The graph uses HIR identities
@@ -324,37 +374,36 @@ impl<'db> FlowSkeleton<'db> {
         &self,
         from: FlowPoint<'db>,
         edge: FlowEdge<'db>,
-        mut context: FlowContext<'db>,
+        context: &FlowContext<'db>,
     ) -> Option<FlowContext<'db>> {
+        let mut next = context.clone();
         if let Some(abandoned) = self.abandoned.get(&(from, edge.target)) {
-            context
-                .routes
-                .retain(|(clause, _)| !abandoned.contains(clause));
+            next = next.retain_not_in(abandoned);
         }
         if edge.kind == FlowEdgeKind::Throw
             && let FlowPoint::Exit(HirNode::Expr(expr)) = from
             && edge.target == self.exception_exit(expr)
             && let Some(transfer) = self.exception_transfer(expr)
         {
-            context
-                .routes
-                .retain(|(clause, _)| !transfer.abandoned.contains(clause));
+            next = next.retain_not_in(&transfer.abandoned);
         }
         match edge.target {
-            FlowPoint::FinallyEnter { clause, route } => context.routes.push((clause, route)),
+            FlowPoint::FinallyEnter { clause, route } => {
+                next = next.push_unique((clause, route));
+            }
             FlowPoint::FinallyResume { clause, route } => {
-                if let Some(&active) = context.routes.last() {
+                if let Some(&active) = next.as_slice().last() {
                     if active != (clause, route) {
                         return None;
                     }
-                    context.routes.pop();
+                    next = next.pop();
                 }
                 // A traversal beginning inside a finally (e.g. at a closure)
                 // has no incoming route and considers all outgoing routes.
             }
             _ => {}
         }
-        Some(context)
+        Some(next)
     }
 
     /// The points that a policy on edge kinds allows to follow `start`.
@@ -392,15 +441,18 @@ impl<'db> FlowSkeleton<'db> {
         follows: impl Fn(FlowEdgeKind) -> bool,
         extra: impl Fn(FlowPoint<'db>) -> Option<FlowEdge<'db>>,
     ) -> FxHashSet<FlowPoint<'db>> {
-        let mut initial = FlowContext::default();
-        if let FlowPoint::FinallyEnter { clause, route } = start {
-            initial.routes.push((clause, route));
-        }
+        let initial = match start {
+            FlowPoint::FinallyEnter { clause, route } => {
+                FlowContext::default().push_unique((clause, route))
+            }
+            _ => FlowContext::default(),
+        };
         let mut pending = vec![(start, initial)];
         let mut seen = FxHashSet::default();
         let mut points = FxHashSet::default();
         while let Some((point, context)) = pending.pop() {
             if seen.len() >= MAX_REACHABLE_STATES {
+                drop(seen);
                 let mut fallback = vec![point];
                 fallback.extend(pending.into_iter().map(|(p, _)| p));
                 let mut fallback_seen = FxHashSet::default();
@@ -430,7 +482,7 @@ impl<'db> FlowSkeleton<'db> {
                             if !follows(edge.kind) {
                                 return None;
                             }
-                            self.successor_context(point, edge, context.clone())
+                            self.successor_context(point, edge, &context)
                                 .map(|next| (edge.target, next))
                         }),
                 );
@@ -468,7 +520,7 @@ fn local_classes_by_block<'db>(
     if source.body.local_classes.is_empty() {
         return classes;
     }
-    let blocks: Vec<rowan::TextRange> = source
+    let mut blocks: Vec<rowan::TextRange> = source
         .body
         .exprs
         .iter()
@@ -478,29 +530,65 @@ fn local_classes_by_block<'db>(
                 .filter(|range| !range.is_empty())
         })
         .collect();
-    for (index, info) in source.body.local_classes.iter().enumerate() {
-        if info.parent_local_index.is_some() || info.parent_anonymous_index.is_some() {
-            continue;
+    if blocks.is_empty() {
+        return classes;
+    }
+    // Sort outer blocks before inner blocks: ascending start, descending end.
+    blocks.sort_unstable_by(|a, b| a.start().cmp(&b.start()).then_with(|| b.end().cmp(&a.end())));
+    blocks.dedup();
+
+    let mut locals: Vec<(rowan::TextRange, u32)> = source
+        .body
+        .local_classes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, info)| {
+            if info.parent_local_index.is_some() || info.parent_anonymous_index.is_some() {
+                return None;
+            }
+            let declared = info.declaration_site.range_in_body();
+            if declared.is_empty() {
+                return None;
+            }
+            u32::try_from(index).ok().map(|idx| (declared, idx))
+        })
+        .collect();
+    locals.sort_unstable_by_key(|(declared, index)| (declared.start(), declared.end(), *index));
+
+    let mut open: Vec<rowan::TextRange> = Vec::new();
+    let mut block_idx = 0usize;
+    for (declared, index) in locals {
+        while block_idx < blocks.len() && blocks[block_idx].start() <= declared.start() {
+            let block = blocks[block_idx];
+            block_idx += 1;
+            if block.end() <= declared.start() {
+                continue;
+            }
+            while open
+                .last()
+                .is_some_and(|top| top.end() <= block.start())
+            {
+                open.pop();
+            }
+            open.push(block);
         }
-        let declared = info.declaration_site.range_in_body();
-        if declared.is_empty() {
-            continue;
+        while open
+            .last()
+            .is_some_and(|top| top.end() <= declared.start())
+        {
+            open.pop();
         }
-        if let Ok(index) = u32::try_from(index)
-            && let Some(block) = blocks
-                .iter()
-                .copied()
-                .filter(|block| *block != declared && block.contains_range(declared))
-                .min_by_key(|block| block.len())
+        if let Some(block) = open
+            .iter()
+            .rev()
+            .copied()
+            .find(|block| *block != declared && block.contains_range(declared))
         {
             classes
                 .entry(block)
                 .or_default()
                 .push((declared.start(), InnerClass::Local(index)));
         }
-    }
-    for declarations in classes.values_mut() {
-        declarations.sort_by_key(|(start, _)| *start);
     }
     classes
 }
@@ -527,15 +615,18 @@ fn anonymous_classes_in_body<'db>(
         {
             anonymous.insert(anonymous_type_id, InnerClass::Anonymous(index));
         } else {
-            unmatched.push((index, ptr.range_in_body()));
+            let range = ptr.range_in_body();
+            if !range.is_empty() {
+                unmatched.push((index, range));
+            }
         }
     }
     if !unmatched.is_empty() {
-        for (index, decl_range) in unmatched {
-            if decl_range.is_empty() {
-                continue;
-            }
-            if let Some(tid) = source.body.exprs.iter().find_map(|(id, expr)| {
+        let mut candidates: Vec<(rowan::TextRange, vlie_salsa::TypeId<'db>)> = source
+            .body
+            .exprs
+            .iter()
+            .filter_map(|(id, expr)| {
                 let Expr::NewAnonymous {
                     anonymous_type_id, ..
                 } = *expr
@@ -546,9 +637,28 @@ fn anonymous_classes_in_body<'db>(
                     return None;
                 }
                 let expr_range = source.source_map.expr_range_in_body(id);
-                (!expr_range.is_empty() && decl_range.contains_range(expr_range))
-                    .then_some(anonymous_type_id)
-            }) {
+                (!expr_range.is_empty()).then_some((expr_range, anonymous_type_id))
+            })
+            .collect();
+        // Match innermost declarations first so an outer creation never steals
+        // an inner creation's expression; within a declaration, prefer an exact
+        // range match and otherwise the largest contained expression range.
+        unmatched.sort_unstable_by_key(|(index, range)| (range.len(), *index));
+        for (index, decl_range) in unmatched {
+            let best_pos = candidates
+                .iter()
+                .enumerate()
+                .find(|(_, (r, _))| *r == decl_range)
+                .or_else(|| {
+                    candidates
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (r, _))| decl_range.contains_range(*r))
+                        .max_by_key(|(_, (r, _))| r.len())
+                })
+                .map(|(pos, _)| pos);
+            if let Some(pos) = best_pos {
+                let (_, tid) = candidates.swap_remove(pos);
                 anonymous.insert(tid, InnerClass::Anonymous(index));
             }
         }

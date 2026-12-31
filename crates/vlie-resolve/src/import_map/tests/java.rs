@@ -653,3 +653,71 @@ fn java_star_import_shadows_module_import() {
         "type-import-on-demand must shadow module-import-on-demand (JLS 6.4.1)"
     );
 }
+
+#[test]
+fn owner_scan_steps_are_linear_for_deep_nested_star_import() {
+    // 20-deep nested Java class `p.C0.C1...C19`.
+    let mut decl = String::from("package p;\n");
+    for i in 0..20 {
+        decl.push_str(&format!("public {}class C{i} {{\n", if i == 0 { "" } else { "static " }));
+    }
+    for _ in 0..20 {
+        decl.push_str("}\n");
+    }
+
+    // 20-segment unresolved star import: `p`, `C0`..`C17`, `Missing`.
+    let k = 20usize;
+    let mut nested_path = String::from("p");
+    for i in 0..18 {
+        nested_path.push_str(&format!(".C{i}"));
+    }
+    nested_path.push_str(".Missing");
+    let nested_src = format!("package q;\nimport {nested_path}.*;\nclass Use {{}}");
+
+    let mut pkg_path = String::from("a0");
+    for i in 1..k {
+        pkg_path.push_str(&format!(".a{i}"));
+    }
+    let pkg_src = format!("package q;\nimport {pkg_path}.*;\nclass Use2 {{}}");
+
+    let mut db = TestDb::new();
+    db.add_java(&decl);
+    let (nested_sf, _) = db.add_java(&nested_src);
+    let (pkg_sf, _) = db.add_java(&pkg_src);
+    db.seal_workspace();
+
+    super::super::java::OWNER_SCAN_STEPS.with(|steps| steps.set(0));
+    let nested_map = file_import_map(db.db(), nested_sf);
+    let nested_steps = super::super::java::OWNER_SCAN_STEPS.with(|steps| steps.get());
+    assert!(
+        nested_map
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::UnresolvedImport),
+        "unresolved nested member star import must emit J03001, got {:?}",
+        nested_map.diagnostics
+    );
+    assert!(
+        nested_steps <= 2 * k,
+        "owner scan must be strictly linear (<= {}), got {nested_steps} (quadratic would be ~{})",
+        2 * k,
+        k * (k + 1) / 2
+    );
+
+    super::super::java::OWNER_SCAN_STEPS.with(|steps| steps.set(0));
+    let pkg_map = file_import_map(db.db(), pkg_sf);
+    let pkg_steps = super::super::java::OWNER_SCAN_STEPS.with(|steps| steps.get());
+    assert!(
+        pkg_map
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::PackageDoesNotExist),
+        "unresolved package star import must emit J03002, got {:?}",
+        pkg_map.diagnostics
+    );
+    assert!(
+        pkg_steps <= 2 * k,
+        "package star owner scan must be strictly linear (<= {}), got {pkg_steps}",
+        2 * k
+    );
+}

@@ -347,11 +347,14 @@ return type, maps function arities >= 23 to
 `kotlin.jvm.functions.FunctionN`, retains `kotlin.Unit` for nullable
 `Unit?` return types rather than `void`, erases `Array<*>` and
 `Array<in T>` to `java.lang.Object[]`, and projects `qualifier_args` on
-nested named types. Class checks include value classes and interface
-checks include fun interfaces. Kotlin annotation classes implement
-`kotlin.Annotation` as an interface. `jvm_projection` supplies
-`java.lang.Object` for Kotlin classes, while `SourceTypeDecl` supplies
-`java.lang.Enum` and `java.lang.Record`.
+nested named types. In-scope type parameters shadow Kotlin
+default-imported built-ins during JVM type projection, leaving
+unqualified references to them unmapped (including in `suspend`
+continuation arguments). Class checks include value classes and
+interface checks include fun interfaces. Kotlin annotation classes
+implement `kotlin.Annotation` as an interface. `jvm_projection`
+supplies `java.lang.Object` for Kotlin classes, while `SourceTypeDecl`
+supplies `java.lang.Enum` and `java.lang.Record`.
 
 `TypeDecl::kotlin_member` exposes the Kotlin record associated with a
 bytecode member, and `TypeDecl::kotlin_class_info` exposes class-level

@@ -67,9 +67,9 @@ impl<'a> TypeMapper<'a> {
 
     /// The Kotlin built-in `qualifier.name` names, as a dotted name, when it
     /// names one.
-    fn builtin(&self, qualifier: &[Name], name: &Name) -> Option<SmolStr> {
+    fn builtin(&self, qualifier: &[Name], name: &Name, scope: &MappingScope<'_>) -> Option<SmolStr> {
         if qualifier.is_empty() {
-            if self.shadowed.contains(name.as_str()) {
+            if self.shadowed.contains(name.as_str()) || scope.is_type_param(name) {
                 return None;
             }
             return default_import(name.as_str()).map(SmolStr::new_static);
@@ -77,6 +77,7 @@ impl<'a> TypeMapper<'a> {
         // `Map.Entry`, as the default import of `Map` names it.
         if let [outer] = qualifier
             && !self.shadowed.contains(outer.as_str())
+            && !scope.is_type_param(outer)
             && let Some(outer) = default_import(outer.as_str())
         {
             let nested = format_smolstr!("{outer}.{name}");
@@ -112,7 +113,7 @@ impl<'a> TypeMapper<'a> {
                 if qualifier.is_empty() && type_args.is_empty() && scope.is_type_param(name) {
                     return false;
                 }
-                if let Some(kotlin) = self.builtin(qualifier, name) {
+                if let Some(kotlin) = self.builtin(qualifier, name, scope) {
                     return kotlin_primitive(&kotlin).is_some()
                         || primitive_array(&kotlin).is_some()
                         || matches!(
@@ -136,10 +137,12 @@ impl<'a> TypeMapper<'a> {
         if let TypeRef::Named {
             qualifier,
             name,
+            type_args,
             nullable,
             ..
         } = result.unannotated()
-            && self.builtin(qualifier, name).as_deref() == Some("kotlin.Nothing")
+            && type_args.is_empty()
+            && self.builtin(qualifier, name, scope).as_deref() == Some("kotlin.Nothing")
         {
             // Kotlinc's contravariant bottom type is an unbounded wildcard;
             // the nullable bottom type erases the continuation signature.
@@ -227,7 +230,16 @@ impl<'a> TypeMapper<'a> {
                 qualifier_args,
                 nullable,
             } => {
-                let Some(kotlin) = self.builtin(qualifier, name) else {
+                if qualifier.is_empty() && type_args.is_empty() && scope.is_type_param(name) {
+                    return TypeRef::Named {
+                        qualifier: qualifier.clone(),
+                        name: name.clone(),
+                        type_args: Box::default(),
+                        qualifier_args: qualifier_args.clone(),
+                        nullable: *nullable,
+                    };
+                }
+                let Some(kotlin) = self.builtin(qualifier, name, scope) else {
                     let mapped_args: Box<[TypeRef]> = if type_args.is_empty() {
                         Box::default()
                     } else {

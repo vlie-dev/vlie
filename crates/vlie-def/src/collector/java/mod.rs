@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use rowan::NodeOrToken;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_parser::ast::java::{HasNameRefs, ImportDecl, ImportModuleDecl};
@@ -64,7 +64,7 @@ pub(super) fn collect_java(col: &mut ItemTreeCollector, root: &SyntaxNode) {
             _ => {}
         }
     }
-    fill_implicit_permits(&mut col.items);
+    fill_implicit_permits(col.package.as_ref(), &col.imports, &mut col.items);
 }
 
 // ── Implicit permits ─────────────────────────────────────────────────────────
@@ -74,15 +74,20 @@ pub(super) fn collect_java(col: &mut ItemTreeCollector, root: &SyntaxNode) {
 /// direct supertype. Computed here, once, so every later check reads one
 /// permitted list whether it was written or implied.
 ///
-/// A supertype names the sealed type when its simple name matches and its
-/// qualifier, if any, is a trailing part of the sealed type's enclosing path;
-/// each permitted class is listed by its path from the top-level class, which
-/// resolves from anywhere in the file.
-pub(crate) fn fill_implicit_permits(items: &mut [Item]) {
+/// Each direct supertype reference is resolved against the compilation unit's
+/// declared classes using lexical scope, package qualification, explicit
+/// single-type/static imports, and on-demand wildcard imports; each permitted
+/// class is listed by its path from the top-level class, which resolves from
+/// anywhere in the file.
+pub(crate) fn fill_implicit_permits(
+    package: Option<&PackageName>,
+    imports: &[ImportItem],
+    items: &mut [Item],
+) {
     if !needs_implicit_permits(items) {
         return;
     }
-    let subtypes = SubtypeIndex::build(items);
+    let subtypes = SubtypeIndex::build(package, imports, items);
     for item in items.iter_mut() {
         if let Item::Class(class) = item
             && class_needs_implicit_permits(class)
@@ -119,112 +124,191 @@ fn class_needs_implicit_permits(class: &crate::ClassItem) -> bool {
 /// when it writes no `permits` clause, or none that its release reads.
 pub fn implied_permits(tree: &crate::ItemTree, class_path: &[SmolStr]) -> Box<[crate::TypeRef]> {
     let path: Vec<Name> = class_path.iter().cloned().map(Name::new).collect();
-    let mut out = Vec::new();
-    for item in &tree.items {
-        if let Item::Class(class) = item {
-            collect_direct_subtypes(class, &mut Vec::new(), &path, &mut out);
-        }
-    }
-    out.into_boxed_slice()
+    let subtypes = SubtypeIndex::build(tree.package.as_ref(), &tree.imports, &tree.items);
+    subtypes.direct_subtypes(&path)
 }
 
-fn collect_direct_subtypes(
+/// Compilation-unit classes indexed by resolved direct supertype path,
+/// keeping declaration order so implicit `permits` resolution is `O(C + S)`.
+struct SubtypeIndex {
+    by_super: FxHashMap<Vec<Name>, Vec<crate::TypeRef>>,
+}
+
+impl SubtypeIndex {
+    fn build(package: Option<&PackageName>, imports: &[ImportItem], items: &[Item]) -> Self {
+        let mut declared = FxHashSet::default();
+        let mut path = Vec::new();
+        for item in items {
+            if let Item::Class(class) = item {
+                collect_declared_classes(class, &mut path, &mut declared);
+            }
+        }
+        let pkg_segs = package.map_or(&[][..], PackageName::segments);
+        let mut by_super: FxHashMap<Vec<Name>, Vec<crate::TypeRef>> = FxHashMap::default();
+        for item in items {
+            if let Item::Class(class) = item {
+                gather_direct_subtypes(
+                    class,
+                    &mut path,
+                    pkg_segs,
+                    imports,
+                    &declared,
+                    &mut by_super,
+                );
+            }
+        }
+        Self { by_super }
+    }
+
+    fn direct_subtypes(&self, path: &[Name]) -> Box<[crate::TypeRef]> {
+        self.by_super
+            .get(path)
+            .map(|subtypes| subtypes.clone().into_boxed_slice())
+            .unwrap_or_default()
+    }
+}
+
+fn collect_declared_classes(
     class: &crate::ClassItem,
-    current_path: &mut Vec<Name>,
-    target: &[Name],
-    out: &mut Vec<crate::TypeRef>,
+    path: &mut Vec<Name>,
+    declared: &mut FxHashSet<Vec<Name>>,
 ) {
     let Some(name) = &class.name else {
         return;
     };
-    current_path.push(name.clone());
-    let matches = class
-        .superclass
-        .iter()
-        .chain(class.interfaces.iter())
-        .any(|s| names_class(s, target));
-    if matches {
-        let (simple, enclosing) = current_path.split_last().expect("a class path is non-empty");
-        out.push(crate::TypeRef::named(enclosing, simple.clone()));
-    }
+    path.push(name.clone());
+    declared.insert(path.clone());
     for member in class.members.iter() {
         if let crate::MemberItem::Nested(nested) = member {
-            collect_direct_subtypes(nested, current_path, target, out);
+            collect_declared_classes(nested, path, declared);
         }
     }
-    current_path.pop();
+    path.pop();
 }
 
-/// Compilation-unit classes indexed by each direct supertype's simple name,
-/// keeping declaration order so implicit `permits` resolution is `O(C + S)`.
-struct SubtypeIndex {
-    classes: Vec<Vec<Name>>,
-    by_super: FxHashMap<Name, Vec<(usize, Box<[Name]>)>>,
+fn gather_direct_subtypes(
+    class: &crate::ClassItem,
+    enclosing: &mut Vec<Name>,
+    pkg_segs: &[Name],
+    imports: &[ImportItem],
+    declared: &FxHashSet<Vec<Name>>,
+    by_super: &mut FxHashMap<Vec<Name>, Vec<crate::TypeRef>>,
+) {
+    let Some(name) = &class.name else {
+        return;
+    };
+    let sub_ref = crate::TypeRef::named(enclosing.as_slice(), name.clone());
+    let mut seen_targets: Vec<Vec<Name>> = Vec::new();
+    for supertype in class.superclass.iter().chain(class.interfaces.iter()) {
+        let crate::TypeRef::Named {
+            qualifier,
+            name: sup_name,
+            ..
+        } = supertype.unannotated()
+        else {
+            continue;
+        };
+        let mut full_ref = Vec::with_capacity(qualifier.len() + 1);
+        full_ref.extend(qualifier.iter().cloned());
+        full_ref.push(sup_name.clone());
+        if let Some(target) =
+            resolve_cu_supertype(&full_ref, enclosing, pkg_segs, imports, declared)
+            && !seen_targets.contains(&target)
+        {
+            seen_targets.push(target.clone());
+            by_super.entry(target).or_default().push(sub_ref.clone());
+        }
+    }
+    enclosing.push(name.clone());
+    for member in class.members.iter() {
+        if let crate::MemberItem::Nested(nested) = member {
+            gather_direct_subtypes(nested, enclosing, pkg_segs, imports, declared, by_super);
+        }
+    }
+    enclosing.pop();
 }
 
-impl SubtypeIndex {
-    fn build(items: &[Item]) -> Self {
-        let mut index = Self {
-            classes: Vec::new(),
-            by_super: FxHashMap::default(),
-        };
-        for item in items {
-            if let Item::Class(class) = item {
-                index.gather(class, &mut Vec::new());
-            }
+/// Resolve a written supertype reference `full_ref` from `sub_enclosing` to a
+/// class declared in the same compilation unit.
+fn resolve_cu_supertype(
+    full_ref: &[Name],
+    sub_enclosing: &[Name],
+    pkg_segs: &[Name],
+    imports: &[ImportItem],
+    declared: &FxHashSet<Vec<Name>>,
+) -> Option<Vec<Name>> {
+    let (first, rest) = full_ref.split_first()?;
+
+    // 1. Innermost-to-outermost lexical scope walk. Binding `first` stops the
+    //    walk without falling through to outer scopes or imports.
+    for len in (0..=sub_enclosing.len()).rev() {
+        let mut candidate = Vec::with_capacity(len + 1 + rest.len());
+        candidate.extend_from_slice(&sub_enclosing[..len]);
+        candidate.push(first.clone());
+        if declared.contains(&candidate) {
+            candidate.extend_from_slice(rest);
+            return declared.contains(&candidate).then_some(candidate);
         }
-        index
     }
 
-    fn gather(&mut self, class: &crate::ClassItem, path: &mut Vec<Name>) {
-        let Some(name) = &class.name else {
-            return;
-        };
-        path.push(name.clone());
-        let idx = self.classes.len();
-        self.classes.push(path.clone());
-        for supertype in class.superclass.iter().chain(class.interfaces.iter()) {
-            if let crate::TypeRef::Named {
-                qualifier, name, ..
-            } = supertype.unannotated()
-            {
-                self.by_super
-                    .entry(name.clone())
-                    .or_default()
-                    .push((idx, qualifier.clone()));
-            }
-        }
-        for member in class.members.iter() {
-            if let crate::MemberItem::Nested(nested) = member {
-                self.gather(nested, path);
-            }
-        }
-        path.pop();
+    // 2. Package-qualified reference matching this compilation unit's package.
+    if !pkg_segs.is_empty()
+        && let Some(local) = full_ref.strip_prefix(pkg_segs)
+        && !local.is_empty()
+        && declared.contains(local)
+    {
+        return Some(local.to_vec());
     }
 
-    fn direct_subtypes(&self, path: &[Name]) -> Box<[crate::TypeRef]> {
-        let Some((simple, enclosing)) = path.split_last() else {
-            return Box::default();
-        };
-        let Some(candidates) = self.by_super.get(simple) else {
-            return Box::default();
-        };
-        let mut out = Vec::new();
-        let mut last_idx = None;
-        for (idx, qualifier) in candidates {
-            if last_idx == Some(*idx) {
-                continue;
+    // 3. Explicit single-type or single-static import matching `first`.
+    //    An explicit external import shadows on-demand imports and stops.
+    let mut matched_explicit = false;
+    for import in imports {
+        let expanded = match import {
+            ImportItem::Named { path, .. } if path.last() == Some(first) => {
+                let mut v = Vec::with_capacity(path.len() + rest.len());
+                v.extend_from_slice(path);
+                v.extend_from_slice(rest);
+                v
             }
-            if enclosing.ends_with(qualifier) {
-                last_idx = Some(*idx);
-                let sub_path = &self.classes[*idx];
-                let (sub_simple, sub_enclosing) =
-                    sub_path.split_last().expect("a class path is non-empty");
-                out.push(crate::TypeRef::named(sub_enclosing, sub_simple.clone()));
+            ImportItem::StaticNamed { path, member, .. } if member == first => {
+                let mut v = Vec::with_capacity(path.len() + 1 + rest.len());
+                v.extend_from_slice(path);
+                v.push(member.clone());
+                v.extend_from_slice(rest);
+                v
             }
+            _ => continue,
+        };
+        matched_explicit = true;
+        if let Some(local) = expanded.strip_prefix(pkg_segs)
+            && !local.is_empty()
+            && declared.contains(local)
+        {
+            return Some(local.to_vec());
         }
-        out.into_boxed_slice()
     }
+    if matched_explicit {
+        return None;
+    }
+
+    // 4. On-demand wildcard import matching `[package..., declared]`.
+    for import in imports {
+        let prefix = match import {
+            ImportItem::Star { path } | ImportItem::StaticStar { path } => path,
+            _ => continue,
+        };
+        let mut expanded = Vec::with_capacity(prefix.len() + full_ref.len());
+        expanded.extend_from_slice(prefix);
+        expanded.extend_from_slice(full_ref);
+        if let Some(local) = expanded.strip_prefix(pkg_segs)
+            && !local.is_empty()
+            && declared.contains(local)
+        {
+            return Some(local.to_vec());
+        }
+    }
+    None
 }
 
 fn fill_class_permits(
@@ -252,20 +336,6 @@ fn fill_class_permits(
         }
     }
     path.pop();
-}
-
-/// Whether the supertype reference `supertype` names the class at `path`.
-fn names_class(supertype: &crate::TypeRef, path: &[Name]) -> bool {
-    let crate::TypeRef::Named {
-        qualifier, name, ..
-    } = supertype.unannotated()
-    else {
-        return false;
-    };
-    let Some((simple, enclosing)) = path.split_last() else {
-        return false;
-    };
-    name == simple && enclosing.ends_with(qualifier)
 }
 
 // ── Package ──────────────────────────────────────────────────────────────────
@@ -515,7 +585,11 @@ mod tests {
             panic!("expected Base");
         };
         let saved = Arc::clone(before_ptr);
-        fill_implicit_permits(&mut plain_items);
+        fill_implicit_permits(
+            plain_tree.package.as_ref(),
+            &plain_tree.imports,
+            &mut plain_items,
+        );
         let Item::Class(after_ptr) = &plain_items[0] else {
             panic!("expected Base");
         };
@@ -541,5 +615,112 @@ mod tests {
             panic!("expected WithBody");
         };
         assert_eq!(permit_names(with_body), vec!["EnumSub"]);
+    }
+
+    #[test]
+    fn implicit_permits_respects_package_lexical_scope_and_imports() {
+        let mut db = TestDb::new();
+        let (pkg_qualified_sf, _) = db.add_java(
+            "package p;\n\
+             sealed interface Shape {}\n\
+             final class Circle implements p.Shape {}\n\
+             class Outer { sealed interface Inner {} }\n\
+             final class Sub implements p.Outer.Inner {}\n",
+        );
+        let (siblings_sf, _) = db.add_java(
+            "package p;\n\
+             class A {\n\
+                 sealed interface Node {}\n\
+                 final class SubA implements Node {}\n\
+             }\n\
+             class B {\n\
+                 sealed interface Node {}\n\
+                 final class SubB implements Node {}\n\
+             }\n\
+             class C { final class SubC implements Node {} }\n\
+             class D { final class SubD implements A.Node {} }\n\
+             class Shadow {\n\
+                 class A {}\n\
+                 final class SubShadow implements A.Node {}\n\
+             }\n",
+        );
+        let (external_import_sf, _) = db.add_java(
+            "package p;\n\
+             import other.Node;\n\
+             import p.A.*;\n\
+             class A { sealed interface Node {} }\n\
+             final class Sub implements Node {}\n",
+        );
+        let (explicit_import_sf, _) = db.add_java(
+            "package p;\n\
+             import p.Outer.Inner;\n\
+             class Outer { sealed interface Inner {} }\n\
+             final class Sub implements Inner {}\n",
+        );
+        let (wildcard_import_sf, _) = db.add_java(
+            "package p;\n\
+             import p.Outer.*;\n\
+             class Outer { sealed interface Inner {} }\n\
+             final class Sub implements Inner {}\n",
+        );
+        db.seal_workspace();
+
+        // 1. Package-qualified `p.Shape` and `p.Outer.Inner`.
+        let pkg_tree = crate::queries::item_tree(db.db(), pkg_qualified_sf);
+        let Item::Class(shape) = &pkg_tree.items[0] else {
+            panic!("expected Shape");
+        };
+        assert_eq!(permit_names(shape), vec!["Circle"]);
+        let Item::Class(outer) = &pkg_tree.items[2] else {
+            panic!("expected Outer");
+        };
+        let crate::MemberItem::Nested(inner) = &outer.members[0] else {
+            panic!("expected Inner");
+        };
+        assert_eq!(permit_names(inner), vec!["Sub"]);
+        assert_eq!(
+            implied_permits(pkg_tree, &[SmolStr::new("Outer"), SmolStr::new("Inner")]).len(),
+            1
+        );
+
+        // 2. Sibling nested sealed interfaces with the same simple name + lexical shadowing.
+        let sib_tree = crate::queries::item_tree(db.db(), siblings_sf);
+        let Item::Class(a) = &sib_tree.items[0] else {
+            panic!("expected A");
+        };
+        let crate::MemberItem::Nested(a_node) = &a.members[0] else {
+            panic!("expected A.Node");
+        };
+        assert_eq!(permit_names(a_node), vec!["A.SubA", "D.SubD"]);
+
+        let Item::Class(b) = &sib_tree.items[1] else {
+            panic!("expected B");
+        };
+        let crate::MemberItem::Nested(b_node) = &b.members[0] else {
+            panic!("expected B.Node");
+        };
+        assert_eq!(permit_names(b_node), vec!["B.SubB"]);
+
+        // 3. Explicit external import `import other.Node` shadows `import p.A.*`.
+        let ext_tree = crate::queries::item_tree(db.db(), external_import_sf);
+        let Item::Class(ext_a) = &ext_tree.items[0] else {
+            panic!("expected A");
+        };
+        let crate::MemberItem::Nested(ext_node) = &ext_a.members[0] else {
+            panic!("expected A.Node");
+        };
+        assert!(permit_names(ext_node).is_empty());
+
+        // 4. Explicit `import p.Outer.Inner` and wildcard `import p.Outer.*`.
+        for sf in [explicit_import_sf, wildcard_import_sf] {
+            let tree = crate::queries::item_tree(db.db(), sf);
+            let Item::Class(outer) = &tree.items[0] else {
+                panic!("expected Outer");
+            };
+            let crate::MemberItem::Nested(inner) = &outer.members[0] else {
+                panic!("expected Inner");
+            };
+            assert_eq!(permit_names(inner), vec!["Sub"]);
+        }
     }
 }

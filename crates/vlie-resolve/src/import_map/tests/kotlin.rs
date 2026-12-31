@@ -7,7 +7,7 @@ use vlie_common::{DiagnosticKind, FileId};
 use vlie_salsa::TestDb;
 
 use super::super::*;
-use super::{jar_with_class, set_classpath_jars};
+use super::{CORRUPT_CLASS, jar_with_class, minimal_class_bytes, set_classpath, set_classpath_jars};
 
 #[test]
 fn named_import_empty_kotlin_path() {
@@ -297,4 +297,62 @@ fn kotlin_cross_package_java_package_private_import_emits_invisible_reference() 
         "same-package Java package-private class import must be clean, got {:?}",
         same_map.diagnostics
     );
+}
+
+#[test]
+fn kotlin_compiled_java_package_private_import_emits_invisible_reference() {
+    let mut pkg_private_bytes = minimal_class_bytes("p/PkgPrivate", "java/lang/Object");
+    let flags_offset = pkg_private_bytes.len() - 14;
+    assert_eq!(
+        &pkg_private_bytes[flags_offset..flags_offset + 2],
+        &0x0021u16.to_be_bytes()
+    );
+    // Clear ACC_PUBLIC, leaving package-private ACC_SUPER (0x0020).
+    pkg_private_bytes[flags_offset..flags_offset + 2].copy_from_slice(&0x0020u16.to_be_bytes());
+    let (_tmp, jar) = jar_with_class("p/PkgPrivate.class", &pkg_private_bytes);
+    let (_corrupt_tmp, corrupt_jar) = jar_with_class("p/Broken.class", CORRUPT_CLASS);
+
+    let mut db = TestDb::new();
+    set_classpath_jars(&mut db, &[&jar, &corrupt_jar]);
+    db.add_java("package java.lang; public class Object {}");
+    let (other_pkg, _) = db.add_kotlin("package q\nimport p.PkgPrivate\nclass Use");
+    let (same_pkg, _) = db.add_kotlin("package p\nimport p.PkgPrivate\nclass SameUse");
+    let (broken_pkg, _) = db.add_kotlin("package q\nimport p.Broken\nclass BrokenUse");
+    db.seal_workspace();
+
+    let other_map = file_import_map(db.db(), other_pkg);
+    assert!(
+        other_map.diagnostics.iter().any(|d| {
+            d.kind == DiagnosticKind::KInvisibleReference
+                && d.args.get(1).is_some_and(|w| w.as_str() == "package-private")
+        }),
+        "cross-package bytecode Java package-private import must emit K04002, got {:?}",
+        other_map.diagnostics
+    );
+
+    let same_map = file_import_map(db.db(), same_pkg);
+    assert!(
+        same_map.diagnostics.is_empty(),
+        "same-package bytecode Java package-private import must be clean, got {:?}",
+        same_map.diagnostics
+    );
+
+    let broken_map = file_import_map(db.db(), broken_pkg);
+    assert!(
+        broken_map
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KDeserializationError),
+        "unloadable bytecode class must emit KDeserializationError, got {:?}",
+        broken_map.diagnostics
+    );
+    assert!(
+        !broken_map
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KInvisibleReference),
+        "unloadable bytecode class must not emit spurious K04002, got {:?}",
+        broken_map.diagnostics
+    );
+    let _ = set_classpath;
 }

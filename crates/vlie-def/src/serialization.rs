@@ -83,7 +83,7 @@ pub(crate) fn kotlin_declarations(db: &dyn Db, file: SourceFile) -> Arc<ItemTree
                 nested_precomputed,
             ));
         }
-        if generate && !companion_serializable && !already_declares_serializer(class) {
+        if generate && !companion_serializable && !already_declares_serializer(&context, class) {
             targets.push((loc, path));
         }
     }
@@ -139,16 +139,43 @@ fn serialization_runtime_present(db: &dyn Db, view: ClassViewKey<'_>) -> bool {
         || class_copy_named(db, view, META_SERIALIZABLE).is_some()
 }
 
-fn has_serializer_method(class: &ClassItem) -> bool {
+fn is_kserializer_param(context: &FileContext<'_>, type_ref: &TypeRef) -> bool {
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = type_ref.unannotated()
+    else {
+        return false;
+    };
+    let mut written: Vec<_> = qualifier.iter().map(Name::as_str).collect();
+    written.push(name.as_str());
+    context.qualify(&written).as_deref() == Some(SERIALIZER)
+}
+
+fn has_serializer_method(
+    context: &FileContext<'_>,
+    class: &ClassItem,
+    expected_arity: usize,
+) -> bool {
     class.members.iter().any(|member| {
-        matches!(member, MemberItem::Method(method) if method.name.as_str() == "serializer")
+        let MemberItem::Method(method) = member else {
+            return false;
+        };
+        method.name.as_str() == "serializer"
+            && method.receiver_type.is_none()
+            && method.context_params.is_empty()
+            && method.params.len() == expected_arity
+            && method
+                .params
+                .iter()
+                .all(|param| is_kserializer_param(context, &param.type_ref))
     })
 }
 
-fn already_declares_serializer(class: &ClassItem) -> bool {
+fn already_declares_serializer(context: &FileContext<'_>, class: &ClassItem) -> bool {
     if matches!(class.kind, ClassKind::Object | ClassKind::CompanionObject) {
-        has_serializer_method(class)
+        has_serializer_method(context, class, 0)
     } else {
+        let expected_arity = class.type_params.len();
         class
             .members
             .iter()
@@ -158,7 +185,7 @@ fn already_declares_serializer(class: &ClassItem) -> bool {
                 }
                 _ => None,
             })
-            .is_some_and(has_serializer_method)
+            .is_some_and(|companion| has_serializer_method(context, companion, expected_arity))
     }
 }
 
@@ -479,5 +506,57 @@ mod tests {
         let raw = item_tree(db.db(), file);
         let tree = kotlin_declarations(db.db(), file);
         assert!(Arc::ptr_eq(raw, tree));
+    }
+
+    #[test]
+    fn unrelated_serializer_overloads_still_synthesize_exact_serializer() {
+        let mut db = TestDb::new();
+        add_serialization_runtime(&mut db);
+        let (file, _) = db.add_kotlin(
+            "import kotlinx.serialization.Serializable\n\
+             import kotlinx.serialization.KSerializer\n\
+             @Serializable class FormatOverload {\n\
+                 companion object {\n\
+                     fun serializer(format: String): KSerializer<FormatOverload> = TODO()\n\
+                 }\n\
+             }\n\
+             @Serializable class ExtensionOverload {\n\
+                 companion object {\n\
+                     fun Box<String>.serializer(): KSerializer<ExtensionOverload> = TODO()\n\
+                 }\n\
+             }\n\
+             @Serializable class Box<T> {\n\
+                 companion object {\n\
+                     fun serializer(tag: String): KSerializer<Box<String>> = TODO()\n\
+                 }\n\
+             }\n\
+             @Serializable class ZeroArgGeneric<T> {\n\
+                 companion object {\n\
+                     fun serializer(): KSerializer<ZeroArgGeneric<Any>> = TODO()\n\
+                 }\n\
+             }\n\
+             @Serializable class ExactGeneric<T> {\n\
+                 companion object {\n\
+                     fun <T> serializer(typeSerial0: KSerializer<T>): KSerializer<ExactGeneric<T>> = TODO()\n\
+                 }\n\
+             }\n",
+        );
+        db.seal_workspace();
+
+        let tree = kotlin_declarations(db.db(), file);
+        let companion_of = |idx: usize| -> &ClassItem {
+            let Item::Class(class) = &tree.items[idx] else {
+                panic!("expected class at {idx}");
+            };
+            nested_class(class, "Companion").expect("Companion")
+        };
+
+        // Unrelated overloads keep their written method AND receive the synthesized one.
+        assert_eq!(serializer_count(companion_of(0)), 2);
+        assert_eq!(serializer_count(companion_of(1)), 2);
+        assert_eq!(serializer_count(companion_of(2)), 2);
+        assert_eq!(serializer_count(companion_of(3)), 2);
+        // Exact matching KSerializer signature is not duplicated.
+        assert_eq!(serializer_count(companion_of(4)), 1);
     }
 }

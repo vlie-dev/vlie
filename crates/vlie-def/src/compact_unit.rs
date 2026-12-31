@@ -101,7 +101,11 @@ pub(crate) fn name_implicit_class(tree: &mut ItemTree, path: &str) {
     // Re-run implicit permits now that the implicit enclosing class carries its
     // file-stem name, so sealed member types without a `permits` clause record
     // qualified `TypeRef::named(&[stem], subtype)` entries (JLS 7.3, 8.1.6).
-    crate::collector::java::fill_implicit_permits(&mut tree.items);
+    crate::collector::java::fill_implicit_permits(
+        tree.package.as_ref(),
+        &tree.imports,
+        &mut tree.items,
+    );
 }
 
 #[cfg(test)]

@@ -508,9 +508,9 @@ Body {
     Idx::<Pat<'_>>(3) = Pat::Wild @None
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(7)) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(8)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(10)) @None
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 338..377, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 377..400, kind: BREAK_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 421..444, kind: BREAK_STMT })
     Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(12)) @Some(CstPtr { range: 278..454, kind: SWITCH_STMT })
   ]
   exprs: [
@@ -523,9 +523,9 @@ Body {
     Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["i"] }) @Some(CstPtr { range: 374..375, kind: NAME_EXPR })
     Idx::<Expr<'_>>(7) = Expr::Call(recv: Idx::<Expr<'_>>(5), method: "println", args: [Idx::<Expr<'_>>(6)], type_args: []) @Some(CstPtr { range: 338..376, kind: CALL_EXPR })
     Idx::<Expr<'_>>(8) = Expr::Break(, value: None) @Some(CstPtr { range: 377..400, kind: BREAK_STMT })
-    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @None
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 299..400, kind: SWITCH_CASE })
     Idx::<Expr<'_>>(10) = Expr::Break(, value: None) @Some(CstPtr { range: 421..444, kind: BREAK_STMT })
-    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 400..444, kind: SWITCH_CASE })
     Idx::<Expr<'_>>(12) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(2), guard: Some(Idx::<Expr<'_>>(3)), body: Idx::<Expr<'_>>(9), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(11), falls_through: false }]) @Some(CstPtr { range: 278..454, kind: SWITCH_STMT })
     Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @Some(CstPtr { range: 276..460, kind: BLOCK })
   ]
@@ -569,9 +569,9 @@ Scopes {
   374..375    "i"                   Path                Integer!
   338..376    ""                    Call                Unit
   377..400    ""                    Break               Nothing
-  <no range>  <?>                   Block               Unit
+  299..400    ""                    Block               Unit
   421..444    ""                    Break               Nothing
-  <no range>  <?>                   Block               Unit
+  400..444    ""                    Block               Unit
   278..454    ""                    Match               Unit
   276..460    " {"                  Block               Unit
 

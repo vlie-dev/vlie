@@ -13,8 +13,7 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 use vlie_stubs::kotlin_model::{
-    KotlinAnnotationValue, KotlinClassifier, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
-    KotlinVariance,
+    KotlinClassifier, KotlinType, KotlinTypeParameter, KotlinTypeProjection, KotlinVariance,
 };
 use vlie_types::Nullability;
 
@@ -95,23 +94,6 @@ fn lower_library_alias_body<'db>(
         alias_params: &alias.type_parameters,
     };
     ctx.lower_type(kt, budget, visited)
-}
-
-fn context_param_count(ty: &KotlinType) -> usize {
-    ty.annotations
-        .iter()
-        .find(|ann| ann.class == "kotlin.ContextFunctionTypeParams")
-        .and_then(|ann| {
-            ann.arguments
-                .iter()
-                .find(|(name, _)| name == "count")
-                .or_else(|| ann.arguments.first())
-        })
-        .and_then(|(_, val)| match val {
-            KotlinAnnotationValue::Int(n) => usize::try_from(*n).ok(),
-            _ => None,
-        })
-        .unwrap_or(0)
 }
 
 impl<'db> LibraryLowerCtx<'_, 'db> {
@@ -204,26 +186,16 @@ impl<'db> LibraryLowerCtx<'_, 'db> {
                 };
                 values.push(lowered);
             }
-            let ret = values
-                .pop()
-                .unwrap_or_else(|| Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
-            let ctx_count = context_param_count(ty).min(values.len());
-            let context: Arc<[Arc<ExpandedAliasType<'db>>]> = values.drain(..ctx_count).collect();
-            let mut values = values.into_iter();
-            let receiver = if ty.is_extension_function_type() {
-                values.next()
-            } else {
-                None
+            let Some(decoded) = crate::decl_provider::decode_function_type_parts(ty, values) else {
+                return Ok(Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
             };
-            let params: Arc<[Arc<ExpandedAliasType<'db>>]> = values.collect();
             let func = Arc::new(ExpandedAliasType::Function(Arc::new(
                 ExpandedFunctionType {
-                    context,
-                    receiver,
-                    params,
-                    ret,
-                    suspend: ty.suspend
-                        || matches!(&ty.classifier, KotlinClassifier::Class(name) if name.contains("SuspendFunction")),
+                    context: Arc::from(decoded.context),
+                    receiver: decoded.receiver,
+                    params: Arc::from(decoded.params),
+                    ret: decoded.ret,
+                    suspend: decoded.suspend,
                     nullable,
                 },
             )));

@@ -419,9 +419,9 @@ Body {
     Idx::<Pat<'_>>(3) = Pat::Wild @None
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(4)) @None
-    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @None
-    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @None
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 188..199, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 207..218, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(11)) @Some(CstPtr { range: 227..238, kind: RETURN_STMT })
     Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 167..240, kind: SWITCH_STMT })
   ]
   exprs: [
@@ -430,14 +430,14 @@ Body {
     Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 204..206, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(10) }) @Some(CstPtr { range: 195..198, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 188..199, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @None
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 180..199, kind: SWITCH_CASE })
     Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Int(20) }) @Some(CstPtr { range: 214..217, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(7) = Expr::Return(value: Idx::<Expr<'_>>(6), target: None) @Some(CstPtr { range: 207..218, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @None
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 199..218, kind: SWITCH_CASE })
     Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 236..237, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(10) = Expr::UnaryOp(Neg, Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 234..237, kind: UNARY_EXPR })
     Idx::<Expr<'_>>(11) = Expr::Return(value: Idx::<Expr<'_>>(10), target: None) @Some(CstPtr { range: 227..238, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @None
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 218..238, kind: SWITCH_CASE })
     Idx::<Expr<'_>>(13) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(5), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(8), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(12), falls_through: false }]) @Some(CstPtr { range: 167..240, kind: SWITCH_STMT })
     Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @Some(CstPtr { range: 165..242, kind: BLOCK })
   ]
@@ -479,14 +479,14 @@ Scopes {
   204..206    " 2"                  Literal             Int
   195..198    " 10"                 Literal             Int
   188..199    " return 10;"         Return              Nothing
-  <no range>  <?>                   Block               Unit
+  180..199    " case 1: return 10;"  Block               Unit
   214..217    " 20"                 Literal             Int
   207..218    " return 20;"         Return              Nothing
-  <no range>  <?>                   Block               Unit
+  199..218    " case 2: return 20;"  Block               Unit
   236..237    "1"                   Literal             Int
   234..237    " -1"                 UnaryOp             Int
   227..238    " return -1;"         Return              Nothing
-  <no range>  <?>                   Block               Unit
+  218..238    " default: return -1;"  Block               Unit
   167..240    " switch (k) { case 1: return 10; case 2: return 20; default: return -1; }"  Match               Unit
   165..242    " { switch (k) { case 1: return 10; case 2: return 20; default: return -1; } }"  Block               Unit
 

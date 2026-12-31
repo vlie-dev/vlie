@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_hir::{BodyWithSourceMap, FunctionLoc, ImplicitReceiverKind, ScopeIdx};
 use vlie_salsa::{Db, DeclOrigin, Language, TypeId};
@@ -281,21 +283,66 @@ fn collect_locals<'db>(
     result
 }
 
-/// Parent-linked set of names declared along a supertype path, allowing O(1)
-/// copy per BFS edge while enforcing JLS 8.3 / 8.5 hiding per branch.
-struct HiddenChain {
-    parent: Option<usize>,
-    names: FxHashSet<SmolStr>,
-}
+/// Compute for every reachable supertype `u` starting from `root` the set
+/// `H_all(u)` of names declared by at least one strict ancestor on **every**
+/// path from `root` to `u`, together with the deterministic BFS visit order.
+///
+/// Phase 1 runs a monotone intersection worklist (`H_all[v] ∩= H_all[u] ∪ D(u)`).
+/// Because `H_all[v]` only shrinks on revisit, the worklist always terminates
+/// (even on cyclic supertypes) and computes the exact greatest fixed point:
+/// `n ∉ H_all[u]` iff there exists a path from `root` to `u` along which no
+/// strict ancestor declares `n`.
+fn compute_hidden_on_all_paths<'db>(
+    root: TypeId<'db>,
+    mut declared_hiders: impl FnMut(TypeId<'db>) -> FxHashSet<SmolStr>,
+    mut supertypes: impl FnMut(TypeId<'db>) -> SmallVec<[TypeId<'db>; 4]>,
+) -> (Vec<TypeId<'db>>, FxHashMap<TypeId<'db>, FxHashSet<SmolStr>>) {
+    let mut bfs_order: Vec<TypeId<'db>> = vec![root];
+    let mut cached_declared: FxHashMap<TypeId<'db>, FxHashSet<SmolStr>> = FxHashMap::default();
+    let mut cached_supers: FxHashMap<TypeId<'db>, SmallVec<[TypeId<'db>; 4]>> = FxHashMap::default();
+    let mut hidden_all: FxHashMap<TypeId<'db>, FxHashSet<SmolStr>> = FxHashMap::default();
+    hidden_all.insert(root, FxHashSet::default());
+    let mut queue: VecDeque<TypeId<'db>> = VecDeque::from([root]);
+    let mut in_queue: FxHashSet<TypeId<'db>> = FxHashSet::from_iter([root]);
 
-fn chain_contains(chains: &[HiddenChain], mut head: Option<usize>, name: &str) -> bool {
-    while let Some(idx) = head {
-        if chains[idx].names.contains(name) {
-            return true;
+    while let Some(u) = queue.pop_front() {
+        in_queue.remove(&u);
+        let own = cached_declared
+            .entry(u)
+            .or_insert_with(|| declared_hiders(u));
+        let sups = cached_supers.entry(u).or_insert_with(|| supertypes(u));
+        let edge_hidden: FxHashSet<SmolStr> = {
+            let h_u = &hidden_all[&u];
+            if own.is_empty() {
+                h_u.clone()
+            } else if h_u.is_empty() {
+                own.clone()
+            } else {
+                let mut union = h_u.clone();
+                union.extend(own.iter().cloned());
+                union
+            }
+        };
+        for &v in sups.iter() {
+            match hidden_all.get_mut(&v) {
+                None => {
+                    hidden_all.insert(v, edge_hidden.clone());
+                    bfs_order.push(v);
+                    queue.push_back(v);
+                    in_queue.insert(v);
+                }
+                Some(h_v) => {
+                    let before = h_v.len();
+                    h_v.retain(|n| edge_hidden.contains(n));
+                    if h_v.len() < before && in_queue.insert(v) {
+                        queue.push_back(v);
+                    }
+                }
+            }
         }
-        head = chains[idx].parent;
     }
-    false
+
+    (bfs_order, hidden_all)
 }
 
 /// A local or anonymous class consults each class layer before capturing
@@ -389,8 +436,8 @@ fn collect_captured<'db>(
 }
 
 /// Populate `out` with the visible non-method (field / enum-constant) members
-/// declared or inherited by `root`, in a single BFS pass honoring JLS 8.3
-/// field hiding.
+/// declared or inherited by `root`, honoring JLS 8.3 field hiding across
+/// diamond supertype paths via monotone per-node intersection.
 fn collect_layer_variable_members<'db>(
     db: &'db dyn Db,
     map: &FileImportMap<'db>,
@@ -399,117 +446,116 @@ fn collect_layer_variable_members<'db>(
     out: &mut FxHashMap<SmolStr, CompletionCandidateKind<'db>>,
 ) {
     let root_is_interface = is_interface_type(db, root);
-    let mut chains: Vec<HiddenChain> = Vec::new();
-    let mut walked: FxHashMap<TypeId<'db>, bool> = FxHashMap::default();
-    let mut frontier: Vec<(TypeId<'db>, Option<usize>)> = vec![(root, None)];
-    while !frontier.is_empty() {
-        let mut next = Vec::new();
-        for (owner, hidden) in frontier {
-            let is_hidden = hidden.is_some();
-            match walked.get(&owner) {
-                None => {}
-                Some(true) if !is_hidden => {}
-                Some(_) => continue,
-            }
-            walked.insert(owner, is_hidden);
-            let is_root = owner == root;
-            let owner_is_interface = is_interface_type(db, owner);
+    let (bfs_order, hidden_all) = compute_hidden_on_all_paths(
+        root,
+        |owner| {
             let mut own_fields = FxHashSet::default();
             if matches!(
                 owner.origin(db),
                 DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
             ) {
                 if let Some(members) = vlie_hir::local_or_anon_members(db, owner) {
-                    for (i, m) in members.iter().enumerate() {
-                        let Ok(member_index) = u32::try_from(i) else {
-                            continue;
-                        };
-                        let (name, vis, modifiers) = match m {
-                            vlie_def::MemberItem::Field(f) => {
-                                own_fields.insert(SmolStr::new(f.name.as_str()));
-                                (f.name.as_str(), f.visibility, f.modifiers)
-                            }
-                            vlie_def::MemberItem::EnumConstant(c) => (
-                                c.name.as_str(),
-                                vlie_def::Visibility::Public,
-                                vlie_def::Modifiers::STATIC,
-                            ),
-                            _ => continue,
-                        };
-                        if chain_contains(&chains, hidden, name) {
-                            continue;
+                    for m in members.iter() {
+                        if let vlie_def::MemberItem::Field(f) = m {
+                            own_fields.insert(SmolStr::new(f.name.as_str()));
                         }
-                        if !is_root
-                            && (vis == vlie_def::Visibility::Private
-                                || (root_is_interface
-                                    && !owner_is_interface
-                                    && (vis != vlie_def::Visibility::Public
-                                        || modifiers.contains(vlie_def::Modifiers::STATIC))))
-                        {
-                            continue;
-                        }
-                        out.entry(SmolStr::new(name)).or_insert(
-                            CompletionCandidateKind::Member {
-                                owner,
-                                member_index,
-                            },
-                        );
                     }
                 }
             } else {
                 for part in vlie_def::source_facade_parts(db, owner) {
                     let decl = vlie_def::type_decl_from(db, map.file, part);
                     for m in decl.members(db).iter() {
-                        if matches!(
-                            m.kind,
-                            vlie_def::MemberDeclKind::Method { .. }
-                                | vlie_def::MemberDeclKind::Constructor { .. }
-                        ) {
-                            continue;
-                        }
-                        let name = m.name.as_str();
                         if matches!(m.kind, vlie_def::MemberDeclKind::Field { .. }) {
-                            own_fields.insert(SmolStr::new(name));
+                            own_fields.insert(SmolStr::new(m.name.as_str()));
                         }
-                        if chain_contains(&chains, hidden, name) {
-                            continue;
-                        }
-                        if !is_root
-                            && (m.visibility == vlie_def::Visibility::Private
-                                || (root_is_interface
-                                    && !owner_is_interface
-                                    && (m.visibility != vlie_def::Visibility::Public
-                                        || m.modifiers.contains(vlie_def::Modifiers::STATIC))))
-                        {
-                            continue;
-                        }
-                        if !visible_by_origin(db, part, m.visibility, map.file, package) {
-                            continue;
-                        }
-                        out.entry(SmolStr::new(name)).or_insert(
-                            CompletionCandidateKind::Member {
-                                owner: part,
-                                member_index: m.member_index,
-                            },
-                        );
                     }
                 }
             }
-            let next_hidden = if own_fields.is_empty() {
-                hidden
-            } else {
-                let idx = chains.len();
-                chains.push(HiddenChain {
-                    parent: hidden,
-                    names: own_fields,
-                });
-                Some(idx)
-            };
-            for sup in supertypes_of(db, map.file, owner) {
-                next.push((sup, next_hidden));
+            own_fields
+        },
+        |owner| supertypes_of(db, map.file, owner).into_iter().collect(),
+    );
+
+    for owner in bfs_order {
+        let hidden = &hidden_all[&owner];
+        let is_root = owner == root;
+        let owner_is_interface = is_interface_type(db, owner);
+        if matches!(
+            owner.origin(db),
+            DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+        ) {
+            if let Some(members) = vlie_hir::local_or_anon_members(db, owner) {
+                for (i, m) in members.iter().enumerate() {
+                    let Ok(member_index) = u32::try_from(i) else {
+                        continue;
+                    };
+                    let (name, vis, modifiers) = match m {
+                        vlie_def::MemberItem::Field(f) => {
+                            (f.name.as_str(), f.visibility, f.modifiers)
+                        }
+                        vlie_def::MemberItem::EnumConstant(c) => (
+                            c.name.as_str(),
+                            vlie_def::Visibility::Public,
+                            vlie_def::Modifiers::STATIC,
+                        ),
+                        _ => continue,
+                    };
+                    if hidden.contains(name) {
+                        continue;
+                    }
+                    if !is_root
+                        && (vis == vlie_def::Visibility::Private
+                            || (root_is_interface
+                                && !owner_is_interface
+                                && (vis != vlie_def::Visibility::Public
+                                    || modifiers.contains(vlie_def::Modifiers::STATIC))))
+                    {
+                        continue;
+                    }
+                    out.entry(SmolStr::new(name)).or_insert(
+                        CompletionCandidateKind::Member {
+                            owner,
+                            member_index,
+                        },
+                    );
+                }
+            }
+        } else {
+            for part in vlie_def::source_facade_parts(db, owner) {
+                let decl = vlie_def::type_decl_from(db, map.file, part);
+                for m in decl.members(db).iter() {
+                    if matches!(
+                        m.kind,
+                        vlie_def::MemberDeclKind::Method { .. }
+                            | vlie_def::MemberDeclKind::Constructor { .. }
+                    ) {
+                        continue;
+                    }
+                    let name = m.name.as_str();
+                    if hidden.contains(name) {
+                        continue;
+                    }
+                    if !is_root
+                        && (m.visibility == vlie_def::Visibility::Private
+                            || (root_is_interface
+                                && !owner_is_interface
+                                && (m.visibility != vlie_def::Visibility::Public
+                                    || m.modifiers.contains(vlie_def::Modifiers::STATIC))))
+                    {
+                        continue;
+                    }
+                    if !visible_by_origin(db, part, m.visibility, map.file, package) {
+                        continue;
+                    }
+                    out.entry(SmolStr::new(name)).or_insert(
+                        CompletionCandidateKind::Member {
+                            owner: part,
+                            member_index: m.member_index,
+                        },
+                    );
+                }
             }
         }
-        frontier = next;
     }
 }
 
@@ -832,11 +878,11 @@ fn collect_import_candidates<'db>(
     result
 }
 
-/// Enumerate static-importable value members of `type_id` in a single BFS pass
-/// over its supertype hierarchy (`O(H + M)`), honoring JLS 8.3 field hiding,
-/// JLS 8.4.8 interface-static exclusion, and JLS 7.5.4 importability
-/// (rejecting same-file `private` and cross-package `protected` static members
-/// for Java completion, matching `resolve/file_imports.rs`).
+/// Enumerate static-importable value members of `type_id` over its supertype
+/// hierarchy, honoring JLS 8.3 field hiding across diamond paths via monotone
+/// per-node intersection, JLS 8.4.8 interface-static exclusion, and JLS 7.5.4
+/// importability (rejecting same-file `private` and cross-package `protected`
+/// static members for Java completion, matching `resolve/file_imports.rs`).
 fn offer_static_closure_members<'db>(
     db: &'db dyn Db,
     map: &FileImportMap<'db>,
@@ -846,105 +892,92 @@ fn offer_static_closure_members<'db>(
 ) {
     let is_java = map.language == Language::Java;
     let root_is_interface = is_interface_type(db, type_id);
-    let mut chains: Vec<HiddenChain> = Vec::new();
-    let mut walked: FxHashMap<TypeId<'db>, bool> = FxHashMap::default();
-    let mut frontier: Vec<(TypeId<'db>, Option<usize>)> = vec![(type_id, None)];
-    while !frontier.is_empty() {
-        let mut next = Vec::new();
-        for (owner, hidden) in frontier {
-            let is_hidden = hidden.is_some();
-            match walked.get(&owner) {
-                None => {}
-                Some(true) if !is_hidden => {}
-                Some(_) => continue,
-            }
-            walked.insert(owner, is_hidden);
-            let is_root = owner == type_id;
+    let (bfs_order, hidden_all) = compute_hidden_on_all_paths(
+        type_id,
+        |owner| {
             let mut own_fields = FxHashSet::default();
             for part in vlie_def::source_facade_parts(db, owner) {
                 let decl = vlie_def::type_decl_from(db, map.file, part);
-                let decl_kind = decl.kind(db);
-                let part_is_interface = matches!(
-                    decl_kind,
-                    vlie_def::DeclKind::Interface
-                        | vlie_def::DeclKind::FunInterface
-                        | vlie_def::DeclKind::AnnotationDecl
-                );
                 for m in decl.members(db).iter() {
-                    let is_field = matches!(m.kind, vlie_def::MemberDeclKind::Field { .. });
-                    if is_field {
+                    if matches!(m.kind, vlie_def::MemberDeclKind::Field { .. }) {
                         own_fields.insert(SmolStr::new(m.name.as_str()));
-                        if chain_contains(&chains, hidden, m.name.as_str()) {
-                            continue;
-                        }
-                    }
-                    if !is_root {
-                        let is_method = matches!(m.kind, vlie_def::MemberDeclKind::Method { .. });
-                        if m.visibility == vlie_def::Visibility::Private
-                            || (part_is_interface
-                                && is_method
-                                && m.modifiers.contains(vlie_def::Modifiers::STATIC))
-                            || (root_is_interface
-                                && !part_is_interface
-                                && (m.visibility != vlie_def::Visibility::Public
-                                    || m.modifiers.contains(vlie_def::Modifiers::STATIC)))
-                        {
-                            continue;
-                        }
-                    }
-                    let is_static = match m.kind {
-                        vlie_def::MemberDeclKind::EnumConstant => true,
-                        vlie_def::MemberDeclKind::Field { .. } if part_is_interface => true,
-                        _ => m.modifiers.contains(vlie_def::Modifiers::STATIC),
-                    };
-                    if !is_static {
-                        continue;
-                    }
-                    let eligible = if is_java {
-                        java_import_reaches(db, part, m.visibility, package)
-                    } else {
-                        visible_by_origin(db, part, m.visibility, map.file, package)
-                            && is_kotlin_member_available(
-                                db,
-                                part,
-                                m.member_index,
-                                map.file,
-                                vlie_def::KotlinApiUseSite::Read,
-                            )
-                    };
-                    if eligible {
-                        let name = SmolStr::new(m.name.as_str());
-                        offer(
-                            &name,
-                            CompletionCandidateKind::Member {
-                                owner: part,
-                                member_index: m.member_index,
-                            },
-                        );
                     }
                 }
             }
-            let next_hidden = if own_fields.is_empty() {
-                hidden
-            } else {
-                let idx = chains.len();
-                chains.push(HiddenChain {
-                    parent: hidden,
-                    names: own_fields,
-                });
-                Some(idx)
-            };
-            for sup in supertypes_of(db, map.file, owner) {
-                next.push((sup, next_hidden));
+            own_fields
+        },
+        |owner| supertypes_of(db, map.file, owner).into_iter().collect(),
+    );
+
+    for owner in bfs_order {
+        let hidden = &hidden_all[&owner];
+        let is_root = owner == type_id;
+        for part in vlie_def::source_facade_parts(db, owner) {
+            let decl = vlie_def::type_decl_from(db, map.file, part);
+            let decl_kind = decl.kind(db);
+            let part_is_interface = matches!(
+                decl_kind,
+                vlie_def::DeclKind::Interface
+                    | vlie_def::DeclKind::FunInterface
+                    | vlie_def::DeclKind::AnnotationDecl
+            );
+            for m in decl.members(db).iter() {
+                let is_field = matches!(m.kind, vlie_def::MemberDeclKind::Field { .. });
+                if is_field && hidden.contains(m.name.as_str()) {
+                    continue;
+                }
+                if !is_root {
+                    let is_method = matches!(m.kind, vlie_def::MemberDeclKind::Method { .. });
+                    if m.visibility == vlie_def::Visibility::Private
+                        || (part_is_interface
+                            && is_method
+                            && m.modifiers.contains(vlie_def::Modifiers::STATIC))
+                        || (root_is_interface
+                            && !part_is_interface
+                            && (m.visibility != vlie_def::Visibility::Public
+                                || m.modifiers.contains(vlie_def::Modifiers::STATIC)))
+                    {
+                        continue;
+                    }
+                }
+                let is_static = match m.kind {
+                    vlie_def::MemberDeclKind::EnumConstant => true,
+                    vlie_def::MemberDeclKind::Field { .. } if part_is_interface => true,
+                    _ => m.modifiers.contains(vlie_def::Modifiers::STATIC),
+                };
+                if !is_static {
+                    continue;
+                }
+                let eligible = if is_java {
+                    java_import_reaches(db, part, m.visibility, package)
+                } else {
+                    visible_by_origin(db, part, m.visibility, map.file, package)
+                        && is_kotlin_member_available(
+                            db,
+                            part,
+                            m.member_index,
+                            map.file,
+                            vlie_def::KotlinApiUseSite::Read,
+                        )
+                };
+                if eligible {
+                    let name = SmolStr::new(m.name.as_str());
+                    offer(
+                        &name,
+                        CompletionCandidateKind::Member {
+                            owner: part,
+                            member_index: m.member_index,
+                        },
+                    );
+                }
             }
         }
-        frontier = next;
     }
 }
 
 /// Enumerate static-importable member types declared or uniquely inherited by
-/// `tid` in a single BFS pass (`O(H + N)`), honoring JLS 8.5 hiding and
-/// ambiguity suppression.
+/// `tid`, honoring JLS 8.5 hiding and ambiguity suppression across diamond
+/// supertype paths via monotone per-node intersection.
 fn offer_static_closure_member_types<'db>(
     db: &'db dyn Db,
     map: &FileImportMap<'db>,
@@ -973,73 +1006,51 @@ fn offer_static_closure_member_types<'db>(
     }
 
     let tid_package = tid.fqn(db).package;
-    let mut chains: Vec<HiddenChain> = Vec::new();
-    let mut walked: FxHashMap<TypeId<'db>, bool> = FxHashMap::default();
-    walked.insert(tid, false);
-    let mut frontier: Vec<(TypeId<'db>, Option<usize>)> =
-        crate::direct_supertypes_in(db, view, tid)
-            .iter()
-            .map(|sup| (sup, None))
-            .collect();
+    let (bfs_order, hidden_all) = compute_hidden_on_all_paths(
+        tid,
+        |owner| {
+            vlie_def::declared_nested_type_names_in(db, view, owner)
+                .into_iter()
+                .collect()
+        },
+        |owner| crate::direct_supertypes_in(db, view, owner).iter().collect(),
+    );
+
     let mut order: Vec<SmolStr> = Vec::new();
     let mut candidates: FxHashMap<SmolStr, Option<TypeId<'db>>> = FxHashMap::default();
 
-    while !frontier.is_empty() {
-        let mut next = Vec::new();
-        for (owner, hidden) in frontier {
-            let is_hidden = hidden.is_some();
-            match walked.get(&owner) {
-                None => {}
-                Some(true) if !is_hidden => {}
-                Some(_) => continue,
+    for owner in bfs_order {
+        if owner == tid {
+            continue;
+        }
+        let hidden = &hidden_all[&owner];
+        for nested_name in vlie_def::declared_nested_type_names_in(db, view, owner) {
+            if root_declared.contains(&nested_name) || hidden.contains(&nested_name) {
+                continue;
             }
-            walked.insert(owner, is_hidden);
-            let mut own_declared = FxHashSet::default();
-            for nested_name in vlie_def::declared_nested_type_names_in(db, view, owner) {
-                if root_declared.contains(&nested_name)
-                    || chain_contains(&chains, hidden, &nested_name)
-                {
-                    continue;
-                }
-                own_declared.insert(nested_name.clone());
-                let Some(nested) =
-                    vlie_def::declared_nested_type_id_in(db, view, owner, &nested_name)
-                else {
-                    continue;
-                };
-                if !crate::hierarchy::is_inherited_nested_accessible(
-                    db,
-                    view,
-                    tid,
-                    nested,
-                    &tid_package,
-                ) {
-                    continue;
-                }
-                if let Some(slot) = candidates.get_mut(&nested_name) {
-                    if slot.is_some_and(|prev| prev != nested) {
-                        *slot = None;
-                    }
-                } else {
-                    order.push(nested_name.clone());
-                    candidates.insert(nested_name, Some(nested));
-                }
-            }
-            let next_hidden = if own_declared.is_empty() {
-                hidden
-            } else {
-                let idx = chains.len();
-                chains.push(HiddenChain {
-                    parent: hidden,
-                    names: own_declared,
-                });
-                Some(idx)
+            let Some(nested) =
+                vlie_def::declared_nested_type_id_in(db, view, owner, &nested_name)
+            else {
+                continue;
             };
-            for sup in crate::direct_supertypes_in(db, view, owner).iter() {
-                next.push((sup, next_hidden));
+            if !crate::hierarchy::is_inherited_nested_accessible(
+                db,
+                view,
+                tid,
+                nested,
+                &tid_package,
+            ) {
+                continue;
+            }
+            if let Some(slot) = candidates.get_mut(&nested_name) {
+                if slot.is_some_and(|prev| prev != nested) {
+                    *slot = None;
+                }
+            } else {
+                order.push(nested_name.clone());
+                candidates.insert(nested_name, Some(nested));
             }
         }
-        frontier = next;
     }
 
     for nested_name in order {

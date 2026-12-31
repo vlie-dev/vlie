@@ -377,9 +377,14 @@ and in-project Starlark extensions (`REQ-8491`, `REQ-8492`):
   or companion receives its own serializer. A serializable companion's
   own member takes priority over an enclosing serializable class's
   member. Enum classes, sealed interfaces, and interfaces with a custom
-  serializer also receive companion serializers. The synthetic
-  declarations use the annotated class's source location and preserve
-  all written member slots. The JVM projection reads the same view.
+  serializer also receive companion serializers; inner classes do not.
+  Synthesis is suppressed only when the target already declares a
+  non-extension, non-context `serializer` method whose parameter count
+  matches the class's type-parameter arity (zero for objects and
+  companions) and whose parameter types all resolve to
+  `kotlinx.serialization.KSerializer`. The synthetic declarations use
+  the annotated class's source location and preserve all written member
+  slots. The JVM projection reads the same view.
 
 ### Persistence and caching
 

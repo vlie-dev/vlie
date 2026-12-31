@@ -55,6 +55,11 @@ pub struct KotlinType {
     pub annotations: Vec<KotlinAnnotation>,
     /// A raw Java type a Kotlin signature mentions (`JvmProtoBuf.isRaw`).
     pub is_raw: bool,
+    /// Raw Kotlin `ClassId` (`pkg/Outer$1.Inner$2`) preserved when any class
+    /// segment contains a literal `$`, so downstream decoders can split
+    /// package on `/` and nested classes strictly on `.` without splitting
+    /// literal `$` identifiers. `None` for normal types (zero heap allocation).
+    pub raw_class_id: Option<SmolStr>,
 }
 
 impl KotlinType {
@@ -71,6 +76,7 @@ impl KotlinType {
             abbreviation: None,
             annotations: Vec::new(),
             is_raw: false,
+            raw_class_id: None,
         }
     }
 

@@ -49,7 +49,11 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
         }
         let mut tree = tree.as_ref().clone();
         clear_permits(&mut tree.items);
-        crate::collector::java::fill_implicit_permits(&mut tree.items);
+        crate::collector::java::fill_implicit_permits(
+            tree.package.as_ref(),
+            &tree.imports,
+            &mut tree.items,
+        );
         return Arc::new(tree);
     }
     Arc::clone(tree)

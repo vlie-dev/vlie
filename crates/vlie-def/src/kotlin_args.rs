@@ -168,7 +168,7 @@ pub fn map_kotlin_arguments(
     };
 
     let initial_cap = if params.iter().any(|p| p.is_vararg) {
-        arg_count
+        arg_count.min(param_count.saturating_add(16))
     } else {
         arg_count.min(param_count)
     };
@@ -524,6 +524,26 @@ mod tests {
         assert_eq!(
             map_kotlin_arguments(&small, 1_000_000, &[], LastArgument::InOrder),
             Err(ArgumentMappingError::TooManyArguments { arg_index: 2 })
+        );
+    }
+
+    #[test]
+    fn huge_arg_count_with_vararg_does_not_overallocate() {
+        let vararg_params = [param("xs", false, true), param("tag", false, false)];
+        let bad_first = [Some(SmolStr::new("missing"))];
+        assert_eq!(
+            map_kotlin_arguments(&vararg_params, usize::MAX, &bad_first, LastArgument::InOrder),
+            Err(ArgumentMappingError::UnknownNamedArgument {
+                arg_index: 0,
+                name: SmolStr::new("missing"),
+            })
+        );
+        assert_eq!(
+            map_kotlin_arguments(&vararg_params, 1_000_000, &bad_first, LastArgument::InOrder),
+            Err(ArgumentMappingError::UnknownNamedArgument {
+                arg_index: 0,
+                name: SmolStr::new("missing"),
+            })
         );
     }
 }

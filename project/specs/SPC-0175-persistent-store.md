@@ -328,9 +328,15 @@ eviction.
   and reloads the handles. Without a store, after a write failure or
   when the reload is incomplete, a shared `MemoryReader` supplies the
   remaining serialized item trees under their content keys through the
-  same `Persisted` input. It serves only `ItemTreeIndex`. The batch has
-  fixed file contents, so `rebuild_into` copies the persisted input data
-  into each fresh source input without extracting declarations again.
+  same `Persisted` input. When a file needing that fallback already
+  carries a valid persisted handle for the same content hash and other
+  tables, `carry_item_trees` attaches a deduplicated `OverlayReader`
+  (shared per underlying reader) that serves `ItemTreeIndex` from
+  `MemoryReader`, delegates all other tables and path identities to the
+  existing reader, and preserves its existing table bits alongside
+  `ItemTreeIndex`. The batch has fixed file contents, so `rebuild_into`
+  copies the persisted input data into each fresh source input without
+  extracting declarations again.
 
 ### Format versioning and multi-build sharing
 

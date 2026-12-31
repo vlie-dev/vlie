@@ -591,3 +591,165 @@ fn context_function_type_is_not_reported_as_a_different_function_type() {
     };
     assert_eq!(api_type(&ty), api::Type::Other);
 }
+
+#[test]
+fn extension_config_flattens_deep_chain_diamond_and_cycle_iteratively() {
+    let (mut db, file) = TestDb::single_java("class A {}");
+    file.set_path(db.db_mut()).to("/repo/src/A.java".into());
+
+    // Deep chain of 1,200 imported configs: root -> c0 -> c1 -> ... -> c1199.
+    let depth = 1_200usize;
+    let mut imported = Vec::with_capacity(depth);
+    for i in 0..depth {
+        let next = if i + 1 < depth {
+            Box::from([smol_str::format_smolstr!("/repo/cfg/c{}.config", i + 1)])
+        } else {
+            Box::default()
+        };
+        imported.push(ExtensionConfigFile {
+            dir: "/repo/cfg".into(),
+            name: smol_str::format_smolstr!("c{i}.config"),
+            text: Arc::from(format!("n={i}")),
+            imports: next,
+        });
+    }
+    let root_cfg = ExtensionConfigFile {
+        dir: "/repo/src".into(),
+        name: "lombok.config".into(),
+        text: Arc::from("root=1"),
+        imports: Box::from([smol_str::SmolStr::new("/repo/cfg/c0.config")]),
+    };
+    let configs = ExtensionConfigFiles::new(
+        db.db(),
+        "/repo".into(),
+        Arc::from([root_cfg]),
+        Arc::from(imported),
+    );
+    db.db_mut().set_extension_config_files(configs);
+    let found = extension_config(db.db(), file);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].1.imports.len(), depth);
+    // Post-order: deepest leaf first, c0 last.
+    assert_eq!(found[0].1.imports[0].path, "/repo/cfg/c1199.config");
+    assert_eq!(found[0].1.imports[depth - 1].path, "/repo/cfg/c0.config");
+
+    // Diamond + cycle ordering:
+    // root imports [a, b]; a imports [b, c]; b imports [root, a]; c imports [].
+    // Entry-time DFS order: enter a -> enter b -> skip root, skip a -> emit b ->
+    // enter c -> emit c -> emit a -> skip b. Result: [b, c, a].
+    let diamond_root = ExtensionConfigFile {
+        dir: "/repo/src".into(),
+        name: "lombok.config".into(),
+        text: Arc::from("root"),
+        imports: Box::from([
+            smol_str::SmolStr::new("/repo/cfg/a.config"),
+            smol_str::SmolStr::new("/repo/cfg/b.config"),
+        ]),
+    };
+    let diamond_imported = vec![
+        ExtensionConfigFile {
+            dir: "/repo/cfg".into(),
+            name: "a.config".into(),
+            text: Arc::from("a"),
+            imports: Box::from([
+                smol_str::SmolStr::new("/repo/cfg/b.config"),
+                smol_str::SmolStr::new("/repo/cfg/c.config"),
+            ]),
+        },
+        ExtensionConfigFile {
+            dir: "/repo/cfg".into(),
+            name: "b.config".into(),
+            text: Arc::from("b"),
+            imports: Box::from([
+                smol_str::SmolStr::new("/repo/src/lombok.config"),
+                smol_str::SmolStr::new("/repo/cfg/a.config"),
+            ]),
+        },
+        ExtensionConfigFile {
+            dir: "/repo/cfg".into(),
+            name: "c.config".into(),
+            text: Arc::from("c"),
+            imports: Box::default(),
+        },
+    ];
+    let configs = ExtensionConfigFiles::new(
+        db.db(),
+        "/repo".into(),
+        Arc::from([diamond_root]),
+        Arc::from(diamond_imported),
+    );
+    db.db_mut().set_extension_config_files(configs);
+    let found = extension_config(db.db(), file);
+    let order: Vec<&str> = found[0]
+        .1
+        .imports
+        .iter()
+        .map(|c| c.path.as_str())
+        .collect();
+    assert_eq!(
+        order,
+        vec![
+            "/repo/cfg/b.config",
+            "/repo/cfg/c.config",
+            "/repo/cfg/a.config",
+        ]
+    );
+}
+
+#[test]
+fn plugin_outputs_prefilter_skips_unannotated_files_and_classes() {
+    // 1. Unannotated file does zero file_context and zero class_decl work.
+    let (mut db, plain_file) = TestDb::single_java("class A {} class B {} class C {}");
+    let host = Arc::new(StaticHost {
+        info: vec![extension_info("ext", &["p.Gen"])],
+        results: vec![Ok(api::PluginOutput::default())],
+    });
+    db.db_mut()
+        .set_extension_host(host, Default::default(), Default::default());
+    super::host::reset_prefilter_counters();
+    let _ = java_declarations(db.db(), plain_file);
+    assert_eq!(super::host::prefilter_counters(), (0, 0));
+
+    // 2. One annotated class + 5 unannotated classes does 1 file_context and 1 class_decl.
+    let (mut db, mixed_file) = TestDb::single_java(
+        "@p.Gen class A {} class B {} class C {} class D {} class E {} class F {}",
+    );
+    let host = Arc::new(StaticHost {
+        info: vec![extension_info("ext", &["p.Gen"])],
+        results: vec![Ok(api::PluginOutput::default())],
+    });
+    db.db_mut()
+        .set_extension_host(host, Default::default(), Default::default());
+    super::host::reset_prefilter_counters();
+    let _ = java_declarations(db.db(), mixed_file);
+    assert_eq!(super::host::prefilter_counters(), (1, 1));
+
+    // 3. File with matching config builds class_decl for all classes.
+    let (mut db, cfg_file) = TestDb::single_java("class A {} class B {} class C {} class D {}");
+    cfg_file
+        .set_path(db.db_mut())
+        .to("/repo/src/A.java".into());
+    let mut info = extension_info("ext", &["p.Gen"]);
+    info.config_files = vec!["lombok.config".into()];
+    let host = Arc::new(StaticHost {
+        info: vec![info],
+        results: vec![Ok(api::PluginOutput::default())],
+    });
+    db.db_mut()
+        .set_extension_host(host, Default::default(), Default::default());
+    let configs = ExtensionConfigFiles::new(
+        db.db(),
+        "/repo".into(),
+        Arc::from([ExtensionConfigFile {
+            dir: "/repo/src".into(),
+            name: "lombok.config".into(),
+            text: Arc::from("lombok.any = true\n"),
+            imports: Box::default(),
+        }]),
+        Arc::from([]),
+    );
+    db.db_mut().set_extension_config_files(configs);
+    super::host::reset_prefilter_counters();
+    let _ = java_declarations(db.db(), cfg_file);
+    assert_eq!(super::host::prefilter_counters(), (1, 4));
+}

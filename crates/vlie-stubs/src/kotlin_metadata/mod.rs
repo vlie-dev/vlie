@@ -301,6 +301,16 @@ impl NameTable for JvmNames<'_> {
         let name = self.get(index)?;
         Some(class_id_to_stub(&name))
     }
+
+    fn raw_class_name(&self, index: u32) -> Option<SmolStr> {
+        let name = self.get(index)?;
+        let trimmed = name.strip_prefix('.').unwrap_or(&name);
+        let classes = match trimmed.rsplit_once('/') {
+            Some((_, classes)) => classes,
+            None => trimmed,
+        };
+        classes.contains('$').then(|| SmolStr::new(trimmed))
+    }
 }
 
 // ── Payload decoding ─────────────────────────────────────────────────────────

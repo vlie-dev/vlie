@@ -7,7 +7,7 @@
 //! ([`crate::Body::annotation_values`]), whose scopes they resolve in.
 
 use vlie_common::SyntaxKind;
-use vlie_parser::ast::java::modifier_annotations;
+use vlie_parser::ast::java::{self, modifier_annotations};
 use vlie_parser::ast::kotlin::KtExpr;
 use vlie_parser::{AstNode, SyntaxNode};
 
@@ -173,7 +173,8 @@ pub(super) fn collect_java_exprs(
             }
             Work::ElementValue(node) => match node.kind() {
                 SyntaxKind::ANNOTATION => stack.push(Work::Annotation(node)),
-                SyntaxKind::BLOCK | SyntaxKind::IF_STMT => {}
+                SyntaxKind::ERROR => {}
+                kind if java::Stmt::can_cast(kind) => {}
                 _ => exprs.push(node),
             },
         }
@@ -187,6 +188,13 @@ pub(super) fn collect_kotlin_args(
     annotations: &[SyntaxNode],
 ) -> Vec<(Option<SyntaxNode>, SyntaxNode)> {
     let mut args = Vec::new();
+    let push_arg = |args: &mut Vec<(Option<SyntaxNode>, SyntaxNode)>, arg: SyntaxNode| {
+        if let Some(expr) = super::kt_value_arg_expr(&arg) {
+            args.push((Some(expr), arg));
+        } else if let Some(error) = arg.children().find(|c| c.kind() == SyntaxKind::ERROR) {
+            args.push((Some(error), arg));
+        }
+    };
     for annotation in annotations {
         if annotation.kind() != SyntaxKind::KT_ANNOTATION {
             continue;
@@ -198,7 +206,7 @@ pub(super) fn collect_kotlin_args(
                         .children()
                         .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
                     {
-                        args.push((super::kt_value_arg_expr(&arg), arg));
+                        push_arg(&mut args, arg);
                     }
                 }
                 SyntaxKind::KT_ANNOTATION_ENTRY => {
@@ -210,7 +218,7 @@ pub(super) fn collect_kotlin_args(
                             .children()
                             .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
                         {
-                            args.push((super::kt_value_arg_expr(&arg), arg));
+                            push_arg(&mut args, arg);
                         }
                     }
                 }
@@ -311,4 +319,61 @@ fn lower_values<'db>(
         values.extend(lower_java::driver::run_annotation_exprs(ctx, java_exprs));
     }
     values
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::SyntaxKind;
+    use vlie_salsa::TestDb;
+
+    use crate::{Expr, file_annotation_bodies, function_body, validate_body};
+
+    fn assert_no_non_error_missing(
+        db: &dyn vlie_salsa::Db,
+        file: vlie_salsa::SourceFile,
+        label: &str,
+    ) {
+        for func in file_annotation_bodies(db, file) {
+            let lowered = function_body(db, func);
+            let violations = validate_body(&lowered.body);
+            assert!(violations.is_empty(), "{label}: violations {violations:?}");
+            for (id, expr) in lowered.body.exprs.iter() {
+                if matches!(expr, Expr::Missing) {
+                    let kind = lowered
+                        .source_map
+                        .expr_source(id)
+                        .and_then(Option::as_ref)
+                        .map(|ptr| ptr.kind());
+                    assert_eq!(
+                        kind,
+                        Some(SyntaxKind::ERROR),
+                        "{label}: Expr::Missing mapped to non-ERROR node {kind:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_java_and_kotlin_annotations_produce_no_non_error_missing() {
+        for java in [
+            "@A(,) class C {}",
+            "@interface A { int x() default { return 1; }; }",
+            "@A(x = ) class C {}",
+        ] {
+            let (mut db, file) = TestDb::single_java(java);
+            db.seal_workspace();
+            assert_no_non_error_missing(db.db(), file, java);
+        }
+
+        for kotlin in [
+            "@A(x = ) class C",
+            "@A(,) class C",
+            "@file:A(x = )\nclass C",
+        ] {
+            let (mut db, file) = TestDb::single_kotlin(kotlin);
+            db.seal_workspace();
+            assert_no_non_error_missing(db.db(), file, kotlin);
+        }
+    }
 }

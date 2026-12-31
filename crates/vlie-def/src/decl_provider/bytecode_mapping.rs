@@ -471,15 +471,10 @@ fn with_enclosing(mut inner: TypeRef, outer: TypeRef) -> TypeRef {
     inner
 }
 
-pub(super) fn named_type_ref(
-    name: &str,
-    type_args: Box<[TypeRef]>,
-    nullable: Nullability,
-) -> TypeRef {
-    if let Some(prim) = stub_primitive_name(name) {
-        return TypeRef::Primitive(prim);
-    }
-    let (pkg, simple) = split_stub_fqn(name);
+/// Splits a stub-convention type path (`pkg.Outer$Inner`) into `(qualifier, simple_name)`,
+/// preserving legal identifier `$` segments via [`binary_class_segments`].
+pub(super) fn split_stub_type_path(path: &str) -> (Box<[Name]>, &str) {
+    let (pkg, simple) = split_stub_fqn(path);
     // A nested class's binary name keeps its enclosing classes joined by `$`
     // (`Collector$MetricFamilySamples`), unlike a dotted source-level
     // reference (`Collector.MetricFamilySamples`) — pushing the outer
@@ -492,8 +487,19 @@ pub(super) fn named_type_ref(
         .filter(|s| !s.is_empty())
         .chain(segments)
         .map(Name::new)
-        .collect::<Vec<_>>()
-        .into();
+        .collect();
+    (qualifier, simple_name)
+}
+
+pub(super) fn named_type_ref(
+    name: &str,
+    type_args: Box<[TypeRef]>,
+    nullable: Nullability,
+) -> TypeRef {
+    if let Some(prim) = stub_primitive_name(name) {
+        return TypeRef::Primitive(prim);
+    }
+    let (qualifier, simple_name) = split_stub_type_path(name);
     TypeRef::Named {
         qualifier,
         name: Name::new(simple_name),

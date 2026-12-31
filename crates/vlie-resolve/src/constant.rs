@@ -899,4 +899,108 @@ class Holder {
         );
         assert_eq!(init_of("instAccess"), Some(None));
     }
+
+    #[test]
+    fn local_and_anonymous_duplicate_fields_resolve_each_member_index_to_own_initializer() {
+        const SRC: &str = r#"
+class Outer {
+    void localDup() {
+        class Local {
+            static final int X = 1;
+            static final int X = 2;
+        }
+    }
+    void localEnumDup() {
+        enum LocalEnum {
+            A;
+            static final int A = 7;
+        }
+    }
+    void anonDup() {
+        Object o = new Object() {
+            static final int X = 10;
+            static final int X = 20;
+        };
+    }
+}
+"#;
+        let (mut db, sf) = TestDb::single_java(SRC);
+        db.seal_workspace();
+        let db = db.db();
+        let file = sf.file_id(db);
+        let outer = vlie_def::resolve_type_id(db, "", "Outer").unwrap();
+        let method_loc = |name: &str| {
+            let idx = vlie_def::type_decl(db, outer)
+                .members(db)
+                .iter()
+                .find(|m| m.name.as_str() == name)
+                .unwrap()
+                .member_index;
+            FunctionLoc::of_member(db, file, vlie_def::ItemLoc::top_level(0), idx)
+        };
+
+        // 1. DeclOrigin::Local with duplicate FIELD_DECLs sharing a name.
+        let local_func = method_loc("localDup");
+        let local_body = function_body(db, local_func);
+        let local_tid =
+            vlie_hir::local_class_type_id(db, &local_body.body, local_func, 0).unwrap();
+        let local_members = vlie_hir::local_or_anon_members(db, local_tid).unwrap();
+        let local_x_indices: Vec<u32> = local_members
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| match m {
+                MemberItem::Field(f) if f.name.as_str() == "X" => Some(i as u32),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(local_x_indices.len(), 2);
+        assert_eq!(
+            field_constant(db, file, local_tid, local_x_indices[0]),
+            Some(Constant::Int(1))
+        );
+        assert_eq!(
+            field_constant(db, file, local_tid, local_x_indices[1]),
+            Some(Constant::Int(2))
+        );
+
+        // 2. DeclOrigin::Local enum with ENUM_CONSTANT + field sharing a name.
+        let enum_func = method_loc("localEnumDup");
+        let enum_body = function_body(db, enum_func);
+        let enum_tid = vlie_hir::local_class_type_id(db, &enum_body.body, enum_func, 0).unwrap();
+        let enum_members = vlie_hir::local_or_anon_members(db, enum_tid).unwrap();
+        let enum_field_idx = enum_members
+            .iter()
+            .enumerate()
+            .find_map(|(i, m)| match m {
+                MemberItem::Field(f) if f.name.as_str() == "A" => Some(i as u32),
+                _ => None,
+            })
+            .expect("field A in LocalEnum");
+        assert_eq!(
+            field_constant(db, file, enum_tid, enum_field_idx),
+            Some(Constant::Int(7))
+        );
+
+        // 3. DeclOrigin::Anonymous with duplicate FIELD_DECLs sharing a name.
+        let anon_func = method_loc("anonDup");
+        let anon_tid = vlie_hir::anonymous_class_type_id(db, anon_func, 0);
+        let anon_members = vlie_hir::local_or_anon_members(db, anon_tid).unwrap();
+        let anon_x_indices: Vec<u32> = anon_members
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| match m {
+                MemberItem::Field(f) if f.name.as_str() == "X" => Some(i as u32),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(anon_x_indices.len(), 2);
+        assert_eq!(
+            field_constant(db, file, anon_tid, anon_x_indices[0]),
+            Some(Constant::Int(10))
+        );
+        assert_eq!(
+            field_constant(db, file, anon_tid, anon_x_indices[1]),
+            Some(Constant::Int(20))
+        );
+    }
 }

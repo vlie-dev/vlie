@@ -265,16 +265,41 @@ fn annotation_base(
         .map(Into::into)
 }
 
+/// Cached declaration syntax pointers for `file`, indexed by [`FileAstId`].
+#[salsa::tracked(lru = 128, returns(clone))]
+pub(crate) fn declaration_ptrs(
+    db: &dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+) -> std::sync::Arc<[crate::CstPtr]> {
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    vlie_def::declaration_nodes(&root, file.language(db))
+        .iter()
+        .map(|node| crate::CstPtr::new(node.text_range(), node.kind()))
+        .collect()
+}
+
+/// Resolve the declaration node for `id` in `root` via the cached per-file
+/// [`declaration_ptrs`] query in `O(depth)`.
+pub(crate) fn declaration_node_in_file(
+    db: &dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+    root: &SyntaxNode,
+    id: FileAstId,
+) -> Option<SyntaxNode> {
+    declaration_ptrs(db, file)
+        .get(id.0 as usize)?
+        .node_in_file(root, rowan::TextSize::default())
+}
+
 /// Keep the file-position projection independent of the item tree and HIR.
 #[salsa::tracked(lru = 128, returns(clone))]
 fn declaration_starts(
     db: &dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
 ) -> std::sync::Arc<[u32]> {
-    let root = vlie_parser::queries::full_cst(db, file).cst();
-    vlie_def::declaration_nodes(&root, file.language(db))
+    declaration_ptrs(db, file)
         .iter()
-        .map(|node| node.text_range().start().into())
+        .map(|ptr| ptr.start_in_body().into())
         .collect()
 }
 
@@ -340,6 +365,7 @@ fn is_leading_decl_part(kind: SyntaxKind) -> bool {
 }
 
 pub(crate) fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, cap: usize) {
+    declaration_ptrs::set_lru_capacity(db, cap);
     declaration_starts::set_lru_capacity(db, cap);
     body_syntax::set_lru_capacity(db, cap);
     body_base_offset_value::set_lru_capacity(db, cap);
@@ -876,7 +902,42 @@ mod tests {
     use vlie_parser::SyntaxNode;
     use vlie_salsa::TestDb;
 
-    use super::{body_syntax, file_functions};
+    use super::{body_syntax, declaration_node_in_file, declaration_ptrs, file_functions};
+
+    #[test]
+    fn declaration_ptrs_recomputes_on_edit() {
+        let initial = "class C { void a() {} void b() {} }";
+        let (mut db, file) = TestDb::single_java(initial);
+        db.seal_workspace();
+
+        let (first_ptrs, b_id) = {
+            let db = db.db();
+            let ptrs = declaration_ptrs(db, file);
+            let root = vlie_parser::queries::full_cst(db, file).cst();
+            let tree = item_tree(db, file);
+            let vlie_def::Item::Class(cls) = &tree.items[0] else {
+                panic!("expected class");
+            };
+            let vlie_def::MemberItem::Method(b) = &cls.members[1] else {
+                panic!("expected method b");
+            };
+            let node = declaration_node_in_file(db, file, &root, b.ast_id).expect("b node");
+            assert_eq!(node.kind(), SyntaxKind::METHOD_DECL);
+            assert!(node.text().to_string().contains("b()"));
+            (ptrs, b.ast_id)
+        };
+
+        // Shifting the declaration updates `declaration_ptrs` and keeps lookup accurate.
+        let edited = "    class C { void a() {} void b() {} }";
+        db.set_file_text(file, edited);
+        let db = db.db();
+        let second_ptrs = declaration_ptrs(db, file);
+        assert_ne!(first_ptrs, second_ptrs);
+        let root = vlie_parser::queries::full_cst(db, file).cst();
+        let node = declaration_node_in_file(db, file, &root, b_id).expect("shifted b node");
+        assert_eq!(node.kind(), SyntaxKind::METHOD_DECL);
+        assert!(node.text().to_string().contains("b()"));
+    }
 
     #[test]
     fn body_syntax_on_annotated_abstract_method_returns_declaration_not_annotation() {

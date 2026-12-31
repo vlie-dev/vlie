@@ -282,15 +282,10 @@ pub fn spelled_name(kind: SyntaxKind, text: &str) -> Option<&str> {
     if let Some(word) = text.strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
         return (!word.is_empty()).then_some(word);
     }
-    is_identifier_like(text).then_some(text)
-}
-
-/// Whether `text` could name a declaration: it starts with a letter, `_` or
-/// `$`.
-fn is_identifier_like(text: &str) -> bool {
-    text.chars()
-        .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
+    if kind == SyntaxKind::IDENT && !text.is_empty() {
+        return Some(text);
+    }
+    vlie_common::is_java_identifier(text).then_some(text)
 }
 
 /// The word filter as a per-file index in the workspace store.
@@ -301,7 +296,9 @@ impl PerFileIndex for WordFilterIndex {
     /// 3 includes the identifiers of short Kotlin string-template entries.
     /// 4 includes the functions Kotlin operators call by convention.
     /// 5 includes those that `for`, `by`, destructuring and calls call.
-    const FORMAT_VERSION: u32 = 5;
+    /// 6 includes Java Unicode currency, connector, letter-number, and
+    /// combining-mark identifiers.
+    const FORMAT_VERSION: u32 = 6;
     type Value = WordFilter;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
@@ -619,5 +616,43 @@ mod tests {
         let filter = file_word_filter(db.db(), file);
         assert!(filter.may_contain("123"), "`123` must be accepted");
         assert!(filter.may_contain("1st test"), "`1st test` must be accepted");
+    }
+
+    #[test]
+    fn java_unicode_currency_connector_letter_number_and_combining_identifiers_are_accepted() {
+        let names = [
+            "$dollar",
+            "€euro",
+            "£pound",
+            "¥yen",
+            "‿connector",
+            "Ⅰroman",
+            "a\u{0301}comb",
+        ];
+        for name in names {
+            assert_eq!(
+                spelled_name(SyntaxKind::IDENT, name),
+                Some(name),
+                "spelled_name must accept Java identifier {name:?}"
+            );
+            assert_eq!(
+                spelled_name(SyntaxKind::WHITESPACE, name),
+                Some(name),
+                "is_java_identifier fallback must accept {name:?}"
+            );
+        }
+        let java_source = "class A { int $dollar; int €euro; int £pound; int ¥yen; int ‿connector; int Ⅰroman; int a\u{0301}comb; }";
+        let (db, file) = TestDb::single_java(java_source);
+        let filter = file_word_filter(db.db(), file);
+        for name in names {
+            assert!(
+                filter.may_contain(name),
+                "word filter must accept Java identifier {name:?}"
+            );
+            assert!(
+                may_spell(db.db(), file, &[smol_str::SmolStr::new(name)]),
+                "may_spell must accept Java identifier {name:?}"
+            );
+        }
     }
 }

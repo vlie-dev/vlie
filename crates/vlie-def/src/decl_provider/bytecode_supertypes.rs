@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_salsa::{Db, TypeId};
+use vlie_salsa::{Db, FqName, TypeId};
 
 use crate::declaration_resolver::{DirectSupertypes, TypeParameterScope};
 use crate::item_tree::{Modifiers, Nullability};
 
 use super::bytecode::BytecodeTypeDecl;
-use super::bytecode_mapping::{binary_class_segments, split_stub_fqn};
+use super::bytecode_mapping::{binary_class_segments, split_stub_fqn, stub_fqn_to_def_fqn};
 use super::kotlin_builtins::{
     is_kotlin_builtin_named, kotlin_builtin_type_id, kotlin_builtin_type_id_in_view,
 };
@@ -28,6 +28,105 @@ pub(super) struct ScopeDefaults {
     pub(super) nullability: vlie_stubs::Nullability,
     pub(super) class_default_annotation: Option<SmolStr>,
     pub(super) params_default_annotation: Option<SmolStr>,
+}
+
+fn apply_scope_defaults(
+    stub: &vlie_stubs::ClassStub,
+    null_def: &mut vlie_stubs::Nullability,
+    null_ann: &mut Option<SmolStr>,
+    params_ann: &mut Option<SmolStr>,
+) {
+    if stub.nullability_default == vlie_stubs::Nullability::NonNull {
+        *null_def = vlie_stubs::Nullability::NonNull;
+        *null_ann = stub.nullability_default_annotation.clone();
+    } else if stub
+        .nullability_default_annotation
+        .as_deref()
+        .is_some_and(vlie_stubs::is_null_unmarked_fqn)
+    {
+        *null_def = vlie_stubs::Nullability::Unknown;
+        *null_ann = None;
+    }
+    if let Some(p) = &stub.params_default_annotation {
+        *params_ann = Some(p.clone());
+    }
+}
+
+/// Salsa-tracked nullability scope defaults for a non-JDK archive class,
+/// tracking dependencies on `module-info`, `<pkg>.package-info`, and every
+/// enclosing outer class stub in the same archive so incremental archive edits
+/// invalidate inner classes even when their own `ClassStub` is unchanged.
+#[salsa::tracked(returns(clone))]
+fn jar_class_scope_defaults<'db>(
+    db: &'db dyn Db,
+    jar_id: vlie_salsa::JarId<'db>,
+    class_path: vlie_salsa::InternedPath<'db>,
+) -> Option<ScopeDefaults> {
+    let stub = vlie_stubs::lookup_class_stub(db, jar_id, class_path)?;
+    if stub.kotlin_info.is_some() {
+        return Some(ScopeDefaults {
+            nullability: stub.nullability_default,
+            class_default_annotation: None,
+            params_default_annotation: None,
+        });
+    }
+
+    let mut null_def = vlie_stubs::Nullability::Unknown;
+    let mut null_ann = None;
+    let mut params_ann = None;
+
+    let index = vlie_stubs::jar_class_index(db, jar_id);
+    let mut apply_fqn = |fqn: &str| {
+        if let Some(path) = index.class_path_for(fqn) {
+            let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
+            if let Some(owner) = vlie_stubs::lookup_class_stub(db, jar_id, interned) {
+                apply_scope_defaults(&owner, &mut null_def, &mut null_ann, &mut params_ann);
+            }
+        }
+    };
+    apply_fqn("module-info");
+    let full = stub.fqn.as_str();
+    if let Some((pkg, _)) = full.rsplit_once('.')
+        && !pkg.is_empty()
+    {
+        let pkg_info = format_smolstr!("{pkg}.package-info");
+        apply_fqn(&pkg_info);
+    }
+    // Follow actual class-file lexical-owner metadata (`enclosing_class`
+    // from `InnerClasses` / `EnclosingMethod`) rather than splitting on
+    // `$`, so top-level classes legally named `Outer$Helper` never
+    // inherit `Outer`'s `@NullMarked` default. Guard against cycles in
+    // malformed class files.
+    if let Some(first_owner) = stub.enclosing_class.clone() {
+        let mut enclosing_stubs: Vec<Arc<vlie_stubs::ClassStub>> = Vec::new();
+        let mut seen_owners: FxHashSet<SmolStr> = FxHashSet::default();
+        seen_owners.insert(stub.fqn.clone());
+        let mut cur_owner = Some(first_owner);
+        while let Some(owner_fqn) = cur_owner {
+            if !seen_owners.insert(owner_fqn.clone()) {
+                break;
+            }
+            let Some(path) = index.class_path_for(owner_fqn.as_str()) else {
+                break;
+            };
+            let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
+            let Some(owner_stub) = vlie_stubs::lookup_class_stub(db, jar_id, interned) else {
+                break;
+            };
+            cur_owner = owner_stub.enclosing_class.clone();
+            enclosing_stubs.push(owner_stub);
+        }
+        for owner_stub in enclosing_stubs.iter().rev() {
+            apply_scope_defaults(owner_stub, &mut null_def, &mut null_ann, &mut params_ann);
+        }
+    }
+
+    apply_scope_defaults(&stub, &mut null_def, &mut null_ann, &mut params_ann);
+    Some(ScopeDefaults {
+        nullability: null_def,
+        class_default_annotation: null_ann,
+        params_default_annotation: params_ann,
+    })
 }
 
 impl BytecodeTypeDecl {
@@ -50,10 +149,66 @@ impl BytecodeTypeDecl {
                 == b.kotlin_info.as_ref().map(|info| &info.supertypes)
     }
 
+    /// Canonical [`FqName`] of this bytecode declaration, preserving literal
+    /// `$` in top-level and nested class names by following `enclosing_class`
+    /// metadata within the same archive instead of blindly splitting on `$`.
+    pub(super) fn canonical_fqn(&self, db: &dyn Db) -> FqName {
+        let Some(first_owner) = self.stub.enclosing_class.clone() else {
+            return stub_fqn_to_def_fqn(&self.stub.fqn);
+        };
+        let fallback = || {
+            let (pkg, simple) = split_stub_fqn(&self.stub.fqn);
+            let class_path: Box<[SmolStr]> = binary_class_segments(simple)
+                .into_iter()
+                .map(SmolStr::new)
+                .collect();
+            FqName::new(SmolStr::new(pkg), class_path)
+        };
+        let Some(classpath) = db.classpath() else {
+            return fallback();
+        };
+        let Some(entry) = classpath.jars(db).get(self.copy.jar_index as usize) else {
+            return fallback();
+        };
+        let jar_id = entry.jar_id(db);
+        let index = vlie_stubs::jar_class_index(db, jar_id);
+        let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
+        seen.insert(self.stub.fqn.clone());
+        let mut segments: Vec<SmolStr> = Vec::new();
+        let mut cur_fqn = self.stub.fqn.clone();
+        let mut cur_owner = Some(first_owner);
+        while let Some(owner_fqn) = cur_owner {
+            if !seen.insert(owner_fqn.clone()) {
+                return fallback();
+            }
+            let Some(child_simple) = cur_fqn
+                .strip_prefix(owner_fqn.as_str())
+                .and_then(|rest| rest.strip_prefix('$'))
+                .filter(|s| !s.is_empty())
+            else {
+                return fallback();
+            };
+            segments.push(SmolStr::new(child_simple));
+            let Some(path) = index.class_path_for(owner_fqn.as_str()) else {
+                return fallback();
+            };
+            let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
+            let Some(owner_stub) = vlie_stubs::lookup_class_stub(db, jar_id, interned) else {
+                return fallback();
+            };
+            cur_fqn = owner_stub.fqn.clone();
+            cur_owner = owner_stub.enclosing_class.clone();
+        }
+        let (pkg, top_simple) = split_stub_fqn(&cur_fqn);
+        segments.push(SmolStr::new(top_simple));
+        segments.reverse();
+        FqName::new(SmolStr::new(pkg), segments.into_boxed_slice())
+    }
+
     /// Effective `(nullability, class_default_annotation,
     /// params_default_annotation)` composed outermost-to-innermost across
     /// `module-info` -> `<pkg>.package-info` -> enclosing outer classes ->
-    /// `self` within the same archive, memoized once per class declaration.
+    /// `self` within the same archive, memoized via a Salsa tracked query.
     pub(super) fn effective_scope_defaults(&self, db: &dyn Db) -> ScopeDefaults {
         if self.stub.kotlin_info.is_some() {
             return ScopeDefaults {
@@ -62,94 +217,20 @@ impl BytecodeTypeDecl {
                 params_default_annotation: None,
             };
         }
-        if let Some(cached) = self.scope_defaults.get() {
-            return cached.clone();
-        }
-        // Compute outside any lock so Salsa cancellation unwinds cleanly.
-        let computed = self.compute_scope_defaults(db);
-        let _ = self.scope_defaults.set(computed.clone());
-        computed
-    }
-
-    fn compute_scope_defaults(&self, db: &dyn Db) -> ScopeDefaults {
-        let apply = |stub: &vlie_stubs::ClassStub,
-                     null_def: &mut vlie_stubs::Nullability,
-                     null_ann: &mut Option<SmolStr>,
-                     params_ann: &mut Option<SmolStr>| {
-            if stub.nullability_default == vlie_stubs::Nullability::NonNull {
-                *null_def = vlie_stubs::Nullability::NonNull;
-                *null_ann = stub.nullability_default_annotation.clone();
-            } else if stub
-                .nullability_default_annotation
-                .as_deref()
-                .is_some_and(vlie_stubs::is_null_unmarked_fqn)
-            {
-                *null_def = vlie_stubs::Nullability::Unknown;
-                *null_ann = None;
-            }
-            if let Some(p) = &stub.params_default_annotation {
-                *params_ann = Some(p.clone());
-            }
-        };
-
-        let mut null_def = vlie_stubs::Nullability::Unknown;
-        let mut null_ann = None;
-        let mut params_ann = None;
-
         if let Some(classpath) = db.classpath()
             && let Some(entry) = classpath.jars(db).get(self.copy.jar_index as usize)
             && !entry.jdk_platform
         {
             let jar_id = entry.jar_id(db);
-            let index = vlie_stubs::jar_class_index(db, jar_id);
-            let mut apply_fqn = |fqn: &str| {
-                if let Some(path) = index.class_path_for(fqn) {
-                    let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
-                    if let Some(stub) = vlie_stubs::lookup_class_stub(db, jar_id, interned) {
-                        apply(&stub, &mut null_def, &mut null_ann, &mut params_ann);
-                    }
-                }
-            };
-            apply_fqn("module-info");
-            let full = self.stub.fqn.as_str();
-            if let Some((pkg, _)) = full.rsplit_once('.')
-                && !pkg.is_empty()
-            {
-                let pkg_info = format_smolstr!("{pkg}.package-info");
-                apply_fqn(&pkg_info);
-            }
-            // Follow actual class-file lexical-owner metadata (`enclosing_class`
-            // from `InnerClasses` / `EnclosingMethod`) rather than splitting on
-            // `$`, so top-level classes legally named `Outer$Helper` never
-            // inherit `Outer`'s `@NullMarked` default. Guard against cycles in
-            // malformed class files.
-            if let Some(first_owner) = self.stub.enclosing_class.clone() {
-                let mut enclosing_stubs: Vec<Arc<vlie_stubs::ClassStub>> = Vec::new();
-                let mut seen_owners: FxHashSet<SmolStr> = FxHashSet::default();
-                seen_owners.insert(self.stub.fqn.clone());
-                let mut cur_owner = Some(first_owner);
-                while let Some(owner_fqn) = cur_owner {
-                    if !seen_owners.insert(owner_fqn.clone()) {
-                        break;
-                    }
-                    let Some(path) = index.class_path_for(owner_fqn.as_str()) else {
-                        break;
-                    };
-                    let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
-                    let Some(owner_stub) = vlie_stubs::lookup_class_stub(db, jar_id, interned)
-                    else {
-                        break;
-                    };
-                    cur_owner = owner_stub.enclosing_class.clone();
-                    enclosing_stubs.push(owner_stub);
-                }
-                for owner_stub in enclosing_stubs.iter().rev() {
-                    apply(owner_stub, &mut null_def, &mut null_ann, &mut params_ann);
-                }
+            let path = vlie_salsa::InternedPath::new(db, self.copy.class_path.clone());
+            if let Some(defaults) = jar_class_scope_defaults(db, jar_id, path) {
+                return defaults;
             }
         }
-
-        apply(&self.stub, &mut null_def, &mut null_ann, &mut params_ann);
+        let mut null_def = vlie_stubs::Nullability::Unknown;
+        let mut null_ann = None;
+        let mut params_ann = None;
+        apply_scope_defaults(&self.stub, &mut null_def, &mut null_ann, &mut params_ann);
         ScopeDefaults {
             nullability: null_def,
             class_default_annotation: null_ann,
@@ -287,6 +368,73 @@ impl BytecodeTypeDecl {
         written: &vlie_stubs::TypeRef,
     ) -> Option<vlie_stubs::TypeRef> {
         kotlin_types::restore_erased_supertype(&self.stub, written)
+    }
+
+    pub(super) fn resolve_supertype_type_args<'db>(
+        &self,
+        db: &'db dyn Db,
+        supertype: TypeId<'db>,
+    ) -> Arc<[SupertypeTypeArg<'db>]> {
+        let own_param_names: Vec<&str> = self
+            .stub
+            .type_params
+            .iter()
+            .map(|tp| tp.name.as_str())
+            .collect();
+        let Some(written) = self.supertype_ref(db, supertype) else {
+            return Arc::from([]);
+        };
+        let metadata_projection = (!self.java_view)
+            .then(|| self.restored_supertype(written))
+            .flatten();
+        let vlie_stubs::TypeRef::Generic { base, args, .. } =
+            metadata_projection.as_ref().unwrap_or(written)
+        else {
+            return Arc::from([]);
+        };
+        let metadata = kotlin_types::declared_supertype(&self.stub, base);
+        self.resolve_supertype_arguments(db, &own_param_names, args, metadata)
+    }
+
+    pub(super) fn resolve_supertype_enclosing_type_args<'db>(
+        &self,
+        db: &'db dyn Db,
+        supertype: TypeId<'db>,
+    ) -> Arc<[Arc<[SupertypeTypeArg<'db>]>]> {
+        let own_param_names: Vec<&str> = self
+            .stub
+            .type_params
+            .iter()
+            .map(|tp| tp.name.as_str())
+            .collect();
+        let Some(written) = self.supertype_ref(db, supertype) else {
+            return Arc::from([]);
+        };
+        let metadata_projection = (!self.java_view)
+            .then(|| self.restored_supertype(written))
+            .flatten();
+        let vlie_stubs::TypeRef::Generic { base, outer, .. } =
+            metadata_projection.as_ref().unwrap_or(written)
+        else {
+            return Arc::from([]);
+        };
+        let mut metadata_outer =
+            kotlin_types::declared_supertype(&self.stub, base).and_then(|ty| ty.outer.as_deref());
+        std::iter::successors(outer.as_deref(), |level| match level {
+            vlie_stubs::TypeRef::Generic { outer, .. } => outer.as_deref(),
+            _ => None,
+        })
+        .map(|level| {
+            let metadata = metadata_outer;
+            metadata_outer = metadata.and_then(|ty| ty.outer.as_deref());
+            match level {
+                vlie_stubs::TypeRef::Generic { args, .. } => {
+                    self.resolve_supertype_arguments(db, &own_param_names, args, metadata)
+                }
+                _ => Arc::from([]),
+            }
+        })
+        .collect()
     }
 
     /// Read a signature's argument list with the Kotlin type that states its

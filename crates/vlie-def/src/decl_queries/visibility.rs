@@ -3,6 +3,8 @@
 
 //! Workspace module and compilation visibility and ranking.
 
+#[cfg(test)]
+use std::cell::Cell;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -344,10 +346,10 @@ fn unshadowed_compilation_distance(
         return Some(0);
     }
     let compiled = if from.module == declaring.module {
-        compilation_closures(db, compilations)
-            .own_module
-            .get(from)
-            .and_then(|closure| closure.get(&declaring).copied())
+        own_module_closure_of(db, compilations, CompilationKey::new(db, from.clone()))
+            .distances
+            .get(&declaring)
+            .copied()
     } else {
         sees_other_module(db, compilations, from, &declaring).then_some(u32::MAX)
     };
@@ -385,79 +387,137 @@ fn shared_view_rank(
     (distance, edge_distance, module_rank)
 }
 
-/// Precomputed same-module transitive closures and outgoing cross-module
-/// edges per compilation, memoized per [`vlie_salsa::FileCompilations`]
-/// revision so visibility lookups probe hash maps instead of running BFS.
+#[cfg(test)]
+thread_local! {
+    static GRAPH_EDGE_VISITS: Cell<usize> = const { Cell::new(0) };
+    static CLOSURE_EDGE_VISITS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn reset_edge_visit_counters() {
+    GRAPH_EDGE_VISITS.with(|c| c.set(0));
+    CLOSURE_EDGE_VISITS.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub(super) fn edge_visit_counters() -> (usize, usize) {
+    (
+        GRAPH_EDGE_VISITS.with(Cell::get),
+        CLOSURE_EDGE_VISITS.with(Cell::get),
+    )
+}
+
+/// Linear `O(V + E)` adjacency representation of the workspace compilation
+/// graph, partitioned into same-module edges and direct cross-module edges
+/// indexed by target module.
 #[derive(PartialEq, Eq)]
-struct CompilationClosures {
-    own_module: FxHashMap<vlie_salsa::CompilationId, FxHashMap<vlie_salsa::CompilationId, u32>>,
-    other_module_edges: FxHashMap<
+struct CompilationGraph {
+    same_module_deps:
+        FxHashMap<vlie_salsa::CompilationId, SmallVec<[vlie_salsa::CompilationId; 4]>>,
+    direct_other_module_edges: FxHashMap<
         vlie_salsa::CompilationId,
-        FxHashMap<SmolStr, Vec<(vlie_salsa::CompilationId, vlie_salsa::CompilationId, u32)>>,
+        FxHashMap<SmolStr, SmallVec<[vlie_salsa::CompilationId; 2]>>,
     >,
 }
 
-/// Each compilation's same-module transitive closure and outgoing cross-module
-/// edges, memoized per [`vlie_salsa::FileCompilations`] revision.
+/// Build the workspace compilation adjacency graph in `O(V + E)`, memoized
+/// per [`vlie_salsa::FileCompilations`] revision.
 #[salsa::tracked(returns(ref))]
-fn compilation_closures(
+fn compilation_graph(
     db: &dyn Db,
     compilations: vlie_salsa::FileCompilations,
-) -> CompilationClosures {
+) -> CompilationGraph {
     let table = compilations.compilations(db);
-    let mut own_module = FxHashMap::with_capacity_and_hasher(table.len(), Default::default());
-    let mut other_module_edges =
+    let mut same_module_deps =
         FxHashMap::with_capacity_and_hasher(table.len(), Default::default());
-    let mut queue = std::collections::VecDeque::new();
+    let mut direct_other_module_edges = FxHashMap::default();
+    for (id, compilation) in table {
+        let mut same: SmallVec<[vlie_salsa::CompilationId; 4]> = SmallVec::new();
+        for dep in compilation
+            .depends_on
+            .iter()
+            .chain(&compilation.kmp_depends_on)
+            .chain(&compilation.friend_compilations)
+        {
+            #[cfg(test)]
+            GRAPH_EDGE_VISITS.with(|c| c.set(c.get() + 1));
+            if dep.module == id.module {
+                same.push(dep.clone());
+            }
+        }
+        same_module_deps.insert(id.clone(), same);
 
-    for from in table.keys() {
-        let mut closure: FxHashMap<vlie_salsa::CompilationId, u32> = FxHashMap::default();
-        let mut ordered: Vec<(&vlie_salsa::CompilationId, u32)> = Vec::new();
-        closure.insert(from.clone(), 0);
-        queue.push_back((from, 0u32));
-        while let Some((next, depth)) = queue.pop_front() {
-            ordered.push((next, depth));
-            if let Some(compilation) = table.get(next) {
-                for dep in compilation
-                    .depends_on
-                    .iter()
-                    .chain(&compilation.kmp_depends_on)
-                    .chain(&compilation.friend_compilations)
-                    .filter(|d| d.module == from.module)
-                {
-                    if !closure.contains_key(dep) {
-                        closure.insert(dep.clone(), depth + 1);
-                        queue.push_back((dep, depth + 1));
-                    }
-                }
+        let mut by_target: FxHashMap<SmolStr, SmallVec<[vlie_salsa::CompilationId; 2]>> =
+            FxHashMap::default();
+        for edge in &compilation.depends_on {
+            if edge.module != id.module {
+                by_target
+                    .entry(edge.module.clone())
+                    .or_default()
+                    .push(edge.clone());
             }
         }
-        let mut by_target: FxHashMap<
-            SmolStr,
-            Vec<(vlie_salsa::CompilationId, vlie_salsa::CompilationId, u32)>,
-        > = FxHashMap::default();
-        for (reader, depth) in ordered {
-            if let Some(compilation) = table.get(reader) {
-                for edge in &compilation.depends_on {
-                    if edge.module != from.module {
-                        by_target.entry(edge.module.clone()).or_default().push((
-                            reader.clone(),
-                            edge.clone(),
-                            depth,
-                        ));
-                    }
-                }
-            }
-        }
-        own_module.insert(from.clone(), closure);
         if !by_target.is_empty() {
-            other_module_edges.insert(from.clone(), by_target);
+            direct_other_module_edges.insert(id.clone(), by_target);
         }
     }
+    CompilationGraph {
+        same_module_deps,
+        direct_other_module_edges,
+    }
+}
 
-    CompilationClosures {
-        own_module,
-        other_module_edges,
+/// Interned key identifying a single compilation for lazy closure queries.
+#[salsa::interned(debug)]
+struct CompilationKey {
+    #[returns(ref)]
+    id: vlie_salsa::CompilationId,
+}
+
+/// One compilation's same-module transitive closure, in BFS order.
+#[derive(PartialEq, Eq)]
+struct OwnModuleClosure {
+    distances: FxHashMap<vlie_salsa::CompilationId, u32>,
+    ordered: Box<[(vlie_salsa::CompilationId, u32)]>,
+}
+
+/// Lazy same-module transitive closure for a single compilation, walking
+/// only `same_module_deps` in BFS order.
+#[salsa::tracked(returns(ref))]
+fn own_module_closure_of<'db>(
+    db: &'db dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    key: CompilationKey<'db>,
+) -> OwnModuleClosure {
+    let from = key.id(db);
+    let graph = compilation_graph(db, compilations);
+    if !graph.same_module_deps.contains_key(from) {
+        return OwnModuleClosure {
+            distances: FxHashMap::default(),
+            ordered: Box::default(),
+        };
+    }
+    let mut distances: FxHashMap<vlie_salsa::CompilationId, u32> = FxHashMap::default();
+    let mut ordered: Vec<(vlie_salsa::CompilationId, u32)> = Vec::new();
+    let mut queue = std::collections::VecDeque::new();
+    distances.insert(from.clone(), 0);
+    queue.push_back((from, 0u32));
+    while let Some((next, depth)) = queue.pop_front() {
+        ordered.push((next.clone(), depth));
+        if let Some(deps) = graph.same_module_deps.get(next) {
+            for dep in deps {
+                #[cfg(test)]
+                CLOSURE_EDGE_VISITS.with(|c| c.set(c.get() + 1));
+                if !distances.contains_key(dep) {
+                    distances.insert(dep.clone(), depth + 1);
+                    queue.push_back((dep, depth + 1));
+                }
+            }
+        }
+    }
+    OwnModuleClosure {
+        distances,
+        ordered: ordered.into_boxed_slice(),
     }
 }
 
@@ -467,11 +527,11 @@ pub(crate) fn own_module_closure<'db>(
     compilations: vlie_salsa::FileCompilations,
     from: &vlie_salsa::CompilationId,
 ) -> impl Iterator<Item = &'db vlie_salsa::CompilationId> + use<'db> {
-    compilation_closures(db, compilations)
-        .own_module
-        .get(from)
-        .into_iter()
-        .flat_map(FxHashMap::keys)
+    let key = CompilationKey::new(db, from.clone());
+    own_module_closure_of(db, compilations, key)
+        .ordered
+        .iter()
+        .map(|(id, _)| id)
 }
 
 /// Whether `from` sees `declaring`, a compilation of another module.
@@ -516,15 +576,14 @@ fn other_module_distance(
     let Some(edges) = visible_other_module_edges(db, compilations, from, declaring) else {
         return Some(u32::MAX);
     };
-    let closures = compilation_closures(db, compilations);
     let refinement = compilations.refinement(db);
     edges
         .map(|(edge, depth)| {
             let refinement_depth = if refinement.refines(edge, declaring) {
-                closures
-                    .own_module
-                    .get(edge)
-                    .and_then(|closure| closure.get(declaring).copied())
+                own_module_closure_of(db, compilations, CompilationKey::new(db, edge.clone()))
+                    .distances
+                    .get(declaring)
+                    .copied()
                     .unwrap_or(1)
             } else {
                 u32::from(edge != declaring)
@@ -552,28 +611,39 @@ fn visible_other_module_edges<'a, 'db>(
     }
     let tests = compilations.tests(db);
     let refinement = compilations.refinement(db);
-    let edges = compilation_closures(db, compilations)
-        .other_module_edges
-        .get(from)
-        .and_then(|by_target| by_target.get(&declaring.module))
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    Some(edges.iter().filter_map(move |(reader, edge, depth)| {
-        let readable = if edge == declaring
-            || !table.contains_key(edge)
-            || refinement.refines(edge, declaring)
-        {
-            true
-        } else if tests.contains(edge) != tests.contains(declaring) {
-            false
-        } else if !refinement.contains(edge) || !refinement.contains(declaring) {
-            true
-        } else {
-            let platform = table.get(reader).map_or_default(|c| c.target_platform);
-            refinement.is_shared(edge)
-                && refinement.is_shared(declaring)
-                && refinement.covers((reader, platform), declaring)
-        };
-        readable.then_some((edge, *depth))
-    }))
+    let graph = compilation_graph(db, compilations);
+    let closure = own_module_closure_of(db, compilations, CompilationKey::new(db, from.clone()));
+    Some(
+        closure
+            .ordered
+            .iter()
+            .flat_map(move |(reader, depth)| {
+                graph
+                    .direct_other_module_edges
+                    .get(reader)
+                    .and_then(|by_target| by_target.get(&declaring.module))
+                    .into_iter()
+                    .flat_map(move |edges| edges.iter().map(move |edge| (reader, edge, *depth)))
+            })
+            .filter_map(move |(reader, edge, depth)| {
+                #[cfg(test)]
+                CLOSURE_EDGE_VISITS.with(|c| c.set(c.get() + 1));
+                let readable = if edge == declaring
+                    || !table.contains_key(edge)
+                    || refinement.refines(edge, declaring)
+                {
+                    true
+                } else if tests.contains(edge) != tests.contains(declaring) {
+                    false
+                } else if !refinement.contains(edge) || !refinement.contains(declaring) {
+                    true
+                } else {
+                    let platform = table.get(reader).map_or_default(|c| c.target_platform);
+                    refinement.is_shared(edge)
+                        && refinement.is_shared(declaring)
+                        && refinement.covers((reader, platform), declaring)
+                };
+                readable.then_some((edge, depth))
+            }),
+    )
 }

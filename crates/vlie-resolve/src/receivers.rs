@@ -309,12 +309,25 @@ pub fn dsl_markers_of<'db>(
     let mut queue = VecDeque::from([type_id]);
     while let Some(class) = queue.pop_front() {
         let decl = vlie_def::type_decl_in(db, view, class);
-        for annotation in decl.annotations(db).iter() {
-            if let Some(marker) = annotation_class(db, view, class, annotation)
-                && !markers.contains(&marker)
-                && is_dsl_marker(db, view, marker)
-            {
-                markers.push(marker);
+        let annotations = decl.annotations(db);
+        if !annotations.is_empty() {
+            for annotation in annotations.iter() {
+                if let Some(marker) = annotation_class(db, view, class, annotation)
+                    && !markers.contains(&marker)
+                    && is_dsl_marker(db, view, marker)
+                {
+                    markers.push(marker);
+                }
+            }
+        } else if matches!(class.origin(db), DeclOrigin::Bytecode) {
+            for dotted in decl.class_file_annotations(db) {
+                let annotation = bytecode_annotation_from_dotted(dotted);
+                if let Some(marker) = resolve_bytecode_annotation_fqn(db, view, &annotation)
+                    && !markers.contains(&marker)
+                    && is_dsl_marker(db, view, marker)
+                {
+                    markers.push(marker);
+                }
             }
         }
         for supertype in crate::direct_supertypes_in(db, view, class).iter() {
@@ -329,10 +342,9 @@ pub fn dsl_markers_of<'db>(
 /// Whether the annotation class `annotation` is itself annotated with
 /// `@kotlin.DslMarker`, whatever name its file writes for that.
 fn is_dsl_marker<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, annotation: TypeId<'db>) -> bool {
-    vlie_def::type_decl_in(db, view, annotation)
-        .annotations(db)
-        .iter()
-        .any(|meta| match annotation_class(db, view, annotation, meta) {
+    let decl = vlie_def::type_decl_in(db, view, annotation);
+    let matches_dsl_marker = |meta: &vlie_def::Annotation, resolved: Option<TypeId<'db>>| {
+        match resolved {
             Some(class) => {
                 let fqn = class.fqn(db);
                 fqn.package == "kotlin" && matches!(&*fqn.class_path, [name] if name == "DslMarker")
@@ -344,7 +356,34 @@ fn is_dsl_marker<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, annotation: Type
                         |qualifier| matches!(qualifier, [package] if package.as_str() == "kotlin"),
                     )
             }
-        })
+        }
+    };
+    let annotations = decl.annotations(db);
+    if !annotations.is_empty() {
+        return annotations
+            .iter()
+            .any(|meta| matches_dsl_marker(meta, annotation_class(db, view, annotation, meta)));
+    }
+    if matches!(annotation.origin(db), DeclOrigin::Bytecode) {
+        return decl.class_file_annotations(db).iter().any(|dotted| {
+            let meta = bytecode_annotation_from_dotted(dotted);
+            let resolved = resolve_bytecode_annotation_fqn(db, view, &meta);
+            matches_dsl_marker(&meta, resolved)
+        });
+    }
+    false
+}
+
+/// Build an [`vlie_def::Annotation`] view of a dotted class-file annotation
+/// name (such as `"p.HtmlDsl"` or `"p.Outer.HtmlDsl"`).
+fn bytecode_annotation_from_dotted(dotted: &str) -> vlie_def::Annotation {
+    let (package, simple) = dotted.rsplit_once('.').unwrap_or(("", dotted));
+    vlie_def::Annotation {
+        name: Name::new(simple),
+        qualifier: (!package.is_empty()).then(|| package.split('.').map(Name::new).collect()),
+        use_site: None,
+        arguments: Box::default(),
+    }
 }
 
 /// The class `annotation`, attached to `annotated_class`, names in `view`.
@@ -377,20 +416,83 @@ fn annotation_class<'db>(
 
 /// Resolve a bytecode annotation directly by its qualified name in `view`
 /// without consulting any caller's `FileImportMap`.
+///
+/// Step 1 resolves the exact unsplit `qualifier` + `[annotation.name]` so
+/// literal `$` identifiers (`p.My$Marker`, `p.$Dsl`, `p$1.Marker`) and dotted
+/// nested annotations stay intact. Step 2 runs only when Step 1 misses and
+/// `annotation.name` contains `$`, keeping the package qualifier unsplit and
+/// splitting `annotation.name` across `$` boundaries while preferring whole
+/// remainders first (`Outer$My$Marker`).
 fn resolve_bytecode_annotation_fqn<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     annotation: &vlie_def::Annotation,
 ) -> Option<TypeId<'db>> {
     let qualifier = annotation.qualifier.as_deref().unwrap_or(&[]);
-    let mut segments: SmallVec<[&str; 6]> = SmallVec::new();
-    for segment in qualifier {
-        segments.extend(segment.as_str().split('$'));
+    let mut raw: SmallVec<[&str; 6]> = SmallVec::with_capacity(qualifier.len() + 1);
+    raw.extend(qualifier.iter().map(Name::as_str));
+    raw.push(annotation.name.as_str());
+    let name = annotation.name.as_str();
+    let exact = resolve_annotation_segments(db, view, &raw);
+    if let Some(found) = exact {
+        // A bytecode nested class such as `p.Outer$HtmlDsl` is indexed both
+        // under its raw binary name and as a member of `p.Outer`. Prefer the
+        // canonical nested identity when an enclosing class declares it, while
+        // keeping literal-`$` top-level classes (`p.My$Dsl`, `p.$Dsl`) intact.
+        if matches!(found.origin(db), DeclOrigin::Bytecode)
+            && name.contains('$')
+            && let Some(nested) = resolve_dollar_nested_annotation(db, view, qualifier, name)
+        {
+            return Some(nested);
+        }
+        return Some(found);
     }
-    segments.extend(annotation.name.as_str().split('$'));
-    if segments.is_empty() {
+
+    if !name.contains('$') {
         return None;
     }
+    resolve_dollar_nested_annotation(db, view, qualifier, name)
+}
+
+fn resolve_dollar_nested_annotation<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    qualifier: &[Name],
+    name: &str,
+) -> Option<TypeId<'db>> {
+    if !qualifier.is_empty() {
+        let qual_segs: SmallVec<[&str; 4]> = qualifier.iter().map(Name::as_str).collect();
+        if let Some(outer) = resolve_annotation_segments(db, view, &qual_segs)
+            && let Some(found) = resolve_nested_dollar_chain(db, view, outer, name)
+        {
+            return Some(found);
+        }
+    }
+    let package = qualifier
+        .iter()
+        .map(Name::as_str)
+        .collect::<Vec<_>>()
+        .join(".");
+    for (idx, _) in name.rmatch_indices('$') {
+        let top = &name[..idx];
+        let tail = &name[idx + 1..];
+        if top.is_empty() || tail.is_empty() {
+            continue;
+        }
+        if let Some(outer) = vlie_def::resolve_type_id_in_view(db, view, &package, top)
+            && let Some(found) = resolve_nested_dollar_chain(db, view, outer, tail)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn resolve_annotation_segments<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    segments: &[&str],
+) -> Option<TypeId<'db>> {
     for split in (0..segments.len()).rev() {
         let package = segments[..split].join(".");
         let top = segments[split];
@@ -398,6 +500,33 @@ fn resolve_bytecode_annotation_fqn<'db>(
             && let Some(found) = segments[split + 1..].iter().try_fold(outer, |owner, &seg| {
                 vlie_def::declared_nested_type_id_in(db, view, owner, seg)
             })
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn resolve_nested_dollar_chain<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    remainder: &str,
+) -> Option<TypeId<'db>> {
+    if remainder.is_empty() {
+        return Some(owner);
+    }
+    if let Some(found) = vlie_def::declared_nested_type_id_in(db, view, owner, remainder) {
+        return Some(found);
+    }
+    for (idx, _) in remainder.rmatch_indices('$') {
+        let head = &remainder[..idx];
+        let tail = &remainder[idx + 1..];
+        if head.is_empty() || tail.is_empty() {
+            continue;
+        }
+        if let Some(child) = vlie_def::declared_nested_type_id_in(db, view, owner, head)
+            && let Some(found) = resolve_nested_dollar_chain(db, view, child, tail)
         {
             return Some(found);
         }

@@ -21,7 +21,7 @@ use super::kotlin_api::{
 };
 use super::kotlin_builtins::kotlin_builtin_type_id;
 use super::source_supertypes::{
-    expand_alias_in, push_bound_ids, push_bound_var_indices, supertype_type_args_from_refs,
+    expand_alias_in, push_bound_ids, source_type_param_bound_vars, supertype_type_args_from_refs,
 };
 use super::{
     BuildMembersToken, CompanionFact, DeclKind, DeclProvider, InlineParamKind, ItemLoc, MemberDecl,
@@ -335,6 +335,9 @@ impl DeclProvider for SourceTypeDecl {
         let Some(tp) = self.class.type_params.get(index) else {
             return Arc::from([]);
         };
+        if tp.bounds.is_empty() {
+            return Arc::from([]);
+        }
         let enclosing = self.enclosing_type_ids(db);
         let own: Vec<&str> = self
             .class
@@ -353,23 +356,7 @@ impl DeclProvider for SourceTypeDecl {
     }
 
     fn type_param_bound_vars(&self, _db: &dyn Db, index: usize) -> Arc<[u16]> {
-        let class_item = &self.class;
-        let Some(tp) = class_item.type_params.get(index) else {
-            return Arc::from([]);
-        };
-        // A bound name that matches one of this declaration's own type
-        // parameters is a sibling-parameter bound (type parameters shadow outer
-        // nominal names), not a nominal type.
-        let names: Vec<&str> = class_item
-            .type_params
-            .iter()
-            .map(|p| p.name.as_str())
-            .collect();
-        let mut out: Vec<u16> = Vec::new();
-        for type_ref in tp.bounds.iter() {
-            push_bound_var_indices(type_ref, &names, &mut out);
-        }
-        Arc::from(out)
+        source_type_param_bound_vars(&self.class.type_params, index)
     }
 
     fn superclass(&self) -> Option<TypeRef> {

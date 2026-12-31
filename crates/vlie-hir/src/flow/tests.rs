@@ -712,3 +712,185 @@ fn cyclic_pattern_is_irrefutable_and_each_pat_expr_terminate() {
     let graph = FlowSkeleton::of_raw_body(&body, true);
     assert!(graph.control(HirNode::Expr(match_expr)).is_some());
 }
+
+#[test]
+fn switch_group_local_class_placement_matches_cached_and_synthetic() {
+    for source in [
+        "class A { void f(int k) { switch (k) { case 1: class L {} break; } } }",
+        "class A { void f(int k) { switch (k) { case 1: case 2: class L {} break; } } }",
+    ] {
+        let (mut fixture, file) = vlie_salsa::TestDb::single_java(source);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let tree = vlie_def::queries::item_tree(db, file);
+        let func = crate::file_functions(db, file)
+            .into_iter()
+            .find(|f| {
+                f.function_item(db, tree)
+                    .is_some_and(|item| item.name.as_str() == "f")
+            })
+            .expect("method f");
+        let lowered = crate::function_body(db, func);
+        let cached = flow_skeleton(db, func);
+        let synthetic = FlowSkeleton::of_body(&lowered, false);
+        assert_eq!(synthetic, *cached, "source: {source}");
+
+        let (_, Expr::Match { arms, .. }) = lowered
+            .body
+            .exprs
+            .iter()
+            .find(|(_, expr)| matches!(expr, Expr::Match { .. }))
+            .expect("switch expr")
+        else {
+            unreachable!()
+        };
+        let group_body = arms[0].body;
+        let ptr = lowered
+            .source_map
+            .expr_source(group_body)
+            .and_then(Option::as_ref)
+            .expect("colon-form switch group block carries SWITCH_CASE CstPtr");
+        assert_eq!(ptr.kind(), vlie_common::SyntaxKind::SWITCH_CASE);
+
+        let local_point = FlowPoint::Class(InnerClass::Local(0));
+        let Some(FlowControl::Block { points, .. }) = cached.control(HirNode::Expr(group_body))
+        else {
+            panic!("expected FlowControl::Block on switch group body");
+        };
+        assert!(
+            points
+                .iter()
+                .any(|&(from, to)| from == local_point && to == local_point),
+            "expected FlowPoint::Class(Local(0)) inside switch group block for: {source}"
+        );
+    }
+}
+
+#[test]
+fn reachable_budget_exhaustion_falls_back_soundly_and_guards_cyclic_routes() {
+    // Build 17 nested `loop { try { if (c) break; } finally { <inner> }; break; }`
+    // frames so each level multiplies pending `FlowContext` routes by 2
+    // (2^17 = 131_072 > MAX_REACHABLE_STATES = 65_536), forcing the
+    // context-free fallback while keeping the synthetic HIR tiny.
+    let mut body: Body<'static> = Body::default();
+    let sentinel = body.exprs.alloc(Expr::Literal(crate::Literal {
+        kind: crate::LiteralKind::Int(99),
+    }));
+    let mut inner = sentinel;
+    for _ in 0..17 {
+        let cond = body.exprs.alloc(Expr::Literal(crate::Literal {
+            kind: crate::LiteralKind::Bool(true),
+        }));
+        let brk_in_try = body.exprs.alloc(Expr::Break {
+            label: None,
+            value: None,
+        });
+        let if_brk = body.exprs.alloc(Expr::If {
+            condition: cond,
+            then_branch: brk_in_try,
+            else_branch: None,
+        });
+        let try_expr = body.exprs.alloc(Expr::Try {
+            body: if_brk,
+            catches: Box::new([]),
+            finally: Some(inner),
+            resource: None,
+        });
+        let brk_after = body.exprs.alloc(Expr::Break {
+            label: None,
+            value: None,
+        });
+        let s1 = body.stmts.alloc(crate::Stmt::Expr(try_expr));
+        let s2 = body.stmts.alloc(crate::Stmt::Expr(brk_after));
+        let loop_body = body.exprs.alloc(Expr::Block {
+            stmts: Box::new([s1, s2]),
+            tail: None,
+            label: None,
+        });
+        inner = body.exprs.alloc(Expr::Loop {
+            body: loop_body,
+            step: None,
+            label: None,
+        });
+    }
+    body.body_expr = Some(inner);
+    let graph = FlowSkeleton::of_raw_body(&body, false);
+    let reached = graph.reachable(FlowPoint::BodyEntry, |kind| kind != FlowEdgeKind::Dead);
+    assert!(
+        reached.contains(&enter(sentinel)),
+        "fallback walk must soundly reach innermost finally sentinel"
+    );
+    assert!(
+        reached.contains(&FlowPoint::BodyExit),
+        "fallback walk must soundly reach BodyExit"
+    );
+
+    // Cyclic duplicate `(clause, route)` re-entry must not grow `FlowContext`.
+    let clause = sentinel;
+    let ctx = FlowContext::default().push_unique((clause, 0));
+    let again = ctx.push_unique((clause, 0));
+    assert_eq!(ctx, again);
+    assert_eq!(again.as_slice(), &[(clause, 0)]);
+}
+
+#[test]
+fn nested_anonymous_classes_do_not_misattribute_inner_to_outer() {
+    let source = "\
+class Outer { Outer(Object o) {} }
+class Inner {}
+class Host {
+    void f() {
+        Object o = new Outer(new Inner() {}) {};
+    }
+}";
+    let (mut fixture, file) = vlie_salsa::TestDb::single_java(source);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let tree = vlie_def::queries::item_tree(db, file);
+    let func = crate::file_functions(db, file)
+        .into_iter()
+        .find(|f| {
+            f.function_item(db, tree)
+                .is_some_and(|item| item.name.as_str() == "f")
+        })
+        .expect("method f");
+    let lowered = crate::function_body(db, func);
+    let cached = flow_skeleton(db, func);
+    let synthetic = FlowSkeleton::of_body(&lowered, false);
+    assert_eq!(synthetic, *cached);
+
+    // Force the unmatched fallback path in `anonymous_classes_in_body` by
+    // clearing the forward `expr_map` while keeping `expr_map_back` and
+    // `declaration_site` intact, verifying `Inner` (smaller ExprId) is never
+    // stolen by `Outer`.
+    let mut unmatched_source = (*lowered).clone();
+    unmatched_source.source_map.expr_map.clear();
+    let matched = anonymous_classes_in_body(&unmatched_source);
+    assert_eq!(matched.len(), 2);
+    for (index, info) in unmatched_source.body.anonymous_classes.iter().enumerate() {
+        let decl_range = info
+            .declaration_site
+            .as_ref()
+            .expect("declaration_site")
+            .range_in_body();
+        let (expr_id, tid) = unmatched_source
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match *expr {
+                Expr::NewAnonymous {
+                    anonymous_type_id, ..
+                } if unmatched_source.source_map.expr_range_in_body(id) == decl_range => {
+                    Some((id, anonymous_type_id))
+                }
+                _ => None,
+            })
+            .expect("matching NewAnonymous expression");
+        assert_eq!(
+            matched.get(&tid),
+            Some(&InnerClass::Anonymous(index as u32)),
+            "anonymous class {index} mismatched for expr {expr_id:?}"
+        );
+    }
+    assert_eq!(FlowSkeleton::of_body(&unmatched_source, false), *cached);
+}

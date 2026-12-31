@@ -466,9 +466,38 @@ impl PersistedReader for MemoryReader {
     }
 }
 
+/// Serves [`ItemTreeIndex`] from an in-memory map while delegating all other
+/// tables and path identities to an existing persisted store reader.
+struct OverlayReader {
+    memory: Arc<MemoryReader>,
+    fallback: Arc<dyn PersistedReader>,
+}
+
+impl PersistedReader for OverlayReader {
+    fn read_bytes(&self, table: &str, key: &[u8], f: &mut dyn FnMut(&[u8]) -> bool) -> bool {
+        if table == ItemTreeIndex::TABLE.name() {
+            return self.memory.read_bytes(table, key, f);
+        }
+        if self.fallback.is_corrupt() {
+            return false;
+        }
+        self.fallback.read_bytes(table, key, f)
+    }
+
+    fn identity(&self, path: &str, compilation: Option<&vlie_salsa::CompilationId>) -> [u8; 16] {
+        self.fallback.identity(path, compilation)
+    }
+
+    fn is_corrupt(&self) -> bool {
+        false
+    }
+}
+
 /// Attach the current item trees to the inputs copied by a database rebuild.
 /// A read-only or unavailable store leaves the missing trees in a shared
-/// in-memory reader. Later rebuilds reuse the same handles.
+/// in-memory reader. Files that already hold a valid handle for other tables
+/// keep those tables through a shared overlay reader. Later rebuilds reuse
+/// the same handles.
 pub fn carry_item_trees(db: &mut dyn Db, store: Option<&Arc<CheckoutStore>>, files: &[SourceFile]) {
     let index = erased::<ItemTreeIndex>();
     if let Some(store) = store {
@@ -507,13 +536,40 @@ pub fn carry_item_trees(db: &mut dyn Db, store: Option<&Arc<CheckoutStore>>, fil
     if handles.is_empty() {
         return;
     }
-    let reader: Arc<dyn PersistedReader> = Arc::new(MemoryReader { trees });
+    let memory = Arc::new(MemoryReader { trees });
+    let memory_reader: Arc<dyn PersistedReader> = Arc::clone(&memory) as Arc<dyn PersistedReader>;
+    let mut overlays: FxHashMap<usize, Arc<dyn PersistedReader>> = FxHashMap::default();
     for (file, content_hash) in handles {
-        file.set_persisted(db).to(Some(Persisted {
-            content_hash,
-            tables_mask: ItemTreeIndex::TABLE.bit(),
-            reader: Arc::clone(&reader),
-        }));
+        let existing = file.persisted(db).and_then(|handle| {
+            (handle.content_hash == content_hash
+                && !handle.reader.is_corrupt()
+                && handle.tables_mask != 0)
+                .then(|| (handle.tables_mask, Arc::clone(&handle.reader)))
+        });
+        let persisted = if let Some((existing_mask, fallback)) = existing {
+            let reader_key = Arc::as_ptr(&fallback) as *const () as usize;
+            let reader = overlays
+                .entry(reader_key)
+                .or_insert_with(|| {
+                    Arc::new(OverlayReader {
+                        memory: Arc::clone(&memory),
+                        fallback,
+                    })
+                })
+                .clone();
+            Persisted {
+                content_hash,
+                tables_mask: existing_mask | ItemTreeIndex::TABLE.bit(),
+                reader,
+            }
+        } else {
+            Persisted {
+                content_hash,
+                tables_mask: ItemTreeIndex::TABLE.bit(),
+                reader: Arc::clone(&memory_reader),
+            }
+        };
+        file.set_persisted(db).to(Some(persisted));
     }
 }
 

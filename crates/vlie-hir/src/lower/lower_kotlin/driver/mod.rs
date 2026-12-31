@@ -705,7 +705,8 @@ pub(crate) fn run_destructuring_decl<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
     stmts: &mut Vec<StmtId<'db>>,
-) {
+) -> usize {
+    let before = ctx.scope_depth();
     let mut d = KtLowerDriver::new(ctx);
     d.stmts.push(Vec::new());
     if node.kind() == SyntaxKind::KT_PROPERTY_DECL {
@@ -717,6 +718,7 @@ pub(crate) fn run_destructuring_decl<'db>(
     if let Some(mut produced) = d.stmts.pop() {
         stmts.append(&mut produced);
     }
+    ctx.scope_depth().saturating_sub(before)
 }
 
 pub(crate) fn run_annotation_args<'db>(

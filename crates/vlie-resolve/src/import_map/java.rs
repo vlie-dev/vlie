@@ -3,6 +3,9 @@
 
 //! Java import resolution: single-type, static, and nested-type walks.
 
+#[cfg(test)]
+use std::cell::Cell;
+
 use smallvec::SmallVec;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
@@ -12,6 +15,16 @@ use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile, TypeId};
 use crate::types::ImportTarget;
 
 use super::{ImportAt, dotted, package_name, resolve_type_path};
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static OWNER_SCAN_STEPS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+fn bump_owner_scan_step() {
+    OWNER_SCAN_STEPS.with(|steps| steps.set(steps.get() + 1));
+}
 
 /// An import whose path goes through a class the importing file can't use.
 pub(super) struct HiddenImport {
@@ -236,6 +249,8 @@ pub(super) fn report_uncompletable_owner<'db>(
     let mut chains: SmallVec<[TypeId<'db>; 2]> = SmallVec::new();
     for (i, segment) in path[..len].iter().enumerate() {
         let seg = segment.as_str();
+        #[cfg(test)]
+        bump_owner_scan_step();
         let top = if i == 0 {
             vlie_def::resolve_type_id_from(db, importing, "", seg)
         } else {
@@ -247,6 +262,8 @@ pub(super) fn report_uncompletable_owner<'db>(
         };
         if i > 0 {
             chains.retain_mut(|current| {
+                #[cfg(test)]
+                bump_owner_scan_step();
                 match crate::resolve_nested_type_in(db, view, *current, seg) {
                     vlie_def::NestedLookup::Declared(child) => {
                         *current = child;
@@ -390,6 +407,8 @@ pub(super) fn prefix_names_type<'db>(
     let mut pkg = String::new();
     for segment in &path[..path.len().saturating_sub(1)] {
         let seg = segment.as_str();
+        #[cfg(test)]
+        bump_owner_scan_step();
         let found = !index.lookup(&pkg, seg).is_empty()
             || vlie_def::classpath_type_id_from(db, index.from(), &pkg, seg).is_some();
         if found {

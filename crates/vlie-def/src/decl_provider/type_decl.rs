@@ -464,13 +464,7 @@ impl TypeDecl {
         let TypeDeclKind::BytecodeMethodTypeParams(method) = &self.kind else {
             return None;
         };
-        let class = method
-            .class
-            .resolve_type_ref(
-                db,
-                &vlie_stubs::TypeRef::Single(method.class.stub.fqn.clone()),
-            )
-            .unwrap_or_else(|| TypeId::new(db, DeclOrigin::Bytecode, method.class.fqn(db)));
+        let class = TypeId::new(db, DeclOrigin::Bytecode, method.class.canonical_fqn(db));
         Some((class, method.class.type_params(db)))
     }
 

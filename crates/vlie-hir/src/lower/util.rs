@@ -172,17 +172,15 @@ pub(crate) fn parse_java_int_literal(text: &str) -> i64 {
     }
 }
 
-/// The value of a signed Kotlin integer literal. Decimal `2^63` preserves
-/// `i64::MIN` so wrapping negation folds `-9223372036854775808` to
-/// `Long.MIN_VALUE`; any other value past `Long`'s range, which Kotlin
-/// rejects (K00016), saturates, so no check reads it as zero.
+/// The value of a signed Kotlin integer literal. Any value past `Long`'s
+/// range — including `9223372036854775808`, which `kotlinc` rejects with
+/// `INT_LITERAL_OUT_OF_RANGE` (`K00016`) even under unary minus — saturates to
+/// `i64::MAX`, so no downstream check reads an overflowed literal as zero or
+/// as `IntLiteral`.
 pub(crate) fn parse_kotlin_int_literal(text: &str) -> i64 {
-    let is_decimal = !matches!(text.get(..2), Some("0x" | "0X" | "0b" | "0B"));
-    match kotlin_integer_value(text) {
-        Some(value) if is_decimal && value == i64::MIN.unsigned_abs() => i64::MIN,
-        Some(value) => i64::try_from(value).unwrap_or(i64::MAX),
-        None => i64::MAX,
-    }
+    kotlin_integer_value(text)
+        .and_then(|value| i64::try_from(value).ok())
+        .unwrap_or(i64::MAX)
 }
 
 /// The value of an unsigned Kotlin integer literal. One past 64 bits, which
@@ -228,7 +226,8 @@ mod tests {
             "Kotlin has no octal literals"
         );
         assert_eq!(parse_kotlin_int_literal("9223372036854775807L"), i64::MAX);
-        assert_eq!(parse_kotlin_int_literal("9223372036854775808"), i64::MIN);
+        assert_eq!(parse_kotlin_int_literal("9223372036854775808"), i64::MAX);
+        assert_eq!(parse_kotlin_int_literal("9223372036854775808L"), i64::MAX);
     }
 
     #[test]

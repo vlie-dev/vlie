@@ -589,3 +589,111 @@ fn kotlin_non_inner_nested_extension_does_not_capture_outer_type_param() {
         "inner class extension must capture outer type param T: {inner_receivers:?}"
     );
 }
+
+#[test]
+fn compiled_bytecode_dsl_markers_handle_plain_nested_literal_dollar_and_java_classes() {
+    use std::io::Write;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let kt_src = tmp.path().join("Markers.kt");
+    std::fs::write(
+        &kt_src,
+        "package p\n\
+         @DslMarker annotation class HtmlDsl\n\
+         @HtmlDsl open class HtmlTag\n\
+         class Outer {\n\
+             @DslMarker annotation class HtmlDsl\n\
+         }\n\
+         @Outer.HtmlDsl open class NestedTag\n\
+         @DslMarker annotation class `My$Dsl`\n\
+         @`My$Dsl` open class DollarMidTag\n\
+         @DslMarker annotation class `$Dsl`\n\
+         @`$Dsl` open class DollarLeadTag\n",
+    )
+    .unwrap();
+    let kt_jar = tmp.path().join("markers.jar");
+    let kotlinc = std::process::Command::new("kotlinc")
+        .arg(&kt_src)
+        .arg("-d")
+        .arg(&kt_jar)
+        .status()
+        .expect("kotlinc compiles DSL marker fixtures");
+    assert!(kotlinc.success(), "kotlinc failed");
+
+    // Also compile a plain Java class annotated with `@p.HtmlDsl` (no Kotlin
+    // metadata, so `decl.annotations(db)` is empty and `class_file_annotations`
+    // must be inspected).
+    let java_src = tmp.path().join("JavaTag.java");
+    std::fs::write(&java_src, "package p;\n@HtmlDsl public class JavaTag {}\n").unwrap();
+    let java_classes = tmp.path().join("java_classes");
+    std::fs::create_dir_all(&java_classes).unwrap();
+    let javac = std::process::Command::new("javac")
+        .arg("-cp")
+        .arg(&kt_jar)
+        .arg("-d")
+        .arg(&java_classes)
+        .arg(&java_src)
+        .status()
+        .expect("javac compiles JavaTag");
+    assert!(javac.success(), "javac failed");
+    let java_jar = tmp.path().join("java_tag.jar");
+    {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&java_jar).unwrap());
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("p/JavaTag.class", opts).unwrap();
+        let bytes = std::fs::read(java_classes.join("p/JavaTag.class")).unwrap();
+        zip.write_all(&bytes).unwrap();
+        zip.finish().unwrap();
+    }
+
+    let jar_entry = |jar_path: &Path| {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        jar_path.hash(&mut hasher);
+        let mut hash = [0u8; 16];
+        hash[..8].copy_from_slice(&hasher.finish().to_le_bytes());
+        vlie_salsa::JarEntry::new(jar_path.to_path_buf(), hash)
+    };
+
+    let mut db = TestDb::new();
+    let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([jar_entry(&kt_jar), jar_entry(&java_jar)]);
+    let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+    db.db_mut().set_classpath(cp);
+    let (use_sf, use_file) = db.add_kotlin("package app\nclass Use\n");
+    db.seal_workspace();
+    let db = db.db();
+
+    let view = ClassViewKey::of_file(db, use_file);
+    let resolve_top = |name: &str| {
+        vlie_def::resolve_type_id_in_view(db, view, "p", name)
+            .unwrap_or_else(|| panic!("expected p.{name} on classpath"))
+    };
+    let html_dsl = resolve_top("HtmlDsl");
+    let outer = resolve_top("Outer");
+    let nested_dsl = vlie_def::declared_nested_type_id_in(db, view, outer, "HtmlDsl")
+        .expect("expected p.Outer.HtmlDsl on classpath");
+    let dollar_mid_dsl = resolve_top("My$Dsl");
+    let dollar_lead_dsl = resolve_top("$Dsl");
+
+    assert_eq!(*dsl_markers_of(db, use_sf, resolve_top("HtmlTag")), [html_dsl]);
+    assert_eq!(
+        *dsl_markers_of(db, use_sf, resolve_top("NestedTag")),
+        [nested_dsl]
+    );
+    assert_eq!(
+        *dsl_markers_of(db, use_sf, resolve_top("DollarMidTag")),
+        [dollar_mid_dsl]
+    );
+    assert_eq!(
+        *dsl_markers_of(db, use_sf, resolve_top("DollarLeadTag")),
+        [dollar_lead_dsl]
+    );
+    assert_eq!(
+        *dsl_markers_of(db, use_sf, resolve_top("JavaTag")),
+        [html_dsl],
+        "compiled Java class without Kotlin metadata must resolve @DslMarker via class_file_annotations"
+    );
+}

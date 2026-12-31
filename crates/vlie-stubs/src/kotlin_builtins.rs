@@ -104,14 +104,8 @@ impl FragmentNames {
     }
 }
 
-impl NameTable for FragmentNames {
-    fn string(&self, index: u32) -> Option<SmolStr> {
-        self.strings.get(index as usize).cloned()
-    }
-
-    /// The package segments joined by `.`, the class segments by `$`, and
-    /// the two by `.`; a chain longer than the table is a cycle and fails.
-    fn class_name(&self, index: u32) -> Option<SmolStr> {
+impl FragmentNames {
+    fn resolve_chain(&self, index: u32) -> Option<Vec<QualifiedName>> {
         let mut chain: Vec<QualifiedName> = Vec::new();
         let mut cur = i64::from(index);
         while cur >= 0 {
@@ -123,6 +117,19 @@ impl NameTable for FragmentNames {
             cur = i64::from(qn.parent);
         }
         chain.reverse();
+        Some(chain)
+    }
+}
+
+impl NameTable for FragmentNames {
+    fn string(&self, index: u32) -> Option<SmolStr> {
+        self.strings.get(index as usize).cloned()
+    }
+
+    /// The package segments joined by `.`, the class segments by `$`, and
+    /// the two by `.`; a chain longer than the table is a cycle and fails.
+    fn class_name(&self, index: u32) -> Option<SmolStr> {
+        let chain = self.resolve_chain(index)?;
         let mut out = String::new();
         let mut prev_class = false;
         for qn in &chain {
@@ -130,6 +137,35 @@ impl NameTable for FragmentNames {
             let is_class = qn.kind != 1;
             if !out.is_empty() {
                 out.push(if prev_class && is_class { '$' } else { '.' });
+            }
+            out.push_str(segment);
+            prev_class = is_class;
+        }
+        (!out.is_empty()).then(|| SmolStr::new(out))
+    }
+
+    /// Preserves raw `pkg/Outer$1.Inner$2` form when any class segment
+    /// contains a literal `$`, returning `None` otherwise.
+    fn raw_class_name(&self, index: u32) -> Option<SmolStr> {
+        let chain = self.resolve_chain(index)?;
+        let mut has_dollar = false;
+        for qn in &chain {
+            let segment = self.strings.get(qn.short_name as usize)?;
+            if qn.kind != 1 && segment.contains('$') {
+                has_dollar = true;
+                break;
+            }
+        }
+        if !has_dollar {
+            return None;
+        }
+        let mut out = String::new();
+        let mut prev_class = false;
+        for qn in &chain {
+            let segment = self.strings.get(qn.short_name as usize)?;
+            let is_class = qn.kind != 1;
+            if !out.is_empty() {
+                out.push(if prev_class && is_class { '.' } else { '/' });
             }
             out.push_str(segment);
             prev_class = is_class;
@@ -1022,6 +1058,61 @@ mod tests {
                 named("kotlin.reflect.KFunction", 1),
                 named("kotlin.coroutines.SuspendFunction0", 1)
             ]
+        );
+    }
+
+    #[test]
+    fn fragment_names_preserve_raw_class_id_for_literal_dollar() {
+        let names = FragmentNames {
+            strings: vec![
+                SmolStr::new("p"),
+                SmolStr::new("q"),
+                SmolStr::new("Outer"),
+                SmolStr::new("Inner"),
+                SmolStr::new("Outer$1"),
+                SmolStr::new("Inner$2"),
+            ],
+            qnames: vec![
+                QualifiedName {
+                    parent: -1,
+                    short_name: 0,
+                    kind: 1,
+                }, // 0: p
+                QualifiedName {
+                    parent: 0,
+                    short_name: 1,
+                    kind: 1,
+                }, // 1: p/q
+                QualifiedName {
+                    parent: 1,
+                    short_name: 2,
+                    kind: 0,
+                }, // 2: p/q/Outer
+                QualifiedName {
+                    parent: 2,
+                    short_name: 3,
+                    kind: 0,
+                }, // 3: p/q/Outer.Inner
+                QualifiedName {
+                    parent: 1,
+                    short_name: 4,
+                    kind: 0,
+                }, // 4: p/q/Outer$1
+                QualifiedName {
+                    parent: 4,
+                    short_name: 5,
+                    kind: 0,
+                }, // 5: p/q/Outer$1.Inner$2
+            ],
+        };
+        assert_eq!(names.class_name(3).as_deref(), Some("p.q.Outer$Inner"));
+        assert_eq!(names.raw_class_name(3), None);
+        assert_eq!(names.class_name(4).as_deref(), Some("p.q.Outer$1"));
+        assert_eq!(names.raw_class_name(4).as_deref(), Some("p/q/Outer$1"));
+        assert_eq!(names.class_name(5).as_deref(), Some("p.q.Outer$1$Inner$2"));
+        assert_eq!(
+            names.raw_class_name(5).as_deref(),
+            Some("p/q/Outer$1.Inner$2")
         );
     }
 }

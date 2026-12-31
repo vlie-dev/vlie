@@ -330,6 +330,7 @@ fn cyclic_type_parameter_upper_bounds_resolve_to_any() {
         abbreviation: None,
         annotations: Vec::new(),
         is_raw: false,
+        raw_class_id: None,
     };
     let params = [
         KotlinTypeParameter {

@@ -929,13 +929,42 @@ fn kotlin_string_concat_folds_many_parts_linearly() {
     let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
     let mut bwsm = (*vlie_hir::function_body(db, func)).clone();
     let lit = bwsm.body.body_expr.unwrap();
+    let part_expr = match &bwsm.body.exprs[lit] {
+        Expr::StringConcat(parts) => bwsm.body.exprs[parts[0]].clone(),
+        other => other.clone(),
+    };
     let parts: Box<[ExprId<'_>]> = (0..5_000)
-        .map(|_| bwsm.body.exprs.alloc(bwsm.body.exprs[lit].clone()))
+        .map(|_| bwsm.body.exprs.alloc(part_expr.clone()))
         .collect();
     let root = bwsm.body.exprs.alloc(Expr::StringConcat(parts));
     let fim = file_import_map(db, sf);
+    STRING_CONCAT_PART_STEPS.with(|steps| steps.set(0));
+    STRING_CONCAT_UNITS_COPIED.with(|copied| copied.set(0));
     assert_eq!(
         value_in(db, func, &bwsm, &fim, root),
         Some(Constant::String("a".repeat(5_000).into()))
+    );
+    assert_eq!(STRING_CONCAT_PART_STEPS.with(|steps| steps.get()), 5_000);
+    assert_eq!(
+        STRING_CONCAT_UNITS_COPIED.with(|copied| copied.get()),
+        5_000
+    );
+}
+
+#[test]
+fn kotlin_overflowing_2_to_63_literals_do_not_fold_to_long_min_value() {
+    use Constant as C;
+    assert_eq!(
+        top_level(" = -9223372036854775807L - 1L"),
+        Some(C::Long(i64::MIN))
+    );
+    assert_ne!(top_level(" = 9223372036854775808"), Some(C::Long(i64::MIN)));
+    assert_ne!(
+        top_level(" = -9223372036854775808"),
+        Some(C::Long(i64::MIN))
+    );
+    assert_ne!(
+        top_level(" = -9223372036854775808L"),
+        Some(C::Long(i64::MIN))
     );
 }
