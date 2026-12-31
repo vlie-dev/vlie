@@ -95,8 +95,9 @@ projection.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: static
+- tests: [crates/vlie-types/src/infer_ty.rs]
 
 An inference-only `InferTy` value MUST NOT be stored in a Salsa output.
 
@@ -651,9 +652,11 @@ inference variable (JLS 5.1.10), as for
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-infer/src/infer/mod.rs,
+  crates/vlie-infer/src/java_view.rs,
+  crates/vlie-types/tests/it/cross_language_mapping.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-member-platform-arguments.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-setter-flexible-listener.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-mapped-member-nullability.kt,
@@ -662,7 +665,15 @@ inference variable (JLS 5.1.10), as for
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt]
 
 The type model MUST represent a Java type seen from Kotlin as a platform
-type bounded below by its not-null form and above by its nullable form.
+type bounded below by its not-null form and above by its nullable form:
+declared Java platform types carry `Nullability::Unknown` on their
+ordinary `TypeKind` (with `Type::warning_enhancement` for warn-mode
+annotations), while `TypeKind::Flexible { lower, upper }` represents
+flexible intervals whose lower and upper bounds differ in more than
+top-level nullability (Java reference arrays
+`Array<T!>[?]..Array<out T!>[?]` read from Kotlin, and Kotlin
+constraint-reduction lower and equality bounds on platform inference
+variables).
 
 ## REQ-7461
 

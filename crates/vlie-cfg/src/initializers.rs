@@ -137,7 +137,9 @@ fn first_declarator_name(field: &SyntaxNode) -> Option<TextRange> {
     field
         .children()
         .find(|c| c.kind() == SyntaxKind::DECLARATOR)?
-        .descendants_with_tokens()
+        .children()
+        .find(|c| c.kind() == SyntaxKind::NAME)?
+        .children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
         .map(|t| t.text_range())

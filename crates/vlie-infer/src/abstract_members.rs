@@ -5,7 +5,7 @@
 //! 8.1.1.1, 8.4.8), as javac's `Types.firstUnimplementedAbstract` finds it,
 //! for a named, local or anonymous class alike.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_def::{ClassKind, Name, Visibility};
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId, WellKnownType};
 use vlie_types::{Type, TypeArg, TypeKind};
@@ -22,6 +22,20 @@ pub struct UnimplementedAbstract<'db> {
     pub owner: TypeId<'db>,
     /// The method's name.
     pub name: Name,
+}
+
+/// Index non-static methods by name once so per-method lookups avoid scanning
+/// the whole closure.
+fn instance_methods_by_name<'a, 'db>(
+    methods: &'a [Method<'db>],
+) -> FxHashMap<&'a Name, Vec<&'a Method<'db>>> {
+    let mut by_name: FxHashMap<&'a Name, Vec<&'a Method<'db>>> = FxHashMap::default();
+    for m in methods {
+        if !m.is_static {
+            by_name.entry(&m.name).or_default().push(m);
+        }
+    }
+    by_name
 }
 
 /// The first abstract method `class` leaves unimplemented, in javac's order:
@@ -44,13 +58,13 @@ pub fn first_unimplemented_abstract<'db>(
     class: TypeId<'db>,
 ) -> Option<UnimplementedAbstract<'db>> {
     let set = closure_members(db, from, class)?;
-    let (closure, methods, shapes) = (&set.order, &set.methods, &set.shapes);
-    let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
+    let (closure, methods) = (&set.order, &set.methods);
+    let by_name = instance_methods_by_name(methods);
     // The superclass chain, `class` first and `Object` last.
     let chain: Vec<TypeId<'db>> = closure
         .iter()
         .copied()
-        .filter(|t| shape_of(*t) != Some(Shape::Interface))
+        .filter(|&t| !set.is_interface(t))
         .collect();
     // A generated implementation belongs to the class that delegates it,
     // including a superclass inherited from Kotlin or Lombok (REQ-1495).
@@ -98,18 +112,10 @@ pub fn first_unimplemented_abstract<'db>(
         }
         let as_declared = || {
             let own = crate::member_parameters::erased_parameter_names(
-                db,
-                vlie_def::ClassViewKey::of_file(db, from),
-                d.owner,
-                d.owner,
-                d.index,
+                db, view, d.owner, d.owner, d.index,
             );
             let overridden = crate::member_parameters::erased_parameter_names(
-                db,
-                vlie_def::ClassViewKey::of_file(db, from),
-                d.owner,
-                m.owner,
-                m.index,
+                db, view, d.owner, m.owner, m.index,
             );
             matches!((own, overridden), (Some(a), Some(b)) if a == b)
         };
@@ -123,8 +129,11 @@ pub fn first_unimplemented_abstract<'db>(
         let mut searched = FxHashSet::default();
         let mut stack = vec![class];
         while let Some(t) = stack.pop() {
-            let open =
-                t == class || matches!(shape_of(t), Some(Shape::Interface | Shape::AbstractClass));
+            let open = t == class
+                || matches!(
+                    set.shape_of(t),
+                    Some(Shape::Interface | Shape::AbstractClass)
+                );
             if open && searched.insert(t) {
                 stack.extend_from_slice(set.direct(t));
             }
@@ -138,26 +147,28 @@ pub fn first_unimplemented_abstract<'db>(
         let Some(erasures) = &m.erasures else {
             continue;
         };
+        let candidates = by_name.get(&m.name).map_or(&[][..], Vec::as_slice);
         // javac's `implementation`: the first method of the superclass
         // chain, lowest first, that overrides `m`, abstract or not; `m`
         // itself when its own class comes first.
         let in_class = generated.iter().find_map(|(c, interfaces, delegated)| {
             let c = *c;
-            let implemented = methods.iter().any(|d| {
+            let implemented = candidates.iter().any(|&d| {
                 d.owner == c && (c != m.owner || !d.is_abstract) && overrides(d, m, erasures)
             });
             // Substitution can make a concrete sibling overload implement
             // the abstract declaration in this instantiation (JLS 8.4.8).
-            if implemented || c == m.owner {
-                Some(implemented)
-            } else if interfaces
-                .iter()
-                .any(|&interface| set.reaches(interface, m.owner))
+            if implemented
+                || interfaces
+                    .iter()
+                    .any(|&interface| set.reaches(interface, m.owner))
                 || delegated
                     .iter()
                     .any(|d| d.name == m.name && d.erasures[..] == erasures[..])
             {
                 Some(true)
+            } else if c == m.owner {
+                Some(false)
             } else {
                 None
             }
@@ -165,11 +176,11 @@ pub fn first_unimplemented_abstract<'db>(
         // javac's `interfaceCandidates`: a method of an interface that is a
         // subtype of `m`'s owner, a default or one that redeclares `m`.
         let implemented = in_class == Some(true)
-            || methods.iter().any(|d| {
-                shape_of(d.owner) == Some(Shape::Interface)
+            || candidates.iter().any(|&d| {
+                set.is_interface(d.owner)
                     && d.owner != m.owner
-                    && overrides(d, m, erasures)
                     && set.reaches(d.owner, m.owner)
+                    && overrides(d, m, erasures)
             });
         if !implemented {
             return Some(UnimplementedAbstract {
@@ -203,36 +214,43 @@ pub fn deprecation_checked_overrides<'db>(
     db: &'db dyn Db,
     from: FileId,
     class: TypeId<'db>,
-) -> rustc_hash::FxHashMap<u32, Vec<(TypeId<'db>, u32)>> {
-    let mut all = rustc_hash::FxHashMap::default();
+) -> FxHashMap<u32, Vec<(TypeId<'db>, u32)>> {
+    let mut all = FxHashMap::default();
     let Some(set) = closure_members(db, from, class) else {
         return all;
     };
-    let (closure, methods, shapes) = (&set.order, &set.methods, &set.shapes);
-    let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
+    let (closure, methods) = (&set.order, &set.methods);
+    let by_name = instance_methods_by_name(methods);
     let direct = set.direct(class);
+    let superclasses: Vec<TypeId<'db>> = closure
+        .iter()
+        .copied()
+        .filter(|&t| t != class && !set.is_interface(t))
+        .collect();
     for m in methods.iter().filter(|m| m.owner == class && !m.is_static) {
         let Some(erasures) = &m.erasures else {
             continue;
         };
+        let candidates = by_name.get(&m.name).map_or(&[][..], Vec::as_slice);
         let overrides = |d: &Method<'db>| {
             d.owner != class
-                && d.name == m.name
-                && !d.is_static
                 && d.visibility != Visibility::Private
                 && d.erasures.as_deref() == Some(&erasures[..])
         };
         let mut out = Vec::new();
-        let implementation = closure
-            .iter()
-            .filter(|t| **t != class && shape_of(**t) != Some(Shape::Interface))
-            .find_map(|&c| methods.iter().find(|d| d.owner == c && overrides(d)));
+        let implementation = superclasses.iter().find_map(|&c| {
+            candidates
+                .iter()
+                .copied()
+                .find(|&d| d.owner == c && overrides(d))
+        });
         if let Some(d) = implementation {
             out.push((d.owner, d.index));
         }
-        for d in methods
+        for d in candidates
             .iter()
-            .filter(|d| shape_of(d.owner) == Some(Shape::Interface) && overrides(d))
+            .copied()
+            .filter(|&d| set.is_interface(d.owner) && overrides(d))
         {
             if direct.contains(&d.owner) || implementation.is_none() {
                 out.push((d.owner, d.index));
@@ -255,27 +273,33 @@ pub fn overridden_methods<'db>(
     db: &'db dyn Db,
     from: FileId,
     class: TypeId<'db>,
-) -> Option<rustc_hash::FxHashMap<u32, Vec<(TypeId<'db>, u32)>>> {
+) -> Option<FxHashMap<u32, Vec<(TypeId<'db>, u32)>>> {
     let set = closure_members(db, from, class)?;
     let methods = &set.methods;
-    let mut all = rustc_hash::FxHashMap::default();
+    let by_name = instance_methods_by_name(methods);
+    let mut all = FxHashMap::default();
     for m in methods.iter().filter(|m| m.owner == class && !m.is_static) {
         let Some(erasures) = &m.erasures else {
             continue;
         };
-        let namesakes: Vec<&Method<'db>> = methods
-            .iter()
-            .filter(|d| d.owner != class && d.name == m.name && !d.is_static)
-            .collect();
-        if namesakes.iter().any(|d| d.erasures.is_none()) {
-            continue;
+        let candidates = by_name.get(&m.name).map_or(&[][..], Vec::as_slice);
+        let mut overridden = Vec::new();
+        let mut unknown = false;
+        for &d in candidates {
+            if d.owner == class {
+                continue;
+            }
+            let Some(d_erasures) = d.erasures.as_deref() else {
+                unknown = true;
+                break;
+            };
+            if d_erasures == &erasures[..] {
+                overridden.push((d.owner, d.index));
+            }
         }
-        let overridden = namesakes
-            .into_iter()
-            .filter(|d| d.erasures.as_deref() == Some(&erasures[..]))
-            .map(|d| (d.owner, d.index))
-            .collect();
-        all.insert(m.index, overridden);
+        if !unknown {
+            all.insert(m.index, overridden);
+        }
     }
     Some(all)
 }
@@ -312,33 +336,29 @@ pub fn inherited_interface_implementations<'db>(
     let Some(set) = closure_members(db, from, class) else {
         return Vec::new();
     };
-    let (closure, methods, shapes) = (&set.order, &set.methods, &set.shapes);
-    let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
-    if shape_of(class) == Some(Shape::Interface) {
+    let (closure, methods) = (&set.order, &set.methods);
+    if set.is_interface(class) {
         return Vec::new();
     }
+    let by_name = instance_methods_by_name(methods);
     let direct = set.direct(class);
     // The superclass chain, `class` first and `Object` last.
     let chain: Vec<TypeId<'db>> = closure
         .iter()
         .copied()
-        .filter(|t| shape_of(*t) != Some(Shape::Interface))
+        .filter(|&t| !set.is_interface(t))
         .collect();
     let mut out = Vec::new();
     for m in methods.iter().filter(|m| {
-        m.is_abstract
-            && !m.is_static
-            && shape_of(m.owner) == Some(Shape::Interface)
-            && direct.contains(&m.owner)
+        m.is_abstract && !m.is_static && set.is_interface(m.owner) && direct.contains(&m.owner)
     }) {
         let Some(erasures) = &m.erasures else {
             continue;
         };
+        let candidates = by_name.get(&m.name).map_or(&[][..], Vec::as_slice);
         let implementation = chain.iter().find_map(|&c| {
-            methods.iter().find(|d| {
+            candidates.iter().copied().find(|&d| {
                 d.owner == c
-                    && d.name == m.name
-                    && !d.is_static
                     && d.visibility != Visibility::Private
                     && d.erasures.as_deref() == Some(&erasures[..])
             })
@@ -421,33 +441,35 @@ pub fn inherited_interface_conflicts<'db>(
     let Some(set) = closure_members(db, from, class) else {
         return Vec::new();
     };
-    let (methods, shapes) = (&set.methods, &set.shapes);
+    let methods = &set.methods;
     let Some(source) = db.lookup_file(from) else {
         return Vec::new();
     };
     let fim = vlie_resolve::file_import_map(db, source);
-    let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
-    let may_stay_abstract = shape_of(class) != Some(Shape::Class);
+    let may_stay_abstract = set.shape_of(class) != Some(Shape::Class);
     let view = vlie_def::ClassViewKey::of_file(db, from);
     let own: FxHashSet<(&Name, &[String])> = methods
         .iter()
         .filter(|m| m.owner == class)
         .filter_map(|m| Some((&m.name, m.erasures.as_deref()?)))
         .collect();
-    let inherited = methods.iter().filter(|m| {
-        m.owner != class
-            && !m
-                .erasures
-                .as_deref()
-                .is_some_and(|erasures| own.contains(&(&m.name, erasures)))
-    });
+    let inherited = methods
+        .iter()
+        .filter(|m| {
+            m.owner != class
+                && !m
+                    .erasures
+                    .as_deref()
+                    .is_some_and(|erasures| own.contains(&(&m.name, erasures)))
+        })
+        .map(|m| (0usize, m));
     interface_conflicts(
         inherited,
-        &|t| shape_of(t) == Some(Shape::Interface),
+        &|t| set.is_interface(t),
         &|a, b| set.reaches(a, b),
-        &|a, b| same_declaration(db, view, a, b),
+        &|(_, a), (_, b)| same_declaration(db, view, a, b),
         may_stay_abstract,
-        &|a, b| {
+        &|(_, a), (_, b)| {
             crate::member_parameters::inherited_returns_compatible(
                 db,
                 &fim,
@@ -496,28 +518,38 @@ pub fn intersection_conflict<'db>(
         let error = Type::new_error(db);
         crate::context::substitute_owner_type_params(db, base, ty, args, Some(error))
     };
-    let returned = |m: &Method<'db>| {
-        let (base, args, _) = sets
-            .iter()
-            .find(|(_, _, set)| set.order.contains(&m.owner))?;
+    let mut reaches: FxHashMap<(usize, TypeId<'db>), Option<Option<Vec<Type<'db>>>>> =
+        FxHashMap::default();
+    for (set_idx, (base, args, set)) in sets.iter().enumerate() {
+        for &owner in &set.order {
+            let reach = crate::override_return::owner_reach(db, view, *base, owner).map(|reach| {
+                reach.map(|types| {
+                    types
+                        .into_iter()
+                        .map(|t| substituted(*base, args, t))
+                        .collect()
+                })
+            });
+            reaches.insert((set_idx, owner), reach);
+        }
+    }
+    let returned = |(set_idx, m): (usize, &Method<'db>)| {
+        let (base, args, _) = &sets[set_idx];
         let ret = crate::member_parameters::declared_return(db, &fim, *base, m.owner, m.index)?;
         let ret = substituted(*base, args, ret);
         (!ret.has_error(db)).then_some(ret)
     };
-    let methods: Vec<Method<'db>> = sets
+    let methods: Vec<(usize, Method<'db>)> = sets
         .iter()
-        .flat_map(|(base, args, set)| set.methods.iter().map(move |m| (*base, args, m)))
-        .map(|(base, args, m)| {
+        .enumerate()
+        .flat_map(|(set_idx, (_, args, set))| set.methods.iter().map(move |m| (set_idx, args, m)))
+        .map(|(set_idx, args, m)| {
             let mut method = m.clone();
             if !args.is_empty() && m.erasures.as_deref().is_some_and(|e| !e.is_empty()) {
-                method.erasures = crate::override_return::owner_reach(db, view, base, m.owner)
+                method.erasures = reaches
+                    .get(&(set_idx, m.owner))
+                    .and_then(|reach| reach.as_ref())
                     .and_then(|reach| {
-                        let reach = reach.map(|types| -> Vec<_> {
-                            types
-                                .into_iter()
-                                .map(|t| substituted(base, args, t))
-                                .collect()
-                        });
                         crate::member_parameters::erased_parameter_names_given(
                             db,
                             view,
@@ -527,14 +559,29 @@ pub fn intersection_conflict<'db>(
                         )
                     });
             }
-            method
+            (set_idx, method)
         })
         .collect();
+    let same_reach = |idx_a: usize, owner_a: TypeId<'db>, idx_b: usize, owner_b: TypeId<'db>| match (
+        reaches.get(&(idx_a, owner_a)),
+        reaches.get(&(idx_b, owner_b)),
+    ) {
+        (Some(Some(Some(a))), Some(Some(Some(b)))) => {
+            a.len() == b.len()
+                && a.iter().zip(b.iter()).all(|(x, y)| {
+                    x.with_nullability_stripped(db) == y.with_nullability_stripped(db)
+                })
+        }
+        (a, b) => a == b,
+    };
     let conflicts = interface_conflicts(
-        methods.iter(),
+        methods.iter().map(|(set_idx, m)| (*set_idx, m)),
         &|t| sets.iter().any(|(_, _, set)| set.is_interface(t)),
         &|a, b| sets.iter().any(|(_, _, set)| set.reaches(a, b)),
-        &|a, b| same_declaration(db, view, a, b),
+        &|(idx_a, a), (idx_b, b)| {
+            same_declaration(db, view, a, b)
+                && (idx_a == idx_b || same_reach(idx_a, a.owner, idx_b, b.owner))
+        },
         true,
         &|a, b| crate::member_parameters::returns_compatible(db, view, returned(a)?, returned(b)?),
     );
@@ -562,64 +609,73 @@ fn same_declaration<'db>(
 }
 
 /// The conflicts among `methods`, which one type inherits: its signatures by
-/// name and then parameter erasures. `overrides` tells whether the first type
-/// is a subtype of the second, `same_declaration` whether two methods count
-/// as one ([`same_declaration`]), and `returns_compatible` whether the return
-/// type of one method can stand for the other's.
+/// name and then parameter erasures. Each method carries its originating
+/// component tag (`0` for a single class closure, or the component index for
+/// an intersection). `overrides` tells whether the first type is a subtype
+/// of the second, `same_declaration` whether two methods count as one
+/// ([`same_declaration`]), and `returns_compatible` whether the return type
+/// of one method can stand for the other's.
+type MethodPairPred<'f, 'db> = dyn Fn((usize, &Method<'db>), (usize, &Method<'db>)) -> bool + 'f;
+type MethodPairCompat<'f, 'db> =
+    dyn Fn((usize, &Method<'db>), (usize, &Method<'db>)) -> Option<bool> + 'f;
+
 fn interface_conflicts<'a, 'db: 'a>(
-    methods: impl Iterator<Item = &'a Method<'db>>,
+    methods: impl Iterator<Item = (usize, &'a Method<'db>)>,
     is_interface: &dyn Fn(TypeId<'db>) -> bool,
     overrides: &dyn Fn(TypeId<'db>, TypeId<'db>) -> bool,
-    same_declaration: &dyn Fn(&Method<'db>, &Method<'db>) -> bool,
+    same_declaration: &MethodPairPred<'_, 'db>,
     may_stay_abstract: bool,
-    returns_compatible: &dyn Fn(&Method<'db>, &Method<'db>) -> Option<bool>,
+    returns_compatible: &MethodPairCompat<'_, 'db>,
 ) -> Vec<InheritedConflict> {
-    let mut signatures: Vec<(Signature<'_>, Vec<&Method<'db>>)> = Vec::new();
-    for m in methods.filter(|m| !m.is_static) {
+    let mut by_sig: FxHashMap<Signature<'a>, Vec<(usize, &'a Method<'db>)>> = FxHashMap::default();
+    for (tag, m) in methods.filter(|(_, m)| !m.is_static) {
         let Some(erasures) = m.erasures.as_deref() else {
             continue;
         };
-        let key = (&m.name, erasures);
-        match signatures.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, owners)) if owners.iter().any(|o| same_declaration(o, m)) => {}
-            Some((_, owners)) => owners.push(m),
-            None => signatures.push((key, vec![m])),
+        let entry = (tag, m);
+        let owners = by_sig.entry((&m.name, erasures)).or_default();
+        if !owners.iter().any(|&o| same_declaration(o, entry)) {
+            owners.push(entry);
         }
     }
+    let mut signatures: Vec<(Signature<'a>, Vec<(usize, &'a Method<'db>)>)> =
+        by_sig.into_iter().collect();
     signatures.sort_by(|((a, x), _), ((b, y), _)| (a.as_str(), x).cmp(&(b.as_str(), y)));
     let mut out = Vec::new();
     for ((name, _), owners) in signatures {
-        if owners.iter().any(|m| !is_interface(m.owner)) {
+        if owners.iter().any(|(_, m)| !is_interface(m.owner)) {
             continue;
         }
         // A method another contributor's interface overrides, being its
         // subtype, isn't inherited.
-        let effective: Vec<&Method<'db>> = owners
+        let effective: Vec<(usize, &Method<'db>)> = owners
             .iter()
             .copied()
-            .filter(|a| {
+            .filter(|(_, a)| {
                 !owners
                     .iter()
-                    .any(|b| b.owner != a.owner && overrides(b.owner, a.owner))
+                    .any(|(_, b)| b.owner != a.owner && overrides(b.owner, a.owner))
             })
             .collect();
         if effective.len() < 2 {
             continue;
         }
-        let diff_ret = effective.iter().enumerate().any(|(i, a)| {
-            effective
-                .iter()
-                .skip(i + 1)
-                .any(|b| a.owner != b.owner && returns_compatible(a, b) == Some(false))
-        });
-        let defaults = effective.iter().filter(|m| !m.is_abstract).count();
+        let defaults = effective.iter().filter(|(_, m)| !m.is_abstract).count();
         let abstracts = effective.len() - defaults;
-        let reason = if diff_ret && may_stay_abstract && defaults == 0 {
-            InheritedConflictReason::IncompatibleReturns
-        } else if defaults >= 2 {
+        let reason = if defaults >= 2 {
             InheritedConflictReason::UnrelatedDefaults
         } else if defaults == 1 && abstracts >= 1 && may_stay_abstract {
             InheritedConflictReason::DefaultAndAbstract
+        } else if may_stay_abstract
+            && defaults == 0
+            && effective.iter().enumerate().any(|(i, &a)| {
+                effective.iter().skip(i + 1).any(|&b| {
+                    (a.1.owner != b.1.owner || a.0 != b.0)
+                        && returns_compatible(a, b) == Some(false)
+                })
+            })
+        {
+            InheritedConflictReason::IncompatibleReturns
         } else {
             continue;
         };
@@ -671,15 +727,13 @@ pub fn parameterized_collisions<'db>(
     let Some(set) = closure_members(db, from, class) else {
         return Vec::new();
     };
-    let (methods, shapes) = (&set.methods, &set.shapes);
+    let methods = &set.methods;
     let Some(source) = db.lookup_file(from) else {
         return Vec::new();
     };
     let fim = vlie_resolve::file_import_map(db, source);
     let view = vlie_def::ClassViewKey::of_file(db, from);
-    let is_class = shapes
-        .iter()
-        .any(|(t, s)| *t == class && *s != Shape::Interface);
+    let is_class = set.shape_of(class).is_some_and(|s| s != Shape::Interface);
     let own: FxHashSet<(&Name, &[String])> = methods
         .iter()
         .filter(|m| m.owner == class)
@@ -692,53 +746,73 @@ pub fn parameterized_collisions<'db>(
         }
         // An interface's defaults that coincide are unrelated defaults, or a
         // default and an abstract method ([`inherited_interface_conflicts`]).
-        let interface = shapes
-            .iter()
-            .any(|(t, s)| *t == sid && *s == Shape::Interface);
-        let mut declared: Vec<(&Method<'db>, &[String], Erasures)> = methods
+        let interface = set.is_interface(sid);
+        let mut by_sig: FxHashMap<(&Name, &[String]), Vec<&Method<'db>>> = FxHashMap::default();
+        for m in methods
             .iter()
             .filter(|m| m.owner == sid && !m.is_static && m.visibility != Visibility::Private)
-            .filter_map(|m| {
-                let as_declared =
-                    crate::member_parameters::erased_parameter_names(db, view, sid, sid, m.index)?;
-                Some((m, m.erasures.as_deref()?, as_declared))
-            })
-            .collect();
-        declared.sort_by_key(|(m, ..)| m.index);
-        let mut reported: Vec<(&Name, &[String])> = Vec::new();
-        for (i, (a, key, a_declared)) in declared.iter().enumerate() {
-            let signature = (&a.name, *key);
-            if own.contains(&signature) || reported.contains(&signature) {
+        {
+            let Some(erasures) = m.erasures.as_deref() else {
+                continue;
+            };
+            let signature = (&m.name, erasures);
+            if own.contains(&signature) {
                 continue;
             }
-            for (b, other_key, b_declared) in declared.iter().skip(i + 1) {
-                if b.name != a.name || other_key != key || b_declared == a_declared {
-                    continue;
+            by_sig.entry(signature).or_default().push(m);
+        }
+        let mut groups: Vec<(Signature<'_>, Vec<&Method<'db>>)> = by_sig
+            .into_iter()
+            .filter(|(_, group)| group.len() >= 2)
+            .map(|(sig, mut group)| {
+                group.sort_by_key(|m| m.index);
+                (sig, group)
+            })
+            .collect();
+        groups.sort_by_key(|(_, group)| group[0].index);
+        let mut reported: FxHashSet<(&Name, &[String])> = FxHashSet::default();
+        for (signature, group) in groups {
+            if !reported.insert(signature) {
+                continue;
+            }
+            let declared: Vec<(&Method<'db>, Erasures)> = group
+                .into_iter()
+                .filter_map(|m| {
+                    let as_declared = crate::member_parameters::erased_parameter_names(
+                        db, view, sid, sid, m.index,
+                    )?;
+                    Some((m, as_declared))
+                })
+                .collect();
+            'pair: for (i, (a, a_declared)) in declared.iter().enumerate() {
+                for (b, b_declared) in declared.iter().skip(i + 1) {
+                    if b_declared == a_declared {
+                        continue;
+                    }
+                    if interface && !(a.is_abstract && b.is_abstract) {
+                        continue;
+                    }
+                    let kind = if is_class && !a.is_abstract && !b.is_abstract {
+                        ParameterizedCollisionKind::ConcreteMethods
+                    } else if crate::member_parameters::inherited_returns_compatible(
+                        db,
+                        &fim,
+                        class,
+                        (a.owner, a.index),
+                        (b.owner, b.index),
+                    ) == Some(false)
+                    {
+                        ParameterizedCollisionKind::ReturnTypes
+                    } else {
+                        continue;
+                    };
+                    out.push(ParameterizedCollision {
+                        supertype: sid,
+                        name: a.name.clone(),
+                        kind,
+                    });
+                    break 'pair;
                 }
-                if interface && !(a.is_abstract && b.is_abstract) {
-                    continue;
-                }
-                let kind = if is_class && !a.is_abstract && !b.is_abstract {
-                    ParameterizedCollisionKind::ConcreteMethods
-                } else if crate::member_parameters::inherited_returns_compatible(
-                    db,
-                    &fim,
-                    class,
-                    (a.owner, a.index),
-                    (b.owner, b.index),
-                ) == Some(false)
-                {
-                    ParameterizedCollisionKind::ReturnTypes
-                } else {
-                    continue;
-                };
-                out.push(ParameterizedCollision {
-                    supertype: sid,
-                    name: a.name.clone(),
-                    kind,
-                });
-                reported.push(signature);
-                break;
             }
         }
     }
@@ -789,4 +863,82 @@ pub(crate) fn source_class<'db>(
     let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
     let loc = vlie_def::locate_class_path(tree, &t.fqn(db).class_path)?;
     vlie_def::navigate_class_item(tree, &loc).cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::{ClassViewKey, resolve_type_id_in_view};
+    use vlie_salsa::TestDb;
+    use vlie_types::Nullability;
+
+    use super::*;
+
+    #[test]
+    fn intersection_conflict_ignores_nullability_difference_on_shared_interface() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public class String {}");
+        db.add_java("package java.lang; public class Integer {}");
+        let (_, file) = db.add_java(
+            "interface I<E> { default void m() {} }\n\
+             interface B extends I<String> {}\n\
+             interface C extends I<Integer> {}\n",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, file);
+        let i_id = resolve_type_id_in_view(db, view, "", "I").expect("I");
+        let b_id = resolve_type_id_in_view(db, view, "", "B").expect("B");
+        let c_id = resolve_type_id_in_view(db, view, "", "C").expect("C");
+        let string_not_null = Type::new(
+            db,
+            TypeKind::Applied {
+                base: resolve_type_id_in_view(db, view, "java.lang", "String").expect("String"),
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let i_string = Type::new(
+            db,
+            TypeKind::Applied {
+                base: i_id,
+                args: Box::new([TypeArg::Invariant(string_not_null)]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let b_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: b_id,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let c_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: c_id,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+
+        assert_eq!(
+            intersection_conflict(db, file, &[i_string, b_ty]),
+            None,
+            "I<String> (NotNull) & B (extending I<String> with Unknown nullability) share one declaration"
+        );
+        assert_eq!(
+            intersection_conflict(db, file, &[i_string, c_ty]),
+            Some(InheritedConflict {
+                name: Name::new("m"),
+                reason: InheritedConflictReason::UnrelatedDefaults,
+            }),
+            "I<String> & C (extending I<Integer>) must still report a conflict"
+        );
+    }
 }

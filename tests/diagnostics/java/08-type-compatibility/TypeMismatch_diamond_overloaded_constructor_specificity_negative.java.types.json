@@ -104,15 +104,5 @@
 ["62:65-70","x","java.lang.String"],
 ["62:72-75","e","java.util.function.Supplier<java.lang.String>"],
 ["62:72-75","x","java.util.function.Supplier<java.lang.String>"]
-],
-"known_differences":[
-["57:45-57","x",["java.util.function.BinaryOperator<java.lang.Integer>"],["java.util.function.BinaryOperator<java.lang.Integer>","java.util.function.BinaryOperator<'T>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["57:59-60","x",["java.lang.Integer"],["'T"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["57:62-63","x",["java.lang.Integer"],["'T"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["57:65-66","x",["java.lang.Integer"],["'T"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["58:45-57","x",["java.util.function.BinaryOperator<java.lang.Integer>"],["java.util.function.BinaryOperator<java.lang.Integer>","java.util.function.BinaryOperator<'T>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["58:59-75","x",["java.lang.Iterable<java.lang.Integer>"],["java.lang.Iterable<'T>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["59:45-57","x",["java.util.function.BinaryOperator<java.lang.Integer>"],["java.util.function.BinaryOperator<java.lang.Integer>","java.util.function.BinaryOperator<'T>"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["59:59-60","x",["java.lang.Integer"],["'T"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]
 }

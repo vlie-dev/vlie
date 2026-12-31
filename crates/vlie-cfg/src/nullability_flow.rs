@@ -12,19 +12,21 @@
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_common::Language;
 use vlie_def::TypeRef;
 use vlie_hir::{
     BinaryOp, BindingId, Body, BodyScopes, DefKind, Expr, ExprId, FunctionLoc, InferenceResult,
-    LiteralKind,
+    LiteralKind, function_body,
 };
 use vlie_salsa::Db;
 use vlie_types::{Nullability, Type, TypeKind};
 
+use crate::bitset::BitSet;
 use crate::cfg::{BasicBlock, BasicBlockId, Cfg, CfgOp, Terminator};
 use crate::dataflow::{Analysis, Direction, solve};
-use crate::definite_assignment::{declared_in, graphs_with_lambdas};
-use crate::flow_body::FlowBody;
-use crate::single_write::single_write_analysis;
+use crate::definite_assignment::graphs_with_lambdas;
+use crate::flow::unannotated;
+use crate::single_write::{SingleWriteResult, single_write_analysis};
 
 /// Nullability state of a local variable at a program point.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -63,11 +65,12 @@ impl FlowNullability {
         use FlowNullability::{AlwaysNull, Bottom, NotNull, Nullable, Unknown};
         match (self, other) {
             (Bottom, x) | (x, Bottom) => x,
-            (a, b) if a == b => a,
+            (NotNull, NotNull) => NotNull,
+            (AlwaysNull, AlwaysNull) => AlwaysNull,
+            (Unknown, Unknown) => Unknown,
             (NotNull, Unknown) | (Unknown, NotNull) => Unknown,
             (Nullable, _) | (_, Nullable) => Nullable,
             (AlwaysNull, NotNull | Unknown) | (NotNull | Unknown, AlwaysNull) => Nullable,
-            _ => Nullable,
         }
     }
 }
@@ -110,28 +113,49 @@ pub fn nullability_flow<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
 ) -> Arc<NullabilityFlowResult<'db>> {
-    let Some(flow_body) = FlowBody::prepare(db, func) else {
+    let Some(sf) = db.lookup_file(func.file(db)) else {
         return Arc::default();
     };
-    let graph = flow_body.graph();
-    let bwsm = flow_body.bwsm();
-    let infer = flow_body.infer();
-    let scopes = flow_body.scopes();
-    let single_write = single_write_analysis(db, func);
+    if !matches!(
+        sf.language(db),
+        Language::Java | Language::Kotlin | Language::KotlinScript
+    ) {
+        return Arc::default();
+    }
+    let bwsm = function_body(db, func);
+    if bwsm.body.body_expr.is_none() {
+        return Arc::default();
+    }
+    let Some(graph) = crate::body_flow_graph(db, func) else {
+        return Arc::default();
+    };
+    if graph.num_locals() == 0 {
+        return Arc::default();
+    }
+    let infer = vlie_infer::inference(db, func);
 
     let null_branch_tested = collect_null_branch_tested(&bwsm.body);
+    let lambda_summaries =
+        build_lambda_summaries(&graph, |binding| binding_nullability(db, &infer, binding));
     let mut result = NullabilityFlowResult::default();
+    let mut single_write: Option<Arc<SingleWriteResult<'db>>> = None;
 
     let ctx = NullabilityCtx {
         db,
+        func,
         body: &bwsm.body,
-        scopes,
-        infer,
+        scopes: &bwsm.scopes,
+        infer: &infer,
         null_branch_tested: &null_branch_tested,
+        lambda_summaries: &lambda_summaries,
     };
 
     let mut worklist: Vec<(&Cfg<'db>, Option<Vec<FlowNullability>>)> = vec![(&graph, None)];
+    let mut visited: FxHashSet<*const Cfg<'db>> = FxHashSet::default();
     while let Some((cfg, seed)) = worklist.pop() {
+        if !visited.insert(std::ptr::from_ref(cfg)) {
+            continue;
+        }
         let analysis = NullabilityAnalysis { ctx: &ctx, seed };
         let solved = solve(&analysis, cfg);
 
@@ -139,7 +163,7 @@ pub fn nullability_flow<'db>(
             if !solved.traversal.is_reachable(block_id) {
                 continue;
             }
-            let mut state = solved.block_entry[block_id].clone();
+            let mut state = solved.block_entry[block_id].normal.clone();
             for op in &cfg.blocks[block_id].ops {
                 match op {
                     CfgOp::Read(binding, use_expr) => {
@@ -168,16 +192,21 @@ pub fn nullability_flow<'db>(
                         }
                     }
                     CfgOp::Nested(idx) => {
-                        let nested = &cfg.nested[*idx as usize];
-                        let mut lambda_seed = state.clone();
-                        if !nested.called_in_place {
-                            for (i, binding) in nested.graph.locals.iter().enumerate() {
-                                if !single_write.single_write_locals.contains(binding) {
-                                    lambda_seed[i] = ctx.binding_nullability(*binding);
+                        if let Some(nested) = cfg.nested.get(*idx as usize) {
+                            let mut lambda_seed = state.clone();
+                            if !nested.called_in_place {
+                                let sw = single_write
+                                    .get_or_insert_with(|| single_write_analysis(db, func));
+                                for (i, binding) in nested.graph.locals.iter().enumerate() {
+                                    if !sw.single_write_locals.contains(binding)
+                                        && let Some(slot) = lambda_seed.get_mut(i)
+                                    {
+                                        *slot = ctx.binding_nullability(*binding);
+                                    }
                                 }
                             }
+                            worklist.push((&nested.graph, Some(lambda_seed)));
                         }
-                        worklist.push((&nested.graph, Some(lambda_seed)));
                     }
                     _ => {}
                 }
@@ -193,35 +222,124 @@ pub(crate) fn set_lru_capacity(db: &mut dyn Db, cap: usize) {
     nullability_flow::set_lru_capacity(db, cap);
 }
 
+struct LambdaSummary {
+    /// Local indices declared in this lambda or any lambda nested inside it.
+    declared: BitSet,
+    /// Enclosing local indices written by this lambda or any lambda nested
+    /// inside it, paired with each local's declared nullability.
+    written_captures: Box<[(usize, FlowNullability)]>,
+}
+
+fn build_lambda_summaries<'db>(
+    root: &Cfg<'db>,
+    binding_nullability_of: impl Fn(BindingId<'db>) -> FlowNullability,
+) -> FxHashMap<*const Cfg<'db>, LambdaSummary> {
+    let mut out = FxHashMap::default();
+    if root.nested.is_empty() {
+        return out;
+    }
+    let graphs = graphs_with_lambdas(root);
+    let num_locals = root.num_locals();
+    let mut written_by_ptr: FxHashMap<*const Cfg<'db>, BitSet> = FxHashMap::default();
+    for (index, graph) in graphs.into_iter().enumerate().rev() {
+        if index == 0 {
+            continue;
+        }
+        let mut declared = BitSet::new_empty(num_locals);
+        for &p in graph.params.iter() {
+            declared.insert(p);
+        }
+        let mut written = BitSet::new_empty(num_locals);
+        for (_, block) in graph.blocks.iter() {
+            for op in &block.ops {
+                match op {
+                    CfgOp::Declare(b) => {
+                        if let Some(i) = graph.local_idx(*b) {
+                            declared.insert(i);
+                        }
+                    }
+                    CfgOp::Write(b, _) => {
+                        if let Some(i) = graph.local_idx(*b) {
+                            written.insert(i);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for child in graph.nested.iter() {
+            let child_ptr = std::ptr::from_ref(&child.graph);
+            if let Some(child_summary) = out.get(&child_ptr) {
+                declared.union_with(&child_summary.declared);
+            }
+            if let Some(child_written) = written_by_ptr.get(&child_ptr) {
+                written.union_with(child_written);
+            }
+        }
+        let written_captures: Box<[(usize, FlowNullability)]> = written
+            .iter_set()
+            .filter(|&i| !declared.contains(i))
+            .filter_map(|i| {
+                let &binding = graph.locals.get(i)?;
+                Some((i, binding_nullability_of(binding)))
+            })
+            .collect();
+        let ptr = std::ptr::from_ref(graph);
+        written_by_ptr.insert(ptr, written);
+        out.insert(
+            ptr,
+            LambdaSummary {
+                declared,
+                written_captures,
+            },
+        );
+    }
+    out
+}
+
+fn type_nullability<'db>(db: &'db dyn Db, ty: Type<'db>) -> FlowNullability {
+    match ty.kind(db) {
+        TypeKind::Error => FlowNullability::Unknown,
+        TypeKind::Never if ty.nullability(db) == Nullability::Nullable => {
+            FlowNullability::AlwaysNull
+        }
+        TypeKind::Primitive(_) | TypeKind::Unit => FlowNullability::NotNull,
+        _ => match ty.nullability(db) {
+            Nullability::NotNull => FlowNullability::NotNull,
+            Nullability::Nullable => FlowNullability::Nullable,
+            Nullability::Unknown => FlowNullability::Unknown,
+        },
+    }
+}
+
+fn binding_nullability<'db>(
+    db: &'db dyn Db,
+    infer: &InferenceResult<'db>,
+    binding: BindingId<'db>,
+) -> FlowNullability {
+    infer
+        .binding_types
+        .get(binding)
+        .map_or(FlowNullability::Unknown, |ty| type_nullability(db, *ty))
+}
+
 struct NullabilityCtx<'a, 'db> {
     db: &'db dyn Db,
+    func: FunctionLoc<'db>,
     body: &'a Body<'db>,
     scopes: &'a BodyScopes<'db>,
     infer: &'a InferenceResult<'db>,
     null_branch_tested: &'a FxHashSet<ExprId<'db>>,
+    lambda_summaries: &'a FxHashMap<*const Cfg<'db>, LambdaSummary>,
 }
 
 impl<'db> NullabilityCtx<'_, 'db> {
     fn type_nullability(&self, ty: Type<'db>) -> FlowNullability {
-        match ty.kind(self.db) {
-            TypeKind::Error => FlowNullability::Unknown,
-            TypeKind::Never if ty.nullability(self.db) == Nullability::Nullable => {
-                FlowNullability::AlwaysNull
-            }
-            TypeKind::Primitive(_) | TypeKind::Unit => FlowNullability::NotNull,
-            _ => match ty.nullability(self.db) {
-                Nullability::NotNull => FlowNullability::NotNull,
-                Nullability::Nullable => FlowNullability::Nullable,
-                Nullability::Unknown => FlowNullability::Unknown,
-            },
-        }
+        type_nullability(self.db, ty)
     }
 
     fn binding_nullability(&self, binding: BindingId<'db>) -> FlowNullability {
-        self.infer
-            .binding_types
-            .get(binding)
-            .map_or(FlowNullability::Unknown, |ty| self.type_nullability(*ty))
+        binding_nullability(self.db, self.infer, binding)
     }
 
     fn resolve_local(&self, mut expr: ExprId<'db>) -> Option<BindingId<'db>> {
@@ -232,7 +350,10 @@ impl<'db> NullabilityCtx<'_, 'db> {
                 Expr::Path(path) => {
                     if let Some(def) = self.infer.path_resolutions.get(expr) {
                         return match def.kind {
-                            DefKind::Local { binding, .. } => Some(binding),
+                            DefKind::Local {
+                                body_owner,
+                                binding,
+                            } if body_owner == self.func => Some(binding),
                             _ => None,
                         };
                     }
@@ -255,9 +376,7 @@ impl<'db> NullabilityCtx<'_, 'db> {
         cfg: &Cfg<'db>,
     ) -> FlowNullability {
         loop {
-            while let Expr::Annotated { expr: inner, .. } = &self.body.exprs[expr] {
-                expr = *inner;
-            }
+            expr = unannotated(self.body, expr);
             match &self.body.exprs[expr] {
                 Expr::Literal(lit) => {
                     return match lit.kind {
@@ -278,9 +397,10 @@ impl<'db> NullabilityCtx<'_, 'db> {
                 | Expr::StringConcat(_)
                 | Expr::NotNullAssert(_) => return FlowNullability::NotNull,
                 Expr::LocalRef(_) | Expr::Path(_) => {
+                    // Return `state[i]` directly — including `Bottom` — so
+                    // `transfer` stays strictly monotone over the lattice.
                     if let Some(binding) = self.resolve_local(expr)
                         && let Some(i) = cfg.local_idx(binding)
-                        && state[i] != FlowNullability::Bottom
                     {
                         return state[i];
                     }
@@ -330,10 +450,10 @@ impl<'db> NullabilityCtx<'_, 'db> {
             Expr::TypeCheck { .. } | Expr::Try { .. } => FlowNullability::NotNull,
             _ => {
                 let rhs = self.expr_nullability(write_expr, state, cfg);
-                if rhs == FlowNullability::Unknown {
-                    self.binding_nullability(binding)
-                } else {
-                    rhs
+                match rhs {
+                    FlowNullability::Bottom => FlowNullability::Bottom,
+                    FlowNullability::Unknown => rhs.join(self.binding_nullability(binding)),
+                    _ => rhs,
                 }
             }
         }
@@ -363,7 +483,12 @@ impl<'db> NullabilityCtx<'_, 'db> {
                 state.fill(FlowNullability::Bottom);
             }
             CfgOp::Nested(index) => {
-                let nested = &cfg.nested[*index as usize];
+                let Some(nested) = cfg.nested.get(*index as usize) else {
+                    return;
+                };
+                let summary = self
+                    .lambda_summaries
+                    .get(&std::ptr::from_ref(&nested.graph));
                 if nested.called_in_place {
                     let analysis = NullabilityAnalysis {
                         ctx: self,
@@ -372,47 +497,43 @@ impl<'db> NullabilityCtx<'_, 'db> {
                     let solved = solve(&analysis, &nested.graph);
                     let normal_preds = nested.graph.normal_exits(&solved.traversal.reachable);
                     if !normal_preds.is_empty() {
-                        let inside = declared_in(&nested.graph);
                         let mut merged = vec![FlowNullability::Bottom; state.len()];
                         for pred in normal_preds {
-                            let exit = &solved.block_exit[pred];
+                            let exit = &solved.block_exit[pred].normal;
                             for (dst, &src) in merged.iter_mut().zip(exit.iter()) {
                                 *dst = dst.join(src);
                             }
                         }
-                        for (i, binding) in cfg.locals.iter().enumerate() {
-                            if !inside.contains(binding) && merged[i] != FlowNullability::Bottom {
-                                state[i] = merged[i];
+                        for (i, &val) in merged.iter().enumerate() {
+                            if summary.is_none_or(|s| !s.declared.contains(i))
+                                && val != FlowNullability::Bottom
+                            {
+                                state[i] = val;
                             }
                         }
                     }
-                } else {
+                } else if let Some(summary) = summary {
                     // A non-in-place lambda may run later or synchronously via
                     // an uncontracted helper; conservatively widen any enclosing
                     // local it writes to its declared nullability.
-                    let inside = declared_in(&nested.graph);
-                    for sub in graphs_with_lambdas(&nested.graph) {
-                        for (_, block) in sub.blocks.iter() {
-                            for nested_op in &block.ops {
-                                if let CfgOp::Write(b, _) = nested_op
-                                    && !inside.contains(b)
-                                    && let Some(i) = cfg.local_idx(*b)
-                                {
-                                    state[i] = state[i].join(self.binding_nullability(*b));
-                                }
-                            }
+                    for &(i, declared_nullability) in summary.written_captures.iter() {
+                        if let Some(slot) = state.get_mut(i) {
+                            *slot = slot.join(declared_nullability);
                         }
                     }
                 }
             }
             CfgOp::NestedExit(index, source) => {
-                let graph = &cfg.nested[*index as usize].graph;
+                let Some(nested) = cfg.nested.get(*index as usize) else {
+                    return;
+                };
+                let graph = &nested.graph;
                 let analysis = NullabilityAnalysis {
                     ctx: self,
                     seed: Some(state.to_vec()),
                 };
                 let solved = solve(&analysis, graph);
-                let inside = declared_in(graph);
+                let summary = self.lambda_summaries.get(&std::ptr::from_ref(graph));
                 let mut merged: Option<Vec<FlowNullability>> = None;
                 for &(jump, block) in &graph.nonlocal_exits {
                     if jump == *source
@@ -421,18 +542,20 @@ impl<'db> NullabilityCtx<'_, 'db> {
                     {
                         match &mut merged {
                             Some(acc) => {
-                                for (dst, &src) in acc.iter_mut().zip(exit.iter()) {
+                                for (dst, &src) in acc.iter_mut().zip(exit.normal.iter()) {
                                     *dst = dst.join(src);
                                 }
                             }
-                            None => merged = Some(exit.clone()),
+                            None => merged = Some(exit.normal.clone()),
                         }
                     }
                 }
                 if let Some(merged) = merged {
-                    for (i, binding) in cfg.locals.iter().enumerate() {
-                        if !inside.contains(binding) && merged[i] != FlowNullability::Bottom {
-                            state[i] = merged[i];
+                    for (i, &val) in merged.iter().enumerate() {
+                        if summary.is_none_or(|s| !s.declared.contains(i))
+                            && val != FlowNullability::Bottom
+                        {
+                            state[i] = val;
                         }
                     }
                 }
@@ -448,10 +571,7 @@ impl<'db> NullabilityCtx<'_, 'db> {
         state: &mut [FlowNullability],
         cfg: &Cfg<'db>,
     ) {
-        let mut expr = condition;
-        while let Expr::Annotated { expr: inner, .. } = &self.body.exprs[expr] {
-            expr = *inner;
-        }
+        let expr = unannotated(self.body, condition);
         match &self.body.exprs[expr] {
             Expr::BinaryOp { lhs, rhs, op }
                 if matches!(
@@ -509,15 +629,24 @@ impl<'db> NullabilityCtx<'_, 'db> {
         }
     }
 
-    fn is_null_literal(&self, mut expr: ExprId<'db>) -> bool {
-        while let Expr::Annotated { expr: inner, .. } = &self.body.exprs[expr] {
-            expr = *inner;
-        }
+    fn is_null_literal(&self, expr: ExprId<'db>) -> bool {
+        let expr = unannotated(self.body, expr);
         matches!(
             &self.body.exprs[expr],
             Expr::Literal(lit) if lit.kind == LiteralKind::Null
         )
     }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct NullabilityState {
+    normal: Vec<FlowNullability>,
+    /// Joined intermediate states across every operation of a block that has
+    /// an exception handler (`block.exception.is_some()`), so a mid-block
+    /// write followed by a throwing operation and a later overwrite still
+    /// propagates to the handler. Always `None` on block entry and outside
+    /// `try` blocks.
+    exception: Option<Vec<FlowNullability>>,
 }
 
 struct NullabilityAnalysis<'a, 'db> {
@@ -526,26 +655,44 @@ struct NullabilityAnalysis<'a, 'db> {
 }
 
 impl<'db> Analysis<'db> for NullabilityAnalysis<'_, 'db> {
-    type State = Vec<FlowNullability>;
+    type State = NullabilityState;
     const DIRECTION: Direction = Direction::Forward;
 
-    fn initial_state(&self, cfg: &Cfg<'db>) -> Vec<FlowNullability> {
-        let mut state = self
+    fn initial_state(&self, cfg: &Cfg<'db>) -> NullabilityState {
+        let mut normal = self
             .seed
             .clone()
             .unwrap_or_else(|| vec![FlowNullability::Bottom; cfg.num_locals()]);
         for &p in cfg.params.iter() {
-            state[p] = self.ctx.binding_nullability(cfg.locals[p]);
+            if let Some(slot) = normal.get_mut(p)
+                && let Some(&binding) = cfg.locals.get(p)
+            {
+                *slot = self.ctx.binding_nullability(binding);
+            }
         }
-        state
+        NullabilityState {
+            normal,
+            exception: None,
+        }
     }
 
-    fn bottom(&self, cfg: &Cfg<'db>) -> Vec<FlowNullability> {
-        vec![FlowNullability::Bottom; cfg.num_locals()]
+    fn bottom(&self, cfg: &Cfg<'db>) -> NullabilityState {
+        NullabilityState {
+            normal: vec![FlowNullability::Bottom; cfg.num_locals()],
+            exception: None,
+        }
     }
 
-    fn merge(&self, a: &Vec<FlowNullability>, b: &Vec<FlowNullability>) -> Vec<FlowNullability> {
-        a.iter().zip(b.iter()).map(|(x, y)| x.join(*y)).collect()
+    fn merge(&self, a: &NullabilityState, b: &NullabilityState) -> NullabilityState {
+        NullabilityState {
+            normal: a
+                .normal
+                .iter()
+                .zip(b.normal.iter())
+                .map(|(x, y)| x.join(*y))
+                .collect(),
+            exception: None,
+        }
     }
 
     fn has_edge_transfer(&self) -> bool {
@@ -556,9 +703,18 @@ impl<'db> Analysis<'db> for NullabilityAnalysis<'_, 'db> {
         &self,
         from: BasicBlockId<'db>,
         to: BasicBlockId<'db>,
-        state: &mut Vec<FlowNullability>,
+        state: &mut NullabilityState,
         cfg: &Cfg<'db>,
     ) {
+        let exc = state.exception.take();
+        if cfg.blocks[from].exception == Some(to) {
+            if let Some(exc) = exc {
+                for (dst, &src) in state.normal.iter_mut().zip(exc.iter()) {
+                    *dst = dst.join(src);
+                }
+            }
+            return;
+        }
         if let Terminator::Branch {
             condition,
             then_block,
@@ -567,9 +723,11 @@ impl<'db> Analysis<'db> for NullabilityAnalysis<'_, 'db> {
             && then_block != else_block
         {
             if to == then_block {
-                self.ctx.refine_branch(condition, true, state, cfg);
+                self.ctx
+                    .refine_branch(condition, true, &mut state.normal, cfg);
             } else if to == else_block {
-                self.ctx.refine_branch(condition, false, state, cfg);
+                self.ctx
+                    .refine_branch(condition, false, &mut state.normal, cfg);
             }
         }
     }
@@ -577,12 +735,24 @@ impl<'db> Analysis<'db> for NullabilityAnalysis<'_, 'db> {
     fn transfer(
         &self,
         block: &BasicBlock<'db>,
-        state: &mut Vec<FlowNullability>,
-        _handler: Option<&Vec<FlowNullability>>,
+        state: &mut NullabilityState,
+        _handler: Option<&NullabilityState>,
         cfg: &Cfg<'db>,
     ) {
-        for op in &block.ops {
-            self.ctx.step(op, state, cfg);
+        state.exception = None;
+        if block.exception.is_some() && !block.ops.is_empty() {
+            let mut exc = state.normal.clone();
+            for op in &block.ops {
+                self.ctx.step(op, &mut state.normal, cfg);
+                for (dst, &src) in exc.iter_mut().zip(state.normal.iter()) {
+                    *dst = dst.join(src);
+                }
+            }
+            state.exception = Some(exc);
+        } else {
+            for op in &block.ops {
+                self.ctx.step(op, &mut state.normal, cfg);
+            }
         }
     }
 }
@@ -593,6 +763,7 @@ fn type_ref_is_nullable(mut ty: &TypeRef) -> bool {
             TypeRef::Named { nullable, .. }
             | TypeRef::Array { nullable, .. }
             | TypeRef::Function { nullable, .. } => return *nullable == Nullability::Nullable,
+            TypeRef::TypeVariable { .. } => return true,
             TypeRef::Annotated { inner, .. } => ty = inner,
             _ => return false,
         }
@@ -604,10 +775,10 @@ fn collect_null_branch_tested<'db>(body: &Body<'db>) -> FxHashSet<ExprId<'db>> {
     for (_, expr) in body.exprs.iter() {
         match expr {
             Expr::SafeCall { receiver, .. } => {
-                tested.insert(*receiver);
+                tested.insert(unannotated(body, *receiver));
             }
             Expr::Elvis { expr: inner, .. } => {
-                tested.insert(*inner);
+                tested.insert(unannotated(body, *inner));
             }
             _ => {}
         }

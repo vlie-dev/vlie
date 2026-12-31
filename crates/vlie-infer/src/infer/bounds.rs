@@ -220,10 +220,10 @@ pub(crate) fn capture_implied<'db>(
         return CaptureImplied::Nothing;
     }
     // JLS 18.3.2 restricts `S <: α -> false` to proper types other than the
-    // null type (`Never?`).
+    // null type (`Never?` / Java `Never!`).
     if b.kind == BoundKind::Lower
         && matches!(b.ty.kind(db), TypeKind::Never)
-        && b.ty.nullability(db) == Nullability::Nullable
+        && b.ty.nullability(db) != Nullability::NotNull
     {
         return CaptureImplied::Nothing;
     }
@@ -345,6 +345,30 @@ mod tests {
         );
         assert_eq!(
             capture_implied(db.db(), &capture, &null_lower),
+            CaptureImplied::Nothing
+        );
+    }
+
+    #[test]
+    fn capture_implied_absorbs_java_null_type_lower_bound() {
+        let db = vlie_salsa::TestDb::default();
+        let owner = vlie_salsa::TypeId::new(
+            db.db(),
+            vlie_salsa::DeclOrigin::Error,
+            vlie_salsa::FqName::from_segments("", &["Box"]),
+        );
+        let capture = super::super::CaptureOf {
+            owner,
+            index: 0,
+            wildcard: vlie_types::TypeArg::Star,
+            declared: None,
+        };
+        let java_null_lower = Bound::lower(
+            vlie_types::Type::java_null_type(db.db()),
+            BoundSource::Argument(0),
+        );
+        assert_eq!(
+            capture_implied(db.db(), &capture, &java_null_lower),
             CaptureImplied::Nothing
         );
     }

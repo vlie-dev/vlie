@@ -45,19 +45,49 @@ pub(super) fn delegated_members<'db>(
                 || member.mapped
                 || member.package_private
                 || member.is_java && !member.is_abstract
-                || own
-                    .iter()
-                    .chain(&of_any)
-                    .any(|own| comparer.signatures(own, &member) == SignatureMatch::Same)
             {
                 continue;
             }
-            if let Some(first) = generated
-                .iter_mut()
-                .find(|d| comparer.signatures(&d.member, &member) == SignatureMatch::Same)
-            {
-                first.ambiguous = true;
+            let mut same_as_own = false;
+            let mut uncertain = false;
+            for existing in own.iter().chain(&of_any) {
+                match comparer.signatures(existing, &member) {
+                    SignatureMatch::Same => {
+                        same_as_own = true;
+                        break;
+                    }
+                    SignatureMatch::Unknown => uncertain = true,
+                    SignatureMatch::Different => {}
+                }
+            }
+            if same_as_own {
                 continue;
+            }
+            let mut duplicate = false;
+            let mut unknown_duplicates = Vec::new();
+            for (idx, existing) in generated.iter_mut().enumerate() {
+                match comparer.signatures(&existing.member, &member) {
+                    SignatureMatch::Same => {
+                        existing.ambiguous = true;
+                        existing.uncertain |= uncertain || !unknown_duplicates.is_empty();
+                        duplicate = true;
+                        break;
+                    }
+                    SignatureMatch::Unknown => unknown_duplicates.push(idx),
+                    SignatureMatch::Different => {}
+                }
+            }
+            if duplicate {
+                for idx in unknown_duplicates {
+                    generated[idx].uncertain = true;
+                }
+                continue;
+            }
+            if !unknown_duplicates.is_empty() {
+                uncertain = true;
+                for idx in unknown_duplicates {
+                    generated[idx].uncertain = true;
+                }
             }
             let index = (declared + generated.len()) as u32;
             generated.push(DelegatedMember {
@@ -71,6 +101,7 @@ pub(super) fn delegated_members<'db>(
                     ..member
                 },
                 ambiguous: false,
+                uncertain,
             });
         }
     }
@@ -161,7 +192,13 @@ fn interface_members<'db>(
         {
             continue;
         }
-        let read = read_members(db, view, owner, &supertype_arguments(db, view, ty));
+        let read = read_members(
+            db,
+            view,
+            owner,
+            &supertype_arguments(db, view, ty),
+            supertype_outer(db, ty),
+        );
         *complete &= read.complete;
         members.extend(read.members);
     }
@@ -169,19 +206,45 @@ fn interface_members<'db>(
     for owner in seen {
         ancestors.insert(owner, kotlin_supertypes(db, view, owner));
     }
+    let mut by_name: FxHashMap<Name, Vec<usize>> = FxHashMap::default();
+    for (idx, member) in members.iter().enumerate() {
+        by_name.entry(member.name.clone()).or_default().push(idx);
+    }
     let mut comparer = Comparer::new(db, view, interface);
-    let overridden: Vec<bool> = members
-        .iter()
-        .map(|member| {
-            members.iter().any(|other| {
-                other.name == member.name
-                    && ancestors
-                        .get(&other.owner)
-                        .is_some_and(|above| above.contains(&member.owner))
-                    && comparer.signatures(other, member) == SignatureMatch::Same
-            })
-        })
-        .collect();
+    let mut overridden = vec![false; members.len()];
+    for indices in by_name.values() {
+        if indices.len() <= 1 {
+            continue;
+        }
+        for &i in indices {
+            let member = &members[i];
+            let mut saw_unknown = false;
+            for &j in indices {
+                if i == j {
+                    continue;
+                }
+                let other = &members[j];
+                if !ancestors
+                    .get(&other.owner)
+                    .is_some_and(|above| above.contains(&member.owner))
+                {
+                    continue;
+                }
+                match comparer.signatures(other, member) {
+                    SignatureMatch::Same => {
+                        overridden[i] = true;
+                        saw_unknown = false;
+                        break;
+                    }
+                    SignatureMatch::Unknown => saw_unknown = true,
+                    SignatureMatch::Different => {}
+                }
+            }
+            if saw_unknown {
+                *complete = false;
+            }
+        }
+    }
     members
         .into_iter()
         .zip(overridden)

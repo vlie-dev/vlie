@@ -36,12 +36,12 @@ states:
 
 ## Status
 
-| Field                     | Value                                                                                                                                                                                                                                                                                                                    |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State                     | Partially implemented                                                                                                                                                                                                                                                                                                    |
-| Owning crates and modules | `vlie-infer` (`lib.rs`, `context.rs`, `resolution_facts.rs`, `table.rs`, `walk/*`, `infer/*`, `refinements.rs`, `refinements/graph.rs`, `flow_match.rs`), `vlie-hir` (`inference.rs` and `inference/flow.rs`: `InferenceResult`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `InferenceExtras`; `flow.rs`: `flow_skeleton`) |
-| Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory)                                                                    |
-| Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                                                                                                 |
+| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                    |
+| Owning crates and modules | `vlie-infer` (`lib.rs`, `context.rs`, `resolution_facts.rs`, `lowering_facts.rs`, `type_records.rs`, `when_case.rs`, `schema_properties.rs`, `table.rs`, `walk/*`, `infer/*`, `refinements.rs`, `refinements/graph.rs`, `flow_match.rs`), `vlie-hir` (`inference.rs` and `inference/flow.rs`: `InferenceResult`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `InferenceExtras`; `flow.rs`: `flow_skeleton`) |
+| Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory)                                                                                                                                                    |
+| Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                                                                                                                                                                                 |
 
 Per-function bidirectional type inference, the non-recursive heap
 worklist driver, deferred lambda resolution, eleven body-level
@@ -103,7 +103,7 @@ flowchart TD
  Body["HIR Body + BodyScopes + FileImportMap"] --> Ctx["InferenceContext (view, table, refinements, in_progress)"]
  Ctx --> Walk["Phase 1: Non-recursive body walk (walk/drive.rs)"]
  Walk --> Defer["Phase 2: Deferred lambdas + Java functional checks"]
- Defer --> Post["Phase 3: 10 body-level post-passes"]
+ Defer --> Post["Phase 3: 11 body-level post-passes"]
  Post --> Fixup["Phase 4: Fixup (InferTy to Type, DefIds, compact packing)"]
  Fixup --> Result["Arc of InferenceResult (vlie-hir)"]
 ```
@@ -129,17 +129,23 @@ flowchart TD
   query shares the resolved relation across completed members. A member
   keeps its own write updates in its inference context.
 - Internal reads of omitted Kotlin types and completed lexical ancestors
-  use the cycle-safe entry point `completed_lexical_ancestor`. All three
-  inference queries use `returns(clone)` and `unsafe(non_salsa_values)`
-  for foreign `la_arena::Idx<T>` indices. Both `inference_cyclic` and
-  `inference_complete` use `cycle_initial = infer_body_cycle_initial`
-  and have no LRU (REQ-1065). Every inference walk is measured, and
-  diagnostic check executions are counted only by the publishing walk.
-- `infer_body_cycle_initial` increments `counters::CYCLE_SEEDS`
-  (`vlie_infer::cycle_initials`) and returns an empty `InferenceResult`
-  so mutually recursive bodies converge without panicking (REQ-2210).
-  Because `Error` types compare equal under structural `PartialEq`,
-  cycle recovery terminates without repeated iterations (REQ-7921).
+  use the cycle-safe entry point `completed_lexical_ancestor`. All four
+  body inference queries (`inference_acyclic`, `inference_cyclic_inner`,
+  `inference_complete_inner`, `body_inference_with_facts`) use
+  `returns(clone)` and `unsafe(non_salsa_values)` for foreign
+  `la_arena::Idx<T>` indices. Both `inference_cyclic_inner` and
+  `inference_complete_inner` use
+  `cycle_initial = infer_body_maybe_facts_cycle_initial` and have no LRU
+  (REQ-1065). Capture-completion and member-write revalidation loops are
+  capped at `MAX_CAPTURE_ITERATIONS = 32` iterations. Every inference
+  walk is measured, and diagnostic check executions are counted only by
+  the publishing walk.
+- `infer_body_maybe_facts_cycle_initial` increments
+  `counters::CYCLE_SEEDS` (`vlie_infer::cycle_initials`) and returns an
+  empty `InferenceResult` so mutually recursive bodies converge without
+  panicking (REQ-2210). Because `Error` types compare equal under
+  structural `PartialEq`, cycle recovery terminates without repeated
+  iterations (REQ-7921).
 - Returns an owned `Arc<InferenceResult>`, never arena-borrowed data
   from the walk (REQ-8556).
 - **`fn_inferred_return_type(db, func: FunctionLoc) -> Option<Type>`**:
@@ -192,9 +198,10 @@ flowchart TD
 - **`body_lowering_facts(db, func: FunctionLoc) -> Arc<BodyLoweringFacts>`**:
   - Backed by the LRU-bounded non-cyclic tracked query
     `body_inference_with_facts(db, func)` (`lru = 128`), retaining the
-    grounded tables `fixup` otherwise discards (`invocations`,
-    `method_type_args`, `assignment_targets`, `functional_targets`,
-    `lambda_targets`, `reference_sites`, `lambda_receiver_scopes`,
+    grounded tables `fixup_with_lowering_facts` otherwise discards
+    (`invocations`, `method_type_args`, `assignment_targets`,
+    `argument_targets`, `functional_targets`, `lambda_targets`,
+    `reference_sites`, `intrinsic_signatures`, `lambda_receiver_scopes`,
     `captured_mutable_locals`, and validated Java/Kotlin `coercions`),
     extracted in `crates/vlie-infer/src/lowering_facts.rs`.
   - Never enters a Salsa cycle. Default batch checking leaves
@@ -213,7 +220,9 @@ flowchart TD
 - Tracked with `lru = 128` and `returns(clone)`.
 - Runs `implicit_return_type_diagnostics`, then
   `type_parameter_misuse_diagnostics` (`K09016`), then `inference` for
-  every `file_functions` and `file_field_initializers` body. It projects
+  every `file_functions` and `file_field_initializers` body, and finally
+  `java_body_class_signature::java_body_class_signature_diagnostics`
+  (`J06007` for Java local and anonymous class signatures). It projects
   each body's diagnostic ranges and primary positional context through
   `InferenceResult::diagnostics_at(body_base_offset(db, func))`. Related
   locations retain their own file anchors.
@@ -607,28 +616,36 @@ After `walk_body` finishes and before `fixup`, `inference_inner` runs
 eleven post-passes over the completed `InferenceContext`:
 
 1. `check_exceptions`: Checked-exception flow (`J23001`, `J23003`,
-   `SPC-0650`).
-2. `check_unexpected_type`: Type-name-as-value misuse (`J08006`).
-3. `check_deprecated_uses`: Deprecated member/type references (`J30001`,
-   `J30002`).
+   `J23005`–`J23008`, `J23010`, `UnreachableCatch`, `SPC-0650`),
+   `anonymous_creation_throws` collection, and `callback_thrown` for
+   `walk/solve.rs`.
+2. `check_unexpected_type`: Type-name-as-value misuse (`J08006`, and
+   `J01105` in switch case-constant position).
+3. `check_deprecated_uses`: Deprecated member and type references
+   (`J30001`, `J30002`), restricted-method uses, preview-API gates,
+   auxiliary/internal/profile API checks, and unreadable class-file
+   reports.
 4. `check_serializable_access`: Inaccessible members in serializable
-   lambdas/classes (`J31015`, `J31016`).
+   lambdas, method references, and classes (`J31015`, `J31016`).
 5. `check_requires_identity`: Value-based classes where identity is
    required (`J32006`).
-6. `check_lints`: Off-by-default javac lints (`J07007`, `J08012`,
-   `J09011`–`J09021`, `J29002`, etc.).
-7. `check_switch_labels`: Combined Java switch-label checks
-   (`J22003`–`J22008`, `J22012`–`J22019`), including JEP 507 preview
+6. `check_lints`: Javac lint warnings (`J07007`, `J07016`, `J08012`,
+   `J09010`, `J09011`–`J09021`, `J29002`–`J29006`) and always-on error
+   `J07017` (`StaticInterfaceMethodThroughInstance`).
+7. `check_switch_labels`: Combined Java switch-label checks (`J08001`
+   for `case null` on primitives, `J22003`, `J22004`, `J22006`–`J22008`,
+   `J22012`–`J22015`, `J22017`–`J22019`), including JEP 507 preview
    primitive selectors (`boolean`, `long`, `float`, `double`), canonical
    `NaN` and signed-zero duplicate detection, constant-label
    compatibility, and unconditionally-exact pattern dominance and
    unconditionality (`REQ-9753`).
 8. `check_final_field_assignments`: Invalid assignments to `final`
-   fields (`J21006`).
+   fields (`J21006`) and try-with-resources variables (`J21009`).
 9. `check_guard_assignments`: Assignments to outer variables inside
    switch guards (`J21008`).
-10. `check_dsl_scopes`: Kotlin names read through an implicit receiver
-    that a DSL marker hides (`K06004`, `SPC-0560`).
+10. `check_dsl_scopes`: Kotlin names, operators, and member extension
+    properties read through an implicit receiver that a DSL marker hides
+    (`K06004`, `SPC-0560`).
 11. `record_implicit_return_calls`: Records the Kotlin expressions that
     read an omitted function or property type for `K10001` (SPC-1610).
     These include calls, operators, callable references, property reads,
@@ -636,11 +653,17 @@ eleven post-passes over the completed `InferenceContext`:
     resolution and records the referenced function bodies in
     `implicit_returns_read`.
 
+Annotation-processor plugin facts (`walk/processor_facts.rs`) hook into
+body inference for inferred locals (`REQ-1471`), sneaky-throws clauses
+(`REQ-1472`), extension-method calls (`REQ-1473`, `REQ-1499`), delegated
+calls (`REQ-1474`, `REQ-1495`), and helper calls (`REQ-1494`).
+
 ### Phase 4: Fixup and compact `InferenceResult`
 
-`InferenceContext::fixup` (`crates/vlie-infer/src/context.rs`) converts
-every transient `InferTy` into a ground `Type<'db>` and packs the output
-into `vlie_hir::InferenceResult`:
+`InferenceContext::fixup_with_lowering_facts`
+(`crates/vlie-infer/src/context.rs`) converts every transient `InferTy`
+into a ground `Type<'db>` and packs the output into
+`vlie_hir::InferenceResult`:
 
 | `InferTy`           | Resolution in `InferenceTable::resolve_completely`                                                          |
 | ------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -714,8 +737,10 @@ During fixup:
   facts, aliases and invalidations of a directly executed anonymous
   class initializer), `class_implicit_params` (the name-read result and
   ordered dotted-call candidates of `it` where the body declares each
-  local or anonymous class, `SPC-0560`), `smart_casts`, and
-  `value_callees`.
+  local or anonymous class, `SPC-0560`), `smart_casts`, `value_callees`,
+  `schema_sources`, `contextual_integer_types`,
+  `dispatch_receiver_types`, `captured_subjects`, and
+  `null_only_elvis_operands`.
 - **Typed flow facts**: `flow_match.rs` computes `when_coverage` (Kotlin
   subject coverage) and `java_exhaustive_switches` (Java switches
   requiring exhaustiveness). `dead_normal_exits` marks expressions whose

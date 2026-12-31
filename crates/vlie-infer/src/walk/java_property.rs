@@ -8,6 +8,7 @@
 //! so it comes after a field or property the code can access and before an
 //! extension.
 
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
@@ -259,13 +260,29 @@ fn setter_for<'db>(
     name: &str,
 ) -> Option<(TypeId<'db>, u32)> {
     let read = getter.result(ctx);
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    let mut receiver_supers = None;
     accessors(ctx, expr, receiver, name, 1)
         .into_iter()
         .find(|setter| {
-            let written = setter.candidate.params[0];
+            let Some(&written) = setter.candidate.params.first() else {
+                return false;
+            };
             same_type(ctx, read, written)
-                || SubtypeChecker::new(ctx.db, ctx.view).is_subtype(read, written)
-                    && paired_above(ctx, expr, receiver, getter, setter)
+                || checker.is_subtype(read, written)
+                    && paired_above(
+                        ctx,
+                        expr,
+                        receiver_supers
+                            .get_or_insert_with(|| {
+                                crate::supertypes::parameterized_supertypes(
+                                    ctx.db, ctx.view, receiver,
+                                )
+                            })
+                            .as_ref(),
+                        getter,
+                        setter,
+                    )
         })
         .map(|setter| setter.member)
 }
@@ -276,46 +293,84 @@ fn setter_for<'db>(
 fn paired_above<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
-    receiver: Type<'db>,
+    supertypes: &[Type<'db>],
     getter: &Accessor<'db>,
     setter: &Accessor<'db>,
 ) -> bool {
     let erased =
         |ty: Type<'db>| super::overload::erasure(ctx, ty).with_nullability_stripped(ctx.db);
-    let written = erased(setter.candidate.params[0]);
-    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver)
-        .iter()
-        .any(|&class| {
-            let setters = accessors(ctx, expr, class, &setter.candidate.method_name, 1);
-            accessors(ctx, expr, class, &getter.candidate.method_name, 0)
-                .iter()
-                .any(|getter| {
-                    let read = getter.result(ctx);
-                    setters.iter().any(|setter| {
-                        let param = setter.candidate.params[0];
-                        erased(param) == written && same_type(ctx, read, param)
-                    })
+    let Some(&setter_param) = setter.candidate.params.first() else {
+        return false;
+    };
+    let written = erased(setter_param);
+    supertypes.iter().any(|&class| {
+        let call = ReceiverCall {
+            expr_id: expr,
+            method_name: &setter.candidate.method_name,
+            args: &[],
+            arg_tys: &[],
+            type_args: &[],
+            pass: super::call::Pass::Final,
+        };
+        let Some(lookup) = SelectionLookup::at_site(ctx, &call, class) else {
+            return false;
+        };
+        let setters = accessors_from_lookup(ctx, &lookup, &setter.candidate.method_name, 1);
+        if setters.is_empty() {
+            return false;
+        }
+        accessors_from_lookup(ctx, &lookup, &getter.candidate.method_name, 0)
+            .iter()
+            .any(|getter| {
+                let read = getter.result(ctx);
+                setters.iter().any(|setter| {
+                    let Some(&param) = setter.candidate.params.first() else {
+                        return false;
+                    };
+                    erased(param) == written && same_type(ctx, read, param)
                 })
-        })
+            })
+    })
 }
+
+/// Maximum structural recursion depth for [`same_type`].
+const MAX_TYPE_DEPTH: usize = 64;
 
 /// Whether `a` and `b` are one type to kotlinc's `equalTypes`: a type whose
 /// nullness Java leaves open equals the type of either nullness, at any depth,
 /// and a mapped class equals its Kotlin side. A type that didn't resolve may
 /// be either.
 fn same_type<'db>(ctx: &InferenceContext<'db>, a: Type<'db>, b: Type<'db>) -> bool {
+    same_type_bounded(ctx, a, b, 0)
+}
+
+fn same_type_bounded<'db>(
+    ctx: &InferenceContext<'db>,
+    a: Type<'db>,
+    b: Type<'db>,
+    depth: usize,
+) -> bool {
+    if a == b {
+        return true;
+    }
     let unresolved = |ty: Type<'db>| matches!(ty.kind(ctx.db), TypeKind::Error);
     if unresolved(a) || unresolved(b) {
         return true;
+    }
+    if depth >= MAX_TYPE_DEPTH {
+        return false;
     }
     let (a_null, b_null) = (a.nullability(ctx.db), b.nullability(ctx.db));
     if a_null != b_null && a_null != Nullability::Unknown && b_null != Nullability::Unknown {
         return false;
     }
+    let next = depth + 1;
     let same_arg = |a: &TypeArg<'db>, b: &TypeArg<'db>| match (a, b) {
         (TypeArg::Invariant(a), TypeArg::Invariant(b))
         | (TypeArg::Covariant(a), TypeArg::Covariant(b))
-        | (TypeArg::Contravariant(a), TypeArg::Contravariant(b)) => same_type(ctx, *a, *b),
+        | (TypeArg::Contravariant(a), TypeArg::Contravariant(b)) => {
+            same_type_bounded(ctx, *a, *b, next)
+        }
         (a, b) => a == b,
     };
     match (a.kind(ctx.db), b.kind(ctx.db)) {
@@ -336,11 +391,11 @@ fn same_type<'db>(ctx: &InferenceContext<'db>, a: Type<'db>, b: Type<'db>) -> bo
                 && a_args.len() == b_args.len()
                 && a_args.iter().zip(b_args).all(|(a, b)| same_arg(a, b))
                 && match (a_outer, b_outer) {
-                    (Some(a), Some(b)) => same_type(ctx, *a, *b),
+                    (Some(a), Some(b)) => same_type_bounded(ctx, *a, *b, next),
                     _ => true,
                 }
         }
-        (TypeKind::Array(a), TypeKind::Array(b)) => same_type(ctx, *a, *b),
+        (TypeKind::Array(a), TypeKind::Array(b)) => same_type_bounded(ctx, *a, *b, next),
         (a, b) => a == b,
     }
 }
@@ -367,6 +422,15 @@ fn accessors<'db>(
     let Some(lookup) = SelectionLookup::at_site(ctx, &call, receiver) else {
         return Vec::new();
     };
+    accessors_from_lookup(ctx, &lookup, name, arity)
+}
+
+fn accessors_from_lookup<'db>(
+    ctx: &InferenceContext<'db>,
+    lookup: &SelectionLookup<'_, 'db>,
+    name: &str,
+    arity: usize,
+) -> Vec<Accessor<'db>> {
     super::kotlin_call::receiver_members(
         ctx,
         lookup.tid,
@@ -494,11 +558,12 @@ fn getter_names<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>, name: &st
     // synthetic properties, but also getter methods it inherits from a Kotlin
     // superclass (e.g. `Or : CommutativeOperator(Java) : BinaryOperator(Kt)`).
     let mut java_exposed_owners: Vec<TypeId<'db>> = Vec::new();
+    let mut seen_exposed: FxHashSet<TypeId<'db>> = FxHashSet::default();
     for &owner in &closure {
         if !super::call::owner_is_java(ctx, owner) {
             continue;
         }
-        if !java_exposed_owners.contains(&owner) {
+        if seen_exposed.insert(owner) {
             java_exposed_owners.push(owner);
         }
         let owner_ty = crate::supertypes::erased_class_type(
@@ -509,7 +574,7 @@ fn getter_names<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>, name: &st
         );
         for sup in crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, owner_ty).iter() {
             if let TypeKind::Applied { base: sup_base, .. } = sup.kind(ctx.db)
-                && !java_exposed_owners.contains(sup_base)
+                && seen_exposed.insert(*sup_base)
             {
                 java_exposed_owners.push(*sup_base);
             }
@@ -571,18 +636,36 @@ fn kotlin_side_of_mapped<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
 ) -> Option<TypeId<'db>> {
-    let fqn = owner.fqn(ctx.db);
-    let jvm = format!("{}.{}", fqn.package, fqn.class_path.join("."));
+    let fqn = owner.fqn_ref(ctx.db);
+    let pkg = fqn.package.as_str();
+    if !pkg.starts_with("java.") {
+        return None;
+    }
+    let mut buf = [0u8; 64];
+    let mut len = 0usize;
+    let mut push_bytes = |bytes: &[u8]| -> Option<()> {
+        let end = len.checked_add(bytes.len())?;
+        buf.get_mut(len..end)?.copy_from_slice(bytes);
+        len = end;
+        Some(())
+    };
+    push_bytes(pkg.as_bytes())?;
+    for seg in fqn.class_path.iter() {
+        push_bytes(b".")?;
+        push_bytes(seg.as_bytes())?;
+    }
+    let jvm = std::str::from_utf8(buf.get(..len)?).ok()?;
     // The package is the leading lowercase segments; a nested class such as
     // `Map.Entry` keeps its outer class in the name.
-    let kotlin = vlie_def::kotlin_mapped_name(&jvm)?;
+    let kotlin = vlie_def::kotlin_mapped_name(jvm)?;
     let class_start = kotlin
         .split('.')
         .take_while(|seg| !seg.starts_with(char::is_uppercase))
         .map(|seg| seg.len() + 1)
         .sum::<usize>();
-    let (package, name) = kotlin.split_at(class_start.checked_sub(1)?);
-    let name = name.strip_prefix('.')?;
+    let split = class_start.checked_sub(1)?;
+    let package = kotlin.get(..split)?;
+    let name = kotlin.get(split..)?.strip_prefix('.')?;
     vlie_def::resolve_type_id_from(ctx.db, ctx.file, package, name)
 }
 
@@ -597,4 +680,59 @@ fn declares_function(ctx: &InferenceContext<'_>, kotlin_type: TypeId<'_>, name: 
         )
         .iter()
         .any(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::ItemLoc;
+    use vlie_hir::FunctionLoc;
+    use vlie_resolve::import_map::file_import_map;
+    use vlie_salsa::TestDb;
+    use vlie_types::PrimitiveType;
+
+    use super::*;
+
+    #[test]
+    fn same_type_handles_deeply_nested_applied_and_array_types_without_overflow() {
+        let (mut fixture, sf) = TestDb::single_kotlin("class Box<T>\nfun f() {}");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let func = FunctionLoc::of_member(db, sf.file_id(db), ItemLoc::top_level(1), 0);
+        let body = vlie_hir::function_body(db, func);
+        let imports = file_import_map(db, sf);
+        let ctx = InferenceContext::new(db, func, body, imports);
+        let box_id = vlie_def::resolve_type_id(db, "", "Box").expect("Box resolves");
+
+        let mut applied_a = Type::new_primitive(db, PrimitiveType::Int);
+        let mut applied_b = Type::new_primitive(db, PrimitiveType::Long);
+        let mut array_a = Type::new_primitive(db, PrimitiveType::Int);
+        let mut array_b = Type::new_primitive(db, PrimitiveType::Long);
+        for _ in 0..200 {
+            applied_a = Type::new(
+                db,
+                TypeKind::Applied {
+                    base: box_id,
+                    args: Box::new([TypeArg::Invariant(applied_a)]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+            applied_b = Type::new(
+                db,
+                TypeKind::Applied {
+                    base: box_id,
+                    args: Box::new([TypeArg::Invariant(applied_b)]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+            array_a = Type::new(db, TypeKind::Array(array_a), Nullability::NotNull);
+            array_b = Type::new(db, TypeKind::Array(array_b), Nullability::NotNull);
+        }
+
+        assert!(same_type(&ctx, applied_a, applied_a));
+        assert!(same_type(&ctx, array_a, array_a));
+        assert!(!same_type(&ctx, applied_a, applied_b));
+        assert!(!same_type(&ctx, array_a, array_b));
+    }
 }

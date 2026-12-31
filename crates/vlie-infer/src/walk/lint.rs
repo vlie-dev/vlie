@@ -65,7 +65,7 @@ pub(crate) fn check_lints(ctx: &mut InferenceContext<'_>) {
     let generic_array = enabled(ctx, DiagnosticKind::UncheckedGenericArrayCreation);
     let unchecked_invocation = enabled(ctx, DiagnosticKind::UncheckedMethodInvocation);
     let unchecked_field = enabled(ctx, DiagnosticKind::UncheckedAssignToField);
-    let raw_type = ctx.check_enabled(DiagnosticKind::RawTypeUse);
+    let raw_type = enabled(ctx, DiagnosticKind::RawTypeUse);
     let mut found = Vec::new();
     if enabled(ctx, DiagnosticKind::RedundantDiamondArguments) {
         redundant_diamond_arguments(ctx, &mut found);
@@ -268,7 +268,6 @@ fn raw_method_ref_qualifiers<'db>(ctx: &InferenceContext<'db>, found: &mut Vec<D
         .collect();
     refs.sort_by_key(|&id| ctx.expr_diagnostic_range(id).start());
     for id in refs {
-        vlie_common::counters::record_check(DiagnosticKind::RawTypeUse);
         let Expr::MethodRef {
             receiver: Some(qualifier),
             ..
@@ -350,24 +349,38 @@ fn raw_type_arguments<'db>(
     outermost: bool,
     out: &mut Vec<vlie_salsa::TypeId<'db>>,
 ) {
-    let TypeKind::Applied { base, args, .. } = ty.kind(ctx.db) else {
-        return;
-    };
-    let is_class = base.is(ctx.db, vlie_salsa::WellKnownType::JavaLangClass);
-    for arg in args.iter() {
-        let (t, checked) = match arg {
-            vlie_types::TypeArg::Invariant(t) => (*t, !(outermost && is_class)),
-            vlie_types::TypeArg::Covariant(t) | vlie_types::TypeArg::Contravariant(t) => (*t, true),
-            _ => continue,
-        };
-        if checked
-            && is_raw(ctx, t)
-            && let TypeKind::Applied { base, .. } = t.kind(ctx.db)
-            && !out.contains(base)
+    const MAX_DEPTH: usize = 64;
+    let mut visited = FxHashSet::default();
+    let mut seen_bases = FxHashSet::default();
+    let mut work = vec![(ty, outermost, false, 0usize)];
+    while let Some((current, is_outermost, check_raw, depth)) = work.pop() {
+        if depth >= MAX_DEPTH {
+            continue;
+        }
+        if check_raw
+            && is_raw(ctx, current)
+            && let TypeKind::Applied { base, .. } = current.kind(ctx.db)
+            && seen_bases.insert(*base)
         {
             out.push(*base);
         }
-        raw_type_arguments(ctx, t, false, out);
+        if !visited.insert((current, is_outermost)) {
+            continue;
+        }
+        let TypeKind::Applied { base, args, .. } = current.kind(ctx.db) else {
+            continue;
+        };
+        let is_class = base.is(ctx.db, vlie_salsa::WellKnownType::JavaLangClass);
+        for arg in args.iter().rev() {
+            let (t, checked) = match arg {
+                vlie_types::TypeArg::Invariant(t) => (*t, !(is_outermost && is_class)),
+                vlie_types::TypeArg::Covariant(t) | vlie_types::TypeArg::Contravariant(t) => {
+                    (*t, true)
+                }
+                _ => continue,
+            };
+            work.push((t, false, checked, depth + 1));
+        }
     }
 }
 
@@ -443,9 +456,21 @@ fn unsafe_varargs_parameter_uses<'db>(ctx: &InferenceContext<'db>, found: &mut V
                 }
             }
             Expr::Call { args, .. } | Expr::New { args, .. } => {
+                let mut results = Vec::new();
                 for (index, &arg) in args.iter().enumerate() {
-                    if argument_converts_varargs(ctx, id, index) {
-                        converted(arg, &mut sites);
+                    results.clear();
+                    conversion_results(body, arg, &mut results);
+                    if results.iter().any(|&r| names_binding(ctx, r, binding))
+                        && argument_converts_varargs(ctx, id, index)
+                    {
+                        for &result in &results {
+                            if names_binding(ctx, result, binding) {
+                                let at = value_site(ctx, result);
+                                if !at.is_empty() {
+                                    sites.push(at);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -577,25 +602,27 @@ fn conversion_results<'db>(
     value: ExprId<'db>,
     out: &mut Vec<ExprId<'db>>,
 ) {
-    match &body.exprs[value] {
-        Expr::If {
-            then_branch,
-            else_branch: Some(else_branch),
-            ..
-        } => {
-            conversion_results(body, *then_branch, out);
-            conversion_results(body, *else_branch, out);
-        }
-        Expr::Match {
-            arms,
-            is_expression: true,
-            ..
-        } => {
-            for result in crate::context::switch_results(body, arms) {
-                conversion_results(body, result, out);
+    let mut work = vec![value];
+    while let Some(current) = work.pop() {
+        match &body.exprs[current] {
+            Expr::If {
+                then_branch,
+                else_branch: Some(else_branch),
+                ..
+            } => {
+                work.push(*else_branch);
+                work.push(*then_branch);
             }
+            Expr::Match {
+                arms,
+                is_expression: true,
+                ..
+            } => {
+                let results = crate::context::switch_results(body, arms);
+                work.extend(results.into_iter().rev());
+            }
+            _ => out.push(current),
         }
-        _ => out.push(value),
     }
 }
 
@@ -921,48 +948,50 @@ fn unchecked_assignments<'db>(
     value: ExprId<'db>,
     to: vlie_types::Type<'db>,
 ) {
-    match &ctx.bwsm.body.exprs[value] {
-        Expr::If {
-            then_branch,
-            else_branch: Some(else_branch),
-            ..
-        } => {
-            unchecked_assignments(ctx, out, *then_branch, to);
-            unchecked_assignments(ctx, out, *else_branch, to);
-            return;
-        }
-        Expr::Match {
-            arms,
-            is_expression: true,
-            ..
-        } => {
-            for result in crate::context::switch_results(&ctx.bwsm.body, arms) {
-                unchecked_assignments(ctx, out, result, to);
+    let mut work = vec![value];
+    while let Some(current) = work.pop() {
+        match &ctx.bwsm.body.exprs[current] {
+            Expr::If {
+                then_branch,
+                else_branch: Some(else_branch),
+                ..
+            } => {
+                work.push(*else_branch);
+                work.push(*then_branch);
+                continue;
             }
-            return;
+            Expr::Match {
+                arms,
+                is_expression: true,
+                ..
+            } => {
+                let results = crate::context::switch_results(&ctx.bwsm.body, arms);
+                work.extend(results.into_iter().rev());
+                continue;
+            }
+            _ => {}
         }
-        _ => {}
-    }
-    // A lambda argument's result expression whose unchecked conversion is
-    // accounted for by its enclosing invocation (`J09017`, JLS §15.12.2.6)
-    // or by a propagated nested invocation does not emit a separate `J09011`
-    // on the lambda body result.
-    if let Some(&enclosing_call) = ctx.invocation_lambda_results.get(&value)
-        && (ctx
-            .in_progress
-            .invocations
-            .get(&enclosing_call)
-            .is_some_and(|i| i.is_unchecked())
-            || ctx.propagated_invocations.contains(&enclosing_call))
-    {
-        return;
-    }
-    if let InferTy::Resolved(from) = ctx.expr_ty(value)
-        && super::overload::unchecked_conversion(ctx, from, to)
-    {
-        let at = value_site(ctx, value);
-        if !at.is_empty() {
-            out.push(Diagnostic::new(DiagnosticKind::UncheckedAssignment, at));
+        // A lambda argument's result expression whose unchecked conversion is
+        // accounted for by its enclosing invocation (`J09017`, JLS §15.12.2.6)
+        // or by a propagated nested invocation does not emit a separate `J09011`
+        // on the lambda body result.
+        if let Some(&enclosing_call) = ctx.invocation_lambda_results.get(&current)
+            && (ctx
+                .in_progress
+                .invocations
+                .get(&enclosing_call)
+                .is_some_and(|i| i.is_unchecked())
+                || ctx.propagated_invocations.contains(&enclosing_call))
+        {
+            continue;
+        }
+        if let InferTy::Resolved(from) = ctx.expr_ty(current)
+            && super::overload::unchecked_conversion(ctx, from, to)
+        {
+            let at = value_site(ctx, current);
+            if !at.is_empty() {
+                out.push(Diagnostic::new(DiagnosticKind::UncheckedAssignment, at));
+            }
         }
     }
 }
@@ -1202,11 +1231,12 @@ fn redundant_method_type_arguments<'db>(ctx: &InferenceContext<'db>, found: &mut
                         redundant = false;
                         break;
                     };
-                    if poly {
-                        redundant = false;
-                        break;
-                    }
-                    if explicit.get(i).is_none_or(|&e| strip(e) != strip(arg_ty)) {
+                    if poly
+                        || arg_ty.has_error(ctx.db)
+                        || explicit
+                            .get(i)
+                            .is_none_or(|&e| e.has_error(ctx.db) || strip(e) != strip(arg_ty))
+                    {
                         redundant = false;
                         break;
                     }
@@ -1442,36 +1472,63 @@ fn member_signature_refs<'db>(
 
 /// Whether `t`, or an array's element type, is parameterized.
 fn has_type_arguments(t: &vlie_def::TypeRef) -> bool {
-    match t.unannotated() {
-        vlie_def::TypeRef::Named {
-            type_args,
-            qualifier_args,
-            ..
-        } => !type_args.is_empty() || qualifier_args.iter().any(|a| !a.is_empty()),
-        vlie_def::TypeRef::Array { element, .. } => has_type_arguments(element),
-        _ => false,
+    const MAX_DEPTH: usize = 64;
+    let mut current = t;
+    for _ in 0..MAX_DEPTH {
+        match current.unannotated() {
+            vlie_def::TypeRef::Named {
+                type_args,
+                qualifier_args,
+                ..
+            } => return !type_args.is_empty() || qualifier_args.iter().any(|a| !a.is_empty()),
+            vlie_def::TypeRef::Array { element, .. } => current = element,
+            _ => return false,
+        }
     }
+    false
 }
 
 fn names_variable(t: &vlie_def::TypeRef, variables: &[vlie_def::Name]) -> bool {
     use vlie_def::TypeRef as T;
-    match t {
-        T::Named {
-            qualifier,
-            name,
-            type_args,
-            ..
-        } => {
-            (qualifier.is_empty() && variables.contains(name))
-                || type_args.iter().any(|a| names_variable(a, variables))
+    const MAX_DEPTH: usize = 64;
+    let mut work = vec![(t, 0usize)];
+    while let Some((current, depth)) = work.pop() {
+        if depth >= MAX_DEPTH {
+            continue;
         }
-        T::TypeVariable { name, .. } => variables.contains(name),
-        T::Array { element, .. } => names_variable(element, variables),
-        T::Wildcard {
-            bound: Some((_, b)),
-        } => names_variable(b, variables),
-        _ => false,
+        match current.unannotated() {
+            T::Named {
+                qualifier,
+                name,
+                type_args,
+                qualifier_args,
+                ..
+            } => {
+                if qualifier.is_empty() && variables.contains(name) {
+                    return true;
+                }
+                for a in type_args.iter() {
+                    work.push((a, depth + 1));
+                }
+                for qa in qualifier_args.iter() {
+                    for a in qa.iter() {
+                        work.push((a, depth + 1));
+                    }
+                }
+            }
+            T::TypeVariable { name, .. } => {
+                if variables.contains(name) {
+                    return true;
+                }
+            }
+            T::Array { element, .. } => work.push((element, depth + 1)),
+            T::Wildcard {
+                bound: Some((_, b)),
+            } => work.push((b, depth + 1)),
+            _ => {}
+        }
     }
+    false
 }
 
 /// Whether a member access reaches a static member through an expression
@@ -1654,8 +1711,9 @@ fn redundant_cast<'db>(
         InferTy::Resolved(from) => {
             // A Java type has no nullness, so a `@Nullable` type argument
             // names the same type (`Types.isSameType`).
-            !matches!(from.kind(ctx.db), TypeKind::Error | TypeKind::Never)
-                && !matches!(target.kind(ctx.db), TypeKind::Error)
+            !matches!(from.kind(ctx.db), TypeKind::Never)
+                && !from.has_error(ctx.db)
+                && !target.has_error(ctx.db)
                 && (from.kind(ctx.db) == target.kind(ctx.db)
                     || crate::castability::same(ctx.db, from, target))
         }
@@ -1779,5 +1837,150 @@ fn primitive_name(p: PrimitiveType) -> &'static str {
         P::Long => "long",
         P::Float => "float",
         P::Double => "double",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    fn enable_kinds(db: &mut TestDb, kinds: &[DiagnosticKind]) {
+        let config = vlie_salsa::DiagnosticsConfig::new(
+            db.db(),
+            Default::default(),
+            Default::default(),
+            kinds
+                .iter()
+                .map(|kind| (kind.code().to_string(), kind.default_severity()))
+                .collect(),
+            Default::default(),
+            true,
+            None,
+            None,
+        );
+        db.db_mut().set_diagnostics_config(config);
+    }
+
+    fn add_java_lang_stubs(db: &mut TestDb) {
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public final class String {}");
+    }
+
+    #[test]
+    fn cast_with_unknown_type_argument_does_not_emit_redundant_cast() {
+        let (mut db, sf) = TestDb::single_java(
+            "
+            interface List<E> {}
+            class Use {
+                void test(List<Unknown> listOfUnknown) {
+                    List<Unknown> x = (List<Unknown>) listOfUnknown;
+                }
+            }
+            ",
+        );
+        add_java_lang_stubs(&mut db);
+        enable_kinds(&mut db, &[DiagnosticKind::RedundantCast]);
+        db.seal_workspace();
+        let diags: Vec<_> = crate::type_diagnostics(db.db(), sf)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::RedundantCast)
+            .cloned()
+            .collect();
+        assert!(
+            diags.is_empty(),
+            "cast involving unresolved type argument must not emit RedundantCast or leak <error>: {diags:?}"
+        );
+    }
+
+    #[test]
+    fn raw_call_with_annotated_type_variable_parameter_emits_unchecked_call() {
+        let (mut db, sf) = TestDb::single_java(
+            "
+            @interface Nullable {}
+            class Box<E> {
+                void add(@Nullable E e) {}
+            }
+            class Use {
+                void test(Box raw) {
+                    raw.add(null);
+                }
+            }
+            ",
+        );
+        add_java_lang_stubs(&mut db);
+        enable_kinds(&mut db, &[DiagnosticKind::UncheckedCallOnRawType]);
+        db.seal_workspace();
+        let diags: Vec<_> = crate::type_diagnostics(db.db(), sf)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::UncheckedCallOnRawType)
+            .cloned()
+            .collect();
+        assert_eq!(
+            diags.len(),
+            1,
+            "raw call to void add(@Nullable E e) must emit J09013: {diags:?}"
+        );
+        let annotated = vlie_def::TypeRef::Annotated {
+            annotations: Box::new([vlie_def::Annotation {
+                qualifier: None,
+                name: vlie_def::Name::new("Nullable"),
+                arguments: Box::new([]),
+                use_site: None,
+            }]),
+            outward: 0,
+            inner: Box::new(vlie_def::TypeRef::named([], vlie_def::Name::new("E"))),
+        };
+        assert!(names_variable(&annotated, &[vlie_def::Name::new("E")]));
+    }
+
+    #[test]
+    fn deeply_nested_ternary_chain_does_not_overflow_stack() {
+        let depth = 300;
+        let mut expr = String::from("raw");
+        for _ in 0..depth {
+            expr = format!("(b ? raw : {expr})");
+        }
+        let source = format!(
+            "
+            class Box<T> {{}}
+            class Use {{
+                void test(boolean b, Box raw) {{
+                    Box<String> out = {expr};
+                }}
+            }}
+            "
+        );
+        let (db, sf) = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let (mut db, sf) = TestDb::single_java(&source);
+                add_java_lang_stubs(&mut db);
+                enable_kinds(&mut db, &[DiagnosticKind::UncheckedAssignment]);
+                db.seal_workspace();
+                for func in vlie_hir::file_functions(db.db(), sf) {
+                    let _ = vlie_hir::function_body(db.db(), func);
+                }
+                (db, sf)
+            })
+            .expect("spawn warm thread")
+            .join()
+            .expect("join warm thread");
+
+        std::thread::Builder::new()
+            .name("deep-ternary-lint".into())
+            .stack_size(4 * 1024 * 1024)
+            .spawn(move || {
+                let diags = crate::type_diagnostics(db.db(), sf);
+                assert!(
+                    diags
+                        .iter()
+                        .any(|d| d.kind == DiagnosticKind::UncheckedAssignment),
+                    "expected UncheckedAssignment diagnostics from ternary chain: {diags:?}"
+                );
+            })
+            .expect("spawn inference thread")
+            .join()
+            .expect("deep ternary chain should not overflow stack");
     }
 }

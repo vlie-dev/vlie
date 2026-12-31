@@ -173,10 +173,125 @@ fn close_preserves_infer_var_nullability_and_traverses_flexible_and_alias() {
         &mut Closing::default(),
     );
     assert!(!closed_dag.has_infer_var(db));
-    assert!(super::is_denotable(
+    assert!(super::is_denotable(db, &sess, sess.var_type(db, beta)));
+}
+
+#[test]
+fn close_preserves_nullability_on_nullable_capture() {
+    let (db, file) = mutual_db();
+    let db = db.db();
+    let captures = MutualCaptures::at(db, file, CaptureSite::Receiver);
+    let box_id = vlie_def::resolve_type_id_from(db, file.file_id(db), "", "Box").expect("Box");
+    let box_ty = captures.applied("Box", []);
+    let cap_nullable = Type::new(
         db,
-        &sess,
-        sess.var_type(db, beta),
-        &mut Vec::new()
-    ));
+        TypeKind::Captured {
+            owner: box_id,
+            index: 0,
+            upper: box_ty,
+            lower: None,
+            site: CaptureSite::Argument(0),
+            siblings: Box::default(),
+        },
+        Nullability::Nullable,
+    );
+    let closed_ty = closed(db, &captures, &[], cap_nullable);
+    assert_eq!(
+        closed_ty.nullability(db),
+        Nullability::Nullable,
+        "closing a nullable capture CAP? must preserve Nullable"
+    );
+}
+
+#[test]
+fn as_function_type_matches_plain_function_against_extension_sam() {
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+        "class A
+         class B
+         class C
+         fun interface ExtSam<X, Y, Z> {
+             fun X.apply(y: Y): Z
+         }
+         fun test() {}",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let func = vlie_hir::file_functions(db, sf)
+        .last()
+        .copied()
+        .expect("test function");
+    let bwsm = vlie_hir::function_body(db, func);
+    let fim = vlie_resolve::import_map::file_import_map(db, sf);
+    let ctx = InferenceContext::new(db, func, bwsm, fim);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let a = Type::new(
+        db,
+        TypeKind::Applied {
+            base: lookup("A"),
+            args: Box::default(),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let b = Type::new(
+        db,
+        TypeKind::Applied {
+            base: lookup("B"),
+            args: Box::default(),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let c = Type::new(
+        db,
+        TypeKind::Applied {
+            base: lookup("C"),
+            args: Box::default(),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let ext_sam = Type::new(
+        db,
+        TypeKind::Applied {
+            base: lookup("ExtSam"),
+            args: Box::new([
+                TypeArg::Invariant(a),
+                TypeArg::Invariant(b),
+                TypeArg::Invariant(c),
+            ]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let plain_fn = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([a, b]),
+            ret: c,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+
+    let converted = super::as_function_type(&ctx, ext_sam, plain_fn);
+    assert!(
+        matches!(
+            converted.kind(db),
+            TypeKind::Function {
+                receiver: Some(r),
+                params,
+                ret,
+                ..
+            } if *r == a && params.as_ref() == [b] && *ret == c
+        ),
+        "expected ExtSam<A, B, C> to convert to A.(B) -> C against (A, B) -> C, got {converted:?}"
+    );
 }

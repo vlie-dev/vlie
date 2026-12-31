@@ -148,13 +148,15 @@ pub(super) fn check_solved_bounds<'db>(db: &'db dyn Db, sess: &mut InferenceSess
 /// Whether `ty` is or contains [`TypeKind::Error`] or an unresolved user class
 /// (`DeclOrigin::Error`), excluding synthetic Kotlin builtins such as
 /// `kotlin.Any` and `kotlin.Nothing` that carry no `.class` file of their own.
-pub(super) fn contains_unresolved_type<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+pub(crate) fn contains_unresolved_type<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
     if !ty.has_error(db) {
         return false;
     }
+    let mut visited = rustc_hash::FxHashSet::default();
     let mut work = vec![ty];
     while let Some(current) = work.pop() {
-        if !current.has_error(db) {
+        db.unwind_if_revision_cancelled();
+        if !current.has_error(db) || !visited.insert(current) {
             continue;
         }
         match current.kind(db) {
@@ -427,5 +429,43 @@ mod tests {
         );
         assert!(!sess.inconsistent);
         assert!(sess.declared_bound_violations.is_empty());
+    }
+
+    #[test]
+    fn contains_unresolved_type_handles_depth_28_diamond_dag() {
+        let mut db = TestDb::new();
+        let (_, file_id) = db.add_kotlin("class Pair<A, B>");
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, file_id);
+        let pair_id = vlie_def::workspace_type_index(db)
+            .lookup("", "Pair")
+            .first()
+            .copied()
+            .expect("Pair declared");
+        let any = crate::kotlin_view::builtin(db, view, "Any");
+
+        let mut dag = any;
+        for _ in 0..28 {
+            dag = applied(
+                db,
+                pair_id,
+                vec![TypeArg::Invariant(dag), TypeArg::Invariant(dag)],
+            );
+        }
+        assert!(
+            !super::contains_unresolved_type(db, dag),
+            "depth-28 diamond DAG of kotlin.Any must not be flagged unresolved"
+        );
+
+        let mut err_dag = Type::new_error(db);
+        for _ in 0..28 {
+            err_dag = applied(
+                db,
+                pair_id,
+                vec![TypeArg::Invariant(err_dag), TypeArg::Invariant(err_dag)],
+            );
+        }
+        assert!(super::contains_unresolved_type(db, err_dag));
     }
 }

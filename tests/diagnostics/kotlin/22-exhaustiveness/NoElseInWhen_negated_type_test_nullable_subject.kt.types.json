@@ -1,0 +1,20 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"4c10a9073618f94d",
+"files":["NoElseInWhen_negated_type_test_nullable_subject.kt"],
+"records":[
+["5:24-8:2","e","kotlin.Int!"],
+["5:24-8:2","x","kotlin.Int!"],
+["5:30-31","e","Base?"],
+["6:5-13","e","Base?"],
+["6:5-13","e","kotlin.Boolean!"],
+["6:17-18","e","kotlin.Int!"],
+["7:5-11","e","Base!"],
+["7:15-16","e","kotlin.Int!"]
+],
+"known_differences":[
+["6:5-13","e",["Base?","kotlin.Boolean!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."],
+["7:5-11","e",["Base!"],[],3784,"The attributed result or source role of a statement/lowered control-flow expression differs; retain the real Unit/bottom/value observation according to its source construct."]
+]
+}

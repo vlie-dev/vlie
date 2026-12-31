@@ -49,7 +49,9 @@ pub(crate) fn equal_type_facts<'db>(
     let known = |operand| {
         ctx.table
             .peek_resolved(&ctx.expr_ty(operand), ctx.db)
-            .filter(|ty| !ty.has_error(ctx.db) && !ty.has_infer_var(ctx.db))
+            .filter(|ty| {
+                !crate::infer::contains_unresolved_type(ctx.db, *ty) && !ty.has_infer_var(ctx.db)
+            })
     };
     let (Some(left), Some(right)) = (known(lhs), known(rhs)) else {
         return none();
@@ -69,17 +71,27 @@ pub(crate) fn equal_type_facts<'db>(
             || !checker_for(ctx.db, ctx.view, [own, other]).is_subtype(own, other)
     };
     let (mut of_left, mut of_right) = none();
-    if adds(left, right) {
+    let right_for_left = if excludes_null(ctx.db, ctx.view, left) {
+        crate::kotlin_view::non_null(ctx.db, ctx.view, right)
+    } else {
+        right
+    };
+    let left_for_right = if excludes_null(ctx.db, ctx.view, right) {
+        crate::kotlin_view::non_null(ctx.db, ctx.view, left)
+    } else {
+        left
+    };
+    if adds(left, right_for_left) {
         // The right operand can assign the place the left one read.
         let written = collect_assigned_targets(ctx, rhs);
         of_left.extend(
-            type_facts(ctx, lhs, right)
+            type_facts(ctx, lhs, right_for_left)
                 .into_iter()
                 .filter(|(target, _)| !written.iter().any(|w| target.is_within(w))),
         );
     }
-    if adds(right, left) {
-        of_right = type_facts(ctx, rhs, left);
+    if adds(right, left_for_right) {
+        of_right = type_facts(ctx, rhs, left_for_right);
     }
     (of_left, of_right)
 }
@@ -163,4 +175,53 @@ fn declares_equality<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>) -> bo
                 )
                 && redeclares_object_method(db, ctx.view, class, "equals", member.member_index)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_hir::{Expr, FunctionLoc};
+    use vlie_salsa::TestDb;
+    use vlie_types::Nullability;
+
+    #[test]
+    fn nullable_string_equal_to_non_null_any_narrows_any_to_non_null_string() {
+        let mut fixture = TestDb::new();
+        let (_, file) = fixture.add_kotlin(
+            "fun takeString(s: String) {}\n\
+             fun f(sNullable: String?, aAny: Any) {\n\
+                 if (sNullable == aAny) {\n\
+                     takeString(aAny)\n\
+                 }\n\
+             }\n",
+        );
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let func = FunctionLoc::of_member(db, file, vlie_def::ItemLoc::top_level(1), 0);
+        let bwsm = vlie_hir::function_body(db, func);
+        let result = crate::inference_cyclic(db, func);
+
+        assert!(
+            !result.diagnostics.iter().any(|d| matches!(
+                d.kind,
+                DiagnosticKind::KNullabilityMismatch | DiagnosticKind::KTypeMismatch
+            )),
+            "expected `sNullable == aAny` to narrow `aAny` to non-null `String`, got: {:?}",
+            result.diagnostics
+        );
+        let arg = bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(_, e)| match e {
+                Expr::Call {
+                    method_name, args, ..
+                } if method_name.as_str() == "takeString" => args.first().copied(),
+                _ => None,
+            })
+            .expect("argument to takeString");
+        let arg_ty = result.expr_types.get(arg).expect("inferred argument type");
+        assert_eq!(arg_ty.nullability(db), Nullability::NotNull);
+        assert_eq!(crate::TypePrinter::new(db).display_type(arg_ty), "String");
+    }
 }

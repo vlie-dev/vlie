@@ -132,8 +132,11 @@ Every code in this theme has `Error` severity and is non-configurable.
   those of its subclasses too, and `internal` the module and those that
   may read it: each source set it refines and the direct friends of
   each. A member function or property of a companion and a constructor
-  are checked alike, and a private top-level declaration of another file
-  is reported with that file's name, such as `'One.kt'`.
+  are checked alike — a direct creation call to a `protected`
+  constructor outside its declaring class and subclasses reports
+  `K04002`, while a supertype constructor call in a subclass or object
+  expression is allowed — and a private top-level declaration of another
+  file is reported with that file's name, such as `'One.kt'`.
 - A callable reference to a class constructor keeps its inaccessible
   declarations for access reporting when no visible callable candidate
   answers. This applies to unqualified references, nested constructors

@@ -35,7 +35,6 @@ pub(in crate::walk) struct KotlinCandidate<'db> {
     pub(super) adapted_callable_refs: bool,
     pub(super) violates_declared_bound: bool,
     pub(super) nullable_extension_receiver_mismatch: bool,
-    pub(super) postponed: super::PostponedAtoms,
 }
 
 impl<'db> KotlinCandidate<'db> {
@@ -123,7 +122,6 @@ impl<'db> KotlinCandidate<'db> {
             adapted_callable_refs: false,
             violates_declared_bound: false,
             nullable_extension_receiver_mismatch: false,
-            postponed: super::PostponedAtoms::of(ctx, args),
         }
     }
 
@@ -232,19 +230,23 @@ impl<'db> KotlinCandidate<'db> {
             rigid.insert(own.owner);
         }
         let mut checker = SubtypeChecker::with_rigid(db, ctx.view, rigid).with_flexible_platform();
-        if let (Some(a), Some(b)) = (self.dispatch_receiver, other.dispatch_receiver)
-            && self.effective_params == other.effective_params
-            && !checker.is_subtype(a, b)
-        {
-            return false;
-        }
         let (Some(a), Some(b)) = (
             self.specificity_params(compare_converted),
             other.specificity_params(compare_converted),
         ) else {
             return false;
         };
-        if self.equivalent_generic_parameters(ctx, other, a, b) {
+        if a.len() != b.len() {
+            return false;
+        }
+        let equivalent_generics = self.equivalent_generic_parameters(ctx, other, a, b);
+        if let (Some(recv_a), Some(recv_b)) = (self.dispatch_receiver, other.dispatch_receiver)
+            && (self.effective_params == other.effective_params || equivalent_generics)
+            && !checker.is_subtype(recv_a, recv_b)
+        {
+            return false;
+        }
+        if equivalent_generics {
             return true;
         }
         let receiver = match (self.extension_receiver, other.extension_receiver) {
@@ -277,13 +279,7 @@ fn platform_primitive_is_less_specific<'db>(
     {
         return false;
     }
-    match specific.kind(db) {
-        TypeKind::Flexible { lower, .. } => super::number_or_box(db, *lower).is_some(),
-        _ => {
-            specific.nullability(db) == Nullability::Unknown
-                && super::number_or_box(db, specific).is_some()
-        }
-    }
+    specific.nullability(db) == Nullability::Unknown && super::number_or_box(db, specific).is_some()
 }
 
 /// Compare Kotlin signature types, including declared extension receivers,
@@ -377,13 +373,15 @@ fn declaration_metadata<'db>(
         .and_then(|(owner, index)| vlie_hir::local_or_anon_member_method(ctx.db, owner, index));
     let source = crate::walk::extension::source_function(ctx, name)
         .or_else(|| local.as_ref().map(|function| (ctx.file, function)));
-    let member = owner
-        .zip(member_index)
-        .and_then(|(owner, index)| ctx.type_decl(owner).member(ctx.db, index));
-    let modifiers = source
-        .map(|(_, function)| function.modifiers)
-        .or_else(|| member.as_ref().map(|member| member.modifiers))
-        .unwrap_or_default();
+    let modifiers = if let Some((_, function)) = source {
+        function.modifiers
+    } else {
+        owner
+            .zip(member_index)
+            .and_then(|(owner, index)| ctx.type_decl(owner).member(ctx.db, index))
+            .map(|member| member.modifiers)
+            .unwrap_or_default()
+    };
     let dispatch_receiver = owner
         .filter(|&owner| {
             !ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
@@ -393,26 +391,34 @@ fn declaration_metadata<'db>(
             crate::supertypes::erased_class_type(ctx.db, ctx.view, owner, Nullability::NotNull)
         });
     let context_parameters = if let Some((file, function)) = source {
-        let imports = ctx
-            .db
-            .lookup_file(file)
-            .map(|file| vlie_resolve::file_import_map(ctx.db, file));
-        function
-            .context_params
-            .iter()
-            .map(|param| {
-                crate::context::resolve_type_ref_impl(
-                    ctx.db,
-                    imports.as_deref().unwrap_or(ctx.fim()),
-                    &param.type_ref,
-                )
-            })
-            .collect()
+        if function.context_params.is_empty() {
+            Vec::new()
+        } else {
+            let imports = (file != ctx.file)
+                .then(|| ctx.db.lookup_file(file))
+                .flatten()
+                .map(|file| vlie_resolve::file_import_map(ctx.db, file));
+            let fim = imports.as_deref().unwrap_or(ctx.fim());
+            function
+                .context_params
+                .iter()
+                .map(|param| crate::context::resolve_type_ref_impl(ctx.db, fim, &param.type_ref))
+                .collect()
+        }
     } else if let Some((owner, index)) = owner.zip(member_index) {
         ctx.type_decl(owner)
             .kotlin_context_parameter_types(index)
             .iter()
-            .map(|param| crate::context::resolve_type_ref_impl(ctx.db, ctx.fim(), param))
+            .map(|param| {
+                crate::context::resolve_classfile_type_ref(
+                    ctx.db,
+                    ctx.view,
+                    param,
+                    &[],
+                    owner,
+                    None,
+                )
+            })
             .collect()
     } else {
         Vec::new()

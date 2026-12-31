@@ -50,7 +50,12 @@ pub(super) fn receiver_bound_classes<'db>(
     ctx: &InferenceContext<'db>,
     actual: Type<'db>,
 ) -> ReceiverBounds<'db> {
-    if matches!(actual.kind(ctx.db), TypeKind::Applied { .. }) {
+    if let TypeKind::Applied { base, .. } = actual.kind(ctx.db) {
+        if matches!(base.origin(ctx.db), DeclOrigin::Error)
+            && !vlie_def::is_kotlin_builtin(base.fqn_ref(ctx.db))
+        {
+            return ReceiverBounds::Unresolved(SmallVec::new());
+        }
         return ReceiverBounds::Classes(smallvec![actual]);
     }
     let mut classes = SmallVec::new();
@@ -64,7 +69,15 @@ pub(super) fn receiver_bound_classes<'db>(
             continue;
         }
         match ty.kind(ctx.db) {
-            TypeKind::Applied { .. } => classes.push(ty),
+            TypeKind::Applied { base, .. } => {
+                if matches!(base.origin(ctx.db), DeclOrigin::Error)
+                    && !vlie_def::is_kotlin_builtin(base.fqn_ref(ctx.db))
+                {
+                    saw_unresolved = true;
+                } else {
+                    classes.push(ty);
+                }
+            }
             TypeKind::Alias { expansion, .. } => pending.push(*expansion),
             TypeKind::Flexible { lower, .. } => pending.push(*lower),
             TypeKind::Intersection(parts) => {
@@ -142,5 +155,83 @@ pub(super) fn has_incomplete_members<'db>(ctx: &InferenceContext<'db>, actual: T
         ReceiverBounds::Classes(classes) | ReceiverBounds::Open(classes) => classes
             .into_iter()
             .any(|class| !super::resolve::supertypes_fully_resolved(ctx, class)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_hir::FunctionLoc;
+    use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+    use vlie_types::{Nullability, Type, TypeKind};
+
+    use super::*;
+
+    #[test]
+    fn applied_with_error_origin_returns_unresolved() {
+        let mut fixture = TestDb::new();
+        let (sf, file) = fixture.add_kotlin("fun f() {}\n");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let func = FunctionLoc::of_member(db, file, vlie_def::ItemLoc::top_level(0), 0);
+        let bwsm = vlie_hir::function_body(db, func);
+        let fim = vlie_resolve::file_import_map(db, sf);
+        let ctx = InferenceContext::new(db, func, bwsm, fim);
+
+        let missing_id = TypeId::new(
+            db,
+            DeclOrigin::Error,
+            FqName::from_segments("p", &["Missing"]),
+        );
+        let missing_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: missing_id,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        // Fast path.
+        assert!(matches!(
+            receiver_bound_classes(&ctx, missing_ty),
+            ReceiverBounds::Unresolved(_)
+        ));
+        // Loop arm (wrapped in an alias).
+        let alias_id = TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::from_segments("p", &["MissingAlias"]),
+        );
+        let alias_ty = Type::new(
+            db,
+            TypeKind::Alias {
+                alias_id,
+                expansion: missing_ty,
+            },
+            Nullability::NotNull,
+        );
+        assert!(matches!(
+            receiver_bound_classes(&ctx, alias_ty),
+            ReceiverBounds::Unresolved(_)
+        ));
+        // Modeled Kotlin builtin without stdlib still resolves to `Classes`.
+        let string_id = TypeId::new(
+            db,
+            DeclOrigin::Error,
+            FqName::from_segments("kotlin", &["String"]),
+        );
+        let string_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: string_id,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        assert!(matches!(
+            receiver_bound_classes(&ctx, string_ty),
+            ReceiverBounds::Classes(_)
+        ));
     }
 }

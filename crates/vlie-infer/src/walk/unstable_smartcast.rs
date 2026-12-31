@@ -78,6 +78,11 @@ pub(super) fn results<'db>(ctx: &InferenceContext<'db>, root: ExprId<'db>) -> Ve
                 ..
             } => work.extend([*then_branch, *else_branch]),
             Expr::Match { arms, .. } => work.extend(arms.iter().map(|arm| arm.body)),
+            Expr::Try { body, catches, .. } => {
+                work.push(*body);
+                work.extend(catches.iter().map(|catch| catch.body));
+            }
+            Expr::Elvis { expr, fallback } => work.extend([*expr, *fallback]),
             _ => results.push(expr),
         }
     }
@@ -187,9 +192,49 @@ pub(super) fn settle_in_any_value<'db>(ctx: &mut InferenceContext<'db>, root: Ex
     }
 }
 
+/// Revert an unstable smart-cast receiver of a Kotlin safe call (`x?.f()`,
+/// `x?.p`) back to its declared type and drop its stability report before the
+/// selector resolves members or extensions on it.
+///
+/// kotlinc rejects unstable smart casts on safe-call receivers by typing the
+/// receiver at its declared nullable type: `if (p is String) p?.length` on
+/// `var p: Any?` resolves `length` on `Any` (`UNRESOLVED_REFERENCE`), while
+/// `var p: CharSequence?` resolves `CharSequence.length` cleanly with `p`
+/// typed as `CharSequence?`.
+pub(super) fn take_safe_call_receiver<'db>(ctx: &mut InferenceContext<'db>, receiver: ExprId<'db>) {
+    if is_settled(ctx) {
+        return;
+    }
+    let chain = same_value(ctx, receiver);
+    let read = chain.last().copied().unwrap_or(receiver);
+    if let Some(cast) = ctx.in_progress.unstable_smartcasts.remove(&read) {
+        ctx.smart_casts.remove(&read);
+        if ctx.record_lowering_facts {
+            ctx.smart_cast_declared_types.remove(&read);
+        }
+        for expr in chain {
+            ctx.in_progress
+                .record_expr(expr, InferTy::Resolved(cast.declared));
+        }
+        return;
+    }
+    if let Some(declared) = local_declared_type(ctx, read) {
+        take_local(ctx, read, declared);
+        ctx.smart_casts.remove(&read);
+        if ctx.record_lowering_facts {
+            ctx.smart_cast_declared_types.remove(&read);
+        }
+        for expr in chain {
+            ctx.in_progress
+                .record_expr(expr, InferTy::Resolved(declared));
+        }
+        return;
+    }
+    ctx.in_progress.unstable_type_tests.remove(&read);
+}
+
 /// Drop the reports of `root`, whose use takes null: `x?.y`, `x ?: y` and a
-/// branch beside one that is null. The smart cast of a local stays
-/// when it says more than that the value isn't null.
+/// branch beside one that is null.
 pub(super) fn settle_in_nullable_value<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
     if is_settled(ctx) {
         return;
@@ -224,15 +269,10 @@ pub(crate) enum Settled<'db> {
 fn takes_of<'db>(
     ctx: &InferenceContext<'db>,
     target: Type<'db>,
-) -> impl Fn(Type<'db>) -> bool + use<'db> {
-    let (db, view, sam) = (ctx.db, ctx.view, ctx.sam_rule());
-    move |ty| {
-        target.has_error(db)
-            || ty.has_error(db)
-            || SubtypeChecker::new(db, view)
-                .with_sam_rule(sam)
-                .is_assignable(ty, target)
-    }
+) -> impl FnMut(Type<'db>) -> bool + use<'db> {
+    let db = ctx.db;
+    let mut checker = SubtypeChecker::new(db, ctx.view).with_sam_rule(ctx.sam_rule());
+    move |ty| target.has_error(db) || ty.has_error(db) || checker.is_assignable(ty, target)
 }
 
 /// Settle `value`, which is given to a place of the type `target`: a
@@ -249,13 +289,12 @@ pub(crate) fn settle_for_target<'db>(
     if is_settled(ctx) {
         return Settled::AsRead;
     }
-    let takes = takes_of(ctx, target);
-    let needs = |declared: Type<'db>, narrowed: Type<'db>| !takes(declared) && takes(narrowed);
+    let mut takes = takes_of(ctx, target);
     let locals = local_reads(ctx, value);
     let mut given = (!locals.is_empty()).then(|| joined_declared_type(ctx, value));
     for (read, declared) in locals {
         let narrowed = ctx.in_progress.pending_local_smartcasts.get(&read);
-        if narrowed.is_some_and(|local| needs(declared, local.narrowed)) {
+        if narrowed.is_some_and(|local| !takes(declared) && takes(local.narrowed)) {
             given = None;
         } else {
             take_local(ctx, read, declared);
@@ -265,14 +304,15 @@ pub(crate) fn settle_for_target<'db>(
     let ty = arg_type(ctx, &ctx.expr_ty(read));
     if let Some(cast) = ctx.in_progress.unstable_smartcasts.get(&read) {
         let declared = cast.declared;
-        if needs(declared, ty) {
+        if !takes(declared) && takes(ty) {
             return Settled::AsRead;
         }
         take_member(ctx, read);
         return Settled::AsDeclared(declared);
     }
     if let Some(test) = ctx.in_progress.unstable_type_tests.remove(&read)
-        && needs(ty, test.narrowed)
+        && !takes(ty)
+        && takes(test.narrowed)
     {
         report(ctx, test.demands, |read| !takes(read.declared()));
         return Settled::Reported;
@@ -296,10 +336,10 @@ pub(super) fn report_needed<'db>(ctx: &mut InferenceContext<'db>, value: ExprId<
 fn report<'db>(
     ctx: &mut InferenceContext<'db>,
     demands: impl IntoIterator<Item = SmartcastDemand<'db>>,
-    needs: impl Fn(&SmartcastDemand<'db>) -> bool,
+    mut needs: impl FnMut(&SmartcastDemand<'db>) -> bool,
 ) {
     ctx.in_progress
-        .require_smartcasts(demands.into_iter().filter(needs));
+        .require_smartcasts(demands.into_iter().filter(|demand| needs(demand)));
 }
 
 /// The unstable smart cast of `receiver`, a value of the type `ty`, for a
@@ -480,7 +520,7 @@ pub(super) fn take_asserted<'db>(ctx: &mut InferenceContext<'db>, operand: ExprI
             .map(|expected| ctx.table.shallow_resolve(expected));
         let asserted = SmartcastDemand::Local(local);
         if let Some(InferTy::Resolved(expected)) = expected {
-            let takes = takes_of(ctx, expected);
+            let mut takes = takes_of(ctx, expected);
             let non_null = |ty| crate::kotlin_view::non_null(ctx.db, ctx.view, ty);
             if !takes(non_null(declared)) && takes(non_null(narrowed)) {
                 let asserted = asserted.non_null(ctx.db, ctx.view);
@@ -644,6 +684,9 @@ pub(super) fn search_known<'db, R>(
     known: &[Option<Type<'db>>],
     search: impl Fn(&[Option<Type<'db>>]) -> Option<R>,
 ) -> Option<R> {
+    if is_settled(ctx) {
+        return search(known);
+    }
     let unstable =
         |index: usize, ty: Type<'db>| Argument::of(ctx, *args.get(index)?, &InferTy::Resolved(ty));
     let types = |of: &dyn Fn(Argument<'db>) -> Type<'db>| -> Vec<_> {

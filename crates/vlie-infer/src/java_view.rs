@@ -8,12 +8,13 @@
 //! writes there: `Int` is `int`, `Int?` and a type argument `Int` are
 //! `Integer`, and `kotlin.collections.List` is `java.util.List`.
 
-use vlie_salsa::{Db, TypeId};
+use rustc_hash::FxHashMap;
+use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
 /// Where a type sits, which decides whether a Kotlin primitive is a JVM
 /// primitive or its wrapper.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 enum Position {
     /// A member's own type, which a non-null primitive keeps unboxed.
     Top,
@@ -28,9 +29,77 @@ pub(crate) fn kotlin_type_for_java<'db>(db: &'db dyn Db, ty: Type<'db>) -> Type<
 }
 
 fn convert<'db>(db: &'db dyn Db, ty: Type<'db>, position: Position) -> Type<'db> {
-    convert_node(db, ty, position, &|part, position| {
-        convert(db, part, position)
-    })
+    let mut memo: FxHashMap<(Type<'db>, Position), Type<'db>> = FxHashMap::default();
+    let mut stack: Vec<(Type<'db>, Position, bool)> = vec![(ty, position, false)];
+    while let Some((current, pos, ready)) = stack.pop() {
+        if memo.contains_key(&(current, pos)) {
+            continue;
+        }
+        if !ready {
+            stack.push((current, pos, true));
+            let mut push = |child: Type<'db>, child_pos: Position| {
+                if !memo.contains_key(&(child, child_pos)) {
+                    stack.push((child, child_pos, false));
+                }
+            };
+            push_children(db, current, pos, &mut push);
+            continue;
+        }
+        let converted = convert_node(db, current, pos, &|child, child_pos| {
+            memo.get(&(child, child_pos)).copied().unwrap_or(child)
+        });
+        memo.insert((current, pos), converted);
+    }
+    memo.get(&(ty, position)).copied().unwrap_or(ty)
+}
+
+fn push_children<'db>(
+    db: &'db dyn Db,
+    mut ty: Type<'db>,
+    pos: Position,
+    push: &mut impl FnMut(Type<'db>, Position),
+) {
+    while let TypeKind::Flexible { lower, .. } = ty.kind(db) {
+        ty = *lower;
+    }
+    match ty.kind(db) {
+        TypeKind::Applied { args, outer, .. } => {
+            if let Some(o) = outer {
+                push(*o, Position::Reference);
+            }
+            for arg in args.iter() {
+                if let Some(inner) = arg.inner() {
+                    push(inner, Position::Reference);
+                }
+            }
+        }
+        TypeKind::Array(element) if !matches!(element.kind(db), TypeKind::Primitive(_)) => {
+            push(*element, Position::Reference);
+        }
+        TypeKind::Alias { expansion, .. } => {
+            push(*expansion, pos);
+        }
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            ..
+        } => {
+            if let Some(r) = receiver {
+                push(*r, Position::Reference);
+            }
+            for &p in params.iter() {
+                push(p, Position::Reference);
+            }
+            push(*ret, Position::Reference);
+        }
+        TypeKind::Intersection(parts) => {
+            for &p in parts.iter() {
+                push(p, Position::Reference);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The outermost type of `ty`, a type argument or array element when
@@ -59,50 +128,100 @@ fn convert_node<'db>(
     let nullability = ty.nullability(db);
     match ty.kind(db) {
         TypeKind::Applied { base, args, outer } => {
-            let name = dotted(db, *base);
-            if name == "kotlin.Unit"
-                && position == Position::Top
-                && nullability == Nullability::NotNull
-            {
-                return Type::new_unit(db);
+            let kotlin_name = base
+                .fqn_ref(db)
+                .package
+                .starts_with("kotlin")
+                .then(|| dotted(db, *base));
+            if let Some(name) = kotlin_name.as_deref() {
+                if name == "kotlin.Unit"
+                    && position == Position::Top
+                    && nullability == Nullability::NotNull
+                {
+                    return Type::new_unit(db);
+                }
+                if let Some(primitive) = kotlin_primitive(name) {
+                    return if position == Position::Top && nullability != Nullability::Nullable {
+                        Type::new_primitive(db, primitive)
+                    } else {
+                        named(
+                            db,
+                            "java.lang",
+                            primitive_wrapper(primitive),
+                            Vec::new(),
+                            nullability,
+                        )
+                        .unwrap_or(ty)
+                    };
+                }
+                // `IntArray` and its siblings are the JVM's primitive arrays.
+                if let Some(element) = kotlin_primitive_array(name) {
+                    let element = Type::new_primitive(db, element);
+                    return Type::new(db, TypeKind::Array(element), nullability);
+                }
+                if name == "kotlin.Nothing" {
+                    return named(db, "java.lang", "Void", Vec::new(), nullability).unwrap_or(ty);
+                }
+                if name == "kotlin.Array" {
+                    match &args[..] {
+                        [TypeArg::Invariant(element) | TypeArg::Covariant(element)] => {
+                            let element = part(*element, Position::Reference);
+                            return Type::new(db, TypeKind::Array(element), nullability);
+                        }
+                        [TypeArg::Star | TypeArg::Contravariant(_)] => {
+                            let object = java_object(db, Nullability::Nullable);
+                            return Type::new(db, TypeKind::Array(object), nullability);
+                        }
+                        _ => {}
+                    }
+                }
             }
-            if let Some(primitive) = kotlin_primitive(&name) {
-                return if position == Position::Top && nullability != Nullability::Nullable {
-                    Type::new_primitive(db, primitive)
+            let mapped_base = if let Some(name) = kotlin_name.as_deref() {
+                let mapped = vlie_def::jvm_mapped_name(name, vlie_salsa::TargetPlatform::Jvm);
+                if mapped == name {
+                    *base
                 } else {
-                    named(
-                        db,
-                        "java.lang",
-                        primitive_wrapper(primitive),
-                        Vec::new(),
-                        nullability,
-                    )
-                    .unwrap_or(ty)
-                };
-            }
-            // `IntArray` and its siblings are the JVM's primitive arrays.
-            if let Some(element) = kotlin_primitive_array(&name) {
-                let element = Type::new_primitive(db, element);
-                return Type::new(db, TypeKind::Array(element), nullability);
-            }
-            if name == "kotlin.Nothing" {
-                return named(db, "java.lang", "Void", Vec::new(), nullability).unwrap_or(ty);
-            }
-            if name == "kotlin.Array"
-                && let [TypeArg::Invariant(element) | TypeArg::Covariant(element)] = &args[..]
-            {
-                let element = part(*element, Position::Reference);
-                return Type::new(db, TypeKind::Array(element), nullability);
-            }
-            let args: Box<[TypeArg<'db>]> = args.iter().map(|arg| argument(arg, part)).collect();
-            let outer = outer.map(|o| part(o, Position::Reference));
-            let mapped = vlie_def::jvm_mapped_name(&name, vlie_salsa::TargetPlatform::Jvm);
-            let base = if mapped == name {
-                *base
+                    jvm_class(db, mapped).unwrap_or(*base)
+                }
             } else {
-                jvm_class(db, mapped).unwrap_or(*base)
+                *base
             };
-            Type::new(db, TypeKind::Applied { base, args, outer }, nullability)
+            let mut changed = mapped_base != *base;
+            let mapped_outer = outer.map(|o| {
+                let next = part(o, Position::Reference);
+                if next != o {
+                    changed = true;
+                }
+                next
+            });
+            let mapped_args: Box<[TypeArg<'db>]> = if args.is_empty() {
+                if !changed {
+                    return ty;
+                }
+                Box::default()
+            } else {
+                let mut out = Vec::with_capacity(args.len());
+                for arg in args.iter() {
+                    let next = argument(arg, part);
+                    if next != *arg {
+                        changed = true;
+                    }
+                    out.push(next);
+                }
+                if !changed {
+                    return ty;
+                }
+                out.into_boxed_slice()
+            };
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: mapped_base,
+                    args: mapped_args,
+                    outer: mapped_outer,
+                },
+                nullability,
+            )
         }
         TypeKind::Primitive(primitive) if position == Position::Reference => named(
             db,
@@ -115,8 +234,12 @@ fn convert_node<'db>(
         // A primitive array is Java's own type, which keeps its element.
         TypeKind::Array(element) if matches!(element.kind(db), TypeKind::Primitive(_)) => ty,
         TypeKind::Array(element) => {
-            let element = part(*element, Position::Reference);
-            Type::new(db, TypeKind::Array(element), nullability)
+            let next = part(*element, Position::Reference);
+            if next == *element {
+                ty
+            } else {
+                Type::new(db, TypeKind::Array(next), nullability)
+            }
         }
         // `Nothing` and `Nothing?` are both `Void`, as kotlinc writes them.
         TypeKind::Never => named(db, "java.lang", "Void", Vec::new(), nullability).unwrap_or(ty),
@@ -124,19 +247,75 @@ fn convert_node<'db>(
             named(db, "kotlin", "Unit", Vec::new(), Nullability::NotNull).unwrap_or(ty)
         }
         TypeKind::Alias { expansion, .. } => part(*expansion, position),
+        TypeKind::Flexible { lower, .. } => {
+            let mut inner = *lower;
+            while let TypeKind::Flexible { lower, .. } = inner.kind(db) {
+                inner = *lower;
+            }
+            convert_node(db, inner, position, part).with_top_nullability(db, nullability)
+        }
+        TypeKind::Intersection(parts) => {
+            let mut changed = false;
+            let converted: Box<[Type<'db>]> = parts
+                .iter()
+                .map(|&p| {
+                    let next = part(p, Position::Reference);
+                    if next != p {
+                        changed = true;
+                    }
+                    next
+                })
+                .collect();
+            if changed {
+                Type::new(db, TypeKind::Intersection(converted), nullability)
+            } else {
+                ty
+            }
+        }
         TypeKind::Function {
             receiver,
             params,
             ret,
-            ..
+            suspend,
         } => {
-            let parts: Vec<TypeArg<'db>> = receiver
+            let arity = usize::from(receiver.is_some()) + params.len() + usize::from(*suspend);
+            let ret_ty = part(*ret, Position::Reference);
+            if arity >= 23 {
+                let jvm_ret = if *suspend {
+                    java_object(db, Nullability::Unknown)
+                } else {
+                    ret_ty
+                };
+                return named(
+                    db,
+                    "kotlin.jvm.functions",
+                    "FunctionN",
+                    vec![TypeArg::Invariant(jvm_ret)],
+                    nullability,
+                )
+                .unwrap_or(ty);
+            }
+            let mut parts: Vec<TypeArg<'db>> = receiver
                 .iter()
                 .chain(params.iter())
-                .chain(std::iter::once(ret))
                 .map(|each| TypeArg::Invariant(part(*each, Position::Reference)))
                 .collect();
-            let class = format!("Function{}", parts.len() - 1);
+            if *suspend {
+                let Some(continuation) = named(
+                    db,
+                    "kotlin.coroutines",
+                    "Continuation",
+                    vec![TypeArg::Contravariant(ret_ty)],
+                    Nullability::NotNull,
+                ) else {
+                    return ty;
+                };
+                parts.push(TypeArg::Invariant(continuation));
+                parts.push(TypeArg::Invariant(java_object(db, Nullability::Unknown)));
+            } else {
+                parts.push(TypeArg::Invariant(ret_ty));
+            }
+            let class = format!("Function{arity}");
             named(db, "kotlin.jvm.functions", &class, parts, nullability).unwrap_or(ty)
         }
         _ => ty,
@@ -177,6 +356,27 @@ fn named<'db>(
     ))
 }
 
+/// `java.lang.Object` resolved from the classpath, falling back to a synthetic
+/// identity when no JDK classpath is loaded.
+fn java_object<'db>(db: &'db dyn Db, nullability: Nullability) -> Type<'db> {
+    let base = vlie_def::resolve_type_id(db, "java.lang", "Object").unwrap_or_else(|| {
+        TypeId::new(
+            db,
+            DeclOrigin::Error,
+            FqName::from_segments("java.lang", &["Object"]),
+        )
+    });
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base,
+            args: Box::default(),
+            outer: None,
+        },
+        nullability,
+    )
+}
+
 /// The JVM class a mapped name names; `java.util.Map.Entry` is nested in
 /// `java.util.Map`.
 fn jvm_class<'db>(db: &'db dyn Db, mapped: &str) -> Option<TypeId<'db>> {
@@ -190,7 +390,7 @@ fn jvm_class<'db>(db: &'db dyn Db, mapped: &str) -> Option<TypeId<'db>> {
 }
 
 fn dotted(db: &dyn Db, tid: TypeId<'_>) -> String {
-    let fqn = tid.fqn(db);
+    let fqn = tid.fqn_ref(db);
     let class = fqn.class_path.join(".");
     if fqn.package.is_empty() {
         class
@@ -221,4 +421,151 @@ fn kotlin_primitive_array(name: &str) -> Option<PrimitiveType> {
 fn primitive_wrapper(primitive: PrimitiveType) -> &'static str {
     let boxed = primitive.boxed_class_name();
     boxed.rsplit('.').next().unwrap_or(boxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn flexible_java_reference_array_maps_to_jvm_array() {
+        let db = TestDb::new();
+        let db = db.db();
+        let array_id = TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::from_segments("kotlin", &["Array"]),
+        );
+        let string_id = TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::from_segments("kotlin", &["String"]),
+        );
+        let elem = Type::new(
+            db,
+            TypeKind::Applied {
+                base: string_id,
+                args: Box::default(),
+                outer: None,
+            },
+            Nullability::Unknown,
+        );
+        let lower = Type::new(
+            db,
+            TypeKind::Applied {
+                base: array_id,
+                args: Box::new([TypeArg::Invariant(elem)]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let upper = Type::new(
+            db,
+            TypeKind::Applied {
+                base: array_id,
+                args: Box::new([TypeArg::Covariant(elem)]),
+                outer: None,
+            },
+            Nullability::Nullable,
+        );
+        let flexible = Type::new(
+            db,
+            TypeKind::Flexible { lower, upper },
+            Nullability::Unknown,
+        );
+        let jvm = kotlin_type_for_java(db, flexible);
+        assert_eq!(jvm.nullability(db), Nullability::Unknown);
+        assert!(matches!(jvm.kind(db), TypeKind::Array(_)));
+    }
+
+    #[test]
+    fn kotlin_star_and_contravariant_arrays_map_to_object_array() {
+        let db = TestDb::new();
+        let db = db.db();
+        let array_id = TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::from_segments("kotlin", &["Array"]),
+        );
+        let string_id = TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::from_segments("kotlin", &["String"]),
+        );
+        let string_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: string_id,
+                args: Box::default(),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        for arg in [TypeArg::Star, TypeArg::Contravariant(string_ty)] {
+            let kt_array = Type::new(
+                db,
+                TypeKind::Applied {
+                    base: array_id,
+                    args: Box::new([arg]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+            let jvm = kotlin_type_for_java(db, kt_array);
+            let TypeKind::Array(elem) = jvm.kind(db) else {
+                panic!("expected JVM array, got {:?}", jvm.kind(db));
+            };
+            assert!(matches!(
+                elem.kind(db),
+                TypeKind::Applied { base, args, .. }
+                    if args.is_empty()
+                        && base.fqn_ref(db).package.as_str() == "java.lang"
+                        && base.fqn_ref(db).class_path[..] == ["Object"]
+            ));
+        }
+    }
+
+    #[test]
+    fn deep_nested_conversion_is_stack_safe() {
+        let db = TestDb::new();
+        let db = db.db();
+        let array_id = TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::from_segments("kotlin", &["Array"]),
+        );
+        let mut ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: TypeId::new(
+                    db,
+                    DeclOrigin::Bytecode,
+                    FqName::from_segments("kotlin", &["Int"]),
+                ),
+                args: Box::default(),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        const DEPTH: usize = 5_000;
+        for _ in 0..DEPTH {
+            ty = Type::new(
+                db,
+                TypeKind::Applied {
+                    base: array_id,
+                    args: Box::new([TypeArg::Invariant(ty)]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+        }
+        let mut jvm = kotlin_type_for_java(db, ty);
+        let mut dims = 0usize;
+        while let TypeKind::Array(inner) = jvm.kind(db) {
+            dims += 1;
+            jvm = *inner;
+        }
+        assert_eq!(dims, DEPTH);
+    }
 }

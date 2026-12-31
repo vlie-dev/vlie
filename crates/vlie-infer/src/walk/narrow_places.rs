@@ -158,7 +158,9 @@ fn declared_place_name<'db>(
         .filter(|member| {
             matches!(
                 member.kind,
-                vlie_def::MemberDeclKind::Property { .. } | vlie_def::MemberDeclKind::EnumConstant
+                vlie_def::MemberDeclKind::Property { .. }
+                    | vlie_def::MemberDeclKind::Field { .. }
+                    | vlie_def::MemberDeclKind::EnumConstant
             )
         })
         .map_or_else(
@@ -379,6 +381,34 @@ fn value_type<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Type<'db> 
     }
 }
 
+/// Effective receiver type of a property/field access on `receiver` targeting
+/// a member of `owner`, resolving a class qualifier to its companion value
+/// when the companion owns or inherits `owner`.
+fn field_receiver_type<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: ExprId<'db>,
+    owner: TypeId<'db>,
+) -> Type<'db> {
+    super::receivers::class_qualifier(ctx, receiver)
+        .and_then(|class| super::receivers::companion_value(ctx, class))
+        .filter(|companion| class_with_members_of(ctx, *companion, owner).is_some())
+        .unwrap_or_else(|| value_type(ctx, receiver))
+}
+
+fn binding_name<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: vlie_hir::FunctionLoc<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> smol_str::SmolStr {
+    if owner == ctx.func {
+        ctx.bwsm.body.bindings[binding].name.clone()
+    } else {
+        vlie_hir::function_body(ctx.db, owner).body.bindings[binding]
+            .name
+            .clone()
+    }
+}
+
 /// Judge the stability of the receiver chain `receiver` leading up to a leaf
 /// member `(leaf_owner, leaf_member, leaf_name)` (Kotlin specification,
 /// "Smart cast sink stability").
@@ -389,10 +419,7 @@ pub(super) fn receiver_chain_stability<'db>(
     leaf_member: u32,
     leaf_name: &smol_str::SmolStr,
 ) -> ChainStability {
-    let receiver_type = super::receivers::class_qualifier(ctx, receiver)
-        .and_then(|class| super::receivers::companion_value(ctx, class))
-        .filter(|companion| class_with_members_of(ctx, *companion, leaf_owner).is_some())
-        .unwrap_or_else(|| value_type(ctx, receiver));
+    let receiver_type = field_receiver_type(ctx, receiver, leaf_owner);
     let leaf =
         super::resolve::member_property_stability(ctx, leaf_owner, leaf_member, receiver_type);
     let body = &ctx.bwsm.body;
@@ -449,7 +476,7 @@ pub(super) fn receiver_chain_stability<'db>(
                     ctx,
                     owner,
                     member_index,
-                    value_type(ctx, *inner),
+                    field_receiver_type(ctx, *inner, owner),
                 ) {
                     Some(Ok(())) => {}
                     Some(Err(kind)) => {
@@ -464,10 +491,7 @@ pub(super) fn receiver_chain_stability<'db>(
                         if let Some((owner, binding)) = root_binding(ctx, &place)
                             && delegated_local(ctx, owner, binding)
                         {
-                            let name = vlie_hir::function_body(ctx.db, owner).body.bindings
-                                [binding]
-                                .name
-                                .clone();
+                            let name = binding_name(ctx, owner, binding);
                             first_err.get_or_insert((
                                 vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible,
                                 name,
@@ -478,13 +502,7 @@ pub(super) fn receiver_chain_stability<'db>(
                             if identity_unstable(ctx, node, target)
                                 && let Some((owner, binding)) = root_binding(ctx, target)
                             {
-                                let name = if owner == ctx.func {
-                                    ctx.bwsm.body.bindings[binding].name.clone()
-                                } else {
-                                    vlie_hir::function_body(ctx.db, owner).body.bindings[binding]
-                                        .name
-                                        .clone()
-                                };
+                                let name = binding_name(ctx, owner, binding);
                                 first_err.get_or_insert((vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible, name));
                                 break;
                             }

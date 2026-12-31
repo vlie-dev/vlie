@@ -10,7 +10,7 @@ use vlie_common::{
     JavaAnnotationKind, JavaAnnotationReportLevel, is_known_jsr305_qualifier_fqn,
     is_mutability_annotation_fqn,
 };
-use vlie_def::{Annotation, ClassItem, TypeRef};
+use vlie_def::{Annotation, TypeRef};
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{Nullability, TypeKind};
@@ -165,7 +165,7 @@ pub(super) fn apply_scope_annotations<'db>(
 }
 
 /// Resolve a Java source annotation usage to its `(Option<TypeId>, FQN)`.
-pub(super) fn resolve_annotation_target<'db>(
+fn resolve_annotation_target<'db>(
     ctx: &InferenceContext<'db>,
     owner_fim: &FileImportMap<'db>,
     ann: &Annotation,
@@ -233,8 +233,8 @@ pub(super) fn is_type_use_annotation<'db>(
     let Some((Some(tid), _)) = resolve_annotation_target(ctx, owner_fim, ann) else {
         return false;
     };
-    if let Some((fim, class)) = source_annotation_class(ctx, tid) {
-        return class.annotations.iter().any(|meta| {
+    if let Some((fim, annotations)) = source_annotation_annotations(ctx, tid) {
+        return annotations.iter().any(|meta| {
             resolve_annotation_target(ctx, &fim, meta)
                 .is_some_and(|(_, fqn)| fqn == "java.lang.annotation.Target")
                 && meta.arguments.iter().any(|arg| {
@@ -357,18 +357,18 @@ fn direct_nullability(fqn: &str, ann: &Annotation) -> Option<Nullability> {
     }
 }
 
-fn source_annotation_class<'db>(
+fn source_annotation_annotations<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
-) -> Option<(std::sync::Arc<FileImportMap<'db>>, &'db ClassItem)> {
+) -> Option<(std::sync::Arc<FileImportMap<'db>>, &'db [Annotation])> {
     let DeclOrigin::Source(file_id) = tid.origin(ctx.db) else {
         return None;
     };
     let sf = ctx.db.lookup_file(file_id)?;
     let tree = ctx.declarations(sf);
-    let cls = vlie_def::class_item_for_fqn(tree, &tid.fqn(ctx.db))?;
+    let annotations = &vlie_def::class_item_for_fqn(tree, &tid.fqn(ctx.db))?.annotations;
     let fim = vlie_resolve::file_import_map(ctx.db, sf);
-    Some((fim, cls))
+    Some((fim, annotations))
 }
 
 fn extract_under_migration<'db>(
@@ -401,10 +401,10 @@ fn resolve_custom_type_qualifier_nickname<'db>(
     tid: TypeId<'db>,
     fqn: &SmolStr,
 ) -> Option<ResolvedQualifier> {
-    let (fim, cls) = source_annotation_class(ctx, tid)?;
+    let (fim, annotations) = source_annotation_annotations(ctx, tid)?;
     let mut has_nickname = false;
     let mut nullability = None;
-    for meta in &cls.annotations {
+    for meta in annotations {
         let Some((_, meta_fqn)) = resolve_annotation_target(ctx, &fim, meta) else {
             continue;
         };
@@ -418,7 +418,7 @@ fn resolve_custom_type_qualifier_nickname<'db>(
         return None;
     }
     let nullability = nullability?;
-    let under_migration = extract_under_migration(ctx, &fim, &cls.annotations);
+    let under_migration = extract_under_migration(ctx, &fim, annotations);
     Some(ResolvedQualifier {
         nullability: Some(nullability),
         fqn: fqn.clone(),
@@ -432,10 +432,10 @@ fn resolve_custom_type_qualifier_default<'db>(
     tid: TypeId<'db>,
     fqn: &SmolStr,
 ) -> Option<(ResolvedQualifier, Vec<JavaTypeTarget>)> {
-    let (fim, cls) = source_annotation_class(ctx, tid)?;
+    let (fim, annotations) = source_annotation_annotations(ctx, tid)?;
     let mut targets = Vec::new();
     let mut nullability = None;
-    for meta in &cls.annotations {
+    for meta in annotations {
         let Some((meta_tid, meta_fqn)) = resolve_annotation_target(ctx, &fim, meta) else {
             continue;
         };
@@ -455,7 +455,7 @@ fn resolve_custom_type_qualifier_default<'db>(
         return None;
     }
     let nullability = nullability?;
-    let under_migration = extract_under_migration(ctx, &fim, &cls.annotations);
+    let under_migration = extract_under_migration(ctx, &fim, annotations);
     Some((
         ResolvedQualifier {
             nullability: Some(nullability),

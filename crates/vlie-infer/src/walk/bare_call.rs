@@ -95,12 +95,17 @@ pub(super) fn on_literal_receiver<'db>(
 ) -> Option<InferTy<'db>> {
     let takes = |name: &Reached<'db>| is_applicable(ctx, call, name);
     let receivers = literal_receivers(ctx, call.expr_id, call.method_name, &takes);
-    if fallback == ArityFallback::Refused
-        && has_low_priority_callee(ctx, call.expr_id, call.method_name, &receivers)
-    {
-        let ordinary = ArityFallback::OrdinaryOnly;
-        if let Some(result) = first_literal_receiver(ctx, call, &receivers, ordinary) {
+    if receivers.is_empty() {
+        return None;
+    }
+    if fallback == ArityFallback::Refused {
+        if let Some(result) =
+            first_literal_receiver(ctx, call, &receivers, ArityFallback::OrdinaryOnly)
+        {
             return Some(result);
+        }
+        if !has_low_priority_callee(ctx, call.expr_id, call.method_name, &receivers) {
+            return None;
         }
         let ordinary =
             |name: &Reached<'db>| is_applicable(ctx, call, name) && !has_low_priority(ctx, name);
@@ -215,10 +220,8 @@ pub(super) fn on_receivers<'db>(
             {
                 let outer =
                     crate::context::enclosing_type_of(ctx.db, ctx.view, nested, Some(class), None);
-                if super::call::kotlin_constructors(ctx, nested, outer)
-                    .into_iter()
-                    .any(|candidate| takes_arguments(ctx, call, candidate))
-                {
+                let ctors = super::call::kotlin_constructors(ctx, nested, outer);
+                if any_takes_arguments(ctx, call, ctors) {
                     return Some(super::call::infer_constructor_call(ctx, call, nested, None));
                 }
             }
@@ -261,10 +264,23 @@ pub(super) fn callees<'db>(
     // before an extension function of its name. For ordinary local calls,
     // applicable functions precede the value's implicit invoke.
     let function = |name: &Reached<'db>| super::call::is_local_function_declaration(ctx, name);
-    if let Some(value) = named.iter().find(|name| {
-        is_local(name) && !function(name) && applies(name)
-            && matches!(super::call::value_callee_type(ctx, call.expr_id, name), Some(InferTy::Resolved(ty)) if matches!(ty.kind(ctx.db), TypeKind::Function { receiver: Some(_), .. }))
-    }).cloned() {
+    if let Some(value) = named
+        .iter()
+        .find(|name| {
+            is_local(name)
+                && !function(name)
+                && applies(name)
+                && matches!(
+                    super::call::value_callee_type(ctx, call.expr_id, name),
+                    Some(InferTy::Resolved(ty))
+                        if matches!(
+                            super::invoke::unwrap_callable_type(ctx.db, ty).kind(ctx.db),
+                            TypeKind::Function { receiver: Some(_), .. }
+                        )
+                )
+        })
+        .cloned()
+    {
         named.retain(|name| *name == value);
     } else if named.iter().any(|name| function(name) && applies(name)) {
         named.retain(|name| !is_local(name) || function(name));
@@ -520,7 +536,10 @@ pub(super) fn property_candidates<'db>(
         return PropertyCandidates::default();
     };
     let on = CalledOn::Implicit(receiver.id);
-    let value = super::resolve::member_callee_type(ctx, expr, on, value);
+    let value = super::invoke::unwrap_callable_type(
+        ctx.db,
+        super::resolve::member_callee_type(ctx, expr, on, value),
+    );
     if !matches!(value.kind(ctx.db), TypeKind::Function { .. }) {
         let members = invoke_candidates(ctx, expr, value, args);
         if !members.is_empty() {
@@ -568,6 +587,7 @@ fn function_value_forms<'db>(
     name: &ResolvedName<'db>,
     ty: Type<'db>,
 ) -> Vec<Candidate<'db>> {
+    let ty = super::invoke::unwrap_callable_type(ctx.db, ty);
     let Some(written) = Candidate::function_value(ctx, name, ty) else {
         return Vec::new();
     };
@@ -801,11 +821,12 @@ pub(super) fn extend_navigation_candidates<'db>(
     name: &str,
     candidates: &mut Vec<ResolvedName<'db>>,
 ) {
+    let mut seen: rustc_hash::FxHashSet<ResolvedName<'db>> = candidates.iter().cloned().collect();
     let receiver_type = receiver.map(|r| super::overload::arg_type(ctx, &ctx.expr_ty(r)));
     loop {
         ctx.db.unwind_if_revision_cancelled();
         let layer = in_scope(ctx, expr, name, &|candidate| {
-            !candidates.contains(&candidate.name)
+            !seen.contains(&candidate.name)
                 && Candidate::of(ctx, candidate, Site::ImplicitSelf).is_some()
                 && match receiver_type {
                     Some(receiver) => {
@@ -818,7 +839,11 @@ pub(super) fn extend_navigation_candidates<'db>(
         if layer.is_empty() {
             break;
         }
-        candidates.extend(declarations(&layer));
+        for reached in layer {
+            if seen.insert(reached.name.clone()) {
+                candidates.push(reached.name);
+            }
+        }
     }
 }
 
@@ -838,6 +863,7 @@ pub(super) fn candidate<'db>(
     }
     match super::call::value_callee_type(ctx, call, name)? {
         InferTy::Resolved(ty) => {
+            let ty = super::invoke::unwrap_callable_type(ctx.db, ty);
             let mut candidate = Candidate::function_value(ctx, name, ty)?;
             if let TypeKind::Function {
                 receiver: Some(formal),
@@ -865,6 +891,7 @@ pub(super) fn candidates_for_bare<'db>(
     let Some(InferTy::Resolved(ty)) = super::call::value_callee_type(ctx, expr, name) else {
         return candidate(ctx, expr, name).into_iter().collect();
     };
+    let ty = super::invoke::unwrap_callable_type(ctx.db, ty);
     let extends = matches!(
         ty.kind(ctx.db),
         TypeKind::Function {
@@ -915,9 +942,8 @@ pub(super) fn is_applicable<'db>(
         }
         if let ResolvedName::Type(class) = name.name {
             let outer = super::call::kotlin_constructor_outer(ctx, call.expr_id, class);
-            return super::call::kotlin_constructors(ctx, class, outer)
-                .into_iter()
-                .any(|candidate| takes_arguments(ctx, call, candidate))
+            let ctors = super::call::kotlin_constructors(ctx, class, outer);
+            return any_takes_arguments(ctx, call, ctors)
                 || super::call::classifier_fallback_applicable(ctx, call, class);
         }
         // A declared local function's own parameter names and defaults belong to
@@ -925,7 +951,8 @@ pub(super) fn is_applicable<'db>(
         if let ResolvedName::Local(binding) = &name.name
             && super::call::is_local_function_declaration(ctx, name)
             && let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(binding)
-            && let TypeKind::Function { receiver, .. } = ty.kind(ctx.db)
+            && let TypeKind::Function { receiver, .. } =
+                super::invoke::unwrap_callable_type(ctx.db, *ty).kind(ctx.db)
         {
             let receiver_supplied = receiver.is_none_or(|formal| {
                 super::receivers::implicit_receivers(ctx, call.expr_id)
@@ -944,11 +971,30 @@ pub(super) fn is_applicable<'db>(
                         || super::invoke::invoked_by_scoped_extension(ctx, call, value)
             );
         }
-        is_receiver_supplied(ctx, call.expr_id, name)
-            && candidates
-                .into_iter()
-                .any(|c| takes_arguments(ctx, call, c))
+        is_receiver_supplied(ctx, call.expr_id, name) && any_takes_arguments(ctx, call, candidates)
     })
+}
+
+fn any_takes_arguments<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    candidates: Vec<Candidate<'db>>,
+) -> bool {
+    if candidates.is_empty() {
+        return false;
+    }
+    let witnesses = if call.type_args.is_empty() {
+        Vec::new()
+    } else {
+        super::overload::explicit_type_arg_types(
+            ctx,
+            call.type_args,
+            ctx.expr_position(call.expr_id),
+        )
+    };
+    candidates
+        .into_iter()
+        .any(|c| takes_arguments_with_witnesses(ctx, call, c, &witnesses))
 }
 
 /// Whether `candidate` takes the arguments of `call`. Selection reads
@@ -960,18 +1006,33 @@ pub(super) fn takes_arguments<'db>(
     call: &ReceiverCall<'_, 'db>,
     candidate: Candidate<'db>,
 ) -> bool {
-    let witnesses = super::overload::explicit_type_arg_types(
-        ctx,
-        call.type_args,
-        ctx.expr_position(call.expr_id),
-    );
+    let witnesses = if call.type_args.is_empty() {
+        Vec::new()
+    } else {
+        super::overload::explicit_type_arg_types(
+            ctx,
+            call.type_args,
+            ctx.expr_position(call.expr_id),
+        )
+    };
+    takes_arguments_with_witnesses(ctx, call, candidate, &witnesses)
+}
+
+/// Like [`takes_arguments`], reusing pre-resolved explicit type arguments
+/// across a candidate loop.
+pub(super) fn takes_arguments_with_witnesses<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    candidate: Candidate<'db>,
+    witnesses: &[Type<'db>],
+) -> bool {
     KotlinSelection::of_candidates(
         ctx,
         vec![candidate],
         call.expr_id,
         call.arg_tys,
         call.args,
-        &witnesses,
+        witnesses,
     )
     .applicable_candidate()
     .is_some()

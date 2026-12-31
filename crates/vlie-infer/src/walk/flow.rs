@@ -356,7 +356,11 @@ fn check_incomparable<'db>(
         return;
     };
     let (a, b) = (*a, *b);
-    if !is_unrelatable_class(ctx, a) || !is_unrelatable_class(ctx, b) {
+    if !is_unrelatable_class(ctx, a)
+        || !is_unrelatable_class(ctx, b)
+        || super::entry::has_unprintable_type(ctx.db, a)
+        || super::entry::has_unprintable_type(ctx.db, b)
+    {
         return;
     }
     // javac's `Attr.visitBinary` reports a reference `==` whose operands
@@ -403,6 +407,11 @@ pub(super) fn check_inconvertible_cast<'db>(
             None => return,
         },
     };
+    if super::entry::has_unprintable_type(ctx.db, src)
+        || super::entry::has_unprintable_type(ctx.db, target)
+    {
+        return;
+    }
     if crate::castability::castability(ctx.db, ctx.view, src, target)
         != crate::castability::Castability::Never
     {
@@ -441,7 +450,10 @@ pub(super) fn check_primitive_inconvertible<'db>(
     };
     let involves_primitive = matches!(src.kind(ctx.db), TypeKind::Primitive(_))
         || matches!(target.kind(ctx.db), TypeKind::Primitive(_));
-    if !involves_primitive {
+    if !involves_primitive
+        || super::entry::has_unprintable_type(ctx.db, src)
+        || super::entry::has_unprintable_type(ctx.db, target)
+    {
         return;
     }
     if crate::castability::castability(ctx.db, ctx.view, src, target)
@@ -482,7 +494,11 @@ fn check_incompatible_enum_comparison<'db>(
         return;
     };
     let (a, b) = (*a, *b);
-    if !is_enum_class(ctx, a) || !is_enum_class(ctx, b) {
+    if !is_enum_class(ctx, a)
+        || !is_enum_class(ctx, b)
+        || super::entry::has_unprintable_type(ctx.db, a)
+        || super::entry::has_unprintable_type(ctx.db, b)
+    {
         return;
     }
     // Two nullable operands can both be `null`, so they can be equal.
@@ -771,6 +787,13 @@ pub(super) fn report_operator_not_applicable<'db>(
     symbol: &str,
     operands: &[&InferTy<'db>],
 ) {
+    if operands.iter().any(|t| match t {
+        InferTy::Resolved(t) => super::entry::has_unprintable_type(ctx.db, *t),
+        InferTy::Var(_) => true,
+        _ => false,
+    }) {
+        return;
+    }
     let printer = ctx.type_printer();
     let shown: Vec<String> = operands
         .iter()
@@ -909,18 +932,29 @@ fn java_binary_type<'db>(
         // A primitive compared with a value of the other kind (JLS 15.21),
         // which javac reports as `incomparable.types`.
         R::Incomparable => {
-            let (InferTy::Resolved(a), InferTy::Resolved(b)) = (lhs, rhs) else {
+            let resolve_side = |ty: &InferTy<'db>| match ty {
+                InferTy::Resolved(t) => Some(*t),
+                InferTy::Var(_) => None,
+                literal => unboxed_primitive_infer(ctx.db, literal).map(|p| ctx.value_type(p)),
+            };
+            let (Some(a), Some(b)) = (resolve_side(lhs), resolve_side(rhs)) else {
                 return None;
             };
-            let printer = ctx.type_printer();
-            let (la, lb) = (printer.display_type(*a), printer.display_type(*b));
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::IncomparableTypes,
-                    ctx.expr_diagnostic_range(expr_id),
-                    [smol_str::SmolStr::new(&la), smol_str::SmolStr::new(&lb)],
-                ));
+            let a_ok =
+                (!a.has_error(ctx.db) || is_java_string(ctx.db, lhs)) && !a.has_infer_var(ctx.db);
+            let b_ok =
+                (!b.has_error(ctx.db) || is_java_string(ctx.db, rhs)) && !b.has_infer_var(ctx.db);
+            if a_ok && b_ok {
+                let printer = ctx.type_printer();
+                let (la, lb) = (printer.display_type(a), printer.display_type(b));
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::IncomparableTypes,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [smol_str::SmolStr::new(&la), smol_str::SmolStr::new(&lb)],
+                    ));
+            }
             Some(InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean)))
         }
         R::NotApplicable => {
@@ -946,9 +980,6 @@ fn is_java_string<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
     base.is(db, vlie_salsa::WellKnownType::JavaLangString)
 }
 
-/// True when `ty` is an integral primitive (byte/short/char/int/long) or an
-/// unresolved integer literal — the operand shapes for which Java's `&`/`|`
-/// is the bitwise numeric form (JLS 15.22.1) rather than the boolean form.
 /// The primitive `ty` denotes directly, or unboxes to — `int` for both `int`
 /// and `java.lang.Integer` (JLS §5.1.8). `None` for anything else, including a
 /// non-wrapper reference type and `Error`.
@@ -983,6 +1014,9 @@ fn error_operand<'db>(
         .cloned()
 }
 
+/// True when `ty` is an integral primitive (byte/short/char/int/long) or an
+/// unresolved integer literal — the operand shapes for which Java's `&`/`|`
+/// is the bitwise numeric form (JLS 15.22.1) rather than the boolean form.
 fn is_integral_operand<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
     match ty {
         InferTy::IntLiteral | InferTy::LongLiteral => true,
@@ -1026,7 +1060,7 @@ fn is_primitive_narrowing<'db>(
 /// Only non-null `Nothing` diverges: `Never`, or the class `kotlin.Nothing`
 /// a declaration names (`TODO()`). Kotlin and Java null literals also use
 /// Never.
-pub(crate) fn is_never<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
+pub(super) fn is_never<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
     matches!(ty, InferTy::Resolved(t) if t.is_nothing(ctx.db))
 }
 
@@ -1382,7 +1416,7 @@ pub(super) fn is_synthetic(ctx: &InferenceContext<'_>, expr: ExprId<'_>) -> bool
 /// a `boolean` or a `Boolean` (JLS 14.9, 14.12, 15.25); any other type is
 /// `J08001`, javac's `inconvertible.types` to `boolean`. A loop's test is the
 /// lowering's synthetic `!cond`, so its `cond` is what is checked.
-pub(super) fn check_java_condition<'db>(ctx: &mut InferenceContext<'db>, condition: ExprId<'db>) {
+fn check_java_condition<'db>(ctx: &mut InferenceContext<'db>, condition: ExprId<'db>) {
     let tested = match &ctx.bwsm.body.exprs[condition] {
         Expr::UnaryOp {
             expr,
@@ -1914,30 +1948,65 @@ fn no_type_to_infer<'db>(ctx: &InferenceContext<'db>, pat: PatId<'db>) -> vlie_c
     }
 }
 
-/// Assignment conversion (JLS 5.2) of `value`, typed `value_ty`, to
-/// `target_ty`, in a Java assignment context: a local or field initializer,
-/// an assignment, a `return` value or an array initializer's element. A value
-/// no assignment conversion takes to the target is `J08002` when a primitive
-/// narrowing would and `J08001` otherwise; the type variables in scope are
-/// rigid (JLS 4.10.2), and a constant of type `byte`, `short`, `char` or `int`
-/// narrows to a smaller of those when its value fits.
 /// Whether `ty` names, at any depth, a type parameter of one of `rigid`.
 fn mentions_rigid<'db>(
     db: &'db dyn vlie_salsa::Db,
     ty: Type<'db>,
     rigid: &rustc_hash::FxHashSet<vlie_salsa::TypeId<'db>>,
 ) -> bool {
-    match ty.kind(db) {
-        TypeKind::TypeParam { owner, .. } => rigid.contains(owner),
-        TypeKind::Applied { args, .. } => args.iter().any(|a| match a {
-            vlie_types::TypeArg::Invariant(t)
-            | vlie_types::TypeArg::Covariant(t)
-            | vlie_types::TypeArg::Contravariant(t) => mentions_rigid(db, *t, rigid),
-            vlie_types::TypeArg::Star => false,
-        }),
-        TypeKind::Array(elem) => mentions_rigid(db, *elem, rigid),
-        _ => false,
+    const MAX_VISIT: usize = 512;
+    if rigid.is_empty() || !ty.has_type_param(db) {
+        return false;
     }
+    let mut work = vec![ty];
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut visited = 0usize;
+    while let Some(cur) = work.pop() {
+        if !cur.has_type_param(db) || !seen.insert(cur) {
+            continue;
+        }
+        visited += 1;
+        if visited > MAX_VISIT {
+            return true;
+        }
+        match cur.kind(db) {
+            TypeKind::TypeParam { owner, .. } => {
+                if rigid.contains(owner) {
+                    return true;
+                }
+            }
+            TypeKind::Applied { args, outer, .. } => {
+                if let Some(outer) = outer {
+                    work.push(*outer);
+                }
+                work.extend(args.iter().filter_map(vlie_types::TypeArg::inner));
+            }
+            TypeKind::Array(elem) => work.push(*elem),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                if let Some(r) = receiver {
+                    work.push(*r);
+                }
+                work.extend(params.iter().copied());
+                work.push(*ret);
+            }
+            TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
+            TypeKind::Flexible { lower, upper } => {
+                work.push(*lower);
+                work.push(*upper);
+            }
+            TypeKind::Alias { expansion, .. } => work.push(*expansion),
+            captured @ TypeKind::Captured { .. } => {
+                work.extend(captured.capture_bounds());
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The context a Java value converts to its target in, which decides the
@@ -1952,8 +2021,13 @@ pub(super) enum Conversion {
     LambdaReturn,
 }
 
-/// Checks the Java value `value` against `target_ty` in an assignment context
-/// (JLS 5.2).
+/// Assignment conversion (JLS 5.2) of `value`, typed `value_ty`, to
+/// `target_ty`, in a Java assignment context: a local or field initializer,
+/// an assignment, a `return` value or an array initializer's element. A value
+/// no assignment conversion takes to the target is `J08002` when a primitive
+/// narrowing would and `J08001` otherwise; the type variables in scope are
+/// rigid (JLS 4.10.2), and a constant of type `byte`, `short`, `char` or `int`
+/// narrows to a smaller of those when its value fits.
 pub(super) fn check_java_assignment<'db>(
     ctx: &mut InferenceContext<'db>,
     value: ExprId<'db>,
@@ -2006,325 +2080,379 @@ pub(super) fn check_java_conversion<'db>(
     target_ty: &InferTy<'db>,
     conversion: Conversion,
 ) {
-    // A reference conditional in an assignment context is a poly expression
-    // whose operands each convert to the target (JLS 15.25.3), so javac
-    // reports the operand that doesn't; a numeric or boolean conditional has
-    // its own type and is checked whole.
-    if let Expr::If {
-        then_branch,
-        else_branch: Some(else_branch),
-        ..
-    } = ctx.bwsm.body.exprs[value]
-    {
-        use vlie_types::constant::Operand as O;
-        let then_ty = ctx.expr_ty(then_branch);
-        let else_ty = ctx.expr_ty(else_branch);
-        let kind = |ty: &InferTy<'db>| match ty {
-            InferTy::IntLiteral
-            | InferTy::LongLiteral
-            | InferTy::FloatLiteral
-            | InferTy::DoubleLiteral => Some(true),
-            _ => match java_operand(ctx.db, ty) {
-                Some(O::Primitive(PrimitiveType::Boolean) | O::Boxed(PrimitiveType::Boolean)) => {
-                    Some(false)
-                }
-                Some(O::Primitive(_) | O::Boxed(_)) => Some(true),
-                _ => None,
+    let rigid = super::resolve::rigid_type_param_owners(ctx).clone();
+    let mut work = vec![(value, value_ty.clone())];
+    while let Some((value, value_ty)) = work.pop() {
+        // A reference conditional in an assignment context is a poly expression
+        // whose operands each convert to the target (JLS 15.25.3), so javac
+        // reports the operand that doesn't; a numeric or boolean conditional has
+        // its own type and is checked whole.
+        if let Expr::If {
+            then_branch,
+            else_branch: Some(else_branch),
+            ..
+        } = ctx.bwsm.body.exprs[value]
+        {
+            use vlie_types::constant::Operand as O;
+            let then_ty = ctx.expr_ty(then_branch);
+            let else_ty = ctx.expr_ty(else_branch);
+            let kind = |ty: &InferTy<'db>| match ty {
+                InferTy::IntLiteral
+                | InferTy::LongLiteral
+                | InferTy::FloatLiteral
+                | InferTy::DoubleLiteral => Some(true),
+                _ => match java_operand(ctx.db, ty) {
+                    Some(
+                        O::Primitive(PrimitiveType::Boolean) | O::Boxed(PrimitiveType::Boolean),
+                    ) => Some(false),
+                    Some(O::Primitive(_) | O::Boxed(_)) => Some(true),
+                    _ => None,
+                },
+            };
+            // JLS 15.25.3 / javac `Attr.visitConditional`: a conditional whose
+            // operands are a primitive/boxed type and `null` (or both `null`)
+            // under a primitive target (`long x = b ? 1L : null;`) is checked by
+            // its standalone boxed type (`Long`) and unboxed as a whole, while a
+            // non-numeric reference operand (`int y = c ? 1 : "a";`) still checks
+            // each operand so the error lands on `"a"`.
+            let is_java_null = |ty: &InferTy<'db>| matches!(ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Never));
+            let target_is_primitive = matches!(
+                target_ty,
+                InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Primitive(_))
+            );
+            let null_and_primitive = target_is_primitive
+                && ((kind(&then_ty).is_some() && is_java_null(&else_ty))
+                    || (is_java_null(&then_ty) && kind(&else_ty).is_some())
+                    || (is_java_null(&then_ty) && is_java_null(&else_ty)));
+            let standalone = null_and_primitive
+                || matches!((kind(&then_ty), kind(&else_ty)), (Some(a), Some(b)) if a == b);
+            if !standalone {
+                work.push((else_branch, else_ty));
+                work.push((then_branch, then_ty));
+                continue;
+            }
+        }
+        // A switch expression in an assignment context is a poly expression
+        // whose result expressions each convert to the target (JLS 15.28.1), so
+        // javac reports the one that doesn't.
+        if let Expr::Match {
+            arms,
+            is_expression: true,
+            ..
+        } = &ctx.bwsm.body.exprs[value]
+            && matches!(target_ty, InferTy::Resolved(_))
+        {
+            let results = crate::context::switch_results(&ctx.bwsm.body, arms);
+            for result in results.into_iter().rev() {
+                let result_ty = ctx.expr_ty(result);
+                work.push((result, result_ty));
+            }
+            continue;
+        }
+        // A bare `{...}` initializer initializes an array only (JLS 10.6), so
+        // one whose target isn't an array type is an error of its own, whatever
+        // its elements.
+        if let (
+            Expr::ArrayInit {
+                element_type: None, ..
             },
-        };
-        // JLS 15.25.3 / javac `Attr.visitConditional`: a conditional whose
-        // operands are a primitive/boxed type and `null` (or both `null`)
-        // under a primitive target (`long x = b ? 1L : null;`) is checked by
-        // its standalone boxed type (`Long`) and unboxed as a whole, while a
-        // non-numeric reference operand (`int y = c ? 1 : "a";`) still checks
-        // each operand so the error lands on `"a"`.
-        let is_java_null = |ty: &InferTy<'db>| matches!(ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Never));
-        let target_is_primitive = matches!(
-            target_ty,
-            InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Primitive(_))
-        );
-        let null_and_primitive = target_is_primitive
-            && ((kind(&then_ty).is_some() && is_java_null(&else_ty))
-                || (is_java_null(&then_ty) && kind(&else_ty).is_some())
-                || (is_java_null(&then_ty) && is_java_null(&else_ty)));
-        let standalone = null_and_primitive
-            || matches!((kind(&then_ty), kind(&else_ty)), (Some(a), Some(b)) if a == b);
-        if !standalone {
-            check_java_conversion(ctx, then_branch, &then_ty, target_ty, conversion);
-            check_java_conversion(ctx, else_branch, &else_ty, target_ty, conversion);
-            return;
+            InferTy::Resolved(expected),
+        ) = (&ctx.bwsm.body.exprs[value], target_ty)
+            && !matches!(expected.kind(ctx.db), TypeKind::Array(_))
+        {
+            if !expected.has_error(ctx.db) && !expected.has_infer_var(ctx.db) {
+                let target = ctx.type_printer().display_type(*expected);
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::IllegalInitializerForType,
+                        ctx.expr_diagnostic_range(value),
+                        [smol_str::SmolStr::new(&target)],
+                    ));
+            }
+            continue;
         }
-    }
-    // A switch expression in an assignment context is a poly expression
-    // whose result expressions each convert to the target (JLS 15.28.1), so
-    // javac reports the one that doesn't.
-    if let Expr::Match {
-        arms,
-        is_expression: true,
-        ..
-    } = &ctx.bwsm.body.exprs[value]
-        && matches!(target_ty, InferTy::Resolved(_))
-    {
-        let results = crate::context::switch_results(&ctx.bwsm.body, arms);
-        for result in results {
-            let result_ty = ctx.expr_ty(result);
-            check_java_conversion(ctx, result, &result_ty, target_ty, conversion);
+        // The value's own type may still be open here; the post-pass reads it
+        // once the body is typed.
+        if let InferTy::Resolved(expected) = target_ty {
+            ctx.in_progress.assignment_targets.insert(value, *expected);
         }
-        return;
-    }
-    // A bare `{...}` initializer initializes an array only (JLS 10.6), so
-    // one whose target isn't an array type is an error of its own, whatever
-    // its elements.
-    if let (
-        Expr::ArrayInit {
-            element_type: None, ..
-        },
-        InferTy::Resolved(expected),
-    ) = (&ctx.bwsm.body.exprs[value], target_ty)
-        && !matches!(expected.kind(ctx.db), TypeKind::Array(_))
-    {
-        if !expected.has_error(ctx.db) {
-            let target = ctx.type_printer().display_type(*expected);
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::IllegalInitializerForType,
-                    ctx.expr_diagnostic_range(value),
-                    [smol_str::SmolStr::new(&target)],
-                ));
+        // A lambda or method reference converts to a functional interface by
+        // its own rules, which the functional check weighs once the body is
+        // typed (JLS 15.13.2, 15.27.3).
+        if matches!(
+            ctx.bwsm.body.exprs[value],
+            Expr::Lambda { .. } | Expr::MethodRef { .. }
+        ) {
+            continue;
         }
-        return;
-    }
-    // The value's own type may still be open here; the post-pass reads it
-    // once the body is typed.
-    if let InferTy::Resolved(expected) = target_ty {
-        ctx.in_progress.assignment_targets.insert(value, *expected);
-    }
-    // A lambda or method reference converts to a functional interface by
-    // its own rules, which the functional check weighs once the body is
-    // typed (JLS 15.13.2, 15.27.3).
-    if matches!(
-        ctx.bwsm.body.exprs[value],
-        Expr::Lambda { .. } | Expr::MethodRef { .. }
-    ) {
-        return;
-    }
-    let rigid = super::resolve::rigid_type_param_owners(ctx);
-    let mut checker = SubtypeChecker::with_rigid(ctx.db, ctx.view, rigid.clone());
-    match (value_ty, target_ty) {
-        (InferTy::Resolved(actual), InferTy::Resolved(expected)) => {
-            let (actual, expected) = (*actual, *expected);
-            // Unification binds a type parameter to whatever it meets, which
-            // is wrong for one that is rigid here, the method's own `S` in
-            // `<S> S make() { return "x"; }`; only the rigid-aware checker
-            // may decide such a target.
-            let unifiable = !mentions_rigid(ctx.db, expected, rigid)
-                && ctx.table.unify(ctx.db, value_ty.clone(), target_ty.clone());
-            if unifiable || checker.is_assignable(actual, expected) {
-                if ctx.record_lowering_facts {
-                    ctx.valid_conversions.insert(
-                        value,
-                        crate::context::ValidConversion {
-                            target: expected,
-                            constant_narrowing: false,
-                        },
-                    );
+        let mut checker = SubtypeChecker::with_rigid(ctx.db, ctx.view, rigid.clone());
+        match (&value_ty, target_ty) {
+            (InferTy::Resolved(actual), InferTy::Resolved(expected)) => {
+                let (actual, expected) = (*actual, *expected);
+                // Unification binds a type parameter to whatever it meets, which
+                // is wrong for one that is rigid here, the method's own `S` in
+                // `<S> S make() { return "x"; }`; only the rigid-aware checker
+                // may decide such a target.
+                let unifiable = !mentions_rigid(ctx.db, expected, &rigid)
+                    && ctx.table.unify(ctx.db, value_ty.clone(), target_ty.clone());
+                if unifiable || checker.is_assignable(actual, expected) {
+                    if ctx.record_lowering_facts {
+                        ctx.valid_conversions.insert(
+                            value,
+                            crate::context::ValidConversion {
+                                target: expected,
+                                constant_narrowing: false,
+                            },
+                        );
+                    }
+                    continue;
                 }
-                return;
-            }
-            // A mismatch only in a nested nullability annotation is no type
-            // incompatibility: nothing in Java's type system reads nullability
-            // (SPC-1260).
-            let stripped_actual = actual.with_nullability_stripped(ctx.db);
-            let stripped_expected = expected.with_nullability_stripped(ctx.db);
-            if checker.is_assignable(stripped_actual, stripped_expected) {
-                if ctx.record_lowering_facts {
-                    ctx.valid_conversions.insert(
-                        value,
-                        crate::context::ValidConversion {
-                            target: expected,
-                            constant_narrowing: false,
-                        },
-                    );
+                // A mismatch only in a nested nullability annotation is no type
+                // incompatibility: nothing in Java's type system reads nullability
+                // (SPC-1260).
+                let stripped_actual = actual.with_nullability_stripped(ctx.db);
+                let stripped_expected = expected.with_nullability_stripped(ctx.db);
+                if checker.is_assignable(stripped_actual, stripped_expected) {
+                    if ctx.record_lowering_facts {
+                        ctx.valid_conversions.insert(
+                            value,
+                            crate::context::ValidConversion {
+                                target: expected,
+                                constant_narrowing: false,
+                            },
+                        );
+                    }
+                    continue;
                 }
-                return;
-            }
-            // An `Error` buried in either side makes the comparison
-            // unknowable, so nothing is reported on it.
-            if actual.has_error(ctx.db) || expected.has_error(ctx.db) {
-                return;
-            }
-            // JLS 5.2: a constant expression of type `byte`, `short`, `char`
-            // or `int` narrows to a `byte`, `short` or `char` it fits, and
-            // then boxes to a `Byte`, `Short` or `Character`: spring's
-            // `Byte LINE_FEED_BYTE = '\n'`.
-            let narrow_target = match expected.kind(ctx.db) {
-                TypeKind::Primitive(
-                    target @ (PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char),
-                ) => Some(*target),
-                TypeKind::Applied { .. }
-                    if matches!(
-                        actual.kind(ctx.db),
-                        TypeKind::Primitive(
-                            PrimitiveType::Byte
-                                | PrimitiveType::Short
-                                | PrimitiveType::Char
-                                | PrimitiveType::Int
-                        )
-                    ) =>
+                // An `Error` or inference variable buried in either side makes
+                // the comparison unknowable, so nothing is reported on it.
+                if actual.has_error(ctx.db)
+                    || expected.has_error(ctx.db)
+                    || actual.has_infer_var(ctx.db)
+                    || expected.has_infer_var(ctx.db)
                 {
+                    continue;
+                }
+                // JLS 5.2: a constant expression of type `byte`, `short`, `char`
+                // or `int` narrows to a `byte`, `short` or `char` it fits, and
+                // then boxes to a `Byte`, `Short` or `Character`: spring's
+                // `Byte LINE_FEED_BYTE = '\n'`.
+                let narrow_target = match expected.kind(ctx.db) {
+                    TypeKind::Primitive(
+                        target @ (PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char),
+                    ) => Some(*target),
+                    TypeKind::Applied { .. }
+                        if matches!(
+                            actual.kind(ctx.db),
+                            TypeKind::Primitive(
+                                PrimitiveType::Byte
+                                    | PrimitiveType::Short
+                                    | PrimitiveType::Char
+                                    | PrimitiveType::Int
+                            )
+                        ) =>
+                    {
+                        use crate::subtype_checker::primitives::boxed_type;
+                        [
+                            PrimitiveType::Byte,
+                            PrimitiveType::Short,
+                            PrimitiveType::Char,
+                        ]
+                        .into_iter()
+                        .find(|p| {
+                            matches!(
+                                (boxed_type(*p, ctx.db, ctx.view).kind(ctx.db), expected.kind(ctx.db)),
+                                (TypeKind::Applied { base: a, .. }, TypeKind::Applied { base: b, .. })
+                                    if a == b
+                            )
+                        })
+                    }
+                    _ => None,
+                };
+                let constant_fits = narrow_target.is_some_and(|target| {
+                    ctx.constant_value(value).is_some_and(|c| c.fits(target))
+                });
+                if constant_fits {
+                    if ctx.record_lowering_facts {
+                        ctx.valid_conversions.insert(
+                            value,
+                            crate::context::ValidConversion {
+                                target: expected,
+                                constant_narrowing: true,
+                            },
+                        );
+                    }
+                    continue;
+                }
+                let range = ctx.expr_diagnostic_range(value);
+                let printer = ctx.type_printer();
+                let (found, want) = (printer.display_type(actual), printer.display_type(expected));
+                let lossy = is_primitive_narrowing(ctx.db, actual, expected);
+                report_not_convertible(ctx, range, conversion, lossy, &found, &want);
+            }
+            // A `long`, `float` or `double` literal never narrows: unlike an `int`
+            // constant (JLS 5.2) it converts only to its own type or a wider one.
+            (
+                literal @ (InferTy::LongLiteral | InferTy::FloatLiteral | InferTy::DoubleLiteral),
+                InferTy::Resolved(target),
+            ) => {
+                let target = *target;
+                let (found, prim_of_literal, widest) = match literal {
+                    InferTy::LongLiteral => ("long", PrimitiveType::Long, 1),
+                    InferTy::FloatLiteral => ("float", PrimitiveType::Float, 2),
+                    _ => ("double", PrimitiveType::Double, 3),
+                };
+                // How wide a primitive type is among the numeric ones, `None` for
+                // `boolean`, which no numeric literal converts to at all.
+                let reach = |prim: PrimitiveType| match prim {
+                    PrimitiveType::Byte
+                    | PrimitiveType::Short
+                    | PrimitiveType::Char
+                    | PrimitiveType::Int => Some(0),
+                    PrimitiveType::Long => Some(1),
+                    PrimitiveType::Float => Some(2),
+                    PrimitiveType::Double => Some(3),
+                    _ => None,
+                };
+                match target.kind(ctx.db) {
+                    TypeKind::Primitive(PrimitiveType::Boolean) => {
+                        let range = ctx.expr_diagnostic_range(value);
+                        let want = ctx.type_printer().display_type(target);
+                        report_not_convertible(ctx, range, conversion, false, found, &want);
+                    }
+                    TypeKind::Primitive(prim) => {
+                        if let Some(rank) = reach(*prim)
+                            && rank < widest
+                        {
+                            let range = ctx.expr_diagnostic_range(value);
+                            let want = ctx.type_printer().display_type(target);
+                            report_not_convertible(ctx, range, conversion, true, found, &want);
+                        } else if ctx.record_lowering_facts {
+                            ctx.valid_conversions.insert(
+                                value,
+                                crate::context::ValidConversion {
+                                    target,
+                                    constant_narrowing: false,
+                                },
+                            );
+                        }
+                    }
+                    TypeKind::Applied { .. }
+                    | TypeKind::Array(_)
+                    | TypeKind::TypeParam { .. }
+                    | TypeKind::Captured { .. }
+                    | TypeKind::Intersection(_)
+                        if !target.has_error(ctx.db) && !target.has_infer_var(ctx.db) =>
+                    {
+                        let boxed = crate::subtype_checker::primitives::boxed_type(
+                            prim_of_literal,
+                            ctx.db,
+                            ctx.view,
+                        );
+                        if checker.is_assignable(boxed, target) {
+                            if ctx.record_lowering_facts {
+                                ctx.valid_conversions.insert(
+                                    value,
+                                    crate::context::ValidConversion {
+                                        target,
+                                        constant_narrowing: false,
+                                    },
+                                );
+                            }
+                        } else {
+                            let range = ctx.expr_diagnostic_range(value);
+                            let want = ctx.type_printer().display_type(target);
+                            report_not_convertible(ctx, range, conversion, false, found, &want);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            (InferTy::IntLiteral, InferTy::Resolved(target)) => {
+                let target = *target;
+                let mut narrowed_ok = false;
+                let mut narrow_failed = false;
+                if let TypeKind::Primitive(
+                    prim @ (PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char),
+                ) = target.kind(ctx.db)
+                {
+                    if !narrowing_literal_fits(ctx, value, *prim) {
+                        narrow_failed = true;
+                        let range = ctx.expr_diagnostic_range(value);
+                        let want = ctx.type_printer().display_type(target);
+                        report_not_convertible(ctx, range, conversion, true, "int", &want);
+                    } else {
+                        narrowed_ok = true;
+                    }
+                }
+                // A reference or `boolean` target (JLS 5.2): an int boxes to
+                // `Integer`, and a constant that fits narrows and boxes to `Byte`,
+                // `Short` or `Character`; anything else is no assignment.
+                let mut boxed_narrowed = false;
+                let mut fits_reference = |ctx: &mut InferenceContext<'db>| {
                     use crate::subtype_checker::primitives::boxed_type;
-                    [
+                    if checker
+                        .is_assignable(boxed_type(PrimitiveType::Int, ctx.db, ctx.view), target)
+                    {
+                        return true;
+                    }
+                    let base = |t: Type<'db>| match t.kind(ctx.db) {
+                        TypeKind::Applied { base, .. } => Some(*base),
+                        _ => None,
+                    };
+                    let ok = [
                         PrimitiveType::Byte,
                         PrimitiveType::Short,
                         PrimitiveType::Char,
                     ]
                     .into_iter()
-                    .find(|p| {
-                        matches!(
-                            (boxed_type(*p, ctx.db, ctx.view).kind(ctx.db), expected.kind(ctx.db)),
-                            (TypeKind::Applied { base: a, .. }, TypeKind::Applied { base: b, .. })
-                                if a == b
-                        )
-                    })
-                }
-                _ => None,
-            };
-            let constant_fits = narrow_target
-                .is_some_and(|target| ctx.constant_value(value).is_some_and(|c| c.fits(target)));
-            if constant_fits {
-                if ctx.record_lowering_facts {
+                    .any(|p| {
+                        base(boxed_type(p, ctx.db, ctx.view))
+                            .is_some_and(|b| base(target) == Some(b))
+                            && narrowing_literal_fits(ctx, value, p)
+                    });
+                    if ok {
+                        boxed_narrowed = true;
+                    }
+                    ok
+                };
+                let mismatch = match target.kind(ctx.db) {
+                    TypeKind::Primitive(PrimitiveType::Boolean) => true,
+                    TypeKind::Applied { .. }
+                    | TypeKind::Array(_)
+                    | TypeKind::TypeParam { .. }
+                    | TypeKind::Captured { .. }
+                    | TypeKind::Intersection(_) => {
+                        !target.has_error(ctx.db)
+                            && !target.has_infer_var(ctx.db)
+                            && !fits_reference(ctx)
+                    }
+                    _ => false,
+                };
+                if mismatch {
+                    let range = ctx.expr_diagnostic_range(value);
+                    let want = ctx.type_printer().display_type(target);
+                    report_not_convertible(ctx, range, conversion, false, "int", &want);
+                } else if !narrow_failed
+                    && !target.has_error(ctx.db)
+                    && !target.has_infer_var(ctx.db)
+                    && ctx.record_lowering_facts
+                {
                     ctx.valid_conversions.insert(
                         value,
                         crate::context::ValidConversion {
-                            target: expected,
-                            constant_narrowing: true,
+                            target,
+                            constant_narrowing: narrowed_ok || boxed_narrowed,
                         },
                     );
                 }
-                return;
             }
-            let range = ctx.expr_diagnostic_range(value);
-            let printer = ctx.type_printer();
-            let (found, want) = (printer.display_type(actual), printer.display_type(expected));
-            let lossy = is_primitive_narrowing(ctx.db, actual, expected);
-            report_not_convertible(ctx, range, conversion, lossy, &found, &want);
+            _ => {}
         }
-        // A `long`, `float` or `double` literal never narrows: unlike an `int`
-        // constant (JLS 5.2) it converts only to its own type or a wider one.
-        (
-            literal @ (InferTy::LongLiteral | InferTy::FloatLiteral | InferTy::DoubleLiteral),
-            InferTy::Resolved(target),
-        ) => {
-            let (found, widest) = match literal {
-                InferTy::LongLiteral => ("long", 1),
-                InferTy::FloatLiteral => ("float", 2),
-                _ => ("double", 3),
-            };
-            // How wide a primitive type is among the numeric ones, `None` for
-            // `boolean`, which no numeric literal converts to at all.
-            let reach = |prim: PrimitiveType| match prim {
-                PrimitiveType::Byte
-                | PrimitiveType::Short
-                | PrimitiveType::Char
-                | PrimitiveType::Int => Some(0),
-                PrimitiveType::Long => Some(1),
-                PrimitiveType::Float => Some(2),
-                PrimitiveType::Double => Some(3),
-                _ => None,
-            };
-            if let TypeKind::Primitive(prim) = target.kind(ctx.db)
-                && let Some(rank) = reach(*prim)
-                && rank < widest
-            {
-                let range = ctx.expr_diagnostic_range(value);
-                let want = ctx.type_printer().display_type(*target);
-                report_not_convertible(ctx, range, conversion, true, found, &want);
-            } else if ctx.record_lowering_facts {
-                ctx.valid_conversions.insert(
-                    value,
-                    crate::context::ValidConversion {
-                        target: *target,
-                        constant_narrowing: false,
-                    },
-                );
-            }
-        }
-        (InferTy::IntLiteral, InferTy::Resolved(target)) => {
-            let target = *target;
-            let mut narrowed_ok = false;
-            let mut narrow_failed = false;
-            if let TypeKind::Primitive(
-                prim @ (PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char),
-            ) = target.kind(ctx.db)
-            {
-                if !narrowing_literal_fits(ctx, value, *prim) {
-                    narrow_failed = true;
-                    let range = ctx.expr_diagnostic_range(value);
-                    let want = ctx.type_printer().display_type(target);
-                    report_not_convertible(ctx, range, conversion, true, "int", &want);
-                } else {
-                    narrowed_ok = true;
-                }
-            }
-            // A reference or `boolean` target (JLS 5.2): an int boxes to
-            // `Integer`, and a constant that fits narrows and boxes to `Byte`,
-            // `Short` or `Character`; anything else is no assignment.
-            let mut boxed_narrowed = false;
-            let mut fits_reference = |ctx: &mut InferenceContext<'db>| {
-                use crate::subtype_checker::primitives::boxed_type;
-                if checker.is_assignable(boxed_type(PrimitiveType::Int, ctx.db, ctx.view), target) {
-                    return true;
-                }
-                let base = |t: Type<'db>| match t.kind(ctx.db) {
-                    TypeKind::Applied { base, .. } => Some(*base),
-                    _ => None,
-                };
-                let ok = [
-                    PrimitiveType::Byte,
-                    PrimitiveType::Short,
-                    PrimitiveType::Char,
-                ]
-                .into_iter()
-                .any(|p| {
-                    base(boxed_type(p, ctx.db, ctx.view)).is_some_and(|b| base(target) == Some(b))
-                        && narrowing_literal_fits(ctx, value, p)
-                });
-                if ok {
-                    boxed_narrowed = true;
-                }
-                ok
-            };
-            let mismatch = match target.kind(ctx.db) {
-                TypeKind::Primitive(PrimitiveType::Boolean) => true,
-                TypeKind::Applied { .. } | TypeKind::Array(_) => {
-                    !target.has_error(ctx.db) && !fits_reference(ctx)
-                }
-                _ => false,
-            };
-            if mismatch {
-                let range = ctx.expr_diagnostic_range(value);
-                let want = ctx.type_printer().display_type(target);
-                report_not_convertible(ctx, range, conversion, false, "int", &want);
-            } else if !narrow_failed && ctx.record_lowering_facts {
-                ctx.valid_conversions.insert(
-                    value,
-                    crate::context::ValidConversion {
-                        target,
-                        constant_narrowing: narrowed_ok || boxed_narrowed,
-                    },
-                );
-            }
-        }
-        _ => {}
     }
 }
 
-/// Reconcile a `let`/local declaration's declared type and initializer type,
-/// emitting the initializer-mismatch / lossy-narrowing / cannot-infer findings,
-/// and return the type to bind the pattern to. Shared by the recursive
-/// [`infer_stmt`] and the non-recursive [`eval_stmt_one`]. A Java declaration
-/// goes through [`check_java_assignment`], as every Java assignment context does.
 /// Whether the initializer `init` of the Java `var` local `pat` declares
 /// names that local, outside any lambda or class body in it.
 fn var_initializer_reads_itself<'db>(
@@ -2412,6 +2540,7 @@ fn deferred_lambda_meets_no_interface<'db>(
         ctx.table.shallow_resolve(init_ty.clone()),
         InferTy::Resolved(_)
     ) || !super::functional::takes_no_lambda(*expected, ctx)
+        || super::entry::has_unprintable_type(ctx.db, *expected)
     {
         return false;
     }
@@ -2444,6 +2573,10 @@ pub(super) fn settle_unstable_comparison_operand<'db>(
     }
 }
 
+/// Reconcile a `let`/local declaration's declared type and initializer type,
+/// emitting the initializer-mismatch / lossy-narrowing / cannot-infer findings,
+/// and return the type to bind the pattern to. A Java declaration goes through
+/// [`check_java_assignment`], as every Java assignment context does.
 pub(super) fn let_binding_type<'db>(
     ctx: &mut InferenceContext<'db>,
     pat: Option<vlie_hir::PatId<'db>>,
@@ -2506,12 +2639,13 @@ pub(super) fn let_binding_type<'db>(
                 && actual.nullability(ctx.db) == Nullability::Unknown
                 && actual.warning_enhancement(ctx.db).is_none()
                 && let Some(init) = initializer
-                && (actual.has_error(ctx.db)
-                    || SubtypeChecker::new(ctx.db, ctx.view)
-                        .with_sam_rule(ctx.sam_rule())
-                        .is_assignable(*actual, *expected))
+                && SubtypeChecker::new(ctx.db, ctx.view)
+                    .with_sam_rule(ctx.sam_rule())
+                    .is_assignable(*actual, *expected)
             {
-                if platform_coercion_checked(ctx) {
+                if !super::entry::has_unprintable_type(ctx.db, *actual)
+                    && platform_coercion_checked(ctx)
+                {
                     let actual = *actual;
                     let range = ctx.expr_diagnostic_range(init);
                     let label = ctx.type_printer().display_type(actual);
@@ -2582,6 +2716,9 @@ pub(super) fn let_binding_type<'db>(
                     );
                 }
             } else if let (InferTy::Resolved(actual), InferTy::Resolved(expected)) = (&i, &d) {
+                let Some(init_expr) = initializer else {
+                    return d;
+                };
                 let (actual, expected) = (*actual, *expected);
                 // Kotlin: a mismatch attributable purely to nullability
                 // (`String?` → `String`) belongs to theme 12 (NullabilityMismatch),
@@ -2605,9 +2742,15 @@ pub(super) fn let_binding_type<'db>(
                 // `Error` several levels down — a real mismatch can't be told
                 // apart from that poisoned-but-otherwise-fine case here, so
                 // skip rather than report on an unknowable comparison.
-                let nested_error = actual.has_error(ctx.db) || expected.has_error(ctx.db);
+                let nested_error = actual.has_error(ctx.db)
+                    || expected.has_error(ctx.db)
+                    || actual.has_infer_var(ctx.db)
+                    || expected.has_infer_var(ctx.db);
+                let nullability_error = crate::lowering_facts::is_coercion_error(ctx.db, actual)
+                    || crate::lowering_facts::is_coercion_error(ctx.db, expected)
+                    || super::entry::has_unprintable_type(ctx.db, actual)
+                    || super::entry::has_unprintable_type(ctx.db, expected);
                 if !nullability_only && !nested_error {
-                    let init_expr = initializer.expect("init present");
                     let range = ctx.expr_diagnostic_range(init_expr);
                     let printer = ctx.type_printer();
                     let (found, want) =
@@ -2626,11 +2769,9 @@ pub(super) fn let_binding_type<'db>(
                             ],
                         ));
                 } else if nullability_only
+                    && !nullability_error
                     && actual.nullability(ctx.db) == Nullability::Nullable
-                    && matches!(
-                        ctx.bwsm.body.exprs[initializer.expect("init present")],
-                        vlie_hir::Expr::Call { .. }
-                    )
+                    && matches!(ctx.bwsm.body.exprs[init_expr], vlie_hir::Expr::Call { .. })
                 {
                     // K12001: a nullable **call result** assigned to a non-null slot.
                     // Restricting to a call RHS keeps this sound — a call result is
@@ -2640,7 +2781,7 @@ pub(super) fn let_binding_type<'db>(
                     // cases are deliberately under-reported until flow narrowing is
                     // fully modeled. `Unknown` (Java platform type `T!`) is excluded —
                     // that is `KPlatformTypeCoercion`'s job.
-                    let range = ctx.expr_diagnostic_range(initializer.expect("init present"));
+                    let range = ctx.expr_diagnostic_range(init_expr);
                     let printer = ctx.type_printer();
                     let (found, want) =
                         (printer.display_type(actual), printer.display_type(expected));
@@ -2733,7 +2874,7 @@ pub(super) fn is_java(ctx: &InferenceContext<'_>) -> bool {
 /// the type `var` names. A variable after the first of a `var` declaration is
 /// inferred with brackets too, as javac reads it. `pat` is the declared
 /// variable and `at` where the declaration stands.
-pub(super) fn declared_local_type<'a, 'db>(
+fn declared_local_type<'a, 'db>(
     ctx: &InferenceContext<'db>,
     type_ref: Option<&'a vlie_def::TypeRef>,
     pat: PatId<'db>,
@@ -3045,6 +3186,9 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
         return;
     }
     if narrowed.nullability(ctx.db) == Nullability::Nullable {
+        if super::entry::has_unprintable_type(ctx.db, narrowed) {
+            return;
+        }
         let display = ctx.type_printer().display_type(narrowed);
         let range = ctx.expr_diagnostic_range(call_expr);
         ctx.in_progress
@@ -3060,21 +3204,23 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
         && let Some(kind) =
             super::resolve::local_property_instability(ctx, owner, binding, call_expr)
     {
-        let display = ctx.type_printer().display_type(narrowed);
-        let name = if owner == ctx.func {
-            ctx.bwsm.body.bindings[binding].name.clone()
-        } else {
-            vlie_hir::function_body(ctx.db, owner).body.bindings[binding]
-                .name
-                .clone()
-        };
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                kind,
-                ctx.expr_diagnostic_range(call_expr),
-                [smol_str::SmolStr::new(&display), name],
-            ));
+        if !super::entry::has_unprintable_type(ctx.db, narrowed) {
+            let display = ctx.type_printer().display_type(narrowed);
+            let name = if owner == ctx.func {
+                ctx.bwsm.body.bindings[binding].name.clone()
+            } else {
+                vlie_hir::function_body(ctx.db, owner).body.bindings[binding]
+                    .name
+                    .clone()
+            };
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    kind,
+                    ctx.expr_diagnostic_range(call_expr),
+                    [smol_str::SmolStr::new(&display), name],
+                ));
+        }
         ctx.smart_casts.remove(&call_expr);
         return;
     }
@@ -3175,9 +3321,17 @@ pub(super) fn check_component_on_nullable<'db>(
 /// receiver.
 pub(super) fn check_unsafe_callable_reference<'db>(
     ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
     receiver: ExprId<'db>,
     recv_ty: &InferTy<'db>,
 ) {
+    if ctx
+        .kotlin_callable_refs
+        .get(&expr_id)
+        .is_some_and(|meta| meta.accepts_nullable_receiver)
+    {
+        return;
+    }
     if !receiver_is_local(ctx, receiver) {
         return;
     }
@@ -3378,7 +3532,8 @@ fn nullable_receiver_display<'db>(
         return None;
     };
     if t.nullability(ctx.db) != Nullability::Nullable
-        || matches!(t.kind(ctx.db), TypeKind::Never | TypeKind::Error)
+        || matches!(t.kind(ctx.db), TypeKind::Never)
+        || super::entry::has_unprintable_type(ctx.db, *t)
     {
         return None;
     }
@@ -3414,121 +3569,132 @@ pub(super) fn infer_pat<'db>(
     pat_id: PatId<'db>,
     ty: InferTy<'db>,
 ) {
-    let pat = ctx.bwsm.body.pats[pat_id].clone();
-    match pat {
-        Pat::Missing | Pat::Wild => {}
-        Pat::Bind { binding, subpat } => {
-            ctx.binding_types.insert(binding, ty.clone());
-            if let Some(s) = subpat {
-                infer_pat(ctx, s, ty);
-            }
-        }
-        Pat::Literal(e) => {
-            if let Some(shorthand) = super::resolve::resolve_when_shorthand(ctx, e, &ty) {
-                ctx.in_progress.record_expr(e, shorthand);
-                return;
-            }
-            // A Java classic `switch` case label (`case SINGLE:`) lowers to a
-            // bare `Pat::Literal` wrapping a `Path` expression — JLS §14.11.1
-            // resolves that name against the switch's own scrutinee enum
-            // type, not the ordinary scope chain, so evaluating it through
-            // the normal `infer_expr` bare-name resolution (which knows
-            // nothing about this context) reported every cross-file enum
-            // constant as unresolved (`file_declares_enum_constant_named`
-            // only ever sees enum declarations in the *current* file).
-            // Resolving it directly against the scrutinee's real type first
-            // sidesteps that gap entirely instead of widening the file-scoped
-            // fallback's search radius.
-            if is_java(ctx)
-                && let Expr::Path(path) = &ctx.bwsm.body.exprs[e]
-                && let [name] = path.segments.as_ref()
-                && let InferTy::Resolved(scrutinee_ty) = &ty
-                && let TypeKind::Applied { base: tid, .. } = scrutinee_ty.kind(ctx.db)
-                && super::resolve::type_declares_enum_constant(ctx, *tid, name.as_str())
-            {
-                ctx.in_progress.record_expr(e, ty);
-                return;
-            }
-            infer_expr(ctx, e);
-            if is_java(ctx) {
-                check_case_constant(ctx, e, &ty);
-                super::switch_labels::check_case_label(ctx, e, &ty);
-            }
-        }
-        Pat::TypeTest {
-            type_ref, binding, ..
-        } => {
-            // JLS 14.30.1: a `var` component pattern takes the type of the
-            // record component it matches, which the enclosing record
-            // pattern passes as `ty`.
-            let narrow_ty = if type_ref.is_var() {
-                ty.clone()
-            } else {
-                let at = ctx.pat_position(pat_id);
-                let resolved = super::resolve::resolve_tested_type(ctx, &type_ref, at, &ty, None);
-                ctx.in_progress
-                    .type_ref_resolutions
-                    .insert(vlie_hir::TypeRefSource::Pattern { pat: pat_id }, resolved);
-                if is_java(ctx)
-                    && vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db))
-                        .java_preview
-                {
-                    check_primitive_inconvertible(ctx, ctx.pat_range(pat_id), &ty, resolved);
+    let mut work = vec![(pat_id, ty)];
+    while let Some((pat_id, ty)) = work.pop() {
+        let pat = ctx.bwsm.body.pats[pat_id].clone();
+        match pat {
+            Pat::Missing | Pat::Wild => {}
+            Pat::Bind { binding, subpat } => {
+                ctx.binding_types.insert(binding, ty.clone());
+                if let Some(s) = subpat {
+                    work.push((s, ty));
                 }
-                InferTy::Resolved(resolved)
-            };
-            if let Some(b) = binding {
-                ctx.binding_types.insert(b, narrow_ty);
             }
-        }
-        Pat::Destructure { type_ref, fields } => {
-            let fields: Vec<_> = fields.to_vec();
-            let components = type_ref.as_ref().and_then(|t| {
-                let record = super::resolve::resolve_type_ref_in_body_scope(
-                    ctx,
-                    t,
-                    ctx.pat_position(pat_id),
-                );
+            Pat::Literal(e) => {
+                if let Some(shorthand) = super::resolve::resolve_when_shorthand(ctx, e, &ty) {
+                    ctx.in_progress.record_expr(e, shorthand);
+                    continue;
+                }
+                // A Java classic `switch` case label (`case SINGLE:`) lowers to a
+                // bare `Pat::Literal` wrapping a `Path` expression — JLS §14.11.1
+                // resolves that name against the switch's own scrutinee enum
+                // type, not the ordinary scope chain, so evaluating it through
+                // the normal `infer_expr` bare-name resolution (which knows
+                // nothing about this context) reported every cross-file enum
+                // constant as unresolved (`file_declares_enum_constant_named`
+                // only ever sees enum declarations in the *current* file).
+                // Resolving it directly against the scrutinee's real type first
+                // sidesteps that gap entirely instead of widening the file-scoped
+                // fallback's search radius.
+                if is_java(ctx)
+                    && let Expr::Path(path) = &ctx.bwsm.body.exprs[e]
+                    && let [name] = path.segments.as_ref()
+                    && let InferTy::Resolved(scrutinee_ty) = &ty
+                    && let TypeKind::Applied { base: tid, .. } = scrutinee_ty.kind(ctx.db)
+                    && super::resolve::type_declares_enum_constant(ctx, *tid, name.as_str())
+                {
+                    ctx.in_progress.record_expr(e, ty);
+                    continue;
+                }
+                infer_expr(ctx, e);
                 if is_java(ctx) {
+                    check_case_constant(ctx, e, &ty);
+                    super::switch_labels::check_case_label(ctx, e, &ty);
+                }
+            }
+            Pat::TypeTest {
+                type_ref, binding, ..
+            } => {
+                // JLS 14.30.1: a `var` component pattern takes the type of the
+                // record component it matches, which the enclosing record
+                // pattern passes as `ty`.
+                let narrow_ty = if type_ref.is_var() {
+                    ty.clone()
+                } else {
+                    let at = ctx.pat_position(pat_id);
+                    let resolved =
+                        super::resolve::resolve_tested_type(ctx, &type_ref, at, &ty, None);
                     ctx.in_progress
                         .type_ref_resolutions
-                        .insert(vlie_hir::TypeRefSource::Pattern { pat: pat_id }, record);
-                    // Invalid generic pattern instantiations must still be
-                    // diagnosed by check_record_pattern, with no component facts.
-                    if record_pattern_infers(ctx, record, &ty) == Some(false) {
-                        return None;
+                        .insert(vlie_hir::TypeRefSource::Pattern { pat: pat_id }, resolved);
+                    if is_java(ctx)
+                        && vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db))
+                            .java_preview
+                    {
+                        check_primitive_inconvertible(ctx, ctx.pat_range(pat_id), &ty, resolved);
                     }
-                }
-                super::resolve::record_component_types(ctx, record, &ty)
-            });
-            if is_java(ctx)
-                && let Some(type_ref) = type_ref.as_ref()
-            {
-                check_record_pattern(
-                    ctx,
-                    pat_id,
-                    type_ref,
-                    &ty,
-                    components.as_deref(),
-                    fields.len(),
-                );
-            }
-            let components = components.filter(|c| c.len() == fields.len());
-            for (i, f) in fields.into_iter().enumerate() {
-                let field_ty = match components.as_ref().and_then(|c| c.get(i)) {
-                    Some(t) => {
-                        ctx.record_component_types.insert(f, *t);
-                        InferTy::Resolved(*t)
-                    }
-                    None => ctx.table.fresh_var(),
+                    InferTy::Resolved(resolved)
                 };
-                infer_pat(ctx, f, field_ty);
+                if let Some(b) = binding {
+                    ctx.binding_types.insert(b, narrow_ty);
+                }
             }
-        }
-        Pat::Or(pats) => {
-            let pats: Vec<_> = pats.to_vec();
-            for p in pats {
-                infer_pat(ctx, p, ty.clone());
+            Pat::Destructure { type_ref, fields } => {
+                let fields: Vec<_> = fields.to_vec();
+                let resolved_record = type_ref.as_ref().map(|t| {
+                    let record = super::resolve::resolve_type_ref_in_body_scope(
+                        ctx,
+                        t,
+                        ctx.pat_position(pat_id),
+                    );
+                    if is_java(ctx) {
+                        ctx.in_progress
+                            .type_ref_resolutions
+                            .insert(vlie_hir::TypeRefSource::Pattern { pat: pat_id }, record);
+                    }
+                    record
+                });
+                let components = resolved_record.and_then(|record| {
+                    if is_java(ctx) {
+                        // Invalid generic pattern instantiations must still be
+                        // diagnosed by check_record_pattern, with no component facts.
+                        if record_pattern_infers(ctx, record, &ty) == Some(false) {
+                            return None;
+                        }
+                    }
+                    super::resolve::record_component_types(ctx, record, &ty)
+                });
+                if is_java(ctx)
+                    && let (Some(type_ref), Some(record)) = (type_ref.as_ref(), resolved_record)
+                {
+                    check_record_pattern(
+                        ctx,
+                        pat_id,
+                        type_ref,
+                        record,
+                        &ty,
+                        components.as_deref(),
+                        fields.len(),
+                    );
+                }
+                let components = components.filter(|c| c.len() == fields.len());
+                let mut field_work = Vec::with_capacity(fields.len());
+                for (i, f) in fields.into_iter().enumerate() {
+                    let field_ty = match components.as_ref().and_then(|c| c.get(i)) {
+                        Some(t) => {
+                            ctx.record_component_types.insert(f, *t);
+                            InferTy::Resolved(*t)
+                        }
+                        None => ctx.table.fresh_var(),
+                    };
+                    field_work.push((f, field_ty));
+                }
+                work.extend(field_work.into_iter().rev());
+            }
+            Pat::Or(pats) => {
+                for &p in pats.iter().rev() {
+                    work.push((p, ty.clone()));
+                }
             }
         }
     }
@@ -3538,12 +3704,14 @@ pub(super) fn infer_pat<'db>(
 /// written `var`, its type a class that isn't a record, a number of nested
 /// patterns other than the record's number of components, and a raw generic
 /// record whose type arguments `matched`, the type it matches, can't infer
-/// (JLS 18.5.5), each reported at the pattern. `components` are the record's
-/// component types, when its type resolves to a record.
+/// (JLS 18.5.5), each reported at the pattern. `record` is the already-resolved
+/// pattern type and `components` are the record's component types, when its
+/// type resolves to a record.
 fn check_record_pattern<'db>(
     ctx: &mut InferenceContext<'db>,
     pat: PatId<'db>,
     type_ref: &vlie_def::TypeRef,
+    record: Type<'db>,
     matched: &InferTy<'db>,
     components: Option<&[Type<'db>]>,
     nested: usize,
@@ -3563,7 +3731,11 @@ fn check_record_pattern<'db>(
         return;
     }
     if let Some(components) = components {
-        if components.len() != nested {
+        if components.len() != nested
+            && !components
+                .iter()
+                .any(|t| super::entry::has_unprintable_type(ctx.db, *t))
+        {
             let printer = ctx.type_printer();
             let declared = components
                 .iter()
@@ -3580,16 +3752,17 @@ fn check_record_pattern<'db>(
         }
         return;
     }
-    let record = super::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, Some(range.start()));
     if record_pattern_infers(ctx, record, matched) == Some(false) {
-        let name = ctx.type_printer().display_type(record);
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::PatternTypeCannotInfer,
-                range,
-                [SmolStr::new(&name)],
-            ));
+        if !super::entry::has_unprintable_type(ctx.db, record) {
+            let name = ctx.type_printer().display_type(record);
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::PatternTypeCannotInfer,
+                    range,
+                    [SmolStr::new(&name)],
+                ));
+        }
         // With no type arguments inferred the type stays raw, a raw use the
         // semantic check leaves to this one (JLS 4.8).
         if ctx.check_enabled(vlie_common::DiagnosticKind::RawTypeUse) {
@@ -3626,7 +3799,8 @@ fn check_record_pattern<'db>(
             | vlie_def::DeclKind::FunInterface
             | vlie_def::DeclKind::Enum
             | vlie_def::DeclKind::AnnotationDecl
-    ) {
+    ) && !super::entry::has_unprintable_type(ctx.db, record)
+    {
         let name = ctx.type_printer().display_type(record);
         ctx.in_progress
             .diagnostics
@@ -3673,22 +3847,25 @@ fn record_pattern_infers<'db>(
     if matched_base == base {
         return None;
     }
+    let type_param_args: Box<[_]> = (0..count)
+        .map(|i| {
+            let index = u16::try_from(i).ok()?;
+            Some(vlie_types::TypeArg::Invariant(Type::new(
+                ctx.db,
+                TypeKind::TypeParam {
+                    owner: *base,
+                    index,
+                },
+                Nullability::NotNull,
+            )))
+        })
+        .collect::<Option<Vec<_>>>()?
+        .into_boxed_slice();
     let generic = Type::new(
         ctx.db,
         TypeKind::Applied {
             base: *base,
-            args: (0..count)
-                .map(|i| {
-                    vlie_types::TypeArg::Invariant(Type::new(
-                        ctx.db,
-                        TypeKind::TypeParam {
-                            owner: *base,
-                            index: i as u16,
-                        },
-                        Nullability::NotNull,
-                    ))
-                })
-                .collect(),
+            args: type_param_args,
             outer: None,
         },
         Nullability::NotNull,
@@ -3739,10 +3916,11 @@ fn record_pattern_infers<'db>(
     let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
     for (index, actual) in equated.iter().enumerate() {
         let Some(actual) = actual else { continue };
+        let param_index = u16::try_from(index).ok()?;
         let bounds =
-            crate::declared_bounds::declared_bound_types(ctx.db, ctx.view, *base, index as u16)?;
+            crate::declared_bounds::declared_bound_types(ctx.db, ctx.view, *base, param_index)?;
         for bound in bounds {
-            if bound.has_error(ctx.db) || names_type_variable(ctx.db, bound) {
+            if bound.has_error(ctx.db) || bound.has_type_param(ctx.db) {
                 return None;
             }
             if !checker.is_subtype(*actual, bound) {
@@ -3751,24 +3929,6 @@ fn record_pattern_infers<'db>(
         }
     }
     Some(true)
-}
-
-/// Whether `ty` names a type variable anywhere in it.
-fn names_type_variable<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
-    match ty.kind(db) {
-        TypeKind::TypeParam { .. } => true,
-        TypeKind::Applied { args, outer, .. } => {
-            args.iter().any(|a| match a {
-                vlie_types::TypeArg::Invariant(t)
-                | vlie_types::TypeArg::Covariant(t)
-                | vlie_types::TypeArg::Contravariant(t) => names_type_variable(db, *t),
-                vlie_types::TypeArg::Star => false,
-            }) || outer.is_some_and(|o| names_type_variable(db, o))
-        }
-        TypeKind::Array(elem) => names_type_variable(db, *elem),
-        TypeKind::Intersection(parts) => parts.iter().any(|p| names_type_variable(db, *p)),
-        _ => false,
-    }
 }
 
 /// A constant case label must be assignment compatible with its switch's
@@ -3924,7 +4084,6 @@ fn primitive_name(p: PrimitiveType) -> &'static str {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-/// Least upper bound of two InferTy values.
 /// Materialize a Java conditional operand for JLS 15.25.3 reference LUB:
 /// numeric literals and primitive types box to their wrapper classes.
 fn box_for_java_reference_lub<'db>(
@@ -4025,6 +4184,11 @@ fn java_conditional_type<'db>(
     b: InferTy<'db>,
 ) -> InferTy<'db> {
     if a == b {
+        if is_literal_ty(&a)
+            && let Some(prim) = unboxed_primitive_infer(ctx.db, &a)
+        {
+            return InferTy::Resolved(ctx.value_type(prim));
+        }
         return a;
     }
     if let Some(wrapper) = same_wrapper_class(ctx, &a, &b) {
@@ -4069,6 +4233,7 @@ fn java_conditional_type<'db>(
     lub_infer(ctx, a, b)
 }
 
+/// Least upper bound of two `InferTy` values.
 pub(super) fn lub_infer<'db>(
     ctx: &mut InferenceContext<'db>,
     a: InferTy<'db>,
@@ -4277,5 +4442,160 @@ pub(super) fn narrow_to_assigned<'db>(
         Some(declared)
     } else {
         Some(narrowed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_hir::FunctionLoc;
+    use vlie_salsa::TestDb;
+
+    const JAVA_LANG_STUBS: &str = r#"
+        package java.lang;
+        public class Object {}
+        public final class String {}
+        public abstract class Number {}
+        public final class Integer extends Number {}
+        public final class Long extends Number {}
+        public final class Float extends Number {}
+        public final class Double extends Number {}
+        public final class Boolean {}
+    "#;
+
+    #[test]
+    fn java_long_literal_to_boolean_and_string_emit_type_mismatch() {
+        let mut db = TestDb::new();
+        db.add_java(JAVA_LANG_STUBS);
+        let (sf, _) = db.add_java(
+            r#"
+            class C {
+                void toBool() { boolean b = 1L; }
+                void toStr() { String s = 1L; }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let file_id = sf.file_id(db);
+        let bool_fn = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(0), 0);
+        let str_fn = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(0), 1);
+
+        let bool_res = crate::inference_cyclic(db, bool_fn);
+        assert!(
+            bool_res
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::TypeMismatch),
+            "`boolean b = 1L;` must emit J08001, got {:?}",
+            bool_res.diagnostics
+        );
+        let str_res = crate::inference_cyclic(db, str_fn);
+        assert!(
+            str_res
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::TypeMismatch),
+            "`String s = 1L;` must emit J08001, got {:?}",
+            str_res.diagnostics
+        );
+    }
+
+    #[test]
+    fn java_int_literal_to_rigid_type_param_emits_type_mismatch() {
+        let mut db = TestDb::new();
+        db.add_java(JAVA_LANG_STUBS);
+        let (sf, _) = db.add_java(
+            r#"
+            class C {
+                <T> T f() { return 1; }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
+        let res = crate::inference_cyclic(db, func);
+        assert!(
+            res.diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::TypeMismatch),
+            "`<T> T f() {{ return 1; }}` must emit J08001, got {:?}",
+            res.diagnostics
+        );
+    }
+
+    #[test]
+    fn java_int_literal_compared_with_string_and_boolean_emits_incomparable() {
+        let mut db = TestDb::new();
+        db.add_java(JAVA_LANG_STUBS);
+        let (sf, _) = db.add_java(
+            r#"
+            class C {
+                boolean withString() { return 1 == "a"; }
+                boolean withBool() { return 1 == true; }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let file_id = sf.file_id(db);
+        let s_fn = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(0), 0);
+        let b_fn = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(0), 1);
+
+        let s_res = crate::inference_cyclic(db, s_fn);
+        assert!(
+            s_res
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::OperatorNotApplicable),
+            "`1 == \"a\"` must emit J08008, got {:?}",
+            s_res.diagnostics
+        );
+        let b_res = crate::inference_cyclic(db, b_fn);
+        assert!(
+            b_res
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::IncomparableTypes),
+            "`1 == true` must emit J08005, got {:?}",
+            b_res.diagnostics
+        );
+    }
+
+    #[test]
+    fn java_non_constant_conditional_to_byte_emits_lossy_and_constant_stays_clean() {
+        let (mut db, sf) = TestDb::single_java(
+            r#"
+            class C {
+                void nonConst(boolean cond) { byte b = cond ? 1 : 200; }
+                void constant() { byte b = true ? 1 : 2; }
+            }
+            "#,
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let file_id = sf.file_id(db);
+        let bad_fn = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(0), 0);
+        let ok_fn = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(0), 1);
+
+        let bad_res = crate::inference_cyclic(db, bad_fn);
+        assert!(
+            bad_res
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::LossyConversion),
+            "`byte b = cond ? 1 : 200;` must emit J08002, got {:?}",
+            bad_res.diagnostics
+        );
+        let ok_res = crate::inference_cyclic(db, ok_fn);
+        assert!(
+            !ok_res.diagnostics.iter().any(|d| matches!(
+                d.kind,
+                DiagnosticKind::LossyConversion | DiagnosticKind::TypeMismatch
+            )),
+            "`byte b = true ? 1 : 2;` must stay clean, got {:?}",
+            ok_res.diagnostics
+        );
     }
 }

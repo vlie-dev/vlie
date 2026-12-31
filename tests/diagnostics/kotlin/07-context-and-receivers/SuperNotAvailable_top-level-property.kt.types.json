@@ -9,9 +9,8 @@
 ["3:9-25","e",":error"]
 ],
 "known_differences":[
-["3:5-6","d",[":error"],["x(kotlin.String!,kotlin.String?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
-["3:9-14","e",[":error"],["kotlin.Any!"],3790,"The erroneous or partially resolved value has a different recovery observation; preserve real value attribution and distinguish it from non-value qualifiers."],
-["3:9-25","e",[":error"],["x(kotlin.String!,kotlin.String?)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
-["3:9-25","s",[],["f(;;x(kotlin.String!,kotlin.String?))"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
+["3:5-6","d",[":error"],["kotlin.String!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:9-25","e",[":error"],["kotlin.String!"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."],
+["3:9-25","s",[],["f(kotlin.Any?;;kotlin.String!)"],3782,"The published platform bounds, nested projections or Kotlin/Java mapped type differ from FIR; preserve the actual flexible lower and upper bounds through member substitution and contextual conversion."]
 ]
 }

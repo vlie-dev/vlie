@@ -505,3 +505,53 @@ fun f(xs: MutableList<String>) { xs += "a" }
         assert!(res.is_mutated(binding_by_name(&bwsm.body, "xs")));
     }
 }
+
+#[test]
+fn kotlin_safe_call_view_and_object_member_mutations() {
+    let mut db = TestDb::new();
+    db.add_kotlin(
+        r#"
+package kotlin.collections
+interface List<out E> {
+    val size: Int
+}
+interface MutableList<E> : List<E> {
+    fun add(element: E): Boolean
+    fun subList(fromIndex: Int, toIndex: Int): MutableList<E>
+    fun asReversed(): MutableList<E>
+    fun sortDescending()
+}
+"#,
+    );
+    let (sf, _) = db.add_kotlin(
+        r#"
+fun f(
+    viaSafeView: MutableList<String>?,
+    viaReversed: MutableList<String>,
+    viaSortDesc: MutableList<String>,
+    viaObject: MutableList<String>,
+    readOnly: MutableList<String>,
+) {
+    viaSafeView?.subList(0, 1)?.add("x")
+    viaReversed.asReversed().add("x")
+    viaSortDesc.sortDescending()
+    val o = object {
+        fun mutate() { viaObject.add("x") }
+    }
+    o.mutate()
+    readOnly.size
+}
+"#,
+    );
+    db.seal_workspace();
+    let func = find_kotlin_func(&db, sf, "f");
+    let bwsm = function_body(db.db(), func);
+    let res = collection_mutation_analysis(db.db(), func);
+    for name in ["viaSafeView", "viaReversed", "viaSortDesc", "viaObject"] {
+        assert!(
+            res.is_mutated(binding_by_name(&bwsm.body, name)),
+            "expected `{name}` to be marked mutated"
+        );
+    }
+    assert!(res.is_read_only_candidate(binding_by_name(&bwsm.body, "readOnly")));
+}

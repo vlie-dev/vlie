@@ -17,8 +17,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             std::collections::hash_map::Entry::Vacant(slot) => {
                 slot.insert(current);
             }
-            std::collections::hash_map::Entry::Occupied(_) => {
-                self.expr_copy_blocks.entry(expr).or_default().push(current);
+            std::collections::hash_map::Entry::Occupied(slot) => {
+                if *slot.get() != current {
+                    let copies = self.expr_copy_blocks.entry(expr).or_default();
+                    if !copies.contains(&current) {
+                        copies.push(current);
+                    }
+                }
             }
         }
     }
@@ -57,7 +62,17 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         self.schedule_typed_exit(selector);
         match shape {
             SafeSelector::Property => self.emit(current, CfgOp::Expr(selector)),
-            SafeSelector::Method { args } => self.schedule_call(selector, args),
+            SafeSelector::Method { args } => {
+                self.schedule_call(selector, args);
+                if let Some(binding) = self
+                    .kotlin
+                    .as_ref()
+                    .and_then(|flow| flow.value_callees.get(&selector))
+                {
+                    // A selected callable value is read after the safe-call receiver and before its arguments.
+                    self.tasks.push(Task::Emit(CfgOp::Read(*binding, selector)));
+                }
+            }
             SafeSelector::Invoke {
                 function,
                 receiver: passed,

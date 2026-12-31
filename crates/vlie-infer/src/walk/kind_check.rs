@@ -46,9 +46,9 @@ pub(crate) fn check_unexpected_type(ctx: &mut InferenceContext<'_>) {
         }
         // Only a genuine source-written `Path` node (a bare name) qualifies; a
         // synthesized path has no CST pointer and no meaningful span.
-        if !matches!(ctx.bwsm.body.exprs[id], Expr::Path(_)) {
+        let Expr::Path(path) = &ctx.bwsm.body.exprs[id] else {
             continue;
-        }
+        };
         if ctx
             .bwsm
             .source_map
@@ -63,7 +63,7 @@ pub(crate) fn check_unexpected_type(ctx: &mut InferenceContext<'_>) {
             .class_path
             .last()
             .map(|s| SmolStr::new(s.as_str()))
-            .unwrap_or_default();
+            .unwrap_or_else(|| SmolStr::from(path.segments.join(".")));
         // A case label's constant that names a type: javac reports that a
         // pattern is expected there, as `case String s`, rather than a value.
         if ctx.is_case_constant(id) {

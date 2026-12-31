@@ -25,6 +25,7 @@ pub(super) fn eval_type<'db>(
     capture_depth: usize,
     targets: ApproximationTargets,
     active_self: &mut Vec<(TypeId<'db>, u16)>,
+    active_anon: &mut Vec<TypeId<'db>>,
     values: &mut Vec<(Type<'db>, bool)>,
     stack: &mut Vec<Step<'db>>,
 ) {
@@ -106,9 +107,21 @@ pub(super) fn eval_type<'db>(
                     values.push((nothing_with_nullability(db, ty.nullability(db)), true));
                 }
                 ApproxDirection::ToSupertype => {
-                    if let Some(bound) =
+                    if active_anon.contains(base) {
+                        values.push((
+                            combine_nullability(
+                                db,
+                                view,
+                                ty.nullability(db),
+                                kotlin_any_nullable(db, view),
+                                dir,
+                            ),
+                            true,
+                        ));
+                    } else if let Some(bound) =
                         crate::supertypes::anonymous_declaration_supertype(db, view, *base)
                     {
+                        active_anon.push(*base);
                         stack.push(Step::FinishAnonymous {
                             nullability: ty.nullability(db),
                             dir,
@@ -231,6 +244,7 @@ pub(super) fn eval_type<'db>(
             stack.push(Step::FinishAlias {
                 orig: ty,
                 expansion: *expansion,
+                dir,
             });
             stack.push(Step::Eval {
                 ty: *expansion,

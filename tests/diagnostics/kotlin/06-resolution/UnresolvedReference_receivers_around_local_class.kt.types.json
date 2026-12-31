@@ -77,7 +77,6 @@
 ["45:47-48","x","kotlin.Int!"]
 ],
 "known_differences":[
-["11:10-13","s",["f(;;A!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
-["26:20-34","x",["A!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+["11:10-13","s",["f(;;A!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."]
 ]
 }

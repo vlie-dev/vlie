@@ -24,6 +24,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("annotations.rs", ", "),
     ("annotations.rs", "Annotation"),
     ("call.rs", "0 arguments"),
+    ("call.rs", "1 argument"),
     ("call.rs", "the bounds of this invocation didn't settle"),
     ("call.rs", "type inference"),
     ("call.rs", "{owner_label}.{method_name}"),

@@ -73,9 +73,14 @@ impl Node {
     }
 }
 
-/// The bits a node at `level` covers: a word at level 0.
+/// The bits a node at `level` covers: a word at level 0. Saturates at
+/// `usize::MAX` if `level` exceeds the addressable bit width.
 fn span(level: u32) -> usize {
-    WORD_BITS << (FANOUT_SHIFT * level)
+    FANOUT_SHIFT
+        .checked_mul(level)
+        .and_then(|shift| shift.checked_add(WORD_BITS.trailing_zeros()))
+        .filter(|&total| total < usize::BITS)
+        .map_or(usize::MAX, |total| 1usize << total)
 }
 
 /// Where a node of a set of `len` bits stands: its level and first bit.
@@ -92,7 +97,7 @@ impl Place {
         let level = self.level - 1;
         Self {
             level,
-            start: self.start + i * span(level),
+            start: self.start.saturating_add(i.saturating_mul(span(level))),
             len: self.len,
         }
     }
@@ -182,8 +187,13 @@ impl BitSet {
 
     fn uniform(len: usize, value: bool) -> Self {
         let mut height = 0;
-        while span(height) < len {
+        let mut cap = WORD_BITS;
+        while cap < len {
             height += 1;
+            match cap.checked_mul(FANOUT) {
+                Some(next) => cap = next,
+                None => break,
+            }
         }
         Self {
             root: Node::Uniform(value),
@@ -200,22 +210,16 @@ impl BitSet {
         }
     }
 
-    /// Width of the set in bits.
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
+    /// Whether bit `idx` is set. Returns `false` if `idx >= len` (`REQ-2726`).
     pub fn contains(&self, idx: usize) -> bool {
+        if idx >= self.len {
+            return false;
+        }
         self.find(idx).0
     }
 
     /// The value of bit `idx`, with the nodes on the path to it.
     fn find(&self, idx: usize) -> (bool, u64) {
-        debug_assert!(idx < self.len);
         let mut node = &self.root;
         let mut place = self.place();
         let mut path = 0;
@@ -233,24 +237,29 @@ impl BitSet {
         }
     }
 
+    /// Set bit `idx`. Out-of-range indices are a no-op (`REQ-2726`).
     pub fn insert(&mut self, idx: usize) {
         self.set(idx, true);
     }
 
+    /// Clear bit `idx`. Out-of-range indices are a no-op (`REQ-2726`).
     pub fn remove(&mut self, idx: usize) {
         self.set(idx, false);
     }
 
     /// Set bit `idx` to `value`. A bit that holds it already leaves the set
-    /// as it is, sharing what it shared.
+    /// as it is, sharing what it shared. Out-of-range indices are a no-op.
     fn set(&mut self, idx: usize, value: bool) {
+        if idx >= self.len {
+            return;
+        }
         let (current, path) = self.find(idx);
         if current == value {
             visited(path);
             return;
         }
         let place = self.place();
-        visited(set_in(&mut self.root, place, idx, value));
+        visited(path + set_in(&mut self.root, place, idx, value));
     }
 
     /// Whether the two sets are equal at their roots, which sets cloned from
@@ -272,7 +281,28 @@ impl BitSet {
     }
 
     fn combine(&mut self, other: &BitSet, how: Combine) {
-        debug_assert_eq!(self.len, other.len);
+        if self.len != other.len {
+            // Total fallback for mismatched widths (`REQ-2726`): operate over
+            // indices in `0..self.len` without assuming matching tree heights.
+            match how {
+                Combine::Intersect => {
+                    let to_clear: Vec<usize> =
+                        self.iter_set().filter(|&i| !other.contains(i)).collect();
+                    for i in to_clear {
+                        self.remove(i);
+                    }
+                }
+                Combine::Union => {
+                    for i in other.iter_set() {
+                        if i >= self.len {
+                            break;
+                        }
+                        self.insert(i);
+                    }
+                }
+            }
+            return;
+        }
         let place = self.place();
         visited(combine_in(&mut self.root, &other.root, place, how));
     }
@@ -379,15 +409,16 @@ fn collect_set(node: &Node, place: Place, out: &mut Vec<usize>) {
     match node {
         Node::Uniform(false) => {}
         Node::Uniform(true) => {
-            let end = (place.start + span(place.level)).min(place.len);
+            let end = place.start.saturating_add(span(place.level)).min(place.len);
             out.extend(place.start..end);
         }
         Node::Word(word) => {
-            out.extend(
-                (0..WORD_BITS)
-                    .filter(|b| word >> b & 1 != 0)
-                    .map(|b| place.start + b),
-            );
+            let mut bits = *word;
+            while bits != 0 {
+                let b = bits.trailing_zeros() as usize;
+                out.push(place.start + b);
+                bits &= bits - 1;
+            }
         }
         Node::Inner(children) => {
             for (i, child) in children.iter().enumerate() {

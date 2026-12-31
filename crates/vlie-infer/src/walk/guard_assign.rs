@@ -29,7 +29,7 @@ pub(crate) fn check_guard_assignments(ctx: &mut InferenceContext<'_>) {
             .as_ref()
             .map(|p| p.range_in_body())
     };
-    let guards: Vec<TextRange> = ctx
+    let mut guards: Vec<TextRange> = ctx
         .bwsm
         .body
         .exprs
@@ -46,15 +46,43 @@ pub(crate) fn check_guard_assignments(ctx: &mut InferenceContext<'_>) {
     if guards.is_empty() {
         return;
     }
+    let mut assigns: Vec<_> = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(_, e)| match e {
+            Expr::Assign { target, .. } => Some((range_of(ctx, *target)?, *target)),
+            _ => None,
+        })
+        .collect();
+    if assigns.is_empty() {
+        return;
+    }
+    // Sort guards outer-before-inner and sweep alongside sorted assignments so
+    // the top of `active` matching `contains_range` is always the innermost
+    // guard (smallest `len()`).
+    guards.sort_unstable_by_key(|g| (g.start(), std::cmp::Reverse(g.end())));
+    assigns.sort_unstable_by_key(|(at, _)| (at.start(), at.end()));
+    let mut active: Vec<TextRange> = Vec::new();
+    let mut gi = 0usize;
     let mut found = Vec::new();
-    for (_, e) in ctx.bwsm.body.exprs.iter() {
-        let Expr::Assign { target, .. } = e else {
-            continue;
-        };
-        let Some(at) = range_of(ctx, *target) else {
-            continue;
-        };
-        let Some(guard) = guards.iter().find(|g| g.contains_range(at)) else {
+    for (at, target) in assigns {
+        while active.last().is_some_and(|g| g.end() <= at.start()) {
+            active.pop();
+        }
+        while gi < guards.len() && guards[gi].start() <= at.start() {
+            let g = guards[gi];
+            gi += 1;
+            if g.end() <= at.start() {
+                continue;
+            }
+            while active.last().is_some_and(|top| top.end() <= g.start()) {
+                active.pop();
+            }
+            active.push(g);
+        }
+        let Some(&guard) = active.iter().rev().find(|g| g.contains_range(at)) else {
             continue;
         };
         let declared_in_guard = |b: vlie_hir::BindingId<'_>| {
@@ -62,11 +90,11 @@ pub(crate) fn check_guard_assignments(ctx: &mut InferenceContext<'_>) {
                 .source_map
                 .binding_source(b)
                 .and_then(|p| p.as_ref())
-                .is_some_and(|p| p.is_within_range_in_body(*guard))
+                .is_some_and(|p| p.is_within_range_in_body(guard))
         };
-        let name = match &ctx.bwsm.body.exprs[*target] {
+        let name = match &ctx.bwsm.body.exprs[target] {
             Expr::LocalRef(b) if !declared_in_guard(*b) => ctx.bwsm.body.bindings[*b].name.clone(),
-            Expr::Path(path) => match ctx.in_progress.path_resolutions.get(*target) {
+            Expr::Path(path) => match ctx.in_progress.path_resolutions.get(target) {
                 Some(ResolvedName::Local(b)) if declared_in_guard(*b) => continue,
                 Some(
                     ResolvedName::Local(_)
@@ -79,10 +107,7 @@ pub(crate) fn check_guard_assignments(ctx: &mut InferenceContext<'_>) {
                 _ => continue,
             },
             Expr::FieldAccess { name, .. }
-                if matches!(
-                    ctx.in_progress.field_resolutions.get(*target),
-                    Some(Some(_))
-                ) =>
+                if matches!(ctx.in_progress.field_resolutions.get(target), Some(Some(_))) =>
             {
                 name.clone()
             }
@@ -90,7 +115,7 @@ pub(crate) fn check_guard_assignments(ctx: &mut InferenceContext<'_>) {
         };
         found.push(Diagnostic::with_args(
             DiagnosticKind::GuardAssignsOuterVariable,
-            ctx.expr_diagnostic_range(*target),
+            ctx.expr_diagnostic_range(target),
             [name],
         ));
     }

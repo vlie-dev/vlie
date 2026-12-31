@@ -1,18 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java switch exhaustiveness diagnostics and Kotlin `when` coverage.
+//! Java switch exhaustiveness diagnostics (JLS 14.11.1.1, 14.11.2, 14.22).
 //!
 //! Java diagnostic coverage uses the HIR patterns and inferred types of
-//! `Expr::Match`. Kotlin tests `when` conditions against its subject domain.
+//! `Expr::Match`.
 
 mod java;
 
 use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind};
-use vlie_hir::{
-    Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, MatchArm,
-};
+use vlie_hir::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, MatchArm};
 use vlie_resolve::import_map::file_import_map;
 use vlie_salsa::Db;
 
@@ -61,7 +59,7 @@ pub(crate) fn uncovered_groups<'db>(
         return FxHashSet::default();
     };
     let fim = file_import_map(db, file);
-    let coverage = java::Coverage::new(db, func, &fim, &bwsm.body, infer, file.file_id(db));
+    let coverage = java::Coverage::with_body(db, func, &fim, bwsm, infer, file.file_id(db));
     groups
         .filter(|&(_, scrutinee, arms)| leaves_a_value(db, &coverage, infer, scrutinee, arms))
         .map(|(switch, ..)| switch)
@@ -113,18 +111,20 @@ fn leaves_a_value<'db>(
 pub(crate) fn collect_exhaustiveness<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
-    body: &Body<'db>,
-    source_map: &BodySourceMap<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
     expected_exhaustive: &FxHashSet<ExprId<'db>>,
     out: &mut Vec<Diagnostic>,
 ) {
+    if expected_exhaustive.is_empty() {
+        return;
+    }
     let Some(file) = db.lookup_file(func.file(db)) else {
         return;
     };
     let fim = file_import_map(db, file);
-    let coverage = java::Coverage::new(db, func, &fim, body, infer, file.file_id(db));
-    for (expr_id, expr) in body.exprs.iter() {
+    let coverage = java::Coverage::with_body(db, func, &fim, bwsm, infer, file.file_id(db));
+    for (expr_id, expr) in bwsm.body.exprs.iter() {
         let Expr::Match {
             scrutinee,
             arms,
@@ -144,21 +144,14 @@ pub(crate) fn collect_exhaustiveness<'db>(
         if !leaves_a_value(db, &coverage, infer, *scrutinee, arms) {
             continue;
         }
-        if let Some(ptr) = source_map.expr_source(expr_id).and_then(|p| p.as_ref()) {
+        if let Some(ptr) = bwsm
+            .source_map
+            .expr_source(expr_id)
+            .and_then(|p| p.as_ref())
+        {
             out.push(Diagnostic::new(kind, ptr.range_in_body()));
         }
     }
 }
 
-/// The Java switches that must be exhaustive, and so complete normally only
-/// through their arms (JLS 14.11.1.1, 14.22): every switch expression, and an
-/// enhanced switch statement (JLS 14.11.2), which has a pattern or `null`
-/// label or a selector type that is none of `char`, `byte`, `short`, `int`,
-/// their boxes, `String` and an enum.
-///
-/// A selector whose type didn't resolve makes no switch enhanced, because a
-/// statement taken as exhaustive loses its edge past the arms and a guess
-/// there reports the code after it as unreachable. `view` is the class view
-/// of the body's compilation, which reads a library selector class
-/// (ADR-0620).
 pub(crate) use vlie_infer::flow_match::{base_type_id, has_default_pat, has_pattern_or_null_label};

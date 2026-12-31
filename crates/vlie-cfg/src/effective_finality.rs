@@ -10,7 +10,7 @@ use rustc_hash::FxHashSet;
 use vlie_common::Language;
 use vlie_hir::{
     BindingId, Body, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InnerClass,
-    function_body,
+    ResourceClose, function_body,
 };
 use vlie_infer::inference;
 use vlie_salsa::Db;
@@ -22,6 +22,10 @@ use crate::flow::expr_range;
 pub(crate) struct CapturedUse<'db> {
     pub(crate) binding: BindingId<'db>,
     pub(crate) is_write: bool,
+    /// Whether this read is a try-with-resources resource variable (`try (r)`),
+    /// which `try_resources::collect_resource_variables` diagnoses with J21010
+    /// instead of J21007.
+    pub(crate) is_try_resource: bool,
     pub(crate) range: Option<rowan::TextRange>,
     /// The expression that creates the class, where the local must be
     /// definitely assigned.
@@ -43,6 +47,14 @@ pub(crate) fn inner_class_uses<'db>(
             let method_body = function_body(db, method);
             let infer = inference(db, method);
             let written = write_targets(&method_body.body);
+            let try_resources: FxHashSet<ExprId<'db>> = method_body
+                .source_map
+                .resource_close_targets()
+                .filter_map(|close| match close {
+                    ResourceClose::Expression(expr) => Some(*expr),
+                    ResourceClose::Declared(_) => None,
+                })
+                .collect();
             for (expr, def) in infer.path_resolutions.iter() {
                 let DefKind::Local {
                     body_owner,
@@ -57,6 +69,7 @@ pub(crate) fn inner_class_uses<'db>(
                 uses.push(CapturedUse {
                     binding: *binding,
                     is_write: written.contains(&expr),
+                    is_try_resource: try_resources.contains(&expr),
                     range: expr_range(&method_body.source_map, expr).and_then(|range| {
                         Some(range + vlie_hir::body_offset_in_ancestor(db, method, func)?)
                     }),
@@ -81,10 +94,13 @@ fn declared_classes<'db>(bwsm: &BodyWithSourceMap<'db>) -> Vec<(InnerClass, Opti
     }
     for (i, local) in (0..).zip(bwsm.body.local_classes.iter()) {
         let mut root = local;
-        while let Some(parent) = root
-            .parent_local_index
-            .and_then(|p| bwsm.body.local_classes.get(p as usize))
-        {
+        for _ in 0..bwsm.body.local_classes.len() {
+            let Some(parent) = root
+                .parent_local_index
+                .and_then(|p| bwsm.body.local_classes.get(p as usize))
+            else {
+                break;
+            };
             root = parent;
         }
         // A member type of an anonymous class is declared where that class is
@@ -144,6 +160,35 @@ impl<'db> Reassigned<'db> {
     }
 }
 
+/// The locals of the Java body `func` reassigned in `func` itself or its
+/// lambdas (`Reassigned::in_body`), excluding assignments inside classes
+/// declared in `func`.
+// SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
+// retention check for this query's output. The blocker is `BindingId`, a
+// `la_arena::Idx<T>`, a foreign type Salsa does not implement the trait for,
+// which the orphan rule keeps this crate from doing. An `Idx<T>` is a `u32`
+// plus a `PhantomData<fn() -> T>` and holds no `T`, so it carries no
+// database-lifetime borrow.
+#[salsa::tracked(returns(clone), lru = 128, unsafe(non_salsa_values))]
+pub(crate) fn reassigned_in_body<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Arc<FxHashSet<BindingId<'db>>> {
+    let Some(sf) = db.lookup_file(func.file(db)) else {
+        return Arc::default();
+    };
+    if sf.language(db) != Language::Java {
+        return Arc::default();
+    }
+    if function_body(db, func).body.body_expr.is_none() {
+        return Arc::default();
+    }
+    let Some(graph) = crate::body_flow_graph(db, func) else {
+        return Arc::default();
+    };
+    Arc::new(crate::not_effectively_final(&graph))
+}
+
 /// The locals and parameters of the Java body `func` that aren't effectively
 /// final (JLS 4.12.4), an assignment in a lambda or in a class declared in the
 /// body included. A `final` local
@@ -171,13 +216,17 @@ pub fn not_effectively_final_locals<'db>(
     if bwsm.body.body_expr.is_none() {
         return Arc::default();
     }
-    let Some(graph) = crate::body_flow_graph(db, func) else {
-        return Arc::default();
-    };
+    let in_body = reassigned_in_body(db, func);
     let uses = inner_class_uses(db, func, &bwsm);
-    Arc::new(Reassigned::new(&graph, &uses).anywhere)
+    if !uses.iter().any(|u| u.is_write) {
+        return in_body;
+    }
+    let mut anywhere = (*in_body).clone();
+    anywhere.extend(uses.iter().filter(|u| u.is_write).map(|u| u.binding));
+    Arc::new(anywhere)
 }
 
 pub(crate) fn set_lru_capacity(db: &mut dyn Db, cap: usize) {
+    reassigned_in_body::set_lru_capacity(db, cap);
     not_effectively_final_locals::set_lru_capacity(db, cap);
 }

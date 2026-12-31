@@ -75,11 +75,13 @@ member of the name that resolves only to an extension its visibility
 hides, private to another file or internal to a module that is no
 friend, MUST report it as well.
 
-A constructor reference whose constructors are inaccessible and whose
-name has no available callable candidate MUST report K04002. A visible
-constructor overload or competing callable candidate prevents that
-access diagnostic. A protected Kotlin constructor is visible to a
-reference in its class or a subclass.
+A constructor reference or direct creation call whose constructors are
+inaccessible and whose name has no available callable candidate MUST
+report K04002. A visible constructor overload or competing callable
+candidate prevents that access diagnostic. A protected Kotlin
+constructor is visible to a reference, creation call, or supertype
+constructor call in its class or a subclass (including an object
+expression subclassing it).
 
 A call or a property access that an extension in scope answers in the
 inaccessible member's place MUST NOT report K04002, as kotlinc selects

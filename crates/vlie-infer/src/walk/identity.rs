@@ -93,15 +93,18 @@ pub(crate) fn check_requires_identity(ctx: &mut InferenceContext<'_>) {
 }
 
 /// The diagnostic for the value-based class `found`, reported by javac at
-/// `at` within `range`.
+/// `at` within `range`, or `None` when `found` holds an unresolved error type.
 fn diagnostic<'db>(
     ctx: &InferenceContext<'db>,
     range: TextRange,
     at: TextSize,
     found: Type<'db>,
-) -> Diagnostic {
+) -> Option<Diagnostic> {
+    if found.has_error(ctx.db) {
+        return None;
+    }
     let name = ctx.type_printer().display_type(found);
-    Diagnostic::with_args(KIND, range, [SmolStr::new(name)]).with_reported_at(at)
+    Some(Diagnostic::with_args(KIND, range, [SmolStr::new(name)]).with_reported_at(at))
 }
 
 /// The diagnostic for `found` at the javac site `site`.
@@ -109,7 +112,7 @@ fn site_diagnostic<'db>(
     ctx: &InferenceContext<'db>,
     site: JavacSite,
     found: Type<'db>,
-) -> Diagnostic {
+) -> Option<Diagnostic> {
     diagnostic(ctx, site.range_in_body(), site.offset_in_body(), found)
 }
 
@@ -128,24 +131,26 @@ fn implicit_variables(ctx: &InferenceContext<'_>, out: &mut Vec<Diagnostic>) {
         let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(&binding).cloned() else {
             continue;
         };
+        if ty.has_error(ctx.db) {
+            continue;
+        }
         let Some(found) = value_based_where_identity_expected(ctx.db, ctx.view, ty) else {
             continue;
         };
         let first = variable.first_token_in_body();
         let range = source_map
             .binding_name_range_in_body(binding)
-            .map_or(first, |name| TextRange::new(first.start(), name.end()));
-        out.push(
-            diagnostic(ctx, range, first.start(), found)
-                .with_suppression_at(variable.scope_start_in_body()),
-        );
+            .map_or(first, |name| first.cover(name));
+        if let Some(diag) = diagnostic(ctx, range, first.start(), found) {
+            out.push(diag.with_suppression_at(variable.scope_start_in_body()));
+        }
     }
 }
 
 /// Each argument of the call of the method or constructor at `index` of
 /// `owner` whose type is a value-based class, passed to a parameter marked
-/// `@jdk.internal.RequiresIdentity`; an argument past the last parameter
-/// is passed to it, as to a variable-arity one (`Check.checkRequiresIdentity`).
+/// `@jdk.internal.RequiresIdentity`; an argument past the last parameter of a
+/// variable-arity member is passed to it (`Check.checkRequiresIdentity`).
 fn arguments<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
@@ -153,21 +158,27 @@ fn arguments<'db>(
     args: &[ExprId<'db>],
     out: &mut Vec<Diagnostic>,
 ) {
-    let Some(arity) = parameter_count(ctx, owner, index) else {
+    let Some((arity, varargs)) = parameter_info(ctx, owner, index) else {
         return;
     };
     if arity == 0 {
         return;
     }
     for (position, &arg) in args.iter().enumerate() {
-        let param = position.min(arity - 1);
+        let param = if position < arity {
+            position
+        } else if varargs {
+            arity - 1
+        } else {
+            break;
+        };
         if !param_requires_identity(ctx.db, ctx.file, owner, index, param) {
             continue;
         }
         let InferTy::Resolved(ty) = ctx.expr_ty(arg) else {
             continue;
         };
-        if !is_value_based_class(ctx.db, ctx.view, ty) {
+        if ty.has_error(ctx.db) || !is_value_based_class(ctx.db, ctx.view, ty) {
             continue;
         }
         // The body model drops parentheses, which javac's tree keeps and
@@ -175,20 +186,52 @@ fn arguments<'db>(
         let Some(&site) = ctx.java_sites().argument_site(&arg) else {
             continue;
         };
-        out.push(site_diagnostic(ctx, site, ty));
+        if let Some(diag) = site_diagnostic(ctx, site, ty) {
+            out.push(diag);
+        }
     }
 }
 
 /// How many parameters the method or constructor at `index` of `owner`
-/// declares.
-fn parameter_count(ctx: &InferenceContext<'_>, owner: TypeId<'_>, index: u32) -> Option<usize> {
+/// declares, and whether the member is variable-arity.
+fn parameter_info(
+    ctx: &InferenceContext<'_>,
+    owner: TypeId<'_>,
+    index: u32,
+) -> Option<(usize, bool)> {
     let decl = ctx.type_decl(owner);
-    decl.member_param_count(ctx.db, index)
-        .or_else(|| match decl.member(ctx.db, index)?.kind {
+    if let Some(member) = decl.member(ctx.db, index) {
+        return match &member.kind {
             vlie_def::MemberDeclKind::Method { params, .. }
-            | vlie_def::MemberDeclKind::Constructor { params, .. } => Some(params.len()),
+            | vlie_def::MemberDeclKind::Constructor { params, .. } => {
+                let varargs = member.modifiers.contains(vlie_def::Modifiers::VARARG)
+                    || params.last().is_some_and(|p| p.is_vararg);
+                Some((params.len(), varargs))
+            }
             _ => None,
-        })
+        };
+    }
+    if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+        return match members.get(index as usize)? {
+            vlie_def::MemberItem::Method(m) => {
+                let varargs = m.modifiers.contains(vlie_def::Modifiers::VARARG)
+                    || m.params
+                        .last()
+                        .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
+                Some((m.params.len(), varargs))
+            }
+            vlie_def::MemberItem::Constructor(c) => {
+                let varargs = c.modifiers.contains(vlie_def::Modifiers::VARARG)
+                    || c.params
+                        .last()
+                        .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
+                Some((c.params.len(), varargs))
+            }
+            _ => None,
+        };
+    }
+    decl.member_param_count(ctx.db, index)
+        .map(|count| (count, false))
 }
 
 /// Each explicit type argument of the call, creation or method reference
@@ -218,10 +261,12 @@ fn explicit_type_arguments<'db>(
             &argument.type_ref,
             ctx.expr_position(id),
         );
-        if !is_value_based_class(ctx.db, ctx.view, ty) {
+        if ty.has_error(ctx.db) || !is_value_based_class(ctx.db, ctx.view, ty) {
             continue;
         }
-        out.push(site_diagnostic(ctx, argument.site, ty));
+        if let Some(diag) = site_diagnostic(ctx, argument.site, ty) {
+            out.push(diag);
+        }
     }
 }
 
@@ -235,6 +280,9 @@ fn diamond_creation<'db>(
     times: usize,
     out: &mut Vec<Diagnostic>,
 ) {
+    if ty.has_error(ctx.db) {
+        return;
+    }
     let Some(found) = value_based_where_identity_expected(ctx.db, ctx.view, ty) else {
         return;
     };
@@ -242,7 +290,9 @@ fn diamond_creation<'db>(
         return;
     };
     for _ in 0..times {
-        out.push(site_diagnostic(ctx, class_type, found));
+        if let Some(diag) = site_diagnostic(ctx, class_type, found) {
+            out.push(diag);
+        }
     }
 }
 
@@ -261,6 +311,9 @@ fn anonymous_super_call<'db>(
     index: u32,
     out: &mut Vec<Diagnostic>,
 ) {
+    if extended.has_error(ctx.db) {
+        return;
+    }
     let Some(declared) = super::candidate::Candidate::of(
         ctx,
         &vlie_resolve::ResolvedName::Member {
@@ -299,10 +352,12 @@ fn anonymous_super_call<'db>(
             continue;
         }
         let ty = crate::context::substitute_owner_type_params(ctx.db, owner, declared, &args, None);
-        if !is_value_based_class(ctx.db, ctx.view, ty) {
+        if ty.has_error(ctx.db) || !is_value_based_class(ctx.db, ctx.view, ty) {
             continue;
         }
-        out.push(diagnostic(ctx, body, at, ty));
+        if let Some(diag) = diagnostic(ctx, body, at, ty) {
+            out.push(diag);
+        }
     }
 }
 
@@ -316,12 +371,98 @@ fn method_reference<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>, out: &mut
         return;
     };
     if let InferTy::Resolved(target) = ctx.expr_ty(id)
+        && !target.has_error(ctx.db)
         && let Some(found) = value_based_where_identity_expected(ctx.db, ctx.view, target)
         && let Some(qualifier) = site.qualifier
+        && let Some(diag) = site_diagnostic(ctx, qualifier, found)
     {
-        out.push(site_diagnostic(ctx, qualifier, found));
+        out.push(diag);
     }
     if let Some(Some((owner, index))) = ctx.in_progress.method_ref_resolutions.get(id).copied() {
         explicit_type_arguments(ctx, id, owner, index, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    fn enable_identity(db: &mut TestDb) {
+        let kind = DiagnosticKind::ValueBasedWhereIdentityExpected;
+        let config = vlie_salsa::DiagnosticsConfig::new(
+            db.db(),
+            Default::default(),
+            Default::default(),
+            std::collections::BTreeMap::from([(kind.code().to_string(), kind.default_severity())]),
+            Default::default(),
+            true,
+            None,
+            None,
+        );
+        db.db_mut().set_diagnostics_config(config);
+    }
+
+    #[test]
+    fn non_varargs_extra_argument_does_not_report_identity_warning() {
+        let (mut db, sf) = TestDb::single_java(
+            "
+            @jdk.internal.ValueBased
+            final class Vb {}
+
+            class Use {
+                void fixed(@jdk.internal.RequiresIdentity Object o) {}
+                void variadic(@jdk.internal.RequiresIdentity Object... os) {}
+
+                void test(Object ok, Vb vb) {
+                    fixed(ok, vb);
+                    variadic(ok, vb);
+                }
+            }
+            ",
+        );
+        db.add_java("package java.lang; public class Object {}");
+        enable_identity(&mut db);
+        db.seal_workspace();
+        let diags: Vec<_> = crate::type_diagnostics(db.db(), sf)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::ValueBasedWhereIdentityExpected)
+            .cloned()
+            .collect();
+        assert_eq!(
+            diags.len(),
+            1,
+            "expected only variadic call to warn: {diags:?}"
+        );
+    }
+
+    #[test]
+    fn error_typed_value_based_does_not_leak_error_in_diagnostic() {
+        let (mut db, sf) = TestDb::single_java(
+            "
+            @jdk.internal.ValueBased
+            final class Vb<T> {}
+
+            class Use {
+                void fixed(@jdk.internal.RequiresIdentity Object o) {}
+
+                void test(Vb<Unknown> vb) {
+                    fixed(vb);
+                }
+            }
+            ",
+        );
+        db.add_java("package java.lang; public class Object {}");
+        enable_identity(&mut db);
+        db.seal_workspace();
+        let diags: Vec<_> = crate::type_diagnostics(db.db(), sf)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::ValueBasedWhereIdentityExpected)
+            .cloned()
+            .collect();
+        assert!(
+            diags.is_empty(),
+            "error-tainted type must not emit J32006 with <error>: {diags:?}"
+        );
     }
 }

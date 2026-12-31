@@ -64,7 +64,7 @@ use super::{
     StepSet,
 };
 
-mod bounds_check;
+pub(crate) mod bounds_check;
 mod capture;
 pub(crate) mod completion;
 mod direction;
@@ -109,6 +109,18 @@ impl KotlinPolicy {
         c: Constraint<'db>,
         out: &mut Reduced<'db>,
     ) -> bool {
+        let c = if matches!(c.lhs.kind(db), TypeKind::Alias { .. })
+            || matches!(c.rhs.kind(db), TypeKind::Alias { .. })
+        {
+            Constraint {
+                lhs: unwrap_top_alias(db, c.lhs),
+                rhs: unwrap_top_alias(db, c.rhs),
+                ..c
+            }
+        } else {
+            c
+        };
+
         // `Error` carries no information; constraining on it would let a
         // missing fact masquerade as a bound.
         if matches!(c.lhs.kind(db), TypeKind::Error) || matches!(c.rhs.kind(db), TypeKind::Error) {
@@ -241,10 +253,28 @@ impl KotlinPolicy {
         }
 
         // K2 fork point on an intersection LHS (`I1 & ... & In <: rhs`):
-        // flatten nested intersections and order right-to-left so smart-cast
-        // components added after the declared type (`[declared, narrowed]`)
-        // are tried first, matching K2.
-        if c.rel == Rel::Subtype && matches!(c.lhs.kind(db), TypeKind::Intersection(_)) {
+        // definitely non-null `T & Any` reduces directly through `T <: rhs?`,
+        // while general intersections flatten nested intersections and order
+        // right-to-left so smart-cast components added after the declared type
+        // (`[declared, narrowed]`) are tried first, matching K2.
+        if c.rel == Rel::Subtype
+            && let TypeKind::Intersection(parts) = c.lhs.kind(db)
+        {
+            if glb::is_definitely_non_null(db, c.lhs)
+                && let [inner, _] = &**parts
+            {
+                let rhs = crate::context::nullable_type(db, c.rhs);
+                return self.reduce(
+                    db,
+                    sess,
+                    Constraint {
+                        lhs: *inner,
+                        rhs,
+                        ..c
+                    },
+                    out,
+                );
+            }
             let mut parts = flatten_intersection(db, c.lhs);
             parts.reverse();
             return reduce_fork_candidates(self, db, sess, c, parts, out);
@@ -428,7 +458,7 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         // Ground bounds already participate in choosing the instantiation;
         // retain the equality here when it can inform another open variable.
         if !sess.inconsistent
-            && !bound.ty.has_error(db)
+            && !bounds_check::contains_unresolved_type(db, bound.ty)
             && sess.is_ground(db, bound.ty)
             && sess.var(id).is_some_and(|var| {
                 var.capture.is_none()
@@ -847,7 +877,7 @@ fn resolve_kotlin_lowers<'db>(
         })
         .collect();
     let candidate = kotlin_lower_lub(db, sess.view, &lower_ends);
-    if !candidate.has_error(db) && fits_upper_bounds(candidate) {
+    if !bounds_check::contains_unresolved_type(db, candidate) && fits_upper_bounds(candidate) {
         candidate
     } else {
         actual
@@ -909,6 +939,25 @@ fn non_null_variable<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<Type<'db>> {
     }
 }
 
+/// Unwrap top-level `TypeKind::Alias` iteratively with a cycle guard,
+/// preserving outer `Nullability::Nullable` (and `Unknown` on `NotNull`).
+fn unwrap_top_alias<'db>(db: &'db dyn Db, mut ty: Type<'db>) -> Type<'db> {
+    let mut seen = rustc_hash::FxHashSet::default();
+    while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
+        if !seen.insert(ty) {
+            break;
+        }
+        ty = match ty.nullability(db) {
+            Nullability::Nullable => expansion.or_null(db),
+            Nullability::Unknown if expansion.nullability(db) == Nullability::NotNull => {
+                expansion.with_top_nullability(db, Nullability::Unknown)
+            }
+            _ => *expansion,
+        };
+    }
+    ty
+}
+
 /// Reduce a constraint with Kotlin's `α?` on one side, or answer `None` for
 /// any other. `S <: α?` holds for `null` whatever `α` is, so it bounds `α` by
 /// the non-null part of `S`; `α? <: T` needs a `T` that takes `null` and
@@ -930,8 +979,7 @@ fn reduce_nullable_variable<'db>(
     let takes_null = |t: Type<'db>| {
         t.nullability(db) != Nullability::NotNull
             || matches!(t.kind(db), TypeKind::InferVar { .. })
-            || (matches!(t.kind(db), TypeKind::TypeParam { .. })
-                && kotlin_view::holds_null(db, sess.view, t))
+            || kotlin_view::holds_null(db, sess.view, t)
     };
     let non_null = |t: Type<'db>| kotlin_view::non_null(db, sess.view, t);
     // Two nullable variables relate as the variables do.
@@ -947,20 +995,36 @@ fn reduce_nullable_variable<'db>(
         return Some(true);
     }
     if let Some(var) = lhs {
-        if c.rel != Rel::Equal
-            && let TypeKind::Captured {
+        let mut rhs = c.rhs;
+        if c.rel != Rel::Equal {
+            let mut seen = rustc_hash::FxHashSet::default();
+            while let TypeKind::Captured {
                 lower: Some(lower), ..
-            } = c.rhs.kind(db)
-        {
-            // A captured contravariant argument accepts every subtype of
-            // its actual lower bound, including nullable values. The
-            // capture wrapper's nullability alone cannot decide this.
-            return reduce_nullable_variable(db, sess, Constraint { rhs: *lower, ..c }, out);
+            } = rhs.kind(db)
+            {
+                if !seen.insert(rhs) {
+                    return Some(true);
+                }
+                // A captured contravariant argument accepts every subtype of
+                // its actual lower bound, including nullable values. Preserve
+                // outer nullability when unfolding `CAP?`.
+                rhs = if rhs.nullability(db) == Nullability::Nullable {
+                    lower.or_null(db)
+                } else {
+                    *lower
+                };
+                rhs = unwrap_top_alias(db, rhs);
+            }
+            if let Some(b) = sess.nullable_var_of(db, rhs) {
+                let b = sess.var_type(db, b);
+                out.push_bound(var, Bound::upper(b, c.source));
+                return Some(true);
+            }
         }
-        if !takes_null(c.rhs) {
+        if !takes_null(rhs) {
             return Some(false);
         }
-        match sess.var_of(db, c.rhs) {
+        match sess.var_of(db, rhs) {
             Some(above) => {
                 out.push_bound(above, Bound::lower(c.lhs, c.source));
                 // `Nothing? <: α? <: β` holds for every `α`, so `β` must be
@@ -975,9 +1039,9 @@ fn reduce_nullable_variable<'db>(
                 }
             }
             None => {
-                out.push_bound(var, Bound::upper(c.rhs, c.source));
+                out.push_bound(var, Bound::upper(rhs, c.source));
                 if c.rel == Rel::Equal {
-                    out.push_bound(var, Bound::lower(non_null(c.rhs), c.source));
+                    out.push_bound(var, Bound::lower(non_null(rhs), c.source));
                 }
             }
         }
@@ -1013,12 +1077,15 @@ fn reduce_nullable_variable<'db>(
 }
 
 /// Flatten nested `TypeKind::Intersection` components in left-to-right order
-/// using an explicit stack so deeply nested intersections stay stack-safe.
+/// using an explicit stack so deeply nested intersections stay stack-safe,
+/// preserving definitely non-null `T & Any` intersections intact.
 fn flatten_intersection<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<Type<'db>> {
     let mut parts = Vec::new();
     let mut stack = vec![ty];
     while let Some(current) = stack.pop() {
-        if let TypeKind::Intersection(inner) = current.kind(db) {
+        if let TypeKind::Intersection(inner) = current.kind(db)
+            && !glb::is_definitely_non_null(db, current)
+        {
             for part in inner.iter().rev() {
                 stack.push(*part);
             }
@@ -1175,9 +1242,22 @@ fn reduce_ground_kotlin<'db>(
     let mut checker =
         SubtypeChecker::with_distinct_rigid(db, view, owners).with_flexible_platform();
     // A platform type `T!` is any type from `T` to `T?`, so it is a subtype
-    // of what its lower bound `T` is one of.
+    // of what its lower bound `T` is one of. Leave `Flexible` and `Never`
+    // (`java_null_type`) untouched.
     let lower = |t: Type<'db>| {
-        if t.nullability(db) == Nullability::Unknown {
+        if t.nullability(db) == Nullability::Unknown
+            && matches!(
+                t.kind(db),
+                TypeKind::Applied { .. }
+                    | TypeKind::Array(_)
+                    | TypeKind::Function { .. }
+                    | TypeKind::TypeParam { .. }
+                    | TypeKind::Captured { .. }
+                    | TypeKind::Intersection(_)
+                    | TypeKind::Alias { .. }
+                    | TypeKind::InferVar { .. }
+            )
+        {
             Type::new(db, t.kind(db).clone(), Nullability::NotNull)
         } else {
             t

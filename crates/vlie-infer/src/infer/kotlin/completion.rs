@@ -41,6 +41,7 @@ pub(crate) fn compute_completion_mode<'db>(
     sess: &InferenceSession<'db>,
     return_type: Type<'db>,
 ) -> KotlinCompletionMode {
+    let return_type = sess.substitute(db, return_type);
     if sess.is_ground(db, return_type) {
         return KotlinCompletionMode::Full;
     }

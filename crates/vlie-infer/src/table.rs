@@ -131,8 +131,11 @@ impl<'db> InferenceTable<'db> {
                 }
                 InferTy::Var(id) => {
                     let mut idx = id.index();
-                    while let Some(Node::Child(parent)) = self.nodes.get(idx as usize) {
-                        idx = *parent;
+                    for _ in 0..=self.nodes.len() {
+                        match self.nodes.get(idx as usize) {
+                            Some(Node::Child(parent)) => idx = *parent,
+                            _ => break,
+                        }
                     }
                     current = self.var_data.get(idx as usize)?.equal_to.as_ref()?;
                 }
@@ -234,10 +237,11 @@ impl<'db> InferenceTable<'db> {
             InferTy::Resolved(t) => t,
             InferTy::Var(_) => Type::new_error(db),
             InferTy::IntLiteral => {
-                if let Some(InferTy::Resolved(t)) = expected
-                    && is_integral_type(*t, db)
+                if let Some(expected) = expected
+                    && let InferTy::Resolved(t) = self.shallow_resolve(expected.clone())
+                    && is_integral_type(t, db)
                 {
-                    return *t;
+                    return t;
                 }
                 crate::kotlin_view::value_type(db, self.view, PrimitiveType::Int)
             }
@@ -253,10 +257,11 @@ impl<'db> InferenceTable<'db> {
                 crate::kotlin_view::value_type(db, self.view, PrimitiveType::Float)
             }
             InferTy::DoubleLiteral => {
-                if let Some(InferTy::Resolved(t)) = expected
-                    && is_floating_type(*t, db)
+                if let Some(expected) = expected
+                    && let InferTy::Resolved(t) = self.shallow_resolve(expected.clone())
+                    && is_floating_type(t, db)
                 {
-                    return *t;
+                    return t;
                 }
                 crate::kotlin_view::value_type(db, self.view, PrimitiveType::Double)
             }
@@ -432,5 +437,26 @@ mod tests {
         let nullable = InferTy::Resolved(Type::null_type(db.db()));
         assert!(table.unify(db.db(), v.clone(), nullable.clone()));
         assert_eq!(table.shallow_resolve(v), nullable);
+    }
+
+    #[test]
+    fn resolve_completely_follows_unified_expected_var() {
+        let db = db();
+        let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
+        let exp_int = table.fresh_var();
+        let long_ty = Type::new_primitive(db.db(), PrimitiveType::Long);
+        assert!(table.unify(db.db(), exp_int.clone(), InferTy::Resolved(long_ty)));
+        assert_eq!(
+            table.resolve_completely(InferTy::IntLiteral, Some(&exp_int), db.db()),
+            long_ty
+        );
+
+        let exp_float = table.fresh_var();
+        let float_ty = Type::new_primitive(db.db(), PrimitiveType::Float);
+        assert!(table.unify(db.db(), exp_float.clone(), InferTy::Resolved(float_ty)));
+        assert_eq!(
+            table.resolve_completely(InferTy::DoubleLiteral, Some(&exp_float), db.db()),
+            float_ty
+        );
     }
 }

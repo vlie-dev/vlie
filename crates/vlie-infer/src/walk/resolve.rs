@@ -8,10 +8,15 @@ use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_types::{CaptureBounds, CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::{InferenceContext, resolve_type_ref_impl};
+use crate::supertypes::nested_type_in;
 
 use super::entry::object_type;
 use super::extension_property::ImplicitProperty;
 use super::java_property::Getters;
+
+/// Bound recursive type traversals and body alias expansions against
+/// pathologically nested or cyclic types.
+const MAX_DEPTH: usize = 64;
 
 // ── Path resolution ──────────────────────────────────────────────────────
 
@@ -742,11 +747,21 @@ fn file_declares_enum_constant_named<'db>(ctx: &InferenceContext<'db>, name: &st
         name: &str,
         available: &dyn Fn(&[vlie_def::Annotation]) -> bool,
     ) -> bool {
-        cls.members.iter().any(|m| match m {
-            MemberItem::EnumConstant(c) => c.name.as_str() == name && available(&c.annotations),
-            MemberItem::Nested(nested) => class_has_constant(nested, name, available),
-            _ => false,
-        })
+        let mut stack = vec![cls];
+        while let Some(current) = stack.pop() {
+            for m in &current.members {
+                match m {
+                    MemberItem::EnumConstant(c)
+                        if c.name.as_str() == name && available(&c.annotations) =>
+                    {
+                        return true;
+                    }
+                    MemberItem::Nested(nested) => stack.push(nested),
+                    _ => {}
+                }
+            }
+        }
+        false
     }
 
     let file = ctx.func.file(ctx.db);
@@ -905,8 +920,6 @@ fn body_scope_type_name_impl<'db>(
     }
     None
 }
-
-use crate::supertypes::nested_type_in;
 
 /// The class the Kotlin typealias `name` stands for, as the code of `class`
 /// sees `class`'s own aliases.
@@ -1798,19 +1811,7 @@ fn access_denied<'db>(
         return kotlin_class_access_denied(ctx, owner, visibility);
     }
     let from_file = ctx.func.file(ctx.db);
-    let from_package: SmolStr = ctx
-        .fim()
-        .package
-        .as_ref()
-        .map(|p| {
-            p.segments()
-                .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join(".")
-                .into()
-        })
-        .unwrap_or_default();
+    let from_package = super::call::from_package(ctx);
     // Java private access is decided by the top-level class alone (JLS
     // 6.6.1), never by file: a project with two source trees declaring the
     // same class resolves a name to either copy.
@@ -1953,7 +1954,7 @@ fn report_inaccessible_member_at<'db>(
 /// `Outer`). The member resolves, but the enclosing nested type's own visibility
 /// fails. Source-only and Java-only; `Protected`/`Internal` are over-approximated
 /// visible by `is_visible`, so this never yields a false positive.
-pub(super) fn report_inaccessible_enclosing_type<'db>(
+fn report_inaccessible_enclosing_type<'db>(
     ctx: &mut InferenceContext<'db>,
     nested_tid: TypeId<'db>,
     expr_id: ExprId<'db>,
@@ -1963,21 +1964,11 @@ pub(super) fn report_inaccessible_enclosing_type<'db>(
     }
     let vis = ctx.type_decl(nested_tid).visibility(ctx.db);
     let from_file = ctx.func.file(ctx.db);
-    let from_package: SmolStr = ctx
-        .fim()
-        .package
-        .as_ref()
-        .map(|p| {
-            p.segments()
-                .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join(".")
-                .into()
-        })
-        .unwrap_or_default();
+    let from_package = super::call::from_package(ctx);
 
-    if vlie_resolve::visible_by_origin(ctx.db, nested_tid, vis, from_file, &from_package) {
+    if !java_private_denied(ctx, nested_tid, vis)
+        && vlie_resolve::visible_by_origin(ctx.db, nested_tid, vis, from_file, &from_package)
+    {
         return;
     }
 
@@ -2001,20 +1992,22 @@ pub(super) fn inaccessible_type_visibility<'db>(
         _ => return None,
     }
     let visibility = ctx.type_decl(type_id).visibility(ctx.db);
+    if !super::flow::is_java(ctx)
+        && matches!(
+            visibility,
+            vlie_def::Visibility::Private | vlie_def::Visibility::Protected
+        )
+        && type_id.fqn_ref(ctx.db).class_path.len() > 1
+        && let Some(enclosing) = vlie_def::enclosing_class_type_id_in(ctx.db, ctx.view, type_id)
+        && !(visibility == vlie_def::Visibility::Protected
+            && super::call::owner_is_java(ctx, enclosing)
+            && in_package_of(ctx, enclosing))
+        && kotlin_class_access_denied(ctx, enclosing, visibility)
+    {
+        return Some(visibility);
+    }
     let from_file = ctx.func.file(ctx.db);
-    let from_package: SmolStr = ctx
-        .fim()
-        .package
-        .as_ref()
-        .map(|p| {
-            p.segments()
-                .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join(".")
-                .into()
-        })
-        .unwrap_or_default();
+    let from_package = super::call::from_package(ctx);
     let visible = !java_private_denied(ctx, type_id, visibility)
         && vlie_resolve::visible_by_origin(ctx.db, type_id, visibility, from_file, &from_package);
     (!visible).then_some(visibility)
@@ -2252,39 +2245,40 @@ fn inherited_by_class_delegation<'db>(
 ) -> bool {
     super::receivers::member_classes(ctx, receiver)
         .into_iter()
-        .flat_map(|class| {
-            let mut classes =
-                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).to_vec();
-            classes.push(class);
-            classes
-        })
         .any(|class| {
-            let &TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
-                return false;
-            };
-            base != owner
-                && crate::super_members::delegated_interfaces(ctx.db, ctx.view, base)
-                    .into_iter()
-                    .any(|interface| {
-                        interface == owner
-                            || crate::supertypes::parameterized_supertypes(
-                                ctx.db,
-                                ctx.view,
-                                Type::new(
-                                    ctx.db,
-                                    TypeKind::Applied {
-                                        base: interface,
-                                        args: Box::new([]),
-                                        outer: None,
-                                    },
-                                    Nullability::NotNull,
-                                ),
-                            )
-                            .iter()
-                            .any(|s| {
-                                matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner)
+            let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
+            supers
+                .iter()
+                .copied()
+                .chain(std::iter::once(class))
+                .any(|class| {
+                    let &TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
+                        return false;
+                    };
+                    base != owner
+                        && crate::super_members::delegated_interfaces(ctx.db, ctx.view, base)
+                            .into_iter()
+                            .any(|interface| {
+                                interface == owner
+                                    || crate::supertypes::parameterized_supertypes(
+                                        ctx.db,
+                                        ctx.view,
+                                        Type::new(
+                                            ctx.db,
+                                            TypeKind::Applied {
+                                                base: interface,
+                                                args: Box::new([]),
+                                                outer: None,
+                                            },
+                                            Nullability::NotNull,
+                                        ),
+                                    )
+                                    .iter()
+                                    .any(|s| {
+                                        matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner)
+                                    })
                             })
-                    })
+                })
         })
 }
 
@@ -2397,6 +2391,9 @@ fn apply_member_smartcast<'db>(
                 kind,
                 property_name,
             } => {
+                if super::entry::has_unprintable_type(ctx.db, narrowed) {
+                    return base;
+                }
                 let display = ctx.type_printer().display_type(narrowed);
                 let report = vlie_common::Diagnostic::with_args(
                     kind,
@@ -2431,19 +2428,21 @@ fn apply_member_smartcast<'db>(
             kind,
             property_name,
         } => {
-            let display = ctx.type_printer().display_type(narrowed);
-            let report = vlie_common::Diagnostic::with_args(
-                kind,
-                ctx.expr_diagnostic_range(expr_id),
-                [smol_str::SmolStr::new(&display), property_name],
-            );
-            ctx.in_progress.unstable_smartcasts.insert(
-                expr_id,
-                crate::context::UnstableSmartcast {
-                    declared: t,
-                    report,
-                },
-            );
+            if !super::entry::has_unprintable_type(ctx.db, narrowed) {
+                let display = ctx.type_printer().display_type(narrowed);
+                let report = vlie_common::Diagnostic::with_args(
+                    kind,
+                    ctx.expr_diagnostic_range(expr_id),
+                    [smol_str::SmolStr::new(&display), property_name],
+                );
+                ctx.in_progress.unstable_smartcasts.insert(
+                    expr_id,
+                    crate::context::UnstableSmartcast {
+                        declared: t,
+                        report,
+                    },
+                );
+            }
         }
         ChainStability::Untrackable => return base,
     }
@@ -2578,17 +2577,20 @@ pub(super) fn member_callee_cast<'db>(
             kind,
             property_name,
         } => {
-            let display = ctx.type_printer().display_type(narrowed);
-            let range = ctx.expr_diagnostic_range(call);
-            let report = vlie_common::Diagnostic::with_args(
-                kind,
-                range,
-                [SmolStr::new(&display), property_name],
-            );
+            let unstable_report =
+                (!super::entry::has_unprintable_type(ctx.db, narrowed)).then(|| {
+                    let display = ctx.type_printer().display_type(narrowed);
+                    let range = ctx.expr_diagnostic_range(call);
+                    vlie_common::Diagnostic::with_args(
+                        kind,
+                        range,
+                        [SmolStr::new(&display), property_name],
+                    )
+                });
             CalleeCast {
                 declared,
                 ty: narrowed,
-                unstable_report: Some(report),
+                unstable_report,
             }
         }
         _ => unchanged,
@@ -3129,119 +3131,294 @@ pub(super) fn project_wildcard_args<'db>(
         return ty;
     }
     let solved = type_args_as_solved(ctx, owner, receiver_args);
-    project_type(ctx.db, owner, ty, receiver_args, &solved)
+    let mut projector = WildcardProjector {
+        db: ctx.db,
+        owner,
+        receiver_args,
+        solved: &solved,
+        mentions_memo: rustc_hash::FxHashMap::default(),
+        project_memo: rustc_hash::FxHashMap::default(),
+    };
+    projector.project_type(ty, 0)
 }
 
-/// [`project_wildcard_args`] of one type.
-fn project_type<'db>(
+/// Memoized, depth-bounded wildcard projection for [`project_wildcard_args`].
+struct WildcardProjector<'a, 'db> {
     db: &'db dyn vlie_salsa::Db,
     owner: TypeId<'db>,
-    ty: Type<'db>,
-    receiver_args: &[TypeArg<'db>],
-    solved: &[Type<'db>],
-) -> Type<'db> {
-    match ty.kind(db) {
-        TypeKind::Applied { base, args, outer } => {
-            let args: Box<[TypeArg<'db>]> = args
-                .iter()
-                .map(|a| project_arg(db, owner, a, receiver_args, solved))
-                .collect();
-            Type::new(
+    receiver_args: &'a [TypeArg<'db>],
+    solved: &'a [Type<'db>],
+    mentions_memo: rustc_hash::FxHashMap<Type<'db>, bool>,
+    project_memo: rustc_hash::FxHashMap<Type<'db>, Type<'db>>,
+}
+
+impl<'db> WildcardProjector<'_, 'db> {
+    fn project_type(&mut self, ty: Type<'db>, depth: usize) -> Type<'db> {
+        if depth >= MAX_DEPTH {
+            return ty;
+        }
+        if let Some(&cached) = self.project_memo.get(&ty) {
+            return cached;
+        }
+        if !self.mentions_wildcard_param(ty) {
+            self.project_memo.insert(ty, ty);
+            return ty;
+        }
+        let db = self.db;
+        let result = match ty.kind(db) {
+            TypeKind::Applied { base, args, outer } => {
+                let args: Box<[TypeArg<'db>]> = args
+                    .iter()
+                    .map(|a| self.project_arg(a, depth + 1))
+                    .collect();
+                let outer = outer.map(|o| self.project_type(o, depth + 1));
+                Type::new(
+                    db,
+                    TypeKind::Applied {
+                        base: *base,
+                        args,
+                        outer,
+                    },
+                    ty.nullability(db),
+                )
+            }
+            TypeKind::Array(elem) => Type::new(
                 db,
-                TypeKind::Applied {
-                    base: *base,
-                    args,
-                    outer: *outer,
+                TypeKind::Array(self.project_type(*elem, depth + 1)),
+                ty.nullability(db),
+            ),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                suspend,
+            } => Type::new(
+                db,
+                TypeKind::Function {
+                    receiver: receiver.map(|r| self.project_type(r, depth + 1)),
+                    params: params
+                        .iter()
+                        .map(|p| self.project_type(*p, depth + 1))
+                        .collect(),
+                    ret: self.project_type(*ret, depth + 1),
+                    suspend: *suspend,
                 },
                 ty.nullability(db),
-            )
+            ),
+            TypeKind::Intersection(parts) => Type::new(
+                db,
+                TypeKind::Intersection(
+                    parts
+                        .iter()
+                        .map(|p| self.project_type(*p, depth + 1))
+                        .collect(),
+                ),
+                ty.nullability(db),
+            ),
+            TypeKind::Flexible { lower, upper } => Type::new(
+                db,
+                TypeKind::Flexible {
+                    lower: self.project_type(*lower, depth + 1),
+                    upper: self.project_type(*upper, depth + 1),
+                },
+                ty.nullability(db),
+            ),
+            TypeKind::Alias {
+                alias_id,
+                expansion,
+            } => Type::new(
+                db,
+                TypeKind::Alias {
+                    alias_id: *alias_id,
+                    expansion: self.project_type(*expansion, depth + 1),
+                },
+                ty.nullability(db),
+            ),
+            _ => ty,
+        };
+        self.project_memo.insert(ty, result);
+        result
+    }
+
+    fn project_arg(&mut self, arg: &TypeArg<'db>, depth: usize) -> TypeArg<'db> {
+        let db = self.db;
+        let owner = self.owner;
+        let receiver_args = self.receiver_args;
+        let solved = self.solved;
+        // The wildcard receiver argument a type parameter of `owner` stands for,
+        // with the upper bound its capture has.
+        let wildcard = |t: &Type<'db>| match t.kind(db) {
+            TypeKind::TypeParam { owner: o, index } if *o == owner => {
+                let i = usize::from(*index);
+                match receiver_args.get(i) {
+                    Some(TypeArg::Invariant(_)) | None => None,
+                    Some(a) => Some((a.clone(), solved.get(i).copied())),
+                }
+            }
+            _ => None,
+        };
+        // `? extends U`, `?` when `U` is `Object` or unknown.
+        let extends = |upper: Option<Type<'db>>| match upper {
+            Some(u) if !u.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) => {
+                TypeArg::Covariant(u)
+            }
+            _ => TypeArg::Star,
+        };
+        match arg {
+            TypeArg::Invariant(t) => match wildcard(t) {
+                Some((TypeArg::Contravariant(lower), _)) => TypeArg::Contravariant(lower),
+                Some((_, upper)) => extends(upper),
+                None if self.mentions_wildcard_param(*t) => {
+                    TypeArg::Covariant(self.project_type(*t, depth))
+                }
+                None => arg.clone(),
+            },
+            TypeArg::Covariant(t) => match wildcard(t) {
+                // A `? super L` capture's upper bound is its declared bound,
+                // which `solved` doesn't hold (it holds `L`), so `?` stands for it.
+                Some((TypeArg::Contravariant(_), _)) => TypeArg::Star,
+                Some((_, upper)) => extends(upper),
+                None => TypeArg::Covariant(self.project_type(*t, depth)),
+            },
+            TypeArg::Contravariant(t) => match wildcard(t) {
+                Some((TypeArg::Contravariant(lower), _)) => TypeArg::Contravariant(lower),
+                Some(_) => TypeArg::Star,
+                None if self.mentions_wildcard_param(*t) => TypeArg::Star,
+                None => arg.clone(),
+            },
+            TypeArg::Star => TypeArg::Star,
         }
-        TypeKind::Array(elem) => Type::new(
-            db,
-            TypeKind::Array(project_type(db, owner, *elem, receiver_args, solved)),
-            ty.nullability(db),
-        ),
-        _ => ty,
+    }
+
+    /// Whether `ty` names a type parameter of `owner` that `receiver_args` gives
+    /// as a wildcard.
+    fn mentions_wildcard_param(&mut self, ty: Type<'db>) -> bool {
+        if let Some(&cached) = self.mentions_memo.get(&ty) {
+            return cached;
+        }
+        let db = self.db;
+        if !ty.has_type_param(db) {
+            self.mentions_memo.insert(ty, false);
+            return false;
+        }
+        let mut stack: Vec<(Type<'db>, bool)> = vec![(ty, false)];
+        let mut active = rustc_hash::FxHashSet::default();
+        while let Some((cur, expanded)) = stack.pop() {
+            if self.mentions_memo.contains_key(&cur) {
+                continue;
+            }
+            if !cur.has_type_param(db) {
+                self.mentions_memo.insert(cur, false);
+                continue;
+            }
+            if !expanded {
+                if !active.insert(cur) {
+                    continue;
+                }
+                let direct = matches!(
+                    cur.kind(db),
+                    TypeKind::TypeParam { owner: o, index }
+                        if *o == self.owner
+                            && !matches!(
+                                self.receiver_args.get(usize::from(*index)),
+                                Some(TypeArg::Invariant(_)) | None
+                            )
+                );
+                if direct {
+                    active.remove(&cur);
+                    self.mentions_memo.insert(cur, true);
+                    continue;
+                }
+                stack.push((cur, true));
+                push_type_children(db, cur, false, &mut stack);
+            } else {
+                active.remove(&cur);
+                let found = any_type_child(db, cur, false, |child| {
+                    self.mentions_memo.get(&child).copied().unwrap_or(false)
+                });
+                self.mentions_memo.insert(cur, found);
+            }
+        }
+        self.mentions_memo.get(&ty).copied().unwrap_or(false)
     }
 }
 
-/// [`project_wildcard_args`] of one type argument.
-fn project_arg<'db>(
+/// Push child [`Type`]s of `ty` onto an iterative post-order traversal stack.
+fn push_type_children<'db>(
     db: &'db dyn vlie_salsa::Db,
-    owner: TypeId<'db>,
-    arg: &TypeArg<'db>,
-    receiver_args: &[TypeArg<'db>],
-    solved: &[Type<'db>],
-) -> TypeArg<'db> {
-    // The wildcard receiver argument a type parameter of `owner` stands for,
-    // with the upper bound its capture has.
-    let wildcard = |t: &Type<'db>| match t.kind(db) {
-        TypeKind::TypeParam { owner: o, index } if *o == owner => {
-            let i = usize::from(*index);
-            match receiver_args.get(i) {
-                Some(TypeArg::Invariant(_)) | None => None,
-                Some(a) => Some((a.clone(), solved.get(i).copied())),
-            }
-        }
-        _ => None,
-    };
-    // `? extends U`, `?` when `U` is `Object` or unknown.
-    let extends = |upper: Option<Type<'db>>| match upper {
-        Some(u) if !u.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) => {
-            TypeArg::Covariant(u)
-        }
-        _ => TypeArg::Star,
-    };
-    let mentions = |t: &Type<'db>| mentions_wildcard_param(db, owner, *t, receiver_args);
-    match arg {
-        TypeArg::Invariant(t) => match wildcard(t) {
-            Some((TypeArg::Contravariant(lower), _)) => TypeArg::Contravariant(lower),
-            Some((_, upper)) => extends(upper),
-            None if mentions(t) => {
-                TypeArg::Covariant(project_type(db, owner, *t, receiver_args, solved))
-            }
-            None => arg.clone(),
-        },
-        TypeArg::Covariant(t) => match wildcard(t) {
-            // A `? super L` capture's upper bound is its declared bound,
-            // which `solved` doesn't hold (it holds `L`), so `?` stands for it.
-            Some((TypeArg::Contravariant(_), _)) => TypeArg::Star,
-            Some((_, upper)) => extends(upper),
-            None => TypeArg::Covariant(project_type(db, owner, *t, receiver_args, solved)),
-        },
-        TypeArg::Contravariant(t) => match wildcard(t) {
-            Some((TypeArg::Contravariant(lower), _)) => TypeArg::Contravariant(lower),
-            Some(_) => TypeArg::Star,
-            None if mentions(t) => TypeArg::Star,
-            None => arg.clone(),
-        },
-        TypeArg::Star => TypeArg::Star,
-    }
-}
-
-/// Whether `ty` names a type parameter of `owner` that `receiver_args` gives
-/// as a wildcard.
-fn mentions_wildcard_param<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    owner: TypeId<'db>,
     ty: Type<'db>,
-    receiver_args: &[TypeArg<'db>],
+    include_capture_bounds: bool,
+    stack: &mut Vec<(Type<'db>, bool)>,
+) {
+    match ty.kind(db) {
+        TypeKind::Applied { args, outer, .. } => {
+            if let Some(outer) = outer {
+                stack.push((*outer, false));
+            }
+            for arg in args {
+                if let Some(inner) = arg.inner() {
+                    stack.push((inner, false));
+                }
+            }
+        }
+        TypeKind::Array(elem) => stack.push((*elem, false)),
+        TypeKind::Intersection(parts) => {
+            for part in parts {
+                stack.push((*part, false));
+            }
+        }
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            ..
+        } => {
+            if let Some(r) = receiver {
+                stack.push((*r, false));
+            }
+            for param in params {
+                stack.push((*param, false));
+            }
+            stack.push((*ret, false));
+        }
+        TypeKind::Flexible { lower, upper } => {
+            stack.push((*lower, false));
+            stack.push((*upper, false));
+        }
+        TypeKind::Alias { expansion, .. } => stack.push((*expansion, false)),
+        captured @ TypeKind::Captured { .. } if include_capture_bounds => {
+            for bound in captured.capture_bounds() {
+                stack.push((bound, false));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether `pred` holds for any child [`Type`] visited by [`push_type_children`].
+fn any_type_child<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+    include_capture_bounds: bool,
+    mut pred: impl FnMut(Type<'db>) -> bool,
 ) -> bool {
     match ty.kind(db) {
-        TypeKind::TypeParam { owner: o, index } if *o == owner => !matches!(
-            receiver_args.get(usize::from(*index)),
-            Some(TypeArg::Invariant(_)) | None
-        ),
         TypeKind::Applied { args, outer, .. } => {
-            outer.is_some_and(|o| mentions_wildcard_param(db, owner, o, receiver_args))
-                || args.iter().any(|a| match a {
-                    TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
-                        mentions_wildcard_param(db, owner, *t, receiver_args)
-                    }
-                    TypeArg::Star => false,
-                })
+            outer.is_some_and(&mut pred) || args.iter().filter_map(TypeArg::inner).any(&mut pred)
         }
-        TypeKind::Array(elem) => mentions_wildcard_param(db, owner, *elem, receiver_args),
+        TypeKind::Array(elem) => pred(*elem),
+        TypeKind::Intersection(parts) => parts.iter().copied().any(pred),
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            ..
+        } => receiver.is_some_and(&mut pred) || params.iter().copied().any(&mut pred) || pred(*ret),
+        TypeKind::Flexible { lower, upper } => pred(*lower) || pred(*upper),
+        TypeKind::Alias { expansion, .. } => pred(*expansion),
+        captured @ TypeKind::Captured { .. } if include_capture_bounds => {
+            captured.capture_bounds().any(pred)
+        }
         _ => false,
     }
 }
@@ -3368,7 +3545,8 @@ pub(super) fn enclosing_class_type_with_identity_args<'db>(
 /// own body, so `this` in `Outer<T>.Inner` is that type and never the raw
 /// `Outer.Inner` (JLS 8.1.3).
 pub(super) fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Type<'db> {
-    let type_param_count = vlie_hir::class_type_params(ctx.db, ctx.view, tid).len();
+    let type_param_count =
+        u16::try_from(vlie_hir::class_type_params(ctx.db, ctx.view, tid).len()).unwrap_or(u16::MAX);
     // A Kotlin identity argument names the bare type parameter. A
     // platform occurrence here would introduce Java flexibility when an
     // explicitly written Kotlin type argument replaces it.
@@ -3380,7 +3558,7 @@ pub(super) fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<
     } else {
         vlie_types::Nullability::Unknown
     };
-    let args: Box<[TypeArg<'db>]> = (0..type_param_count as u16)
+    let args: Box<[TypeArg<'db>]> = (0..type_param_count)
         .map(|index| {
             TypeArg::Invariant(Type::new(
                 ctx.db,
@@ -3688,7 +3866,7 @@ fn resolve_new_class_type<'db>(
                 base: tid,
                 args: type_args
                     .iter()
-                    .map(|arg| resolve_type_arg_in_body_scope(ctx, arg, at))
+                    .map(|arg| resolve_type_arg_in_body_scope(ctx, arg, at, 0))
                     .collect(),
                 outer: crate::context::enclosing_type_of(
                     ctx.db,
@@ -3826,7 +4004,7 @@ fn resolve_in_method_scope<'db>(
     let method_tp_names: Vec<(&str, u16)> = type_params
         .iter()
         .enumerate()
-        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.as_str(), idx)))
         .collect();
     // `item_loc` and `member` name the declaring method even when the
     // body walked is an anonymous or local class's method, so these are the
@@ -3844,7 +4022,7 @@ fn resolve_in_method_scope<'db>(
     let cls_tp_names_owned: Vec<(String, u16)> = cls_tp_arc
         .iter()
         .enumerate()
-        .map(|(i, tp)| (tp.name.to_string(), i as u16))
+        .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.to_string(), idx)))
         .collect();
     let cls_tp_names: Vec<(&str, u16)> = cls_tp_names_owned
         .iter()
@@ -3871,26 +4049,48 @@ fn resolve_in_method_scope<'db>(
 /// accepts.
 fn type_ref_mentions_name(type_ref: &vlie_def::TypeRef, is_name: &dyn Fn(&str) -> bool) -> bool {
     use vlie_def::TypeRef;
-    match type_ref.unannotated() {
-        TypeRef::Named {
-            qualifier,
-            name,
-            type_args,
-            ..
-        } => {
-            (qualifier.is_empty() && is_name(name.as_str()))
-                || type_args.iter().any(|a| type_ref_mentions_name(a, is_name))
+    let mut work = vec![type_ref];
+    while let Some(current) = work.pop() {
+        match current.unannotated() {
+            TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                qualifier_args,
+                ..
+            } => {
+                if qualifier.is_empty() && is_name(name.as_str()) {
+                    return true;
+                }
+                work.extend(type_args.iter());
+                work.extend(qualifier_args.iter().flat_map(|args| args.iter()));
+            }
+            TypeRef::Array { element, .. } => work.push(element),
+            TypeRef::Function {
+                context,
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                work.extend(context.iter());
+                if let Some(receiver) = receiver {
+                    work.push(receiver);
+                }
+                work.extend(params.iter());
+                work.push(ret);
+            }
+            TypeRef::Wildcard {
+                bound: Some((_, bound)),
+            } => work.push(bound),
+            TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
+                work.push(inner);
+            }
+            TypeRef::Intersection(parts) => work.extend(parts.iter()),
+            _ => {}
         }
-        TypeRef::Array { element, .. } => type_ref_mentions_name(element, is_name),
-        TypeRef::Wildcard { bound } => bound
-            .as_ref()
-            .is_some_and(|(_, b)| type_ref_mentions_name(b, is_name)),
-        TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
-            type_ref_mentions_name(inner, is_name)
-        }
-        TypeRef::Intersection(parts) => parts.iter().any(|p| type_ref_mentions_name(p, is_name)),
-        _ => false,
     }
+    false
 }
 
 /// Whether `type_ref`, written at `at`, names one of the body's local
@@ -3900,27 +4100,9 @@ fn mentions_local_class<'db>(
     type_ref: &vlie_def::TypeRef,
     at: Option<rowan::TextSize>,
 ) -> bool {
-    use vlie_def::TypeRef;
-    match type_ref.unannotated() {
-        TypeRef::Named {
-            qualifier,
-            name,
-            type_args,
-            ..
-        } => {
-            (qualifier.is_empty() && local_class_type_id(ctx, name.as_str(), at).is_some())
-                || type_args.iter().any(|a| mentions_local_class(ctx, a, at))
-        }
-        TypeRef::Array { element, .. } => mentions_local_class(ctx, element, at),
-        TypeRef::Wildcard { bound } => bound
-            .as_ref()
-            .is_some_and(|(_, b)| mentions_local_class(ctx, b, at)),
-        TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
-            mentions_local_class(ctx, inner, at)
-        }
-        TypeRef::Intersection(parts) => parts.iter().any(|p| mentions_local_class(ctx, p, at)),
-        _ => false,
-    }
+    type_ref_mentions_name(type_ref, &|name| {
+        local_class_type_id(ctx, name, at).is_some()
+    })
 }
 
 /// Resolve a `TypeRef` *written in the body* — a local variable's declared
@@ -3946,34 +4128,45 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
     type_ref: &vlie_def::TypeRef,
     at: Option<rowan::TextSize>,
 ) -> Type<'db> {
-    // A generic method, constructor, or property of an anonymous or local
-    // class—and any enclosing inner declaration around a nested class—declares
-    // type parameters that shadow outer ones of the same name (JLS 6.4.1),
-    // resolved innermost-first through one declaration-backed lookup.
+    resolve_type_ref_in_body_scope_depth(ctx, type_ref, at, 0)
+}
+
+fn resolve_type_ref_in_body_scope_depth<'db>(
+    ctx: &InferenceContext<'db>,
+    type_ref: &vlie_def::TypeRef,
+    at: Option<rowan::TextSize>,
+    depth: usize,
+) -> Type<'db> {
+    if depth >= MAX_DEPTH {
+        return Type::new_error(ctx.db);
+    }
+    // Generic methods, constructors, or properties of anonymous or local
+    // classes—and every enclosing inner declaration around a nested class—
+    // declare type parameters that shadow outer ones of the same name (JLS
+    // 6.4.1). Collect all enclosing inner frames (innermost-first) so a type
+    // reference like `Pair<T, U>` sees both outer and inner type parameters.
+    let mut inner_frames: Vec<(Box<[vlie_def::TypeParam]>, TypeId<'db>)> = Vec::new();
     for body_func in std::iter::successors(Some(ctx.func), |f| {
         f.inner_step(ctx.db).map(|_| f.parent(ctx.db))
     })
     .take_while(|f| f.inner_step(ctx.db).is_some())
     {
-        let Some((params, owner)) = crate::declared_bounds::function_type_params(ctx.db, body_func)
-        else {
-            continue;
-        };
-        if !type_ref_mentions_name(type_ref, &|name| {
-            params.iter().any(|tp| tp.name.as_str() == name)
-        }) {
-            continue;
+        if let Some(frame) = crate::declared_bounds::function_type_params(ctx.db, body_func) {
+            inner_frames.push(frame);
         }
-        let names: Vec<(&str, u16)> = params
-            .iter()
-            .enumerate()
-            .map(|(i, tp)| (tp.name.as_str(), i as u16))
-            .collect();
-        return super::entry::resolve_inner_signature_type(ctx, Some((&names, owner)), type_ref);
+    }
+    if !inner_frames.is_empty()
+        && type_ref_mentions_name(type_ref, &|name| {
+            inner_frames
+                .iter()
+                .any(|(params, _)| params.iter().any(|tp| tp.name.as_str() == name))
+        })
+    {
+        return resolve_with_inner_frames(ctx, type_ref, at, &inner_frames);
     }
     let type_ref = type_ref.unannotated();
     if let Some(aliased) = member_alias_in_body(ctx, type_ref, at) {
-        return resolve_type_ref_in_body_scope(ctx, &aliased, at);
+        return resolve_type_ref_in_body_scope_depth(ctx, &aliased, at, depth + 1);
     }
     if let vlie_def::TypeRef::Named {
         qualifier,
@@ -4044,11 +4237,11 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
             tid,
             type_ref,
             innermost_class(ctx),
-            &|qualifier| resolve_type_ref_in_body_scope(ctx, qualifier, at),
+            &|qualifier| resolve_type_ref_in_body_scope_depth(ctx, qualifier, at, depth + 1),
         );
         let args = type_args
             .iter()
-            .map(|arg| resolve_type_arg_in_body_scope(ctx, arg, at))
+            .map(|arg| resolve_type_arg_in_body_scope(ctx, arg, at, depth + 1))
             .collect();
         return Type::new(
             ctx.db,
@@ -4062,14 +4255,12 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
     }
     // A local class named inside type arguments is in scope as much as a bare
     // one (JLS 6.3).
-    if mentions_local_class(ctx, type_ref, at) {
-        let resolved = resolve_in_method_scope(ctx, type_ref, true, at);
-        if !matches!(resolved.kind(ctx.db), TypeKind::Error) {
-            return resolved;
-        }
-    }
-    // Try method-level type parameters first, then fall back to class-level.
-    let resolved = resolve_via_method_type_param_scope(ctx, type_ref);
+    let resolved = if mentions_local_class(ctx, type_ref, at) {
+        resolve_in_method_scope(ctx, type_ref, true, at)
+    } else {
+        // Try method-level type parameters first, then fall back to class-level.
+        resolve_via_method_type_param_scope(ctx, type_ref)
+    };
     if !matches!(resolved.kind(ctx.db), TypeKind::Error) {
         return resolved;
     }
@@ -4078,6 +4269,73 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
         ctx.fim(),
         type_ref,
         enclosing_owner_type_id(ctx),
+    )
+}
+
+/// Resolve `type_ref` with all enclosing inner-method type-parameter frames
+/// (`inner_frames`, innermost-first), local classes in scope at `at`, the
+/// enclosing local/anonymous class scopes, and the outermost declaring
+/// function or class scope.
+fn resolve_with_inner_frames<'db>(
+    ctx: &InferenceContext<'db>,
+    type_ref: &vlie_def::TypeRef,
+    at: Option<rowan::TextSize>,
+    inner_frames: &[(Box<[vlie_def::TypeParam]>, TypeId<'db>)],
+) -> Type<'db> {
+    let outermost = std::iter::successors(Some(ctx.func), |f| {
+        f.inner_step(ctx.db).map(|_| f.parent(ctx.db))
+    })
+    .last()
+    .unwrap_or(ctx.func);
+    let declaring_tp = crate::declared_bounds::function_type_params(ctx.db, outermost);
+    let declaring_names: Vec<(&str, u16)> = declaring_tp
+        .as_ref()
+        .map(|(params, _)| {
+            params
+                .iter()
+                .enumerate()
+                .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.as_str(), idx)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let static_context = body_is_static(ctx, outermost);
+    let owner = enclosing_owner_type_id(ctx);
+    let cls_tp = owner
+        .filter(|_| !static_context)
+        .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
+        .unwrap_or_default();
+    let cls_names: Vec<(&str, u16)> = cls_tp
+        .iter()
+        .enumerate()
+        .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.as_str(), idx)))
+        .collect();
+    let enclosing = declaring_tp
+        .as_ref()
+        .map(|(_, decl_owner)| (declaring_names.as_slice(), *decl_owner))
+        .or_else(|| owner.map(|o| (cls_names.as_slice(), o)));
+    let scoped = |name: &str| {
+        if let Some(tid) = local_class_type_id(ctx, name, at) {
+            return Some(crate::context::BodyTypeName::Class(tid));
+        }
+        for (params, frame_owner) in inner_frames {
+            if let Some(index) = params.iter().position(|tp| tp.name.as_str() == name)
+                && let Ok(index) = u16::try_from(index)
+            {
+                return Some(crate::context::BodyTypeName::TypeVariable {
+                    owner: *frame_owner,
+                    index,
+                });
+            }
+        }
+        inner_signature_type_name(ctx, name)
+    };
+    crate::context::resolve_type_ref_with_optional_type_params_scoped(
+        ctx.db,
+        ctx.fim(),
+        type_ref,
+        None,
+        enclosing,
+        Some(&scoped),
     )
 }
 
@@ -4154,17 +4412,18 @@ fn resolve_type_arg_in_body_scope<'db>(
     ctx: &InferenceContext<'db>,
     arg: &vlie_def::TypeRef,
     at: Option<rowan::TextSize>,
+    depth: usize,
 ) -> TypeArg<'db> {
     use vlie_def::{TypeRef, WildcardBound};
     match arg.unannotated() {
         TypeRef::Wildcard { bound: None } => TypeArg::Star,
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Extends, t)),
-        } => TypeArg::Covariant(resolve_type_ref_in_body_scope(ctx, t, at)),
+        } => TypeArg::Covariant(resolve_type_ref_in_body_scope_depth(ctx, t, at, depth)),
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Super, t)),
-        } => TypeArg::Contravariant(resolve_type_ref_in_body_scope(ctx, t, at)),
-        other => TypeArg::Invariant(resolve_type_ref_in_body_scope(ctx, other, at)),
+        } => TypeArg::Contravariant(resolve_type_ref_in_body_scope_depth(ctx, t, at, depth)),
+        other => TypeArg::Invariant(resolve_type_ref_in_body_scope_depth(ctx, other, at, depth)),
     }
 }
 
@@ -4337,16 +4596,17 @@ fn declared_instance_method<'db>(
     arity: usize,
 ) -> Option<Box<[vlie_def::TypeRef]>> {
     let decl = ctx.type_decl(t);
-    decl.members(ctx.db).iter().find_map(|m| {
-        if m.name.as_str() != name
-            || !matches!(m.kind, vlie_def::MemberDeclKind::Method { .. })
-            || m.modifiers.contains(vlie_def::Modifiers::STATIC)
-        {
-            return None;
-        }
-        let params = decl.member_param_type_refs(ctx.db, m.member_index);
-        (params.len() == arity).then_some(params)
-    })
+    decl.members_by_name(ctx.db, &vlie_def::Name::new(name))
+        .iter()
+        .find_map(|m| {
+            if !matches!(m.kind, vlie_def::MemberDeclKind::Method { .. })
+                || m.modifiers.contains(vlie_def::Modifiers::STATIC)
+            {
+                return None;
+            }
+            let params = decl.member_param_type_refs(ctx.db, m.member_index);
+            (params.len() == arity).then_some(params)
+        })
 }
 
 /// J07019 for `K.super.m()` in a class or interface where another direct
@@ -4387,16 +4647,17 @@ pub(super) fn report_overridden_default_super_call<'db>(
     let Some((declaring, params)) = declaring_type_of(ctx, iface, method_name, arity) else {
         return;
     };
+    let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
+    let mut extends_cache: rustc_hash::FxHashMap<TypeId<'db>, bool> =
+        rustc_hash::FxHashMap::default();
     for other in direct.iter().copied().filter(|s| *s != iface) {
-        let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
         let mut queue = vec![other];
         while let Some(t) = queue.pop() {
             if !seen.insert(t) || t == declaring {
                 continue;
             }
-            if type_id_extends(ctx, t, declaring)
-                && declared_instance_method(ctx, t, method_name, arity)
-                    .is_some_and(|p| *p == *params)
+            if declared_instance_method(ctx, t, method_name, arity).is_some_and(|p| *p == *params)
+                && type_id_extends_cached(ctx, t, declaring, &mut extends_cache)
             {
                 let simple =
                     |t: TypeId<'db>| t.fqn(ctx.db).class_path.last().cloned().unwrap_or_default();
@@ -4419,6 +4680,40 @@ pub(super) fn report_overridden_default_super_call<'db>(
     }
 }
 
+/// Cached variant of [`type_id_extends`] sharing negative/positive reachability
+/// to `sup` across repeated queries.
+fn type_id_extends_cached<'db>(
+    ctx: &InferenceContext<'db>,
+    sub: TypeId<'db>,
+    sup: TypeId<'db>,
+    cache: &mut rustc_hash::FxHashMap<TypeId<'db>, bool>,
+) -> bool {
+    if let Some(&known) = cache.get(&sub) {
+        return known;
+    }
+    let mut visited: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
+    let mut queue = vec![sub];
+    while let Some(t) = queue.pop() {
+        for s in ctx.supertypes_of(t).iter() {
+            if s == sup || cache.get(&s) == Some(&true) {
+                cache.insert(sub, true);
+                return true;
+            }
+            if cache.get(&s) == Some(&false) {
+                continue;
+            }
+            if visited.insert(s) {
+                queue.push(s);
+            }
+        }
+    }
+    cache.insert(sub, false);
+    for node in visited {
+        cache.insert(node, false);
+    }
+    false
+}
+
 /// Whether `sub` has `sup` among its proper supertypes, walking the declared
 /// superclass and interface chain.
 fn type_id_extends<'db>(ctx: &InferenceContext<'db>, sub: TypeId<'db>, sup: TypeId<'db>) -> bool {
@@ -4438,7 +4733,7 @@ fn type_id_extends<'db>(ctx: &InferenceContext<'db>, sub: TypeId<'db>, sup: Type
 }
 
 /// The superclass among `ty`'s supertypes, `Object` when it names none.
-pub(super) fn first_superclass<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+fn first_superclass<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
     if let TypeKind::Applied { base, args, .. } = ty.kind(ctx.db)
         && let Some(superclass) = crate::supertypes::body_class_superclass(ctx.db, *base, args)
     {
@@ -4775,7 +5070,7 @@ pub(super) struct SelectedField<'db> {
     pub(super) ty: Type<'db>,
     /// Whether the selected member is hidden from the Kotlin body under
     /// inference (`true` only when no accessible member existed).
-    pub(super) hidden: bool,
+    hidden: bool,
 }
 
 /// Record the selected field and apply the getter contract on a Kotlin read.
@@ -4821,13 +5116,15 @@ fn declares_value_named(ctx: &InferenceContext<'_>, tid: TypeId<'_>, name: &str)
             })
         });
     }
-    ctx.type_decl(tid).members(ctx.db).iter().any(|m| {
-        m.name.as_str() == name
-            && matches!(
+    ctx.type_decl(tid)
+        .members_by_name(ctx.db, &vlie_def::Name::new(name))
+        .iter()
+        .any(|m| {
+            matches!(
                 m.kind,
                 MemberDeclKind::Property { .. } | MemberDeclKind::Field { .. }
             )
-    })
+        })
 }
 
 /// The field or property `name` that the class of `receiver_t` or a supertype
@@ -4859,7 +5156,7 @@ pub(super) fn select_field<'db>(
 /// first and then checking Kotlin API availability for `use_site` so a hidden
 /// overriding property shadows the inherited declaration rather than falling
 /// back to it.
-pub(super) fn select_field_for_use<'db>(
+fn select_field_for_use<'db>(
     ctx: &InferenceContext<'db>,
     receiver_t: Type<'db>,
     name: &str,
@@ -5059,13 +5356,6 @@ fn finish_selected_field<'db>(
     ))
 }
 
-/// Infer the type of `receiver.field_name`.
-///
-/// Looks up the named field/property in the receiver's class by scanning the
-/// item tree. If not found among direct members, walks the supertype chain
-/// (via `parameterized_supertypes`) looking for an inherited field/property.
-/// Falls back to Object for types we can't resolve statically or when the
-/// field isn't found anywhere in the chain.
 /// Reconstruct a dotted package/qualifier prefix (`"io.vavr.collection"`)
 /// from an already-lowered receiver expression, when it is nothing but a
 /// chain of bare-name segments — a `Path` (single identifier) or nested
@@ -5264,24 +5554,28 @@ fn java_field_in_supertypes<'db>(
     visited: &mut rustc_hash::FxHashSet<TypeId<'db>>,
 ) -> Option<InheritedField<'db>> {
     let mut best: Option<InheritedField<'db>> = None;
-    for super_tid in crate::supertypes::direct_supertypes(ctx.db, ctx.view, class) {
+    let mut stack = crate::supertypes::direct_supertypes(ctx.db, ctx.view, class);
+    stack.reverse();
+    while let Some(super_tid) = stack.pop() {
         if !visited.insert(super_tid) {
             continue;
         }
-        let hit = match lookup_field_in_type(ctx, super_tid, field_name, FieldScope::Any) {
-            Some((_, member_idx)) => Some(InheritedField {
+        if let Some((_, member_idx)) =
+            lookup_field_in_type(ctx, super_tid, field_name, FieldScope::Any)
+        {
+            let hit = InheritedField {
                 owner: super_tid,
                 accessible: inherited_field_accessible(ctx, super_tid, member_idx, access_pkg),
-            }),
-            None => java_field_in_supertypes(ctx, super_tid, field_name, access_pkg, visited),
-        };
-        best = match (best, hit) {
-            (None, hit) => hit,
-            (Some(current), Some(hit)) if !current.accessible && hit.accessible => Some(hit),
-            (current, _) => current,
-        };
-        if best.is_some_and(|hit| hit.accessible) {
-            break;
+            };
+            if hit.accessible {
+                return Some(hit);
+            }
+            if best.is_none() {
+                best = Some(hit);
+            }
+        } else {
+            let direct = crate::supertypes::direct_supertypes(ctx.db, ctx.view, super_tid);
+            stack.extend(direct.into_iter().rev());
         }
     }
     best
@@ -5339,17 +5633,24 @@ fn nested_type_access<'db>(
             vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
         ) && !ctx.in_progress.is_type_name(receiver_expr)
         {
-            let owner_label = ctx.type_printer().display_type(receiver_t);
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::KNestedClassViaInstance,
-                    ctx.expr_diagnostic_range(expr_id),
-                    [
-                        SmolStr::new(field_name),
-                        smol_str::format_smolstr!("{owner_label}.{field_name}"),
-                    ],
-                ));
+            let owner_ty = if super::entry::has_unprintable_type(ctx.db, receiver_t) {
+                crate::supertypes::erased_class_type(ctx.db, ctx.view, owner, Nullability::NotNull)
+            } else {
+                receiver_t
+            };
+            if !super::entry::has_unprintable_type(ctx.db, owner_ty) {
+                let owner_label = ctx.type_printer().display_type(owner_ty);
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KNestedClassViaInstance,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [
+                            SmolStr::new(field_name),
+                            smol_str::format_smolstr!("{owner_label}.{field_name}"),
+                        ],
+                    ));
+            }
         }
         // K04004: a Java access through an inaccessible nested type is J04004,
         // which the member it selects reports.
@@ -5482,11 +5783,9 @@ pub(super) fn infer_field_access<'db>(
     }
     let receiver_t = match receiver_ty {
         InferTy::Resolved(t) => *t,
+        InferTy::Var(_) => return ctx.error_ty(),
         // A literal in receiver position has no expected type to follow.
-        literal if !super::flow::is_java(ctx) && !matches!(literal, InferTy::Var(_)) => {
-            super::overload::arg_type(ctx, literal)
-        }
-        _ => return InferTy::Resolved(object_type(ctx.db, ctx.view)),
+        literal => super::overload::arg_type(ctx, literal),
     };
     // A capture's fields are its upper bound's, read through that bound's own
     // capture (`Attr.visitSelect` selects in `capture(site.getUpperBound())`).
@@ -5558,10 +5857,29 @@ pub(super) fn infer_field_access<'db>(
             let resolved = |found: Option<&Option<_>>| matches!(found, Some(Some(_)));
             if resolved(ctx.in_progress.field_resolutions.get(expr_id))
                 || resolved(ctx.in_progress.call_resolutions.get(expr_id))
+                || ctx.in_progress.is_type_name(expr_id)
             {
                 return ty;
             }
             ctx.in_progress.diagnostics.truncate(before);
+        }
+        if super::flow::is_java(ctx)
+            && matches!(receiver_t.kind(ctx.db), TypeKind::TypeParam { .. })
+        {
+            if bounds_fully_resolved(ctx, receiver_t)
+                && !receiver_t.has_error(ctx.db)
+                && !receiver_t.has_infer_var(ctx.db)
+            {
+                let recv_label = ctx.type_printer().display_type(receiver_t);
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::UnresolvedField,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [SmolStr::new(field_name), SmolStr::new(&recv_label)],
+                    ));
+            }
+            return ctx.error_ty();
         }
     }
     // J08003: a `.member` selection on a primitive value has no member table to
@@ -5681,7 +5999,7 @@ pub(super) fn infer_field_access<'db>(
         {
             return ctx.error_ty();
         }
-        return InferTy::Resolved(object_type(ctx.db, ctx.view));
+        return ctx.error_ty();
     };
 
     if super::receivers::class_qualifier(ctx, receiver_expr) == Some(*owner_tid) {
@@ -5830,14 +6148,16 @@ pub(super) fn infer_field_access<'db>(
         )
         && supertypes_fully_resolved(ctx, receiver_t)
     {
-        let recv_label = ctx.type_printer().display_type(receiver_t);
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::UnresolvedField,
-                ctx.expr_diagnostic_range(expr_id),
-                [SmolStr::new(field_name), SmolStr::new(&recv_label)],
-            ));
+        if !super::entry::has_unprintable_type(ctx.db, receiver_t) {
+            let recv_label = ctx.type_printer().display_type(receiver_t);
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::UnresolvedField,
+                    ctx.expr_diagnostic_range(expr_id),
+                    [SmolStr::new(field_name), SmolStr::new(&recv_label)],
+                ));
+        }
         return ctx.error_ty();
     }
 
@@ -5881,6 +6201,8 @@ pub(super) fn infer_field_access<'db>(
         && super::resolve_narrow_target(ctx, receiver_expr).is_some_and(|target| {
             !ctx.refinements.exclusions(&target).is_empty()
                 || super::narrow_places::unstable_alias(ctx, receiver_expr, &target)
+                || (ctx.safe_call_inner.contains_key(&expr_id)
+                    && ctx.refinements.has_narrowing(&target))
         });
     if matches!(
         ctx.fim().language,
@@ -6433,7 +6755,9 @@ fn classify_qualifier<'db>(
     for (seg, range) in &segments[..segments.len() - 1] {
         // The selection of `seg`, from the `.` after the previous segment
         // through `seg`; the diagnostic layer trims the trivia before the `.`.
-        let selection = previous_end.map_or(*range, |end| rowan::TextRange::new(end, range.end()));
+        let selection = previous_end
+            .filter(|&end| end <= range.end())
+            .map_or(*range, |end| rowan::TextRange::new(end, range.end()));
         previous_end = Some(range.end());
         if pkg.is_empty() {
             // The leading segment is resolved through the file's imports (so a
@@ -6480,7 +6804,7 @@ fn classify_qualifier<'db>(
         // reports at the `.` selecting the last, so the range runs from the
         // unresolved segment through it (ADR-0531).
         let last = segments[segments.len() - 2].1;
-        let range = rowan::TextRange::new(range.start(), last.end());
+        let range = range.cover(last);
         if segments.len() == 2 {
             // In `x.m()`, javac looks for a variable once `x` fails type
             // lookup (JLS 15.12.1). Reuse the simple-name checks, including
@@ -6504,13 +6828,18 @@ fn file_declares_type_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> boo
     use vlie_def::{ClassItem, Item, MemberItem};
 
     fn class_matches(cls: &ClassItem, name: &str) -> bool {
-        if cls.name.as_ref().is_some_and(|n| n.as_str() == name) {
-            return true;
+        let mut stack = vec![cls];
+        while let Some(current) = stack.pop() {
+            if current.name.as_ref().is_some_and(|n| n.as_str() == name) {
+                return true;
+            }
+            for m in &current.members {
+                if let MemberItem::Nested(nested) = m {
+                    stack.push(nested);
+                }
+            }
         }
-        cls.members.iter().any(|m| match m {
-            MemberItem::Nested(nested) => class_matches(nested, name),
-            _ => false,
-        })
+        false
     }
 
     let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
@@ -7160,10 +7489,6 @@ fn kotlin_classify_qualifier<'db>(
     KtQualifier::Resolved
 }
 
-/// Whether `receiver_t` and its whole resolved supertype chain declare **no**
-/// supertype that fails to resolve. When true, a field absent from the walked
-/// members is genuinely absent (it cannot be inherited from a type we could not
-/// load), so [`infer_field_access`] may safely report J06006.
 /// Like [`supertypes_fully_resolved`], but a **Kotlin builtin** ancestor (`Int`,
 /// `String`, `Any`, …) counts as fully known rather than an opaque gap — its stub
 /// metadata is loaded from `.kotlin_builtins`, so its member table (and hence any
@@ -7245,12 +7570,11 @@ pub(super) fn every_class_is_declared<'db>(
 /// all of whose bounds are such.
 pub(super) fn bounds_fully_resolved<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     let mut pending = vec![ty];
-    let mut seen: Vec<Type<'db>> = Vec::new();
+    let mut seen: rustc_hash::FxHashSet<Type<'db>> = rustc_hash::FxHashSet::default();
     while let Some(ty) = pending.pop() {
-        if seen.contains(&ty) {
+        if !seen.insert(ty) {
             continue;
         }
-        seen.push(ty);
         match ty.kind(ctx.db) {
             TypeKind::Primitive(_) => {}
             TypeKind::Applied { .. } if supertypes_fully_resolved(ctx, ty) => {}
@@ -7312,12 +7636,12 @@ pub(super) fn infer_index<'db>(
         )
         .unwrap_or_else(|| ctx.error_ty())
     };
-    let InferTy::Resolved(t) = base_ty else {
-        if super::flow::is_java(ctx) || matches!(base_ty, InferTy::Var(_)) {
-            return InferTy::Resolved(object_type(ctx.db, ctx.view));
-        }
+    let t = match base_ty {
+        InferTy::Resolved(t) => t,
+        InferTy::Var(_) => return ctx.error_ty(),
+        literal if super::flow::is_java(ctx) => super::overload::arg_type(ctx, &literal),
         // A number has only the `get` of an extension.
-        return get(ctx);
+        _ => return get(ctx),
     };
     if let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, t) {
         if !super::flow::is_java(ctx) {
@@ -7336,14 +7660,16 @@ pub(super) fn infer_index<'db>(
         return ctx.error_ty();
     }
     if super::flow::is_java(ctx) {
-        let label = ctx.type_printer().display_type(t);
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::ArrayRequired,
-                ctx.expr_diagnostic_range(expr_id),
-                [SmolStr::new(&label)],
-            ));
+        if !super::entry::has_unprintable_type(ctx.db, t) {
+            let label = ctx.type_printer().display_type(t);
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::ArrayRequired,
+                    ctx.expr_diagnostic_range(expr_id),
+                    [SmolStr::new(&label)],
+                ));
+        }
         return ctx.error_ty();
     }
     get(ctx)
@@ -7471,14 +7797,19 @@ pub(super) fn type_args_as_solved<'db>(
             // `? extends B` captures to a variable bounded by B met with the
             // parameter's declared bound (JLS 5.1.10): `G<? extends Runnable>`
             // of `G<T extends Number>` reaches `Number & Runnable`.
-            TypeArg::Covariant(t) => meet_with_declared_bound(
-                ctx,
-                owner,
-                *t,
-                star_capture_bound(ctx, owner, i as u16, args),
-                CaptureMode::Java,
-            ),
-            TypeArg::Star => star_capture_bound(ctx, owner, i as u16, args),
+            TypeArg::Covariant(t) => match u16::try_from(i) {
+                Ok(idx) => meet_with_declared_bound(
+                    ctx,
+                    owner,
+                    *t,
+                    star_capture_bound(ctx, owner, idx, args),
+                    CaptureMode::Java,
+                ),
+                Err(_) => *t,
+            },
+            TypeArg::Star => u16::try_from(i)
+                .map(|idx| star_capture_bound(ctx, owner, idx, args))
+                .unwrap_or_else(|_| object_type(ctx.db, ctx.view)),
         })
         .collect();
     // Second pass for mutually dependent star-projected parameters
@@ -7486,7 +7817,7 @@ pub(super) fn type_args_as_solved<'db>(
     // substitute sibling captured bounds while keeping slot `i` itself as `*`
     // so self-referential bounds stay finite (`Self<*>`).
     if args.iter().filter(|a| matches!(a, TypeArg::Star)).count() > 1 {
-        let first_pass: Vec<TypeArg<'db>> = args
+        let mut sibling_args: Vec<TypeArg<'db>> = args
             .iter()
             .zip(&solved)
             .map(|(a, &ty)| match a {
@@ -7495,10 +7826,12 @@ pub(super) fn type_args_as_solved<'db>(
             })
             .collect();
         for (i, a) in args.iter().enumerate() {
-            if matches!(a, TypeArg::Star) {
-                let mut sibling_args = first_pass.clone();
-                sibling_args[i] = TypeArg::Star;
-                solved[i] = star_capture_bound(ctx, owner, i as u16, &sibling_args);
+            if matches!(a, TypeArg::Star)
+                && let Ok(idx) = u16::try_from(i)
+            {
+                let saved = std::mem::replace(&mut sibling_args[i], TypeArg::Star);
+                solved[i] = star_capture_bound(ctx, owner, idx, &sibling_args);
+                sibling_args[i] = saved;
             }
         }
     }
@@ -7631,14 +7964,19 @@ fn capture_type<'db>(
     let TypeKind::Applied { base, args, outer } = receiver.kind(ctx.db) else {
         return receiver;
     };
-    let should_capture = |a: &TypeArg<'db>| match a {
-        TypeArg::Invariant(_) => false,
-        TypeArg::Star => true,
-        TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
-            mode == CaptureMode::Java || (!t.has_error(ctx.db) && !t.has_infer_var(ctx.db))
-        }
+    let should_capture = |i: usize, a: &TypeArg<'db>| {
+        u16::try_from(i).is_ok()
+            && match a {
+                TypeArg::Invariant(_) => false,
+                TypeArg::Star => true,
+                TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
+                    mode == CaptureMode::Java
+                        || (!crate::infer::contains_unresolved_type(ctx.db, *t)
+                            && !t.has_infer_var(ctx.db))
+                }
+            }
     };
-    if !args.iter().any(should_capture) {
+    if !args.iter().enumerate().any(|(i, a)| should_capture(i, a)) {
         return receiver;
     }
     // JLS 5.1.10 / K2 puts all fresh captures simultaneously into every
@@ -7652,8 +7990,10 @@ fn capture_type<'db>(
         .iter()
         .enumerate()
         .map(|(i, a)| {
-            if should_capture(a) {
-                TypeArg::Invariant(Type::capture_self_placeholder(ctx.db, *base, i as u16))
+            if should_capture(i, a)
+                && let Ok(idx) = u16::try_from(i)
+            {
+                TypeArg::Invariant(Type::capture_self_placeholder(ctx.db, *base, idx))
             } else {
                 a.clone()
             }
@@ -7663,22 +8003,27 @@ fn capture_type<'db>(
     // part of a Java type (JLS 4.11), so `? super @NonNull T` admits a
     // `T` however its declaration annotates it. Kotlin preserves nullability.
     let normalize_bound = |t: Type<'db>| match mode {
-        CaptureMode::Java => t.with_platform_nullability(ctx.db),
+        CaptureMode::Java => t.with_nullability_stripped(ctx.db),
         CaptureMode::Kotlin => t,
     };
     let declared: Vec<CaptureBounds<'db>> = args
         .iter()
         .enumerate()
-        .filter(|(_, a)| should_capture(a))
-        .map(|(i, a)| CaptureBounds {
-            index: i as u16,
-            upper: normalize_bound(star_capture_bound_in_mode(
-                ctx, *base, i as u16, &captured, mode,
-            )),
-            lower: match a {
-                TypeArg::Contravariant(t) => Some(normalize_bound(*t)),
-                _ => None,
-            },
+        .filter_map(|(i, a)| {
+            if !should_capture(i, a) {
+                return None;
+            }
+            let idx = u16::try_from(i).ok()?;
+            Some(CaptureBounds {
+                index: idx,
+                upper: normalize_bound(star_capture_bound_in_mode(
+                    ctx, *base, idx, &captured, mode,
+                )),
+                lower: match a {
+                    TypeArg::Contravariant(t) => Some(normalize_bound(*t)),
+                    _ => None,
+                },
+            })
         })
         .collect();
     // A capture whose bounds are one type is that type, as javac's
@@ -7733,7 +8078,7 @@ fn meet_wildcard_bounds<'db>(
 ) -> Vec<CaptureBounds<'db>> {
     let written = |b: &CaptureBounds<'db>| match &args[usize::from(b.index)] {
         TypeArg::Covariant(t) => Some(match mode {
-            CaptureMode::Java => t.with_platform_nullability(ctx.db),
+            CaptureMode::Java => t.with_nullability_stripped(ctx.db),
             CaptureMode::Kotlin => *t,
         }),
         _ => None,
@@ -7871,8 +8216,8 @@ fn narrower_bound<'db>(
     // against a declared `Node` is `T`, whatever nullness either spells.
     let (cmp_bound, cmp_declared) = match mode {
         CaptureMode::Java => (
-            bound.with_platform_nullability(ctx.db),
-            declared.with_platform_nullability(ctx.db),
+            bound.with_nullability_stripped(ctx.db),
+            declared.with_nullability_stripped(ctx.db),
         ),
         CaptureMode::Kotlin => (bound, declared),
     };
@@ -7909,167 +8254,303 @@ fn project_captures<'db>(
     ty: Type<'db>,
     project: &impl Fn(CaptureSite) -> bool,
 ) -> Type<'db> {
-    project_captures_inner(db, view, ty, project, &mut Vec::new())
+    let mut projector = CaptureProjector {
+        db,
+        view,
+        project,
+        mentions_memo: rustc_hash::FxHashMap::default(),
+    };
+    let mut project_memo = rustc_hash::FxHashMap::default();
+    projector.project_captures_inner(ty, &mut Vec::new(), 0, &mut project_memo)
 }
 
-/// [`project_captures`] of a type in the bounds of the captures `within`. One
-/// of them met again there ends the projection (JLS 4.10.5): it is `?` as a
-/// type argument and `Object` elsewhere.
-fn project_captures_inner<'db>(
+/// Memoized, depth-bounded capture projection for [`upward_projection`],
+/// [`project_invocation_captures`], and [`project_callback_type`].
+struct CaptureProjector<'a, 'db, F> {
     db: &'db dyn vlie_salsa::Db,
     view: vlie_def::ClassViewKey<'db>,
-    ty: Type<'db>,
-    project: &impl Fn(CaptureSite) -> bool,
-    within: &mut Vec<Type<'db>>,
-) -> Type<'db> {
-    if !mentions_projected(db, ty, project) {
-        return ty;
+    project: &'a F,
+    mentions_memo: rustc_hash::FxHashMap<Type<'db>, bool>,
+}
+
+impl<'db, F: Fn(CaptureSite) -> bool> CaptureProjector<'_, 'db, F> {
+    /// [`project_captures`] of a type in the bounds of the captures `within`. One
+    /// of them met again there ends the projection (JLS 4.10.5): it is `?` as a
+    /// type argument and `Object` elsewhere.
+    fn project_captures_inner(
+        &mut self,
+        ty: Type<'db>,
+        within: &mut Vec<Type<'db>>,
+        depth: usize,
+        project_memo: &mut rustc_hash::FxHashMap<Type<'db>, Type<'db>>,
+    ) -> Type<'db> {
+        if depth >= MAX_DEPTH {
+            return ty;
+        }
+        if let Some(&cached) = project_memo.get(&ty) {
+            return cached;
+        }
+        if !self.mentions_projected(ty) {
+            project_memo.insert(ty, ty);
+            return ty;
+        }
+        let db = self.db;
+        let result = match ty.kind(db) {
+            TypeKind::Captured { site, .. } if (self.project)(*site) && within.contains(&ty) => {
+                // javac's `Types.TypeProjection.visitTypeVar`.
+                super::entry::object_type(db, self.view)
+            }
+            TypeKind::Captured { upper, site, .. } if (self.project)(*site) => {
+                let upper = ty.captured_upper(db).unwrap_or(*upper);
+                within.push(ty);
+                let mut inner_memo = rustc_hash::FxHashMap::default();
+                let projected =
+                    self.project_captures_inner(upper, within, depth + 1, &mut inner_memo);
+                within.pop();
+                projected
+            }
+            captured @ TypeKind::Captured { .. } => {
+                let kind = captured.replace_capture_bounds(|bound| CaptureBounds {
+                    index: bound.index,
+                    upper: self.project_captures_inner(
+                        bound.upper,
+                        within,
+                        depth + 1,
+                        project_memo,
+                    ),
+                    lower: bound.lower.filter(|t| !self.mentions_projected(*t)),
+                });
+                Type::new(db, kind, ty.nullability(db))
+            }
+            TypeKind::Applied { base, args, outer } => {
+                let args: Box<[TypeArg<'db>]> = args
+                    .iter()
+                    .map(|a| self.project_argument(a, true, within, depth + 1, project_memo))
+                    .collect();
+                Type::new(
+                    db,
+                    TypeKind::Applied {
+                        base: *base,
+                        args,
+                        outer: outer.map(|o| {
+                            self.project_captures_inner(o, within, depth + 1, project_memo)
+                        }),
+                    },
+                    ty.nullability(db),
+                )
+            }
+            TypeKind::Array(elem) => Type::new(
+                db,
+                TypeKind::Array(self.project_captures_inner(
+                    *elem,
+                    within,
+                    depth + 1,
+                    project_memo,
+                )),
+                ty.nullability(db),
+            ),
+            TypeKind::Intersection(parts) => Type::new(
+                db,
+                TypeKind::Intersection(
+                    parts
+                        .iter()
+                        .map(|p| self.project_captures_inner(*p, within, depth + 1, project_memo))
+                        .collect(),
+                ),
+                ty.nullability(db),
+            ),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                suspend,
+            } => Type::new(
+                db,
+                TypeKind::Function {
+                    receiver: receiver
+                        .map(|r| self.project_captures_inner(r, within, depth + 1, project_memo)),
+                    params: params
+                        .iter()
+                        .map(|p| self.project_captures_inner(*p, within, depth + 1, project_memo))
+                        .collect(),
+                    ret: self.project_captures_inner(*ret, within, depth + 1, project_memo),
+                    suspend: *suspend,
+                },
+                ty.nullability(db),
+            ),
+            TypeKind::Flexible { lower, upper } => Type::new(
+                db,
+                TypeKind::Flexible {
+                    lower: self.project_captures_inner(*lower, within, depth + 1, project_memo),
+                    upper: self.project_captures_inner(*upper, within, depth + 1, project_memo),
+                },
+                ty.nullability(db),
+            ),
+            TypeKind::Alias {
+                alias_id,
+                expansion,
+            } => Type::new(
+                db,
+                TypeKind::Alias {
+                    alias_id: *alias_id,
+                    expansion: self.project_captures_inner(
+                        *expansion,
+                        within,
+                        depth + 1,
+                        project_memo,
+                    ),
+                },
+                ty.nullability(db),
+            ),
+            _ => ty,
+        };
+        project_memo.insert(ty, result);
+        result
     }
-    match ty.kind(db) {
-        TypeKind::Captured { site, .. } if project(*site) && within.contains(&ty) => {
-            // javac's `Types.TypeProjection.visitTypeVar`.
-            super::entry::object_type(db, view)
+
+    /// Project an argument of a parameterized type. The result of projecting a
+    /// nested invariant argument is covariant for an ordinary upward projection.
+    /// When recording a SAM type, its already instantiated argument is projected
+    /// in its own right, keeping the variance of the interface's argument slot.
+    fn project_argument(
+        &mut self,
+        arg: &TypeArg<'db>,
+        widen_nested: bool,
+        within: &mut Vec<Type<'db>>,
+        depth: usize,
+        project_memo: &mut rustc_hash::FxHashMap<Type<'db>, Type<'db>>,
+    ) -> TypeArg<'db> {
+        let db = self.db;
+        match arg {
+            TypeArg::Invariant(t) => match t.kind(db) {
+                TypeKind::Captured { site, .. } if (self.project)(*site) && within.contains(t) => {
+                    TypeArg::Star
+                }
+                TypeKind::Captured {
+                    lower: Some(lower),
+                    site,
+                    ..
+                } if (self.project)(*site) => {
+                    if self.mentions_projected(*lower) {
+                        TypeArg::Star
+                    } else {
+                        TypeArg::Contravariant(*lower)
+                    }
+                }
+                TypeKind::Captured { upper, site, .. } if (self.project)(*site) => {
+                    if upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject)
+                        || (upper.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
+                            && upper.nullability(db) == Nullability::Nullable)
+                    {
+                        TypeArg::Star
+                    } else {
+                        TypeArg::Covariant(self.project_captures_inner(
+                            *t,
+                            within,
+                            depth,
+                            project_memo,
+                        ))
+                    }
+                }
+                _ if self.mentions_projected(*t) => {
+                    let projected = self.project_captures_inner(*t, within, depth, project_memo);
+                    if widen_nested && !matches!(t.kind(db), TypeKind::Captured { .. }) {
+                        TypeArg::Covariant(projected)
+                    } else {
+                        TypeArg::Invariant(projected)
+                    }
+                }
+                _ => arg.clone(),
+            },
+            TypeArg::Covariant(t) if within.contains(t) => TypeArg::Star,
+            TypeArg::Covariant(t) => {
+                TypeArg::Covariant(self.project_captures_inner(*t, within, depth, project_memo))
+            }
+            TypeArg::Contravariant(t) if self.mentions_projected(*t) => TypeArg::Star,
+            TypeArg::Contravariant(_) | TypeArg::Star => arg.clone(),
         }
-        TypeKind::Captured { upper, site, .. } if project(*site) => {
-            let upper = ty.captured_upper(db).unwrap_or(*upper);
-            within.push(ty);
-            let projected = project_captures_inner(db, view, upper, project, within);
-            within.pop();
-            projected
+    }
+
+    fn project_callback_inner(
+        &mut self,
+        ty: Type<'db>,
+        depth: usize,
+        project_memo: &mut rustc_hash::FxHashMap<Type<'db>, Type<'db>>,
+    ) -> Type<'db> {
+        let db = self.db;
+        if depth >= MAX_DEPTH || !ty.has_transient_capture(db) {
+            return ty;
         }
-        captured @ TypeKind::Captured { .. } => {
-            let kind = captured.replace_capture_bounds(|bound| CaptureBounds {
-                index: bound.index,
-                upper: project_captures_inner(db, view, bound.upper, project, within),
-                lower: bound.lower.filter(|t| !mentions_projected(db, *t, project)),
-            });
-            Type::new(db, kind, ty.nullability(db))
-        }
-        TypeKind::Applied { base, args, outer } => {
-            let args: Box<[TypeArg<'db>]> = args
-                .iter()
-                .map(|a| project_argument(db, view, a, project, true, within))
-                .collect();
-            Type::new(
+        match ty.kind(db) {
+            TypeKind::Applied { base, args, outer } => Type::new(
                 db,
                 TypeKind::Applied {
                     base: *base,
-                    args,
-                    outer: outer.map(|o| project_captures_inner(db, view, o, project, within)),
+                    args: args
+                        .iter()
+                        .map(|a| {
+                            self.project_argument(
+                                a,
+                                false,
+                                &mut Vec::new(),
+                                depth + 1,
+                                project_memo,
+                            )
+                        })
+                        .collect(),
+                    outer: outer.map(|o| self.project_callback_inner(o, depth + 1, project_memo)),
                 },
                 ty.nullability(db),
-            )
-        }
-        TypeKind::Array(elem) => Type::new(
-            db,
-            TypeKind::Array(project_captures_inner(db, view, *elem, project, within)),
-            ty.nullability(db),
-        ),
-        TypeKind::Intersection(parts) => Type::new(
-            db,
-            TypeKind::Intersection(
-                parts
-                    .iter()
-                    .map(|p| project_captures_inner(db, view, *p, project, within))
-                    .collect(),
             ),
-            ty.nullability(db),
-        ),
-        TypeKind::Function {
-            receiver,
-            params,
-            ret,
-            suspend,
-        } => Type::new(
-            db,
-            TypeKind::Function {
-                receiver: receiver.map(|r| project_captures_inner(db, view, r, project, within)),
-                params: params
-                    .iter()
-                    .map(|p| project_captures_inner(db, view, *p, project, within))
-                    .collect(),
-                ret: project_captures_inner(db, view, *ret, project, within),
-                suspend: *suspend,
-            },
-            ty.nullability(db),
-        ),
-        TypeKind::Flexible { lower, upper } => Type::new(
-            db,
-            TypeKind::Flexible {
-                lower: project_captures_inner(db, view, *lower, project, within),
-                upper: project_captures_inner(db, view, *upper, project, within),
-            },
-            ty.nullability(db),
-        ),
-        TypeKind::Alias {
-            alias_id,
-            expansion,
-        } => Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id: *alias_id,
-                expansion: project_captures_inner(db, view, *expansion, project, within),
-            },
-            ty.nullability(db),
-        ),
-        _ => ty,
-    }
-}
-
-/// Project an argument of a parameterized type. The result of projecting a
-/// nested invariant argument is covariant for an ordinary upward projection.
-/// When recording a SAM type, its already instantiated argument is projected
-/// in its own right, keeping the variance of the interface's argument slot.
-fn project_argument<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    view: vlie_def::ClassViewKey<'db>,
-    arg: &TypeArg<'db>,
-    project: &impl Fn(CaptureSite) -> bool,
-    widen_nested: bool,
-    within: &mut Vec<Type<'db>>,
-) -> TypeArg<'db> {
-    match arg {
-        TypeArg::Invariant(t) => match t.kind(db) {
-            TypeKind::Captured { site, .. } if project(*site) && within.contains(t) => {
-                TypeArg::Star
-            }
-            TypeKind::Captured {
-                lower: Some(lower),
-                site,
-                ..
-            } if project(*site) => {
-                if mentions_projected(db, *lower, project) {
-                    TypeArg::Star
-                } else {
-                    TypeArg::Contravariant(*lower)
-                }
-            }
-            TypeKind::Captured { upper, site, .. } if project(*site) => {
-                if upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject)
-                    || (upper.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
-                        && upper.nullability(db) == Nullability::Nullable)
-                {
-                    TypeArg::Star
-                } else {
-                    TypeArg::Covariant(project_captures_inner(db, view, *t, project, within))
-                }
-            }
-            _ if mentions_projected(db, *t, project) => {
-                let projected = project_captures_inner(db, view, *t, project, within);
-                if widen_nested && !matches!(t.kind(db), TypeKind::Captured { .. }) {
-                    TypeArg::Covariant(projected)
-                } else {
-                    TypeArg::Invariant(projected)
-                }
-            }
-            _ => arg.clone(),
-        },
-        TypeArg::Covariant(t) if within.contains(t) => TypeArg::Star,
-        TypeArg::Covariant(t) => {
-            TypeArg::Covariant(project_captures_inner(db, view, *t, project, within))
+            TypeKind::Intersection(parts) => Type::new(
+                db,
+                TypeKind::Intersection(
+                    parts
+                        .iter()
+                        .map(|p| self.project_callback_inner(*p, depth + 1, project_memo))
+                        .collect(),
+                ),
+                ty.nullability(db),
+            ),
+            _ => self.project_captures_inner(ty, &mut Vec::new(), depth, project_memo),
         }
-        TypeArg::Contravariant(t) if mentions_projected(db, *t, project) => TypeArg::Star,
-        TypeArg::Contravariant(_) | TypeArg::Star => arg.clone(),
+    }
+
+    /// Whether `ty` mentions a selected capture at any depth, in the bounds of
+    /// another capture too.
+    fn mentions_projected(&mut self, ty: Type<'db>) -> bool {
+        if let Some(&cached) = self.mentions_memo.get(&ty) {
+            return cached;
+        }
+        let db = self.db;
+        let mut stack: Vec<(Type<'db>, bool)> = vec![(ty, false)];
+        let mut active = rustc_hash::FxHashSet::default();
+        while let Some((cur, expanded)) = stack.pop() {
+            if self.mentions_memo.contains_key(&cur) {
+                continue;
+            }
+            if !expanded {
+                if !active.insert(cur) {
+                    continue;
+                }
+                if let TypeKind::Captured { site, .. } = cur.kind(db)
+                    && (self.project)(*site)
+                {
+                    active.remove(&cur);
+                    self.mentions_memo.insert(cur, true);
+                    continue;
+                }
+                stack.push((cur, true));
+                push_type_children(db, cur, true, &mut stack);
+            } else {
+                active.remove(&cur);
+                let found = any_type_child(db, cur, true, |child| {
+                    self.mentions_memo.get(&child).copied().unwrap_or(false)
+                });
+                self.mentions_memo.insert(cur, found);
+            }
+        }
+        self.mentions_memo.get(&ty).copied().unwrap_or(false)
     }
 }
 
@@ -8102,76 +8583,14 @@ pub(super) fn project_callback_type<'db>(
     if !ty.has_transient_capture(db) {
         return ty;
     }
-    match ty.kind(db) {
-        TypeKind::Applied { base, args, outer } => Type::new(
-            db,
-            TypeKind::Applied {
-                base: *base,
-                args: args
-                    .iter()
-                    .map(|a| {
-                        project_argument(db, view, a, &invocation_capture, false, &mut Vec::new())
-                    })
-                    .collect(),
-                outer: outer.map(|o| project_callback_type(db, view, o)),
-            },
-            ty.nullability(db),
-        ),
-        TypeKind::Intersection(parts) => Type::new(
-            db,
-            TypeKind::Intersection(
-                parts
-                    .iter()
-                    .map(|p| project_callback_type(db, view, *p))
-                    .collect(),
-            ),
-            ty.nullability(db),
-        ),
-        _ => project_invocation_captures(db, view, ty),
-    }
-}
-
-/// Whether `ty` mentions a selected capture at any depth, in the bounds of
-/// another capture too.
-fn mentions_projected<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    ty: Type<'db>,
-    project: &impl Fn(CaptureSite) -> bool,
-) -> bool {
-    match ty.kind(db) {
-        captured @ TypeKind::Captured { site, .. } => {
-            project(*site)
-                || captured
-                    .capture_bounds()
-                    .any(|bound| mentions_projected(db, bound, project))
-        }
-        TypeKind::Applied { args, outer, .. } => {
-            outer.is_some_and(|o| mentions_projected(db, o, project))
-                || args.iter().any(|a| match a {
-                    TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
-                        mentions_projected(db, *t, project)
-                    }
-                    TypeArg::Star => false,
-                })
-        }
-        TypeKind::Array(elem) => mentions_projected(db, *elem, project),
-        TypeKind::Intersection(parts) => parts.iter().any(|p| mentions_projected(db, *p, project)),
-        TypeKind::Function {
-            receiver,
-            params,
-            ret,
-            ..
-        } => {
-            receiver.is_some_and(|r| mentions_projected(db, r, project))
-                || params.iter().any(|p| mentions_projected(db, *p, project))
-                || mentions_projected(db, *ret, project)
-        }
-        TypeKind::Flexible { lower, upper } => {
-            mentions_projected(db, *lower, project) || mentions_projected(db, *upper, project)
-        }
-        TypeKind::Alias { expansion, .. } => mentions_projected(db, *expansion, project),
-        _ => false,
-    }
+    let mut projector = CaptureProjector {
+        db,
+        view,
+        project: &invocation_capture,
+        mentions_memo: rustc_hash::FxHashMap::default(),
+    };
+    let mut project_memo = rustc_hash::FxHashMap::default();
+    projector.project_callback_inner(ty, 0, &mut project_memo)
 }
 
 /// The upper bound a wildcard argument in `owner`'s `index`-th type-parameter
@@ -8293,7 +8712,20 @@ fn substitute_capture_args<'db>(
     owner: TypeId<'db>,
     args: &[TypeArg<'db>],
 ) -> Type<'db> {
+    substitute_capture_args_depth(ctx, ty, owner, args, 0)
+}
+
+fn substitute_capture_args_depth<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    owner: TypeId<'db>,
+    args: &[TypeArg<'db>],
+    depth: usize,
+) -> Type<'db> {
     let db = ctx.db;
+    if depth >= MAX_DEPTH || !ty.has_type_param(db) {
+        return ty;
+    }
     let arg_of = |index: u16| {
         args.get(usize::from(index))
             .cloned()
@@ -8311,9 +8743,10 @@ fn substitute_capture_args<'db>(
         } => {
             let inner: Box<[TypeArg<'db>]> = inner
                 .iter()
-                .map(|a| substitute_capture_arg(ctx, a, owner, args))
+                .map(|a| substitute_capture_arg(ctx, a, owner, args, depth + 1))
                 .collect();
-            let outer = outer.map(|o| substitute_capture_args(ctx, o, owner, args));
+            let outer =
+                outer.map(|o| substitute_capture_args_depth(ctx, o, owner, args, depth + 1));
             Type::new(
                 db,
                 TypeKind::Applied {
@@ -8326,7 +8759,51 @@ fn substitute_capture_args<'db>(
         }
         TypeKind::Array(elem) => Type::new(
             db,
-            TypeKind::Array(substitute_capture_args(ctx, *elem, owner, args)),
+            TypeKind::Array(substitute_capture_args_depth(
+                ctx,
+                *elem,
+                owner,
+                args,
+                depth + 1,
+            )),
+            ty.nullability(db),
+        ),
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+        } => Type::new(
+            db,
+            TypeKind::Function {
+                receiver: receiver
+                    .map(|r| substitute_capture_args_depth(ctx, r, owner, args, depth + 1)),
+                params: params
+                    .iter()
+                    .map(|p| substitute_capture_args_depth(ctx, *p, owner, args, depth + 1))
+                    .collect(),
+                ret: substitute_capture_args_depth(ctx, *ret, owner, args, depth + 1),
+                suspend: *suspend,
+            },
+            ty.nullability(db),
+        ),
+        TypeKind::Flexible { lower, upper } => Type::new(
+            db,
+            TypeKind::Flexible {
+                lower: substitute_capture_args_depth(ctx, *lower, owner, args, depth + 1),
+                upper: substitute_capture_args_depth(ctx, *upper, owner, args, depth + 1),
+            },
+            ty.nullability(db),
+        ),
+        TypeKind::Alias {
+            alias_id,
+            expansion,
+        } => Type::new(
+            db,
+            TypeKind::Alias {
+                alias_id: *alias_id,
+                expansion: substitute_capture_args_depth(ctx, *expansion, owner, args, depth + 1),
+            },
             ty.nullability(db),
         ),
         TypeKind::Intersection(parts) => Type::new(
@@ -8334,7 +8811,7 @@ fn substitute_capture_args<'db>(
             TypeKind::Intersection(
                 parts
                     .iter()
-                    .map(|p| substitute_capture_args(ctx, *p, owner, args))
+                    .map(|p| substitute_capture_args_depth(ctx, *p, owner, args, depth + 1))
                     .collect(),
             ),
             ty.nullability(db),
@@ -8349,6 +8826,7 @@ fn substitute_capture_arg<'db>(
     arg: &TypeArg<'db>,
     owner: TypeId<'db>,
     args: &[TypeArg<'db>],
+    depth: usize,
 ) -> TypeArg<'db> {
     let placeholder = |t: &Type<'db>| match t.kind(ctx.db) {
         TypeKind::TypeParam { owner: o, index } if *o == owner => Some(
@@ -8359,28 +8837,25 @@ fn substitute_capture_arg<'db>(
         _ => None,
     };
     match arg {
-        TypeArg::Invariant(t) => placeholder(t)
-            .unwrap_or_else(|| TypeArg::Invariant(substitute_capture_args(ctx, *t, owner, args))),
+        TypeArg::Invariant(t) => placeholder(t).unwrap_or_else(|| {
+            TypeArg::Invariant(substitute_capture_args_depth(ctx, *t, owner, args, depth))
+        }),
         TypeArg::Covariant(t) => match placeholder(t) {
             Some(TypeArg::Invariant(x) | TypeArg::Covariant(x)) => TypeArg::Covariant(x),
             Some(_) => TypeArg::Star,
-            None => TypeArg::Covariant(substitute_capture_args(ctx, *t, owner, args)),
+            None => TypeArg::Covariant(substitute_capture_args_depth(ctx, *t, owner, args, depth)),
         },
         TypeArg::Contravariant(t) => match placeholder(t) {
             Some(TypeArg::Invariant(x) | TypeArg::Contravariant(x)) => TypeArg::Contravariant(x),
             Some(_) => TypeArg::Star,
-            None => TypeArg::Contravariant(substitute_capture_args(ctx, *t, owner, args)),
+            None => {
+                TypeArg::Contravariant(substitute_capture_args_depth(ctx, *t, owner, args, depth))
+            }
         },
         TypeArg::Star => TypeArg::Star,
     }
 }
 
-/// Substitute `TypeKind::TypeParam { owner, index }` placeholders in `ty`
-/// with entries from `solved`.
-///
-/// A placeholder with no solved entry becomes `Object`: these are *class*
-/// type parameters, where a gap means the owner was used raw, not that
-/// anything failed.
 /// The component types of the record a record pattern names (JLS 14.30.1),
 /// in declaration order, with the record's type arguments substituted from
 /// the pattern's own type or, for a raw pattern, from the matched value's
@@ -8481,7 +8956,7 @@ pub(super) fn record_component_types<'db>(
 /// `Class<Object>`, and so does one `site` reaches through a raw supertype. A
 /// static field is no member of any parameterization, so it keeps its
 /// declared type.
-pub(super) fn field_type_through_receiver<'db>(
+fn field_type_through_receiver<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_idx: u32,
@@ -8516,8 +8991,8 @@ pub(super) fn field_type_through_receiver<'db>(
 /// `ty`, a member type `owner` declares, as a receiver whose `owner` type
 /// arguments are `receiver_args` sees it: captured and projected upward, so
 /// a wildcard argument takes its bound and a `? super` of it widens to `?`
-/// (see [`widen_super_of_wildcard_args`]).
-pub(super) fn substitute_receiver_args<'db>(
+/// (see [`project_wildcard_args`]).
+fn substitute_receiver_args<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     ty: Type<'db>,
@@ -8532,6 +9007,12 @@ pub(super) fn substitute_receiver_args<'db>(
     )
 }
 
+/// Substitute `TypeKind::TypeParam { owner, index }` placeholders in `ty`
+/// with entries from `solved`.
+///
+/// A placeholder with no solved entry becomes `Object`: these are *class*
+/// type parameters, where a gap means the owner was used raw, not that
+/// anything failed.
 fn substitute_class_type_params<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,

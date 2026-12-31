@@ -11,7 +11,7 @@ use crate::context::InferenceContext;
 /// The case that `expr`, an operand or a branch condition, names: a literal,
 /// the enum entry `member` or the object `referenced`, each as `expr`
 /// resolved. `None` for any other value, such as a constant or a variable.
-pub fn when_case<'db>(
+pub(crate) fn when_case<'db>(
     db: &'db dyn Db,
     from: FileId,
     expr: &Expr<'db>,

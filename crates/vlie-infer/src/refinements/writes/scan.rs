@@ -99,8 +99,15 @@ pub(crate) fn compute_captured_mutated_locals<'db>(
     for class in anonymous.chain(local) {
         for member in vlie_hir::inner_class_bodies(db, func, class) {
             let member_body = vlie_hir::function_body(db, member);
-            captured.delayed.extend(delayed_arguments(&member_body));
             if let Some(placement) = MemberPlacement::of(db, func, bwsm, member) {
+                captured
+                    .delayed
+                    .extend(delayed_arguments(&member_body).into_iter().map(|argument| {
+                        DelayedArgument {
+                            range: argument.range + placement.offset,
+                            after: argument.after + placement.offset,
+                        }
+                    }));
                 if member.parent(db) == func
                     && member.inner_step(db).is_some_and(|step| {
                         matches!(step.class, InnerClass::Anonymous(_))
@@ -165,22 +172,6 @@ fn record_later_writes<'db>(
     if closures.lambdas.is_empty() && captured.members.is_empty() {
         return;
     }
-    let writes: Vec<_> = bwsm
-        .body
-        .exprs
-        .iter()
-        .filter_map(|(id, expr)| {
-            let target = unwrapped_target(&bwsm.body, written_target(expr)?);
-            let binding = resolve_local(target, &bwsm.body, &bwsm.scopes)?;
-            bwsm.body.bindings[binding]
-                .is_mutable
-                .then_some((id, binding))
-        })
-        .collect();
-    if writes.is_empty() {
-        return;
-    }
-    let graph = vlie_hir::flow::flow_skeleton(db, func);
     let mut forks: FxHashMap<_, _> = closures
         .lambdas
         .iter()
@@ -189,18 +180,52 @@ fn record_later_writes<'db>(
     for member in captured.members.values() {
         forks.insert(FlowPoint::Class(member.class), member.scope);
     }
+    if forks.is_empty() {
+        return;
+    }
+    let captures_binding = |closure: FlowPoint<'db>,
+                            scope: ScopeIdx<'db>,
+                            binding: BindingId<'db>| {
+        closures.declared_in.get(&binding).is_some_and(|&declared| {
+            bwsm.scopes.strictly_encloses(declared, scope)
+                || (matches!(closure, FlowPoint::Class(_)) && bwsm.scopes.encloses(declared, scope))
+        })
+    };
+    let writes: Vec<_> = bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| {
+            let target = unwrapped_target(&bwsm.body, written_target(expr)?);
+            let binding = resolve_local(target, &bwsm.body, &bwsm.scopes)?;
+            if !bwsm.body.bindings[binding].is_mutable {
+                return None;
+            }
+            forks
+                .iter()
+                .any(|(&closure, &scope)| captures_binding(closure, scope, binding))
+                .then_some((id, binding))
+        })
+        .collect();
+    if writes.is_empty() {
+        return;
+    }
+    let graph = vlie_hir::flow::flow_skeleton(db, func);
     for (closure, scope) in forks {
+        if !writes
+            .iter()
+            .any(|&(_, binding)| captures_binding(closure, scope, binding))
+        {
+            continue;
+        }
         let reached = graph.reachable_with_potential_exceptions(closure);
         if reached.budget_exhausted {
             continue;
         }
         for &(expr, binding) in &writes {
-            let captures_binding = closures.declared_in.get(&binding).is_some_and(|&declared| {
-                bwsm.scopes.strictly_encloses(declared, scope)
-                    || (matches!(closure, FlowPoint::Class(_))
-                        && bwsm.scopes.encloses(declared, scope))
-            });
-            if !captures_binding || !reached.contains(&FlowPoint::Exit(HirNode::Expr(expr))) {
+            if !captures_binding(closure, scope, binding)
+                || !reached.contains(&FlowPoint::Exit(HirNode::Expr(expr)))
+            {
                 continue;
             }
             captured.later.entry(binding).or_default().push(LaterWrite {
@@ -517,10 +542,12 @@ fn lambda_boundary_scope<'db>(
 
 #[cfg(test)]
 mod tests {
-    use super::compute_captured_mutated_locals;
+    use vlie_def::ItemLoc;
     use vlie_hir::flow::{FlowPoint, flow_skeleton};
     use vlie_hir::{Expr, HirNode, file_functions, function_body};
     use vlie_salsa::TestDb;
+
+    use super::*;
 
     fn nested_try_finally_kotlin(depth: usize) -> String {
         let mut inner = String::from("x = 1");
@@ -583,5 +610,53 @@ mod tests {
             captured.later.is_empty(),
             "budget-exhausted closure must not record speculative later writes"
         );
+    }
+
+    #[test]
+    fn member_body_delayed_lambda_offsets_are_shifted_to_enclosing_body() {
+        let (mut db, file) = TestDb::single_kotlin(
+            "fun take(fn: () -> Unit, n: Int) {}\n\
+             fun f() {\n\
+                 val prefix = \"padding before local class\"\n\
+                 class Local {\n\
+                     fun m() {\n\
+                         take({ }, 1)\n\
+                     }\n\
+                 }\n\
+             }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let func = FunctionLoc::of_member(db, file.file_id(db), ItemLoc::top_level(1), 0);
+        let bwsm = vlie_hir::function_body(db, func);
+        let captured = compute_captured_mutated_locals(db, func, &bwsm);
+
+        let members = vlie_hir::inner_class_bodies(db, func, InnerClass::Local(0));
+        let (member, member_delayed) = members
+            .into_iter()
+            .find_map(|member| {
+                let body = vlie_hir::function_body(db, member);
+                let delayed = delayed_arguments(&body);
+                (!delayed.is_empty()).then_some((member, delayed))
+            })
+            .expect("member body with delayed lambda argument");
+        let placement = MemberPlacement::of(db, func, &bwsm, member).expect("member placement");
+        assert!(placement.offset > TextSize::from(0));
+        for arg in member_delayed {
+            let shifted = DelayedArgument {
+                range: arg.range + placement.offset,
+                after: arg.after + placement.offset,
+            };
+            assert!(
+                captured.delayed.contains(&shifted),
+                "expected shifted delayed argument {shifted:?} in {:?}",
+                captured.delayed
+            );
+            assert!(
+                !captured.delayed.contains(&arg),
+                "unshifted member-local delayed argument {arg:?} leaked into {:?}",
+                captured.delayed
+            );
+        }
     }
 }

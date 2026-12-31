@@ -1,0 +1,37 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"523a77051c32f757",
+"files":["UnresolvedField_bounded_type_param_and_literals.java"],
+"records":[
+["8:24-25","e",":int"],
+["8:24-25","x",":int"],
+["22:17-18","e","'T"],
+["22:17-26","e",":error"],
+["22:17-26","x",":int"],
+["26:17-20","e",":int"],
+["26:17-24","e",":error"],
+["26:17-24","x",":int"],
+["26:18-19","e",":int"],
+["27:17-18","e",":int"],
+["27:17-21","e",":error"],
+["27:17-21","x",":int"],
+["27:19-20","e",":int"],
+["27:19-20","x",":int"],
+["31:17-30","e",":error"],
+["31:17-32","e",":error"],
+["31:17-32","x",":int"],
+["35:9-24","e",":error"],
+["35:9-26","e",":error"],
+["35:9-28","e",":error"],
+["39:9-10","e","StaticIface"],
+["39:9-14","e",":void"],
+["39:9-14","s","f(;;:void)"]
+],
+"known_differences":[
+["27:19-20","x",[":int"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."],
+["31:17-30","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["31:17-32","e",[":error"],[":int"],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["35:9-26","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."]
+]
+}

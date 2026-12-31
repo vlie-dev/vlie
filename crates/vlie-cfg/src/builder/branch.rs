@@ -156,6 +156,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         let skeleton = self.skeleton;
         match skeleton.control(HirNode::Expr(expr)) {
             Some(FlowControl::Boolean { lhs, rhs, .. }) => {
+                self.record_block(expr, current);
                 let mid = self.new_block();
                 let lhs_ports = [
                     result_ports[0],
@@ -177,6 +178,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 });
             }
             Some(FlowControl::Not(inner)) => {
+                self.record_block(expr, current);
                 let mut next = self.condition_ports(*inner, &result_ports);
                 next.fold = fold;
                 self.tasks.push(Task::Condition {
@@ -193,6 +195,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 then_branch,
                 else_branch: Some(else_branch),
             }) => {
+                self.record_block(expr, current);
                 let tb = self.new_block();
                 let eb = self.new_block();
                 let ports = [(enter(*then_branch), tb), (enter(*else_branch), eb)];
@@ -611,7 +614,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         self.current = Some(route.entry);
         self.tasks.push(Task::FinishWhenTest { test, part });
         if let Some(condition) = route.test.boolean_test() {
-            let fail = route.rejected.unwrap_or_else(|| self.new_block());
+            // An absent rejected edge is impossible to take at runtime, so
+            // allocate a detached block without inheriting the active handler.
+            let fail = route
+                .rejected
+                .unwrap_or_else(|| self.blocks.alloc(crate::cfg::empty_block(None)));
             self.schedule_condition(route.entry, condition, route.matched, fail, false);
         } else {
             self.tasks.push(Task::Pattern(smallvec![part]));
@@ -716,9 +723,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     fn finish_match(&mut self, mut state: MatchState<'a, 'db>) {
         let miss = FlowPoint::MatchMiss(state.outer);
-        if let Some(default) = state.port(miss) {
-            state.conts.push(Some(default));
-        }
+        let miss_block = state.port(miss);
         let dispatch = self.successors(exit(state.scrutinee));
         if self.kotlin.is_some() {
             if let Some(first) = dispatch.iter().find_map(|edge| state.port(edge.target)) {
@@ -768,7 +773,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     .is_some_and(|frame| frame.yielded);
                 // javac's `Flow.AssignAnalyzer` takes the path out of the last
                 // group as dead when the groups miss a selector value. The
-                // code after the switch stays reachable along it.
+                // code after the switch stays reachable along it. Run this
+                // before appending `miss_block` so `last_mut()` always names
+                // the last switch arm.
                 if self.uncovered_groups.contains(&state.outer)
                     && let Some(end) = state.conts.last_mut()
                     && let Some(block) = *end
@@ -776,6 +783,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     let vacuous = self.vacuous_edge(join);
                     self.set_goto(block, vacuous);
                     *end = None;
+                }
+                if let Some(default) = miss_block {
+                    state.conts.push(Some(default));
                 }
                 for &block in state.conts.iter().flatten() {
                     self.set_goto(block, join);
@@ -799,6 +809,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             }
             MatchJoin::Break(target) => {
                 self.switch_break_stack.pop();
+                if let Some(default) = miss_block {
+                    state.conts.push(Some(default));
+                }
                 for &block in state.conts.iter().flatten() {
                     self.set_goto(block, target);
                 }
@@ -806,7 +819,12 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 // arm diverges. With no breaks the target stays unreachable.
                 Some(target)
             }
-            MatchJoin::Normal => self.join(&state.conts),
+            MatchJoin::Normal => {
+                if let Some(default) = miss_block {
+                    state.conts.push(Some(default));
+                }
+                self.join(&state.conts)
+            }
         };
     }
 }

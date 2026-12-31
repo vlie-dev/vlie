@@ -16,6 +16,12 @@ impl<'db> InferenceSession<'db> {
         if !t.has_infer_var(db) {
             return true;
         }
+        if let TypeKind::InferVar { id, .. } = t.kind(db)
+            && t.warning_enhancement(db)
+                .is_none_or(|ew| !ew.ty.has_infer_var(db))
+        {
+            return self.var(*id).is_none_or(|v| v.instantiation.is_some());
+        }
         let mut work = vec![t];
         let mut visited = FxHashSet::default();
         while let Some(cur) = work.pop() {
@@ -73,6 +79,16 @@ impl<'db> InferenceSession<'db> {
     pub(crate) fn vars_in(&self, db: &'db dyn Db, t: Type<'db>) -> Vec<InferVarId> {
         if !t.has_infer_var(db) {
             return Vec::new();
+        }
+        if let TypeKind::InferVar { id, .. } = t.kind(db)
+            && t.warning_enhancement(db)
+                .is_none_or(|ew| !ew.ty.has_infer_var(db))
+        {
+            return if self.index_of.contains_key(id) {
+                vec![*id]
+            } else {
+                Vec::new()
+            };
         }
         let mut found: Vec<(usize, InferVarId)> = Vec::new();
         let mut found_ids = FxHashSet::default();
@@ -137,6 +153,12 @@ impl<'db> InferenceSession<'db> {
     pub(crate) fn mentions(&self, db: &'db dyn Db, t: Type<'db>, id: InferVarId) -> bool {
         if !t.has_infer_var(db) {
             return false;
+        }
+        if let TypeKind::InferVar { id: other, .. } = t.kind(db)
+            && t.warning_enhancement(db)
+                .is_none_or(|ew| !ew.ty.has_infer_var(db))
+        {
+            return *other == id;
         }
         let mut work = vec![t];
         let mut visited = FxHashSet::default();

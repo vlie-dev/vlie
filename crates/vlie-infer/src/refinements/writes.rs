@@ -255,14 +255,20 @@ impl<'db> CapturedLocals<'db> {
         let read_at = self.position(read.at + offset);
         let mut captured = false;
         for capture in captures {
+            let fallback_stored = || {
+                self.stored
+                    .get(&capture.site)
+                    .copied()
+                    .unwrap_or(Stored::Unknown)
+            };
             let stored = if self.owner != Some(read.body) && capture.site.0 == read.body {
                 ctx.enclosing_write_values
                     .get(&capture.site.1)
-                    .map_or(self.stored[&capture.site], |ty| {
+                    .map_or_else(fallback_stored, |ty| {
                         ty.map_or(Stored::Unknown, Stored::Value)
                     })
             } else {
-                self.stored[&capture.site]
+                fallback_stored()
             };
             // K2 resolves lambda arguments after ordinary arguments. The
             // ordering is also shared by member reads, so a later member's
@@ -318,10 +324,15 @@ impl<'db> CapturedLocals<'db> {
         let Some(owner) = self.owner else {
             return false;
         };
+        if owner == read.body && !in_lambda(&ctx.bwsm.scopes, read.scope) {
+            return false;
+        }
+        let owner_body;
         let source = if owner == read.body {
-            ctx.bwsm.clone()
+            &*ctx.bwsm
         } else {
-            vlie_hir::function_body(ctx.db, owner)
+            owner_body = vlie_hir::function_body(ctx.db, owner);
+            &*owner_body
         };
         let member = self.members.get(&read.body);
         let scope = member.map_or(read.scope, |member| member.scope);
@@ -335,6 +346,9 @@ impl<'db> CapturedLocals<'db> {
                     .map(|member| FlowPoint::Class(member.class)),
             )
             .collect();
+        if active.is_empty() {
+            return false;
+        }
         let offset = member.map_or(TextSize::default(), |member| member.offset);
         let read_at = self.position(read.at + offset);
         writes.iter().any(|write| {
@@ -389,7 +403,7 @@ impl<'db> CapturedLocals<'db> {
         }
         let mut members: Vec<_> = members.into_iter().collect();
         use salsa::plumbing::AsId;
-        members.sort_by_key(|&member| {
+        members.sort_by_cached_key(|&member| {
             let body = vlie_hir::function_body(db, member);
             let at = body.body.body_expr.map_or(TextSize::from(0), |expr| {
                 body.source_map.expr_range_in_body(expr).start()
@@ -413,12 +427,13 @@ impl<'db> CapturedLocals<'db> {
     ) -> bool {
         let mut changed = false;
         for &expr in self.writes_by_body.get(&owner).into_iter().flatten() {
-            let stored = self.stored.get_mut(&(owner, expr)).expect("indexed write");
-            let next = result
-                .assignment_value_type(expr)
-                .map_or(Stored::Unknown, Stored::Value);
-            changed |= *stored != next;
-            *stored = next;
+            if let Some(stored) = self.stored.get_mut(&(owner, expr)) {
+                let next = result
+                    .assignment_value_type(expr)
+                    .map_or(Stored::Unknown, Stored::Value);
+                changed |= *stored != next;
+                *stored = next;
+            }
         }
         if let Some((&class, initializer)) = self
             .initializers

@@ -165,6 +165,9 @@ pub(super) enum Step<'db> {
     /// Prove the place an expression names non-null, as the selector of a
     /// safe call `x?.f(..)` runs only when its receiver `x` isn't null.
     AssumeNonNull(ExprId<'db>),
+    /// Revert an unstable smart-cast receiver of a Kotlin safe call back to
+    /// its declared type before its selector resolves members or extensions.
+    SettleSafeCallReceiver(ExprId<'db>),
     /// Fold the paths that skip the next link of a safe-call chain into the
     /// saved ones.
     SkipSafeCallLink,
@@ -208,6 +211,9 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             Step::DeclareClass(class) => super::class_facts::record(ctx, class),
             Step::SaveRefinements => ctx.refinements.defer_continuation(),
             Step::AssumeNonNull(expr) => assume_expr_non_null(ctx, expr),
+            Step::SettleSafeCallReceiver(expr) => {
+                super::unstable_smartcast::take_safe_call_receiver(ctx, expr);
+            }
             Step::SkipSafeCallLink => ctx.refinements.skip_safe_call_link(),
             Step::ForkElvis(expr) => {
                 let entry = ctx.refinements.freeze_point();
@@ -308,9 +314,12 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
         }
         PostStep::TryBeforeFinally => {
             let depth = ctx.refinements.try_depth();
-            for frame in &mut ctx.lambda_return_frames {
-                for exit in &mut frame.return_exits {
-                    if exit.try_depth == depth {
+            if depth > 0 {
+                for frame in &mut ctx.lambda_return_frames {
+                    for exit in frame.return_exits.iter_mut().rev() {
+                        if exit.try_depth != depth {
+                            break;
+                        }
                         exit.through_finally = true;
                     }
                 }
@@ -322,33 +331,49 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             let depth = ctx.refinements.try_depth();
             let exit = ctx.refinements.freeze_point();
             ctx.refinements.finish_try_finally(&writes);
-            for frame in &mut ctx.lambda_return_frames {
-                frame.return_exits.retain_mut(|returned| {
-                    if returned.try_depth != depth {
-                        return true;
+            if depth > 0 {
+                let reaches = ctx.refinements.reaches(exit);
+                for frame in &mut ctx.lambda_return_frames {
+                    let start = frame
+                        .return_exits
+                        .iter()
+                        .rposition(|e| e.try_depth != depth)
+                        .map_or(0, |i| i + 1);
+                    if start == frame.return_exits.len() {
+                        continue;
                     }
-                    returned.try_depth -= 1;
-                    if !returned.through_finally {
-                        return true;
+                    let mut write = start;
+                    for read in start..frame.return_exits.len() {
+                        let returned = &mut frame.return_exits[read];
+                        returned.try_depth = returned.try_depth.saturating_sub(1);
+                        if returned.through_finally {
+                            returned.through_finally = false;
+                            if !reaches {
+                                continue;
+                            }
+                            returned.node =
+                                ctx.refinements
+                                    .through_finally(returned.node, exit, &writes);
+                        }
+                        if write != read {
+                            frame.return_exits.swap(write, read);
+                        }
+                        write += 1;
                     }
-                    returned.through_finally = false;
-                    if !ctx.refinements.reaches(exit) {
-                        return false;
-                    }
-                    returned.node = ctx
-                        .refinements
-                        .through_finally(returned.node, exit, &writes);
-                    true
-                });
+                    frame.return_exits.truncate(write);
+                }
             }
         }
         PostStep::TryFinish => {
             let depth = ctx.refinements.try_depth();
             ctx.refinements.finish_try_without_finally();
-            for frame in &mut ctx.lambda_return_frames {
-                for exit in &mut frame.return_exits {
-                    if exit.try_depth == depth {
-                        exit.try_depth -= 1;
+            if depth > 0 {
+                for frame in &mut ctx.lambda_return_frames {
+                    for exit in frame.return_exits.iter_mut().rev() {
+                        if exit.try_depth != depth {
+                            break;
+                        }
+                        exit.try_depth = exit.try_depth.saturating_sub(1);
                     }
                 }
             }
@@ -455,7 +480,7 @@ pub(super) fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: E
 /// Record that `expr` evaluated to `null` in Kotlin (for an Elvis fallback
 /// `x ?: y`): narrow the place `expr` names to `Null` and apply any
 /// `returns(null) implies` contract facts recorded for `expr`.
-pub(super) fn assume_expr_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
+fn assume_expr_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
     if let Some(target) = super::resolve_fact_target(ctx, expr) {
         if let Some(imp) = ctx.refinements.implications_for(&target) {
             let on_null = imp.on_null.clone();
@@ -513,11 +538,13 @@ pub(super) fn sched_safe_chain<'db>(
         } else {
             sched_child_with_expected(stack, selector, Expected::Nothing);
         }
-        if let Some(&(_, before)) = links.get(index + 1) {
+        if let Some(&(prev_link, before)) = links.get(index + 1) {
+            stack.push(Step::SettleSafeCallReceiver(prev_link));
             stack.push(Step::AssumeNonNull(before));
             stack.push(Step::SkipSafeCallLink);
         }
     }
+    stack.push(Step::SettleSafeCallReceiver(receiver));
     stack.push(Step::AssumeNonNull(receiver));
     stack.push(Step::SaveRefinements);
     sched_child_with_expected(stack, receiver, Expected::Nothing);

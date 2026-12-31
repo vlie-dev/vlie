@@ -42,7 +42,7 @@ pub(super) fn signature_type<'db>(
         .type_params
         .iter()
         .enumerate()
-        .map(|(i, param)| (param.name.as_str(), i as u16))
+        .filter_map(|(i, param)| Some((param.name.as_str(), u16::try_from(i).ok()?)))
         .collect();
     let own_owner = (!own.is_empty())
         .then(|| super::resolve::own_type_param_owner(ctx))
@@ -66,7 +66,7 @@ pub(super) fn signature_type<'db>(
     let class_names: Vec<(&str, u16)> = class_params
         .iter()
         .enumerate()
-        .map(|(i, param)| (param.name.as_str(), i as u16))
+        .filter_map(|(i, param)| Some((param.name.as_str(), u16::try_from(i).ok()?)))
         .collect();
     crate::context::resolve_type_ref_with_type_params(
         ctx.db,
@@ -101,6 +101,7 @@ pub(super) fn assigned_type<'db>(
 ) -> InferTy<'db> {
     let hir = std::sync::Arc::clone(&ctx.bwsm);
     let declared = match &hir.body.exprs[target] {
+        vlie_hir::Expr::LocalRef(binding) => ctx.binding_types.get(binding).cloned(),
         vlie_hir::Expr::Path(path) if path.segments.len() == 1 => {
             let name = &path.segments[0];
             let found = super::resolve::resolve_value_path(ctx, target, name);
@@ -121,7 +122,6 @@ pub(super) fn assigned_type<'db>(
                         ty
                     }
                     ImplicitProperty::Extension(property) => {
-                        property.check_dispatch(ctx, target);
                         ctx.in_progress
                             .path_resolutions
                             .insert(target, property.name);
@@ -216,7 +216,15 @@ pub(super) fn bind_accessor_params<'db>(
         None => own_value_type(ctx, property, setter),
     };
     if let Some(field) = ctx.bwsm.body.backing_field {
-        ctx.binding_types.insert(field, InferTy::Resolved(ty));
+        let field_ty = if property.explicit_field.is_some() {
+            match property.stored_type_ref() {
+                Some(stored) => signature_type(ctx, property, stored),
+                None => own_value_type(ctx, property, setter),
+            }
+        } else {
+            ty
+        };
+        ctx.binding_types.insert(field, InferTy::Resolved(field_ty));
     }
     let hir = std::sync::Arc::clone(&ctx.bwsm);
     for pat in &hir.body.params {
@@ -233,12 +241,43 @@ fn own_value_type<'db>(
     setter: bool,
 ) -> Type<'db> {
     let error = || Type::new_error(ctx.db);
+    if !setter && !property.has_value() {
+        return error();
+    }
+    if let Some(step) = ctx.func.inner_step(ctx.db) {
+        let InnerMember::Accessor {
+            property: prop_idx, ..
+        } = step.member
+        else {
+            return error();
+        };
+        let member = if property.has_value() {
+            InnerMember::Property(prop_idx)
+        } else if setter
+            && property
+                .accessors
+                .iter()
+                .any(|accessor| !accessor.setter && accessor.has_body)
+        {
+            InnerMember::Accessor {
+                property: prop_idx,
+                setter: false,
+            }
+        } else {
+            return error();
+        };
+        let body = ctx.func.parent(ctx.db).child(
+            ctx.db,
+            InnerStep {
+                class: step.class,
+                member,
+            },
+        );
+        return ctx.implicit_return_type(body).unwrap_or_else(error);
+    }
     let (Some(loc), Some(index)) = (ctx.func.item_loc(ctx.db), ctx.func.member(ctx.db)) else {
         return error();
     };
-    if ctx.func.inner_class(ctx.db).is_some() || (!setter && !property.has_value()) {
-        return error();
-    }
     ctx.db
         .lookup_file(ctx.func.file(ctx.db))
         .and_then(|file| inferred_property_type(ctx, file, loc, index, property))
@@ -356,6 +395,22 @@ pub(super) fn depends_on_itself<'db>(
     index: u32,
 ) -> bool {
     use vlie_def::{Item, MemberItem};
+    if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+        let Some(MemberItem::Property(property)) = members.get(index as usize) else {
+            return false;
+        };
+        let Some(BodyClassType::Inferred(body)) = body_class_property_source(ctx, owner, property)
+        else {
+            return false;
+        };
+        return match ctx.implicit_return_type(body) {
+            None => true,
+            Some(ty) => {
+                matches!(ty.kind(ctx.db), TypeKind::Error)
+                    && !crate::implicit_return(ctx.db, body).acyclic
+            }
+        };
+    }
     let DeclOrigin::Source(file_id) = owner.origin(ctx.db) else {
         return false;
     };
@@ -379,19 +434,20 @@ pub(super) fn depends_on_itself<'db>(
         };
         (loc, index, property)
     };
-    if read_type_ref(ctx, Some(owner), file_id, property).is_some()
-        || typing_body(ctx.db, file, &loc, position, property).is_none()
-    {
+    if read_type_ref(ctx, Some(owner), file_id, property).is_some() {
         return false;
     }
-    match inferred_property_type(ctx, file, &loc, position, property) {
+    let Some(body) = declared_typing_body(ctx, file, &loc, position, property) else {
+        return false;
+    };
+    ctx.record_implicit_return(body);
+    match ctx.viewed_implicit_return_type(file, body) {
         None => true,
         // While a cycle is being solved, the type is not yet known to
         // depend on itself: it reads as an error on a path that may cycle.
         Some(ty) => {
             matches!(ty.kind(ctx.db), TypeKind::Error)
-                && declared_typing_body(ctx, file, &loc, position, property)
-                    .is_some_and(|body| !crate::implicit_return(ctx.db, body).acyclic)
+                && !crate::implicit_return(ctx.db, body).acyclic
         }
     }
 }

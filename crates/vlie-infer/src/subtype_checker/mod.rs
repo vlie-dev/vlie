@@ -10,24 +10,22 @@
 //! # Usage
 //!
 //! ```ignore
-//! let mut checker = SubtypeChecker::new(db);
+//! let mut checker = SubtypeChecker::new(db, view);
 //! assert!(checker.is_subtype(string_type, object_type));
-//! assert!(checker.is_assignable(int_literal, byte_type));
+//! assert!(checker.is_assignable(int_type, long_type));
 //! let lub = checker.common_supertype(string_type, int_type); // → Object
 //! ```
 
 mod functional;
 mod functions;
 pub(crate) mod integer_literal;
-pub mod lub;
+mod lub;
 pub(crate) mod primitives;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use self::functional::redeclares_object_method;
-pub(crate) use self::functional::{
-    FunctionalShape, SamArity, functional_shape, is_kotlin_function_class, sam_arity,
-};
+pub(crate) use self::functional::{FunctionalShape, functional_shape, is_kotlin_function_class};
 pub use self::functional::{SamRule, is_functional_interface, is_kotlin_function_type};
 pub(crate) use self::functions::{function_value_signature, function_value_signature_in_view};
 
@@ -130,6 +128,58 @@ pub(crate) use self::functions::{
 use self::primitives::{boxed_type, can_widen_primitive, is_boxed_class};
 use crate::supertypes;
 
+/// Maximum active recursion depth for [`SubtypeChecker::check_subtype`].
+/// Bounds expanding contravariant recursive generics (whose `(sub, sup)` pairs
+/// grow without repeating) so they reject conservatively instead of overflowing
+/// the stack.
+const MAX_SUBTYPE_DEPTH: usize = 64;
+
+/// Maximum enclosing-class and alias steps inspected by [`has_type_args`].
+const MAX_ENCLOSING_TYPE_ARG_DEPTH: u8 = 16;
+
+/// Maximum type-alias expansion steps unwrapped in [`SubtypeChecker::check_assignable`]
+/// and [`SubtypeChecker::invariant_arg_compatible`].
+const MAX_ALIAS_UNWRAP_DEPTH: u8 = 16;
+
+/// Upper bound on entries retained in `SubtypeChecker::subtype_memo` and
+/// `SubtypeChecker::invariant_memo`; reaching the limit clears the map before
+/// inserting so a long-lived checker cannot grow unboundedly while fresh
+/// comparisons stay memoized.
+const MAX_SUBTYPE_MEMO: usize = 2048;
+
+/// Canonicalize an unordered pair of interned types for symmetric memo lookup.
+fn canonical_type_pair<'db>(a: Type<'db>, b: Type<'db>) -> (Type<'db>, Type<'db>) {
+    use salsa::plumbing::AsId as _;
+    if a.as_id() <= b.as_id() {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
+/// Whether `ty` (or any enclosing outer class in its chain) carries at least
+/// one type argument.
+fn has_type_args<'db>(db: &'db dyn Db, mut ty: Type<'db>) -> bool {
+    let mut depth = 0u8;
+    while depth < MAX_ENCLOSING_TYPE_ARG_DEPTH {
+        match ty.kind(db) {
+            TypeKind::Applied { args, outer, .. } => {
+                if !args.is_empty() {
+                    return true;
+                }
+                match outer {
+                    Some(o) => ty = *o,
+                    None => return false,
+                }
+            }
+            TypeKind::Alias { expansion, .. } => ty = *expansion,
+            _ => return false,
+        }
+        depth += 1;
+    }
+    false
+}
+
 /// Subtype, assignability, and LUB checker.
 ///
 /// All three operations are defined on the same `(sub, sup)` relation and
@@ -157,11 +207,6 @@ pub struct SubtypeChecker<'db> {
     /// depends on the sets on [`Self::lub_in_progress`], so it is neither
     /// read from nor written to the memo.
     lub_memo: FxHashMap<Box<[Type<'db>]>, Type<'db>>,
-    /// Whether the check asks if a cast or a `==` can relate the two types
-    /// rather than if one is a subtype of the other: a `?` then may stand for
-    /// any type, because a type argument written `?` is provably distinct
-    /// from no other (JLS 4.5, 5.5).
-    for_cast: bool,
     /// Whether two different rigid type variables are two types in an
     /// invariant argument position (see [`Self::with_distinct_rigid`]).
     distinct_rigid: bool,
@@ -177,6 +222,25 @@ pub struct SubtypeChecker<'db> {
     /// The rule deciding which interfaces a function-typed value converts to
     /// (see [`Self::with_sam_rule`]).
     sam_rule: SamRule,
+    /// Cached pure results of `check_subtype`, keyed by `(sub, sup, mode)`.
+    /// Both top-level and nested results are cached whenever the frame did not
+    /// consult an active `visited` pair or hit `MAX_SUBTYPE_DEPTH`. Clears on
+    /// reaching `MAX_SUBTYPE_MEMO` so active comparisons on reused checkers
+    /// stay memoized without unbounded growth.
+    subtype_memo: FxHashMap<(Type<'db>, Type<'db>, u8), bool>,
+    /// Cached pure results of `invariant_arg_compatible`, keyed by
+    /// canonicalized unordered pair `(lo, hi, mode)`. Both top-level and
+    /// nested non-cycle-dependent results are cached, and the map clears on
+    /// reaching `MAX_SUBTYPE_MEMO` so active comparisons on reused checkers
+    /// stay linear when comparing deeply nested generic types symmetrically.
+    invariant_memo: FxHashMap<(Type<'db>, Type<'db>, u8), bool>,
+    /// Whether the active subtyping recursion encountered a cycle or
+    /// [`MAX_SUBTYPE_DEPTH`], preventing the current frame from memoizing its
+    /// conservative result.
+    hit_cycle_or_limit: bool,
+    /// Step counter for [`Self::invariant_arg_compatible`] complexity tests.
+    #[cfg(test)]
+    invariant_steps: usize,
 }
 
 impl<'db> SubtypeChecker<'db> {
@@ -190,23 +254,16 @@ impl<'db> SubtypeChecker<'db> {
             rigid: std::sync::Arc::default(),
             lub_in_progress: Vec::new(),
             lub_memo: FxHashMap::default(),
-            for_cast: false,
             distinct_rigid: false,
             all_type_params_rigid: false,
             strict: false,
             flexible_platform: false,
             sam_rule: SamRule::Java,
-        }
-    }
-
-    /// A checker for a cast or a reference `==`, which a pair of types
-    /// admits when one is a subtype of the other with each `?` free to be
-    /// any type: a `Cont<?>` casts to a `Ser<Object>` for `Cont<T> extends
-    /// Ser<T>`, unchecked, though it is no subtype of it.
-    pub fn for_cast(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>) -> Self {
-        Self {
-            for_cast: true,
-            ..Self::new(db, view)
+            subtype_memo: FxHashMap::default(),
+            invariant_memo: FxHashMap::default(),
+            hit_cycle_or_limit: false,
+            #[cfg(test)]
+            invariant_steps: 0,
         }
     }
 
@@ -228,13 +285,26 @@ impl<'db> SubtypeChecker<'db> {
             rigid: rigid.into(),
             lub_in_progress: Vec::new(),
             lub_memo: FxHashMap::default(),
-            for_cast: false,
             distinct_rigid: false,
             all_type_params_rigid: false,
             strict: false,
             flexible_platform: false,
             sam_rule: SamRule::Java,
+            subtype_memo: FxHashMap::default(),
+            invariant_memo: FxHashMap::default(),
+            hit_cycle_or_limit: false,
+            #[cfg(test)]
+            invariant_steps: 0,
         }
+    }
+
+    /// Pack the subtyping mode flags that affect [`Self::check_subtype`] and
+    /// [`Self::invariant_arg_compatible`] into a memo-key tag.
+    fn mode_bits(&self) -> u8 {
+        u8::from(self.distinct_rigid)
+            | (u8::from(self.all_type_params_rigid) << 1)
+            | (u8::from(self.strict) << 2)
+            | (u8::from(self.flexible_platform) << 3)
     }
 
     /// [`Self::with_rigid`] for types in which each type variable has one
@@ -344,8 +414,8 @@ impl<'db> SubtypeChecker<'db> {
 
     /// Returns `true` if a value of type `source` can be assigned to a
     /// location of type `target`. This is a superset of subtyping that also
-    /// includes widening, boxing, SAM conversion, platform coercion, and
-    /// literal narrowing.
+    /// includes primitive widening, boxing/unboxing, raw type coercion,
+    /// platform coercion, and SAM conversion.
     pub fn is_assignable(&mut self, source: Type<'db>, target: Type<'db>) -> bool {
         self.check_assignable(source, target)
     }
@@ -375,15 +445,34 @@ impl<'db> SubtypeChecker<'db> {
             return true;
         }
 
-        // Cycle detection
-        if !self.visited.insert((sub, sup)) {
-            return false; // conservative: reject on cycle
+        let mode = self.mode_bits();
+        if let Some(&cached) = self.subtype_memo.get(&(sub, sup, mode)) {
+            return cached;
         }
 
+        // Depth cap + cycle detection: expanding contravariant recursive
+        // generics can generate fresh `(sub, sup)` pairs without repeating.
+        // Mark `hit_cycle_or_limit` so neither this frame nor its callers
+        // memoize a depth- or cycle-dependent rejection.
+        if self.visited.len() >= MAX_SUBTYPE_DEPTH || !self.visited.insert((sub, sup)) {
+            self.hit_cycle_or_limit = true;
+            return false;
+        }
+
+        let prev_cycle = self.hit_cycle_or_limit;
+        self.hit_cycle_or_limit = false;
         let result = self.check_subtype_impl(sub, sup);
+        let frame_hit_cycle = self.hit_cycle_or_limit;
+        self.hit_cycle_or_limit = prev_cycle || frame_hit_cycle;
 
         // Clean up visited set on backtrack
         self.visited.remove(&(sub, sup));
+        if !frame_hit_cycle {
+            if self.subtype_memo.len() >= MAX_SUBTYPE_MEMO {
+                self.subtype_memo.clear();
+            }
+            self.subtype_memo.insert((sub, sup, mode), result);
+        }
         result
     }
 
@@ -441,14 +530,14 @@ impl<'db> SubtypeChecker<'db> {
             if sub_null == Nullability::Unknown {
                 return !matches!(sup_kind, TypeKind::Primitive(_) | TypeKind::Unit);
             }
-            return sub_null.is_assignable_to(sup_null);
+            return sub_null.is_subtype_of(sup_null);
         }
 
         // Rule 3a: Kotlin bottom — a declared `Nothing` resolves to
         // `Applied{kotlin.Nothing}`, the same type `Never` is, so
         // `val i: Int = error("")` type-checks. `Nothing?` holds `null`.
         if sub.is_bare(self.db, WellKnownType::KotlinNothing) {
-            return sub_null.is_assignable_to(sup_null);
+            return sub_null.is_subtype_of(sup_null);
         }
 
         // Rule 3b: a Kotlin integer constant is each integer type that holds
@@ -462,12 +551,9 @@ impl<'db> SubtypeChecker<'db> {
         // `String?` is still an `Object` for the reference/primitive split.
         if sup.is_bare(self.db, WellKnownType::JavaLangObject) {
             // All reference types (Applied, Array, Function, TypeParam, Intersection,
-            // Flexible, Never) are subtypes of Object. Primitives, Error, and
-            // Unit are not (Unit is more like void/Object in Kotlin).
-            match &sub_kind {
-                TypeKind::Error => return true, // already handled above
-                TypeKind::Primitive(_) | TypeKind::Unit => {}
-                _ => return true,
+            // Flexible, Never) are subtypes of Object. Primitives and Unit are not.
+            if !matches!(sub_kind, TypeKind::Primitive(_) | TypeKind::Unit) {
+                return true;
             }
         }
 
@@ -478,7 +564,7 @@ impl<'db> SubtypeChecker<'db> {
         // reported a type mismatch. Unlike Rule 4, nullability counts:
         // `String?` is an `Any?`, not an `Any`.
         // So is a type variable whose bounds hold null.
-        let nullability_compatible = sub_null.is_assignable_to(sup_null)
+        let nullability_compatible = sub_null.is_subtype_of(sup_null)
             || (self.flexible_platform && sub_null == Nullability::Unknown);
         if sup.is_bare(self.db, WellKnownType::KotlinAny) {
             return nullability_compatible
@@ -521,6 +607,7 @@ impl<'db> SubtypeChecker<'db> {
                 };
                 let outers_compatible = match (a_outer, b_outer) {
                     (Some(a), Some(b)) if a_base == b_base => self.check_subtype(at(*a, *b), *b),
+                    (None, Some(b)) if a_base == b_base => !self.strict || !has_type_args(db, *b),
                     // A subclass reaches `b_base` through its supertypes, which
                     // carry the enclosing type the subclass's own gives them.
                     (_, Some(b)) => supertypes::parameterized_supertypes(self.db, self.view, sub)
@@ -591,11 +678,21 @@ impl<'db> SubtypeChecker<'db> {
             // component (JLS 4.10.2), each through its own bounds: no single
             // bound of `F extends A & B` is an `A & B`.
             (TypeKind::TypeParam { .. }, TypeKind::Intersection(parts)) => {
-                let parts = parts.clone();
                 parts.iter().all(|part| self.check_subtype(sub, *part))
             }
-            (TypeKind::TypeParam { .. }, TypeKind::TypeParam { .. }) => {
-                self.check_type_param_against(sub, sup) || self.check_type_param_mirror(sub, sup)
+            (
+                TypeKind::TypeParam {
+                    owner: a_owner,
+                    index: a_index,
+                },
+                TypeKind::TypeParam {
+                    owner: b_owner,
+                    index: b_index,
+                },
+            ) => {
+                (a_owner == b_owner && a_index == b_index)
+                    || self.check_type_param_against(sub, sup)
+                    || self.check_type_param_mirror(sub, sup)
             }
             // Rule 9: Type parameter bounds — TypeParam <: T iff any upper bound <: T
             (TypeKind::TypeParam { .. }, _) => self.check_type_param_against(sub, sup),
@@ -652,7 +749,6 @@ impl<'db> SubtypeChecker<'db> {
             // component of the left answers; read the other way round, a single
             // component had to reach the whole right-hand intersection.
             (TypeKind::Intersection(_), TypeKind::Intersection(parts)) => {
-                let parts = parts.clone();
                 parts.iter().all(|part| self.check_subtype(sub, *part))
             }
             (TypeKind::Intersection(parts), _) => {
@@ -807,12 +903,14 @@ impl<'db> SubtypeChecker<'db> {
         // `interface Parameters<T extends Description> extends List<T>`, a
         // `Parameters<?>` is a `List<? extends Description>`, where projecting
         // the bare `?` would leave a `List<?>`.
-        let a_args = self.stars_with_declared_bounds(a_base, a_args);
+        let a_args = self
+            .stars_with_declared_bounds(a_base, a_args)
+            .unwrap_or_else(|| Box::from(a_args));
         let a_ty = Type::new(
             self.db,
             TypeKind::Applied {
                 base: a_base,
-                args: a_args.into(),
+                args: a_args,
                 outer: a_outer,
             },
             Nullability::NotNull,
@@ -984,27 +1082,25 @@ impl<'db> SubtypeChecker<'db> {
                 (TypeArg::Star, TypeArg::Covariant(b)) => self.star_within_upper_bound(base, i, *b),
                 // A `?` captures to a fresh type variable (JLS 5.1.10), which
                 // equals no type and lies above no `? super B` but the
-                // bottom type, so `Class<?>` is no `Class<Class<?>>`; a cast
-                // may still take it to either.
-                (TypeArg::Star, TypeArg::Invariant(_) | TypeArg::Contravariant(_)) => self.for_cast,
+                // bottom type, so `Class<?>` is no `Class<Class<?>>`.
+                (TypeArg::Star, TypeArg::Invariant(_) | TypeArg::Contravariant(_)) => false,
                 // `?` contains every argument (JLS 4.5.1).
                 (_, TypeArg::Star) => true,
 
                 // A `? extends A` or `? super A` captures to a fresh type
                 // variable too, which equals no type (JLS 4.10.2, 5.1.10), so
-                // `List<? extends Integer>` is no `List<Number>`; a cast may
-                // still take it to one its bound relates to.
-                (TypeArg::Covariant(a), TypeArg::Invariant(b)) => {
-                    self.for_cast && self.bounded_arg_subtype(*a, *b)
-                }
-                (TypeArg::Contravariant(a), TypeArg::Invariant(b)) => {
-                    self.for_cast && self.bounded_arg_subtype(*b, *a)
-                }
+                // `List<? extends Integer>` is no `List<Number>`.
+                (TypeArg::Covariant(_) | TypeArg::Contravariant(_), TypeArg::Invariant(_)) => false,
                 // Mixed bounds (JLS 4.5.1): `? super A` is contained only by
-                // `? extends Object`, and `? extends A` by no `? super B`.
+                // `? extends Object` / `out Any?` (or a bound satisfied by the
+                // parameter's declared upper bound), and `? extends A` by no
+                // `? super B`.
                 (TypeArg::Contravariant(_), TypeArg::Covariant(b)) => {
                     b.is_bare(self.db, WellKnownType::JavaLangObject)
-                        || b.is_bare(self.db, WellKnownType::KotlinAny)
+                        || (b.is_bare(self.db, WellKnownType::KotlinAny)
+                            && b.nullability(self.db) == Nullability::Nullable)
+                        || (!matches!(base.origin_ref(self.db), vlie_salsa::DeclOrigin::Error)
+                            && self.star_within_upper_bound(base, i, *b))
                 }
                 (TypeArg::Covariant(_), TypeArg::Contravariant(_)) => false,
             }
@@ -1057,46 +1153,42 @@ impl<'db> SubtypeChecker<'db> {
     /// `? extends B`, the upper bound capture gives it (JLS 5.1.10). Only a
     /// bound naming a non-generic class that mentions no type variable is
     /// used, so the rewritten argument is exact; any other `?` is kept.
+    /// Returns `None` when no `Star` is rewritten, avoiding allocation on the
+    /// common path.
     fn stars_with_declared_bounds(
         &mut self,
         base: TypeId<'db>,
         args: &[TypeArg<'db>],
-    ) -> Vec<TypeArg<'db>> {
+    ) -> Option<Box<[TypeArg<'db>]>> {
         if !args.iter().any(|a| matches!(a, TypeArg::Star))
             || !matches!(
-                base.origin(self.db),
+                base.origin_ref(self.db),
                 vlie_salsa::DeclOrigin::Source(_) | vlie_salsa::DeclOrigin::Bytecode
             )
         {
-            return args.to_vec();
+            return None;
         }
         let decl = vlie_def::type_decl_in(self.db, self.view, base);
-        args.iter()
-            .enumerate()
-            .map(|(index, arg)| {
-                if !matches!(arg, TypeArg::Star)
-                    || !decl.type_param_bound_vars(self.db, index).is_empty()
-                {
-                    return arg.clone();
-                }
-                match decl.type_param_bounds(self.db, index).as_ref() {
-                    [bound]
-                        if vlie_hir::class_type_params(self.db, self.view, *bound).is_empty() =>
-                    {
-                        TypeArg::Covariant(Type::new(
-                            self.db,
-                            TypeKind::Applied {
-                                base: *bound,
-                                args: Box::new([]),
-                                outer: None,
-                            },
-                            Nullability::NotNull,
-                        ))
-                    }
-                    _ => arg.clone(),
-                }
-            })
-            .collect()
+        let mut rewritten: Option<Vec<TypeArg<'db>>> = None;
+        for (index, arg) in args.iter().enumerate() {
+            if matches!(arg, TypeArg::Star)
+                && decl.type_param_bound_vars(self.db, index).is_empty()
+                && let [bound] = decl.type_param_bounds(self.db, index).as_ref()
+                && vlie_hir::class_type_params(self.db, self.view, *bound).is_empty()
+            {
+                let vec = rewritten.get_or_insert_with(|| args.to_vec());
+                vec[index] = TypeArg::Covariant(Type::new(
+                    self.db,
+                    TypeKind::Applied {
+                        base: *bound,
+                        args: Box::new([]),
+                        outer: None,
+                    },
+                    Nullability::NotNull,
+                ));
+            }
+        }
+        rewritten.map(Vec::into_boxed_slice)
     }
 
     /// Whether a `?` (Kotlin `*`) argument of `base`'s `index`-th parameter
@@ -1118,16 +1210,32 @@ impl<'db> SubtypeChecker<'db> {
         sup: Type<'db>,
     ) -> bool {
         let mut work = vec![sup];
+        let mut steps = 0usize;
         while let Some(current) = work.pop() {
+            steps += 1;
+            if steps > MAX_SUBTYPE_DEPTH {
+                return false;
+            }
             if self.is_rigid_var(current) {
                 return false;
             }
             match current.kind(self.db) {
+                TypeKind::Alias { expansion, .. } => work.push(*expansion),
+                TypeKind::Flexible { upper, .. } => work.push(*upper),
                 TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
                 // Only the bottom type is below it, and no declared bound is.
                 TypeKind::Never => return false,
                 TypeKind::Applied { base: sup_base, .. }
                     if !self.star_within_applied_upper_bound(base, index, current, *sup_base) =>
+                {
+                    return false;
+                }
+                TypeKind::Array(_)
+                | TypeKind::Function { .. }
+                | TypeKind::Primitive(_)
+                | TypeKind::Unit
+                | TypeKind::IntegerLiteral(_)
+                    if !self.star_within_non_applied_upper_bound(base, index, current) =>
                 {
                     return false;
                 }
@@ -1152,11 +1260,24 @@ impl<'db> SubtypeChecker<'db> {
             return true;
         }
         let decl = vlie_def::type_decl_in(self.db, self.view, base);
-        let Some(declared) = decl.type_params(self.db).get(index).cloned() else {
+        let type_params = decl.type_params(self.db);
+        let Some(declared) = type_params.get(index) else {
             return true;
         };
         if !decl.type_param_bound_vars(self.db, index).is_empty() {
             return true;
+        }
+        if sup.is_bare(self.db, WellKnownType::KotlinAny)
+            && crate::kotlin_view::is_kotlin(self.view)
+            && sup.nullability(self.db) != Nullability::Nullable
+            && let Ok(idx) = u16::try_from(index)
+            && let Some(bound_types) =
+                crate::declared_bounds::declared_bound_types(self.db, self.view, base, idx)
+            && !bound_types.is_empty()
+        {
+            return bound_types
+                .iter()
+                .any(|&bound| self.check_subtype(bound, sup));
         }
         let bounds = decl.type_param_bounds(self.db, index);
         if bounds.is_empty() {
@@ -1167,6 +1288,50 @@ impl<'db> SubtypeChecker<'db> {
         bounds
             .iter()
             .any(|bound| self.check_nominal_subtype(*bound, &[], None, sup_base, &[]))
+    }
+
+    fn star_within_non_applied_upper_bound(
+        &mut self,
+        base: TypeId<'db>,
+        index: usize,
+        sup: Type<'db>,
+    ) -> bool {
+        let decl = vlie_def::type_decl_in(self.db, self.view, base);
+        let type_params = decl.type_params(self.db);
+        let Some(declared) = type_params.get(index) else {
+            return true;
+        };
+        if !decl.type_param_bound_vars(self.db, index).is_empty() {
+            return true;
+        }
+        if declared.bounds.is_empty() {
+            return false;
+        }
+        if let Ok(idx) = u16::try_from(index)
+            && let Some(bound_types) =
+                crate::declared_bounds::declared_bounds_as_written(self.db, self.view, base, idx)
+            && !bound_types.is_empty()
+        {
+            return bound_types.iter().any(|&bound| {
+                !matches!(bound.kind(self.db), TypeKind::Error) && self.check_subtype(bound, sup)
+            });
+        }
+        let bounds = decl.type_param_bounds(self.db, index);
+        if bounds.is_empty() {
+            return true;
+        }
+        bounds.iter().any(|&bound| {
+            let bound_ty = Type::new(
+                self.db,
+                TypeKind::Applied {
+                    base: bound,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+            self.check_subtype(bound_ty, sup)
+        })
     }
 
     /// `sub <: sup` for two types inside a **wildcard-bounded** type-argument
@@ -1237,13 +1402,48 @@ impl<'db> SubtypeChecker<'db> {
     /// Unresolved markers retain the applicability leniency, including its
     /// indifference to nullability.
     fn invariant_arg_compatible(&mut self, a: Type<'db>, b: Type<'db>) -> bool {
+        #[cfg(test)]
+        {
+            self.invariant_steps += 1;
+        }
+        if a == b {
+            return true;
+        }
         let expand_alias = |mut ty: Type<'db>| {
+            let mut depth = 0u8;
             while let TypeKind::Alias { expansion, .. } = ty.kind(self.db) {
+                if depth >= MAX_ALIAS_UNWRAP_DEPTH {
+                    break;
+                }
                 ty = *expansion;
+                depth += 1;
             }
             ty
         };
         let (a, b) = (expand_alias(a), expand_alias(b));
+        if a == b {
+            return true;
+        }
+        let mode = self.mode_bits();
+        let (lo, hi) = canonical_type_pair(a, b);
+        if let Some(&cached) = self.invariant_memo.get(&(lo, hi, mode)) {
+            return cached;
+        }
+        let prev_cycle = self.hit_cycle_or_limit;
+        self.hit_cycle_or_limit = false;
+        let result = self.invariant_arg_compatible_impl(a, b);
+        let frame_hit_cycle = self.hit_cycle_or_limit;
+        self.hit_cycle_or_limit = prev_cycle || frame_hit_cycle;
+        if !frame_hit_cycle {
+            if self.invariant_memo.len() >= MAX_SUBTYPE_MEMO {
+                self.invariant_memo.clear();
+            }
+            self.invariant_memo.insert((lo, hi, mode), result);
+        }
+        result
+    }
+
+    fn invariant_arg_compatible_impl(&mut self, a: Type<'db>, b: Type<'db>) -> bool {
         // A rigid type variable names one unknown type and cannot equal a
         // concrete type: `List<T>` is no `List<String[]>` (JLS 4.10.2).
         // Under `distinct_rigid`, `List<T>` is no `List<U>` either. Check
@@ -1318,12 +1518,14 @@ impl<'db> SubtypeChecker<'db> {
                 // no enclosing type is raw there, as `check_subtype` reads it.
                 let outers_equal = match (a_outer, b_outer) {
                     (Some(a), Some(b)) => self.invariant_arg_compatible(*a, *b),
+                    (Some(o), None) | (None, Some(o)) if self.strict => !has_type_args(self.db, *o),
                     _ => true,
                 };
                 return outers_equal
                     && (a_args.is_empty()
                         || b_args.is_empty()
-                        || self.check_type_args_compatible(*a_base, *b_base, a_args, b_args));
+                        || (self.check_type_args_compatible(*a_base, *b_base, a_args, b_args)
+                            && self.check_type_args_compatible(*b_base, *a_base, b_args, a_args)));
             }
         }
         if let (TypeKind::Array(a_elem), TypeKind::Array(b_elem)) = (&a_kind, &b_kind) {
@@ -1395,80 +1597,90 @@ impl<'db> SubtypeChecker<'db> {
             return false;
         };
         // A type parameter `T : B` is a subtype of `sup` whenever one of its
-        // upper bounds `B` is: `T <: B <: sup`. Bounds are resolved to their raw
-        // nominal type (type arguments dropped), which keeps this sound — an
-        // over-broad bound only makes subtyping *more* permissive, never
-        // manufacturing a mismatch. A parameter with no resolvable bound has an
-        // implicit `Any?`/`Object` bound, so only `Object`-like `sup` succeeds,
-        // which Rule 4 already handles before dispatch.
-        //
-        // Under `strict`, with no unchecked conversion, a raw bound reaches no
-        // parameterization, so the bound is first read with its arguments
-        // where its declaration gives them, not null at the top like the bare
-        // bound below: `W extends List<?>` is a `List<?>` and a
-        // `Collection<?>` (JLS 4.10.2).
-        if self.strict
-            && let Some(bounds) =
-                crate::declared_bounds::declared_bound_types(self.db, self.view, *owner, *index)
-            && bounds.iter().any(|bound| {
-                let bound = Type::new(self.db, bound.kind(self.db).clone(), Nullability::NotNull);
-                self.check_subtype(bound, sup)
-            })
+        // upper bounds `B` is: `T <: B <: sup` (JLS 4.10.2). Read the written
+        // bounds with their arguments and nullability first so parameterized
+        // bounds (`T extends List<String>`) do not widen to raw `List`, and
+        // Kotlin nullable bounds (`T : Animal?`) do not strip to non-null.
+        // Fall back to erased bound classes / siblings only when the written
+        // declaration cannot be read.
+        let db = self.db;
+        let is_kotlin = crate::kotlin_view::is_kotlin(self.view);
+        let normalize_bound = |bound: Type<'db>| {
+            let null = bound.nullability(db);
+            let strip = if is_kotlin {
+                null == Nullability::Unknown
+            } else {
+                null != Nullability::NotNull
+            };
+            if strip
+                && !matches!(
+                    bound.kind(db),
+                    TypeKind::Error
+                        | TypeKind::Unit
+                        | TypeKind::Primitive(_)
+                        | TypeKind::IntegerLiteral(_)
+                )
+            {
+                Type::new(db, bound.kind(db).clone(), Nullability::NotNull)
+            } else {
+                bound
+            }
+        };
+        if let Some(written) =
+            crate::declared_bounds::declared_bounds_as_written(self.db, self.view, *owner, *index)
         {
-            return true;
-        }
-        let bounds =
-            crate::declared_bounds::type_param_bound_classes(self.db, self.view, *owner, *index);
-        if bounds.iter().any(|&bound_id| {
-            let bound_ty = Type::new(
-                self.db,
-                TypeKind::Applied {
-                    base: bound_id,
-                    args: Box::new([]),
-                    outer: None,
-                },
-                Nullability::NotNull,
+            for bound in written {
+                let matched = match bound.kind(self.db) {
+                    TypeKind::Error => false,
+                    TypeKind::Intersection(parts) => parts.iter().any(|&part| {
+                        !matches!(part.kind(self.db), TypeKind::Error)
+                            && self.check_subtype(normalize_bound(part), sup)
+                    }),
+                    _ => self.check_subtype(normalize_bound(bound), sup),
+                };
+                if matched {
+                    return true;
+                }
+            }
+        } else {
+            let bounds = crate::declared_bounds::type_param_bound_classes(
+                self.db, self.view, *owner, *index,
             );
-            self.check_subtype(bound_ty, sup)
-        }) {
-            return true;
-        }
-        // Transitive bounds: `<T : Animal, U : T>` gives `U <: T`, so `U`
-        // inherits `T`'s bounds. Recurse through each sibling-parameter bound as
-        // its own `TypeParam` — `check_subtype`'s cycle detection makes a mutual
-        // bound (`<T : U, U : T>`) terminate rather than loop.
-        let var_bounds =
-            crate::declared_bounds::type_param_bound_siblings(self.db, self.view, *owner, *index);
-        if var_bounds.iter().any(|&var_index| {
-            let bound_ty = Type::new(
-                self.db,
-                TypeKind::TypeParam {
-                    owner: *owner,
-                    index: var_index,
-                },
-                Nullability::NotNull,
+            if bounds.iter().any(|&bound_id| {
+                let bound_ty = Type::new(
+                    self.db,
+                    TypeKind::Applied {
+                        base: bound_id,
+                        args: Box::new([]),
+                        outer: None,
+                    },
+                    Nullability::NotNull,
+                );
+                self.check_subtype(bound_ty, sup)
+            }) {
+                return true;
+            }
+            let var_bounds = crate::declared_bounds::type_param_bound_siblings(
+                self.db, self.view, *owner, *index,
             );
-            self.check_subtype(bound_ty, sup)
-        }) {
-            return true;
+            if var_bounds.iter().any(|&var_index| {
+                let bound_ty = Type::new(
+                    self.db,
+                    TypeKind::TypeParam {
+                        owner: *owner,
+                        index: var_index,
+                    },
+                    Nullability::NotNull,
+                );
+                self.check_subtype(bound_ty, sup)
+            }) {
+                return true;
+            }
         }
         // A bound that leads back into itself is an error at the variable's
         // declaration and unknown here, so no use of the variable is a
         // mismatch.
-        if crate::declared_bounds::bound_is_cyclic(self.db, self.view, *owner, *index) {
-            return true;
-        }
-        // A bound that is a type variable of another owner, a method's
-        // `<T extends B>` bounded by its class's `B`, gives `T <: B` as a
-        // sibling's does (JLS 4.10.2).
-        let written =
-            crate::declared_bounds::declared_bounds_as_written(self.db, self.view, *owner, *index);
-        written.is_some_and(|bounds| {
-            bounds.iter().any(|bound| {
-                matches!(bound.kind(self.db), TypeKind::TypeParam { owner: o, .. } if o != owner)
-                    && self.check_subtype(*bound, sup)
-            })
-        })
+        crate::declared_bounds::bound_is_cyclic(self.db, self.view, *owner, *index)
     }
 
     /// Rule 9 (mirror): `T <: TypeParam` iff `T <: every one of the type
@@ -1496,8 +1708,7 @@ impl<'db> SubtypeChecker<'db> {
                     index: sub_index,
                 } => sub_owner == owner && sub_index == index,
                 TypeKind::Intersection(parts) => {
-                    let parts = parts.clone();
-                    self.check_intersection_subtype(sub, sub.nullability(self.db), &parts, sup)
+                    self.check_intersection_subtype(sub, sub.nullability(self.db), parts, sup)
                 }
                 _ => false,
             };
@@ -1521,8 +1732,9 @@ impl<'db> SubtypeChecker<'db> {
     /// Checks `Intersection(parts) <: sup`.
     ///
     /// In Kotlin, an intersection that does not hold null (because at least
-    /// one component is non-null, e.g. `I1? & I2` or `CAP(out String?) & Any`)
-    /// cannot be null, so each nullable component or captured component with a
+    /// one component is non-null, e.g. `I1? & I2`, `T & Any`, or
+    /// `CAP(out String?) & Any`) cannot be null, so each nullable component,
+    /// type parameter with nullable bounds, or captured component with a
     /// nullable upper bound also satisfies its non-null counterpart.
     fn check_intersection_subtype(
         &mut self,
@@ -1551,7 +1763,60 @@ impl<'db> SubtypeChecker<'db> {
                     return true;
                 }
             }
+            if non_null_kotlin
+                && let TypeKind::TypeParam { owner, index } = effective.kind(self.db)
+                && self.check_non_null_type_param_bounds(*owner, *index, sup)
+            {
+                return true;
+            }
             false
+        })
+    }
+
+    /// Checks whether any upper bound of `TypeParam { owner, index }`, made
+    /// definitely non-null in Kotlin, is a subtype of `sup`. Used when the
+    /// type parameter appears inside a non-null Kotlin intersection (`T & Any`).
+    fn check_non_null_type_param_bounds(
+        &mut self,
+        owner: TypeId<'db>,
+        index: u16,
+        sup: Type<'db>,
+    ) -> bool {
+        let check_bound = |checker: &mut Self, bound: Type<'db>| {
+            if matches!(bound.kind(checker.db), TypeKind::Error) {
+                return false;
+            }
+            let non_null_bound = crate::kotlin_view::non_null(checker.db, checker.view, bound);
+            non_null_bound != bound && checker.check_subtype(non_null_bound, sup)
+        };
+        if let Some(written) =
+            crate::declared_bounds::declared_bounds_as_written(self.db, self.view, owner, index)
+        {
+            for bound in written {
+                let matched = match bound.kind(self.db) {
+                    TypeKind::Intersection(bound_parts) => {
+                        bound_parts.iter().any(|&part| check_bound(self, part))
+                    }
+                    _ => check_bound(self, bound),
+                };
+                if matched {
+                    return true;
+                }
+            }
+            return false;
+        }
+        let siblings =
+            crate::declared_bounds::type_param_bound_siblings(self.db, self.view, owner, index);
+        siblings.iter().any(|&var_index| {
+            let bound_ty = Type::new(
+                self.db,
+                TypeKind::TypeParam {
+                    owner,
+                    index: var_index,
+                },
+                Nullability::NotNull,
+            );
+            check_bound(self, bound_ty)
         })
     }
 
@@ -1563,6 +1828,22 @@ impl<'db> SubtypeChecker<'db> {
             return true;
         }
 
+        // Expand type aliases before Steps 2–7 so assignability conversions
+        // see the underlying source and target types.
+        let db = self.db;
+        let expand_alias = |mut ty: Type<'db>| {
+            let mut depth = 0u8;
+            while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
+                if depth >= MAX_ALIAS_UNWRAP_DEPTH {
+                    break;
+                }
+                ty = *expansion;
+                depth += 1;
+            }
+            ty
+        };
+        let source = expand_alias(source);
+        let target = expand_alias(target);
         let src_kind = source.kind(self.db);
         let tgt_kind = target.kind(self.db);
 
@@ -1638,62 +1919,30 @@ impl<'db> SubtypeChecker<'db> {
         // a bound that is another type variable (JLS 5.1.8).
         if let TypeKind::Primitive(target_primitive) = tgt_kind
             && matches!(src_kind, TypeKind::TypeParam { .. })
-            && [
-                PrimitiveType::Boolean,
-                PrimitiveType::Byte,
-                PrimitiveType::Short,
-                PrimitiveType::Char,
-                PrimitiveType::Int,
-                PrimitiveType::Long,
-                PrimitiveType::Float,
-                PrimitiveType::Double,
-            ]
-            .iter()
-            .any(|&primitive| {
+            && PrimitiveType::ALL.iter().any(|&primitive| {
+                if primitive != *target_primitive
+                    && !can_widen_primitive(primitive, *target_primitive)
+                {
+                    return false;
+                }
                 let boxed = boxed_type(primitive, self.db, self.view);
-                (primitive == *target_primitive
-                    || can_widen_primitive(primitive, *target_primitive))
-                    && !boxed.has_error(self.db)
+                !boxed.has_error(self.db)
                     && self.check_subtype(
-                        source.with_platform_nullability(self.db),
-                        boxed.with_platform_nullability(self.db),
+                        source.with_nullability_stripped(self.db),
+                        boxed.with_nullability_stripped(self.db),
                     )
             })
         {
             return true;
         }
 
-        // 4. Unboxing: Applied(Integer) → Primitive(Int) (warn: possible NPE)
+        // 4 + 4a. Unboxing (JLS §5.1.8) optionally followed by widening
+        // primitive conversion (JLS §5.3): e.g. `Integer` → `int` or `long`.
+        // The source's nullability determines whether NPE is possible.
         if let TypeKind::Primitive(tgt_p) = &tgt_kind
             && let TypeKind::Applied { base, .. } = &src_kind
-            && is_boxed_class(*tgt_p, base, self.db)
-        {
-            // The source's nullability determines whether NPE is possible
-            return true;
-        }
-
-        // 4a. Unboxing then widening primitive conversion (JLS §5.3): method
-        // invocation conversion permits "an unboxing conversion optionally
-        // followed by a widening primitive conversion", so an `Integer`
-        // argument satisfies a `long`, `float`, or `double` parameter — not
-        // only its own `int`. Rule 4 modeled just the exact-primitive case,
-        // so vavr's `nameScore(String, long)` called with a boxed `Integer`
-        // read as a type mismatch. `Boolean` and `Double` are absent because
-        // neither widens to any primitive but itself, which rule 4 covers.
-        if let TypeKind::Primitive(tgt_p) = &tgt_kind
-            && let TypeKind::Applied { base, .. } = &src_kind
-            && [
-                PrimitiveType::Byte,
-                PrimitiveType::Short,
-                PrimitiveType::Char,
-                PrimitiveType::Int,
-                PrimitiveType::Long,
-                PrimitiveType::Float,
-            ]
-            .iter()
-            .any(|src_p| {
-                is_boxed_class(*src_p, base, self.db) && can_widen_primitive(*src_p, *tgt_p)
-            })
+            && let Some(src_p) = crate::castability::boxed_primitive_of(self.db, *base)
+            && (src_p == *tgt_p || can_widen_primitive(src_p, *tgt_p))
         {
             return true;
         }
@@ -1759,38 +2008,267 @@ impl<'db> SubtypeChecker<'db> {
         // interface (structural). In Kotlin, a `kotlin.FunctionN` class is the
         // function type itself (compared by subtyping); in Java, `FunctionN` is
         // a normal functional interface that Java lambdas SAM-convert to.
-        let src_fn_arity = match &src_kind {
-            TypeKind::Function { params, .. } => Some(params.len()),
+        let src_fn = match &src_kind {
+            TypeKind::Function {
+                receiver,
+                params,
+                suspend,
+                ..
+            } => Some((usize::from(receiver.is_some()) + params.len(), *suspend)),
             TypeKind::Applied { .. } | TypeKind::TypeParam { .. }
                 if crate::kotlin_view::is_kotlin(self.view) =>
             {
                 functions::function_value_signature_in_view(self.db, self.view, source, true)
-                    .map(|(params, _, _)| params.len())
+                    .map(|(params, _, suspend)| (params.len(), suspend))
             }
             _ => None,
         };
-        if let Some(arity) = src_fn_arity
+        if let Some((arity, src_suspend)) = src_fn
             && let TypeKind::Applied { base, .. } = &tgt_kind
             && !((self.sam_rule.is_kotlin() || crate::kotlin_view::is_kotlin(self.view))
-                && functions::is_function_class(self.db, *base))
+                && functional::is_kotlin_function_class(self.db, *base))
         {
             // A method-reference/lambda value's own concrete parameter count
-            // must match the target SAM's single abstract method — without
-            // this, e.g. `Tuple2::_2` (a real 1-param `TypeKind::Function`)
-            // structurally "converted" to *any* single-abstract-method
-            // interface regardless of its arity, making a 1-arg
-            // `Function<T,R>` overload and an unrelated 2-arg
-            // `BiFunction<T,U,R>` overload both look applicable to the same
-            // method-reference argument — spuriously ambiguous (J11006)
-            // between overloads that a real arity check would leave only one
-            // of applicable.
-            match sam_arity(self.db, self.view, *base, self.sam_rule) {
-                SamArity::Known(known) if known == arity => return true,
-                SamArity::Unknown => return true,
-                SamArity::Known(_) | SamArity::NotFunctional => {}
+            // must match the target SAM's single abstract method, and a
+            // `suspend` function cannot SAM-convert to a non-suspend SAM.
+            match functional::sam_target(self.db, self.view, *base, self.sam_rule) {
+                functional::SamTarget::Known {
+                    arity: known,
+                    suspend: tgt_suspend,
+                } if known == arity && (!src_suspend || tgt_suspend) => return true,
+                functional::SamTarget::Unknown if !src_suspend || self.sam_rule.is_kotlin() => {
+                    return true;
+                }
+                _ => {}
             }
         }
 
         false
+    }
+}
+
+/// How a functional interface's abstract method descriptor types are adapted
+/// for a target application `owner<args>` (JLS 9.9, 4.8).
+///
+/// Shared between inference's functional-interface descriptor extraction and
+/// lowering-fact SAM coercion verification so raw erasure and wildcard bound
+/// handling never diverge.
+pub(crate) struct SamDescriptorAdaptation<'db> {
+    owner: TypeId<'db>,
+    outer: Option<Type<'db>>,
+    is_raw: bool,
+    owner_args: Vec<Type<'db>>,
+}
+
+impl<'db> SamDescriptorAdaptation<'db> {
+    /// Prepare descriptor adaptation for functional interface `owner` applied
+    /// to `args` with enclosing type `outer`.
+    pub(crate) fn new(
+        db: &'db dyn Db,
+        view: vlie_def::ClassViewKey<'db>,
+        owner: TypeId<'db>,
+        args: &[TypeArg<'db>],
+        outer: Option<Type<'db>>,
+    ) -> Option<Self> {
+        let is_raw = args.is_empty() && !vlie_hir::class_type_params(db, view, owner).is_empty();
+        // For a raw functional interface (JLS 9.9, 4.8), the function type is
+        // the erasure of the declared method signature (erasing both class
+        // type parameters and parameterized types such as `Iterator<T>` ->
+        // `Iterator`). Otherwise, a wildcard argument stands for its bound in
+        // the function type; an unbounded one for its type parameter's
+        // declared bound, or `Object` where that bound names the interface's
+        // own type parameters (JLS 9.9): `(Listener<?>) (message, session) ->
+        // ...` for `Listener<M extends Message>` takes `message` as a
+        // `Message`.
+        let owner_args = if is_raw {
+            Vec::new()
+        } else {
+            args.iter()
+                .enumerate()
+                .map(|(index, a)| match a {
+                    TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
+                        Some(*t)
+                    }
+                    TypeArg::Star => Some(unbounded_wildcard_parameter(
+                        db,
+                        view,
+                        owner,
+                        u16::try_from(index).ok()?,
+                    )),
+                })
+                .collect::<Option<Vec<_>>>()?
+        };
+        Some(Self {
+            owner,
+            outer,
+            is_raw,
+            owner_args,
+        })
+    }
+
+    /// Whether the target functional interface is raw.
+    pub(crate) fn is_raw(&self) -> bool {
+        self.is_raw
+    }
+
+    /// Adapt one descriptor type (parameter, receiver, return, or thrown type)
+    /// to the target functional interface application.
+    pub(crate) fn adapt(
+        &self,
+        db: &'db dyn Db,
+        view: vlie_def::ClassViewKey<'db>,
+        ty: Type<'db>,
+    ) -> Type<'db> {
+        if self.is_raw {
+            erase_sam_descriptor_type(db, view, ty, 0)
+        } else {
+            let ty = crate::context::substitute_enclosing(db, self.outer, ty);
+            crate::context::substitute_owner_type_params(
+                db,
+                self.owner,
+                ty,
+                &self.owner_args,
+                Some(Type::new_error(db)),
+            )
+        }
+    }
+}
+
+/// The type an unbounded wildcard argument of `owner`'s `index`-th type
+/// parameter stands for in a function type (JLS 9.9): the parameter's
+/// declared bound, or `Object` / `Any` when it has none, is itself `Error`,
+/// or names a type parameter. Partially resolved bounds such as
+/// `List<Missing>` are preserved.
+pub(crate) fn unbounded_wildcard_parameter<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Type<'db> {
+    let bounds = sam_type_param_bound_types(db, view, owner, index);
+    match bounds.as_slice() {
+        [bound] if !matches!(bound.kind(db), TypeKind::Error) && !bound.has_type_param(db) => {
+            *bound
+        }
+        _ => crate::kotlin_view::top_class(db, view),
+    }
+}
+
+fn sam_type_param_bound_types<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Vec<Type<'db>> {
+    if !matches!(owner.origin(db), vlie_salsa::DeclOrigin::Error) {
+        if let Some(types) = crate::declared_bounds::declared_bound_types(db, view, owner, index) {
+            return types;
+        }
+        return crate::declared_bounds::type_param_bound_classes(db, view, owner, index)
+            .iter()
+            .map(|&base| {
+                Type::new(
+                    db,
+                    TypeKind::Applied {
+                        base,
+                        args: Box::new([]),
+                        outer: None,
+                    },
+                    Nullability::NotNull,
+                )
+            })
+            .collect();
+    }
+    Vec::new()
+}
+
+fn erase_sam_descriptor_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+    depth: u8,
+) -> Type<'db> {
+    const MAX_BOUND_CHAIN: u8 = 32;
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => {
+            supertypes::erased_class_type(db, view, *base, ty.nullability(db))
+        }
+        TypeKind::Array(elem) if depth < MAX_BOUND_CHAIN => Type::new(
+            db,
+            TypeKind::Array(erase_sam_descriptor_type(db, view, *elem, depth + 1)),
+            ty.nullability(db),
+        ),
+        TypeKind::TypeParam { owner, index } => {
+            let bound = crate::declared_bounds::leftmost_declared_bound(db, view, *owner, *index)
+                .or_else(|| {
+                    sam_type_param_bound_types(db, view, *owner, *index)
+                        .first()
+                        .copied()
+                })
+                .filter(|_| depth < MAX_BOUND_CHAIN);
+            let erased = match bound {
+                Some(bound) => erase_sam_descriptor_type(db, view, bound, depth + 1),
+                None => crate::kotlin_view::top_class(db, view),
+            };
+            erased.with_top_nullability(db, ty.nullability(db))
+        }
+        TypeKind::Captured { upper, .. } => {
+            if depth < MAX_BOUND_CHAIN {
+                let upper = ty.captured_upper(db).unwrap_or(*upper);
+                erase_sam_descriptor_type(db, view, upper, depth + 1)
+            } else {
+                crate::kotlin_view::top_class(db, view).with_top_nullability(db, ty.nullability(db))
+            }
+        }
+        TypeKind::Intersection(parts) => {
+            if depth < MAX_BOUND_CHAIN {
+                match parts.first() {
+                    Some(first) => erase_sam_descriptor_type(db, view, *first, depth + 1),
+                    None => crate::kotlin_view::top_class(db, view),
+                }
+            } else {
+                crate::kotlin_view::top_class(db, view).with_top_nullability(db, ty.nullability(db))
+            }
+        }
+        TypeKind::Alias { expansion, .. } => {
+            if depth < MAX_BOUND_CHAIN {
+                erase_sam_descriptor_type(db, view, *expansion, depth + 1)
+            } else {
+                crate::kotlin_view::top_class(db, view)
+            }
+        }
+        TypeKind::Flexible { lower, .. } => {
+            if depth < MAX_BOUND_CHAIN {
+                erase_sam_descriptor_type(db, view, *lower, depth + 1)
+            } else {
+                crate::kotlin_view::top_class(db, view)
+            }
+        }
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+        } if depth < MAX_BOUND_CHAIN => {
+            if let Some(class) = function_class(db, view, ty) {
+                erase_sam_descriptor_type(db, view, class, depth + 1)
+            } else {
+                Type::new(
+                    db,
+                    TypeKind::Function {
+                        receiver: receiver
+                            .map(|r| erase_sam_descriptor_type(db, view, r, depth + 1)),
+                        params: params
+                            .iter()
+                            .map(|p| erase_sam_descriptor_type(db, view, *p, depth + 1))
+                            .collect(),
+                        ret: erase_sam_descriptor_type(db, view, *ret, depth + 1),
+                        suspend: *suspend,
+                    },
+                    ty.nullability(db),
+                )
+            }
+        }
+        _ => ty,
     }
 }

@@ -39,6 +39,7 @@ mod substitution;
 
 pub(crate) use bounds::{Bound, BoundKind, BoundSource, VarBounds};
 pub(crate) use forks::{ForkPoint, Reduced};
+pub(crate) use kotlin::bounds_check::contains_unresolved_type;
 
 /// One inference variable owned by a session.
 #[derive(Clone, Debug)]
@@ -230,16 +231,18 @@ pub(crate) trait InferencePolicy<'db> {
         t: Type<'db>,
     ) -> Type<'db>;
 
-    /// Whether a variable's proper upper bounds can all hold at once, checked
-    /// each time one joins them. javac's incorporation fails a variable whose
-    /// upper bounds have no greatest lower bound (`incompatible.upper.bounds`,
-    /// its `CheckUpperBounds`); K2 reports no such case, so the default
-    /// accepts every set.
+    /// Whether a newly added proper upper bound `added` is compatible with
+    /// the variable's already-accepted proper upper bounds `existing_uppers`.
+    /// javac's incorporation fails a variable whose upper bounds have no
+    /// greatest lower bound (`incompatible.upper.bounds`, its
+    /// `CheckUpperBounds`); K2 reports no such case, so the default accepts
+    /// every set.
     fn upper_bounds_compatible(
         &self,
         _db: &'db dyn Db,
         _view: vlie_def::ClassViewKey<'db>,
-        _uppers: &[Type<'db>],
+        _existing_uppers: &[Type<'db>],
+        _added: Type<'db>,
     ) -> bool {
         true
     }
@@ -485,6 +488,9 @@ pub(crate) struct InferenceSession<'db> {
     /// while incorporating a return target so target-only unchecked conversion
     /// (`List<String> a = id(raw)`) does not mark the invocation unchecked.
     pub track_unchecked: bool,
+    /// Whether any ground equality bound has been incorporated in this session,
+    /// allowing `substitute_equalities` to skip rewriting when none exist.
+    has_ground_equality: bool,
 }
 
 /// Attribution class separating declared bounds, bounds incorporated from
@@ -543,6 +549,7 @@ impl<'db> InferenceSession<'db> {
             current_owner: 0,
             unchecked_owners: Vec::new(),
             track_unchecked: true,
+            has_ground_equality: false,
         }
     }
 
@@ -713,11 +720,13 @@ impl<'db> InferenceSession<'db> {
     /// Undo appends to a pending body session. Its constraints are only
     /// incorporated in candidate copies, so existing variables are untouched.
     pub(crate) fn restore_pending(&mut self, checkpoint: PendingCheckpoint) {
-        for (id, bound) in self.queue.drain(checkpoint.bounds..) {
+        let bounds_start = checkpoint.bounds.min(self.queue.len());
+        for (id, bound) in self.queue.drain(bounds_start..) {
             self.seen
                 .remove(&(id, bound.kind, bound.ty, bound_source_class(bound.source)));
         }
-        for var in self.vars.drain(checkpoint.variables..) {
+        let vars_start = checkpoint.variables.min(self.vars.len());
+        for var in self.vars.drain(vars_start..) {
             self.index_of.remove(&var.id);
         }
     }
@@ -898,18 +907,14 @@ impl<'db> InferenceSession<'db> {
                 v.bounds.push(bound);
             }
             if bound.kind == bounds::BoundKind::Upper && self.is_ground(db, bound.ty) {
-                let uppers: Vec<Type<'db>> = self
-                    .var(id)
-                    .map(|v| {
-                        v.bounds
-                            .upper
-                            .iter()
-                            .filter(|b| self.is_ground(db, b.ty))
-                            .map(|b| b.ty)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if uppers.len() > 1 && !policy.upper_bounds_compatible(db, self.view, &uppers) {
+                let existing_uppers: Vec<Type<'db>> = existing
+                    .iter()
+                    .filter(|b| b.kind == bounds::BoundKind::Upper && self.is_ground(db, b.ty))
+                    .map(|b| b.ty)
+                    .collect();
+                if !existing_uppers.is_empty()
+                    && !policy.upper_bounds_compatible(db, self.view, &existing_uppers, bound.ty)
+                {
                     self.inconsistent = true;
                     if bound.source.is_from_declared_bound() {
                         self.record_declared_bound_violation(id);
@@ -1129,6 +1134,12 @@ impl<'db> InferenceSession<'db> {
                 source,
             })
         };
+        let is_ground_eq = bound.kind == bounds::BoundKind::Equal && self.is_ground(db, bound.ty);
+        if is_ground_eq {
+            self.has_ground_equality = true;
+        } else if !self.has_ground_equality || !bound.ty.has_infer_var(db) {
+            return;
+        }
         let mut work: Vec<Constraint<'db>> = Vec::new();
         let mut queued: rustc_hash::FxHashSet<(Type<'db>, Type<'db>, Rel, BoundSource)> =
             rustc_hash::FxHashSet::default();
@@ -1137,7 +1148,7 @@ impl<'db> InferenceSession<'db> {
                 work.push(c);
             }
         };
-        if bound.kind == bounds::BoundKind::Equal && self.is_ground(db, bound.ty) {
+        if is_ground_eq {
             for v in self.vars.iter().filter(|v| v.instantiation.is_none()) {
                 for b in v.bounds.all().filter(|b| self.mentions(db, b.ty, id)) {
                     if let Some(c) = rewrite(self, v.id, *b, Some((id, bound))) {
@@ -1146,7 +1157,9 @@ impl<'db> InferenceSession<'db> {
                 }
             }
         }
-        if let Some(c) = rewrite(self, id, bound, None) {
+        if bound.ty.has_infer_var(db)
+            && let Some(c) = rewrite(self, id, bound, None)
+        {
             enqueue(c);
         }
         for c in work {
@@ -1426,7 +1439,7 @@ impl<'db> InferenceSession<'db> {
                 work.extend(self.vars_in(db, t));
             }
         }
-        let dropped: Vec<InferVarId> = candidates
+        let dropped: rustc_hash::FxHashSet<InferVarId> = candidates
             .iter()
             .map(|v| v.id)
             .filter(|id| !reached.contains(id))
@@ -1434,8 +1447,13 @@ impl<'db> InferenceSession<'db> {
         if dropped.is_empty() {
             return;
         }
-        let names_dropped =
-            |sess: &Self, t: Type<'db>| dropped.iter().any(|id| sess.mentions(db, t, *id));
+        let names_dropped = |sess: &Self, t: Type<'db>| {
+            t.has_infer_var(db)
+                && sess
+                    .vars_in(db, t)
+                    .into_iter()
+                    .any(|id| dropped.contains(&id))
+        };
         let kept_bounds: Vec<VarBounds<'db>> = self
             .vars
             .iter()
@@ -1633,6 +1651,7 @@ impl<'db> InferenceSession<'db> {
         let Some(ret) = self.return_type else {
             return rustc_hash::FxHashSet::default();
         };
+        let ret = self.substitute(db, ret);
         let mut related: rustc_hash::FxHashSet<InferVarId> = rustc_hash::FxHashSet::default();
         let mut work: Vec<InferVarId> = self.vars_in(db, ret);
         let mut neighbors: FxHashMap<InferVarId, Vec<InferVarId>> = FxHashMap::default();
@@ -1687,8 +1706,8 @@ impl<'db> InferenceSession<'db> {
             self.left_open.clear();
         }
         self.incorporate(db, policy);
-        let mut refresh_partial_open =
-            mode == CompletionMode::Kotlin(KotlinCompletionMode::Partial);
+        let is_kotlin_partial = mode == CompletionMode::Kotlin(KotlinCompletionMode::Partial);
+        let mut partial_dirty = is_kotlin_partial;
         loop {
             salsa::Database::unwind_if_revision_cancelled(db);
             if self.unsettled {
@@ -1696,36 +1715,39 @@ impl<'db> InferenceSession<'db> {
             }
             if mode.should_resolve_fork_points() {
                 forks::resolve_fork_points(self, db, policy);
-            } else {
+            } else if partial_dirty {
                 forks::check_fork_satisfiability(self, db, policy);
             }
             if self.unsettled {
                 return;
             }
-            if refresh_partial_open {
+            if partial_dirty {
                 for id in self.return_type_related_vars(db) {
                     self.left_open.insert(id);
                 }
-                refresh_partial_open = false;
+                partial_dirty = false;
             }
-            self.release_stuck(db, policy, false);
+            let released = self.release_stuck(db, policy, false);
             if self.unsettled {
                 return;
+            }
+            if released && is_kotlin_partial {
+                partial_dirty = true;
+                continue;
             }
             let Some((id, steps)) = policy.next_to_fix(db, self) else {
                 // Nothing left to fix while an atom is still stuck: a cycle
                 // of inputs, or inputs left open for the enclosing call. Its
                 // constraints are reduced now, against what is known.
                 if self.release_stuck(db, policy, true) {
-                    refresh_partial_open =
-                        mode == CompletionMode::Kotlin(KotlinCompletionMode::Partial);
+                    partial_dirty = is_kotlin_partial;
                     continue;
                 }
                 break;
             };
-            self.fix_next(db, policy, mode, id, steps);
-            if mode == CompletionMode::Kotlin(KotlinCompletionMode::Partial) {
-                refresh_partial_open = true;
+            let fixed = self.fix_next(db, policy, mode, id, steps);
+            if fixed && is_kotlin_partial {
+                partial_dirty = true;
             }
             if self.vars.iter().all(|v| v.instantiation.is_some()) {
                 self.release_stuck(db, policy, true);
@@ -1738,6 +1760,8 @@ impl<'db> InferenceSession<'db> {
     }
 
     /// Resolves the scheduled variable `id`, from the step set `steps` on.
+    /// Returns `true` when at least one variable was instantiated, or `false`
+    /// when `id` was only deferred into `left_open`.
     fn fix_next(
         &mut self,
         db: &'db dyn Db,
@@ -1745,7 +1769,7 @@ impl<'db> InferenceSession<'db> {
         mode: CompletionMode,
         id: InferVarId,
         mut steps: StepSet,
-    ) {
+    ) -> bool {
         // Non-full K2 completion modes leave variables with no proper
         // call-site constraint open instead of resolving from declared bounds
         // alone or pinning to `Error`.
@@ -1759,7 +1783,7 @@ impl<'db> InferenceSession<'db> {
         ) && !self.has_proper_call_bound(db, id)
         {
             self.left_open.insert(id);
-            return;
+            return false;
         }
         let postponed_output = mode
             == CompletionMode::Kotlin(KotlinCompletionMode::UntilFirstLambda)
@@ -1775,7 +1799,7 @@ impl<'db> InferenceSession<'db> {
                 if let Some(pairs) = pairs
                     && self.try_fix_cycle_group(db, policy, &pairs)
                 {
-                    break;
+                    return true;
                 }
             }
             let var = self.var(id).expect("scheduled var exists");
@@ -1791,23 +1815,24 @@ impl<'db> InferenceSession<'db> {
                         && !matches!(t.kind(db), TypeKind::Function { .. })
                     {
                         self.left_open.insert(id);
-                        break;
+                        return false;
                     }
                     let t = policy.approximate(db, self, var, t);
                     self.fix_or_retry_fresh(db, policy, id, t);
-                    break;
+                    return true;
                 }
                 Resolution::Failed => {
-                    if !self.retry_fresh(db, policy, id) {
-                        self.inconsistent = true;
-                        if mode.fix_uninferred_to_error() {
-                            let e = policy.on_unresolved(db);
-                            self.fix(db, policy, id, e);
-                        } else {
-                            self.left_open.insert(id);
-                        }
+                    if self.retry_fresh(db, policy, id) {
+                        return true;
                     }
-                    break;
+                    self.inconsistent = true;
+                    if mode.fix_uninferred_to_error() {
+                        let e = policy.on_unresolved(db);
+                        self.fix(db, policy, id, e);
+                        return true;
+                    }
+                    self.left_open.insert(id);
+                    return false;
                 }
                 // Java `Applicability` never takes `StepSet::All` (`UPPER`);
                 // K2 modes escalate through `All` (with `UntilFirstLambda`
@@ -1821,10 +1846,10 @@ impl<'db> InferenceSession<'db> {
                         if mode.fix_uninferred_to_error() {
                             let e = policy.on_unresolved(db);
                             self.fix(db, policy, id, e);
-                        } else {
-                            self.left_open.insert(id);
+                            return true;
                         }
-                        break;
+                        self.left_open.insert(id);
+                        return false;
                     }
                 },
             }

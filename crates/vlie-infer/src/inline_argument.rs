@@ -5,7 +5,7 @@
 
 use vlie_def::{ClassViewKey, InlineParamKind, Item, MemberItem, Modifiers, queries::item_tree};
 use vlie_hir::{Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId};
-use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::TypeKind;
 
 /// The resolved target of a Kotlin call for inline-argument classification.
@@ -46,7 +46,7 @@ pub fn inline_argument_kind<'db>(
 /// compilation view so bytecode member indices match the copy inference
 /// resolved against. The language-level gate and whether the argument is a
 /// lambda literal belong to the consuming walk.
-pub fn inline_argument_is_transparent<'db>(
+pub(crate) fn inline_argument_is_transparent<'db>(
     db: &'db dyn Db,
     file: vlie_common::FileId,
     bwsm: &BodyWithSourceMap<'db>,
@@ -151,7 +151,7 @@ impl<'db> InlineArgument<'_, 'db> {
         let (owner_obj, method_name) = self.callee_of(call_expr)?;
         let owner_ty = type_of(owner_obj)?;
         let owner_tid = base_type_id(self.db, owner_ty)?;
-        self.method_inline_param_kind(owner_tid, &method_name, arg_index)
+        self.method_inline_param_kind(call_expr, owner_tid, &method_name, arg_index)
     }
 
     /// Kotlin treats the 2-parameter `(size: Int, init: (Int) -> T)` array
@@ -223,33 +223,17 @@ impl<'db> InlineArgument<'_, 'db> {
         }
     }
 
-    /// Check how a resolved source function (top-level or member method)
-    /// treats its `arg_index`-th functional argument.
-    fn source_function_inline_param_kind(
+    fn function_item_inline_param_kind(
         &self,
         call_expr: ExprId<'db>,
-        file: vlie_common::FileId,
+        sf: vlie_salsa::SourceFile,
         owner: TypeId<'db>,
         member_index: u32,
+        f: &vlie_def::FunctionItem,
         arg_index: usize,
-    ) -> Option<InlineParamKind> {
-        let sf = self.db.lookup_file(file)?;
-        let tree = item_tree(self.db, sf);
-        let f =
-            if vlie_def::type_decl_from(self.db, self.file, owner).is_kotlin_file_facade(self.db) {
-                match tree.items.get(member_index as usize)? {
-                    Item::Function(f) => f,
-                    _ => return None,
-                }
-            } else {
-                let cls = vlie_def::class_item_for_fqn(tree, &owner.fqn(self.db))?;
-                match cls.members.get(member_index as usize)? {
-                    MemberItem::Method(f) => f,
-                    _ => return None,
-                }
-            };
+    ) -> InlineParamKind {
         if !f.modifiers.is_inline() {
-            return Some(InlineParamKind::NonInline);
+            return InlineParamKind::NonInline;
         }
         let kt_params: Vec<vlie_def::KotlinValueParam> = f
             .params
@@ -281,11 +265,39 @@ impl<'db> InlineArgument<'_, 'db> {
             if !matches!(ty.kind(self.db), TypeKind::Error)
                 && !crate::is_kotlin_function_type(self.db, ty)
             {
-                return Some(InlineParamKind::NonInline);
+                return InlineParamKind::NonInline;
             }
         }
         let type_index = param_idx + usize::from(f.receiver_type.is_some());
-        Some(self.refine_param_kind_by_type(owner, member_index, type_index, kind))
+        self.refine_param_kind_by_type(owner, member_index, type_index, kind)
+    }
+
+    /// Check how a resolved source function (top-level or member method)
+    /// treats its `arg_index`-th functional argument.
+    fn source_function_inline_param_kind(
+        &self,
+        call_expr: ExprId<'db>,
+        file: vlie_common::FileId,
+        owner: TypeId<'db>,
+        member_index: u32,
+        arg_index: usize,
+    ) -> Option<InlineParamKind> {
+        let sf = self.db.lookup_file(file)?;
+        let tree = item_tree(self.db, sf);
+        let f =
+            if vlie_def::type_decl_from(self.db, self.file, owner).is_kotlin_file_facade(self.db) {
+                match tree.items.get(member_index as usize)? {
+                    Item::Function(f) => f,
+                    _ => return None,
+                }
+            } else {
+                let cls = vlie_def::class_item_for_fqn(tree, &owner.fqn(self.db))?;
+                match cls.members.get(member_index as usize)? {
+                    MemberItem::Method(f) => f,
+                    _ => return None,
+                }
+            };
+        Some(self.function_item_inline_param_kind(call_expr, sf, owner, member_index, f, arg_index))
     }
 
     /// Extract the `(receiver object, method name)` actually invoked by a call,
@@ -319,6 +331,7 @@ impl<'db> InlineArgument<'_, 'db> {
     /// its `arg_index`-th parameter treats a functional argument.
     fn method_inline_param_kind(
         &self,
+        call_expr: ExprId<'db>,
         owner: TypeId<'db>,
         method_name: &str,
         arg_index: usize,
@@ -329,27 +342,22 @@ impl<'db> InlineArgument<'_, 'db> {
         let sf = self.db.lookup_file(file)?;
         let tree = item_tree(self.db, sf);
         let owner_fqn = owner.fqn(self.db);
-        for item in tree.items.iter() {
-            let Item::Class(cls) = item else { continue };
-            let Some(cls_name) = &cls.name else { continue };
-            let cls_fqn = FqName::from_segments(owner_fqn.package.as_str(), &[cls_name.as_str()]);
-            if cls_fqn != owner_fqn {
+        let cls = vlie_def::class_item_for_fqn(tree, &owner_fqn)?;
+        for (member_index, member) in cls.members.iter().enumerate() {
+            let MemberItem::Method(f) = member else {
+                continue;
+            };
+            if f.name.as_str() != method_name {
                 continue;
             }
-            for member in cls.members.iter() {
-                let MemberItem::Method(f) = member else {
-                    continue;
-                };
-                if f.name.as_str() != method_name {
-                    continue;
-                }
-                if !f.modifiers.is_inline() {
-                    return Some(InlineParamKind::NonInline);
-                }
-                return Some(
-                    vlie_def::inline_param_kind(f, arg_index).unwrap_or(InlineParamKind::Inline),
-                );
-            }
+            return Some(self.function_item_inline_param_kind(
+                call_expr,
+                sf,
+                owner,
+                member_index as u32,
+                f,
+                arg_index,
+            ));
         }
         None
     }
@@ -384,4 +392,85 @@ fn is_kotlin_array_class(db: &dyn Db, owner: TypeId<'_>) -> bool {
             | "CharArray"
             | "BooleanArray"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::{ItemLoc, declared_nested_type_id_in, resolve_type_id_in_view};
+    use vlie_hir::FunctionLoc;
+    use vlie_salsa::TestDb;
+    use vlie_types::{Nullability, Type};
+
+    use super::*;
+
+    #[test]
+    fn method_inline_param_kind_resolves_nested_class_inline_method() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "class Outer {\n\
+                 class Inner {\n\
+                     inline fun run(x: Int = 0, block: () -> Unit) {\n\
+                         block()\n\
+                     }\n\
+                     inline fun <T> takeNonFn(value: T) {}\n\
+                 }\n\
+             }\n\
+             fun use(inner: Outer.Inner) {\n\
+                 inner.run { }\n\
+                 inner.takeNonFn { }\n\
+             }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let file = sf.file_id(db);
+        let view = ClassViewKey::of_file(db, file);
+        let outer = resolve_type_id_in_view(db, view, "", "Outer").expect("Outer");
+        let inner = declared_nested_type_id_in(db, view, outer, "Inner").expect("Outer.Inner");
+        let inner_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: inner,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+
+        let func = FunctionLoc::of_member(db, file, ItemLoc::top_level(1), 0);
+        let bwsm = vlie_hir::function_body(db, func);
+        let find_call = |target_name: &str| {
+            bwsm.body
+                .exprs
+                .iter()
+                .find_map(|(id, expr)| match expr {
+                    Expr::Call {
+                        receiver: Some(recv),
+                        method_name,
+                        ..
+                    } => {
+                        let matches_direct = method_name.as_str() == target_name;
+                        let matches_invoke = method_name.as_str()
+                            == vlie_resolve::ConventionName::Invoke.as_str()
+                            && matches!(
+                                &bwsm.body.exprs[*recv],
+                                Expr::FieldAccess { name, .. } if name.as_str() == target_name
+                            );
+                        (matches_direct || matches_invoke).then_some(id)
+                    }
+                    _ => None,
+                })
+                .expect("call expression")
+        };
+
+        let run_call = find_call("run");
+        assert_eq!(
+            inline_argument_kind(db, file, &bwsm, run_call, 0, None, |_| Some(inner_ty)),
+            Some(InlineParamKind::Inline),
+        );
+
+        let take_call = find_call("takeNonFn");
+        assert_eq!(
+            inline_argument_kind(db, file, &bwsm, take_call, 0, None, |_| Some(inner_ty)),
+            Some(InlineParamKind::NonInline),
+        );
+    }
 }

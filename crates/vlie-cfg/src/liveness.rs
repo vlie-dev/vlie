@@ -31,9 +31,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_hir::{BindingId, ExprId};
 
 use crate::bitset::BitSet;
-use crate::cfg::{BasicBlock, Cfg, CfgOp};
+use crate::cfg::{BasicBlock, BasicBlockId, Cfg, CfgOp};
 use crate::dataflow::{Analysis, Direction, solve};
 use crate::definite_assignment::graphs_with_lambdas;
+use crate::reachability::reachable_blocks;
 
 /// Backward union analysis tracking live locals.
 pub struct Liveness {
@@ -211,7 +212,7 @@ pub struct LivenessResult<'db> {
 /// What one walk over every graph records about each local.
 #[derive(Default)]
 struct Uses<'db> {
-    /// The graph, by its index in [`solve_graphs`]' order, that declares
+    /// The graph, by its index in [`reach_graphs`]' order, that declares
     /// each local in reachable code.
     declared: FxHashMap<BindingId<'db>, usize>,
     /// Every local some operation reads.
@@ -232,11 +233,12 @@ pub fn liveness<'db>(
     cfg: &Cfg<'db>,
     candidate: impl Fn(BindingId<'db>) -> bool,
 ) -> LivenessResult<'db> {
-    let runs = solve_graphs(cfg);
+    let graphs = reach_graphs(cfg);
 
     let mut uses = Uses::default();
-    for (index, run) in runs.iter().enumerate() {
-        let graph = run.graph;
+    let mut declaring: FxHashSet<BindingId<'db>> = FxHashSet::default();
+    for (index, item) in graphs.iter().enumerate() {
+        let graph = item.graph;
         let declares_here: FxHashSet<BindingId<'db>> = graph
             .blocks
             .iter()
@@ -247,8 +249,11 @@ pub fn liveness<'db>(
             })
             .collect();
         for (id, block) in graph.blocks.iter() {
-            let live = run.live && run.result.traversal.is_reachable(id);
-            let mut declaring: FxHashSet<BindingId<'db>> = FxHashSet::default();
+            let live = item
+                .reachable
+                .as_ref()
+                .is_some_and(|blocks| blocks.contains(&id));
+            declaring.clear();
             for op in &block.ops {
                 match op {
                     CfgOp::Declare(b) => {
@@ -291,7 +296,7 @@ pub fn liveness<'db>(
     candidates.sort_by_key(|(b, _)| b.into_raw().into_u32());
 
     let mut out = LivenessResult::default();
-    let mut dead_in: FxHashMap<usize, Vec<BindingId<'db>>> = FxHashMap::default();
+    let mut dead_in: FxHashMap<usize, FxHashSet<BindingId<'db>>> = FxHashMap::default();
     for (binding, graph) in candidates {
         let writes = uses.writes.get(&binding);
         if !uses.read.contains(&binding) {
@@ -307,20 +312,25 @@ pub fn liveness<'db>(
                 assignments,
             });
         } else if !uses.escaping.contains(&binding) {
-            dead_in.entry(graph).or_default().push(binding);
+            dead_in.entry(graph).or_default().insert(binding);
         }
     }
+
+    if dead_in.is_empty() {
+        return out;
+    }
+
+    let mut analyses = Liveness::analyses(cfg);
+    analyses.reverse();
 
     let mut graph_indices: Vec<usize> = dead_in.keys().copied().collect();
     graph_indices.sort_unstable();
     for index in graph_indices {
-        let GraphRun {
-            graph,
-            analysis,
-            result,
-            ..
-        } = &runs[index];
-        let wanted: FxHashSet<BindingId<'db>> = dead_in[&index].iter().copied().collect();
+        let Some(&(graph, ref analysis)) = analyses.get(index) else {
+            continue;
+        };
+        let result = solve(analysis, graph);
+        let wanted = &dead_in[&index];
         // Whether each write is followed by a read on some reachable copy.
         // In `int y = x = 1` the assignment to x and the initializer of y
         // share an expression. Only copies of the same binding's write merge.
@@ -355,41 +365,44 @@ pub fn liveness<'db>(
     out
 }
 
-/// One graph's liveness, with whether the graph can run at all.
-struct GraphRun<'a, 'db> {
+/// One graph with its reachable blocks when the graph itself can run.
+struct GraphReach<'a, 'db> {
     graph: &'a Cfg<'db>,
-    analysis: Liveness,
-    result: crate::AnalysisResults<'db, BitSet>,
-    /// The body's graph runs, and a lambda's graph can when a reachable
-    /// block of a graph that runs holds its [`CfgOp::Nested`].
-    live: bool,
+    /// Reachable blocks of `graph`, or `None` when `graph` is an unreachable
+    /// lambda body.
+    reachable: Option<FxHashSet<BasicBlockId<'db>>>,
 }
 
-/// Solve in breadth-first order so each parent can mark the lambdas it reaches.
-fn solve_graphs<'a, 'db>(cfg: &'a Cfg<'db>) -> Vec<GraphRun<'a, 'db>> {
-    let analyses = Liveness::analyses(cfg);
-    let mut runs = Vec::with_capacity(analyses.len());
-    let mut reachable = vec![true];
-    for (graph, analysis) in analyses.into_iter().rev() {
-        let result = solve(&analysis, graph);
-        let live = reachable[runs.len()];
-        let first_child = reachable.len();
-        reachable.resize(first_child + graph.nested.len(), false);
-        if live && !graph.nested.is_empty() {
-            for id in &result.traversal.reachable {
-                for op in &graph.blocks[*id].ops {
-                    if let CfgOp::Nested(index) | CfgOp::NestedExit(index, _) = op {
-                        reachable[first_child + *index as usize] = true;
+/// Walk graphs in breadth-first order so each parent marks the lambdas its
+/// reachable blocks can reach without solving backward dataflow first.
+fn reach_graphs<'a, 'db>(cfg: &'a Cfg<'db>) -> Vec<GraphReach<'a, 'db>> {
+    let graphs = graphs_with_lambdas(cfg);
+    let mut reachable_graph = vec![true];
+    let mut out = Vec::with_capacity(graphs.len());
+    for (idx, graph) in graphs.into_iter().enumerate() {
+        let live = reachable_graph.get(idx).copied().unwrap_or(false);
+        let first_child = reachable_graph.len();
+        reachable_graph.resize(first_child + graph.nested.len(), false);
+        let reachable = if live {
+            let blocks = reachable_blocks(graph);
+            if !graph.nested.is_empty() {
+                for &id in &blocks {
+                    for op in &graph.blocks[id].ops {
+                        if let CfgOp::Nested(index) | CfgOp::NestedExit(index, _) = op
+                            && let Some(slot) = first_child
+                                .checked_add(*index as usize)
+                                .and_then(|i| reachable_graph.get_mut(i))
+                        {
+                            *slot = true;
+                        }
                     }
                 }
             }
-        }
-        runs.push(GraphRun {
-            graph,
-            analysis,
-            result,
-            live,
-        });
+            Some(blocks)
+        } else {
+            None
+        };
+        out.push(GraphReach { graph, reachable });
     }
-    runs
+    out
 }

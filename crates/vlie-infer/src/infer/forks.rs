@@ -224,10 +224,12 @@ fn partition_independent_forks<'db>(
     for (idx, fp) in pending.iter().enumerate() {
         let mut touched_groups = FxHashSet::default();
         for branch in std::iter::once(&fp.origin).chain(&fp.branches) {
+            let lhs = sess.substitute(db, branch.lhs);
+            let rhs = sess.substitute(db, branch.rhs);
             for v in sess
-                .vars_in(db, branch.lhs)
+                .vars_in(db, lhs)
                 .into_iter()
-                .chain(sess.vars_in(db, branch.rhs))
+                .chain(sess.vars_in(db, rhs))
             {
                 if let Some(&g) = var_group.get(&v) {
                     touched_groups.insert(g);

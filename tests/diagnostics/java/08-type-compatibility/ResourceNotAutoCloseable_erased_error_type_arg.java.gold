@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=8041ca8c0e512759 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:19 compiler.err.prob.found.req(compiler.misc.try.not.applicable.to.type,-)@6:14
+class Custom<T> {}
+
+class ResourceErasedErrorTypeArg {
+    void f(Custom<Missing> c) { //~ J06007
+        try (c) {} //~ J08015
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  5:19..5:26    "Missing"
+J08015    ResourceNotAutoCloseable             A resource of a 'try' must be an 'AutoCloseable', and 'Custom' isn't. Declare an 'AutoCloseable' resource, or close it in a 'finally'.  6:14..6:15    "c"

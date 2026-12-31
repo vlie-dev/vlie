@@ -95,16 +95,34 @@ pub(crate) fn rename_owner_type_params<'db>(
     })
 }
 
+/// Maximum nesting depth traversed while substituting or alpha-renaming an
+/// owner's type parameters in [`map_owner_type_params`].
+const MAX_TYPE_PARAM_MAP_DEPTH: usize = 64;
+
 fn map_owner_type_params<'db>(
     db: &'db dyn Db,
     owner: vlie_salsa::TypeId<'db>,
     ty: Type<'db>,
     replace: &impl Fn(Type<'db>, u16) -> Type<'db>,
 ) -> Type<'db> {
+    map_owner_type_params_bounded(db, owner, ty, replace, 0)
+}
+
+fn map_owner_type_params_bounded<'db>(
+    db: &'db dyn Db,
+    owner: vlie_salsa::TypeId<'db>,
+    ty: Type<'db>,
+    replace: &impl Fn(Type<'db>, u16) -> Type<'db>,
+    depth: usize,
+) -> Type<'db> {
     if !ty.has_type_param(db) {
         return ty;
     }
-    let recur = |t: Type<'db>| map_owner_type_params(db, owner, t, replace);
+    if depth >= MAX_TYPE_PARAM_MAP_DEPTH {
+        return Type::new_error(db);
+    }
+    let next_depth = depth + 1;
+    let recur = |t: Type<'db>| map_owner_type_params_bounded(db, owner, t, replace, next_depth);
     let warning = ty
         .warning_enhancement(db)
         .map(|ew| vlie_types::WarningEnhancement {
@@ -251,6 +269,9 @@ pub(crate) struct CallableRefMeta {
     /// defaults, `vararg` expansion, `Unit` coercion, or `suspend` conversion),
     /// which prevents lifting to a reflective `KFunctionN` / `KPropertyN` type.
     pub(crate) adapted: bool,
+    /// Whether the selected extension declaration accepts a nullable receiver
+    /// (suppressing `K12011` on a bound nullable receiver such as `s::ext`).
+    pub(crate) accepts_nullable_receiver: bool,
 }
 
 /// Conditional narrowings implied by a Kotlin call's `returns(...) implies`
@@ -759,7 +780,7 @@ pub(crate) enum DeferredAssignabilityKind<'db> {
 }
 
 /// A local identity that must remain stable for an excluded `when` value.
-pub(crate) type RuledOutLocal<'db> = (
+type RuledOutLocal<'db> = (
     FunctionLoc<'db>,
     vlie_hir::BindingId<'db>,
     crate::refinements::LocalRead<'db>,
@@ -1177,6 +1198,10 @@ pub(crate) struct InferenceContext<'db> {
     /// `(declared, narrowed)` type pairs for active Kotlin smart casts,
     /// recorded only when `record_lowering_facts` is `true`.
     pub(crate) smart_cast_declared_types: FxHashMap<ExprId<'db>, (Type<'db>, Type<'db>)>,
+    /// Count of map/set entries saved or restored during speculative call
+    /// suspension trials, used by tests to assert subtree-bounded rollback work.
+    #[cfg(test)]
+    pub(crate) speculative_rollback_entries: usize,
 }
 
 /// Selected Kotlin invocation or constructor fact retained for lowering.
@@ -1365,6 +1390,12 @@ impl<'db> InferenceContext<'db> {
         if chosen {
             self.implicit_returns_read.borrow_mut().extend(read);
         }
+    }
+
+    /// Snapshot the implicit-return reads recorded so far, for test assertions.
+    #[cfg(test)]
+    pub(crate) fn implicit_returns_read_snapshot(&self) -> FxHashSet<FunctionLoc<'db>> {
+        self.implicit_returns_read.borrow().clone()
     }
 
     /// A context over the body `bwsm`, which
@@ -1619,6 +1650,8 @@ impl<'db> InferenceContext<'db> {
             sam_conversions: FxHashMap::default(),
             kotlin_reference_sites: FxHashMap::default(),
             smart_cast_declared_types: FxHashMap::default(),
+            #[cfg(test)]
+            speculative_rollback_entries: 0,
         }
     }
 
@@ -2224,13 +2257,7 @@ impl<'db> InferenceContext<'db> {
         // A callback may use its enclosing invocation's capture throughout
         // attribution. Project that capture only when publishing the body's
         // types, after the call and its callback have been checked together.
-        let published_type = |ty: Type<'db>| {
-            if kotlin && ty.has_transient_capture(db) {
-                crate::infer::kotlin::approximate_exit_captures(db, view, ty)
-            } else {
-                ty
-            }
-        };
+        let published_type = |ty: Type<'db>| publish_type(db, view, kotlin, ty);
         let solved_postponed = crate::walk::complete_body_variables(&self);
         let mut missing_nested: Vec<_> = std::mem::take(&mut self.kotlin_nested_no_information)
             .into_iter()
@@ -2580,7 +2607,7 @@ impl<'db> InferenceContext<'db> {
             .type_ref_resolutions
             .into_iter()
             .map(|(source, ty)| {
-                let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                let ty = published_type(substitute_solved_infer_vars(db, ty, &solved_postponed));
                 (source, ground(db, ty, "a type reference"))
             })
             .collect();
@@ -2616,7 +2643,11 @@ impl<'db> InferenceContext<'db> {
                     let args = args
                         .into_iter()
                         .map(|ty| {
-                            let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                            let ty = published_type(substitute_solved_infer_vars(
+                                db,
+                                ty,
+                                &solved_postponed,
+                            ));
                             ground(db, ty, "a method type argument")
                         })
                         .collect();
@@ -2686,7 +2717,7 @@ impl<'db> InferenceContext<'db> {
         );
         let ground_implicit = |param| match param {
             ImplicitParam::Typed(ty) => {
-                let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                let ty = published_type(substitute_solved_infer_vars(db, ty, &solved_postponed));
                 if ty.has_solver_state(db) {
                     ImplicitParam::Unknown
                 } else {
@@ -2862,7 +2893,8 @@ impl<'db> InferenceContext<'db> {
                 self.record_component_types
                     .into_iter()
                     .map(|(pat, ty)| {
-                        let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                        let ty =
+                            published_type(substitute_solved_infer_vars(db, ty, &solved_postponed));
                         (pat, ground(db, ty, "a record component type"))
                     })
                     .collect(),
@@ -2878,7 +2910,8 @@ impl<'db> InferenceContext<'db> {
                     .anonymous_supertypes
                     .into_iter()
                     .map(|(at, ty)| {
-                        let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                        let ty =
+                            published_type(substitute_solved_infer_vars(db, ty, &solved_postponed));
                         (at, ground(db, ty, "an anonymous class supertype"))
                     })
                     .collect(),
@@ -2929,7 +2962,7 @@ impl<'db> InferenceContext<'db> {
             lambda_receivers: SparseMap::from_entries(lambda_receivers),
             discarded_lambda_values: SparseSet::from_keys(discarded_lambda_values),
             converted_lambda_params,
-            class_facts: ground_class_facts(db, self.class_facts, &solved_postponed),
+            class_facts: ground_class_facts(db, view, kotlin, self.class_facts, &solved_postponed),
             class_aliases: in_class_order(self.class_aliases.into_iter().collect()),
             class_implicit_params: in_class_order(class_implicit_params),
             initializer_flow,
@@ -3031,11 +3064,30 @@ impl<'db> InferenceContext<'db> {
                     .map(|(place, _)| place.clone()),
             )
             .collect();
-        cleared.sort_by_key(|target| narrow_target_sort_key(self.db, target));
+        cleared.sort_by(|a, b| cmp_narrow_target(self.db, a, b));
         cleared.dedup();
         exit.cleared = cleared.into_boxed_slice();
-        exit.facts = ground_flow_facts(self.db, exit.facts, solved_postponed);
+        exit.facts = ground_flow_facts(
+            self.db,
+            self.view,
+            self.file_import_map.language.is_kotlin(),
+            exit.facts,
+            solved_postponed,
+        );
         Some(Box::new(exit))
+    }
+}
+
+fn publish_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    kotlin: bool,
+    ty: Type<'db>,
+) -> Type<'db> {
+    if kotlin && ty.has_transient_capture(db) {
+        crate::infer::kotlin::approximate_exit_captures(db, view, ty)
+    } else {
+        ty
     }
 }
 
@@ -3046,19 +3098,28 @@ impl<'db> InferenceContext<'db> {
 /// `InferenceResult::PartialEq`.
 fn ground_class_facts<'db>(
     db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    kotlin: bool,
     class_facts: FxHashMap<vlie_hir::InnerClass, vlie_hir::Facts<'db>>,
     solved_postponed: &FxHashMap<vlie_types::InferVarId, Type<'db>>,
 ) -> Box<[(vlie_hir::InnerClass, vlie_hir::Facts<'db>)]> {
     in_class_order(
         class_facts
             .into_iter()
-            .map(|(class, facts)| (class, ground_flow_facts(db, facts, solved_postponed)))
+            .map(|(class, facts)| {
+                (
+                    class,
+                    ground_flow_facts(db, view, kotlin, facts, solved_postponed),
+                )
+            })
             .collect(),
     )
 }
 
 fn ground_flow_facts<'db>(
     db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    kotlin: bool,
     facts: vlie_hir::Facts<'db>,
     solved_postponed: &FxHashMap<vlie_types::InferVarId, Type<'db>>,
 ) -> vlie_hir::Facts<'db> {
@@ -3069,14 +3130,24 @@ fn ground_flow_facts<'db>(
         .filter_map(|(target, fact)| {
             let fact = match fact {
                 Narrowing::IsType(ty) => {
-                    let ty = substitute_solved_infer_vars(db, ty, solved_postponed);
+                    let ty = publish_type(
+                        db,
+                        view,
+                        kotlin,
+                        substitute_solved_infer_vars(db, ty, solved_postponed),
+                    );
                     if ty.has_solver_state(db) {
                         return None;
                     }
                     Narrowing::IsType(ty)
                 }
                 Narrowing::IsNotType(ty) => {
-                    let ty = substitute_solved_infer_vars(db, ty, solved_postponed);
+                    let ty = publish_type(
+                        db,
+                        view,
+                        kotlin,
+                        substitute_solved_infer_vars(db, ty, solved_postponed),
+                    );
                     if ty.has_solver_state(db) {
                         return None;
                     }
@@ -3084,141 +3155,399 @@ fn ground_flow_facts<'db>(
                 }
                 Narrowing::NotNull | Narrowing::Null | Narrowing::NotEqualTo(_) => fact,
             };
-            let key = (
-                narrow_target_sort_key(db, &target),
-                narrowing_sort_key(db, &fact),
-            );
-            Some((key, target, fact))
+            let fact_key = narrowing_sort_key(db, &fact);
+            Some((fact_key, target, fact))
         })
         .collect();
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries.sort_by(|a, b| cmp_narrow_target(db, &a.1, &b.1).then_with(|| a.0.cmp(&b.0)));
     entries
         .into_iter()
         .map(|(_, target, fact)| (target, fact))
         .collect()
 }
 
-fn narrow_root_sort_key<'db>(db: &'db dyn Db, root: &vlie_hir::NarrowRoot<'db>) -> String {
-    use std::fmt::Write;
-    use vlie_hir::{NarrowRoot, ParameterlessLambda};
-    let mut out = String::new();
-    match root {
-        NarrowRoot::Local(b) => {
-            let _ = write!(out, "L:{}", b.into_raw().into_u32());
-        }
-        NarrowRoot::Captured { owner, binding } => {
-            let _ = write!(
-                out,
-                "C:{}:{}:{}",
-                owner.file(db).index(),
-                owner.member(db).unwrap_or(0),
-                binding.into_raw().into_u32()
-            );
-        }
-        NarrowRoot::ImplicitIt(it) => match it {
-            ParameterlessLambda::Own(e) => {
-                let _ = write!(out, "Io:{}", e.into_raw().into_u32());
-            }
-            ParameterlessLambda::Enclosing => {
-                out.push_str("Ie");
-            }
-        },
-        NarrowRoot::Property { receiver, name } => {
-            let _ = write!(out, "P:");
-            write_receiver_key(db, receiver, &mut out);
-            let _ = write!(out, ".{name}");
-        }
-        NarrowRoot::Receiver(receiver) => {
-            let _ = write!(out, "R:");
-            write_receiver_key(db, receiver, &mut out);
-        }
-    }
-    out
+fn cmp_inner_class(a: vlie_salsa::InnerClass, b: vlie_salsa::InnerClass) -> std::cmp::Ordering {
+    use vlie_salsa::InnerClass;
+    let key = |c| match c {
+        InnerClass::Anonymous(index) => (0_u8, index),
+        InnerClass::Local(index) => (1_u8, index),
+    };
+    key(a).cmp(&key(b))
 }
 
-fn write_receiver_key<'db>(
+fn cmp_inner_member(a: vlie_salsa::InnerMember, b: vlie_salsa::InnerMember) -> std::cmp::Ordering {
+    use vlie_salsa::InnerMember;
+    let key = |m| match m {
+        InnerMember::Method(index) => (0_u8, index, false),
+        InnerMember::Field(index) => (1_u8, index, false),
+        InnerMember::Initializer(index) => (2_u8, index, false),
+        InnerMember::DefaultConstructor => (3_u8, 0, false),
+        InnerMember::ClassInit => (4_u8, 0, false),
+        InnerMember::Property(index) => (5_u8, index, false),
+        InnerMember::Accessor { property, setter } => (6_u8, property, setter),
+        InnerMember::Annotations => (7_u8, 0, false),
+    };
+    key(a).cmp(&key(b))
+}
+
+fn cmp_inner_steps(a: &[vlie_salsa::InnerStep], b: &[vlie_salsa::InnerStep]) -> std::cmp::Ordering {
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        let ord =
+            cmp_inner_class(x.class, y.class).then_with(|| cmp_inner_member(x.member, y.member));
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
+fn cmp_annotated(a: vlie_salsa::Annotated, b: vlie_salsa::Annotated) -> std::cmp::Ordering {
+    use vlie_salsa::Annotated;
+    let key = |ann| match ann {
+        Annotated::Member(index) => (0_u8, index),
+        Annotated::RecordComponents => (1_u8, 0),
+        Annotated::Package => (2_u8, 0),
+    };
+    key(a).cmp(&key(b))
+}
+
+fn cmp_body_owner(a: vlie_salsa::BodyOwner, b: vlie_salsa::BodyOwner) -> std::cmp::Ordering {
+    use vlie_salsa::BodyOwner;
+    let tag = |owner| match owner {
+        BodyOwner::Script => 0_u8,
+        BodyOwner::Member(_) => 1,
+        BodyOwner::DefaultConstructor => 2,
+        BodyOwner::Annotations(_) => 3,
+        BodyOwner::ClassInit => 4,
+        BodyOwner::Accessor { .. } => 5,
+    };
+    tag(a).cmp(&tag(b)).then_with(|| match (a, b) {
+        (BodyOwner::Member(x), BodyOwner::Member(y)) => x.cmp(&y),
+        (BodyOwner::Annotations(x), BodyOwner::Annotations(y)) => cmp_annotated(x, y),
+        (
+            BodyOwner::Accessor {
+                property: p1,
+                setter: s1,
+            },
+            BodyOwner::Accessor {
+                property: p2,
+                setter: s2,
+            },
+        ) => p1.cmp(&p2).then_with(|| s1.cmp(&s2)),
+        _ => std::cmp::Ordering::Equal,
+    })
+}
+
+fn cmp_function_loc<'db>(
     db: &'db dyn Db,
-    receiver: &vlie_hir::PropertyReceiver<'db>,
-    out: &mut String,
-) {
-    use std::fmt::Write;
+    a: FunctionLoc<'db>,
+    b: FunctionLoc<'db>,
+) -> std::cmp::Ordering {
+    if a == b {
+        return std::cmp::Ordering::Equal;
+    }
+    a.file(db)
+        .index()
+        .cmp(&b.file(db).index())
+        .then_with(|| a.item_loc(db).cmp(&b.item_loc(db)))
+        .then_with(|| cmp_body_owner(a.owner(db), b.owner(db)))
+        .then_with(|| cmp_inner_steps(a.inner(db), b.inner(db)))
+}
+
+fn cmp_decl_origin(a: &vlie_salsa::DeclOrigin, b: &vlie_salsa::DeclOrigin) -> std::cmp::Ordering {
+    use vlie_salsa::DeclOrigin;
+    let tag = |origin: &DeclOrigin| match origin {
+        DeclOrigin::Source(_) => 0_u8,
+        DeclOrigin::Bytecode => 1,
+        DeclOrigin::Anonymous { .. } => 2,
+        DeclOrigin::Local { .. } => 3,
+        DeclOrigin::MethodTypeParams { .. } => 4,
+        DeclOrigin::BytecodeMethodTypeParams { .. } => 5,
+        DeclOrigin::InnerMethodTypeParams { .. } => 6,
+        DeclOrigin::Schema { .. } => 7,
+        DeclOrigin::Error => 8,
+    };
+    tag(a).cmp(&tag(b)).then_with(|| match (a, b) {
+        (DeclOrigin::Source(f1), DeclOrigin::Source(f2)) => f1.index().cmp(&f2.index()),
+        (
+            DeclOrigin::Anonymous {
+                file: f1,
+                top_level: t1,
+                nesting: n1,
+                owner: o1,
+                inner: i1,
+                anon_index: a1,
+            },
+            DeclOrigin::Anonymous {
+                file: f2,
+                top_level: t2,
+                nesting: n2,
+                owner: o2,
+                inner: i2,
+                anon_index: a2,
+            },
+        ) => f1
+            .index()
+            .cmp(&f2.index())
+            .then_with(|| t1.cmp(t2))
+            .then_with(|| n1.as_ref().cmp(n2.as_ref()))
+            .then_with(|| cmp_body_owner(*o1, *o2))
+            .then_with(|| cmp_inner_steps(i1, i2))
+            .then_with(|| a1.cmp(a2)),
+        (
+            DeclOrigin::Local {
+                file: f1,
+                top_level: t1,
+                nesting: n1,
+                owner: o1,
+                inner: i1,
+                local_index: l1,
+            },
+            DeclOrigin::Local {
+                file: f2,
+                top_level: t2,
+                nesting: n2,
+                owner: o2,
+                inner: i2,
+                local_index: l2,
+            },
+        ) => f1
+            .index()
+            .cmp(&f2.index())
+            .then_with(|| t1.cmp(t2))
+            .then_with(|| n1.as_ref().cmp(n2.as_ref()))
+            .then_with(|| cmp_body_owner(*o1, *o2))
+            .then_with(|| cmp_inner_steps(i1, i2))
+            .then_with(|| l1.cmp(l2)),
+        (
+            DeclOrigin::MethodTypeParams {
+                file: f1,
+                top_level: t1,
+                nesting: n1,
+                member_index: m1,
+            },
+            DeclOrigin::MethodTypeParams {
+                file: f2,
+                top_level: t2,
+                nesting: n2,
+                member_index: m2,
+            },
+        ) => f1
+            .index()
+            .cmp(&f2.index())
+            .then_with(|| t1.cmp(t2))
+            .then_with(|| n1.as_ref().cmp(n2.as_ref()))
+            .then_with(|| m1.cmp(m2)),
+        (
+            DeclOrigin::BytecodeMethodTypeParams {
+                jar_index: j1,
+                class_path: c1,
+                member_index: m1,
+            },
+            DeclOrigin::BytecodeMethodTypeParams {
+                jar_index: j2,
+                class_path: c2,
+                member_index: m2,
+            },
+        ) => j1
+            .cmp(j2)
+            .then_with(|| c1.as_str().cmp(c2.as_str()))
+            .then_with(|| m1.cmp(m2)),
+        (
+            DeclOrigin::InnerMethodTypeParams {
+                class_origin: o1,
+                member_index: m1,
+            },
+            DeclOrigin::InnerMethodTypeParams {
+                class_origin: o2,
+                member_index: m2,
+            },
+        ) => cmp_decl_origin(o1, o2).then_with(|| m1.cmp(m2)),
+        (
+            DeclOrigin::Schema {
+                location: l1,
+                columns: c1,
+            },
+            DeclOrigin::Schema {
+                location: l2,
+                columns: c2,
+            },
+        ) => l1
+            .file
+            .index()
+            .cmp(&l2.file.index())
+            .then_with(|| l1.top_level.cmp(&l2.top_level))
+            .then_with(|| l1.nesting.as_ref().cmp(l2.nesting.as_ref()))
+            .then_with(|| cmp_body_owner(l1.owner, l2.owner))
+            .then_with(|| cmp_inner_steps(&l1.inner, &l2.inner))
+            .then_with(|| l1.call.cmp(&l2.call))
+            .then_with(|| c1.as_ref().cmp(c2.as_ref())),
+        _ => std::cmp::Ordering::Equal,
+    })
+}
+
+fn cmp_type_id<'db>(db: &'db dyn Db, a: TypeId<'db>, b: TypeId<'db>) -> std::cmp::Ordering {
+    if a == b {
+        return std::cmp::Ordering::Equal;
+    }
+    let fa = a.fqn_ref(db);
+    let fb = b.fqn_ref(db);
+    fa.package
+        .as_str()
+        .cmp(fb.package.as_str())
+        .then_with(|| fa.class_path.as_ref().cmp(fb.class_path.as_ref()))
+        .then_with(|| cmp_decl_origin(a.origin_ref(db), b.origin_ref(db)))
+}
+
+fn cmp_property_receiver<'db>(
+    db: &'db dyn Db,
+    a: &vlie_hir::PropertyReceiver<'db>,
+    b: &vlie_hir::PropertyReceiver<'db>,
+) -> std::cmp::Ordering {
     use vlie_hir::PropertyReceiver;
-    match receiver {
-        PropertyReceiver::Dispatch(tid) => {
-            let fqn = tid.fqn(db);
-            let _ = write!(out, "cls:{}.{}", fqn.package, fqn.class_path.join("."));
+    let tag = |receiver: &PropertyReceiver<'db>| match receiver {
+        PropertyReceiver::Dispatch(_) => 0_u8,
+        PropertyReceiver::Classifier(_) => 1,
+        PropertyReceiver::Extension(_) => 2,
+        PropertyReceiver::Lambda { .. } => 3,
+    };
+    tag(a).cmp(&tag(b)).then_with(|| match (a, b) {
+        (PropertyReceiver::Dispatch(t1), PropertyReceiver::Dispatch(t2))
+        | (PropertyReceiver::Classifier(t1), PropertyReceiver::Classifier(t2)) => {
+            cmp_type_id(db, *t1, *t2)
         }
-        PropertyReceiver::Classifier(tid) => {
-            let fqn = tid.fqn(db);
-            let _ = write!(out, "qual:{}.{}", fqn.package, fqn.class_path.join("."));
+        (PropertyReceiver::Extension(f1), PropertyReceiver::Extension(f2)) => {
+            cmp_function_loc(db, *f1, *f2)
         }
-        PropertyReceiver::Extension(func) => {
-            let _ = write!(
-                out,
-                "ext:{}:{}",
-                func.file(db).index(),
-                func.member(db).unwrap_or(0)
-            );
-        }
-        PropertyReceiver::Lambda { owner, scope } => {
-            let _ = write!(
-                out,
-                "lam:{}:{}:{}",
-                owner.file(db).index(),
-                owner.member(db).unwrap_or(0),
-                scope.into_raw().into_u32()
-            );
-        }
-    }
+        (
+            PropertyReceiver::Lambda {
+                owner: o1,
+                scope: s1,
+            },
+            PropertyReceiver::Lambda {
+                owner: o2,
+                scope: s2,
+            },
+        ) => cmp_function_loc(db, *o1, *o2)
+            .then_with(|| s1.into_raw().into_u32().cmp(&s2.into_raw().into_u32())),
+        _ => std::cmp::Ordering::Equal,
+    })
 }
 
-pub(crate) fn narrow_target_sort_key<'db>(
+fn cmp_parameterless_lambda<'db>(
+    a: ParameterlessLambda<'db>,
+    b: ParameterlessLambda<'db>,
+) -> std::cmp::Ordering {
+    let key = |it| match it {
+        ParameterlessLambda::Own(e) => (0_u8, e.into_raw().into_u32()),
+        ParameterlessLambda::Enclosing => (1_u8, 0),
+    };
+    key(a).cmp(&key(b))
+}
+
+fn cmp_narrow_root<'db>(
     db: &'db dyn Db,
-    target: &vlie_hir::NarrowTarget<'db>,
-) -> String {
-    use std::fmt::Write;
-    use vlie_hir::{NarrowTarget, ParameterlessLambda};
-    let mut out = String::new();
-    match target {
-        NarrowTarget::Local(b) => {
-            let _ = write!(out, "0:{}", b.into_raw().into_u32());
+    a: &vlie_hir::NarrowRoot<'db>,
+    b: &vlie_hir::NarrowRoot<'db>,
+) -> std::cmp::Ordering {
+    use vlie_hir::NarrowRoot;
+    let tag = |root: &NarrowRoot<'db>| match root {
+        NarrowRoot::Local(_) => 0_u8,
+        NarrowRoot::Captured { .. } => 1,
+        NarrowRoot::ImplicitIt(_) => 2,
+        NarrowRoot::Property { .. } => 3,
+        NarrowRoot::Receiver(_) => 4,
+    };
+    tag(a).cmp(&tag(b)).then_with(|| match (a, b) {
+        (NarrowRoot::Local(b1), NarrowRoot::Local(b2)) => {
+            b1.into_raw().into_u32().cmp(&b2.into_raw().into_u32())
         }
-        NarrowTarget::Captured { owner, binding } => {
-            let _ = write!(
-                out,
-                "1:{}:{}:{}",
-                owner.file(db).index(),
-                owner.member(db).unwrap_or(0),
-                binding.into_raw().into_u32()
-            );
+        (
+            NarrowRoot::Captured {
+                owner: o1,
+                binding: b1,
+            },
+            NarrowRoot::Captured {
+                owner: o2,
+                binding: b2,
+            },
+        ) => cmp_function_loc(db, *o1, *o2)
+            .then_with(|| b1.into_raw().into_u32().cmp(&b2.into_raw().into_u32())),
+        (NarrowRoot::ImplicitIt(i1), NarrowRoot::ImplicitIt(i2)) => {
+            cmp_parameterless_lambda(*i1, *i2)
         }
-        NarrowTarget::ImplicitIt(it) => match it {
-            ParameterlessLambda::Own(e) => {
-                let _ = write!(out, "2o:{}", e.into_raw().into_u32());
-            }
-            ParameterlessLambda::Enclosing => {
-                out.push_str("2e");
-            }
-        },
-        NarrowTarget::Property { receiver, name } => {
-            out.push_str("3:");
-            write_receiver_key(db, receiver, &mut out);
-            let _ = write!(out, ".{name}");
+        (
+            NarrowRoot::Property {
+                receiver: r1,
+                name: n1,
+            },
+            NarrowRoot::Property {
+                receiver: r2,
+                name: n2,
+            },
+        ) => cmp_property_receiver(db, r1, r2).then_with(|| n1.as_str().cmp(n2.as_str())),
+        (NarrowRoot::Receiver(r1), NarrowRoot::Receiver(r2)) => cmp_property_receiver(db, r1, r2),
+        _ => std::cmp::Ordering::Equal,
+    })
+}
+
+pub(crate) fn cmp_narrow_target<'db>(
+    db: &'db dyn Db,
+    a: &vlie_hir::NarrowTarget<'db>,
+    b: &vlie_hir::NarrowTarget<'db>,
+) -> std::cmp::Ordering {
+    use vlie_hir::NarrowTarget;
+    let tag = |target: &NarrowTarget<'db>| match target {
+        NarrowTarget::Local(_) => 0_u8,
+        NarrowTarget::Captured { .. } => 1,
+        NarrowTarget::ImplicitIt(_) => 2,
+        NarrowTarget::Property { .. } => 3,
+        NarrowTarget::Receiver(_) => 4,
+        NarrowTarget::Qualified { .. } => 5,
+    };
+    tag(a).cmp(&tag(b)).then_with(|| match (a, b) {
+        (NarrowTarget::Local(b1), NarrowTarget::Local(b2)) => {
+            b1.into_raw().into_u32().cmp(&b2.into_raw().into_u32())
         }
-        NarrowTarget::Receiver(receiver) => {
-            out.push_str("4:");
-            write_receiver_key(db, receiver, &mut out);
+        (
+            NarrowTarget::Captured {
+                owner: o1,
+                binding: b1,
+            },
+            NarrowTarget::Captured {
+                owner: o2,
+                binding: b2,
+            },
+        ) => cmp_function_loc(db, *o1, *o2)
+            .then_with(|| b1.into_raw().into_u32().cmp(&b2.into_raw().into_u32())),
+        (NarrowTarget::ImplicitIt(i1), NarrowTarget::ImplicitIt(i2)) => {
+            cmp_parameterless_lambda(*i1, *i2)
         }
-        NarrowTarget::Qualified { root, segments } => {
-            let _ = write!(
-                out,
-                "5:{}.{}",
-                narrow_root_sort_key(db, root),
-                segments.join(".")
-            );
+        (
+            NarrowTarget::Property {
+                receiver: r1,
+                name: n1,
+            },
+            NarrowTarget::Property {
+                receiver: r2,
+                name: n2,
+            },
+        ) => cmp_property_receiver(db, r1, r2).then_with(|| n1.as_str().cmp(n2.as_str())),
+        (NarrowTarget::Receiver(r1), NarrowTarget::Receiver(r2)) => {
+            cmp_property_receiver(db, r1, r2)
         }
-    }
-    out
+        (
+            NarrowTarget::Qualified {
+                root: r1,
+                segments: s1,
+            },
+            NarrowTarget::Qualified {
+                root: r2,
+                segments: s2,
+            },
+        ) => cmp_narrow_root(db, r1, r2).then_with(|| s1.as_ref().cmp(s2.as_ref())),
+        _ => std::cmp::Ordering::Equal,
+    })
 }
 
 fn narrowing_sort_key<'db>(db: &'db dyn Db, fact: &vlie_hir::Narrowing<'db>) -> String {
@@ -3889,10 +4218,13 @@ pub(crate) fn class_type<'db>(
     Type::new(db, kind, nullability)
 }
 
+const MAX_TYPE_REF_DEPTH: usize = 512;
+
 #[derive(Clone, Copy)]
 struct AliasExpansionGuard {
     remaining_nodes: usize,
     remaining_depth: usize,
+    type_depth: usize,
     alias_expanded: bool,
 }
 
@@ -3901,22 +4233,54 @@ impl AliasExpansionGuard {
         Self {
             remaining_nodes: vlie_def::MAX_ALIAS_EXPANSION_NODES,
             remaining_depth: vlie_def::MAX_ALIAS_EXPANSION_DEPTH,
+            type_depth: 0,
             alias_expanded: false,
         }
     }
 }
 
-fn guard_visit_node(cell: &std::cell::Cell<AliasExpansionGuard>) -> bool {
-    let mut state = cell.get();
-    if !state.alias_expanded {
-        return true;
+struct NodeDepthGuard<'a>(&'a std::cell::Cell<AliasExpansionGuard>);
+
+impl Drop for NodeDepthGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.get();
+        state.type_depth -= 1;
+        self.0.set(state);
     }
-    let Some(next) = state.remaining_nodes.checked_sub(1) else {
-        return false;
-    };
-    state.remaining_nodes = next;
+}
+
+fn guard_enter_node(cell: &std::cell::Cell<AliasExpansionGuard>) -> Option<NodeDepthGuard<'_>> {
+    let mut state = cell.get();
+    if state.type_depth >= MAX_TYPE_REF_DEPTH {
+        return None;
+    }
+    if state.alias_expanded {
+        let next = state.remaining_nodes.checked_sub(1)?;
+        state.remaining_nodes = next;
+    }
+    state.type_depth += 1;
     cell.set(state);
-    true
+    Some(NodeDepthGuard(cell))
+}
+
+fn wildcard_object_type<'db>(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>) -> Type<'db> {
+    let base =
+        vlie_def::resolve_type_id_in_view(db, view, "java.lang", "Object").unwrap_or_else(|| {
+            vlie_salsa::TypeId::new(
+                db,
+                vlie_salsa::DeclOrigin::Error,
+                vlie_salsa::FqName::from_segments("java.lang", &["Object"]),
+            )
+        });
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::Unknown,
+    )
 }
 
 fn guard_enter_alias(cell: &std::cell::Cell<AliasExpansionGuard>) -> bool {
@@ -3957,9 +4321,9 @@ fn resolve_type_ref_impl_bounded<'db>(
     guard: &std::cell::Cell<AliasExpansionGuard>,
 ) -> Type<'db> {
     use vlie_def::TypeRef;
-    if !guard_visit_node(guard) {
+    let Some(_depth_guard) = guard_enter_node(guard) else {
         return Type::new_error(db);
-    }
+    };
     match type_ref {
         TypeRef::Primitive(p) => primitive_type(db, *p),
         TypeRef::Named {
@@ -4030,35 +4394,12 @@ fn resolve_type_ref_impl_bounded<'db>(
             )
         }
         TypeRef::Wildcard { bound } => match bound {
-            None => Type::new(
-                db,
-                TypeKind::Applied {
-                    base: vlie_salsa::TypeId::new(
-                        db,
-                        vlie_salsa::DeclOrigin::Error,
-                        vlie_salsa::FqName::from_segments("java.lang", &["Object"]),
-                    ),
-                    args: Box::new([]),
-                    outer: None,
-                },
-                Nullability::Unknown,
-            ),
             Some((vlie_def::WildcardBound::Extends, t)) => {
                 resolve_type_ref_impl_bounded(db, file_import_map, t, guard)
             }
-            Some((vlie_def::WildcardBound::Super, _)) => Type::new(
-                db,
-                TypeKind::Applied {
-                    base: vlie_salsa::TypeId::new(
-                        db,
-                        vlie_salsa::DeclOrigin::Error,
-                        vlie_salsa::FqName::from_segments("java.lang", &["Object"]),
-                    ),
-                    args: Box::new([]),
-                    outer: None,
-                },
-                Nullability::Unknown,
-            ),
+            None | Some((vlie_def::WildcardBound::Super, _)) => {
+                wildcard_object_type(db, view_of_import_map(db, file_import_map))
+            }
         },
         TypeRef::Intersection(parts) => {
             let tys: Box<[Type<'db>]> = parts
@@ -4112,9 +4453,9 @@ fn resolve_type_ref_with_owner_bounded<'db>(
     guard: &std::cell::Cell<AliasExpansionGuard>,
 ) -> Type<'db> {
     use vlie_def::TypeRef;
-    if !guard_visit_node(guard) {
+    let Some(_depth_guard) = guard_enter_node(guard) else {
         return Type::new_error(db);
-    }
+    };
     let view = view_of_import_map(db, file_import_map);
     match type_ref {
         TypeRef::Primitive(p) => primitive_type(db, *p),
@@ -4279,35 +4620,10 @@ fn resolve_type_ref_with_owner_bounded<'db>(
             )
         }
         TypeRef::Wildcard { bound } => match bound {
-            None => Type::new(
-                db,
-                TypeKind::Applied {
-                    base: vlie_salsa::TypeId::new(
-                        db,
-                        vlie_salsa::DeclOrigin::Error,
-                        vlie_salsa::FqName::from_segments("java.lang", &["Object"]),
-                    ),
-                    args: Box::new([]),
-                    outer: None,
-                },
-                Nullability::Unknown,
-            ),
             Some((vlie_def::WildcardBound::Extends, t)) => {
                 resolve_type_ref_with_owner_bounded(db, file_import_map, t, owner, guard)
             }
-            Some((vlie_def::WildcardBound::Super, _)) => Type::new(
-                db,
-                TypeKind::Applied {
-                    base: vlie_salsa::TypeId::new(
-                        db,
-                        vlie_salsa::DeclOrigin::Error,
-                        vlie_salsa::FqName::from_segments("java.lang", &["Object"]),
-                    ),
-                    args: Box::new([]),
-                    outer: None,
-                },
-                Nullability::Unknown,
-            ),
+            None | Some((vlie_def::WildcardBound::Super, _)) => wildcard_object_type(db, view),
         },
         TypeRef::Intersection(parts) => {
             let tys: Box<[Type<'db>]> = parts
@@ -4666,13 +4982,33 @@ fn resolve_signature_type_ref<'db>(
     enclosing: EnclosingTypeParams<'_, 'db>,
 ) -> Type<'db> {
     use vlie_def::TypeRef;
-    if !guard_visit_node(scope.alias_guard) {
+    let Some(_depth_guard) = guard_enter_node(scope.alias_guard) else {
         return Type::new_error(db);
-    }
+    };
     let view = scope.view;
     let local_lookup = scope.local_lookup;
     let resolve = |r: &TypeRef| resolve_signature_type_ref(db, scope, r, own, enclosing);
-    let lexical = enclosing.map(|(_, o)| o).or_else(|| own.map(|(_, o)| o));
+    let is_method_tp_owner = |o: vlie_salsa::TypeId<'db>| {
+        matches!(
+            o.origin_ref(db),
+            vlie_salsa::DeclOrigin::MethodTypeParams { .. }
+                | vlie_salsa::DeclOrigin::BytecodeMethodTypeParams { .. }
+                | vlie_salsa::DeclOrigin::InnerMethodTypeParams { .. }
+        )
+    };
+    // Nested types and member aliases belong to `enclosing`, not `own`: a
+    // class header (`class Graph<N extends Node> { static class Node {} }`,
+    // JLS 6.3) passes `Graph` as `own` and must not see `Graph.Node`.
+    let lexical = enclosing
+        .map(|(_, o)| o)
+        .filter(|&o| !is_method_tp_owner(o));
+    // Enclosing class type-parameter lookup walks outward from `own` when
+    // `own` is a class (respecting static/non-inner boundaries on `own`), or
+    // from `lexical` for a member/method scope.
+    let tp_scope_owner = own
+        .map(|(_, o)| o)
+        .filter(|&o| !is_method_tp_owner(o))
+        .or(lexical);
     match type_ref {
         TypeRef::Named {
             qualifier,
@@ -4747,14 +5083,14 @@ fn resolve_signature_type_ref<'db>(
                 let nested = local_hit.or_else(|| {
                     qualifier
                         .is_empty()
-                        .then(|| enclosing.map(|(_, o)| o))
+                        .then_some(lexical)
                         .flatten()
                         .and_then(|o| resolve_nested_in_lexical_scope(db, view, o, name.as_str()))
                 });
                 if nested.is_none()
                     && qualifier.is_empty()
                     && type_args.is_empty()
-                    && let Some(owner_for_tp) = lexical
+                    && let Some(owner_for_tp) = tp_scope_owner
                     && let Some(tp) =
                         enclosing_class_type_param(db, view, owner_for_tp, name.as_str(), *nullable)
                 {
@@ -4788,28 +5124,24 @@ fn resolve_signature_type_ref<'db>(
                 nested.or(qualified_local).or_else(|| {
                     vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref).or_else(
                         || {
-                            enclosing
-                                .map(|(_, o)| o)
-                                .into_iter()
-                                .chain(own.map(|(_, o)| o))
-                                .find_map(|o| {
-                                    resolve_qualified_in_lexical_scope(
-                                        db,
-                                        file_import_map,
-                                        view,
-                                        o,
-                                        type_ref,
-                                        qualifier,
-                                        name,
-                                    )
-                                })
+                            lexical.and_then(|o| {
+                                resolve_qualified_in_lexical_scope(
+                                    db,
+                                    file_import_map,
+                                    view,
+                                    o,
+                                    type_ref,
+                                    qualifier,
+                                    name,
+                                )
+                            })
                         },
                     )
                 })
             } else {
                 if qualifier.is_empty()
                     && type_args.is_empty()
-                    && let Some(owner_for_tp) = lexical
+                    && let Some(owner_for_tp) = tp_scope_owner
                     && let Some(tp) =
                         enclosing_class_type_param(db, view, owner_for_tp, name.as_str(), *nullable)
                 {
@@ -4890,7 +5222,7 @@ fn resolve_signature_type_ref<'db>(
                     *nullable,
                 );
             }
-            class_type_variable(db, view, lexical, name.as_str(), *nullable)
+            class_type_variable(db, view, tp_scope_owner, name.as_str(), *nullable)
         }
         // Each type of an intersection sees the same type parameters, so
         // `N extends Node & Generic<N>` names `N` in its second bound.
@@ -4901,25 +5233,7 @@ fn resolve_signature_type_ref<'db>(
         TypeRef::Primitive(p) => primitive_type(db, *p),
         TypeRef::Wildcard { bound } => match bound {
             Some((vlie_def::WildcardBound::Extends, t)) => resolve(t),
-            None | Some((vlie_def::WildcardBound::Super, _)) => {
-                let base = vlie_def::resolve_type_id_in_view(db, view, "java.lang", "Object")
-                    .unwrap_or_else(|| {
-                        vlie_salsa::TypeId::new(
-                            db,
-                            vlie_salsa::DeclOrigin::Error,
-                            vlie_salsa::FqName::from_segments("java.lang", &["Object"]),
-                        )
-                    });
-                Type::new(
-                    db,
-                    TypeKind::Applied {
-                        base,
-                        args: Box::new([]),
-                        outer: None,
-                    },
-                    Nullability::Unknown,
-                )
-            }
+            None | Some((vlie_def::WildcardBound::Super, _)) => wildcard_object_type(db, view),
         },
         TypeRef::Error => Type::new_error(db),
     }
@@ -5164,5 +5478,152 @@ mod tests {
             enclosing_class_type_param(db, orphan_view, inner_tid, "T", Nullability::NotNull),
             None
         );
+    }
+
+    #[test]
+    fn resolve_signature_type_ref_keeps_class_header_scope_separate_from_member_scope() {
+        let (mut db, sf) = TestDb::single_java(
+            "package p;\ninterface Node {}\nclass Graph<N extends Node> { static class Node {} }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, sf.file_id(db));
+        let fim = vlie_resolve::file_import_map(db, sf);
+        let outer_node_tid = resolve_type_id_in_view(db, view, "p", "Node").expect("p.Node");
+        let graph_tid = resolve_type_id_in_view(db, view, "p", "Graph").expect("p.Graph");
+        let nested_node_tid =
+            declared_nested_type_id_in(db, view, graph_tid, "Node").expect("p.Graph.Node");
+        let node_ref = vlie_def::TypeRef::named([], vlie_def::Name::new("Node"));
+
+        // Class-header scope (`own = Graph`, `enclosing = None`, JLS 6.3): must
+        // resolve outer `p.Node`, NOT `p.Graph.Node`.
+        let header_resolved = super::resolve_type_ref_with_type_params(
+            db,
+            &fim,
+            &node_ref,
+            &[("N", 0)],
+            graph_tid,
+            None,
+        );
+        assert!(
+            matches!(header_resolved.kind(db), TypeKind::Applied { base, .. } if *base == outer_node_tid),
+            "expected outer p.Node in class header, got {header_resolved:?}"
+        );
+
+        // Member scope (`enclosing = Some(Graph)`): sees `p.Graph.Node`.
+        let method_tp_owner = vlie_salsa::TypeId::new(
+            db,
+            vlie_salsa::DeclOrigin::MethodTypeParams {
+                file: sf.file_id(db),
+                top_level: 1,
+                nesting: Box::new([]),
+                member_index: 0,
+            },
+            vlie_salsa::FqName::from_segments("p", &["Graph", "m"]),
+        );
+        let member_resolved = super::resolve_type_ref_with_type_params(
+            db,
+            &fim,
+            &node_ref,
+            &[("M", 0)],
+            method_tp_owner,
+            Some((&[("N", 0)], graph_tid)),
+        );
+        assert!(
+            matches!(member_resolved.kind(db), TypeKind::Applied { base, .. } if *base == nested_node_tid),
+            "expected p.Graph.Node in member scope, got {member_resolved:?}"
+        );
+
+        let missing_ref = vlie_def::TypeRef::named([], vlie_def::Name::new("MissingNested"));
+        let unresolved = super::resolve_type_ref_with_type_params(
+            db,
+            &fim,
+            &missing_ref,
+            &[("M", 0)],
+            method_tp_owner,
+            None,
+        );
+        assert!(
+            matches!(unresolved.kind(db), TypeKind::Error),
+            "MethodTypeParams owner must not act as lexical class scope: {unresolved:?}"
+        );
+    }
+
+    #[test]
+    fn wildcard_resolves_real_java_lang_object_when_present() {
+        let mut db = TestDb::new();
+        let _ = db.add_java("package java.lang;\npublic class Object {}");
+        let (use_sf, use_file) = db.add_java("class Use {}");
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, use_file);
+        let fim = vlie_resolve::file_import_map(db, use_sf);
+        let real_object = resolve_type_id_in_view(db, view, "java.lang", "Object")
+            .expect("workspace java.lang.Object");
+        let use_tid = resolve_type_id_in_view(db, view, "", "Use").expect("Use");
+        let wildcard = vlie_def::TypeRef::Wildcard { bound: None };
+
+        for resolved in [
+            super::resolve_type_ref_impl(db, &fim, &wildcard),
+            super::resolve_type_ref_with_owner(db, &fim, &wildcard, Some(use_tid)),
+            super::resolve_type_ref_with_type_params(db, &fim, &wildcard, &[], use_tid, None),
+        ] {
+            assert!(
+                matches!(resolved.kind(db), TypeKind::Applied { base, .. } if *base == real_object),
+                "expected real java.lang.Object, got {resolved:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn map_owner_type_params_survives_deep_nesting() {
+        let db = TestDb::new();
+        let db = db.db();
+        let owner = |name| {
+            vlie_salsa::TypeId::new(
+                db,
+                vlie_salsa::DeclOrigin::Source(vlie_common::FileId::new(1)),
+                vlie_salsa::FqName::from_segments("test", &[name]),
+            )
+        };
+        let from = owner("From");
+        let to = owner("To");
+        let leaf = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: from,
+                index: 0,
+            },
+            Nullability::NotNull,
+        );
+        let mut deep = leaf;
+        for _ in 0..200 {
+            deep = Type::new(db, TypeKind::Array(deep), Nullability::NotNull);
+        }
+        let int_ty = Type::new_primitive(db, vlie_types::PrimitiveType::Int);
+        fn innermost<'db>(db: &'db dyn vlie_salsa::Db, mut ty: Type<'db>) -> Type<'db> {
+            while let TypeKind::Array(elem) = ty.kind(db) {
+                ty = *elem;
+            }
+            ty
+        }
+        let substituted = substitute_owner_type_params(db, from, deep, &[int_ty], None);
+        assert!(matches!(substituted.kind(db), TypeKind::Array(_)));
+        assert!(
+            !substituted.has_type_param(db),
+            "deep substitution past depth cap must not leak foreign TypeParam"
+        );
+        assert!(matches!(
+            innermost(db, substituted).kind(db),
+            TypeKind::Error
+        ));
+
+        let renamed = rename_owner_type_params(db, from, to, 1, deep, None);
+        assert!(matches!(renamed.kind(db), TypeKind::Array(_)));
+        assert!(
+            !renamed.has_type_param(db),
+            "deep renaming past depth cap must not leak foreign TypeParam"
+        );
+        assert!(matches!(innermost(db, renamed).kind(db), TypeKind::Error));
     }
 }

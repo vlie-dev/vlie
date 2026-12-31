@@ -92,6 +92,7 @@ pub(super) fn fixation_readiness<'db>(
         }
         has_proper_arg = true;
         let is_nothing = if !has_proper_non_trivial
+            || !has_proper_non_trivial_other_than_declared_upper
             || (!has_proper_non_nothing_non_upper
                 && matches!(b.kind, BoundKind::Lower | BoundKind::Equal))
         {
@@ -661,5 +662,38 @@ mod tests {
             );
         }
         assert!(!contains_integer_literal(db, dag));
+    }
+
+    #[test]
+    fn quality_5_ignores_trivial_nothing_after_incorporated_declared_bound() {
+        let db = TestDb::new();
+        let db = db.db();
+        let view = ClassViewKey::POOL;
+        let foo = named(db, "Foo", Nullability::NotNull);
+        let bar = named(db, "Bar", Nullability::NotNull);
+        let null_ty = Type::null_type(db);
+
+        let mut sess = InferenceSession::new(view);
+        sess.nullable_occurrences = true;
+        let a = sess.new_var(InferVarFlavour::Invocation);
+        let b = sess.new_var(InferVarFlavour::Invocation);
+        sess.push_bound(
+            a,
+            Bound::equal(foo, BoundSource::IncorporatedFromDeclaredBound),
+        );
+        sess.push_bound(a, Bound::lower(null_ty, BoundSource::Argument(0)));
+        sess.push_bound(b, Bound::upper(bar, BoundSource::ExpectedType));
+        sess.incorporate(db, &KotlinPolicy);
+
+        let readiness_a = fixation_readiness(db, &sess, sess.var(a).unwrap());
+        assert!(
+            !readiness_a.has_proper_non_trivial_other_than_declared_upper,
+            "trivial Nothing? lower bound must not satisfy quality 5 after IncorporatedFromDeclaredBound"
+        );
+        assert_eq!(
+            KotlinPolicy.next_to_fix(db, &sess).expect("open").0,
+            b,
+            "direct ExpectedType on b must beat IncorporatedFromDeclaredBound + Nothing? on a"
+        );
     }
 }

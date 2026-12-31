@@ -944,3 +944,76 @@ fn fork_point_partial_mode_partitions_left_open_vars_across_repeated_probes() {
     assert!(!sess.has_pending_forks());
     assert_eq!(sess.var(f).and_then(|v| v.instantiation), Some(beta));
 }
+
+#[test]
+fn partition_independent_forks_links_forks_sharing_var_behind_fixed_instantiation() {
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_kotlin(
+        "class Alpha
+         class Beta
+         interface A<E>
+         class List<T>",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, file_id);
+    let class_id = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("class declared in fixture")
+    };
+    let alpha = applied(db, class_id("Alpha"), vec![]);
+    let beta = applied(db, class_id("Beta"), vec![]);
+    let a_id = class_id("A");
+    let list_id = class_id("List");
+    let a_of = |arg| applied(db, a_id, vec![TypeArg::Invariant(arg)]);
+    let list_of = |arg| applied(db, list_id, vec![TypeArg::Invariant(arg)]);
+    let intersect = |left, right| {
+        Type::new(
+            db,
+            TypeKind::Intersection(Box::new([left, right])),
+            Nullability::NotNull,
+        )
+    };
+
+    let mut sess = InferenceSession::new(view);
+    sess.nullable_occurrences = true;
+    let [v, w] = [(); 2].map(|()| sess.new_var(InferVarFlavour::Invocation));
+    let tv = sess.var_type(db, v);
+    let tw = sess.var_type(db, w);
+
+    // Fork 1 mentions `v`; Fork 2 mentions `w`.
+    assert!(sess.add_constraint(
+        db,
+        &KotlinPolicy,
+        Constraint {
+            lhs: intersect(a_of(list_of(alpha)), a_of(list_of(beta))),
+            rhs: a_of(tv),
+            rel: Rel::Subtype,
+            source: BoundSource::Argument(0),
+        },
+    ));
+    assert!(sess.add_constraint(
+        db,
+        &KotlinPolicy,
+        Constraint {
+            lhs: intersect(a_of(alpha), a_of(beta)),
+            rhs: a_of(tw),
+            rel: Rel::Subtype,
+            source: BoundSource::Argument(1),
+        },
+    ));
+
+    // Fix `v := List<w>`: Fork 1 now transitively shares open `w` with Fork 2.
+    sess.fix(db, &KotlinPolicy, v, list_of(tw));
+    let pending = std::mem::take(&mut sess.fork_points);
+    assert_eq!(pending.len(), 2);
+    let components = partition_independent_forks(&sess, db, pending);
+    assert_eq!(
+        components.len(),
+        1,
+        "forks sharing open var `w` behind fixed `v := List<w>` must be grouped together"
+    );
+}

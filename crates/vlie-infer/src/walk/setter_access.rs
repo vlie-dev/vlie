@@ -64,23 +64,21 @@ pub(super) fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, w
     if let Some(ResolvedName::ScriptProperty { file, item_index }) =
         ctx.in_progress.path_resolutions.get(target).cloned()
     {
-        if write == Write::Assign {
+        let prop = ctx.db.lookup_file(file).and_then(|sf| {
+            match ctx.declarations(sf).items.get(item_index as usize) {
+                Some(vlie_def::Item::Property(p)) => Some(p.clone()),
+                _ => None,
+            }
+        });
+        if matches!(write, Write::Assign | Write::Update) {
             let api = vlie_salsa::kotlin_api_version(ctx.db, ctx.func.file(ctx.db));
             let avail = vlie_def::script_property_api_availability(ctx.db, file, item_index);
             if avail.available_at(api, vlie_def::KotlinApiUseSite::Read)
                 && !avail.available_at(api, vlie_def::KotlinApiUseSite::Write)
             {
-                let prop_name = ctx
-                    .db
-                    .lookup_file(file)
-                    .and_then(
-                        |sf| match ctx.declarations(sf).items.get(item_index as usize) {
-                            Some(vlie_def::Item::Property(p)) => {
-                                Some(SmolStr::new(p.name.as_str()))
-                            }
-                            _ => None,
-                        },
-                    )
+                let prop_name = prop
+                    .as_ref()
+                    .map(|p| SmolStr::new(p.name.as_str()))
                     .unwrap_or_default();
                 ctx.in_progress
                     .diagnostics
@@ -89,6 +87,32 @@ pub(super) fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, w
                         ctx.selected_name_range(target),
                         [prop_name],
                     ));
+                return;
+            }
+        }
+        let Some(prop) = prop else {
+            return;
+        };
+        if !prop.is_var && !prop.modifiers.contains(Modifiers::LATEINIT) {
+            if write != Write::Undecided {
+                report_read_only(ctx, target, SmolStr::new(prop.name.as_str()));
+            }
+            return;
+        }
+        if let Some(setter) = prop.setter_visibility {
+            let from = ctx.func.file(ctx.db);
+            let hidden = |visibility: Visibility| {
+                visibility == Visibility::Private
+                    && !vlie_salsa::same_declaring_file(ctx.db, file, from)
+            };
+            if !hidden(prop.visibility) && hidden(setter) && write.needs_setter(ctx) {
+                report_hidden_setter(
+                    ctx,
+                    target,
+                    SmolStr::new(prop.name.as_str()),
+                    setter,
+                    vlie_resolve::declaring_file_name(ctx.db, file),
+                );
             }
         }
         return;
@@ -96,7 +120,7 @@ pub(super) fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, w
     let Some((owner, member_index)) = written_member(ctx, target) else {
         return;
     };
-    if write == Write::Assign {
+    if matches!(write, Write::Assign | Write::Update) {
         let from = ctx.func.file(ctx.db);
         if vlie_resolve::is_kotlin_member_available(
             ctx.db,
@@ -132,40 +156,86 @@ pub(super) fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, w
             return;
         }
     }
+    if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+        let (name, read_only, visibility, setter_visibility) =
+            match members.get(member_index as usize) {
+                Some(vlie_def::MemberItem::Property(p)) => (
+                    SmolStr::new(p.name.as_str()),
+                    !p.is_var && !p.modifiers.contains(Modifiers::LATEINIT),
+                    p.visibility,
+                    p.setter_visibility,
+                ),
+                Some(vlie_def::MemberItem::Field(f)) => (
+                    SmolStr::new(f.name.as_str()),
+                    f.modifiers.contains(Modifiers::FINAL),
+                    f.visibility,
+                    None,
+                ),
+                Some(vlie_def::MemberItem::EnumConstant(e)) => (
+                    SmolStr::new(e.name.as_str()),
+                    true,
+                    Visibility::Public,
+                    None,
+                ),
+                _ => return,
+            };
+        if read_only && !initializes(ctx, target, owner, member_index) {
+            if write != Write::Undecided {
+                report_read_only(ctx, target, name);
+            }
+            return;
+        }
+        let Some(setter) = setter_visibility else {
+            return;
+        };
+        let hidden = |v: Visibility| super::resolve::member_access_denied(ctx, owner, v);
+        if hidden(visibility) || !hidden(setter) || !write.needs_setter(ctx) {
+            return;
+        }
+        let declaring = owner
+            .fqn(ctx.db)
+            .class_path
+            .last()
+            .cloned()
+            .unwrap_or_default();
+        report_hidden_setter(ctx, target, name, setter, declaring);
+        return;
+    }
     let decl = ctx.type_decl(owner);
     let Some(member) = decl.member(ctx.db, member_index) else {
         return;
     };
-    if is_read_only(&member) && !initializes(ctx, target) {
+    if is_read_only(&member) && !initializes(ctx, target, owner, member_index) {
         if write != Write::Undecided {
             report_read_only(ctx, target, SmolStr::new(member.name.as_str()));
         }
         return;
     }
-    let DeclOrigin::Source(declared) = owner.origin(ctx.db) else {
-        return;
-    };
     let Some(setter) = member.setter_visibility else {
         return;
     };
+    let origin = owner.origin(ctx.db);
     let facade = decl.is_kotlin_file_facade(ctx.db);
     let from = ctx.func.file(ctx.db);
-    let hidden = |visibility: Visibility| match visibility {
-        Visibility::Private if facade => !vlie_salsa::same_declaring_file(ctx.db, declared, from),
+    let hidden = |visibility: Visibility| match (visibility, &origin) {
+        (Visibility::Private, DeclOrigin::Source(declared)) if facade => {
+            !vlie_salsa::same_declaring_file(ctx.db, *declared, from)
+        }
         _ => super::resolve::member_access_denied(ctx, owner, visibility),
     };
     if hidden(member.visibility) || !hidden(setter) || !write.needs_setter(ctx) {
         return;
     }
-    let declaring = if facade {
-        vlie_resolve::declaring_file_name(ctx.db, declared)
-    } else {
-        owner
+    let declaring = match &origin {
+        DeclOrigin::Source(declared) if facade => {
+            vlie_resolve::declaring_file_name(ctx.db, *declared)
+        }
+        _ => owner
             .fqn(ctx.db)
             .class_path
             .last()
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default(),
     };
     report_hidden_setter(
         ctx,
@@ -212,10 +282,63 @@ pub(super) fn is_read_only(member: &MemberDecl) -> bool {
     }
 }
 
-/// Whether `target` names a property of the implicit or `this` receiver in a
-/// body that initializes, which flow analysis checks. Every body that is
-/// neither a function nor an accessor may be such an initializer.
-fn initializes<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bool {
+/// Whether the read-only member `(owner, member_index)` already has a value
+/// from its declaration: an initializer, a `by` delegate, or a primary
+/// constructor parameter (which carries `has_initializer: true`). Matching
+/// kotlinc's `checkValReassignment`, such a `val` cannot be initialized in an
+/// `init` block or constructor body, whereas an uninitialized `val` is left
+/// to flow analysis (including inside lambdas in `init`).
+fn member_has_value<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+        return match members.get(member_index as usize) {
+            Some(vlie_def::MemberItem::Property(p)) => p.has_value(),
+            Some(vlie_def::MemberItem::Field(f)) => f.has_initializer,
+            Some(vlie_def::MemberItem::EnumConstant(_)) => true,
+            _ => false,
+        };
+    }
+    let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
+        return true;
+    };
+    let Some(sf) = ctx.db.lookup_file(file) else {
+        return false;
+    };
+    let tree = ctx.declarations(sf);
+    let Some(cls) = vlie_def::class_item_for_fqn(tree, &owner.fqn(ctx.db)) else {
+        return false;
+    };
+    match cls.members.get(member_index as usize) {
+        Some(vlie_def::MemberItem::Property(p)) => p.has_value(),
+        Some(vlie_def::MemberItem::Field(f)) => f.has_initializer,
+        Some(vlie_def::MemberItem::EnumConstant(_)) => true,
+        _ => false,
+    }
+}
+
+/// Whether `target` names an uninitialized property of the implicit or `this`
+/// receiver of the class being initialized in a body that initializes, which
+/// flow analysis checks (including inside lambdas in `init`). Every body that
+/// is neither a function nor an accessor may be such an initializer, provided
+/// the member is not already initialized, delegated, or a constructor
+/// parameter.
+fn initializes<'db>(
+    ctx: &InferenceContext<'db>,
+    target: ExprId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    if member_has_value(ctx, owner, member_index) {
+        return false;
+    }
+    let initialized_class = vlie_hir::inner_class_type_id(ctx.db, ctx.func)
+        .or_else(|| super::resolve::enclosing_owner_type_id(ctx));
+    if initialized_class != Some(owner) {
+        return false;
+    }
     if let Expr::FieldAccess { receiver, .. } = &ctx.bwsm.body.exprs[target]
         && !matches!(ctx.bwsm.body.exprs[*receiver], Expr::This { .. })
     {

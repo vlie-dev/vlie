@@ -166,7 +166,9 @@ JVM `int[]`; a Kotlin array of `Int` elements, a literal `[1, 2, 3]` or
 - **Parenthesization** (REQ-2104): When a non-empty nullability suffix
   is present (Kotlin style only), `Function` and `Intersection` types
   are wrapped in parentheses so `((Int) -> Unit)?` and `(A & B)?` stay
-  distinct from `(Int) -> Unit?` and `A & B?`.
+  distinct from `(Int) -> Unit?` and `A & B?`. A non-empty nullable
+  `Intersection` whose every component is already `Nullable` (`I? & J?`)
+  suppresses the redundant outer `(...)?`.
 
 ### Type argument display
 
@@ -187,10 +189,10 @@ When `use_short_names` is `true`, a class name is the last segment of
 (REQ-2106). When `false`, it is `package.Outer.Inner` (omitting the
 leading dot when `package` is empty). For
 `Applied { outer: Some(outer), .. }`, `outer` is rendered recursively
-and the inner class always appends `.SimpleName`. `display_primitive`
-qualifies a Kotlin primitive as `kotlin.Int` when `use_short_names` is
-`false`; Java style always emits `int`. An `Alias` renders its alias
-name through the same short or qualified rule and never translates it.
+and the inner class always appends `.SimpleName`. A Kotlin primitive is
+qualified as `kotlin.Int` when `use_short_names` is `false`; Java style
+always emits `int`. An `Alias` renders its alias name through the same
+short or qualified rule and never translates it.
 
 ### Mapped-type spelling
 

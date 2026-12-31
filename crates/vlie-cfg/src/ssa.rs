@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 use la_arena::ArenaMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use vlie_hir::{BindingId, ExprId};
+use vlie_hir::ExprId;
 
 use crate::cfg::{BasicBlockId, Cfg, CfgOp};
 use crate::dominators::{DominanceFrontiers, Dominators};
@@ -33,7 +33,6 @@ pub struct SsaVar {
 /// A φ-function merging a local's incoming versions at a control-flow join.
 #[derive(Debug, Clone)]
 pub struct Phi<'db> {
-    pub local: BindingId<'db>,
     /// The SSA variable defined by this φ.
     pub dest: SsaVar,
     /// One `(predecessor, incoming version)` per predecessor block, in
@@ -92,13 +91,18 @@ impl<'db> SsaForm<'db> {
         }
         // Parameters are defined at entry.
         for &p in cfg.params.iter() {
-            def_sites[p].insert(cfg.entry);
+            if let Some(sites) = def_sites.get_mut(p) {
+                sites.insert(cfg.entry);
+            }
         }
 
         // ── 2. φ placement at the iterated dominance frontier ──
         // phi_locals[block] = set of local indices needing a φ there.
         let mut phi_locals: ArenaMap<BasicBlockId<'db>, FxHashSet<usize>> = ArenaMap::default();
         for (local, sites) in def_sites.iter().enumerate() {
+            if sites.is_empty() {
+                continue;
+            }
             let mut worklist: Vec<BasicBlockId<'db>> = sites.iter().copied().collect();
             let mut has_phi: FxHashSet<BasicBlockId<'db>> = FxHashSet::default();
             let mut processed = sites.clone();
@@ -133,7 +137,6 @@ impl<'db> SsaForm<'db> {
                         .map(|&p| (p, SsaVar { local, version: 0 }))
                         .collect();
                     sb.phis.push(Phi {
-                        local: cfg.locals[local],
                         dest: SsaVar { local, version: 0 },
                         args: preds,
                     });
@@ -160,13 +163,15 @@ impl<'db> SsaForm<'db> {
         };
         // Parameters are defined at entry as version 0.
         for &p in cfg.params.iter() {
-            state.def_block.insert(
-                SsaVar {
-                    local: p,
-                    version: 0,
-                },
-                cfg.entry,
-            );
+            if p < num_locals {
+                state.def_block.insert(
+                    SsaVar {
+                        local: p,
+                        version: 0,
+                    },
+                    cfg.entry,
+                );
+            }
         }
         state.rename(cfg.entry);
         let def_block = state.def_block;
@@ -182,14 +187,6 @@ impl<'db> SsaForm<'db> {
     /// The block that defines `var` (a φ or a write), if any.
     pub fn definition_block(&self, var: SsaVar) -> Option<BasicBlockId<'db>> {
         self.def_block.get(&var).copied()
-    }
-
-    /// Whether `var` is defined by a φ-function.
-    pub fn is_phi(&self, var: SsaVar) -> bool {
-        self.definition_block(var)
-            .and_then(|b| self.blocks.get(b))
-            .map(|sb| sb.phis.iter().any(|p| p.dest == var))
-            .unwrap_or(false)
     }
 
     /// A deterministic textual dump for snapshot tests.
@@ -316,15 +313,16 @@ impl<'a, 'db> RenameState<'a, 'db> {
         }
 
         // Rename ordinary operations.
-        let ops: Vec<CfgOp<'db>> = self.cfg.blocks[block].ops.to_vec();
+        let cfg = self.cfg;
+        let ops = &cfg.blocks[block].ops;
         let mut ssa_ops: Vec<SsaOp<'db>> = Vec::with_capacity(ops.len());
         for op in ops {
-            match op {
-                CfgOp::Read(b, e) => match self.cfg.local_idx(b) {
+            match *op {
+                CfgOp::Read(b, e) => match cfg.local_idx(b) {
                     Some(local) => ssa_ops.push(SsaOp::Read(self.top(local), e)),
                     None => ssa_ops.push(SsaOp::Other(e)),
                 },
-                CfgOp::Write(b, e) => match self.cfg.local_idx(b) {
+                CfgOp::Write(b, e) => match cfg.local_idx(b) {
                     Some(local) => {
                         let v = self.new_version(local, block);
                         defined_here.push(local);
@@ -333,9 +331,6 @@ impl<'a, 'db> RenameState<'a, 'db> {
                     None => ssa_ops.push(SsaOp::Other(e)),
                 },
                 CfgOp::Expr(e) | CfgOp::Store(e) => ssa_ops.push(SsaOp::Other(e)),
-                // Resource open/close carry no value expression; not yet emitted
-                // by the builder, so they are carried through invisibly.
-                CfgOp::ResourceOpen(_) | CfgOp::ResourceClose(_) => {}
                 // A vacuous edge reads and writes nothing; definite
                 // assignment gives it its meaning.
                 CfgOp::Vacuous => {}
@@ -348,16 +343,24 @@ impl<'a, 'db> RenameState<'a, 'db> {
         self.blocks[block].ops = ssa_ops;
 
         // Fill the φ-operands in each successor that correspond to this block.
-        let succs = self.cfg.successors(block);
+        // Every φ in `s` shares the same deduplicated predecessor list, so
+        // finding `block`'s slot once per unique successor suffices.
+        let mut succs = cfg.successors(block);
+        succs.sort_unstable();
+        succs.dedup();
         for s in succs {
+            let Some(first) = self.blocks[s].phis.first() else {
+                continue;
+            };
+            let Some(pos) = first.args.iter().position(|(p, _)| *p == block) else {
+                continue;
+            };
             let phi_count = self.blocks[s].phis.len();
             for i in 0..phi_count {
                 let local = self.blocks[s].phis[i].dest.local;
                 let cur = self.top(local);
-                for arg in &mut self.blocks[s].phis[i].args {
-                    if arg.0 == block {
-                        arg.1 = cur;
-                    }
+                if let Some(arg) = self.blocks[s].phis[i].args.get_mut(pos) {
+                    arg.1 = cur;
                 }
             }
         }

@@ -24,6 +24,7 @@ use vlie_types::{CaptureSite, InferVarFlavour, InferVarId, Type, TypeArg, TypeKi
 
 use crate::context::InferenceContext;
 use crate::infer::java::JavaPolicy;
+use crate::infer::kotlin::bounds_check::contains_unresolved_type;
 use crate::infer::kotlin::{KotlinPolicy, completion::compute_completion_mode};
 use crate::infer::{
     Bound, BoundSource, CompletionMode, Constraint, InferencePolicy, InferenceSession,
@@ -764,13 +765,17 @@ fn solve_with<'db>(
         kotlin_call_mode,
     } = config;
     let db = ctx.db;
-    let policy: &dyn InferencePolicy<'db> = if super::flow::is_java(ctx) {
-        &JavaPolicy
-    } else {
-        &KotlinPolicy
+    let is_java = super::flow::is_java(ctx);
+    let is_unresolved = |ty: Type<'db>| {
+        if is_java {
+            ty.has_error(db)
+        } else {
+            contains_unresolved_type(db, ty)
+        }
     };
+    let policy: &dyn InferencePolicy<'db> = if is_java { &JavaPolicy } else { &KotlinPolicy };
     let mut sess = InferenceSession::new(ctx.view);
-    sess.nullable_occurrences = !super::flow::is_java(ctx);
+    sess.nullable_occurrences = !is_java;
     let mut joined_vars: JoinedVars<'db> = Vec::new();
     let mut nested_owners: Vec<(u32, vlie_hir::ExprId<'db>, bool)> = Vec::new();
     sess.capture_star_arguments = capture_star_arguments;
@@ -839,7 +844,7 @@ fn solve_with<'db>(
         let declared: Vec<Type<'db>> = declared
             .iter()
             .map(|b| to_vars(*b))
-            .filter(|b| !b.has_error(ctx.db))
+            .filter(|b| !is_unresolved(*b))
             .collect();
         let initial = match sess.var(*id) {
             Some(var) => policy.initial_bounds(db, var, &declared),
@@ -942,7 +947,7 @@ fn solve_with<'db>(
             }
             continue;
         }
-        if unknown || arg.has_error(ctx.db) {
+        if unknown || is_unresolved(*arg) {
             // A Java argument still untyped at a functional interface
             // parameter is a lambda or method reference waiting for its
             // target: JLS 18.5.2.2 resolves the variables its function type's
@@ -1058,7 +1063,7 @@ fn solve_with<'db>(
         };
         let unknown = matches!(target.kind(db), TypeKind::Error)
             || (!pcla && super::call::type_contains_any_postponed(ctx, target));
-        if unknown || target.has_error(ctx.db) {
+        if unknown || is_unresolved(target) {
             mark_blind(&sess, ret);
         }
         if use_target && !unknown && !(super::flow::is_java(ctx) && sess.unchecked_conversion()) {
@@ -1299,7 +1304,7 @@ fn solve_with<'db>(
         sess.var(*id)
             .and_then(|v| v.instantiation)
             .map(|t| close(db, &sess, &every_capture, t, &mut Closing::default()))
-            .filter(|t| !t.has_error(ctx.db) && sess.vars_in(db, *t).is_empty())
+            .filter(|t| !is_unresolved(*t) && sess.vars_in(db, *t).is_empty())
     };
     let mut types = Vec::with_capacity(ids.len());
     let mut informed = Vec::with_capacity(ids.len());
@@ -1308,7 +1313,7 @@ fn solve_with<'db>(
         let var = sess.var(*id);
         denotable.push(
             var.and_then(|v| v.instantiation)
-                .is_none_or(|t| is_denotable(db, &sess, t, &mut vec![*id])),
+                .is_none_or(|t| is_denotable(db, &sess, t)),
         );
         // Pure declared bounds (`DeclaredBound`, including pure declared-bound
         // transitivity and inter-variable `T :> U` from `U : T`) say nothing
@@ -1471,7 +1476,7 @@ fn kotlin_joint_evidence<'db>(
         let bounded = var.bounds.upper.iter().any(|bound| {
             bound.source == BoundSource::DeclaredBound
                 && session.is_ground(db, bound.ty)
-                && !bound.ty.has_error(db)
+                && !contains_unresolved_type(db, bound.ty)
                 && !(bound.ty.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
                     && bound.ty.nullability(db) == vlie_types::Nullability::Nullable)
         });
@@ -1507,7 +1512,7 @@ fn kotlin_joint_evidence<'db>(
                     continue;
                 }
                 if (bound.source == BoundSource::DeclaredBound && dependencies.is_empty())
-                    || bound.ty.has_error(db)
+                    || contains_unresolved_type(db, bound.ty)
                     || (dependencies.is_empty()
                         && super::call::type_contains_any_postponed(ctx, bound.ty))
                 {
@@ -1562,7 +1567,7 @@ fn extend_kotlin_joint_evidence<'db>(
                 continue;
             };
             let ty = solved.substitute(db, ty);
-            if ty.has_error(db) || !proof.vars_in(db, ty).is_empty() {
+            if contains_unresolved_type(db, ty) || !proof.vars_in(db, ty).is_empty() {
                 continue;
             }
             // Require a proper call-site bound supporting the chosen type.
@@ -1694,7 +1699,11 @@ fn join_argument<'db>(
                     return;
                 }
                 for (declared, own) in declared.iter().zip(&params) {
-                    if declared.has_error(ctx.db) {
+                    if if java {
+                        declared.has_error(ctx.db)
+                    } else {
+                        contains_unresolved_type(ctx.db, *declared)
+                    } {
                         continue;
                     }
                     constraints.push(if java {
@@ -1988,7 +1997,8 @@ fn fresh_vars<'db>(
         .collect();
     let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, owner, t, &var_tys);
-    if super::flow::is_java(ctx) {
+    let is_java = super::flow::is_java(ctx);
+    if is_java {
         for index in throws {
             if let Some(id) = ids.get(usize::from(*index)) {
                 sess.mark_throws(*id);
@@ -1999,10 +2009,13 @@ fn fresh_vars<'db>(
             .iter()
             .enumerate()
         {
-            if tp.is_reified
-                && let Some(&id) = ids.get(index)
-            {
-                sess.mark_reified(id);
+            if let Some(&id) = ids.get(index) {
+                if tp.is_reified {
+                    sess.mark_reified(id);
+                }
+                if tp.is_only_input_types {
+                    sess.mark_only_input_types(id);
+                }
             }
         }
     }
@@ -2016,7 +2029,13 @@ fn fresh_vars<'db>(
         let declared: Vec<Type<'db>> = declared
             .iter()
             .map(|b| to_vars(*b))
-            .filter(|b| !b.has_error(ctx.db))
+            .filter(|b| {
+                if is_java {
+                    !b.has_error(ctx.db)
+                } else {
+                    !contains_unresolved_type(ctx.db, *b)
+                }
+            })
             .collect();
         let initial = match sess.var(*id) {
             Some(var) => policy.initial_bounds(db, var, &declared),
@@ -2121,21 +2140,33 @@ fn join_call<'db>(
             );
             continue;
         }
-        let param = to_vars(as_function_type(ctx, *param, *arg));
+        let is_java = super::flow::is_java(ctx);
+        let arg_postponed = super::call::type_contains_any_postponed(ctx, *arg);
+        let mut param = to_vars(as_function_type(ctx, *param, *arg));
+        let pcla_pair =
+            !is_java && (arg_postponed || super::call::type_contains_any_postponed(ctx, param));
+        if pcla_pair {
+            param = super::pcla::translate_type(ctx, sess, param);
+        }
         // An argument with an unknown part still says what it can, as in the
         // enclosing call's own pairs: a callback whose echoed parameters were
         // dropped bounds the call's variables by its result.
-        if !ids.iter().any(|id| sess.mentions(db, param, *id))
+        if (!pcla_pair && !ids.iter().any(|id| sess.mentions(db, param, *id)))
             || matches!(arg.kind(db), TypeKind::Error)
-            || super::call::type_contains_any_postponed(ctx, *arg)
+            || (is_java && arg_postponed)
         {
             continue;
         }
-        let arg = if super::flow::is_java(ctx) {
+        let arg = if is_java {
             capture_java_argument(ctx, *arg, param, k)
         } else {
             let site = sess.next_joined_capture_site();
             capture_kotlin_argument(ctx, *arg, param, site)
+        };
+        let arg = if pcla_pair {
+            super::pcla::translate_type(ctx, sess, arg)
+        } else {
+            arg
         };
         let arg = lift_function_arg(ctx, param, arg);
         let arg = suspend_converted(ctx, param, arg);
@@ -2331,7 +2362,6 @@ fn is_denotable<'db>(
     db: &'db dyn vlie_salsa::Db,
     sess: &InferenceSession<'db>,
     t: Type<'db>,
-    _expanding: &mut Vec<InferVarId>,
 ) -> bool {
     let mut work = vec![t];
     let mut seen: rustc_hash::FxHashSet<Type<'db>> = rustc_hash::FxHashSet::default();
@@ -2749,7 +2779,12 @@ fn close<'db>(
                         }
                     }
                     TypeKind::Captured { .. } if closing.captures.contains(&t) => {
-                        results.push(kept.object);
+                        let result = if t.nullability(db) == vlie_types::Nullability::Nullable {
+                            kept.object.or_null(db)
+                        } else {
+                            kept.object
+                        };
+                        results.push(result);
                     }
                     TypeKind::Captured { upper, .. } => {
                         let upper = t.captured_upper(db).unwrap_or(*upper);
@@ -2918,8 +2953,13 @@ fn close<'db>(
                 closing.captures.pop();
                 closing.memos.pop();
                 let closed = results.pop().unwrap_or(kept.object);
-                closing.memo_insert(orig, closed);
-                results.push(closed);
+                let result = if orig.nullability(db) == vlie_types::Nullability::Nullable {
+                    closed.or_null(db)
+                } else {
+                    closed
+                };
+                closing.memo_insert(orig, result);
+                results.push(result);
             }
             CloseFrame::FinishApplied {
                 orig,
@@ -3078,10 +3118,9 @@ fn as_function_type<'db>(
             }
         }
     };
+    let arg_arity = usize::from(arg_has_receiver) + arg_params_len;
     match super::func::function_type(param, ctx) {
-        Some(sam)
-            if sam.receiver.is_some() == arg_has_receiver && sam.params.len() == arg_params_len =>
-        {
+        Some(sam) if usize::from(sam.receiver.is_some()) + sam.params.len() == arg_arity => {
             Type::new(
                 db,
                 TypeKind::Function {

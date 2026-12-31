@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_def::TypeRef;
 use vlie_hir::{Expr, ExprId, ReturnScope};
 use vlie_resolve::{ConventionName, ResolvedName};
@@ -17,7 +17,6 @@ use crate::infer::{Bound, BoundKind};
 use super::call::{substitute_type_params, type_arg_inner};
 use super::candidate::{Candidate, CandidateResult, Site, expression_body_result};
 use super::drive::{PostStep, Step, push_post};
-use super::entry::object_type;
 use super::expr::infer_expr;
 use super::flow::infer_pat;
 
@@ -112,7 +111,7 @@ pub(super) fn infer_method_ref_combine<'db>(
     let site = ctx
         .reference_sites
         .remove(&expr_id)
-        .filter(|site| resolved == Some(site.self_ty))
+        .filter(|site| resolved.is_none_or(|ty| ty == site.self_ty))
         .or_else(|| ReferenceSite::compute(ctx, expr_id, resolved));
     let Some(site) = site else {
         return ctx.error_ty();
@@ -128,8 +127,7 @@ pub(super) fn infer_method_ref_combine<'db>(
             .record_expr(r, InferTy::Resolved(site.self_ty));
     }
     let qualifier_ty = (!bound).then_some(site.qualifier);
-    if super::flow::is_java(ctx)
-        && method_name == "new"
+    if method_name == "new"
         && let Some(qualifier) = qualifier_ty
     {
         ctx.in_progress.type_ref_resolutions.insert(
@@ -184,7 +182,7 @@ pub(super) fn infer_method_ref_combine<'db>(
         .or_else(|| site.member_of_arity(sam_params.len(), None));
         // A Java reference with no declarable arity has no compile-time
         // declaration, so recovery must not supply one; it falls to J08010.
-        let recovery = if super::flow::is_java(ctx) && method_name != "new" && !declarable_arity {
+        let recovery = if method_name != "new" && !declarable_arity {
             None
         } else {
             arity_match
@@ -196,7 +194,7 @@ pub(super) fn infer_method_ref_combine<'db>(
             Declaration::Missing => recovery,
             Declaration::Ambiguous => None,
         };
-        if super::flow::is_java(ctx) && !bound && method_name != "new" {
+        if !bound && method_name != "new" {
             let raw = site.searches_raw_type(ctx, member_idx, &sam_params);
             ctx.in_progress
                 .raw_method_ref_qualifiers
@@ -244,14 +242,14 @@ pub(super) fn infer_method_ref_combine<'db>(
             // javac's referent signature is the selected member's own
             // parameter list (an unbound receiver is not a formal).
             // The member-of-arity recovery has no selected declaration.
-            if ctx.record_lowering_facts && selected && super::flow::is_java(ctx) {
+            if ctx.record_lowering_facts && selected {
                 let signature = if method_name == "new" {
                     constructor_ref_signature(ctx, owner_tid, member_idx, &sam_params)
                 } else {
                     let explicit = method_ref_type_args(ctx, expr_id);
                     let member_of =
                         (bound || site.self_ty != site.qualifier).then_some(site.qualifier);
-                    referenced_method(ctx, owner_tid, member_idx, &sam_params, member_of)
+                    referenced_method(ctx, owner_tid, member_idx, &sam_params, bound, member_of)
                         .filter(|method| {
                             method.declared_bounds.is_empty()
                                 || explicit.len() == method.declared_bounds.len()
@@ -336,8 +334,14 @@ pub(super) fn infer_method_ref_combine<'db>(
                     } else {
                         searched
                     };
-                    let mut method =
-                        referenced_method(ctx, owner_tid, member_idx, &sam_params, member_of)?;
+                    let mut method = referenced_method(
+                        ctx,
+                        owner_tid,
+                        member_idx,
+                        &sam_params,
+                        bound,
+                        member_of,
+                    )?;
                     if method.receiver.is_some() && site.self_ty != site.qualifier {
                         method.receiver = Some(site.self_ty);
                     }
@@ -348,8 +352,7 @@ pub(super) fn infer_method_ref_combine<'db>(
             // joins the enclosing invocation's solve (ADR-0652).
             match &referenced {
                 Some(m)
-                    if super::flow::is_java(ctx)
-                        && explicit.is_empty()
+                    if explicit.is_empty()
                         && ctx.call_arguments.contains(&expr_id)
                         && m.joins(ctx)
                         && !m.params.iter().chain([&m.ret]).any(|t| t.has_error(ctx.db)) =>
@@ -389,8 +392,7 @@ pub(super) fn infer_method_ref_combine<'db>(
         // 8.8.9), no member of the class, which a `new` reference with no
         // parameters denotes: the reference has its target's type (JLS
         // 15.13.2) whose result it creates.
-        if super::flow::is_java(ctx)
-            && method_name == "new"
+        if method_name == "new"
             && sam_params.is_empty()
             && member_signature(ctx, tid, method_name)
                 .is_some_and(|m| m.member_index.is_none() && m.params.is_empty())
@@ -404,10 +406,11 @@ pub(super) fn infer_method_ref_combine<'db>(
         // declaration. Reported only when every supertype of the qualifier
         // resolved and no method of the name is variable-arity, which can
         // take any longer list.
-        if super::flow::is_java(ctx)
-            && method_name != "new"
+        if method_name != "new"
             && !declarable_arity
             && let Some(qualifier) = qualifier_ty
+            && !qualifier.has_error(ctx.db)
+            && !expected_ty.has_error(ctx.db)
             && super::resolve::supertypes_fully_resolved(ctx, qualifier)
             && site.any_accessible
             && !site.any_variable_arity()
@@ -901,7 +904,7 @@ impl<'db> ReferenceSite<'db> {
     /// Whether the reference is exact (JLS 15.13.1): one accessible
     /// non-varargs method or constructor (with explicit type arguments if
     /// generic, and no raw qualifier).
-    pub(crate) fn is_exact(&self) -> bool {
+    fn is_exact(&self) -> bool {
         self.exact.is_some()
     }
 
@@ -922,7 +925,6 @@ impl<'db> ReferenceSite<'db> {
         ctx: &InferenceContext<'db>,
         params: &[Type<'db>],
     ) -> Declaration<'db> {
-        let java = super::flow::is_java(ctx);
         let is_static =
             |(owner, index): (TypeId<'db>, u32)| member_is_static_ref(ctx, owner, index);
         let is_accessible = |owner: TypeId<'db>, index: u32| {
@@ -954,7 +956,7 @@ impl<'db> ReferenceSite<'db> {
                          require_static: Option<bool>,
                          receiver: Option<Type<'db>>| {
             let arg_tys: Vec<InferTy<'db>> = args.iter().map(|t| InferTy::Resolved(*t)).collect();
-            java && super::overload::search_is_ambiguous(
+            super::overload::search_is_ambiguous(
                 ctx,
                 &candidates_of(require_static),
                 &arg_tys,
@@ -969,19 +971,15 @@ impl<'db> ReferenceSite<'db> {
                 return None;
             }
             let arg_tys: Vec<InferTy<'db>> = args.iter().map(|t| InferTy::Resolved(*t)).collect();
-            let selected = if java {
-                super::overload::select_best_candidate(
-                    ctx,
-                    &candidates,
-                    &arg_tys,
-                    &[],
-                    false,
-                    receiver,
-                    &[],
-                )
-            } else {
-                super::kotlin_call::select_reference(ctx, &candidates, args, receiver)
-            };
+            let selected = super::overload::select_best_candidate(
+                ctx,
+                &candidates,
+                &arg_tys,
+                &[],
+                false,
+                receiver,
+                &[],
+            );
             match selected? {
                 vlie_resolve::ResolvedName::Member {
                     owner,
@@ -997,7 +995,7 @@ impl<'db> ReferenceSite<'db> {
         };
         // A constructor's parameters take the arguments of a raw class from
         // the function type, so its qualifier substitutes nothing.
-        let receiver = (java && self.name != "new").then_some(self.qualifier);
+        let receiver = (self.name != "new").then_some(self.qualifier);
         if self.bound || self.name == "new" {
             if ambiguous(params, None, receiver) {
                 return Declaration::Ambiguous;
@@ -1010,13 +1008,7 @@ impl<'db> ReferenceSite<'db> {
             }
             return found(search(params, None, receiver));
         };
-        let second_receiver = java.then(|| self.second_search_type(ctx, first_param));
-        if !java {
-            return found(
-                search(params, Some(true), receiver)
-                    .or_else(|| search(rest, Some(false), second_receiver)),
-            );
-        }
+        let second_receiver = Some(self.second_search_type(ctx, first_param));
         let second_runs = self.second_search_runs(ctx, first_param);
         let second = |require_static: Option<bool>| {
             second_runs
@@ -1076,20 +1068,47 @@ impl<'db> ReferenceSite<'db> {
     /// otherwise.
     fn second_search_type(&self, ctx: &InferenceContext<'db>, first: Type<'db>) -> Type<'db> {
         let db = ctx.db;
-        let reaches = match first.kind(db) {
-            TypeKind::Applied { base, .. } if *base == self.tid => true,
-            TypeKind::Applied { .. } => crate::supertypes::parameterized_supertypes(
-                db, ctx.view, first,
-            )
-            .iter()
-            .any(|s| matches!(s.kind(db), TypeKind::Applied { base, .. } if *base == self.tid)),
-            _ => false,
-        };
-        if reaches && crate::supertypes::is_raw_class_type(db, ctx.view, self.qualifier) {
-            first
-        } else {
-            self.qualifier
+        if !crate::supertypes::is_raw_class_type(db, ctx.view, self.qualifier) {
+            return self.qualifier;
         }
+        let mut pending = vec![first];
+        let mut seen = FxHashSet::default();
+        while let Some(t) = pending.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            match t.kind(db) {
+                TypeKind::Applied { base, .. } if *base == self.tid => return t,
+                TypeKind::Applied { .. } => {
+                    if let Some(&sup) = crate::supertypes::parameterized_supertypes(
+                        db, ctx.view, t,
+                    )
+                    .iter()
+                    .find(|s| {
+                        matches!(s.kind(db), TypeKind::Applied { base, .. } if *base == self.tid)
+                    }) {
+                        return sup;
+                    }
+                }
+                TypeKind::Captured { upper, .. } => {
+                    pending.push(t.captured_upper(db).unwrap_or(*upper));
+                }
+                TypeKind::Intersection(parts) => {
+                    pending.extend(parts.iter().rev().copied());
+                }
+                TypeKind::TypeParam { owner, index }
+                    if super::resolve::rigid_type_param_owners(ctx).contains(owner) =>
+                {
+                    if let Some(bounds) = crate::declared_bounds::declared_bounds_as_written(
+                        db, ctx.view, *owner, *index,
+                    ) {
+                        pending.extend(bounds.into_iter().rev());
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.qualifier
     }
 }
 
@@ -1268,12 +1287,11 @@ pub(super) fn proper_may_be_subclass_of<'db>(
 ) -> bool {
     let db = ctx.db;
     let mut pending = vec![first];
-    let mut seen: Vec<Type<'db>> = Vec::new();
+    let mut seen: FxHashSet<Type<'db>> = FxHashSet::default();
     while let Some(t) = pending.pop() {
-        if seen.contains(&t) {
+        if !seen.insert(t) {
             continue;
         }
-        seen.push(t);
         let reaches = match t.kind(db) {
             TypeKind::Captured { upper, .. } => {
                 pending.push(t.captured_upper(db).unwrap_or(*upper));
@@ -1290,8 +1308,7 @@ pub(super) fn proper_may_be_subclass_of<'db>(
                     db, ctx.view, *owner, *index,
                 ) {
                     Some(bounds) if bounds.is_empty() => {
-                        vlie_def::resolve_type_id_from(db, ctx.file, "java.lang", "Object")
-                            == Some(class)
+                        class.is(db, vlie_salsa::WellKnownType::JavaLangObject)
                     }
                     Some(bounds) => {
                         pending.extend(bounds);
@@ -1388,26 +1405,6 @@ pub(super) fn exact_method_ref_params<'db>(
     reference_site(ctx, expr_id)?.exact.as_ref()?.params.clone()
 }
 
-/// Whether `ty` is a raw type or a non-static member type of a raw type
-/// (JLS 15.13.1).
-fn is_raw_or_nested_in_raw<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    view: vlie_def::ClassViewKey<'db>,
-    mut ty: Type<'db>,
-) -> bool {
-    loop {
-        if crate::supertypes::is_raw_class_type(db, view, ty) {
-            return true;
-        }
-        match ty.kind(db) {
-            TypeKind::Applied {
-                outer: Some(outer), ..
-            } => ty = *outer,
-            _ => return false,
-        }
-    }
-}
-
 /// The one constructor of the reference `expr_id` (`ClassType::[TypeArgs]new`)
 /// when it is exact (JLS 15.13.1): `qualifier`, of concrete class `tid`, is
 /// neither raw nor a non-static member type of a raw type, and `tid` has
@@ -1434,7 +1431,7 @@ fn exact_constructor<'db>(
     {
         return None;
     }
-    if super::flow::is_java(ctx) && is_raw_or_nested_in_raw(db, ctx.view, qualifier) {
+    if super::flow::is_java(ctx) && crate::supertypes::is_raw_class_type(db, ctx.view, qualifier) {
         return None;
     }
     let result = concrete(ctx, qualifier).then_some(qualifier);
@@ -1630,102 +1627,136 @@ fn method_ref_candidates<'db>(
                 .map(move |member_index| (owner, member_index))
         })
         .collect();
-    found
-        .iter()
-        .filter(|&&candidate| !overridden_in(ctx, tid, candidate, &found))
-        .map(
-            |&(owner, member_index)| vlie_resolve::ResolvedName::Member {
+    if found.len() <= 1 {
+        return found
+            .into_iter()
+            .map(|(owner, member_index)| vlie_resolve::ResolvedName::Member {
                 owner,
                 member_index,
-            },
-        )
+            })
+            .collect();
+    }
+    let mut supertypes_by_owner: FxHashMap<TypeId<'db>, FxHashSet<TypeId<'db>>> =
+        FxHashMap::default();
+    let mut interface_by_owner: FxHashMap<TypeId<'db>, bool> = FxHashMap::default();
+    for &(owner, _) in &found {
+        interface_by_owner.entry(owner).or_insert_with(|| {
+            matches!(
+                ctx.type_decl(owner).kind(ctx.db),
+                vlie_def::DeclKind::Interface
+                    | vlie_def::DeclKind::FunInterface
+                    | vlie_def::DeclKind::AnnotationDecl
+            )
+        });
+        supertypes_by_owner.entry(owner).or_insert_with(|| {
+            let sub_ty = Type::new(
+                ctx.db,
+                TypeKind::Applied {
+                    base: owner,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            );
+            crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, sub_ty)
+                .iter()
+                .filter_map(|s| match s.kind(ctx.db) {
+                    TypeKind::Applied { base, .. } => Some(*base),
+                    _ => None,
+                })
+                .collect()
+        });
+    }
+    let candidates: Vec<CandidateOverrideInfo<'db>> = found
+        .into_iter()
+        .map(|(owner, index)| {
+            let member = ctx.type_decl(owner).member(ctx.db, index);
+            let is_static = member
+                .as_ref()
+                .is_none_or(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC));
+            let is_concrete_instance = member.as_ref().is_some_and(|m| {
+                !m.modifiers.contains(vlie_def::Modifiers::STATIC)
+                    && !m.modifiers.contains(vlie_def::Modifiers::ABSTRACT)
+            });
+            let is_interface = interface_by_owner.get(&owner).copied().unwrap_or(false);
+            let erasures = (!is_static).then(|| {
+                crate::member_parameters::erased_parameter_names(
+                    ctx.db, ctx.view, tid, owner, index,
+                )
+            });
+            CandidateOverrideInfo {
+                owner,
+                index,
+                is_static,
+                is_concrete_instance,
+                is_interface,
+                erasures: erasures.flatten(),
+            }
+        })
+        .collect();
+    candidates
+        .iter()
+        .filter(|candidate| !overridden_in(candidate, &candidates, &supertypes_by_owner))
+        .map(|candidate| vlie_resolve::ResolvedName::Member {
+            owner: candidate.owner,
+            member_index: candidate.index,
+        })
         .collect()
 }
 
-/// Whether the instance method `method` is overridden by another of `found`,
+/// Precomputed override metadata for one method-reference candidate.
+struct CandidateOverrideInfo<'db> {
+    owner: TypeId<'db>,
+    index: u32,
+    is_static: bool,
+    is_concrete_instance: bool,
+    is_interface: bool,
+    erasures: Option<Box<[String]>>,
+}
+
+/// Whether the instance method `candidate` is overridden by another of `found`,
 /// declared by a subtype of its owner, whose parameters have the same
 /// erasures as members of `tid`: an overridden method is no member of `tid`
 /// (JLS 8.4.8, 9.4.1), so `ClassType::getSymbol` denotes `ClassType`'s
 /// abstract redeclaration and not the superinterface's default it overrides,
 /// as javac's `Resolve.findMethod` skips an overridden method.
 fn overridden_in<'db>(
-    ctx: &InferenceContext<'db>,
-    tid: TypeId<'db>,
-    (owner, index): (TypeId<'db>, u32),
-    found: &[(TypeId<'db>, u32)],
+    candidate: &CandidateOverrideInfo<'db>,
+    found: &[CandidateOverrideInfo<'db>],
+    supertypes_by_owner: &FxHashMap<TypeId<'db>, FxHashSet<TypeId<'db>>>,
 ) -> bool {
-    let is_static = |owner: TypeId<'db>, index: u32| {
-        ctx.type_decl(owner)
-            .member(ctx.db, index)
-            .is_none_or(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC))
-    };
-    let is_interface = |t: TypeId<'db>| {
-        matches!(
-            ctx.type_decl(t).kind(ctx.db),
-            vlie_def::DeclKind::Interface
-                | vlie_def::DeclKind::FunInterface
-                | vlie_def::DeclKind::AnnotationDecl
-        )
-    };
-    let is_concrete_instance = |owner: TypeId<'db>, index: u32| {
-        ctx.type_decl(owner).member(ctx.db, index).is_some_and(|m| {
-            !m.modifiers.contains(vlie_def::Modifiers::STATIC)
-                && !m.modifiers.contains(vlie_def::Modifiers::ABSTRACT)
-        })
-    };
-    if is_static(owner, index) {
+    if candidate.is_static {
         return false;
     }
-    let erasures = |owner, index| {
-        crate::member_parameters::erased_parameter_names(ctx.db, ctx.view, tid, owner, index)
-    };
-    let Some(own) = erasures(owner, index) else {
+    let Some(own) = candidate.erasures.as_deref() else {
         return false;
     };
     let overridden_by_subtype = |target_owner: TypeId<'db>| {
-        found.iter().any(|&(sub, sub_index)| {
-            sub != target_owner
-                && !is_static(sub, sub_index)
-                && is_proper_supertype_of(ctx, target_owner, sub)
-                && erasures(sub, sub_index).is_some_and(|e| e == own)
+        found.iter().any(|sub| {
+            sub.owner != target_owner
+                && !sub.is_static
+                && supertypes_by_owner
+                    .get(&sub.owner)
+                    .is_some_and(|sups| sups.contains(&target_owner))
+                && sub.erasures.as_deref() == Some(own)
         })
     };
-    if overridden_by_subtype(owner) {
+    if overridden_by_subtype(candidate.owner) {
         return true;
     }
     // JLS 8.4.8: a concrete superclass method overrides any superinterface
     // method with the same erased signature in `tid`, unless a closer subclass
     // method overrides that superclass method (BUG-1002).
-    if is_interface(owner) {
-        return found.iter().any(|&(sub, sub_index)| {
-            sub != owner
-                && !is_interface(sub)
-                && is_concrete_instance(sub, sub_index)
-                && erasures(sub, sub_index).is_some_and(|e| e == own)
-                && !overridden_by_subtype(sub)
+    if candidate.is_interface {
+        return found.iter().any(|sub| {
+            sub.owner != candidate.owner
+                && !sub.is_interface
+                && sub.is_concrete_instance
+                && sub.erasures.as_deref() == Some(own)
+                && !overridden_by_subtype(sub.owner)
         });
     }
     false
-}
-
-/// Whether `sup` is among the supertypes of `sub`, which is not `sup`.
-fn is_proper_supertype_of<'db>(
-    ctx: &InferenceContext<'db>,
-    sup: TypeId<'db>,
-    sub: TypeId<'db>,
-) -> bool {
-    let sub_ty = Type::new(
-        ctx.db,
-        TypeKind::Applied {
-            base: sub,
-            args: Box::new([]),
-            outer: None,
-        },
-        Nullability::NotNull,
-    );
-    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, sub_ty)
-        .iter()
-        .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == sup))
 }
 
 /// The indices of `tid`'s own members named `method_name` (constructors for
@@ -1849,6 +1880,7 @@ fn reference_members<'db>(
         _ => return None,
     };
     let mut candidates = Vec::new();
+    let mut seen_members: FxHashSet<(TypeId<'db>, u32)> = FxHashSet::default();
     let mut contributing = Vec::new();
     for &part in &bounds {
         let TypeKind::Applied { base, .. } = part.kind(ctx.db) else {
@@ -1857,7 +1889,14 @@ fn reference_members<'db>(
         let before = candidates.len();
         for candidate in method_ref_candidates(ctx, *base, name) {
             // A shared ancestor contributes its declaration only once.
-            if !candidates.contains(&candidate) {
+            let is_new = match candidate {
+                ResolvedName::Member {
+                    owner,
+                    member_index,
+                } => seen_members.insert((owner, member_index)),
+                _ => !candidates.contains(&candidate),
+            };
+            if is_new {
                 candidates.push(candidate);
             }
         }
@@ -1908,6 +1947,7 @@ fn owner_chain<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Vec<TypeId
     );
     // Java sees one class for the parts of a Kotlin multi-file facade.
     let mut chain = vlie_def::source_facade_parts(ctx.db, tid);
+    let mut seen: FxHashSet<TypeId<'db>> = chain.iter().copied().collect();
     // A class reached along two paths, as `Object` is through a superclass
     // and through an interface, is one owner, so each of its methods is one
     // member of `tid` and a reference to it stays exact (JLS 15.13.1).
@@ -1915,7 +1955,7 @@ fn owner_chain<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Vec<TypeId
         crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_ty).iter()
     {
         if let TypeKind::Applied { base, .. } = super_ty.kind(ctx.db)
-            && !chain.contains(base)
+            && seen.insert(*base)
         {
             chain.push(*base);
         }
@@ -1991,15 +2031,11 @@ fn member_class_args<'db>(
             .find(is_owner)
     });
     match applied.map(|a| a.kind(ctx.db).clone()) {
-        Some(TypeKind::Applied { args, .. }) if super::flow::is_java(ctx) => {
+        Some(TypeKind::Applied { args, .. }) => {
             // A wildcard receiver gives a member its declared capture bound
             // (JLS 5.1.10, 15.13.1), not an unconditional Object.
             super::resolve::type_args_as_solved(ctx, owner, &args)
         }
-        Some(TypeKind::Applied { args, .. }) => args
-            .iter()
-            .map(|a| type_arg_inner(a).unwrap_or_else(|| object_type(ctx.db, ctx.view)))
-            .collect(),
         _ => Vec::new(),
     }
 }
@@ -2033,6 +2069,7 @@ fn referenced_method<'db>(
     owner_tid: TypeId<'db>,
     member_idx: u32,
     sam_params: &[Type<'db>],
+    bound: bool,
     member_of: Option<Type<'db>>,
 ) -> Option<ReferencedMethod<'db>> {
     let name = ResolvedName::Member {
@@ -2074,12 +2111,13 @@ fn referenced_method<'db>(
         .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC));
     // An unbound instance reference converts to a SAM whose first parameter
     // is the receiver, so the declared parameters line up with the tail.
-    let unbound_instance = !is_static && sam_params.len() == declared.params.len() + 1;
-    let actuals: &[Type<'db>] = if unbound_instance {
-        &sam_params[1..]
+    let (unbound_receiver, actuals) = if !bound && !is_static {
+        let (&first, rest) = sam_params.split_first()?;
+        (Some(member_of.unwrap_or(first)), rest)
     } else {
-        sam_params
+        (None, sam_params)
     };
+    let unbound_instance = unbound_receiver.is_some();
     if !arity_admits(declared.params.len(), declared.varargs, actuals.len()) {
         return None;
     }
@@ -2087,9 +2125,7 @@ fn referenced_method<'db>(
     // is a member of; with nothing to give them, they stay unknown, as
     // `Error`.
     let receiver = member_receiver(!is_static, unbound_instance, member_of, sam_params);
-    if super::flow::is_java(ctx)
-        && receiver.is_some_and(|recv| super::overload::member_of_raw_type(ctx, owner_tid, recv))
-    {
+    if receiver.is_some_and(|recv| super::overload::member_of_raw_type(ctx, owner_tid, recv)) {
         let erase = |ty| super::overload::erasure(ctx, ty);
         let params = declared.params.into_iter().map(erase).collect();
         return Some(ReferencedMethod {
@@ -2097,7 +2133,7 @@ fn referenced_method<'db>(
             declared_bounds: Vec::new(),
             params: invoked_params(ctx, params, declared.varargs, actuals)?,
             ret: erase(declared.result.read(ctx)),
-            receiver: unbound_instance.then(|| member_of.unwrap_or(sam_params[0])),
+            receiver: unbound_receiver,
         });
     }
     let cls_solved = member_class_args(ctx, owner_tid, receiver);
@@ -2130,7 +2166,7 @@ fn referenced_method<'db>(
         declared_bounds,
         params: invoked_params(ctx, params, declared.varargs, actuals)?,
         ret: substitute(declared.result.read(ctx)),
-        receiver: unbound_instance.then(|| member_of.unwrap_or(sam_params[0])),
+        receiver: unbound_receiver,
     })
 }
 
@@ -2240,7 +2276,7 @@ impl<'db> ReferencedMethod<'db> {
 /// Whether a method of `declared` parameters, the last a variable-arity one
 /// when `variable_arity`, can take `actuals` arguments (JLS 15.12.2.1).
 fn arity_admits(declared: usize, variable_arity: bool, actuals: usize) -> bool {
-    actuals == declared || (variable_arity && actuals + 1 >= declared)
+    actuals == declared || (variable_arity && actuals >= declared.saturating_sub(1))
 }
 
 /// The parameter types a method reference's method is invoked with for the
@@ -2316,9 +2352,8 @@ fn referenced_params<'db>(
 /// return type of the constructor resolution chose, and makes it compatible
 /// with the function type's return, inference variables included.
 ///
-/// `None` for a local class's constructor, a constructor with type
-/// parameters of its own, or a parameter count the function type doesn't
-/// match.
+/// `None` for a constructor with type parameters of its own, an unknown
+/// origin, or a parameter count the function type doesn't match.
 fn constructor_ref_signature<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
@@ -2330,17 +2365,14 @@ fn constructor_ref_signature<'db>(
     let names_owned: Vec<(String, u16)> = class_params
         .iter()
         .enumerate()
-        .map(|(i, tp)| (tp.name.to_string(), i as u16))
+        .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.to_string(), idx)))
         .collect();
     let names: Vec<(&str, u16)> = names_owned.iter().map(|(s, i)| (s.as_str(), *i)).collect();
-    // The class's type parameters stand as placeholders of their own owner,
-    // as a diamond's do (`solve_diamond`).
-    let class_path = tid.fqn(db).class_path[0].to_string();
-    let cls_owner = TypeId::new(
-        db,
-        DeclOrigin::Error,
-        vlie_salsa::FqName::from_segments("<ctor-subst>", &[class_path.as_str()]),
-    );
+    // The class's type parameters stand as placeholders under the
+    // constructor's own canonical owner so they stay distinct from any rigid
+    // enclosing type parameter of `tid` during inference.
+    let cls_owner =
+        vlie_hir::method_type_param_owner_in_view(db, ctx.view, tid, member_idx).unwrap_or(tid);
     let no_names: &[(&str, u16)] = &[];
     let (fim, refs, bounds, vararg, in_class) = match tid.origin(db) {
         DeclOrigin::Source(file) => {
@@ -2379,10 +2411,7 @@ fn constructor_ref_signature<'db>(
             }
             (
                 ctx.file_import_map.clone(),
-                (!super::flow::is_java(ctx))
-                    .then(|| decl.kotlin_value_parameters(member_idx))
-                    .flatten()
-                    .unwrap_or_else(|| decl.member_param_type_refs(db, member_idx).to_vec()),
+                decl.member_param_type_refs(db, member_idx).to_vec(),
                 decl.type_params(db)
                     .iter()
                     .map(|tp| tp.bounds.to_vec())
@@ -2575,7 +2604,7 @@ fn member_signature_direct<'db>(
         vlie_hir::class_type_params(ctx.db, ctx.view, tid)
             .iter()
             .enumerate()
-            .map(|(i, tp)| (tp.name.to_string(), i as u16))
+            .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.to_string(), idx)))
             .collect();
     let cls_param_names: Vec<(&str, u16)> = cls_param_names_owned
         .iter()
@@ -2671,11 +2700,11 @@ fn member_signature_direct<'db>(
             .iter()
             .find(|m| matches!(m.kind, MemberDeclKind::Constructor { .. }))?
             .clone();
-        let param_refs = (!super::flow::is_java(ctx))
-            .then(|| decl.kotlin_value_parameters(m.member_index))
-            .flatten()
-            .unwrap_or_else(|| decl.member_param_type_refs(ctx.db, m.member_index).to_vec());
-        let params: Vec<Type<'db>> = param_refs.iter().map(resolve_ref).collect();
+        let params: Vec<Type<'db>> = decl
+            .member_param_type_refs(ctx.db, m.member_index)
+            .iter()
+            .map(resolve_ref)
+            .collect();
         return Some((
             params,
             CandidateResult::declared(constructor_ref_result(ctx, tid)),
@@ -2692,15 +2721,12 @@ fn member_signature_direct<'db>(
         .iter()
         .find(|m| matches!(m.kind, MemberDeclKind::Method { .. }))?
         .clone();
-    let param_refs = (!super::flow::is_java(ctx))
-        .then(|| decl.kotlin_value_parameters(m.member_index))
-        .flatten()
-        .unwrap_or_else(|| decl.member_param_type_refs(ctx.db, m.member_index).to_vec());
-    let params: Vec<Type<'db>> = param_refs.iter().map(resolve_ref).collect();
-    let ret_ref = (!super::flow::is_java(ctx))
-        .then(|| decl.kotlin_return_type(m.member_index))
-        .flatten()
-        .or_else(|| decl.member_type_ref(ctx.db, m.member_index));
+    let params: Vec<Type<'db>> = decl
+        .member_param_type_refs(ctx.db, m.member_index)
+        .iter()
+        .map(resolve_ref)
+        .collect();
+    let ret_ref = decl.member_type_ref(ctx.db, m.member_index);
     let ret = bytecode_member_result(ctx.db, ret_ref, |r| resolve_ref(&r));
     let is_static = m.modifiers.contains(vlie_def::Modifiers::STATIC);
     let result = CandidateResult::declared(ret);
@@ -2709,9 +2735,6 @@ fn member_signature_direct<'db>(
 
 // ── Lambda inference ─────────────────────────────────────────────────────
 
-/// Infer a lambda body while tracking lambda nesting, so `return` statements
-/// inside it are not checked against the enclosing method's return type
-/// (a `return` in a lambda returns from the lambda).
 /// The type a lambda's result has where it informs a variable of the
 /// function type's result: a numeric literal's standalone type, `int` for
 /// Java's `p -> 1` (JLS 15.28) and `Int` for Kotlin's `{ p: Int -> 1 }`,
@@ -3299,6 +3322,9 @@ pub(super) fn record_local_lambda_return<'db>(
     Some(owner)
 }
 
+/// Infer a lambda body while tracking lambda nesting, so `return` statements
+/// inside it are not checked against the enclosing method's return type
+/// (a `return` in a lambda returns from the lambda).
 fn infer_lambda_body<'db>(
     ctx: &mut InferenceContext<'db>,
     lambda: ExprId<'db>,
@@ -3329,22 +3355,13 @@ fn infer_lambda_body<'db>(
 /// `T` fell back to its own bound-derived value instead of the tuple type,
 /// contradicting the `seed` argument's own binding (J10002).
 ///
-/// Deliberately narrow: every reachable `return`'s value (mirroring
-/// `collect_reachable_returns`'s scoping — stopping at a nested lambda's own
-/// body) must already be *exactly* the same resolved type (`==` on `Type`,
-/// which is a cheap interned-value comparison, not a subtype walk) — not
-/// merely a least-upper-bound of possibly-divergent branches. A LUB-based
-/// version of this fix regressed rxjava (+34 new J10002 on a corpus already
-/// dominated by a large pre-existing, unrelated regression — see
-/// `project_327_rxjava_ej1002_regression_post_redesign`): synthesizing a
-/// *guessed* common supertype across genuinely different-shaped branches
-/// created a new, real constraint where `Unit`'s silence had never created
-/// one before, and unlike here, that guess was not always right. Requiring
-/// exact agreement only ever adds information that every branch already
-/// independently confirms, so it cannot introduce a wrong bound the way a
-/// LUB guess can.
+/// Collects every reachable `return` value (stopping at nested lambdas),
+/// ignores `null` when non-null results are present, and returns the common
+/// resolved type (with nullability stripped, directly or after boxing
+/// primitives). When all results are non-poly, error-free reference types
+/// that differ, computes their JLS least upper bound (`jls_lub`).
 ///
-/// A body with no `return Expression;` at all has no agreement to reach and is
+/// A body with no `return Expression;` at all has no result to join and is
 /// [`lambda_block_divergent_type`]'s case — `Unit` is the right answer there
 /// only when the body can complete normally.
 fn lambda_block_return_value_type<'db>(
@@ -3489,7 +3506,7 @@ fn agreed_return_type<'db>(
 /// non-null `Never` — the signal `flow::is_never` reads to decide an `if`/`else`
 /// arm diverges. A block with a tail expression has a value already and never
 /// reaches here.
-pub(super) fn lambda_block_divergent_type<'db>(
+fn lambda_block_divergent_type<'db>(
     ctx: &InferenceContext<'db>,
     body: ExprId<'db>,
 ) -> Option<InferTy<'db>> {
@@ -3497,14 +3514,6 @@ pub(super) fn lambda_block_divergent_type<'db>(
         .then(|| InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)))
 }
 
-/// Every `return`'s *value* expression reachable from `root` without
-/// crossing into a nested lambda's own body — see
-/// [`lambda_block_return_value_type`]'s doc comment for why this walk exists,
-/// and `collect_reachable_returns` (`walk/overload.rs`) for the identical
-/// traversal shape it mirrors.
-/// Sets `saw_valueless_return` when it passes a bare `return;`, which decides
-/// nothing about the value type but does decide, per JLS §15.27.2, that the
-/// body is void-compatible rather than value-compatible.
 /// The result expressions of a Java lambda whose body is `body` (JLS
 /// 15.27.2): an expression body itself, or the value of each `return` of a
 /// value-compatible block body. `None` for a block with no `return` value or
@@ -3522,6 +3531,14 @@ pub(super) fn lambda_result_expressions<'db>(
     (!values.is_empty() && !saw_valueless_return).then_some(values)
 }
 
+/// Every `return`'s *value* expression reachable from `root` without
+/// crossing into a nested lambda's own body — see
+/// [`lambda_block_return_value_type`]'s doc comment for why this walk exists,
+/// and `collect_reachable_returns` (`walk/overload.rs`) for the identical
+/// traversal shape it mirrors.
+/// Sets `saw_valueless_return` when it passes a bare `return;`, which decides
+/// nothing about the value type but does decide, per JLS §15.27.2, that the
+/// body is void-compatible rather than value-compatible.
 fn collect_reachable_return_values<'db>(
     ctx: &InferenceContext<'db>,
     root: ExprId<'db>,
@@ -3687,8 +3704,9 @@ pub(super) fn schedule_lambda<'db>(
     // position postponed binding against once the body finishes (see
     // `record_lambda_return_postponed_bindings`'s own doc comment). A plain
     // no-op whenever that expected return doesn't itself carry a
-    // `Postponed` marker anywhere in its structure — recorded regardless of
-    // which case ends up handling this lambda.
+    // `TypeKind::InferVar` (`BuilderReceiver`) variable anywhere in its
+    // structure — recorded regardless of which case ends up handling this
+    // lambda.
     let expected_ret_for_postponed = expected_fn
         .as_ref()
         .and_then(|(_, _, ret, _)| *ret)
@@ -3879,7 +3897,7 @@ pub(super) fn schedule_lambda<'db>(
                         receiver: expected_recv,
                         params: sam_params.into_boxed_slice(),
                         ret: sam_ret,
-                        suspend: false,
+                        suspend,
                     },
                     vlie_types::Nullability::NotNull,
                 );
@@ -3958,7 +3976,6 @@ pub(super) fn post_lambda<'db>(
     expr_id: ExprId<'db>,
     body: ExprId<'db>,
 ) {
-    ctx.lambda_depth -= 1;
     // Lambdas nest, and each one's body completes before its enclosing
     // lambda's, so the top frame is this lambda's: `schedule_lambda` pushed
     // it with the post step that runs here.
@@ -3974,6 +3991,7 @@ pub(super) fn post_lambda<'db>(
     let Some((_, frame)) = popped else {
         return;
     };
+    ctx.lambda_depth = ctx.lambda_depth.saturating_sub(1);
     let body_ty = lambda_block_return_value_type(ctx, body).unwrap_or(effective_body_ty);
     let ty = match frame {
         LambdaFrame::Explicit {
@@ -4095,16 +4113,17 @@ pub(super) fn check_java_lambda_congruence<'db>(ctx: &mut InferenceContext<'db>)
     if sites.is_empty() {
         return;
     }
-    for i in before..ctx.in_progress.diagnostics.len() {
-        let d = &ctx.in_progress.diagnostics[i];
+    for d in &mut ctx.in_progress.diagnostics[before..] {
         if !LAMBDA_BODY_KINDS.contains(&d.kind) {
             continue;
         }
         if let Some((_, at)) = sites
             .iter()
-            .find(|(range, _)| range.contains_range(d.range))
+            .filter(|(range, _)| range.contains_range(d.range))
+            .min_by_key(|(range, at)| (range.len(), range.start(), *at))
+            && *at != d.range.start()
         {
-            ctx.in_progress.diagnostics[i] = d.clone().with_reported_at(*at);
+            d.context.get_or_insert_default().reported_at = Some(*at);
         }
     }
 }
@@ -4194,14 +4213,20 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             if unsolved {
                 continue;
             }
+            let mut reported_lone = false;
             for &(ret, value) in &returns {
                 match (void_target, value) {
                     (true, Some(v)) if lone && matches!(ctx.bwsm.body.exprs[v], Expr::Missing) => {}
-                    (true, Some(_)) if lone => report(
-                        ctx,
-                        lambda,
-                        vlie_common::DiagnosticKind::LambdaReturnsValueForVoid,
-                    ),
+                    (true, Some(_)) if lone => {
+                        if !reported_lone {
+                            reported_lone = true;
+                            report(
+                                ctx,
+                                lambda,
+                                vlie_common::DiagnosticKind::LambdaReturnsValueForVoid,
+                            );
+                        }
+                    }
                     (true, Some(v)) => {
                         // A value recovery left out has no text of its own.
                         let range = Some(ctx.expr_diagnostic_range(v))
@@ -4222,12 +4247,22 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
                         ctx.in_progress.diagnostics.push(diagnostic);
                     }
                     (false, None) => {
-                        let at = if lone { lambda } else { ret };
-                        report(
-                            ctx,
-                            at,
-                            vlie_common::DiagnosticKind::LambdaMissingReturnValue,
-                        );
+                        if lone {
+                            if !reported_lone {
+                                reported_lone = true;
+                                report(
+                                    ctx,
+                                    lambda,
+                                    vlie_common::DiagnosticKind::LambdaMissingReturnValue,
+                                );
+                            }
+                        } else {
+                            report(
+                                ctx,
+                                ret,
+                                vlie_common::DiagnosticKind::LambdaMissingReturnValue,
+                            );
+                        }
                     }
                     (false, Some(v)) => {
                         let value_ty = ctx.expr_ty(v);
@@ -4246,9 +4281,8 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             // one is expected (`Attr.checkLambdaCompatible`). A lone
             // candidate's lambda is reported once, whatever its body lacks.
             let argument = lambda_is_argument(ctx, lambda);
-            let reported = lone && returns.iter().any(|(_, v)| v.is_none());
             if !void_target
-                && !reported
+                && !reported_lone
                 && (lone || !argument)
                 && lambda_block_ends_alive(ctx, body)
             {
@@ -4267,12 +4301,9 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
         let body_ty = ctx.expr_ty(body);
         let body_is_void = matches!(&body_ty, InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, ctx.view, *t));
         if void_target {
-            // A missing body passes as a statement: javac counts an erroneous
-            // expression as one (`TreeInfo.isExpressionStatement`).
             let statement = matches!(
                 ctx.bwsm.body.exprs[body],
-                Expr::Missing
-                    | Expr::Call { .. }
+                Expr::Call { .. }
                     | Expr::New { .. }
                     | Expr::NewAnonymous { .. }
                     | Expr::Assign { .. }
@@ -4389,7 +4420,13 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
     let resolved = current.map(|ty| ctx.table.shallow_resolve(ty));
 
     let expr = ctx.bwsm.body.exprs[expr_id].clone();
-    let Expr::Lambda { params, body, .. } = expr else {
+    let Expr::Lambda {
+        params,
+        param_types,
+        body,
+        ..
+    } = expr
+    else {
         return;
     };
 
@@ -4434,9 +4471,18 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
         _ => None,
     });
 
-    let Some((target_recv, fn_params, fn_ret, target_suspend, sam_target)) = fn_target else {
+    let Some((target_recv, mut fn_params, fn_ret, target_suspend, sam_target)) = fn_target else {
         return;
     };
+
+    let at = ctx.expr_position(expr_id);
+    for (idx, pty) in fn_params.iter_mut().enumerate() {
+        if let Some(Some(tr)) = param_types.get(idx)
+            && !tr.is_var()
+        {
+            *pty = super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at);
+        }
+    }
 
     let effective_recv = written_receiver(ctx, expr_id).or(target_recv);
     let literal = !is_java && !ctx.bwsm.is_function_expression(expr_id);
@@ -4460,6 +4506,11 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
     ctx.pop_return_target();
     ctx.pop_expected();
     let body_ty = lambda_block_return_value_type(ctx, body).unwrap_or(raw_body_ty);
+    let body_ty = match body_ty {
+        InferTy::Resolved(_) | InferTy::Var(_) => body_ty,
+        literal if is_java => standalone_result(ctx, literal),
+        literal => InferTy::Resolved(kotlin_literal_result(ctx, literal, Some(fn_ret))),
+    };
 
     // Case C's own return-position postponed recording (see
     // `record_lambda_return_postponed_bindings`'s doc comment) — Cases A/B
@@ -4482,7 +4533,8 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
         _ => {
             let ret_ty = match body_ty {
                 InferTy::Resolved(t)
-                    if !uses_contextual_function_result(ctx, expr_id, fn_ret, t) =>
+                    if !coerces_to_unit(ctx, expr_id, fn_ret)
+                        && !uses_contextual_function_result(ctx, expr_id, fn_ret, t) =>
                 {
                     t
                 }
@@ -4552,20 +4604,127 @@ fn forget_lambda_body<'db>(
     lambda: ExprId<'db>,
     body: ExprId<'db>,
 ) {
-    use vlie_hir::{HirNode, each_child};
+    use vlie_hir::{HirNode, Pat, PatId, Stmt, TypeRefSource, each_child};
     let range = ctx.expr_range(lambda);
     ctx.in_progress
         .diagnostics
         .retain(|d| !range.contains_range(d.range));
+    let mut body_exprs: FxHashSet<ExprId<'db>> = FxHashSet::default();
+    let mut pat_work: Vec<PatId<'db>> = Vec::new();
     let mut work = vec![HirNode::Expr(body)];
     while let Some(node) = work.pop() {
-        if let HirNode::Expr(id) = node {
-            ctx.in_progress.expr_tys.remove(id);
-            ctx.lambda_targets.remove(&id);
-            ctx.attributed_lambdas.remove(&id);
-            ctx.nested_calls.remove(&id);
+        match node {
+            HirNode::Stmt(stmt_id) => {
+                if let Stmt::Let { pat, .. } = ctx.bwsm.body.stmts[stmt_id] {
+                    pat_work.push(pat);
+                }
+            }
+            HirNode::Expr(id) => {
+                body_exprs.insert(id);
+                ctx.in_progress.expr_tys.remove(id);
+                ctx.in_progress.call_resolutions.remove(id);
+                ctx.in_progress.path_resolutions.remove(id);
+                ctx.in_progress.field_resolutions.remove(id);
+                ctx.in_progress.method_ref_resolutions.remove(id);
+                ctx.in_progress.constructor_resolutions.remove(&id);
+                ctx.in_progress.method_type_args.remove(&id);
+                ctx.in_progress.call_candidates.remove(&id);
+                ctx.in_progress.invocations.remove(&id);
+                ctx.in_progress.assignment_targets.remove(&id);
+                ctx.in_progress.raw_method_ref_qualifiers.remove(&id);
+                ctx.in_progress.type_names.remove(&id);
+                ctx.in_progress.self_recursive_calls.remove(&id);
+                ctx.lambda_targets.remove(&id);
+                ctx.attributed_lambdas.remove(&id);
+                ctx.nested_calls.remove(&id);
+                ctx.reference_sites.remove(&id);
+                ctx.nested_method_refs.remove(&id);
+                ctx.inferred_invocations.remove(&id);
+                ctx.unchecked_checked_args.remove(&id);
+                ctx.unchecked_reduction_invocations.remove(&id);
+                ctx.propagated_invocations.remove(&id);
+                ctx.invocation_lambda_results.remove(&id);
+                ctx.intrinsic_signatures.remove(&id);
+                ctx.sam_conversions.remove(&id);
+                ctx.lambda_inference_sites.remove(&id);
+                ctx.lone_candidate_lambdas.remove(&id);
+                ctx.functional_targets.remove(&id);
+                ctx.serializable_functions.remove(&id);
+                ctx.receiver_selections.remove(&id);
+                ctx.diamond_selections.remove(&id);
+                ctx.call_arg_targets.remove(&id);
+                ctx.valid_conversions.remove(&id);
+                ctx.operator_targets.remove(&id);
+                match &ctx.bwsm.body.exprs[id] {
+                    Expr::TypeCheck {
+                        binding, pattern, ..
+                    } => {
+                        if let Some(binding) = binding {
+                            ctx.binding_types.remove(binding);
+                        }
+                        if let Some(pat) = pattern {
+                            pat_work.push(*pat);
+                        }
+                    }
+                    Expr::Lambda {
+                        params, signature, ..
+                    } => {
+                        pat_work.extend(params.iter().copied());
+                        if let Some(signature) = signature {
+                            pat_work.extend(signature.context_params.iter().map(|(pat, _)| *pat));
+                        }
+                    }
+                    Expr::Match { arms, .. } => {
+                        pat_work.extend(arms.iter().map(|arm| arm.pat));
+                    }
+                    Expr::Try { catches, .. } => {
+                        for catch in catches {
+                            ctx.binding_types.remove(&catch.binding);
+                        }
+                    }
+                    _ => {}
+                }
+            }
         }
         each_child(&ctx.bwsm.body, node, |c| work.push(c));
+    }
+    let mut body_pats: FxHashSet<PatId<'db>> = FxHashSet::default();
+    while let Some(pat_id) = pat_work.pop() {
+        if !body_pats.insert(pat_id) {
+            continue;
+        }
+        ctx.record_component_types.remove(&pat_id);
+        match &ctx.bwsm.body.pats[pat_id] {
+            Pat::Bind { binding, subpat } => {
+                ctx.binding_types.remove(binding);
+                if let Some(sub) = subpat {
+                    pat_work.push(*sub);
+                }
+            }
+            Pat::TypeTest {
+                binding: Some(binding),
+                ..
+            } => {
+                ctx.binding_types.remove(binding);
+            }
+            Pat::Destructure { fields, .. } => {
+                pat_work.extend(fields.iter().copied());
+            }
+            Pat::Or(pats) => {
+                pat_work.extend(pats.iter().copied());
+            }
+            Pat::Missing | Pat::Wild | Pat::Literal(_) | Pat::TypeTest { binding: None, .. } => {}
+        }
+    }
+    if !ctx.in_progress.type_ref_resolutions.is_empty() {
+        ctx.in_progress
+            .type_ref_resolutions
+            .retain(|src, _| match src {
+                TypeRefSource::TypeCheck { expr }
+                | TypeRefSource::SuperQualifier { expr }
+                | TypeRefSource::ConstructorReference { expr } => !body_exprs.contains(expr),
+                TypeRefSource::Pattern { pat } => !body_pats.contains(pat),
+            });
     }
 }
 
@@ -4721,6 +4880,7 @@ pub(super) fn takes_known_args<'db>(
         CallCandidates::Inaccessible(_) => false,
     }
 }
+
 /// The mapped, arity-compatible candidates of the call `expr_id` to
 /// `method_name`, in the receiver/scope order shared by expected-type
 /// resolution and overload-disagreement detection.
@@ -4987,15 +5147,23 @@ fn receiver_call_candidates<'db>(
             return CallCandidates::Functions(members);
         }
         let mut java_applicable: Vec<Candidate<'db>> = Vec::new();
+        let mut seen_members: FxHashSet<(TypeId<'db>, u32)> = FxHashSet::default();
         for class in super::receivers::member_classes(ctx, recv) {
             if let Some(java) = super::mapped_members::java_receiver(ctx, class, method_name) {
                 for candidate in receiver_member_candidates(ctx, expr_id, java, method_name, args) {
-                    if potentially_applicable(ctx, &candidate, args)
-                        && !java_applicable
-                            .iter()
-                            .any(|existing| existing.name == candidate.name)
-                    {
-                        java_applicable.push(candidate);
+                    if potentially_applicable(ctx, &candidate, args) {
+                        let is_new = match candidate.name {
+                            ResolvedName::Member {
+                                owner,
+                                member_index,
+                            } => seen_members.insert((owner, member_index)),
+                            _ => !java_applicable
+                                .iter()
+                                .any(|existing| existing.name == candidate.name),
+                        };
+                        if is_new {
+                            java_applicable.push(candidate);
+                        }
                     }
                 }
             }
@@ -5742,58 +5910,116 @@ fn expected_from_overloads<'db>(
             !functional(a) || usable(*a, params.get(i)) || gives_no_target(*a, params.get(i))
         })
     };
+    type InputShape<'a> = (Option<Type<'a>>, Vec<Type<'a>>, bool);
+    type InputViewSummary<'a> = (
+        ExprId<'a>,
+        Vec<(InferVarId, Type<'a>)>,
+        Option<InputShape<'a>>,
+    );
+    struct TargetSummary<'a> {
+        shapes: Vec<Option<InputShape<'a>>>,
+        input_fixations: Vec<(ExprId<'a>, InferVarId, Type<'a>)>,
+        input_views: Vec<InputViewSummary<'a>>,
+    }
+    let summarize = |targets: &super::kotlin_call::Targets<'db>| TargetSummary {
+        shapes: targets
+            .types
+            .iter()
+            .map(|ty| callback_input_shape(ctx, ty))
+            .collect(),
+        input_fixations: targets.input_fixations.clone(),
+        input_views: targets
+            .input_views
+            .iter()
+            .map(|view| {
+                (
+                    view.arg,
+                    view.representatives.clone(),
+                    callback_input_shape(ctx, &view.target),
+                )
+            })
+            .collect(),
+    };
+    let mut cached_targets: Vec<Option<super::kotlin_call::Targets<'db>>> =
+        (0..candidates.len()).map(|_| None).collect();
+    let mut summaries: Vec<Option<TargetSummary<'db>>> =
+        (0..candidates.len()).map(|_| None).collect();
+    let mut eligible_cache: Vec<Option<bool>> = vec![None; candidates.len()];
     let mut fallback = None;
     let mut targetless = !candidates.is_empty();
     let all_generic = candidates.iter().all(|candidate| candidate.is_generic());
-    for candidate in candidates {
-        let mut targets = super::kotlin_call::KotlinCandidate::completion_targets(
-            ctx,
-            candidate,
-            expr_id,
-            args,
-            known_arg_tys,
-        );
+    for (candidate_idx, candidate) in candidates.iter().enumerate() {
+        let mut targets = cached_targets[candidate_idx].take().unwrap_or_else(|| {
+            super::kotlin_call::KotlinCandidate::completion_targets(
+                ctx,
+                candidate,
+                expr_id,
+                args,
+                known_arg_tys,
+            )
+        });
+        if candidates.len() > 1 && summaries[candidate_idx].is_none() {
+            summaries[candidate_idx] = Some(summarize(&targets));
+        }
         targets.can_suspend &= all_generic;
         if !targets.input_fixations.is_empty() || !targets.input_views.is_empty() {
-            let eligible = |candidate: &Candidate<'db>| {
+            let is_eligible = *eligible_cache[candidate_idx].get_or_insert_with(|| {
                 candidate.accessible
                     && candidate_fits_known_args(ctx, candidate, args, known_arg_tys)
-            };
-            if !eligible(candidate) {
+            });
+            if !is_eligible {
                 targets.input_fixations.clear();
                 targets.input_views.clear();
             } else {
                 // Eager lambda resolution can commit an input fixation before
                 // overload selection when every applicable candidate agrees
                 // on the input shape and the same enclosing variable.
-                for other in candidates
-                    .iter()
-                    .filter(|other| !std::ptr::eq(*other, candidate) && eligible(other))
-                {
-                    let other_targets = super::kotlin_call::KotlinCandidate::completion_targets(
-                        ctx,
-                        other,
-                        expr_id,
-                        args,
-                        known_arg_tys,
-                    );
+                for (other_idx, other) in candidates.iter().enumerate() {
+                    if other_idx == candidate_idx {
+                        continue;
+                    }
+                    let other_eligible = *eligible_cache[other_idx].get_or_insert_with(|| {
+                        other.accessible
+                            && candidate_fits_known_args(ctx, other, args, known_arg_tys)
+                    });
+                    if !other_eligible {
+                        continue;
+                    }
+                    if summaries[other_idx].is_none() {
+                        let other_targets = super::kotlin_call::KotlinCandidate::completion_targets(
+                            ctx,
+                            other,
+                            expr_id,
+                            args,
+                            known_arg_tys,
+                        );
+                        summaries[other_idx] = Some(summarize(&other_targets));
+                        if other_idx > candidate_idx {
+                            cached_targets[other_idx] = Some(other_targets);
+                        }
+                    }
+                    let Some(other_summary) = summaries[other_idx].as_ref() else {
+                        continue;
+                    };
+                    let my_shapes = summaries[candidate_idx]
+                        .as_ref()
+                        .map(|summary| summary.shapes.as_slice());
                     let agrees = |arg| {
                         let index = args.iter().position(|&a| a == arg)?;
-                        let shape = callback_input_shape(ctx, targets.types.get(index)?)?;
-                        (callback_input_shape(ctx, other_targets.types.get(index)?)? == shape)
-                            .then_some(())
+                        let shape = my_shapes?.get(index)?.as_ref()?;
+                        (other_summary.shapes.get(index)?.as_ref()? == shape).then_some(())
                     };
                     targets.input_fixations.retain(|fixation| {
                         agrees(fixation.0).is_some()
-                            && other_targets.input_fixations.contains(fixation)
+                            && other_summary.input_fixations.contains(fixation)
                     });
                     targets.input_views.retain(|view| {
+                        let view_shape = callback_input_shape(ctx, &view.target);
                         agrees(view.arg).is_some()
-                            && other_targets.input_views.iter().any(|other| {
-                                other.arg == view.arg
-                                    && other.representatives == view.representatives
-                                    && callback_input_shape(ctx, &other.target)
-                                        == callback_input_shape(ctx, &view.target)
+                            && other_summary.input_views.iter().any(|(arg, reps, shape)| {
+                                *arg == view.arg
+                                    && *reps == view.representatives
+                                    && *shape == view_shape
                             })
                     });
                 }
@@ -5841,7 +6067,7 @@ fn expected_from_overloads<'db>(
 /// parameter types (already mapped into call-site order for Kotlin calls),
 /// with a generic method's own type parameters solved from what the call
 /// already says (`generic_param_types`).
-pub(in crate::walk) fn candidate_expected_types<'db>(
+fn candidate_expected_types<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     candidate: &Candidate<'db>,
@@ -6233,6 +6459,22 @@ fn is_own_type_param<'db>(
     )
 }
 
+fn unwrap_alias<'db>(db: &'db dyn vlie_salsa::Db, mut ty: Type<'db>) -> Type<'db> {
+    let mut depth = 0u8;
+    while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
+        if depth >= 16 {
+            break;
+        }
+        depth += 1;
+        ty = if ty.nullability(db) == Nullability::Nullable {
+            crate::context::nullable_type(db, *expansion)
+        } else {
+            *expansion
+        };
+    }
+    ty
+}
+
 pub(super) fn same_candidate_type<'db>(
     db: &'db dyn vlie_salsa::Db,
     a: Type<'db>,
@@ -6240,12 +6482,27 @@ pub(super) fn same_candidate_type<'db>(
     b: Type<'db>,
     b_owner: Option<TypeId<'db>>,
 ) -> bool {
+    same_candidate_type_within(db, a, a_owner, b, b_owner, 0)
+}
+
+fn same_candidate_type_within<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    a: Type<'db>,
+    a_owner: Option<TypeId<'db>>,
+    b: Type<'db>,
+    b_owner: Option<TypeId<'db>>,
+    depth: u8,
+) -> bool {
+    const MAX_DEPTH: u8 = 32;
+    let a = unwrap_alias(db, a);
+    let b = unwrap_alias(db, b);
     if a == b {
         return true;
     }
-    if a.nullability(db) != b.nullability(db) {
+    if depth >= MAX_DEPTH || a.nullability(db) != b.nullability(db) {
         return false;
     }
+    let next = depth + 1;
     match (a.kind(db), b.kind(db)) {
         (
             TypeKind::TypeParam {
@@ -6278,17 +6535,25 @@ pub(super) fn same_candidate_type<'db>(
             ba == bb
                 && aa.len() == ab.len()
                 && match (oa, ob) {
-                    (Some(oa), Some(ob)) => same_candidate_type(db, *oa, a_owner, *ob, b_owner),
+                    (Some(oa), Some(ob)) => {
+                        same_candidate_type_within(db, *oa, a_owner, *ob, b_owner, next)
+                    }
                     (None, None) => true,
                     _ => false,
                 }
                 && aa
                     .iter()
                     .zip(ab.iter())
-                    .all(|(xa, xb)| same_candidate_type_arg(db, xa, a_owner, xb, b_owner))
+                    .all(|(xa, xb)| same_candidate_type_arg(db, xa, a_owner, xb, b_owner, next))
         }
         (TypeKind::Array(ea), TypeKind::Array(eb)) => {
-            same_candidate_type(db, *ea, a_owner, *eb, b_owner)
+            same_candidate_type_within(db, *ea, a_owner, *eb, b_owner, next)
+        }
+        (TypeKind::Intersection(pa), TypeKind::Intersection(pb)) => {
+            pa.len() == pb.len()
+                && pa.iter().zip(pb.iter()).all(|(xa, xb)| {
+                    same_candidate_type_within(db, *xa, a_owner, *xb, b_owner, next)
+                })
         }
         (
             TypeKind::Function {
@@ -6304,20 +6569,21 @@ pub(super) fn same_candidate_type<'db>(
                 suspend: sb,
             },
         ) => {
-            let ret_agrees = (is_own_type_param(db, *reta, a_owner)
-                && is_own_type_param(db, *retb, b_owner))
-                || same_candidate_type(db, *reta, a_owner, *retb, b_owner);
+            let ret_agrees = (is_own_type_param(db, unwrap_alias(db, *reta), a_owner)
+                && is_own_type_param(db, unwrap_alias(db, *retb), b_owner))
+                || same_candidate_type_within(db, *reta, a_owner, *retb, b_owner, next);
             sa == sb
                 && pa.len() == pb.len()
                 && match (ra, rb) {
-                    (Some(ra), Some(rb)) => same_candidate_type(db, *ra, a_owner, *rb, b_owner),
+                    (Some(ra), Some(rb)) => {
+                        same_candidate_type_within(db, *ra, a_owner, *rb, b_owner, next)
+                    }
                     (None, None) => true,
                     _ => false,
                 }
-                && pa
-                    .iter()
-                    .zip(pb.iter())
-                    .all(|(xa, xb)| same_candidate_type(db, *xa, a_owner, *xb, b_owner))
+                && pa.iter().zip(pb.iter()).all(|(xa, xb)| {
+                    same_candidate_type_within(db, *xa, a_owner, *xb, b_owner, next)
+                })
                 && ret_agrees
         }
         _ => a.kind(db) == b.kind(db),
@@ -6330,12 +6596,13 @@ fn same_candidate_type_arg<'db>(
     a_owner: Option<TypeId<'db>>,
     b: &TypeArg<'db>,
     b_owner: Option<TypeId<'db>>,
+    depth: u8,
 ) -> bool {
     match (a, b) {
         (TypeArg::Invariant(ta), TypeArg::Invariant(tb))
         | (TypeArg::Covariant(ta), TypeArg::Covariant(tb))
         | (TypeArg::Contravariant(ta), TypeArg::Contravariant(tb)) => {
-            same_candidate_type(db, *ta, a_owner, *tb, b_owner)
+            same_candidate_type_within(db, *ta, a_owner, *tb, b_owner, depth)
         }
         (TypeArg::Star, TypeArg::Star) => true,
         _ => false,
@@ -6370,7 +6637,7 @@ fn explicit_witnesses<'db>(
                     .get(*i)
                     .is_some_and(super::overload::inferred_type_witness)
         })
-        .map(|(i, ty)| (i as u16, ty))
+        .filter_map(|(i, ty)| u16::try_from(i).ok().map(|idx| (idx, ty)))
         .collect()
 }
 
@@ -6436,7 +6703,7 @@ pub(super) fn expand_vararg_params<'db>(
 /// arity, and an array creation, an array initializer or `null` applies by
 /// fixed arity first. `None` while the argument's type, `known` once typed,
 /// doesn't decide.
-pub(super) fn vararg_slot_takes_element<'db>(
+fn vararg_slot_takes_element<'db>(
     ctx: &InferenceContext<'db>,
     arg: ExprId<'db>,
     known: Option<Type<'db>>,
@@ -6485,13 +6752,13 @@ fn align_expected_to_args<'db, T: Clone>(
 }
 
 /// Per-argument expected types for a generic function/method's parameter
-/// list, minting a real `TypeKind::Postponed` PCLA variable for a builder-
-/// shaped lambda parameter's occurrence of the callee's own type parameter —
-/// so the lambda body, scheduled right after this, sees the postponed
-/// receiver as its expected type instead of the blind `Error` placeholder
-/// every other unresolved type parameter still gets at this stage (see this
-/// function's caller's doc comment for why full substitution is otherwise
-/// deferred, #274).
+/// list, minting a real `TypeKind::InferVar` (`BuilderReceiver`) PCLA variable
+/// for a builder-shaped lambda parameter's occurrence of the callee's own type
+/// parameter — so the lambda body, scheduled right after this, sees the
+/// postponed receiver as its expected type instead of the blind `Error`
+/// placeholder every other unresolved type parameter still gets at this stage
+/// (see this function's caller's doc comment for why full substitution is
+/// otherwise deferred, #274).
 ///
 /// Mints the *same* variable `resolve_generic_method` (`walk::call`) reads
 /// back from later: `Pcla::variable` is stable for the owning body, call
@@ -6510,7 +6777,7 @@ fn generic_param_types<'db>(
     // (non-callback) arguments' own resolved types on the second pass, once
     // `schedule_call` has evaluated them, so a type parameter bindable from a
     // plain argument reaches a *later* callback argument's own pushed
-    // expected type instead of collapsing to `Error`/`Postponed` for lack of
+    // expected type instead of collapsing to `Error`/`InferVar` for lack of
     // any earlier binding source (design: "a type parameter solvable only
     // from a callback argument", Phase 1).
     known_arg_tys: &[Option<Type<'db>>],
@@ -6607,7 +6874,8 @@ fn generic_param_types<'db>(
         declared_bounds,
         pairs,
         return_target,
-        recorded: (0..own.names.len() as u16)
+        recorded: (0..own.names.len())
+            .filter_map(|i| u16::try_from(i).ok())
             .filter(|&i| !pending_builder_for(i))
             .flat_map(|i| {
                 let id = ctx.pcla.variable(expr_id, i);
@@ -6649,19 +6917,21 @@ fn generic_param_types<'db>(
 
     // A variable nothing has informed yet is not resolved from its declared
     // bound here: the callback arguments still to be typed may inform it. It
-    // is a PCLA postponed variable when a lambda argument declares it in its
-    // input position with a builder shape, solved from the calls the body
-    // makes against that input, or a callback's return
-    // position (`<K2, V2> map(BiFunction<…, Tuple2<K2, V2>> f)`, solved from
-    // the body's return type or the referenced method's) — purely
+    // is a PCLA `TypeKind::InferVar` (`BuilderReceiver`) variable when a
+    // lambda argument declares it in its input position with a builder shape,
+    // solved from the calls the body makes against that input, or a
+    // callback's return position (`<K2, V2> map(BiFunction<…, Tuple2<K2, V2>> f)`,
+    // solved from the body's return type or the referenced method's) — purely
     // structural, since the callback is not typed yet — and unknown
     // otherwise.
     let solved: Vec<Type<'db>> = (0..own.names.len())
         .map(|i| {
-            if let Some(ty) = resolved[i] {
+            if let Some(ty) = resolved.get(i).copied().flatten() {
                 return ty;
             }
-            let i = i as u16;
+            let Ok(i) = u16::try_from(i) else {
+                return Type::new_error(ctx.db);
+            };
             let is_postponed = placeholder_types.iter().zip(args.iter()).any(|(pt, &a)| {
                 let Some(pt) = pt else {
                     return false;
@@ -6731,11 +7001,15 @@ fn generic_param_types<'db>(
                     && owner == tp_owner
                     && !all_explicit
                     && !problem.exact.iter().any(|&(i, _)| i == index)
-                    && problem.declared_bounds[usize::from(index)]
-                        .iter()
-                        .all(|&bound| {
-                            bound.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
-                                || bound.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
+                    && problem
+                        .declared_bounds
+                        .get(usize::from(index))
+                        .is_some_and(|bounds| {
+                            bounds.iter().all(|&bound| {
+                                bound.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
+                                    || bound
+                                        .is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
+                            })
                         })
                     && problem
                         .return_target
@@ -6782,7 +7056,10 @@ fn generic_param_types<'db>(
             let mut aliased = solved.clone();
             let mut representatives = Vec::new();
             for alias in aliases {
-                aliased[usize::from(alias.index)] = Type::new(
+                let Some(slot) = aliased.get_mut(usize::from(alias.index)) else {
+                    continue;
+                };
+                *slot = Type::new(
                     ctx.db,
                     TypeKind::InferVar {
                         id: alias.variable,
@@ -6897,9 +7174,10 @@ fn partial_instantiation<'db>(
         } = *result.kind(ctx.db)
         && result_owner == owner
         && postponed_outputs.contains(&index)
-        && types[usize::from(index)].is_none_or(|ty| type_is_unsolved(ctx, ty))
+        && let Some(slot) = types.get_mut(usize::from(index))
+        && slot.is_none_or(|ty| type_is_unsolved(ctx, ty))
     {
-        types[usize::from(index)] = Some(target);
+        *slot = Some(target);
     }
     if let Some(call) = problem.call
         && !sol.inconsistent
@@ -6910,7 +7188,7 @@ fn partial_instantiation<'db>(
         // are not proper yet. Preserve these variables in the function
         // upper bound rather than substituting an unconstrained result.
         for &index in &postponed_outputs {
-            if types[usize::from(index)].is_some() {
+            if types.get(usize::from(index)).is_none_or(Option::is_some) {
                 continue;
             }
             let root = ctx.pcla.variable(call, index);
@@ -6929,10 +7207,10 @@ fn partial_instantiation<'db>(
                     outputs.contains(&usize::from(index))
                         && matches!(ctx.bwsm.body.exprs[callback.arg], Expr::Lambda { .. })
                 });
-            if problem.declared_bounds[usize::from(index)]
-                .iter()
-                .copied()
-                .any(unit)
+            if problem
+                .declared_bounds
+                .get(usize::from(index))
+                .is_some_and(|bounds| bounds.iter().copied().any(unit))
                 || literal_output
                     && (problem.return_target.is_some_and(|(result, target)| {
                         unit(target)
@@ -6945,7 +7223,9 @@ fn partial_instantiation<'db>(
                             && unit(bound.ty)
                     }))
             {
-                types[usize::from(index)] = Some(ctx.unit_type());
+                if let Some(slot) = types.get_mut(usize::from(index)) {
+                    *slot = Some(ctx.unit_type());
+                }
                 continue;
             }
             let mut functions = sol.pcla_bounds.iter().filter_map(|(id, bound)| {
@@ -6957,13 +7237,15 @@ fn partial_instantiation<'db>(
             });
             if let Some(function) = functions.next()
                 && functions.all(|other| other == function)
+                && let Some(slot) = types.get_mut(usize::from(index))
             {
-                types[usize::from(index)] = Some(function);
+                *slot = Some(function);
             }
         }
         // A bare callback input can depend on an already constrained body
         // variable through a shallow lower/equality relation. A nominal
         // input does not require fixing its own type arguments for lookup.
+        let mut shallow_adj: Option<FxHashMap<InferVarId, Vec<InferVarId>>> = None;
         for callback in callbacks.iter().filter(|c| c.has_inputs) {
             if ctx.in_progress.expr_tys.get(callback.arg).is_some() {
                 continue;
@@ -6981,10 +7263,14 @@ fn partial_instantiation<'db>(
                 }
                 let root = ctx.pcla.variable(call, index);
                 if let Some(compound) = open_compound_input(ctx, call, &sol.pcla_bounds, root) {
-                    types[usize::from(index)] = Some(compound);
+                    if let Some(slot) = types.get_mut(usize::from(index)) {
+                        *slot = Some(compound);
+                    }
                     continue;
                 }
-                let dependencies = shallow_input_dependencies(ctx, &sol.pcla_bounds, root);
+                let adj = shallow_adj
+                    .get_or_insert_with(|| build_shallow_input_adjacency(ctx.db, &sol.pcla_bounds));
+                let dependencies = shallow_input_dependencies(adj, root);
                 let enclosing: Vec<_> = dependencies
                     .iter()
                     .copied()
@@ -6995,7 +7281,9 @@ fn partial_instantiation<'db>(
                         )
                     })
                     .collect();
-                let target = &mut types[usize::from(index)];
+                let Some(target) = types.get_mut(usize::from(index)) else {
+                    continue;
+                };
                 if let Some(ty) = *target {
                     for &id in &enclosing {
                         if ctx.pcla.callback_input_type(ctx.db, id) == Some((ty, true))
@@ -7090,31 +7378,88 @@ fn only_enclosing_variables<'db>(
     call: ExprId<'db>,
     ty: Type<'db>,
 ) -> bool {
-    let enclosing = std::cell::Cell::new(true);
-    super::call::replace_infer_vars(ctx.db, ty, &|id, occurrence| {
-        let owner = ctx.pcla.local_call(id);
-        if !matches!(
-            occurrence.kind(ctx.db),
-            TypeKind::InferVar {
-                flavour: InferVarFlavour::BuilderReceiver,
-                ..
-            }
-        ) || owner.map_or_else(
-            || !ctx.pcla.ancestor_variable(id),
-            |owner| owner == call || !ctx.encloses(owner, call),
-        ) {
-            enclosing.set(false);
+    let db = ctx.db;
+    if !ty.has_infer_var(db) {
+        return true;
+    }
+    if let Some(ew) = ty.warning_enhancement(db)
+        && !only_enclosing_variables(ctx, call, ew.ty)
+    {
+        return false;
+    }
+    let check = |t: Type<'db>| only_enclosing_variables(ctx, call, t);
+    match ty.kind(db) {
+        TypeKind::InferVar { id, flavour } => {
+            *flavour == InferVarFlavour::BuilderReceiver
+                && ctx.pcla.local_call(*id).map_or_else(
+                    || ctx.pcla.ancestor_variable(*id),
+                    |owner| owner != call && ctx.encloses(owner, call),
+                )
         }
-        occurrence
-    });
-    enclosing.get()
+        TypeKind::Applied { args, outer, .. } => {
+            outer.is_none_or(check) && args.iter().filter_map(type_arg_inner).all(check)
+        }
+        TypeKind::Array(elem) => check(*elem),
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            ..
+        } => receiver.is_none_or(check) && params.iter().copied().all(check) && check(*ret),
+        TypeKind::Intersection(parts) => parts.iter().copied().all(check),
+        TypeKind::Captured {
+            upper,
+            lower,
+            siblings,
+            ..
+        } => {
+            check(*upper)
+                && lower.is_none_or(check)
+                && siblings
+                    .iter()
+                    .all(|s| check(s.upper) && s.lower.is_none_or(check))
+        }
+        TypeKind::Flexible { lower, upper } => check(*lower) && check(*upper),
+        TypeKind::Alias { expansion, .. } => check(*expansion),
+        TypeKind::Error
+        | TypeKind::Never
+        | TypeKind::Unit
+        | TypeKind::Primitive(_)
+        | TypeKind::IntegerLiteral(_)
+        | TypeKind::TypeParam { .. } => true,
+    }
+}
+
+/// Index directed bare-variable lower/equal dependencies (and reverse upper
+/// bounds) once per partial instantiation so reachability queries run in
+/// `O(V + E)` rather than scanning `bounds` per visited node.
+fn build_shallow_input_adjacency<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    bounds: &[(InferVarId, Bound<'db>)],
+) -> FxHashMap<InferVarId, Vec<InferVarId>> {
+    let mut adj: FxHashMap<InferVarId, Vec<InferVarId>> = FxHashMap::default();
+    for &(target, bound) in bounds {
+        let TypeKind::InferVar {
+            id: other,
+            flavour: InferVarFlavour::BuilderReceiver,
+        } = *bound.ty.kind(db)
+        else {
+            continue;
+        };
+        if matches!(bound.kind, BoundKind::Lower | BoundKind::Equal) {
+            adj.entry(target).or_default().push(other);
+        }
+        if matches!(bound.kind, BoundKind::Upper | BoundKind::Equal) {
+            adj.entry(other).or_default().push(target);
+        }
+    }
+    adj
 }
 
 /// Follow only bare-variable dependencies from the input's lower and equal
 /// bounds. The reverse orientation of an upper bound carries the same edge.
-fn shallow_input_dependencies<'db>(
-    ctx: &InferenceContext<'db>,
-    bounds: &[(InferVarId, Bound<'db>)],
+fn shallow_input_dependencies(
+    adj: &FxHashMap<InferVarId, Vec<InferVarId>>,
     root: InferVarId,
 ) -> Vec<InferVarId> {
     let mut queue = vec![root];
@@ -7125,19 +7470,8 @@ fn shallow_input_dependencies<'db>(
             continue;
         }
         dependencies.push(id);
-        for &(target, bound) in bounds {
-            let TypeKind::InferVar {
-                id: other,
-                flavour: InferVarFlavour::BuilderReceiver,
-            } = *bound.ty.kind(ctx.db)
-            else {
-                continue;
-            };
-            if target == id && matches!(bound.kind, BoundKind::Lower | BoundKind::Equal) {
-                queue.push(other);
-            } else if other == id && matches!(bound.kind, BoundKind::Upper | BoundKind::Equal) {
-                queue.push(target);
-            }
+        if let Some(neighbors) = adj.get(&id) {
+            queue.extend(neighbors.iter().copied());
         }
     }
     dependencies
@@ -7191,7 +7525,7 @@ fn callback_at<'db>(
                     }
                 )
         }
-        Expr::MethodRef { .. } => !method_ref_is_exact(ctx, arg),
+        Expr::MethodRef { .. } => !super::flow::is_java(ctx) || !method_ref_is_exact(ctx, arg),
         _ => return None,
     };
     Some(Callback {
@@ -7254,9 +7588,10 @@ pub(super) fn refine_sam_return_type_arg<'db>(
     // Refine when `sam_ret` is itself a bare, unresolved marker (`Error` or
     // `TypeParam`), or — the return-position PCLA shape, `<K2, V2>
     // map(BiFunction<..., Tuple2<K2, V2>> f)` — structurally *contains* a
-    // `Postponed` marker somewhere inside it (e.g. `Tuple2<K2, V2>` with
-    // both type args postponed, not itself bare). Anything else means the
-    // context already pinned this slot to a real type; never override it.
+    // `TypeKind::InferVar` (`BuilderReceiver`) somewhere inside it (e.g.
+    // `Tuple2<K2, V2>` with both type args postponed, not itself bare).
+    // Anything else means the context already pinned this slot to a real type;
+    // never override it.
     // A type variable rigid in this body, the enclosing method's `U` or a
     // class's `T`, is a real type the context pinned, not a placeholder the
     // push left unsolved: vavr's `scanRight` passes `(u, t) ->
@@ -7313,9 +7648,9 @@ pub(super) fn refine_sam_return_type_arg<'db>(
 ///
 /// Returns `Some((params, ret))` if the type is a functional interface
 /// with exactly one abstract method. Returns `None` otherwise.
-pub(crate) use super::functional::function_type;
+pub(super) use super::functional::function_type;
 
-/// [`function_type`]'s parameter and return types.
+/// [`super::functional::function_type`]'s parameter and return types.
 pub(crate) fn extract_sam_signature<'db>(
     ty: Type<'db>,
     ctx: &InferenceContext<'db>,
@@ -7326,6 +7661,7 @@ pub(crate) fn extract_sam_signature<'db>(
 #[cfg(test)]
 mod bytecode_member_result_tests {
     use super::bytecode_member_result;
+    use vlie_hir::FunctionLoc;
     use vlie_salsa::TestDb;
     use vlie_types::{Type, TypeKind};
 
@@ -7342,5 +7678,228 @@ mod bytecode_member_result_tests {
         let ret = vlie_def::TypeRef::named([], vlie_def::Name::new("Object"));
         let ty = bytecode_member_result(db.db(), Some(ret), |_| Type::new_unit(db.db()));
         assert_eq!(ty, Type::new_unit(db.db()));
+    }
+
+    #[test]
+    fn bound_varargs_method_ref_does_not_misclassify_as_unbound() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public class String {}");
+        let (sf, _) = db.add_java(
+            "interface BiFunction<T, U, R> { R apply(T t, U u); }
+             class A {
+                 String f(String... xs) { return null; }
+                 void m(A a) {
+                     BiFunction<String, String, String> g = a::f;
+                 }
+             }",
+        );
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(1),
+            1,
+        );
+        let bwsm = vlie_hir::function_body(db.db(), func);
+        let mref = bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| matches!(expr, vlie_hir::Expr::MethodRef { .. }).then_some(id))
+            .expect("method reference expression");
+        let inferred = crate::body_inference_with_facts(db.db(), func);
+        assert!(
+            inferred.result.diagnostics.is_empty(),
+            "unexpected diagnostics: {:?}",
+            inferred.result.diagnostics
+        );
+        let sig = inferred
+            .facts
+            .intrinsic_signatures
+            .get(mref)
+            .copied()
+            .expect("intrinsic signature for bound varargs method reference");
+        let TypeKind::Function { params, .. } = sig.kind(db.db()) else {
+            panic!("expected Function signature, got {:?}", sig.kind(db.db()));
+        };
+        assert_eq!(
+            params.len(),
+            2,
+            "bound varargs a::f targeting BiFunction<String, String, String> must take 2 params, got {:?}",
+            params
+        );
+    }
+
+    #[test]
+    fn nested_java_lambdas_report_inner_invocation_deterministically() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        let (sf, _) = db.add_java(
+            "interface Fn<T, R> { R apply(T t); }
+             class A {}
+             class Test {
+                 static <T> void outer(Fn<A, T> f) {}
+                 static <U> A inner(U seed, Fn<U, A> f) { return null; }
+                 void m(boolean flag) {
+                     outer(a -> inner(a, x -> { if (flag) return a; }));
+                 }
+             }",
+        );
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(2),
+            2,
+        );
+        let bwsm = vlie_hir::function_body(db.db(), func);
+        let sites = vlie_hir::body_sites(db.db(), func);
+        let inner_call = bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match expr {
+                vlie_hir::Expr::Call { method_name, .. } if method_name == "inner" => Some(id),
+                _ => None,
+            })
+            .expect("inner call");
+        let outer_call = bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match expr {
+                vlie_hir::Expr::Call { method_name, .. } if method_name == "outer" => Some(id),
+                _ => None,
+            })
+            .expect("outer call");
+        let expected_at = *sites
+            .java()
+            .invocation_position_in_body(&inner_call)
+            .expect("inner invocation position");
+        let outer_at = *sites
+            .java()
+            .invocation_position_in_body(&outer_call)
+            .expect("outer invocation position");
+        assert_ne!(expected_at, outer_at);
+        let result = crate::inference_cyclic(db.db(), func);
+        let diag = result
+            .diagnostics
+            .iter()
+            .find(|d| d.kind == vlie_common::DiagnosticKind::LambdaMissingReturnValue)
+            .unwrap_or_else(|| {
+                panic!(
+                    "expected LambdaMissingReturnValue, got {:?}",
+                    result.diagnostics
+                )
+            });
+        assert_eq!(diag.reported_at(), expected_at);
+    }
+
+    #[test]
+    fn method_ref_with_error_type_arg_does_not_leak_error_in_mismatch() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.util; public class List<E> { public int size() { return 0; } }");
+        let (sf, _) = db.add_java(
+            "interface Runnable { void run(); }
+             class Test {
+                 void m() {
+                     Runnable r = java.util.List<Unknown>::size;
+                 }
+             }",
+        );
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(1),
+            0,
+        );
+        let result = crate::inference_cyclic(db.db(), func);
+        assert!(
+            !result
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::MethodReferenceNotApplicable),
+            "unexpected J08010 for error-typed qualifier: {:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn kotlin_case_b_suspend_fun_interface_sam_records_suspend_true() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "class Box
+             fun interface SuspendAction {
+                 suspend fun run(x: Box): Box
+             }
+             fun use(a: SuspendAction) {}
+             fun test() {
+                 use { x -> x }
+             }",
+        );
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(3),
+            0,
+        );
+        let inferred = crate::body_inference_with_facts(db.db(), func);
+        let sam = inferred
+            .facts
+            .coercions
+            .iter()
+            .find(|(_, c)| c.kind == crate::CoercionKind::SamConversion)
+            .unwrap_or_else(|| {
+                panic!(
+                    "expected SamConversion coercion, got {:?}",
+                    inferred.facts.coercions
+                )
+            });
+        assert!(
+            matches!(
+                sam.1.from.kind(db.db()),
+                TypeKind::Function { suspend: true, .. }
+            ),
+            "expected suspend: true in SAM source function type, got {:?}",
+            sam.1.from.kind(db.db())
+        );
+    }
+
+    #[test]
+    fn deeply_nested_if_else_chain_in_collect_normal_exit_exprs_does_not_overflow() {
+        let mut body = vlie_hir::Body::default();
+        let depth = 10_000usize;
+        let final_else = body.exprs.alloc(vlie_hir::Expr::Missing);
+        let mut expected_ifs = Vec::with_capacity(depth);
+        let mut expected_thens = Vec::with_capacity(depth);
+        let mut cur = final_else;
+        for _ in 0..depth {
+            let cond = body.exprs.alloc(vlie_hir::Expr::Missing);
+            let then_branch = body.exprs.alloc(vlie_hir::Expr::Missing);
+            let if_expr = body.exprs.alloc(vlie_hir::Expr::If {
+                condition: cond,
+                then_branch,
+                else_branch: Some(cur),
+            });
+            expected_ifs.push(if_expr);
+            expected_thens.push(then_branch);
+            cur = if_expr;
+        }
+        let mut out = Vec::new();
+        super::collect_normal_exit_exprs(&body, cur, &mut out);
+        assert_eq!(out.len(), depth * 2 + 1);
+        for (idx, (&if_expr, &then_branch)) in expected_ifs
+            .iter()
+            .rev()
+            .zip(expected_thens.iter().rev())
+            .enumerate()
+        {
+            assert_eq!(out[idx * 2], if_expr);
+            assert_eq!(out[idx * 2 + 1], then_branch);
+        }
+        assert_eq!(out[depth * 2], final_else);
     }
 }

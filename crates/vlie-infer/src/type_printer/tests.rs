@@ -713,3 +713,33 @@ fn mutually_bounded_captures_keep_one_number_through_each_other() {
         "capture#1 of ? extends Shape<capture#1, capture#2 of ? extends Para<capture#1, capture#2>>"
     );
 }
+
+#[test]
+fn empty_intersection_nullable_keeps_question_mark() {
+    let db = new_db();
+    let p = printer(db.db());
+    let it = Type::new(
+        db.db(),
+        TypeKind::Intersection(Box::new([])),
+        Nullability::Nullable,
+    );
+    assert_eq!(p.display_type(it), "()?");
+}
+
+#[test]
+fn applied_with_outer_and_empty_class_path_falls_back_to_empty() {
+    let db = new_db();
+    let p = printer(db.db());
+    let outer = applied(db.db(), class_id(db.db(), "app", &["Outer"]), vec![]);
+    let inner_id = TypeId::new(db.db(), DeclOrigin::Error, FqName::empty());
+    let ty = Type::new(
+        db.db(),
+        TypeKind::Applied {
+            base: inner_id,
+            args: Box::default(),
+            outer: Some(outer),
+        },
+        Nullability::NotNull,
+    );
+    assert_eq!(p.display_type(ty), "Outer.<empty>");
+}

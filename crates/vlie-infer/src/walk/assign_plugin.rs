@@ -31,7 +31,7 @@ pub(super) fn is_configured(ctx: &InferenceContext<'_>) -> bool {
 
 /// Whether the plugin turns the assignment to `target`, which is typed, into
 /// a call.
-pub(super) fn takes<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bool {
+pub(super) fn takes<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>) -> bool {
     let Some(options) = vlie_salsa::kotlinc_options_of(ctx.db, ctx.func.file(ctx.db)) else {
         return false;
     };
@@ -43,34 +43,30 @@ pub(super) fn takes<'db>(ctx: &InferenceContext<'db>, target: ExprId<'db>) -> bo
     if !is_val(ctx, target) {
         return false;
     }
-    let InferTy::Resolved(ty) = ctx.expr_ty(target) else {
-        return false;
-    };
-    let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+    let InferTy::Resolved(ty) = ctx.table.shallow_resolve(ctx.expr_ty(target)) else {
         return false;
     };
     let mut seen = FxHashSet::default();
-    let mut pending = vec![*base];
+    let mut pending: Vec<_> = super::receivers::member_classes(ctx, ty)
+        .into_iter()
+        .filter_map(|class| match class.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => Some(*base),
+            _ => None,
+        })
+        .collect();
     while let Some(class) = pending.pop() {
         if !seen.insert(class) {
             continue;
         }
         let decl = vlie_def::type_decl_in(ctx.db, ctx.view, class);
         let annotated = annotations.iter().any(|name| {
-            let (package, simple) = name.rsplit_once('.').unwrap_or(("", name));
             decl.class_file_annotations(ctx.db)
                 .iter()
                 .any(|annotation| binary_annotation_matches(ctx, annotation, name))
-                || decl.annotations(ctx.db).iter().any(|annotation| {
-                    crate::identity::names_annotation(
-                        ctx.db,
-                        class,
-                        Some(class),
-                        annotation,
-                        package,
-                        simple,
-                    )
-                })
+                || decl
+                    .annotations(ctx.db)
+                    .iter()
+                    .any(|annotation| matches_source_annotation(ctx, class, annotation, name))
         });
         if annotated {
             return true;
@@ -163,6 +159,28 @@ fn resolve_nested_binary_tail<'db>(
         }
     }
     None
+}
+
+/// Whether `annotation` on source class `class` names `expected_fqn`,
+/// supporting both top-level and nested annotation class paths.
+fn matches_source_annotation<'db>(
+    ctx: &InferenceContext<'db>,
+    class: vlie_salsa::TypeId<'db>,
+    annotation: &vlie_def::Annotation,
+    expected_fqn: &str,
+) -> bool {
+    let qualifier = annotation.qualifier.as_deref().unwrap_or(&[]);
+    let type_ref = vlie_def::TypeRef::named(
+        Box::<[vlie_def::Name]>::from(qualifier),
+        annotation.name.clone(),
+    );
+    if let Some(resolved) =
+        vlie_resolve::resolve_type_ref_in_class_in(ctx.db, ctx.view, class, &type_ref)
+    {
+        return resolved.fqn_ref(ctx.db).display() == expected_fqn;
+    }
+    let (package, simple) = expected_fqn.rsplit_once('.').unwrap_or(("", expected_fqn));
+    crate::identity::names_annotation(ctx.db, class, Some(class), annotation, package, simple)
 }
 
 /// `target` without the annotations and the safe call around it.

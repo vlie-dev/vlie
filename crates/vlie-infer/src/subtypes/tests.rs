@@ -452,3 +452,36 @@ fn kotlin_sealed_subtypes_reads_implied_permits_of_java_16_sealed_type() {
     assert!(found.complete);
     assert_eq!(names(db.db(), &found.types), ["Circle"]);
 }
+
+#[test]
+fn an_expect_kotlin_class_is_not_closed() {
+    closed_flags(
+        Language::Kotlin,
+        "package p\n\
+         expect class Platform\n\
+         expect sealed class SealedPlatform\n\
+         expect enum class EnumPlatform\n\
+         expect object SinglePlatform\n",
+        &[
+            ("Platform", false),
+            ("SealedPlatform", false),
+            ("EnumPlatform", false),
+            ("SinglePlatform", false),
+        ],
+    );
+}
+
+#[test]
+fn duplicate_superinterfaces_do_not_produce_duplicate_subtypes() {
+    let mut db = TestDb::new();
+    let (_, file) = db.add_file_at(
+        "p/A.java",
+        "package p;\n\
+         interface Dup {}\n\
+         class Impl implements Dup, Dup {}\n",
+        Language::Java,
+    );
+    db.seal_workspace();
+    let found = known_subtypes(db.db(), source(db.db(), file, "Dup"));
+    assert_eq!(names(db.db(), &found.workspace), ["Impl"]);
+}

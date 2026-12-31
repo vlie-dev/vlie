@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::plumbing::AsId;
 use vlie_def::Variance;
 use vlie_salsa::{Db, TypeId, WellKnownType};
@@ -8,6 +9,13 @@ use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use super::primitives::common_primitive_widening;
 use crate::supertypes;
+
+/// Upper bound on entries retained in [`super::SubtypeChecker::lub_memo`] so a
+/// long-lived checker cannot grow unboundedly across many distinct operand sets.
+const MAX_LUB_MEMO: usize = 512;
+
+/// Recursion depth limit for [`with_unbounded_wildcards`].
+const MAX_WILDCARD_REWRITE_DEPTH: usize = 32;
 
 impl<'db> super::SubtypeChecker<'db> {
     // ── Common supertype (LUB) ────────────────────────────────────────
@@ -93,10 +101,11 @@ impl<'db> super::SubtypeChecker<'db> {
         self.compute_fallback_supertype(a, b)
     }
 
-    /// Fallback common supertype for pairs that are not nominal,
+    /// Fallback common supertype for pairs that are not both nominal,
     /// intersection, type-variable, capture, or reference-array types
     /// (primitives, function types, primitive arrays, `Unit`, mixed pairs).
-    /// Never delegates back to [`Self::compute_jls_lub`].
+    /// Never delegates the outer pair back to [`Self::compute_jls_lub`] (only
+    /// function return types recurse to join their components).
     fn compute_fallback_supertype(&mut self, a: Type<'db>, b: Type<'db>) -> Type<'db> {
         if a == b {
             return a;
@@ -304,15 +313,35 @@ impl<'db> super::SubtypeChecker<'db> {
         );
         self.settle_integer_literals(&mut operands);
         if operands.is_empty() {
-            let first = types
-                .first()
-                .copied()
-                .unwrap_or_else(|| Type::new_error(db));
-            return if has_nullable_bottom && first.nullability(db) != Nullability::Nullable {
-                Type::new(db, first.kind(db).clone(), Nullability::Nullable)
-            } else {
-                first
-            };
+            // Order-independent resolution over transparent operands only:
+            // prefer a bottom type (nullable if any bottom is nullable) over an
+            // unsolved variable, and never attach `Nullable` to `Error`.
+            if has_nullable_bottom
+                && let Some(bottom) = types
+                    .iter()
+                    .map(|t| expand_alias(*t))
+                    .filter(|t| is_bottom(*t) && t.nullability(db) == Nullability::Nullable)
+                    .min_by_key(|t| t.as_id())
+            {
+                return bottom;
+            }
+            if let Some(bottom) = types
+                .iter()
+                .map(|t| expand_alias(*t))
+                .filter(|t| is_bottom(*t))
+                .min_by_key(|t| t.as_id())
+            {
+                return bottom;
+            }
+            if let Some(var) = types
+                .iter()
+                .map(|t| expand_alias(*t))
+                .filter(|t| matches!(t.kind(db), TypeKind::InferVar { .. }))
+                .min_by_key(|t| t.as_id())
+            {
+                return var;
+            }
+            return Type::new_error(db);
         }
         // A lub inside a merge, or inside a subtype check whose visited pairs
         // cut its own checks short, depends on that state, so only one made
@@ -326,7 +355,9 @@ impl<'db> super::SubtypeChecker<'db> {
             *lub
         } else {
             let lub = self.lub_of_operands(operands);
-            if let Some(key) = memo_key {
+            if let Some(key) = memo_key
+                && self.lub_memo.len() < MAX_LUB_MEMO
+            {
                 self.lub_memo.insert(key, lub);
             }
             lub
@@ -334,10 +365,16 @@ impl<'db> super::SubtypeChecker<'db> {
         // Preserve an untyped `IntegerLiteral` so the constraint solver's
         // `KotlinPolicy::approximate` can settle it against upper bounds (e.g.
         // `val x: Long? = pick(1, null)`) before applying lower-bound
-        // nullability.
+        // nullability. Never attach `Nullable` to canonically `NotNull` kinds.
         if has_nullable_bottom
             && lub.nullability(db) != Nullability::Nullable
-            && !matches!(lub.kind(db), TypeKind::IntegerLiteral(_))
+            && !matches!(
+                lub.kind(db),
+                TypeKind::Error
+                    | TypeKind::Unit
+                    | TypeKind::Primitive(_)
+                    | TypeKind::IntegerLiteral(_)
+            )
         {
             Type::new(db, lub.kind(db).clone(), Nullability::Nullable)
         } else {
@@ -431,72 +468,110 @@ impl<'db> super::SubtypeChecker<'db> {
                 .iter()
                 .fold(*first, |acc, t| self.compute_fallback_supertype(acc, *t));
         }
-        let nullability = if operands
-            .iter()
-            .any(|t| t.nullability(db) == Nullability::Nullable)
-        {
+        let is_kotlin = crate::kotlin_view::is_kotlin(self.view);
+        let nullability = if operands.iter().any(|t| {
+            t.nullability(db) == Nullability::Nullable
+                || (is_kotlin && crate::kotlin_view::holds_null(db, self.view, *t))
+        }) {
             Nullability::Nullable
         } else {
             Nullability::NotNull
         };
-        // Each operand's supertypes, itself included, keyed by erasure: a
-        // breadth-first walk, each step's supertypes parameterized by the
-        // step before. An intersection's supertypes are its components'
-        // (JLS 4.10.2). Each entry keeps the supertype itself, so its
-        // arguments and its enclosing type both reach the merge.
+        // Each operand's supertypes, itself included, keyed by erasure in a
+        // single pass over `parameterized_supertypes` (which already returns
+        // the transitive closure). An intersection's supertypes are its
+        // components' (JLS 4.10.2). Each entry keeps the supertype itself, so
+        // its arguments and its enclosing type both reach the merge.
         let view = self.view;
         let serializable = self.java_serializable();
-        let closure = |db: &'db dyn Db, t: Type<'db>| {
-            let mut out: Vec<(TypeId<'db>, Type<'db>)> = Vec::new();
-            let mut queue: Vec<Type<'db>> = match t.kind(db) {
-                TypeKind::Intersection(parts) => parts
-                    .iter()
-                    .map(|p| Type::new(db, p.kind(db).clone(), Nullability::NotNull))
-                    .collect(),
-                kind => vec![Type::new(db, kind.clone(), Nullability::NotNull)],
-            };
-            let mut i = 0;
-            while i < queue.len() {
-                let s = queue[i];
-                i += 1;
-                if let TypeKind::Applied { base, .. } = s.kind(db)
-                    && !out.iter().any(|(b, _)| b == base)
-                {
-                    out.push((*base, s));
-                    queue.extend(
-                        supertypes::parameterized_supertypes(db, view, s)
-                            .iter()
-                            .copied(),
-                    );
+        let closure = |db: &'db dyn Db,
+                       t: Type<'db>,
+                       record_order: bool|
+         -> (Vec<TypeId<'db>>, FxHashMap<TypeId<'db>, Type<'db>>) {
+            let mut order: Vec<TypeId<'db>> = Vec::new();
+            let mut map: FxHashMap<TypeId<'db>, Type<'db>> = FxHashMap::default();
+            let insert = |map: &mut FxHashMap<TypeId<'db>, Type<'db>>,
+                          order: &mut Vec<TypeId<'db>>,
+                          base: TypeId<'db>,
+                          ty: Type<'db>| {
+                if let std::collections::hash_map::Entry::Vacant(entry) = map.entry(base) {
+                    entry.insert(ty);
+                    if record_order {
+                        order.push(base);
+                    }
                 }
+            };
+            let not_null = |ty: Type<'db>| {
+                if ty.nullability(db) == Nullability::NotNull {
+                    ty
+                } else {
+                    Type::new(db, ty.kind(db).clone(), Nullability::NotNull)
+                }
+            };
+            match t.kind(db) {
+                TypeKind::Intersection(parts) => {
+                    let seeds: Vec<Type<'db>> = parts.iter().map(|&p| not_null(p)).collect();
+                    for &seed in &seeds {
+                        if let TypeKind::Applied { base, .. } = seed.kind(db) {
+                            insert(&mut map, &mut order, *base, seed);
+                        }
+                    }
+                    for seed in seeds {
+                        for &sup in supertypes::parameterized_supertypes(db, view, seed).iter() {
+                            if let TypeKind::Applied { base, .. } = sup.kind(db) {
+                                insert(&mut map, &mut order, *base, sup);
+                            }
+                        }
+                    }
+                }
+                TypeKind::Applied { base, .. } => {
+                    let seed = not_null(t);
+                    insert(&mut map, &mut order, *base, seed);
+                    for &sup in supertypes::parameterized_supertypes(db, view, seed).iter() {
+                        if let TypeKind::Applied { base: sup_base, .. } = sup.kind(db) {
+                            insert(&mut map, &mut order, *sup_base, sup);
+                        }
+                    }
+                }
+                _ => {}
             }
             // A Kotlin builtin's declaration doesn't name the Java
             // interface its JVM class implements.
-            if let Some(serializable) = serializable
-                && out
-                    .iter()
-                    .any(|(base, _)| super::is_serializable_builtin(db, *base))
+            if let Some((ser_base, ser_ty)) = serializable
+                && !map.contains_key(&ser_base)
+                && map
+                    .keys()
+                    .any(|base| super::is_serializable_builtin(db, *base))
             {
-                out.push(serializable);
+                insert(&mut map, &mut order, ser_base, ser_ty);
             }
-            out
+            (order, map)
         };
-        let closures: Vec<Vec<(TypeId<'db>, Type<'db>)>> =
-            operands.iter().map(|t| closure(db, *t)).collect();
+        let mut closures: Vec<FxHashMap<TypeId<'db>, Type<'db>>> =
+            Vec::with_capacity(operands.len());
+        let mut first_order: Vec<TypeId<'db>> = Vec::new();
+        for (idx, &operand) in operands.iter().enumerate() {
+            let (order, map) = closure(db, operand, idx == 0);
+            if idx == 0 {
+                first_order = order;
+            }
+            closures.push(map);
+        }
         // A supertype every operand shares, with each operand's
         // parameterization of it.
-        let shared: Vec<(TypeId<'db>, Vec<Type<'db>>)> = closures[0]
-            .iter()
-            .filter_map(|(base, _)| {
+        let shared: Vec<(TypeId<'db>, Vec<Type<'db>>)> = first_order
+            .into_iter()
+            .filter_map(|base| {
                 closures
                     .iter()
-                    .map(|c| c.iter().find(|(b, _)| b == base).map(|(_, sup)| *sup))
+                    .map(|c| c.get(&base).copied())
                     .collect::<Option<Vec<_>>>()
-                    .map(|sups| (*base, sups))
+                    .map(|sups| (base, sups))
             })
             .collect();
         // The minimal shared supertypes: those no other shared one is a
-        // subtype of, by erasure.
+        // subtype of, by erasure. Precompute each shared candidate's erased
+        // supertype set once so filtering is O(K*S + K^2).
         let erased = |db: &'db dyn Db, base: TypeId<'db>| {
             crate::supertypes::erased_class_type(db, view, base, Nullability::NotNull)
         };
@@ -505,19 +580,37 @@ impl<'db> super::SubtypeChecker<'db> {
             ty.is_bare(db, WellKnownType::JavaLangObject)
                 || ty.is_bare(db, WellKnownType::KotlinAny)
         };
+        let erased_supers = |base: TypeId<'db>| -> FxHashSet<TypeId<'db>> {
+            let ty = erased(db, base);
+            let mut set: FxHashSet<TypeId<'db>> = FxHashSet::default();
+            set.insert(base);
+            for &sup in supertypes::parameterized_supertypes(db, view, ty).iter() {
+                if let TypeKind::Applied { base: sup_base, .. } = sup.kind(db) {
+                    set.insert(*sup_base);
+                }
+            }
+            if let Some((ser_base, _)) = serializable
+                && !set.contains(&ser_base)
+                && set.iter().any(|b| super::is_serializable_builtin(db, *b))
+            {
+                set.insert(ser_base);
+            }
+            set
+        };
+        let shared_supers: Vec<FxHashSet<TypeId<'db>>> =
+            shared.iter().map(|(h, _)| erased_supers(*h)).collect();
         let has_non_top = shared.iter().any(|(base, _)| !is_top(*base));
         let minimal: Vec<_> = shared
             .iter()
-            .filter(|(g, _)| {
+            .enumerate()
+            .filter(|(gi, (g, _))| {
                 !(has_non_top && is_top(*g))
-                    && !shared.iter().any(|(h, _)| {
-                        h != g
-                            && closure(db, erased(db, *h))
-                                .iter()
-                                .any(|(base, _)| base == g)
-                    })
+                    && !shared_supers
+                        .iter()
+                        .enumerate()
+                        .any(|(hi, supers)| hi != *gi && supers.contains(g))
             })
-            .cloned()
+            .map(|(_, entry)| entry.clone())
             .collect();
         let mut parts: Vec<Type<'db>> = minimal
             .into_iter()
@@ -531,9 +624,9 @@ impl<'db> super::SubtypeChecker<'db> {
                 // the interfaces follow by name, so the parts' order depends on
                 // neither the operands' order nor the order types were
                 // interned in.
-                parts.sort_by_key(|t| match t.kind(db) {
+                let sort_fields = |t: Type<'db>| match t.kind(db) {
                     TypeKind::Applied { base, .. } => {
-                        let fqn = base.fqn(db);
+                        let fqn = base.fqn_ref(db);
                         let interface = !matches!(
                             vlie_def::type_decl_in(db, self.view, *base).kind(db),
                             vlie_def::DeclKind::Class
@@ -541,10 +634,11 @@ impl<'db> super::SubtypeChecker<'db> {
                                 | vlie_def::DeclKind::Enum
                                 | vlie_def::DeclKind::Record
                         );
-                        (interface, fqn.package.clone(), fqn.class_path)
+                        (interface, fqn.package.as_str(), fqn.class_path.as_ref())
                     }
-                    _ => (true, Default::default(), Default::default()),
-                });
+                    _ => (true, "", &[][..]),
+                };
+                parts.sort_by(|a, b| sort_fields(*a).cmp(&sort_fields(*b)));
                 Type::new(
                     self.db,
                     TypeKind::Intersection(parts.into_boxed_slice()),
@@ -599,6 +693,7 @@ fn make_nullable_canonical<'db>(
     }
     let base = match ty.kind(db) {
         TypeKind::IntegerLiteral(c) => super::integer_literal::default_type(db, view, *c),
+        TypeKind::Error | TypeKind::Unit | TypeKind::Primitive(_) => return ty,
         _ => ty,
     };
     Type::new(db, base.kind(db).clone(), Nullability::Nullable)
@@ -634,28 +729,34 @@ fn distinct<T: PartialEq>(items: impl IntoIterator<Item = T>) -> Vec<T> {
 /// `arg` with each `? extends Object` in it, at any depth, written as the `?`
 /// it is equivalent to (JLS 4.5.1).
 fn with_unbounded_wildcards<'db>(db: &'db dyn Db, arg: &TypeArg<'db>) -> TypeArg<'db> {
-    fn within<'db>(db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
+    fn rewrite_arg<'db>(db: &'db dyn Db, arg: &TypeArg<'db>, depth: usize) -> TypeArg<'db> {
+        if depth >= MAX_WILDCARD_REWRITE_DEPTH {
+            return arg.clone();
+        }
+        match arg {
+            TypeArg::Covariant(t) if t.is_bare(db, WellKnownType::JavaLangObject) => TypeArg::Star,
+            TypeArg::Covariant(t) => TypeArg::Covariant(within(db, *t, depth + 1)),
+            TypeArg::Contravariant(t) => TypeArg::Contravariant(within(db, *t, depth + 1)),
+            TypeArg::Invariant(t) => TypeArg::Invariant(within(db, *t, depth + 1)),
+            TypeArg::Star => TypeArg::Star,
+        }
+    }
+    fn within<'db>(db: &'db dyn Db, t: Type<'db>, depth: usize) -> Type<'db> {
+        if depth >= MAX_WILDCARD_REWRITE_DEPTH {
+            return t;
+        }
         let kind = match t.kind(db) {
             TypeKind::Applied { base, args, outer } => TypeKind::Applied {
                 base: *base,
-                args: args
-                    .iter()
-                    .map(|a| with_unbounded_wildcards(db, a))
-                    .collect(),
-                outer: outer.map(|o| within(db, o)),
+                args: args.iter().map(|a| rewrite_arg(db, a, depth + 1)).collect(),
+                outer: outer.map(|o| within(db, o, depth + 1)),
             },
-            TypeKind::Array(element) => TypeKind::Array(within(db, *element)),
+            TypeKind::Array(element) => TypeKind::Array(within(db, *element, depth + 1)),
             _ => return t,
         };
         Type::new(db, kind, t.nullability(db))
     }
-    match arg {
-        TypeArg::Covariant(t) if t.is_bare(db, WellKnownType::JavaLangObject) => TypeArg::Star,
-        TypeArg::Covariant(t) => TypeArg::Covariant(within(db, *t)),
-        TypeArg::Contravariant(t) => TypeArg::Contravariant(within(db, *t)),
-        TypeArg::Invariant(t) => TypeArg::Invariant(within(db, *t)),
-        TypeArg::Star => TypeArg::Star,
-    }
+    rewrite_arg(db, arg, 0)
 }
 
 /// Whether `a` and `b` hold the same types, whatever their order.
@@ -824,7 +925,7 @@ impl<'db> super::SubtypeChecker<'db> {
                 .cloned(),
         );
         if candidates.is_empty() {
-            return args[0].clone();
+            return args.first().cloned().unwrap_or(TypeArg::Star);
         }
         if candidates.len() > 1 && !crate::kotlin_view::is_kotlin(self.view) {
             // Distinct captures participate in least containing type arguments

@@ -14,6 +14,7 @@
 //! | A selected inference variable is replaced throughout compound types. | pure data structure or algorithm | — | `infer::substitution::tests::compound_replace_var_rewrites_all_occurrences` |
 //! | Owner substitution rewrites compound bounds and expansions while preserving capture self-placeholders. | pure data structure or algorithm | — | `infer::substitution::tests::compound_owner_substitution_rewrites_bounds_and_expansions` |
 //! | Platform occurrences retain warning projections in owner and inference substitution. | pure data structure or algorithm | REQ-7460 | `infer::tests::platform_occurrence_preserves_warning_projection` |
+//! | A Kotlin flexible Java reference array projects back to a JVM array type for Java readers. | pure data structure or algorithm | REQ-7460 | `java_view::tests::flexible_java_reference_array_maps_to_jvm_array` |
 //! | Positional declaration renaming keeps each occurrence's nullability. | pure data structure or algorithm | REQ-2443 | `context::tests::declaration_renaming_preserves_occurrence_nullability` |
 //! | Final fixup replaces solved and unsolved inference variables in every compound type position. | pure data structure or algorithm | REQ-2204, REQ-2401 | `walk::tests::fixup_substitutes_inference_variables_in_every_compound_position` |
 //! | Final fixup settles a definitely non-null intersection when its inference variable is resolved or missing. | pure data structure or algorithm | REQ-2204, REQ-2401 | `walk::tests::fixup_settles_a_definitely_non_null_inference_variable` |
@@ -75,6 +76,11 @@
 //! | Kotlin star capture preserves intersection nullability for all-nullable versus mixed bounds while Java capture retains `java.lang.Object`. | pure data structure or algorithm | REQ-6055 | `walk::tests::kotlin_star_capture_preserves_all_nullable_vs_mixed_intersection_nullability` |
 //! | Distinct joined Kotlin invocations allocate unique `CaptureSite::JoinedArgument` identities and unresolved declared bounds emit no `K10005`. | pure data structure or algorithm | REQ-6054, REQ-6055 | `walk::tests::joined_kotlin_invocations_mint_distinct_argument_capture_sites` |
 //! | Kotlin result-type substitution keeps widened and error/unconstrained solutions while projecting transient captures on direct and joined calls. | pure data structure or algorithm | REQ-2415, REQ-6055 | `walk::tests::kotlin_result_type_preserves_widened_error_and_projected_captures` |
+//! | Symmetric invariant generic comparisons stay linear via memoization even after a reused checker's memo cache saturates. | pure data structure or algorithm | REQ-9311 | `subtype_checker::tests::saturated_memo_stays_linear_on_fresh_deep_invariant_generics` |
+//! | A rejected speculative Kotlin call attempt restores all body inference tables with no residual trace and work bounded by the call subtree. | pure data structure or algorithm | REQ-6053, REQ-8499 | `walk::kotlin_call::postponed::tests::rejected_suspend_kotlin_call_restores_all_state_without_trace` |
+//! | `SavedCallState::snapshot` and `restore` revert every speculative field and preserve every preexisting in-scope and out-of-scope entry. | pure data structure or algorithm | REQ-6053, REQ-8499 | `walk::kotlin_call::postponed::tests::saved_call_state_snapshot_and_restore_preserves_and_reverts_all_fields` |
+//! | Shared SAM descriptor adaptation erases raw functional interface signatures and preserves partially resolved wildcard bounds. | pure data structure or algorithm | REQ-2401 | `lowering_facts::tests::sam_descriptor_adaptation_erases_raw_targets_and_preserves_partial_wildcard_bounds` |
+//! | Uncertain delegated member conflicts propagate uncertainty to matching override slots and subclasses. | pure data structure or algorithm | — | `override_table::tests::uncertain_delegated_conflict_propagates_to_slot_and_subclass` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -95,7 +101,7 @@ mod java_body_class_signature;
 pub(crate) mod java_nullability;
 mod java_view;
 mod kotlin_view;
-pub mod lowering_facts;
+mod lowering_facts;
 mod member_parameters;
 mod override_return;
 mod override_table;
@@ -130,17 +136,18 @@ pub use context::resolve_type_ref_with_owner;
 pub use declared_bounds::{
     bound_is_erroneous, declared_bounds_as_written, type_parameter_upper_bounds,
 };
-pub use delegates::{DelegatedMethod, delegated_methods};
-pub use inline_argument::{InlineCallee, inline_argument_is_transparent, inline_argument_kind};
+pub(crate) use inline_argument::inline_argument_is_transparent;
+pub use inline_argument::{InlineCallee, inline_argument_kind};
 pub use lowering_facts::{
     BodyInferenceWithFacts, BodyLoweringFacts, CapturedMutableLocal, CapturedWrite, Coercion,
     CoercionKind, LoweringInvocation, LoweringLambdaReceiver, LoweringReferenceSite,
 };
+pub(crate) use member_parameters::kotlin_member_type;
 pub use member_parameters::{
     MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
-    erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
-    member_field_type, member_parameters, member_throws, method_type_param_names,
-    parameter_erasure, parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
+    erased_parameter_names_given, implementation_return_substitutable, member_field_type,
+    member_parameters, member_throws, method_type_param_names, parameter_erasure,
+    parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
     same_parameter_erasures, type_variable_parameters,
 };
 pub use override_return::ReturnSubstitution;
@@ -152,7 +159,7 @@ pub use platform_reading::canonicalize_identities_in_view;
 pub use qualified_anonymous::{
     resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
 };
-pub use refinements::{checker_for, type_excludes_null};
+pub(crate) use refinements::{checker_for, type_excludes_null};
 pub use schema_properties::schema_properties;
 pub use subtype_checker::is_kotlin_function_type;
 pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};
@@ -161,8 +168,9 @@ pub use subtypes::{
     warm_subtypes, workspace_subtypes,
 };
 pub use super_members::{SuperAccess, kotlin_super_candidates};
+pub(crate) use supertypes::is_raw_class_type;
 pub use supertypes::{
-    direct_supertypes, is_raw_class_type, lexically_enclosing_class, parameterized_supertypes,
+    direct_supertypes, lexically_enclosing_class, parameterized_supertypes,
     resolve_body_class_member_type, supertypes_resolved,
 };
 pub use type_printer::{TypePart, TypePrinter};
@@ -171,7 +179,7 @@ pub use walk::{
     ExtensionKind, ExtensionOverload, ImplicitReceivers, callables_applicable_to_call,
     extension_overloads, extensions_accepting, implicit_receivers_at,
 };
-pub use when_case::when_case;
+pub(crate) use when_case::when_case;
 
 /// The type arguments inference solved for the own type parameters of the
 /// method or constructor `member_index` of `owner`, which the call `expr` in
@@ -235,8 +243,6 @@ pub fn cycle_initials() -> u64 {
     counters::CYCLE_SEEDS.get()
 }
 
-/// Cycle-recovery initial value: returns an empty `InferenceResult` so that
-/// mutually recursive function bodies can converge without an infinite loop.
 /// Internal memo payload for cycle-safe queries that optionally retain
 /// [`BodyLoweringFacts`] when the owning file opts in via
 /// `SourceFile::collect_lowering_facts`.
@@ -246,6 +252,8 @@ struct BodyInferenceMaybeFacts<'db> {
     facts: Option<Arc<BodyLoweringFacts<'db>>>,
 }
 
+/// Cycle-recovery initial value: returns an empty `InferenceResult` so that
+/// mutually recursive function bodies can converge without an infinite loop.
 fn infer_body_maybe_facts_cycle_initial<'db>(
     _db: &'db dyn Db,
     _id: salsa::Id,
@@ -254,7 +262,7 @@ fn infer_body_maybe_facts_cycle_initial<'db>(
 ) -> BodyInferenceMaybeFacts<'db> {
     counters::CYCLE_SEEDS.incr();
     BodyInferenceMaybeFacts {
-        result: Arc::new(empty_inference_result()),
+        result: Arc::new(InferenceResult::empty()),
         facts: None,
     }
 }
@@ -882,7 +890,7 @@ fn needs_capture_completion<'db>(
     if func.inner_path(db).is_none()
         || db
             .lookup_file(func.file(db))
-            .is_none_or(|file| file.language(db) == vlie_common::Language::Java)
+            .is_none_or(|file| !file.language(db).is_kotlin())
     {
         return false;
     }
@@ -931,6 +939,9 @@ fn inference_complete_inner<'db>(
     let collect = db
         .lookup_file(func.file(db))
         .is_some_and(|sf| sf.collect_lowering_facts(db));
+    // Route through `first_stage_inference` so cyclic bodies use LRU-free
+    // `inference_cyclic` while non-cyclic bodies with captured mutable locals
+    // reuse their LRU-bounded `inference_acyclic` memo without re-typing.
     let types = first_stage_inference(db, func);
     let (result, facts) = complete_measured_with_facts(db, func, types, collect);
     BodyInferenceMaybeFacts { result, facts }
@@ -991,7 +1002,7 @@ fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
     let Some(file) = db.lookup_file(func.file(db)) else {
         return false;
     };
-    if file.language(db) == vlie_common::Language::Java {
+    if !file.language(db).is_kotlin() {
         return false;
     }
     // Kotlin member assignment types are dependencies of their enclosing
@@ -1002,7 +1013,7 @@ fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
     let tree = vlie_def::queries::item_tree(db, file);
     if let Some(property) = func.property_item(db, tree) {
         let index = func.member(db).unwrap_or_default();
-        return property.stored_type_ref().is_none()
+        return (property.stored_type_ref().is_none() || property.type_ref.is_none())
             && func.item_loc(db).is_some_and(|loc| {
                 walk::typing_body(db, file, loc, index, property) == Some(func)
             });
@@ -1315,6 +1326,11 @@ fn complete_measured<'db>(
     complete_measured_with_facts(db, func, types, false).0
 }
 
+/// Hard cap on Kotlin capture-completion and member-write revalidation
+/// iterations, preventing unbounded growth if an erroneous generic body
+/// synthesizes strictly deeper types on every pass.
+const MAX_CAPTURE_ITERATIONS: usize = 32;
+
 fn complete_measured_with_facts<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -1328,7 +1344,8 @@ fn complete_measured_with_facts<'db>(
     let has_members = types.has_capture_candidates()
         && (!bwsm.body.anonymous_classes.is_empty() || !bwsm.body.local_classes.is_empty());
     let mut lexical = types;
-    let mut seen: Vec<Arc<InferenceResult<'db>>> = Vec::new();
+    let mut completed_seen: Vec<Arc<InferenceResult<'db>>> = Vec::new();
+    let mut iterations = 0usize;
     let (result, facts) = loop {
         salsa::Database::unwind_if_revision_cancelled(db);
         let (result, facts) = infer_measured_with_facts(
@@ -1340,12 +1357,17 @@ fn complete_measured_with_facts<'db>(
         if !has_members || lexical.same_capture_environment(&result) {
             break (result, facts);
         }
-        if let Some(at) = seen
+        iterations += 1;
+        if let Some(at) = completed_seen
             .iter()
             .position(|old| old.same_capture_environment(&result))
         {
-            let states: Vec<_> = seen[at..]
+            // Include `lexical` (the last state before repeating `completed_seen[at]`)
+            // so a 2-cycle `S1 -> S2 -> S1` compares both states of the cycle
+            // and never compares against the empty first-stage `types`.
+            let states: Vec<_> = completed_seen[at..]
                 .iter()
+                .chain(std::iter::once(&lexical))
                 .map(|old| old.capture_value_types().to_vec().into_boxed_slice())
                 .collect();
             break infer_measured_with_facts(
@@ -1358,7 +1380,25 @@ fn complete_measured_with_facts<'db>(
                 record_lowering_facts,
             );
         }
-        seen.push(lexical);
+        if iterations >= MAX_CAPTURE_ITERATIONS {
+            let states: Vec<_> = completed_seen
+                .iter()
+                .chain(std::iter::once(&lexical))
+                .map(|old| old.capture_value_types().to_vec().into_boxed_slice())
+                .collect();
+            break infer_measured_with_facts(
+                db,
+                func,
+                InferencePass::CaptureCycle {
+                    lexical: &result,
+                    states: &states,
+                },
+                record_lowering_facts,
+            );
+        }
+        if iterations > 1 {
+            completed_seen.push(lexical);
+        }
         lexical = result;
     };
     if let Some(file) = db.lookup_file(func.file(db)) {
@@ -1383,7 +1423,7 @@ fn inference_inner<'db>(
     // Get SourceFile — functions in missing files produce an empty result.
     let Some(sf) = db.lookup_file(func.file(db)) else {
         let facts = record_lowering_facts.then(|| Arc::new(BodyLoweringFacts::empty()));
-        return (Arc::new(empty_inference_result()), facts);
+        return (Arc::new(InferenceResult::empty()), facts);
     };
     let codes = match sf.language(db) {
         vlie_common::Language::Java => JAVA_CODES,
@@ -1464,6 +1504,13 @@ fn inference_inner<'db>(
     // Post-pass: the expressions that read omitted function or property
     // types, which K10001 reports at when the read reaches a cycle.
     walk::record_implicit_return_calls(&mut ctx);
+    // Avoid building and retaining discarded lowering facts on a first-stage
+    // pass that will be superseded by capture completion.
+    if ctx.stage == InferenceStage::Types
+        && (!ctx.captured_mutable_locals.is_empty() || ctx.enclosing_has_captures)
+    {
+        ctx.record_lowering_facts = false;
+    }
     let (result, facts) = ctx.fixup_with_lowering_facts();
     (Arc::new(result), facts.map(Arc::new))
 }
@@ -1485,23 +1532,41 @@ fn validate_member_writes<'db>(
     if members.is_empty() {
         return;
     }
+    // Fetch first-stage inference and nested-class presence once per member
+    // instead of repeating them on every revalidation iteration.
+    let member_inputs: Vec<_> = members
+        .iter()
+        .map(|&member| {
+            let raw = first_stage_inference(db, member);
+            let bwsm = function_body(db, member);
+            let has_inner =
+                !bwsm.body.anonymous_classes.is_empty() || !bwsm.body.local_classes.is_empty();
+            (member, raw, has_inner)
+        })
+        .collect();
     let mut ancestors = FxHashMap::default();
-    let mut seen = rustc_hash::FxHashMap::default();
+    let mut seen = FxHashMap::default();
     let mut states = Vec::new();
     // A write can change the type of a later write that reads the narrowed
     // local. Later writes cannot make earlier values stable: their types are
     // unresolved at those reads. Repeat until the ordered value relation
-    // settles, with a cycle guard for erroneous recursive type dependencies.
+    // settles, with a cycle guard and iteration cap for erroneous recursive
+    // type dependencies.
     loop {
         let state = captures.value_types();
         if let Some(&at) = seen.get(&state) {
             captures.invalidate_cyclic_members(&states[at..]);
             break;
         }
+        if states.len() >= MAX_CAPTURE_ITERATIONS {
+            captures.invalidate_cyclic_members(&states);
+            break;
+        }
         seen.insert(state.clone(), states.len());
         states.push(state);
         salsa::Database::unwind_if_revision_cancelled(db);
         let mut changed = false;
+        ancestors.clear();
         // Transfer the relation to the environment. A member shares it
         // during its walk and releases it before the next member begins.
         ancestors.insert(
@@ -1511,43 +1576,44 @@ fn validate_member_writes<'db>(
                 captures: Arc::new(std::mem::take(captures)),
             },
         );
-        for &member in &members {
-            let raw = first_stage_inference(db, member);
+        for (member, raw, has_inner) in &member_inputs {
             let result = infer_measured(
                 db,
-                member,
+                *member,
                 InferencePass::Validate {
-                    types: &raw,
+                    types: raw,
                     ancestors: &ancestors,
                 },
             );
-            let environment = ancestors.get_mut(&func).expect("declaring environment");
-            let relation = Arc::get_mut(&mut environment.captures)
-                .expect("member walk has released the relation");
-            changed |= relation.update_member_types(member, &result);
-            let bwsm = function_body(db, member);
-            let mut member_captures =
-                refinements::compute_captured_mutated_locals(db, member, &bwsm);
-            member_captures.load_snapshot(&result);
-            ancestors.insert(
-                member,
-                LexicalEnvironment {
-                    result,
-                    captures: Arc::new(member_captures),
-                },
-            );
+            if let Some(environment) = ancestors.get_mut(&func) {
+                let relation = Arc::make_mut(&mut environment.captures);
+                changed |= relation.update_member_types(*member, &result);
+            }
+            if *has_inner {
+                let bwsm = function_body(db, *member);
+                let mut member_captures =
+                    refinements::compute_captured_mutated_locals(db, *member, &bwsm);
+                member_captures.load_snapshot(&result);
+                ancestors.insert(
+                    *member,
+                    LexicalEnvironment {
+                        result,
+                        captures: Arc::new(member_captures),
+                    },
+                );
+            }
         }
-        let environment = ancestors.remove(&func).expect("declaring environment");
-        *captures =
-            Arc::try_unwrap(environment.captures).expect("member walks have released the relation");
+        if let Some(environment) = ancestors.remove(&func) {
+            *captures = Arc::unwrap_or_clone(environment.captures);
+        }
         if !changed {
             break;
         }
     }
 }
 
-/// File-level type-inference diagnostics (`E4xxx`), surfaced for aggregation by
-/// `all_diagnostics`.
+/// File-level type-inference diagnostics (`Jxxxxx`/`Kxxxxx`), surfaced for
+/// aggregation by `all_diagnostics`.
 ///
 /// Inference runs per function body and records diagnostics into
 /// [`InferenceResult::diagnostics`]; this query enumerates the file's functions
@@ -1585,34 +1651,39 @@ pub fn type_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
 /// a local, or a property of the companion object, of its name is what the
 /// expression reads.
 fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
-    use smol_str::SmolStr;
     use vlie_common::DiagnosticKind;
+    use vlie_def::Modifiers;
     use vlie_def::queries::item_tree;
     use vlie_hir::Expr;
 
-    if !matches!(
-        file_import_map(db, file).language,
-        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) {
+    if !file.language(db).is_kotlin() {
         return Vec::new();
     }
 
     let tree = item_tree(db, file);
+    let fim = std::cell::OnceCell::new();
     let mut out = Vec::new();
 
     for func in file_functions(db, file) {
         let Some(item_loc) = func.item_loc(db) else {
             continue;
         };
-        let mut names: Vec<SmolStr> = Vec::new();
-        // The class's own type parameters: a Kotlin nested class sees an
-        // enclosing class's only when it's `inner`, so they aren't added.
-        if let Some(cls) = vlie_def::navigate_class_item(tree, item_loc) {
-            names.extend(
-                cls.type_params
-                    .iter()
-                    .map(|tp| SmolStr::new(tp.name.as_str())),
-            );
+        let mut names: Vec<&str> = Vec::new();
+        // The class's own type parameters, plus enclosing classes' type
+        // parameters while walking out through `inner` classes.
+        let mut current_loc = Some(item_loc.clone());
+        while let Some(loc) = current_loc {
+            let Some(cls) = vlie_def::navigate_class_item(tree, &loc) else {
+                break;
+            };
+            names.extend(cls.type_params.iter().map(|tp| tp.name.as_str()));
+            if !cls.modifiers.contains(Modifiers::INNER) || loc.nesting.is_empty() {
+                break;
+            }
+            current_loc = Some(vlie_def::ItemLoc {
+                top_level: loc.top_level,
+                nesting: loc.nesting[..loc.nesting.len() - 1].into(),
+            });
         }
         // A property accessor's are the property's.
         let own = func
@@ -1620,38 +1691,46 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
             .map(|f| &f.type_params)
             .or_else(|| func.property_item(db, tree).map(|p| &p.type_params));
         let own = own.map_or(&[][..], |params| &params[..]);
-        names.extend(own.iter().map(|tp| SmolStr::new(tp.name.as_str())));
+        names.extend(own.iter().map(|tp| tp.name.as_str()));
         if names.is_empty() {
             continue;
         }
+        let has_reified = own.iter().any(|tp| tp.is_reified);
         let is_reified = |name: &str| {
-            own.iter()
-                .any(|tp| tp.is_reified && tp.name.as_str() == name)
+            has_reified
+                && own
+                    .iter()
+                    .any(|tp| tp.is_reified && tp.name.as_str() == name)
         };
 
         let bwsm = function_body(db, func);
         // `T::class` names a reified type parameter as the class it is.
-        let class_references: rustc_hash::FxHashSet<_> = bwsm
-            .body
-            .exprs
-            .iter()
-            .filter_map(|(_, expr)| match expr {
-                Expr::ClassRef(vlie_hir::ClassRefTarget::Expr(of)) => Some(*of),
-                _ => None,
-            })
-            .collect();
+        let class_references: rustc_hash::FxHashSet<_> = if has_reified {
+            bwsm.body
+                .exprs
+                .iter()
+                .filter_map(|(_, expr)| match expr {
+                    Expr::ClassRef(vlie_hir::ClassRefTarget::Expr(of)) => Some(*of),
+                    _ => None,
+                })
+                .collect()
+        } else {
+            rustc_hash::FxHashSet::default()
+        };
+        let base_offset = std::cell::OnceCell::new();
         for (expr_id, expr) in bwsm.body.exprs.iter() {
             let Expr::Path(p) = expr else { continue };
             let [seg] = p.segments.as_ref() else { continue };
-            if !names.iter().any(|n| n.as_str() == seg.as_str())
+            if !names.contains(&seg.as_str())
                 || (is_reified(seg.as_str()) && class_references.contains(&expr_id))
             {
                 continue;
             }
             let scope = bwsm.scopes.expr_scopes.get(&expr_id);
+            let import_map = fim.get_or_init(|| file_import_map(db, file));
             let values = vlie_resolve::resolve_kotlin_variable_in_body(
                 db,
-                &file_import_map(db, file),
+                import_map,
                 func,
                 &bwsm,
                 scope.copied().unwrap_or(bwsm.scopes.root),
@@ -1661,11 +1740,12 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
             if !values.is_empty() {
                 continue;
             }
+            let base = *base_offset.get_or_init(|| vlie_hir::body_base_offset(db, func));
             let Some(range) = bwsm
                 .source_map
                 .expr_source(expr_id)
                 .and_then(|p| p.as_ref())
-                .map(|p| p.file_range(vlie_hir::body_base_offset(db, func)))
+                .map(|p| p.file_range(base))
             else {
                 continue;
             };
@@ -1697,10 +1777,7 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
     use vlie_common::{Diagnostic, DiagnosticKind};
     use vlie_def::queries::item_tree;
 
-    if !matches!(
-        file_import_map(db, file).language,
-        vlie_common::Language::Kotlin
-    ) {
+    if !file.language(db).is_kotlin() {
         return Vec::new();
     }
 
@@ -1904,6 +1981,18 @@ fn poisoned_condition_diagnostics<'db>(
 
 /// The name of the declaration whose body at `func` gives it its type.
 fn implicit_declaration_name(db: &dyn Db, func: FunctionLoc<'_>) -> Option<smol_str::SmolStr> {
+    if func.inner_step(db).is_some() {
+        if let Some(member) = vlie_hir::inner_member_item(db, func) {
+            return match member {
+                vlie_def::MemberItem::Method(method) => {
+                    Some(smol_str::SmolStr::new(method.name.as_str()))
+                }
+                _ => None,
+            };
+        }
+        return vlie_hir::inner_property_item(db, func)
+            .map(|property| smol_str::SmolStr::new(property.name.as_str()));
+    }
     let file = db.lookup_file(func.file(db))?;
     let tree = vlie_def::queries::item_tree(db, file);
     let name = func
@@ -1911,10 +2000,6 @@ fn implicit_declaration_name(db: &dyn Db, func: FunctionLoc<'_>) -> Option<smol_
         .map(|item| &item.name)
         .or_else(|| func.property_item(db, tree).map(|property| &property.name))?;
     Some(smol_str::SmolStr::new(name.as_str()))
-}
-
-fn empty_inference_result<'db>() -> InferenceResult<'db> {
-    InferenceResult::empty()
 }
 
 /// For each method or constructor of `candidates`, given as its class and
@@ -1931,15 +2016,6 @@ pub fn kotlin_nameable_parameters<'db>(
     typed: rowan::TextRange,
 ) -> Option<Vec<Vec<usize>>> {
     walk::nameable_parameters(db, func, &inference(db, func), expr, candidates, typed)
-}
-
-/// Convenience: retrieve the inferred type of a single expression.
-pub fn expr_type<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-    expr_id: vlie_hir::ExprId<'db>,
-) -> Option<vlie_types::Type<'db>> {
-    inference(db, func).expr_types.get(expr_id)
 }
 
 /// Size this crate's memo capacities for `budget`.
@@ -8756,5 +8832,135 @@ fun check(s0: S0, s2: S2, sext: SExt) {
                         s.starts_with(artifact) && !s.contains("sources") && !s.contains("javadoc")
                     })
             })
+    }
+
+    #[test]
+    fn kotlin_script_reports_implicit_recursion_and_nothing_diagnostics() {
+        let mut db = TestDb::new();
+        let (file, _) = db.add_file_lang(
+            "fun loop() = loop()\nfun fail() = throw Exception()\n",
+            vlie_common::Language::KotlinScript,
+        );
+        let diags = type_diagnostics(db.db(), file);
+        let kinds: Vec<_> = diags.iter().map(|d| d.kind).collect();
+        assert!(
+            kinds.contains(&vlie_common::DiagnosticKind::KRecursionInImplicitTypes),
+            "expected K10001 in .kts script, got {kinds:?}"
+        );
+        assert!(
+            kinds.contains(&vlie_common::DiagnosticKind::KImplicitNothingType),
+            "expected K10002 in .kts script, got {kinds:?}"
+        );
+    }
+
+    #[test]
+    fn inner_class_type_parameter_misuse_reports_outer_type_param() {
+        let (db, file) = TestDb::single_kotlin(
+            "class Outer<T> {\n    inner class Inner {\n        fun m() = T\n    }\n}\n",
+        );
+        let diags = type_diagnostics(db.db(), file);
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KTypeParameterNotAValue),
+            "expected K09016 for outer type parameter T inside inner class: {diags:?}"
+        );
+    }
+
+    #[test]
+    fn object_member_implicit_recursion_reports_member_name() {
+        let (db, file) = TestDb::single_kotlin(
+            "fun outer() {\n    val o = object {\n        fun m() = m()\n        val p = 1\n        val q get() = q\n    }\n}\n",
+        );
+        let funcs = file_functions(db.db(), file);
+        let mut inner_names: Vec<_> = funcs
+            .iter()
+            .filter(|func| func.inner_step(db.db()).is_some())
+            .filter_map(|func| implicit_declaration_name(db.db(), *func))
+            .collect();
+        for func in funcs.iter() {
+            for prop in vlie_hir::class_init_property_values(db.db(), *func) {
+                if let Some(name) = implicit_declaration_name(db.db(), prop) {
+                    inner_names.push(name);
+                }
+            }
+        }
+        assert!(
+            inner_names.iter().any(|n| n.as_str() == "m"),
+            "expected inner method name `m`, got {inner_names:?}"
+        );
+        assert!(
+            inner_names.iter().any(|n| n.as_str() == "p"),
+            "expected inner property name `p`, got {inner_names:?}"
+        );
+        assert!(
+            inner_names.iter().any(|n| n.as_str() == "q"),
+            "expected inner getter name `q`, got {inner_names:?}"
+        );
+        assert!(
+            !inner_names.iter().any(|n| n.as_str() == "outer"),
+            "inner members must not report enclosing function name `outer`: {inner_names:?}"
+        );
+    }
+
+    #[test]
+    fn capture_cycle_invalidation_clears_oscillating_member_write_only() {
+        let (mut db, file) = TestDb::single_kotlin(
+            "fun f() {\n\
+                 var x: Any? = 1\n\
+                 var y: Any? = 1\n\
+                 class Local {\n\
+                     fun m() {\n\
+                         x = 1\n\
+                         y = 2\n\
+                     }\n\
+                 }\n\
+             }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let func = vlie_hir::FunctionLoc::of_member(
+            db,
+            file.file_id(db),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let bwsm = vlie_hir::function_body(db, func);
+        let mut captures = crate::refinements::compute_captured_mutated_locals(db, func, &bwsm);
+        let entries = captures.entries_for_lowering();
+        assert_eq!(entries.len(), 2);
+        let (body_x, expr_x) = (entries[0].writes[0].body, entries[0].writes[0].expr);
+        let (body_y, expr_y) = (entries[1].writes[0].body, entries[1].writes[0].expr);
+
+        let int_ty = vlie_types::Type::new_primitive(db, vlie_types::PrimitiveType::Int);
+        let long_ty = vlie_types::Type::new_primitive(db, vlie_types::PrimitiveType::Long);
+
+        // 2-cycle: `x` alternates Int <-> Long across S1 and S2; `y` stays Int.
+        captures.record_type(body_x, expr_x, Some(int_ty));
+        captures.record_type(body_y, expr_y, Some(int_ty));
+        let s1 = captures.value_types();
+
+        captures.record_type(body_x, expr_x, Some(long_ty));
+        captures.record_type(body_y, expr_y, Some(int_ty));
+        let s2 = captures.value_types();
+
+        // Restore S1 as the repeated state and invalidate against [S1, S2].
+        captures.record_type(body_x, expr_x, Some(int_ty));
+        captures.record_type(body_y, expr_y, Some(int_ty));
+        captures.invalidate_cyclic_members(&[s1, s2]);
+
+        let settled = captures.value_types();
+        assert!(
+            settled
+                .iter()
+                .all(|&(b, e, _)| !(b == body_x && e == expr_x)),
+            "oscillating member write must be invalidated to Unknown: {settled:?}"
+        );
+        assert!(
+            settled
+                .iter()
+                .any(|&(b, e, t)| b == body_y && e == expr_y && t == int_ty),
+            "constant member write must keep its proven type across a 2-cycle: {settled:?}"
+        );
     }
 }

@@ -1,0 +1,24 @@
+## Source
+//! xlint: static
+//! verdict: javac 27.0.1.1 reject h=a03854dc3c6793c0 compiler.warn.static.not.qualified.by.type(-,kindname.method)@13:10 compiler.err.illegal.static.intf.meth.call@13:12 compiler.warn.static.not.qualified.by.type(-,kindname.method)@15:12
+interface StaticIface {
+    static void m() {}
+}
+
+class StaticCls {
+    static void c() {}
+}
+
+class UseStaticWithXlint {
+    void check(StaticIface s, StaticCls cls) {
+        s.m(); //~ J07007
+        //~^ J07017
+        cls.c(); //~ J07007
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J07007    StaticAccessThroughInstance          This static member is reached through an expression. Qualify it by its type instead.  13:10..13:12  ".m"
+J07017    StaticInterfaceMethodThroughInstance  A static method of the interface 'StaticIface' is called only through the interface's name. Write 'StaticIface.' before the method instead of the expression.  13:12..13:13  "("
+J07007    StaticAccessThroughInstance          This static member is reached through an expression. Qualify it by its type instead.  15:12..15:14  ".c"

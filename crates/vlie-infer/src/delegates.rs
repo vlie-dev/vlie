@@ -15,7 +15,7 @@
 //! read the same answer, so a call and the abstract-method check agree
 //! (REQ-1495).
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_def::extensions::{ClassFact, java_declarations};
 use vlie_def::{Name, Visibility};
 use vlie_salsa::{Db, FileId, TypeId};
@@ -66,48 +66,66 @@ fn methods_of<'db>(db: &'db dyn Db, from: FileId, ty: Type<'db>) -> Vec<Delegate
     };
     let base = *base;
     let view = vlie_def::ClassViewKey::of_file(db, from);
-    let args: Option<Vec<Type<'db>>> = args.iter().map(|a| argument_type(db, view, a)).collect();
+    let is_raw = crate::supertypes::is_raw_class_type(db, view, ty);
+    let args: Option<Vec<Type<'db>>> = if is_raw {
+        None
+    } else {
+        args.iter().map(|a| argument_type(db, view, a)).collect()
+    };
     let object = vlie_def::resolve_type_id_in_view(db, view, "java.lang", "Object");
     let Some(set) = crate::abstract_members::closure_members(db, from, base) else {
         return Vec::new();
     };
+    let mut reach_cache: FxHashMap<TypeId<'db>, Option<Vec<Type<'db>>>> = FxHashMap::default();
+    let mut seen: FxHashMap<Name, FxHashSet<Box<[String]>>> = FxHashMap::default();
     let mut out: Vec<DelegatedMethod<'db>> = Vec::new();
     for m in &set.methods {
         if m.is_static || m.visibility != Visibility::Public || Some(m.owner) == object {
             continue;
         }
         // The arguments `base` gives the owner, written with `base`'s type
-        // variables, which take the delegated type's arguments.
-        let owner_args = match crate::override_return::owner_reach(db, view, base, m.owner) {
-            Some(Some(reach)) => match &args {
-                Some(given) if !given.is_empty() => Some(
-                    reach
-                        .iter()
-                        .map(|t| {
-                            crate::context::substitute_owner_type_params(db, base, *t, given, None)
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-                _ => Some(reach),
-            },
-            _ => None,
+        // variables, which take the delegated type's arguments. A raw delegate
+        // erases all supertypes (JLS 4.8).
+        let owner_args = if is_raw {
+            None
+        } else {
+            reach_cache
+                .entry(m.owner)
+                .or_insert_with(|| {
+                    match crate::override_return::owner_reach(db, view, base, m.owner) {
+                        Some(Some(reach)) => match &args {
+                            Some(given) if !given.is_empty() => Some(
+                                reach
+                                    .iter()
+                                    .map(|t| {
+                                        crate::context::substitute_owner_type_params(
+                                            db, base, *t, given, None,
+                                        )
+                                    })
+                                    .collect(),
+                            ),
+                            _ => Some(reach),
+                        },
+                        _ => None,
+                    }
+                })
+                .as_deref()
         };
         let Some(erasures) = crate::member_parameters::erased_parameter_names_given(
-            db,
-            view,
-            m.owner,
-            m.index,
-            owner_args.as_deref(),
+            db, view, m.owner, m.index, owner_args,
         ) else {
             continue;
         };
         // An override reads the same: the first, the lowest, stands.
-        if out
-            .iter()
-            .any(|d| d.name == m.name && d.erasures == erasures)
+        if seen
+            .get(&m.name)
+            .is_some_and(|sigs| sigs.contains(erasures.as_ref()))
         {
             continue;
         }
+        seen.entry(m.name.clone())
+            .or_default()
+            .insert(erasures.clone());
         out.push(DelegatedMethod {
             owner: m.owner,
             index: m.index,
@@ -155,15 +173,15 @@ impl<'db> Delegate<'db> {
         let Some(set) = crate::abstract_members::closure_members(db, from, *base) else {
             return FxHashSet::default();
         };
+        let kept: FxHashSet<(TypeId<'db>, u32)> = self
+            .methods
+            .iter()
+            .filter(|d| d.name.as_str() == name)
+            .map(|d| (d.owner, d.index))
+            .collect();
         set.methods
             .iter()
-            .filter(|m| m.name.as_str() == name)
-            .filter(|m| {
-                !self
-                    .methods
-                    .iter()
-                    .any(|d| d.owner == m.owner && d.index == m.index)
-            })
+            .filter(|m| m.name.as_str() == name && !kept.contains(&(m.owner, m.index)))
             .map(|m| (m.owner, m.index))
             .collect()
     }
@@ -202,10 +220,13 @@ pub(crate) fn delegates<'db>(
     if delegates.is_empty() {
         return Vec::new();
     }
+    let view = vlie_def::ClassViewKey::of_file(db, from);
     let fim = vlie_resolve::file_import_map(db, file);
     let resolve = |tr: &vlie_def::TypeRef| {
-        crate::context::resolve_type_ref_with_owner(db, &fim, tr, Some(class))
+        let ty = crate::context::resolve_type_ref_with_owner(db, &fim, tr, Some(class));
+        crate::platform_reading::canonicalize_type_in_view(db, view, ty)
     };
+    let mut given: FxHashMap<Name, FxHashSet<Box<[String]>>> = FxHashMap::default();
     let mut out: Vec<Delegate<'db>> = Vec::new();
     for (loc, field_slot, types, excludes) in delegates {
         let delegated: Vec<Type<'db>> = if types.is_empty() {
@@ -218,24 +239,102 @@ pub(crate) fn delegates<'db>(
         } else {
             types.iter().map(resolve).collect()
         };
-        let excluded: FxHashSet<(Name, Box<[String]>)> = excludes
-            .iter()
-            .flat_map(|tr| methods_of(db, from, resolve(tr)))
-            .map(|m| (m.name, m.erasures))
-            .collect();
+        let mut excluded: FxHashMap<Name, FxHashSet<Box<[String]>>> = FxHashMap::default();
+        for tr in excludes {
+            for m in methods_of(db, from, resolve(tr)) {
+                excluded.entry(m.name).or_default().insert(m.erasures);
+            }
+        }
         for ty in delegated {
             let mut methods = Vec::new();
             for m in methods_of(db, from, ty) {
-                let given = |d: &DelegatedMethod<'db>| d.name == m.name && d.erasures == m.erasures;
-                if excluded.contains(&(m.name.clone(), m.erasures.clone()))
-                    || out.iter().any(|d| d.methods.iter().any(given))
-                {
+                let is_excluded = excluded
+                    .get(&m.name)
+                    .is_some_and(|sigs| sigs.contains(m.erasures.as_ref()));
+                let already_given = given
+                    .get(&m.name)
+                    .is_some_and(|sigs| sigs.contains(m.erasures.as_ref()));
+                if is_excluded || already_given {
                     continue;
                 }
+                given
+                    .entry(m.name.clone())
+                    .or_default()
+                    .insert(m.erasures.clone());
                 methods.push(m);
             }
             out.push(Delegate { ty, methods });
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::{ClassViewKey, resolve_type_id_in_view};
+    use vlie_salsa::TestDb;
+    use vlie_types::Nullability;
+
+    use super::*;
+
+    #[test]
+    fn methods_of_erases_raw_delegate_and_substitutes_parameterized_and_wildcard_args() {
+        let mut db = TestDb::new();
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public class String {}");
+        let (_, file) = db.add_java(
+            "public class Box<T> {\n\
+                 public void put(T item) {}\n\
+             }\n",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, file);
+        let box_id = resolve_type_id_in_view(db, view, "", "Box").expect("Box");
+        let string_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: resolve_type_id_in_view(db, view, "java.lang", "String").expect("String"),
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let mk_box = |args: Box<[_]>| {
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: box_id,
+                    args,
+                    outer: None,
+                },
+                Nullability::NotNull,
+            )
+        };
+        let put_erasure = |ty| {
+            methods_of(db, file, ty)
+                .into_iter()
+                .find(|m| m.name.as_str() == "put")
+                .expect("put method")
+                .erasures
+        };
+
+        assert_eq!(
+            put_erasure(mk_box(Box::new([TypeArg::Invariant(string_ty)]))).as_ref(),
+            &["java.lang.String".to_owned()]
+        );
+        assert_eq!(
+            put_erasure(mk_box(Box::new([]))).as_ref(),
+            &["java.lang.Object".to_owned()],
+            "raw delegate must erase supertype type arguments"
+        );
+        assert_eq!(
+            put_erasure(mk_box(Box::new([TypeArg::Star]))).as_ref(),
+            &["java.lang.Object".to_owned()]
+        );
+        assert_eq!(
+            put_erasure(mk_box(Box::new([TypeArg::Covariant(string_ty)]))).as_ref(),
+            &["java.lang.String".to_owned()]
+        );
+    }
 }

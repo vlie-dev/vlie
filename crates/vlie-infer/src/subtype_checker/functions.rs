@@ -82,6 +82,9 @@ pub(crate) fn function_value_signature<'db>(
                 }
                 _ => return None,
             };
+            if arity_str.is_empty() || !arity_str.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
             let arity: usize = arity_str.parse().ok()?;
             if args.len().checked_sub(1) != Some(arity) {
                 return None;
@@ -110,9 +113,18 @@ pub(crate) fn function_value_signature<'db>(
 pub(crate) fn function_value_signature_in_view<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
-    ty: Type<'db>,
+    mut ty: Type<'db>,
     include_receiver: bool,
 ) -> Option<(Vec<Type<'db>>, Type<'db>, bool)> {
+    let mut unwrap_depth = 0u8;
+    while unwrap_depth < 16 {
+        match ty.kind(db) {
+            TypeKind::Alias { expansion, .. } => ty = *expansion,
+            TypeKind::Flexible { lower, .. } => ty = *lower,
+            _ => break,
+        }
+        unwrap_depth += 1;
+    }
     if let Some(signature) = function_value_signature(db, ty, include_receiver) {
         return Some(signature);
     }
@@ -129,7 +141,30 @@ pub(crate) fn function_value_signature_in_view<'db>(
             return Some(signature);
         }
         match part.kind(db) {
-            TypeKind::Applied { .. } | TypeKind::Intersection(_) => {
+            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
+            TypeKind::Flexible { lower, .. } => pending.push(*lower),
+            TypeKind::Intersection(parts) => {
+                if let Some(signature) = parts
+                    .iter()
+                    .find_map(|&c| function_value_signature(db, c, include_receiver))
+                {
+                    return Some(signature);
+                }
+                for &component in parts.iter().rev() {
+                    if !matches!(component.kind(db), TypeKind::Applied { .. }) {
+                        pending.push(component);
+                    }
+                }
+                if let Some(signature) = crate::parameterized_supertypes(db, view, part)
+                    .iter()
+                    .find_map(|&supertype| {
+                        function_value_signature(db, supertype, include_receiver)
+                    })
+                {
+                    return Some(signature);
+                }
+            }
+            TypeKind::Applied { .. } => {
                 if let Some(signature) = crate::parameterized_supertypes(db, view, part)
                     .iter()
                     .find_map(|&supertype| {
@@ -150,21 +185,6 @@ pub(crate) fn function_value_signature_in_view<'db>(
         }
     }
     None
-}
-
-/// Whether `class` is a class a Kotlin function type stands for.
-pub(super) fn is_function_class<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
-    let fqn = class.fqn_ref(db);
-    let [name] = &*fqn.class_path else {
-        return false;
-    };
-    let family = match fqn.package.as_str() {
-        "kotlin" => "Function",
-        "kotlin.coroutines" => "SuspendFunction",
-        _ => return false,
-    };
-    name.strip_prefix(family)
-        .is_some_and(|arity| !arity.is_empty() && arity.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The class type the Kotlin function type `ty` is, with `ty`'s nullability.
@@ -217,16 +237,13 @@ pub(crate) fn reflected_property_class<'db>(
     value: Type<'db>,
     mutable: bool,
 ) -> Option<Type<'db>> {
-    let prefix = if mutable {
-        "KMutableProperty"
-    } else {
-        "KProperty"
+    let name = match (mutable, receiver.is_some()) {
+        (true, true) => "KMutableProperty1",
+        (true, false) => "KMutableProperty0",
+        (false, true) => "KProperty1",
+        (false, false) => "KProperty0",
     };
-    let name = match receiver {
-        Some(_) => format!("{prefix}1"),
-        None => format!("{prefix}0"),
-    };
-    let base = vlie_def::resolve_type_id_in_view(db, view, "kotlin.reflect", &name)?;
+    let base = vlie_def::resolve_type_id_in_view(db, view, "kotlin.reflect", name)?;
     let args: Box<[TypeArg<'db>]> = receiver
         .into_iter()
         .chain([value])
@@ -319,12 +336,14 @@ impl<'db> super::SubtypeChecker<'db> {
         else {
             return false;
         };
-        let sub_params = || sub_receiver.iter().chain(sub_params);
-        let sup_params = || sup_receiver.iter().chain(sup_params);
+        let sub_arity = usize::from(sub_receiver.is_some()) + sub_params.len();
+        let sup_arity = usize::from(sup_receiver.is_some()) + sup_params.len();
+        let sub_params = sub_receiver.iter().chain(sub_params);
+        let sup_params = sup_receiver.iter().chain(sup_params);
         sub_suspend == sup_suspend
-            && sub_params().count() == sup_params().count()
-            && sub_params()
-                .zip(sup_params())
+            && sub_arity == sup_arity
+            && sub_params
+                .zip(sup_params)
                 .all(|(sub, sup)| self.check_subtype(*sup, *sub))
             && self.check_subtype(*sub_ret, *sup_ret)
     }
@@ -422,6 +441,10 @@ mod tests {
             ),
             ("Function99", vec![TypeArg::Invariant(int)]),
             ("Function0", vec![]),
+            (
+                "Function+1",
+                vec![TypeArg::Invariant(int), TypeArg::Invariant(int)],
+            ),
         ] {
             let tid = vlie_salsa::TypeId::new(
                 db,
@@ -441,6 +464,45 @@ mod tests {
                 function_value_signature(db, ty, true).is_none(),
                 "malformed {name} must return None without panicking"
             );
+        }
+    }
+
+    #[test]
+    fn function_value_signature_in_view_unwraps_alias_flexible_and_intersection() {
+        let db = TestDb::new();
+        let db = db.db();
+        let view = ClassViewKey::POOL;
+        let int = crate::kotlin_view::value_type(db, view, PrimitiveType::Int);
+        let string = crate::kotlin_view::builtin(db, view, "String");
+        let fn_ty = function(db, None, &[int], string);
+        let alias = Type::new(
+            db,
+            TypeKind::Alias {
+                alias_id: vlie_salsa::TypeId::new(
+                    db,
+                    vlie_salsa::DeclOrigin::Error,
+                    vlie_salsa::FqName::from_segments("p", &["FnAlias"]),
+                ),
+                expansion: fn_ty,
+            },
+            Nullability::NotNull,
+        );
+        let flex = Type::new(
+            db,
+            TypeKind::Flexible {
+                lower: fn_ty,
+                upper: Type::new(db, fn_ty.kind(db).clone(), Nullability::Nullable),
+            },
+            Nullability::NotNull,
+        );
+        let inter = Type::new(
+            db,
+            TypeKind::Intersection(Box::new([string, alias])),
+            Nullability::NotNull,
+        );
+        for candidate in [alias, flex, inter] {
+            let sig = function_value_signature_in_view(db, view, candidate, true);
+            assert_eq!(sig, Some((vec![int], string, false)), "{candidate:?}");
         }
     }
 }

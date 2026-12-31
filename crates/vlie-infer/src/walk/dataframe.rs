@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_def::{Annotation, MemberDecl};
@@ -324,12 +325,13 @@ fn refine_pairs<'db>(
         return None;
     }
     let mut columns = Vec::new();
+    let mut seen_columns = FxHashSet::default();
     let mut types = Vec::new();
     let mut sources = Vec::new();
     for &arg in args {
         let (key, value) = named_pair(ctx, arg)?;
         let name = column_name(ctx, key)?;
-        if columns.contains(&name) {
+        if !seen_columns.insert(name.clone()) {
             return None;
         }
         let ty = expr_type(ctx, value);
@@ -374,6 +376,7 @@ fn selected_column<'db>(
     let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
         return None;
     };
+    let body = ctx.bwsm.body.unannotated(body)?;
     let Expr::Block {
         stmts,
         tail: Some(tail),
@@ -385,7 +388,8 @@ fn selected_column<'db>(
     if !stmts.is_empty() {
         return None;
     }
-    let (owner, index) = match ctx.in_progress.path_resolutions.get(*tail) {
+    let tail = ctx.bwsm.body.unannotated(*tail)?;
+    let (owner, index) = match ctx.in_progress.path_resolutions.get(tail) {
         Some(ResolvedName::Extension {
             receiver,
             member_index,
@@ -393,7 +397,7 @@ fn selected_column<'db>(
         _ => ctx
             .in_progress
             .field_resolutions
-            .get(*tail)
+            .get(tail)
             .copied()
             .flatten()?,
     };
@@ -429,10 +433,15 @@ fn refine_grouping<'db>(
         return None;
     };
     let keys = if names {
+        let column_indices: FxHashMap<&str, usize> = columns
+            .iter()
+            .enumerate()
+            .map(|(i, column)| (column.as_str(), i))
+            .collect();
         args.iter()
             .map(|arg| {
                 let name = column_name(ctx, *arg)?;
-                columns.iter().position(|column| *column == name)
+                column_indices.get(name.as_str()).copied()
             })
             .collect::<Option<Vec<_>>>()
     } else {
@@ -449,11 +458,12 @@ fn refine_grouping<'db>(
         ));
     };
     let mut key_columns = Vec::new();
+    let mut seen_keys = FxHashSet::default();
     let mut key_types = Vec::new();
     let mut key_sources = Vec::new();
     for key in keys {
         let column = columns.get(key)?;
-        if key_columns.contains(column) {
+        if !seen_keys.insert(column.as_str()) {
             return None;
         }
         key_columns.push(column.clone());

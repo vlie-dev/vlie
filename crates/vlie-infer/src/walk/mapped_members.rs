@@ -8,6 +8,8 @@
 //! type on the JVM. Which Java members a Kotlin type shows is a fixed list
 //! ([`vlie_def::shown_java_members`]).
 
+use std::borrow::Cow;
+
 use vlie_types::{Nullability, Type, TypeKind};
 
 use super::candidate::{Candidate, Receiver, Site};
@@ -44,13 +46,14 @@ fn java_receiver_where<'db>(
     if !crate::kotlin_view::is_kotlin(ctx.view) || !ctx.view.target_platform(db).uses_jvm() {
         return None;
     }
+    let nullability = receiver.nullability(db);
     super::receivers::member_classes(ctx, receiver)
         .into_iter()
         .find_map(|class| {
             let supertypes = crate::supertypes::parameterized_supertypes(db, ctx.view, class);
             std::iter::once(class)
                 .chain(supertypes.iter().copied())
-                .find_map(|class| java_class_showing(ctx, class, shows))
+                .find_map(|class| java_class_showing(ctx, class, nullability, shows))
         })
 }
 
@@ -59,16 +62,19 @@ fn java_receiver_where<'db>(
 fn java_class_showing<'db>(
     ctx: &InferenceContext<'db>,
     class: Type<'db>,
+    nullability: Nullability,
     shows: &dyn Fn(&str) -> bool,
 ) -> Option<Type<'db>> {
     let TypeKind::Applied { base, args, .. } = class.kind(ctx.db) else {
         return None;
     };
     let fqn = base.fqn_ref(ctx.db);
-    let [simple] = &fqn.class_path[..] else {
-        return None;
+    let class_name: Cow<'_, str> = match &fqn.class_path[..] {
+        [] => return None,
+        [simple] => Cow::Borrowed(simple.as_str()),
+        parts => Cow::Owned(parts.join(".")),
     };
-    vlie_def::shown_java_members(&fqn.package, simple)
+    vlie_def::shown_java_members(&fqn.package, &class_name)
         .iter()
         .find(|member| shows(member))?;
     let java = crate::kotlin_view::mapped_java_member_class(ctx.db, ctx.view, *base)?;
@@ -79,7 +85,7 @@ fn java_class_showing<'db>(
             args: args.clone(),
             outer: None,
         },
-        Nullability::NotNull,
+        nullability,
     ))
 }
 
@@ -97,7 +103,14 @@ pub(super) fn takes_shape<'db>(
     candidates
         .iter()
         .filter_map(|name| {
-            let mut candidate = Candidate::of(ctx, name, site)?;
+            let mut candidate = if super::call::is_extension_function(ctx, name) {
+                let reached = super::receivers::Reached::on_value(ctx, expr, name, receiver);
+                let mut candidate = super::extension::candidate(ctx, expr, &reached)?;
+                candidate.called_on = Some(receiver);
+                candidate
+            } else {
+                Candidate::of(ctx, name, site)?
+            };
             super::kotlin_call::apply_expected_argument_mapping(ctx, &mut candidate, expr, args)
                 .then_some(candidate)
         })

@@ -62,16 +62,14 @@
 ["63:22-23","x","java.lang.Integer"]
 ],
 "known_differences":[
-["46:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
-["46:9-22","s",[],["f(;java.lang.String[];PartlyUnresolved.First)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
-["46:9-29","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["46:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie\u2019s recovery candidate/facts differ."],
+["46:9-29","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie\u2019s recovery candidate/facts differ."],
 ["46:15-21","x",[],["java.lang.String[]"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
-["51:9-16","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
-["51:9-24","s",[],["f(;java.util.List<java.lang.String>;PartlyUnresolved.First)"],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
-["51:9-31","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["51:9-16","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie\u2019s recovery candidate/facts differ."],
+["51:9-31","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie\u2019s recovery candidate/facts differ."],
 ["51:17-23","x",[],["java.util.List<java.lang.String>"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
-["56:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
-["56:9-31","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie’s recovery candidate/facts differ."],
+["56:9-14","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie\u2019s recovery candidate/facts differ."],
+["56:9-31","e",[":error"],[],3779,"Failed semantic attribution leaves an error type in the compiler record while Vlie\u2019s recovery candidate/facts differ."],
 ["56:15-20","x",[],["java.lang.String"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."],
 ["56:22-23","x",[],[":int"],3776,"Vlie retains a contextual or compatibility target at this written expression that has no corresponding javac target observation; the extraction of actual parent attribution and conversion checks differs."]
 ]

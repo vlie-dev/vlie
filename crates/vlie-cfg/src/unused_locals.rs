@@ -71,6 +71,9 @@ pub(crate) fn collect<'db>(
         &[SyntaxKind::DECLARATOR, SyntaxKind::LOCAL_VAR_DECL]
     };
     let declared = plain_local_declarations(&bwsm.body, &bwsm.source_map, declarations);
+    if declared.is_empty() {
+        return;
+    }
     let result = crate::liveness(cfg, |binding| {
         let name = &bwsm.body.bindings[binding].name;
         // `_` names a value nobody reads, and Java code marks one with a

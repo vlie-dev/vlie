@@ -25,7 +25,8 @@ pub(crate) use selection::{CallSelection, ReceiverSelection};
 /// phase has any: recovery is the caller's choice, since only the caller
 /// knows whether it is typing an expression (recover) or deciding a
 /// diagnostic (do not). `type_args` are the call's explicit type arguments,
-/// from [`explicit_type_arg_types`]; see [`with_explicit_type_args`].
+/// from [`explicit_type_arg_types`]; see
+/// [`super::java_call::with_explicit_type_args`].
 pub(super) fn select_best_candidate<'db>(
     ctx: &InferenceContext<'db>,
     candidates: &[ResolvedName<'db>],
@@ -68,17 +69,23 @@ pub(super) fn sole_meaning<'a, 'db>(
     })
 }
 
-/// [`most_specific`] among the candidates of `lists` at `applicable`, as an
-/// index into `lists`.
-fn most_specific_index<'db>(
+/// Most-specific selection among the candidates of `lists` at `applicable`,
+/// as an index into `lists`, paired with whether [`java_most_specific`]
+/// identified a unique most specific applicable candidate (otherwise falling
+/// back to [`fallback_most_specific`]).
+fn select_most_specific_index<'db>(
     ctx: &InferenceContext<'db>,
     lists: &[Candidate<'db>],
     phase: Phase,
     applicable: &[usize],
     args: &[ExprId<'db>],
-) -> Option<usize> {
+) -> (Option<usize>, bool) {
     let candidates: Vec<&Candidate<'db>> = applicable.iter().map(|&i| &lists[i]).collect();
-    most_specific(ctx, phase, &candidates, args).map(|best| applicable[best])
+    if let Some(best) = java_most_specific(ctx, phase, &candidates, args) {
+        return (Some(applicable[best]), true);
+    }
+    let best = fallback_most_specific(ctx, phase, &candidates, args).map(|b| applicable[b]);
+    (best, false)
 }
 
 /// Whether a search among `candidates` with the argument types `arg_tys`,
@@ -101,7 +108,7 @@ pub(super) fn search_is_ambiguous<'db>(
         && !concrete
             .iter()
             .chain(applicable.iter().flat_map(|sig| sig.params.iter()))
-            .any(|t| matches!(t.kind(ctx.db), TypeKind::Error))
+            .any(|t| t.has_error(ctx.db))
         && !has_unique_most_specific(ctx, phase, &applicable, &[])
 }
 
@@ -280,41 +287,24 @@ fn explicitly_typed(
     param_types: &[Option<vlie_def::TypeRef>],
 ) -> bool {
     params.is_empty()
-        || param_types
-            .iter()
-            .all(|t| t.as_ref().is_some_and(|t| !t.is_var()))
+        || (param_types.len() == params.len()
+            && param_types
+                .iter()
+                .all(|t| t.as_ref().is_some_and(|t| !t.is_var())))
 }
 
-/// The result type of a lambda with no parameters and an expression body. A
-/// lambda with no parameters is explicitly typed, so it is pertinent to
-/// applicability (JLS 15.12.2.2), and its body's type names a class whatever
-/// target it meets.
+/// The result type of an explicitly typed lambda (including one with no
+/// parameters), when that result names a class independent of the target
+/// (JLS 15.12.2.2). Poly expressions (calls, conditionals, `switch`
+/// expressions, nested lambdas, method references) are excluded because
+/// their type depends on the target.
 fn lambda_result_independent_of_target<'db>(
     ctx: &InferenceContext<'db>,
     params: &[vlie_hir::PatId<'db>],
     param_types: &[Option<vlie_def::TypeRef>],
     body: ExprId<'db>,
 ) -> Option<Type<'db>> {
-    if !super::flow::is_java(ctx) {
-        return None;
-    }
-    if params.is_empty() && !matches!(ctx.bwsm.body.exprs[body], vlie_hir::Expr::Block { .. }) {
-        let InferTy::Resolved(ty) = ctx.expr_ty(body) else {
-            return None;
-        };
-        return matches!(ty.kind(ctx.db), TypeKind::Applied { .. }).then_some(ty);
-    }
-    // An explicitly typed lambda is pertinent to applicability too (JLS
-    // 15.12.2.2). Its result names a class whatever the target unless it is a
-    // poly expression (JLS 15.2): a call, which a generic method makes take
-    // its class from the target the lambda was first typed against, a
-    // conditional, a `switch`, a lambda or a method reference.
-    // A `var` parameter is implicitly typed (JLS 15.27.1).
-    if params.is_empty()
-        || param_types
-            .iter()
-            .any(|t| t.as_ref().is_none_or(vlie_def::TypeRef::is_var))
-    {
+    if !super::flow::is_java(ctx) || !explicitly_typed(params, param_types) {
         return None;
     }
     let values: Vec<ExprId<'db>> = match ctx.bwsm.body.exprs[body] {
@@ -627,12 +617,10 @@ fn classes_related<'db>(ctx: &InferenceContext<'db>, result: Type<'db>, target: 
 ///   block that falls off the end supplies no value the way an expression
 ///   body implicitly does, so it is never value-compatible on its own).
 /// - **Expression body**: always value-compatible (the expression itself is
-///   the returned value); additionally void-compatible only when that
-///   expression is itself a "statement expression" (JLS §14.8) —
-///   approximated here as a bare method call, the overwhelming majority
-///   shape in practice. The rarer assignment/increment/`new`-as-sole-body
-///   cases are left unclassified (not void-compatible) — this only risks
-///   under-, never over-, filtering a candidate for those.
+///   the returned value); additionally void-compatible when that expression is
+///   a JLS §14.8 statement expression (method invocation, assignment,
+///   pre/post-increment or decrement, or class instance creation) or a missing
+///   error-recovery expression.
 fn lambda_body_compatibility<'db>(ctx: &InferenceContext<'db>, body: ExprId<'db>) -> (bool, bool) {
     match &ctx.bwsm.body.exprs[body] {
         vlie_hir::Expr::Block { .. } => {
@@ -822,14 +810,40 @@ fn erasure_within<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: u8) ->
         }
         // A capture erases as the type variable it stands for, through its
         // upper bound, and an intersection to its leftmost component.
-        TypeKind::Captured { upper, .. } if depth < MAX_BOUND_CHAIN => {
-            let upper = ty.captured_upper(ctx.db).unwrap_or(*upper);
-            erasure_within(ctx, upper, depth + 1)
+        TypeKind::Captured { upper, .. } => {
+            if depth < MAX_BOUND_CHAIN {
+                let upper = ty.captured_upper(ctx.db).unwrap_or(*upper);
+                erasure_within(ctx, upper, depth + 1)
+            } else {
+                super::entry::object_type(ctx.db, ctx.view)
+                    .with_top_nullability(ctx.db, ty.nullability(ctx.db))
+            }
         }
-        TypeKind::Intersection(parts) if depth < MAX_BOUND_CHAIN => match parts.first() {
-            Some(first) => erasure_within(ctx, *first, depth + 1),
-            None => super::entry::object_type(ctx.db, ctx.view),
-        },
+        TypeKind::Intersection(parts) => {
+            if depth < MAX_BOUND_CHAIN {
+                match parts.first() {
+                    Some(first) => erasure_within(ctx, *first, depth + 1),
+                    None => super::entry::object_type(ctx.db, ctx.view),
+                }
+            } else {
+                super::entry::object_type(ctx.db, ctx.view)
+                    .with_top_nullability(ctx.db, ty.nullability(ctx.db))
+            }
+        }
+        TypeKind::Alias { expansion, .. } => {
+            if depth < MAX_BOUND_CHAIN {
+                erasure_within(ctx, *expansion, depth + 1)
+            } else {
+                super::entry::object_type(ctx.db, ctx.view)
+            }
+        }
+        TypeKind::Flexible { lower, .. } => {
+            if depth < MAX_BOUND_CHAIN {
+                erasure_within(ctx, *lower, depth + 1)
+            } else {
+                super::entry::object_type(ctx.db, ctx.view)
+            }
+        }
         TypeKind::Function {
             receiver,
             params,
@@ -881,7 +895,20 @@ pub(super) fn has_erroneous_argument<'db>(
     arg_tys: &[InferTy<'db>],
 ) -> bool {
     args.iter().zip(arg_tys).any(|(&arg, ty)| {
-        functional_result(ctx, arg).is_none() && arg_type(ctx, ty).has_error(ctx.db)
+        let leaves = result_leaves(ctx, arg);
+        if leaves.len() == 1 && leaves[0] == arg {
+            !matches!(
+                ctx.bwsm.body.exprs[arg],
+                vlie_hir::Expr::Lambda { .. } | vlie_hir::Expr::MethodRef { .. }
+            ) && arg_type(ctx, ty).has_error(ctx.db)
+        } else {
+            leaves.into_iter().any(|leaf| {
+                !matches!(
+                    ctx.bwsm.body.exprs[leaf],
+                    vlie_hir::Expr::Lambda { .. } | vlie_hir::Expr::MethodRef { .. }
+                ) && arg_type(ctx, &ctx.expr_ty(leaf)).has_error(ctx.db)
+            })
+        }
     })
 }
 
@@ -1029,6 +1056,7 @@ fn record_diamond_invocation<'db>(
     };
     let as_inferred_unchecked = unchecked(ctx);
     let as_inferred = ctx.in_progress.invocations.remove(&expr_id);
+    let as_inferred_arg_targets = ctx.call_arg_targets.remove(&expr_id);
     record_invocation(ctx, expr_id, &open, phase, args, arg_types, witnesses);
     if !as_inferred_unchecked && !unchecked(ctx) {
         match as_inferred {
@@ -1038,6 +1066,14 @@ fn record_diamond_invocation<'db>(
             None => {
                 ctx.in_progress.invocations.remove(&expr_id);
             }
+        }
+    }
+    match as_inferred_arg_targets {
+        Some(targets) => {
+            ctx.call_arg_targets.insert(expr_id, targets);
+        }
+        None => {
+            ctx.call_arg_targets.remove(&expr_id);
         }
     }
 }
@@ -1069,29 +1105,39 @@ fn record_invocation<'db>(
         (Phase::Variable, Some(TypeKind::Array(elem))) => Some(*elem),
         _ => None,
     };
-    let mut unchecked_args: Vec<(ExprId<'db>, Type<'db>)> =
-        invocation_pairs(db, &sig.params, sig.varargs, arg_types, phase)
-            .map(|pairs| {
-                pairs
-                    .iter()
-                    .zip(args)
-                    .filter(|&(&(param, arg), &expr)| {
-                        // A diamond creation takes its arguments from this
-                        // parameter (JLS 15.9.3), so its own type here says
-                        // nothing yet.
-                        !matches!(
-                            ctx.bwsm.body.exprs[expr],
-                            vlie_hir::Expr::New { diamond: true, .. }
-                        ) && unchecked_conversion(ctx, arg, param)
-                    })
-                    .map(|(&(param, _), &expr)| (expr, param))
-                    .collect()
-            })
-            .unwrap_or_default();
+    let pairs = invocation_pairs(db, &sig.params, sig.varargs, arg_types, phase);
+    let mut unchecked_args: Vec<(ExprId<'db>, Type<'db>)> = pairs
+        .as_deref()
+        .map(|pairs| {
+            pairs
+                .iter()
+                .zip(args)
+                .filter(|&(&(param, arg), &expr)| {
+                    // A diamond creation takes its arguments from this
+                    // parameter (JLS 15.12.2.6 / 15.9.3), so its own type
+                    // here says nothing yet.
+                    !matches!(
+                        ctx.bwsm.body.exprs[expr],
+                        vlie_hir::Expr::New { diamond: true, .. }
+                    ) && unchecked_conversion(ctx, arg, param)
+                })
+                .map(|(&(param, _), &expr)| (expr, param))
+                .collect()
+        })
+        .unwrap_or_default();
+    if ctx.record_lowering_facts
+        && let Some(pairs) = pairs.as_deref()
+    {
+        let targets: Vec<_> = pairs
+            .iter()
+            .zip(args)
+            .map(|(&(param, _), &arg_expr)| (arg_expr, param))
+            .collect();
+        ctx.call_arg_targets.insert(expr_id, targets);
+    }
     let generics = candidate_generics(ctx, sig);
     let unchecked_bound = generics.as_ref().is_some_and(|(owner, bounds)| {
-        invocation_pairs(db, &sig.params, sig.varargs, arg_types, phase)
-            .is_some_and(|pairs| super::call::bound_met_only_unchecked(ctx, *owner, pairs, bounds))
+        pairs.is_some_and(|pairs| super::call::bound_met_only_unchecked(ctx, *owner, pairs, bounds))
     }) || witness_meets_bound_only_unchecked(ctx, sig, witnesses)
         || ctx.unchecked_reduction_invocations.contains(&expr_id);
     let method_type_params = generics.map(|(owner, _)| owner);
@@ -1103,16 +1149,6 @@ fn record_invocation<'db>(
                 unchecked_args.push((expr, target));
             }
         }
-    }
-    if ctx.record_lowering_facts
-        && let Some(pairs) = invocation_pairs(db, &sig.params, sig.varargs, arg_types, phase)
-    {
-        let targets: Vec<_> = pairs
-            .iter()
-            .zip(args)
-            .map(|(&(param, _), &arg_expr)| (arg_expr, param))
-            .collect();
-        ctx.call_arg_targets.insert(expr_id, targets);
     }
     ctx.in_progress.invocations.insert(
         expr_id,
@@ -1341,7 +1377,7 @@ pub(super) fn diagnose_call_application<'db>(
             ctx,
             expr_id,
             method_name,
-            selection.candidates(),
+            selection,
             args,
             arg_tys,
         )
@@ -1424,11 +1460,8 @@ pub(super) fn diagnose_call_application<'db>(
             .filter(|&(i, _)| args.get(i).is_none_or(|&arg| !functional(arg)))
             .map(|(_, t)| t)
             .chain(applicable.iter().flat_map(|sig| sig.params.iter()))
-            .any(|t| matches!(t.kind(ctx.db), TypeKind::Error));
-        if !unknown_input
-            && applicable.len() >= 2
-            && !has_unique_most_specific(ctx, phase, &applicable, args)
-        {
+            .any(|t| t.has_error(ctx.db));
+        if !unknown_input && applicable.len() >= 2 && !selection.has_unique_most_specific() {
             ctx.in_progress
                 .diagnostics
                 .push(vlie_common::Diagnostic::with_args(
@@ -1444,7 +1477,7 @@ pub(super) fn diagnose_call_application<'db>(
         let fixed_arity_varargs = if !unknown_input && phase != Phase::Variable {
             let selected = match applicable.as_slice() {
                 [sig] => Some(*sig),
-                _ if has_unique_most_specific(ctx, phase, &applicable, args) => selection.best(),
+                _ if selection.has_unique_most_specific() => selection.best(),
                 _ => None,
             };
             selected
@@ -1469,16 +1502,16 @@ pub(super) fn diagnose_call_application<'db>(
             .filter(|&(i, _)| !not_pertinent(i))
             .map(|(_, t)| t)
             .chain(applicable.iter().flat_map(|sig| sig.params.iter()))
-            .any(|t| matches!(t.kind(ctx.db), TypeKind::Error));
-        let selected = if unknown_input {
-            !unknown_selection && applicable.len() == 1
-        } else {
-            applicable.len() < 2 || has_unique_most_specific(ctx, phase, &applicable, args)
-        };
+            .any(|t| t.has_error(ctx.db));
+        let selected = applicable.len() < 2 || selection.has_unique_most_specific();
+        let report_selected = !unknown_input || (!unknown_selection && applicable.len() == 1);
         let chosen = selection
             .best()
             .and_then(|sig| as_created(ctx, sig, created));
-        if selected && let Some(sig) = &chosen {
+        if selected
+            && report_selected
+            && let Some(sig) = &chosen
+        {
             if sig.is_generic()
                 && report_constructor_bound_failure(ctx, expr_id, sig, args, &judged)
             {
@@ -1670,6 +1703,9 @@ pub(super) fn diagnose_call_application<'db>(
         let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
         let uncaptured = arguments_stay_uncaptured(ctx, &single.name);
         for (i, (arg, param)) in arg_types.iter().zip(params.iter()).enumerate() {
+            if param.has_error(ctx.db) {
+                continue;
+            }
             let checked = if uncaptured {
                 super::resolve::upward_projection(ctx.db, ctx.view, *arg)
             } else {
@@ -1693,9 +1729,10 @@ pub(super) fn diagnose_call_application<'db>(
     if lists.len() == 1 && lists[0].varargs {
         let params = &lists[0].params;
         let fixed = params.len().saturating_sub(1);
-        if arg_len >= fixed
+        if arg_types.len() >= fixed
             && let Some(&array_param) = params.last()
             && let TypeKind::Array(elem) = array_param.kind(ctx.db)
+            && !elem.has_error(ctx.db)
         {
             // A signature-polymorphic call never packs an array. A bare
             // callback still needs a functional target, which Object cannot
@@ -1713,9 +1750,15 @@ pub(super) fn diagnose_call_application<'db>(
                     })
             } else {
                 let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
-                let fixed_ok = (0..fixed).all(|i| checker.is_assignable(arg_types[i], params[i]));
-                let direct_array =
-                    arg_len == fixed + 1 && checker.is_assignable(arg_types[fixed], array_param);
+                let fixed_ok = arg_types
+                    .iter()
+                    .zip(params)
+                    .take(fixed)
+                    .all(|(&arg, &param)| checker.is_assignable(arg, param));
+                let direct_array = arg_types.len() == fixed + 1
+                    && arg_types
+                        .get(fixed)
+                        .is_some_and(|&arg| checker.is_assignable(arg, array_param));
                 if fixed_ok && !direct_array {
                     arg_types
                         .iter()
@@ -1725,7 +1768,10 @@ pub(super) fn diagnose_call_application<'db>(
                         .map(|(i, &arg)| {
                             let printer = ctx.type_printer();
                             let want = printer.display_type(*elem);
-                            let got = printer.display_type(arg);
+                            let got = match args.get(i) {
+                                Some(&expr) => shown_arguments(ctx, &[expr], &[arg]),
+                                None => printer.display_type(arg),
+                            };
                             (i, want, got)
                         })
                 } else {
@@ -1739,22 +1785,8 @@ pub(super) fn diagnose_call_application<'db>(
         }
     }
 
-    let printer = ctx.type_printer();
-    let arg_list = arg_types
-        .iter()
-        .map(|t| printer.display_type(*t))
-        .collect::<Vec<_>>()
-        .join(", ");
-    ctx.in_progress
-        .diagnostics
-        .push(vlie_common::Diagnostic::with_args(
-            vlie_common::DiagnosticKind::NoApplicableOverload,
-            ctx.invocation_range(expr_id),
-            [
-                smol_str::SmolStr::new(method_name),
-                smol_str::SmolStr::new(&arg_list),
-            ],
-        ));
+    let diagnostic = no_applicable_overload(ctx, expr_id, method_name, args, &arg_types);
+    ctx.in_progress.diagnostics.push(diagnostic);
     CallDiagnosis::none_applies()
 }
 
@@ -1774,12 +1806,16 @@ fn report_rejected_argument<'db>(
     index: usize,
     param: Type<'db>,
 ) {
+    if param.has_error(ctx.db) {
+        return;
+    }
     let printer = ctx.type_printer();
     let want = printer.display_type(param);
-    let got = arg_types
-        .get(index)
-        .map(|t| printer.display_type(*t))
-        .unwrap_or_default();
+    let got = match (args.get(index), arg_types.get(index)) {
+        (Some(&arg), Some(&ty)) => shown_arguments_with(ctx, &printer, &[arg], &[ty]),
+        (None, Some(&ty)) => printer.display_type(ty),
+        _ => String::new(),
+    };
     let compact = compact_method_diags(ctx);
     let range = match args.get(index) {
         Some(arg) if compact => ctx.expr_diagnostic_range(*arg),
@@ -1984,7 +2020,7 @@ fn diagnose_inferred_candidate_argument<'db>(
         return false;
     }
     for (i, (&arg, &param)) in arg_types.iter().zip(&params[..fixed]).enumerate() {
-        if concrete(param) && !checker.is_assignable(arg, param) {
+        if concrete(param) && !param.has_error(db) && !checker.is_assignable(arg, param) {
             report_rejected_argument(ctx, expr_id, method_name, args, arg_types, i, param);
             return true;
         }
@@ -2001,7 +2037,11 @@ fn diagnose_inferred_candidate_argument<'db>(
     let elem = *elem;
     // A lone trailing argument assignable to the array itself invokes the
     // method by fixed arity, with no element to check.
-    if (arg_types.len() == fixed + 1 && checker.is_assignable(arg_types[fixed], array))
+    if elem.has_error(db)
+        || (arg_types.len() == fixed + 1
+            && arg_types
+                .get(fixed)
+                .is_some_and(|&arg| checker.is_assignable(arg, array)))
         || !concrete(elem)
     {
         return false;
@@ -2016,7 +2056,10 @@ fn diagnose_inferred_candidate_argument<'db>(
     };
     let printer = ctx.type_printer();
     let want = printer.display_type(elem);
-    let got = printer.display_type(arg);
+    let got = match args.get(i) {
+        Some(&expr) => shown_arguments(ctx, &[expr], &[arg]),
+        None => printer.display_type(arg),
+    };
     report_varargs_mismatch(ctx, expr_id, method_name, i, want, got);
     true
 }
@@ -2171,12 +2214,14 @@ pub(super) fn kotlin_witness_substitution<'db>(
         .iter()
         .enumerate()
         .map(|(i, &ty)| {
-            if written.get(i).is_some_and(inferred_type_witness) {
+            if written.get(i).is_some_and(inferred_type_witness)
+                && let Ok(index) = u16::try_from(i)
+            {
                 Type::new(
                     ctx.db,
                     TypeKind::TypeParam {
                         owner: own.owner,
-                        index: i as u16,
+                        index,
                     },
                     Nullability::NotNull,
                 )
@@ -2235,7 +2280,7 @@ pub(super) fn with_type_args_applied<'db>(
 /// does. Its arity is the one fact about the call selection already knows,
 /// so a candidate of another arity never solves the call's arguments
 /// against parameters they don't meet (JLS 15.12.2.1).
-pub(super) fn recovery_candidate<'a, 'db>(
+fn recovery_candidate<'a, 'db>(
     candidates: &'a [Candidate<'db>],
     arg_count: usize,
 ) -> Option<&'a Candidate<'db>> {
@@ -2308,7 +2353,7 @@ pub(super) type ClsSubst<'db> = (TypeId<'db>, Vec<Type<'db>>);
 /// The three phases of §15.12.2, told apart by how a candidate is invoked.
 /// Ordered: the first phase with an applicable candidate ends the search.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Phase {
+enum Phase {
     /// §15.12.2.2: fixed-arity invocation, no boxing.
     Strict,
     /// §15.12.2.3: fixed-arity invocation, boxing allowed.
@@ -2489,7 +2534,7 @@ fn arguments_stay_uncaptured<'db>(
 /// and an implicitly typed lambda or inexact method reference nothing beyond
 /// its shape, which [`potentially_applicable`] has read. The fresh bound set
 /// is the candidate's own, so nothing one candidate decides reaches another.
-pub(super) fn is_applicable<'db>(
+fn is_applicable<'db>(
     ctx: &InferenceContext<'db>,
     sig: &Candidate<'db>,
     args: &[Type<'db>],
@@ -2560,12 +2605,25 @@ pub(super) fn is_applicable<'db>(
                         });
                         open.push((param, standalone));
                     }
-                    Meets::ByType(leaf_ty) if generic_param => open.push((param, leaf_ty)),
+                    Meets::ByType(leaf_ty) if generic_param => {
+                        if phase == Phase::Strict && needs_boxing(db, param, leaf_ty) {
+                            return false;
+                        }
+                        open.push((param, leaf_ty));
+                    }
                     Meets::ByType(leaf_ty) => {
-                        let leaf_ty = captured_argument(ctx, leaf_ty, param, index)
-                            .with_nullability_stripped(db);
+                        let leaf_ty = if uncaptured {
+                            super::resolve::upward_projection(db, ctx.view, leaf_ty)
+                        } else {
+                            captured_argument(ctx, leaf_ty, param, index)
+                        };
+                        let checker = if matches!(leaf_ty.kind(db), TypeKind::TypeParam { .. }) {
+                            &mut lenient_checker
+                        } else {
+                            &mut rigid_checker
+                        };
+                        let leaf_ty = leaf_ty.with_nullability_stripped(db);
                         let param = param.with_nullability_stripped(db);
-                        let mut checker = SubtypeChecker::with_rigid(db, ctx.view, rigid.clone());
                         let ok = match phase {
                             Phase::Strict => {
                                 checker.is_subtype_or_primitive_widening(leaf_ty, param)
@@ -3062,16 +3120,16 @@ fn more_specific<'db>(
     }
     let mut checker = SubtypeChecker::with_rigid(db, ctx.view, rigid);
     let mut open: Vec<(Type<'db>, Type<'db>)> = Vec::new();
+    let mut exact: Vec<(u16, Type<'db>)> = Vec::new();
     for (i, (sa, sb)) in params_a.into_iter().zip(params_b).enumerate() {
-        if generics
-            .as_ref()
-            .is_some_and(|(owner, _)| sb.mentions_type_param_of(db, *owner))
+        if let Some((b_owner, _)) = &generics
+            && sb.mentions_type_param_of(db, *b_owner)
         {
             // §18.5.4: for an explicitly typed lambda or an exact method
             // reference meeting two unrelated functional interfaces, `sa` is
-            // more specific when its function type's parameters are `sb`'s
-            // and its result is a subtype of `sb`'s, a void result of `sb`
-            // admitting any. `AsyncFunction<X, V>` beats `Function<I, O>`
+            // more specific when its function type's parameters are equal to
+            // `sb`'s and its result is a subtype of `sb`'s, a void result of
+            // `sb` admitting any. `AsyncFunction<X, V>` beats `Function<I, O>`
             // for `(Throwable t) -> immediateFuture(20)`.
             if let Some(&arg) = args.get(i)
                 && pertinent_functional_arg(ctx, arg)
@@ -3082,7 +3140,11 @@ fn more_specific<'db>(
                 )
                 && params_a.len() == params_b.len()
             {
-                open.extend(params_b.iter().copied().zip(params_a.iter().copied()));
+                for (&pa, &pb) in params_a.iter().zip(&params_b) {
+                    if !constrain_same_type(db, *b_owner, pa, pb, &mut exact, 0) {
+                        return false;
+                    }
+                }
                 match (ret_a.kind(db), ret_b.kind(db)) {
                     (_, TypeKind::Unit) => {}
                     (TypeKind::Unit, _) => return false,
@@ -3106,7 +3168,7 @@ fn more_specific<'db>(
         }
     }
     match generics {
-        Some((owner, declared_bounds)) if !open.is_empty() => {
+        Some((owner, declared_bounds)) if !open.is_empty() || !exact.is_empty() => {
             !super::solve::solve_as_subtyping(
                 ctx,
                 &super::solve::Problem {
@@ -3116,7 +3178,7 @@ fn more_specific<'db>(
                     pairs: open,
                     return_target: None,
                     recorded: Vec::new(),
-                    exact: Vec::new(),
+                    exact,
                     mode: crate::infer::CompletionMode::Full,
                     exceptions: Default::default(),
                 },
@@ -3127,11 +3189,78 @@ fn more_specific<'db>(
     }
 }
 
+/// Enforces JLS §18.5.4 parameter-type equality `‹pa = pb›` (nullability-stripped)
+/// between a functional interface parameter `pa` of candidate `a` and `pb` of
+/// candidate `b`, recording equality instantiations for `b_owner`'s inference
+/// variables into `exact`.
+fn constrain_same_type<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    b_owner: TypeId<'db>,
+    pa: Type<'db>,
+    pb: Type<'db>,
+    exact: &mut Vec<(u16, Type<'db>)>,
+    depth: u8,
+) -> bool {
+    const MAX_DEPTH: u8 = 32;
+    if pa.has_error(db) || pb.has_error(db) {
+        return true;
+    }
+    let pa = pa.with_nullability_stripped(db);
+    let pb = pb.with_nullability_stripped(db);
+    if !pb.mentions_type_param_of(db, b_owner) {
+        return pa == pb;
+    }
+    if depth >= MAX_DEPTH {
+        return false;
+    }
+    match (pa.kind(db), pb.kind(db)) {
+        (_, TypeKind::TypeParam { owner, index }) if *owner == b_owner => {
+            exact.push((*index, pa));
+            true
+        }
+        (TypeKind::Array(ea), TypeKind::Array(eb)) => {
+            constrain_same_type(db, b_owner, *ea, *eb, exact, depth + 1)
+        }
+        (
+            TypeKind::Applied {
+                base: ba,
+                args: aa,
+                outer: oa,
+            },
+            TypeKind::Applied {
+                base: bb,
+                args: ab,
+                outer: ob,
+            },
+        ) if ba == bb && aa.len() == ab.len() => {
+            let outer_ok = match (oa, ob) {
+                (None, None) => true,
+                (Some(oa), Some(ob)) => {
+                    constrain_same_type(db, b_owner, *oa, *ob, exact, depth + 1)
+                }
+                _ => false,
+            };
+            outer_ok
+                && aa.iter().zip(ab.iter()).all(|(xa, xb)| match (xa, xb) {
+                    (vlie_types::TypeArg::Invariant(ta), vlie_types::TypeArg::Invariant(tb))
+                    | (vlie_types::TypeArg::Covariant(ta), vlie_types::TypeArg::Covariant(tb))
+                    | (
+                        vlie_types::TypeArg::Contravariant(ta),
+                        vlie_types::TypeArg::Contravariant(tb),
+                    ) => constrain_same_type(db, b_owner, *ta, *tb, exact, depth + 1),
+                    (vlie_types::TypeArg::Star, vlie_types::TypeArg::Star) => true,
+                    _ => false,
+                })
+        }
+        _ => false,
+    }
+}
+
 /// §15.12.2: the first phase in which any candidate is applicable, with the
 /// candidates applicable in it. `potential` marks the candidates that are
 /// potentially applicable (§15.12.2.1), from [`potentially_applicable`]; an
 /// empty mask admits every candidate.
-pub(super) fn applicable_by_phase<'a, 'db>(
+fn applicable_by_phase<'a, 'db>(
     ctx: &InferenceContext<'db>,
     lists: &'a [Candidate<'db>],
     args: &[Type<'db>],
@@ -3180,7 +3309,7 @@ fn applicable_in<'db>(
 /// Whether a candidate's functional arguments can meet its parameters, by
 /// how it is invoked (§15.12.2.1).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) struct Potential {
+struct Potential {
     /// With its parameters as declared: the strict and loose phases.
     fixed: bool,
     /// With a variable-arity candidate's parameters expanded to the
@@ -3268,7 +3397,14 @@ fn report_no_potentially_applicable<'db>(
     args: &[ExprId<'db>],
     arg_types: &[Type<'db>],
 ) -> bool {
-    if !super::flow::is_java(ctx) {
+    if !super::flow::is_java(ctx)
+        || !args.iter().any(|&arg| {
+            matches!(
+                ctx.bwsm.body.exprs[arg],
+                vlie_hir::Expr::Lambda { .. } | vlie_hir::Expr::MethodRef { .. }
+            )
+        })
+    {
         return false;
     }
     let shapes = lambda_compat_shapes(ctx, args);
@@ -3290,13 +3426,20 @@ fn report_no_potentially_applicable<'db>(
         .iter()
         .filter(|sig| sig.takes_arity(args.len()))
         .collect();
-    let params_of = |sig: &Candidate<'db>| -> Vec<Type<'db>> {
+    fn params_of<'a, 'db>(
+        ctx: &InferenceContext<'db>,
+        sig: &'a Candidate<'db>,
+        arity: usize,
+    ) -> std::borrow::Cow<'a, [Type<'db>]> {
         if sig.varargs {
-            expanded_params(ctx, &sig.params, args.len()).unwrap_or_else(|| sig.params.clone())
+            expanded_params(ctx, &sig.params, arity).map_or(
+                std::borrow::Cow::Borrowed(&sig.params),
+                std::borrow::Cow::Owned,
+            )
         } else {
-            sig.params.clone()
+            std::borrow::Cow::Borrowed(&sig.params)
         }
-    };
+    }
     // Every candidate of the argument count must fail by a functional
     // argument's own shape; one that doesn't is selection's to judge.
     let none_potentially_applicable = !fitting.is_empty()
@@ -3304,7 +3447,7 @@ fn report_no_potentially_applicable<'db>(
             !lambda_shapes_match(
                 ctx,
                 &shapes,
-                &params_of(sig),
+                &params_of(ctx, sig, args.len()),
                 sig.type_params.as_ref().map(|tp| tp.owner),
             )
         });
@@ -3314,8 +3457,7 @@ fn report_no_potentially_applicable<'db>(
     // An implicitly typed lambda argument whose body is neither void- nor
     // value-compatible (JLS 15.27.2), with the function types it is checked
     // against, by the candidates' parameter at its position.
-    let neither_compatible = |sig: &Candidate<'db>| -> Vec<(usize, Type<'db>)> {
-        let params = params_of(sig);
+    let neither_compatible = |params: &[Type<'db>]| -> Vec<(usize, Type<'db>)> {
         args.iter()
             .enumerate()
             .zip(&shapes)
@@ -3330,12 +3472,14 @@ fn report_no_potentially_applicable<'db>(
     };
     let diagnostic = match fitting.as_slice() {
         [only] => {
+            let only_params = params_of(ctx, only, args.len());
+            let only_mref_faults = mref_faults(&only_params);
             // javac reports the first argument that fails, a lambda or a
             // method reference.
-            let first_mref = mref_faults(&params_of(only))
+            let first_mref = only_mref_faults
                 .first()
                 .and_then(|&(arg, _)| args.iter().position(|&a| a == arg));
-            if let Some((index, param)) = lambda_arity_fault(ctx, args, &shapes, &params_of(only))
+            if let Some((index, param)) = lambda_arity_fault(ctx, args, &shapes, &only_params)
                 && first_mref.is_none_or(|m| index < m)
             {
                 report_lambda_arity_fault(
@@ -3357,7 +3501,7 @@ fn report_no_potentially_applicable<'db>(
             // (`Resolve`, JLS 15.12.2.2).
             if first_mref.is_none()
                 && let Some((index, param)) =
-                    exact_method_ref_fault(ctx, args, &shapes, &params_of(only))
+                    exact_method_ref_fault(ctx, args, &shapes, &only_params)
             {
                 report_exact_method_ref_fault(
                     ctx,
@@ -3370,7 +3514,7 @@ fn report_no_potentially_applicable<'db>(
                 );
                 return true;
             }
-            let Some(&(arg, arity)) = mref_faults(&params_of(only)).first() else {
+            let Some(&(arg, arity)) = only_mref_faults.first() else {
                 // javac checks a lone candidate's neither-compatible lambda
                 // against its function type (J10007 and, at the lambda,
                 // J08009, from the congruence check); when the function
@@ -3386,7 +3530,7 @@ fn report_no_potentially_applicable<'db>(
                             .is_some_and(|(_, ret)| ret.mentions_type_param_of(ctx.db, owner))
                     })
                 };
-                let Some(&(index, param)) = neither_compatible(only)
+                let Some(&(index, param)) = neither_compatible(&only_params)
                     .first()
                     .filter(|(_, param)| names_variable(*param))
                 else {
@@ -3438,7 +3582,8 @@ fn report_no_potentially_applicable<'db>(
             // selection then types it against.
             let mut reported: Vec<usize> = Vec::new();
             for sig in &fitting {
-                for (index, _) in neither_compatible(sig) {
+                let sig_params = params_of(ctx, sig, args.len());
+                for (index, _) in neither_compatible(&sig_params) {
                     if !reported.contains(&index) {
                         reported.push(index);
                     }
@@ -3678,6 +3823,15 @@ fn shown_arguments<'db>(
     arg_types: &[Type<'db>],
 ) -> String {
     let printer = ctx.type_printer();
+    shown_arguments_with(ctx, &printer, args, arg_types)
+}
+
+fn shown_arguments_with<'db>(
+    ctx: &InferenceContext<'db>,
+    printer: &crate::type_printer::TypePrinter<'db>,
+    args: &[ExprId<'db>],
+    arg_types: &[Type<'db>],
+) -> String {
     args.iter()
         .zip(arg_types)
         .map(|(&a, t)| match &ctx.bwsm.body.exprs[a] {
@@ -3686,6 +3840,14 @@ fn shown_arguments<'db>(
             vlie_hir::Expr::Literal(lit) if matches!(lit.kind, vlie_hir::LiteralKind::Null) => {
                 "null".to_string()
             }
+            _ if t.has_error(ctx.db) => match functional_result(ctx, a) {
+                Some(leaf) => match &ctx.bwsm.body.exprs[leaf] {
+                    vlie_hir::Expr::MethodRef { method_name, .. } => format!("::{method_name}"),
+                    vlie_hir::Expr::Lambda { .. } => "lambda".to_string(),
+                    _ => printer.display_type(*t),
+                },
+                None => printer.display_type(*t),
+            },
             _ => printer.display_type(*t),
         })
         .collect::<Vec<_>>()
@@ -3788,13 +3950,17 @@ fn report_inaccessible_beside_inapplicable<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     method_name: &str,
-    lists: &[Candidate<'db>],
+    selection: &CallSelection<'db>,
     args: &[ExprId<'db>],
     arg_tys: &[InferTy<'db>],
 ) -> bool {
-    if !matches!(ctx.bwsm.body.exprs[expr_id], vlie_hir::Expr::Call { .. })
-        || lists.iter().all(|sig| sig.accessible)
+    if selection.chose_accessible()
+        || !matches!(ctx.bwsm.body.exprs[expr_id], vlie_hir::Expr::Call { .. })
     {
+        return false;
+    }
+    let lists = selection.candidates();
+    if lists.iter().all(|sig| sig.accessible) {
         return false;
     }
     let Some(verdict) = access_verdict(ctx, lists, args, arg_tys) else {
@@ -3935,22 +4101,18 @@ fn pertinent_arg_types<'db>(
         .collect()
 }
 
-/// The most specific of `applicable` (§15.12.2.5). A Java invocation takes
-/// the one choice [`java_most_specific`] finds where there is one. Otherwise
-/// a later candidate replaces the current best only on a strict, asymmetric
-/// win, so ties keep declaration order — two same-shaped zero-parameter
-/// overloads are each "more specific" than the other — and of two mutually
-/// more specific candidates the one that isn't abstract wins. The winner's
-/// position in `applicable`.
-fn most_specific<'db>(
+/// Fallback specificity selection when [`java_most_specific`] finds no unique
+/// winner: a later candidate replaces the current best only on a strict,
+/// asymmetric win, so ties keep declaration order — two same-shaped
+/// zero-parameter overloads are each "more specific" than the other — and of
+/// two mutually more specific candidates the one that isn't abstract wins.
+/// The winner's position in `applicable`.
+fn fallback_most_specific<'db>(
     ctx: &InferenceContext<'db>,
     phase: Phase,
     applicable: &[&Candidate<'db>],
     args: &[ExprId<'db>],
 ) -> Option<usize> {
-    if let Some(best) = java_most_specific(ctx, phase, applicable, args) {
-        return Some(best);
-    }
     let mut best = 0;
     for (i, &candidate) in applicable.iter().enumerate().skip(1) {
         let current = applicable[best];
@@ -3983,6 +4145,15 @@ pub(super) fn is_abstract_member<'db>(
     let Some(member) = decl.member(ctx.db, *member_index) else {
         return false;
     };
+    if matches!(
+        member.kind,
+        vlie_def::MemberDeclKind::Method {
+            is_default: true,
+            ..
+        }
+    ) {
+        return false;
+    }
     let m = member.modifiers;
     m.contains(vlie_def::Modifiers::ABSTRACT)
         || (decl.kind(ctx.db).is_interface_like()
@@ -3993,8 +4164,8 @@ pub(super) fn is_abstract_member<'db>(
 
 /// §15.12.2.5: for an explicitly typed lambda or an exact method reference
 /// `arg`, the functional interface `sa` is more specific than the unrelated
-/// `sb` when their function types take as many parameters and `sb` returns
-/// `void`, or both return values and `sa`'s is a subtype of `sb`'s. So
+/// `sb` when their function types have the same parameter types and `sb`
+/// returns `void`, or both return values and `sa`'s is a subtype of `sb`'s. So
 /// `() -> assertThrows(...)` takes the `ThrowingSupplier<T>` overload over the
 /// `Executable` one. Java only.
 fn functional_more_specific<'db>(
@@ -4021,7 +4192,13 @@ fn functional_more_specific<'db>(
     ) else {
         return false;
     };
-    if params_a.len() != params_b.len() {
+    if params_a.len() != params_b.len()
+        || !params_a.iter().zip(&params_b).all(|(pa, pb)| {
+            pa.has_error(ctx.db)
+                || pb.has_error(ctx.db)
+                || pa.with_nullability_stripped(ctx.db) == pb.with_nullability_stripped(ctx.db)
+        })
+    {
         return false;
     }
     match (ret_a.kind(ctx.db), ret_b.kind(ctx.db)) {
@@ -4130,9 +4307,11 @@ fn pertinent_functional_arg<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) 
     }
     match &ctx.bwsm.body.exprs[arg] {
         // A `var` parameter is implicitly typed (JLS 15.27.1).
-        vlie_hir::Expr::Lambda { param_types, .. } => param_types
-            .iter()
-            .all(|t| t.as_ref().is_some_and(|t| !t.is_var())),
+        vlie_hir::Expr::Lambda {
+            params,
+            param_types,
+            ..
+        } => explicitly_typed(params, param_types),
         vlie_hir::Expr::MethodRef { .. } => super::func::method_ref_is_exact(ctx, arg),
         _ => false,
     }
@@ -4284,15 +4463,31 @@ fn merge_abstracts<'db>(
             return None;
         }
     }
+    let sigs: Vec<(MethodSignature<'_, 'db>, MethodSignature<'_, 'db>)> = tied
+        .iter()
+        .map(|&idx| {
+            let c = applicable[idx];
+            (MethodSignature::of(ctx, c), MethodSignature::erased(ctx, c))
+        })
+        .collect();
     [ReturnCheck::Subtype, ReturnCheck::Substitutable]
         .into_iter()
         .find_map(|check| {
-            tied.iter().copied().find(|&s| {
-                tied.iter().all(|&s2| {
-                    let (a, b) = (applicable[s], applicable[s2]);
-                    s == s2 || (subsignature(ctx, a, b) && return_more_specific(ctx, a, b, check))
+            tied.iter()
+                .copied()
+                .enumerate()
+                .find(|&(i, s)| {
+                    tied.iter().copied().enumerate().all(|(j, s2)| {
+                        if s == s2 {
+                            return true;
+                        }
+                        let (a, b) = (applicable[s], applicable[s2]);
+                        let same_sig = same_args(ctx, &sigs[i].0, &sigs[j].0);
+                        let is_subsig = same_sig || same_args(ctx, &sigs[i].0, &sigs[j].1);
+                        is_subsig && return_more_specific(ctx, a, b, same_sig, check)
+                    })
                 })
-            })
+                .map(|(_, s)| s)
         })
 }
 
@@ -4315,6 +4510,7 @@ fn return_more_specific<'db>(
     ctx: &InferenceContext<'db>,
     s: &Candidate<'db>,
     s2: &Candidate<'db>,
+    same_sig: bool,
     check: ReturnCheck,
 ) -> bool {
     let strip = |t: Type<'db>| t.with_nullability_stripped(ctx.db);
@@ -4322,15 +4518,7 @@ fn return_more_specific<'db>(
     let renamed = strip(rename_type_params(ctx, s2, s, s2.result.probe()));
     let other = match check {
         ReturnCheck::Subtype => renamed,
-        ReturnCheck::Substitutable
-            if same_args(
-                ctx,
-                &MethodSignature::of(ctx, s),
-                &MethodSignature::of(ctx, s2),
-            ) =>
-        {
-            renamed
-        }
+        ReturnCheck::Substitutable if same_sig => renamed,
         ReturnCheck::Substitutable => strip(erasure(ctx, s2.result.probe())),
     };
     if t == other {
@@ -4581,7 +4769,6 @@ fn package_of_type(ctx: &InferenceContext<'_>, tid: TypeId<'_>) -> smol_str::Smo
 pub(super) fn resolve_call_return_type<'db>(
     ctx: &InferenceContext<'db>,
     resolved: &ResolvedName<'db>,
-    _arg_tys: &[InferTy<'db>],
     receiver_ty: Option<Type<'db>>,
 ) -> InferTy<'db> {
     match resolved {
@@ -4683,5 +4870,154 @@ pub(super) fn maybe_emit_platform_coercion<'db>(
         if !ctx.in_progress.diagnostics.contains(&diagnostic) {
             ctx.in_progress.diagnostics.push(diagnostic);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::DiagnosticKind;
+    use vlie_salsa::TestDb;
+
+    fn add_java_lang_stubs(db: &mut TestDb) {
+        db.add_java("package java.lang; public class Object {}");
+        db.add_java("package java.lang; public interface CharSequence {}");
+        db.add_java("package java.lang; public final class String implements CharSequence {}");
+        db.add_java("package java.lang; public abstract class Number {}");
+        db.add_java("package java.lang; public final class Integer extends Number {}");
+    }
+
+    #[test]
+    fn failed_overloaded_call_with_lambda_or_erroneous_arg_never_prints_error() {
+        let (mut db, sf) = TestDb::single_java(
+            "interface Fn<A, B> {
+                 B apply(A a);
+             }
+             interface List<E> {}
+             class Use {
+                 static void m(int a, Fn<String, String> f) {}
+                 static void m(long a, Fn<Integer, Integer> f) {}
+                 static void g(int a) {}
+                 static void g(long a) {}
+                 void f(List<Missing> xs, boolean cond) {
+                     m(\"bad\", x -> x);
+                     g(xs);
+                     m(1, cond ? missingVar : (x -> x));
+                 }
+             }",
+        );
+        add_java_lang_stubs(&mut db);
+        db.seal_workspace();
+
+        let tree = vlie_def::queries::item_tree(db.db(), sf);
+        let func = vlie_hir::file_functions(db.db(), sf)
+            .into_iter()
+            .find(|&f| {
+                f.function_item(db.db(), tree)
+                    .is_some_and(|i| i.name.as_str() == "f")
+            })
+            .expect("Use.f");
+        let inference = crate::inference_cyclic(db.db(), func);
+        let no_overload = inference
+            .diagnostics
+            .iter()
+            .find(|d| d.kind == DiagnosticKind::NoApplicableOverload)
+            .expect("expected J11002 NoApplicableOverload for m(\"bad\", x -> x)");
+        assert!(
+            no_overload.message().contains("lambda"),
+            "expected 'lambda' in J11002 message, got: {}",
+            no_overload.message()
+        );
+        for d in &inference.diagnostics {
+            assert!(
+                !d.message().contains("<error>"),
+                "diagnostic leaked <error>: {:?}",
+                d.message()
+            );
+        }
+    }
+
+    #[test]
+    fn exact_method_ref_unrelated_functional_interfaces_differing_params_is_ambiguous() {
+        let (mut db, sf) = TestDb::single_java(
+            "interface StrToInt {
+                 Integer apply(String s);
+             }
+             interface CsToNum {
+                 Number apply(CharSequence c);
+             }
+             interface Fn1<A, B> {
+                 B apply(A a);
+             }
+             interface Fn2<A, B> {
+                 B apply(A a);
+             }
+             class Use {
+                 static Integer parse(CharSequence c) { return null; }
+                 static void pick(StrToInt f) {}
+                 static void pick(CsToNum f) {}
+                 static <R> void pickGeneric(Fn1<String, Integer> f) {}
+                 static <R> void pickGeneric(Fn2<CharSequence, R> f) {}
+                 void f() {
+                     pick(Use::parse);
+                     pickGeneric(Use::parse);
+                 }
+             }",
+        );
+        add_java_lang_stubs(&mut db);
+        db.seal_workspace();
+
+        let tree = vlie_def::queries::item_tree(db.db(), sf);
+        let func = vlie_hir::file_functions(db.db(), sf)
+            .into_iter()
+            .find(|&f| {
+                f.function_item(db.db(), tree)
+                    .is_some_and(|i| i.name.as_str() == "f")
+            })
+            .expect("Use.f");
+        let inference = crate::inference_cyclic(db.db(), func);
+        let ambiguous_count = inference
+            .diagnostics
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::AmbiguousMethodInvocation)
+            .count();
+        assert_eq!(
+            ambiguous_count, 2,
+            "expected J11006 AmbiguousMethodInvocation for both calls, got: {:?}",
+            inference.diagnostics
+        );
+    }
+
+    #[test]
+    fn erroneous_type_arg_does_not_trigger_cascading_ambiguity() {
+        let (mut db, sf) = TestDb::single_java(
+            "interface List<E> {}
+             class Use {
+                 static void accept(List<String> xs) {}
+                 static void accept(List<Integer> xs) {}
+                 void f(List<Missing> xs) {
+                     accept(xs);
+                 }
+             }",
+        );
+        add_java_lang_stubs(&mut db);
+        db.seal_workspace();
+
+        let tree = vlie_def::queries::item_tree(db.db(), sf);
+        let func = vlie_hir::file_functions(db.db(), sf)
+            .into_iter()
+            .find(|&f| {
+                f.function_item(db.db(), tree)
+                    .is_some_and(|i| i.name.as_str() == "f")
+            })
+            .expect("Use.f");
+        let inference = crate::inference_cyclic(db.db(), func);
+        assert!(
+            !inference
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::AmbiguousMethodInvocation),
+            "List<Missing> should not trigger cascading J11006: {:?}",
+            inference.diagnostics
+        );
     }
 }

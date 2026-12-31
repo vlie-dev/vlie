@@ -51,7 +51,19 @@ pub(super) fn infer_class_ref_expr<'db>(
 /// The type a lexical type parameter or dotted classifier name identifies in
 /// a class literal. An operand that reached a value keeps its value type.
 fn qualified_type<'db>(ctx: &InferenceContext<'db>, of: ExprId<'db>) -> Option<Type<'db>> {
-    if let Some(Some(_)) = ctx.in_progress.field_resolutions.get(of) {
+    if matches!(ctx.in_progress.field_resolutions.get(of), Some(Some(_)))
+        || matches!(ctx.in_progress.call_resolutions.get(of), Some(Some(_)))
+        || ctx
+            .in_progress
+            .path_resolutions
+            .get(of)
+            .is_some_and(|resolved| {
+                !matches!(
+                    resolved,
+                    vlie_resolve::ResolvedName::Type(_) | vlie_resolve::ResolvedName::Error
+                )
+            })
+    {
         return None;
     }
     let mut path = Vec::new();
@@ -66,20 +78,7 @@ fn qualified_type<'db>(ctx: &InferenceContext<'db>, of: ExprId<'db>) -> Option<T
     if path.is_empty() {
         // A bare class-literal operand can name a lexical type parameter,
         // which has no binding in the value namespace. A local or member
-        // value of the same name still takes precedence.
-        if ctx
-            .in_progress
-            .path_resolutions
-            .get(of)
-            .is_some_and(|resolved| {
-                !matches!(
-                    resolved,
-                    vlie_resolve::ResolvedName::Type(_) | vlie_resolve::ResolvedName::Error
-                )
-            })
-        {
-            return None;
-        }
+        // value of the same name still takes precedence (checked above).
         let [name] = root.segments.as_ref() else {
             return None;
         };
@@ -116,7 +115,7 @@ fn record_named_class<'db>(
 /// A class reference is of a class, or of a value's, so nothing it names is
 /// nullable or of platform nullability.
 fn not_null<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
-    Type::new(ctx.db, ty.kind(ctx.db).clone(), Nullability::NotNull)
+    crate::kotlin_view::non_null(ctx.db, ctx.view, ty)
 }
 
 /// `kotlin.reflect.KClass<arg>`. A type that didn't resolve leaves the whole
@@ -135,6 +134,9 @@ pub(super) fn java_class_of_kclass<'db>(
     reference: &InferTy<'db>,
     name: &str,
 ) -> Option<InferTy<'db>> {
+    if super::flow::is_java(ctx) {
+        return None;
+    }
     let nullability = match name {
         "java" | "javaObjectType" => Nullability::NotNull,
         "javaPrimitiveType" => Nullability::Nullable,
@@ -149,8 +151,37 @@ pub(super) fn java_class_of_kclass<'db>(
     let [arg] = args.as_ref() else {
         return None;
     };
-    base.is(ctx.db, WellKnownType::KotlinKClass)
-        .then(|| applied(ctx, WellKnownType::JavaLangClass, arg.clone(), nullability))
+    if !base.is(ctx.db, WellKnownType::KotlinKClass) {
+        return None;
+    }
+    let arg = match arg {
+        TypeArg::Invariant(ty) => TypeArg::Invariant(java_class_type_arg(ctx, *ty)),
+        TypeArg::Covariant(ty) => TypeArg::Covariant(java_class_type_arg(ctx, *ty)),
+        TypeArg::Contravariant(ty) => TypeArg::Contravariant(java_class_type_arg(ctx, *ty)),
+        TypeArg::Star => TypeArg::Star,
+    };
+    Some(applied(ctx, WellKnownType::JavaLangClass, arg, nullability))
+}
+
+/// Unwraps a definitely-non-null `T & Any` intersection back to `T` when
+/// projecting `KClass<T & Any>.java` to `java.lang.Class<T>`.
+fn java_class_type_arg<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+    if let TypeKind::Intersection(parts) = ty.kind(ctx.db)
+        && parts.len() == 2
+        && let Some(&tp) = parts
+            .iter()
+            .find(|p| matches!(p.kind(ctx.db), TypeKind::TypeParam { .. }))
+        && parts.iter().any(|p| {
+            *p != tp
+                && matches!(
+                    p.kind(ctx.db),
+                    TypeKind::Applied { base, .. } if base.is(ctx.db, WellKnownType::KotlinAny)
+                )
+        })
+    {
+        return tp;
+    }
+    not_null(ctx, ty)
 }
 
 /// The type of a Java annotation element as a Kotlin property. Class-valued
@@ -213,4 +244,99 @@ fn well_known_id<'db>(ctx: &InferenceContext<'db>, known: WellKnownType) -> Type
                 FqName::from_segments(package, path),
             )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::ItemLoc;
+    use vlie_hir::FunctionLoc;
+    use vlie_resolve::import_map::file_import_map;
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    #[test]
+    fn java_rejects_kclass_java_property() {
+        let mut fixture = TestDb::new();
+        fixture.add_kotlin("package kotlin.reflect\ninterface KClass<T : Any>");
+        let (sf, file_id) = fixture.add_java("class C { void f() {} }");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let func = FunctionLoc::of_member(db, file_id, ItemLoc::top_level(0), 0);
+        let body = vlie_hir::function_body(db, func);
+        let imports = file_import_map(db, sf);
+        let ctx = InferenceContext::new(db, func, body, imports);
+        let string_ty = super::super::entry::string_type(db, ctx.view);
+        let kclass = applied(
+            &ctx,
+            WellKnownType::KotlinKClass,
+            TypeArg::Invariant(string_ty),
+            Nullability::NotNull,
+        );
+        assert!(
+            java_class_of_kclass(&ctx, &kclass, "java").is_none(),
+            "Java code must not resolve Kotlin's KClass.java intrinsic"
+        );
+    }
+
+    #[test]
+    fn not_null_and_java_class_of_kclass_strip_nullable_and_platform_nullability() {
+        let mut fixture = TestDb::new();
+        fixture.add_kotlin("package kotlin.reflect\ninterface KClass<T : Any>");
+        let (sf, file_id) = fixture.add_kotlin("class Box\nfun f() {}");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let func = FunctionLoc::of_member(db, file_id, ItemLoc::top_level(1), 0);
+        let body = vlie_hir::function_body(db, func);
+        let imports = file_import_map(db, sf);
+        let ctx = InferenceContext::new(db, func, body, imports);
+        let box_id = vlie_def::resolve_type_id(db, "", "Box").expect("Box resolves");
+        let nullable_box = Type::new(
+            db,
+            TypeKind::Applied {
+                base: box_id,
+                args: Box::default(),
+                outer: None,
+            },
+            Nullability::Nullable,
+        );
+        let platform_box = Type::new(
+            db,
+            TypeKind::Applied {
+                base: box_id,
+                args: Box::default(),
+                outer: None,
+            },
+            Nullability::Unknown,
+        );
+        assert_eq!(
+            not_null(&ctx, nullable_box).nullability(db),
+            Nullability::NotNull
+        );
+        assert_eq!(
+            not_null(&ctx, platform_box).nullability(db),
+            Nullability::NotNull
+        );
+
+        for raw in [nullable_box, platform_box] {
+            let kclass = applied(
+                &ctx,
+                WellKnownType::KotlinKClass,
+                TypeArg::Covariant(raw),
+                Nullability::NotNull,
+            );
+            let InferTy::Resolved(java_cls) =
+                java_class_of_kclass(&ctx, &kclass, "java").expect("KClass.java resolves")
+            else {
+                panic!("expected resolved Java Class type");
+            };
+            let TypeKind::Applied { args, .. } = java_cls.kind(db) else {
+                panic!("expected Applied Class type");
+            };
+            let [TypeArg::Covariant(inner)] = args.as_ref() else {
+                panic!("expected single covariant arg, got {args:?}");
+            };
+            assert_eq!(inner.nullability(db), Nullability::NotNull);
+        }
+    }
 }

@@ -283,8 +283,6 @@
 ["43:35-50","x",[],["f(;;kotlin.String!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
 ["43:37-48","e",["kotlin.String?"],["kotlin.String!"],3793,"The otherwise matching type has a different effective nullability at this attributed value; retain final stable flow refinement or declared fallback."],
 ["44:25-26","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
-["47:17-52","s",["f(;kotlin.Int!;kotlin.Int!)"],[],3785,"The selected invocation signature is present on only one side at the written call; preserve the selected member and its complete substituted signature in lowering facts."],
-["47:22-51","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
 ["62:20-50","e",["kotlin.String?"],["kotlin.String!"],3793,"The otherwise matching type has a different effective nullability at this attributed value; retain final stable flow refinement or declared fallback."],
 ["67:24-55","e",["kotlin.Any?"],["kotlin.String!"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."]
 ]

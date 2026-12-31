@@ -100,13 +100,13 @@ a child of `SPC-0570`.
 
 For a Java call, `walk/overload.rs` runs applicability per phase and
 stops at the first phase with at least one applicable candidate
-(`REQ-2430`). `select_best_candidate` returns
-`Option<ResolvedName<'db>>` so callers choose between error recovery
-(e.g., `recovery_candidate` or first candidate after emitting
-`J11001`/`J11002`/`J11003`) and strict diagnostic checks (`REQ-2431`).
-Non-function resolutions (`Local`, `Captured`, `Type`, `Package`) return
-immediately without overload selection; top-level functions participate
-in overload selection alongside members.
+(`REQ-2430`). Call sites select once through `CallSelection`
+(`walk/overload/selection.rs`), while `select_best_candidate` serves
+method-reference declaration search (`walk/func.rs`) and returns
+`Option<ResolvedName<'db>>` (`REQ-2431`). Non-function resolutions
+(`Local`, `Captured`, `Type`, `Package`) return immediately without
+overload selection; top-level functions participate in overload
+selection alongside members.
 
 | Phase                           | Invocation shape                            | Candidates                               | Argument check                                                         |
 | ------------------------------- | ------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------- |
@@ -195,10 +195,12 @@ fixed.
   `Candidate::of`. `Candidate` holds `name`, `method_name`,
   `type_params` (`OwnTypeParams`), receiver-substituted `params` and
   `result`, `varargs`, `throws`/`thrown`, `accessible`, `is_abstract`,
-  and `cls_subst`. Java applicability, specificity, invocation
-  inference, explicit type-argument checks, and the check phase read
-  `Candidate` (`REQ-5843`). Kotlin selection reads the signature and its
-  declaration metadata through `KotlinCandidate` (SPC-0550).
+  `cls_subst`, `kotlin_mapping`, `type_arg_fit`, `dispatch`,
+  `called_on`, and `extended`. Java applicability, specificity,
+  invocation inference, explicit type-argument checks, and the check
+  phase read `Candidate` (`REQ-5843`). Kotlin selection reads the
+  signature and its declaration metadata through `KotlinCandidate`
+  (SPC-0550).
 - **Pre-selection argument classification (`walk/java_call.rs`,
   `walk/overload.rs`)**: Takes `&InferenceContext` and writes no
   expression types or diagnostics, so speculative applicability solves
@@ -449,9 +451,10 @@ fixed.
   variable that is neither its own nor its class's as one of a class
   around it (`class_type_variable`), also when its class declares no
   type parameter. `Candidate::of` then reads the parameter types, the
-  type parameters' bounds and the thrown types through the receiver's
-  enclosing type and, for an inherited member, through the enclosing
-  type its supertype has (`substitute_enclosing`, `REQ-5889`).
+  return type, the type parameters' bounds and the thrown types through
+  the receiver's enclosing type and, for an inherited member, through
+  the enclosing type its supertype has (`substitute_enclosing`,
+  `REQ-5889`).
 - **Implicit-self calls (JLS §15.12.1)**:
   `implicit_self_type_args_for_owner` walks `parameterized_supertypes`
   from the enclosing class's identity instantiation and supplies
@@ -527,13 +530,14 @@ Capture conversion is implemented using
   receiver expression. An implicitly typed lambda argument's parameter
   therefore holds a capture of the receiver expression, which the body's
   inference result keeps.
-- During `retype_poly_argument` (`REQ-5687`), `close` retains captures
-  carried by the candidate's target parameter (`keep_target_captures`),
-  and the speculative result is never recorded as the argument's type.
-- When diamond constructor selection fails with solved class type
-  arguments because a capture closed to its bound,
-  `diamond_selection_lists` retries with the class's type parameters as
-  wildcards (`REQ-5688`).
+- During `retype_and_record_poly_argument` (`REQ-5687`), `close` retains
+  captures carried by the candidate's target parameter
+  (`keep_target_captures`).
+- Diamond constructor selection (`diamond_constructor_candidates` and
+  `select_diamond`) keeps the class's type parameters open alongside
+  each constructor's own type parameters so constructor selection and
+  applicability solve class and constructor variables jointly
+  (`REQ-5688`).
 - `upward_projection` (`walk/resolve.rs`) implements JLS §4.10.5 upward
   projection for Java `var` declarations. `project_captures` applies the
   same projection to selected capture sites, tracking each projected

@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/graph.rs`, `refinements/aliases.rs`, `refinements/conditions.rs`, `refinements/facts.rs`, `refinements/join.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `refinements/writes/scan.rs`, `flow_match.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/receivers/tower.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/when_facts.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/callable_ref/`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/graph.rs`, `refinements/aliases.rs`, `refinements/conditions.rs`, `refinements/facts.rs`, `refinements/join.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `refinements/writes/scan.rs`, `flow_match.rs`, `inline_argument.rs`, `schema_properties.rs`, `walk/assign_plugin.rs`, `walk/dataframe.rs`, `walk/receivers.rs`, `walk/receivers/tower.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/when_facts.rs`, `walk/nullable_inference.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/callable_ref/`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, bytecode
@@ -169,13 +169,13 @@ return the property's type with receiver arguments substituted.
   with the delegated interface as the expected type. Delegated
   properties with a written type (`val x: D by expr`) derive an expected
   delegate type from the delegate factory's return class and `getValue`
-  `delegate::expected_delegate_type` (chaining `provideDelegate` into
-  `getValue` when the delegate factory returns a provider) so lambdas,
-  delegate constructor arguments, and labeled returns inside the
-  delegate inherit `D`. Kotlin branching arguments (`if`, `when`, `try`,
-  `?:`, and block tails) propagate argument and lambda-result positions
-  via `add_poly_operands` and join their leaf expressions into the
-  enclosing call's constraint system through `JoinedKind::Branches`.
+  in `walk/delegate.rs` (chaining `provideDelegate` into `getValue` when
+  the delegate factory returns a provider) so lambdas, delegate
+  constructor arguments, and labeled returns inside the delegate inherit
+  `D`. Kotlin branching arguments (`if`, `when`, `try`, `?:`, and block
+  tails) propagate argument and lambda-result positions via
+  `add_poly_operands` and join their leaf expressions into the enclosing
+  call's constraint system through `JoinedKind::Branches`.
 - **Implicit property types (`walk/property.rs`)**: A source property
   whose header omits its type takes the type of its initializer or the
   result of its delegate's `getValue`. A getter-only property takes its
@@ -403,7 +403,15 @@ return the property's type with receiver arguments substituted.
   unconditionally throughout compound types, including definitely
   non-null intersections, so any unsolved `BuilderReceiver` variable
   becomes `TypeKind::Error` and never escapes into `InferenceResult`
-  (`REQ-8467`, `REQ-2401`).
+  (`REQ-8467`, `REQ-2401`). When a solved Kotlin type argument is
+  `T & Any` for a type parameter whose upper bounds admit `null`,
+  `T & Any` was not explicitly supplied by the arguments, and the call's
+  result type uses that parameter in an invariant or contravariant
+  position (`walk/nullable_inference.rs::widen_to_type_variables`), the
+  result widens `T & Any` back to `T` across compound types (including
+  enclosing `outer` types, intersections, aliases, and flexible types)
+  using bounded iterative traversal (`MAX_TYPE_VISIT_NODES = 512`,
+  returning the conservative choice when the cap is reached).
 - Context parameter patterns are lexical bindings separate from the
   positional parameters. Body and local function entry resolves their
   declared types before inferring defaults and body expressions. Named
@@ -615,7 +623,7 @@ return the property's type with receiver arguments substituted.
   `myApply` with `block: T.() -> R`) populate `lambda_receiver_scopes`
   through `bind_lambda_implicit_scope` when their postponed atom is
   attributed. In a safe call, `x?.let { }`, the receiver's type holds no
-  null (`InferenceContext::call_receiver_ty`).
+  null.
 - **Operator conventions (`walk/operator_call.rs`, `walk/invoke.rs`)**:
   `+`, `-`, `*`, `/`, `%`, unary `-`, `+` and `!`, `in`, `!in`, `a[i]`
   and the call `a()` of a value whose type is no function type are typed
@@ -716,16 +724,16 @@ return the property's type with receiver arguments substituted.
   type of `v` or of the element. An indexed target counts as one that
   can be reassigned when a `set` takes that result. An assignment
   operator calls no `set`.
-- **Built-in operators (`operator_call::built_in_arithmetic`,
-  `built_in_sign`)**: The operators of the number classes, `Boolean`,
-  `Char` and `String` are typed by the walk. The wider operand decides
-  the type of an arithmetic operator, and nothing is narrower than
-  `Int`: `Int + Long` is a `Long`, and `Byte + Byte` and `-byte` are an
-  `Int`. `Char - Char` is an `Int`, `Char + Int` is a `Char`, the
-  unsigned classes promote among themselves to `UInt` or `ULong`, and a
-  `String` concatenation is a non-null `String`. When the other operand
-  is of no built-in type, the operator is a convention call on the
-  built-in receiver: `2.0 * v` calls `operator fun Double.times(v: V)`.
+- **Built-in operators (`operator_call::built_in_sign`)**: The operators
+  of the number classes, `Boolean`, `Char` and `String` are typed by the
+  walk. The wider operand decides the type of an arithmetic operator,
+  and nothing is narrower than `Int`: `Int + Long` is a `Long`, and
+  `Byte + Byte` and `-byte` are an `Int`. `Char - Char` is an `Int`,
+  `Char + Int` is a `Char`, the unsigned classes promote among
+  themselves to `UInt` or `ULong`, and a `String` concatenation is a
+  non-null `String`. When the other operand is of no built-in type, the
+  operator is a convention call on the built-in receiver: `2.0 * v`
+  calls `operator fun Double.times(v: V)`.
 - **Members through an extension receiver
   (`resolve::member_type_on_extension_receiver`)**: In an extension of
   `Row<String>`, a member of `Row<T>` named without a receiver has the
@@ -964,10 +972,16 @@ return the property's type with receiver arguments substituted.
   operator lookup. The type arguments of the delegate's type replace its
   class's type variables in what an operator returns. Each of the three
   that an operator can call is recorded in `operator_resolutions`
-  (`SPC-0540`) at the delegate expression. A function without the
-  modifier is taken only where no operator takes the arity, so it hides
-  none. `thisRef` (the instance a property is read through, `null` for a
-  local or top-level one) and the value `setValue` stores choose among
+  (`SPC-0540`) at the delegate expression. Member lookup across
+  multi-bound receivers merges supertypes in bound order, replacing a
+  supertype declaration with an overriding subtype bound regardless of
+  bound order and keeping the first bound's representative across
+  unrelated bounds. Only `operator`-marked declarations satisfy delegate
+  conventions: an unmarked `provideDelegate` is ignored as absent, while
+  unmarked `getValue` or `setValue` functions do not qualify as
+  applicable operators and report `K16014` or `K16016` (not `K18005`).
+  `thisRef` (the instance a property is read through, `null` for a local
+  or top-level one) and the value `setValue` stores choose among
   overloads, and the property argument rules out none. A lone candidate
   is recorded whatever its parameters; of overloads that inference can't
   tell apart each is recorded, and of overloads none of which takes the
@@ -1082,6 +1096,7 @@ pub(crate) struct InferenceFlow<'db> {
 
 pub enum PropertyReceiver<'db> {
     Dispatch(TypeId<'db>),
+    Classifier(TypeId<'db>),
     Extension(FunctionLoc<'db>),
     Lambda {
         owner: FunctionLoc<'db>,

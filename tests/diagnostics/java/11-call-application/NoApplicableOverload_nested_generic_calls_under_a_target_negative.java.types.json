@@ -84,9 +84,5 @@
 ["28:75-81","x","java.util.Collection<java.lang.Integer>"],
 ["28:79-80","e",":int"],
 ["28:79-80","x","java.lang.Integer"]
-],
-"known_differences":[
-["26:75-101","x",["java.util.Collection<+java.util.Map.Entry<java.lang.String,java.util.Collection<java.lang.Integer>>>"],["java.util.Collection<+'E>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["28:37-83","x",["java.util.Collection<+java.util.Map.Entry<java.lang.String,java.util.Collection<java.lang.Integer>>>"],["java.util.Collection<+'E>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]
 }

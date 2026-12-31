@@ -136,7 +136,7 @@ where
     let mut last = states.next()?;
     let mut merged = last.clone();
     for state in states {
-        if !analysis.shares(last, state) {
+        if !analysis.shares(last, state) && !analysis.shares(&merged, state) {
             merged = analysis.merge(&merged, state);
         }
         last = state;
@@ -171,8 +171,9 @@ pub fn solve<'db, A: Analysis<'db>>(
     let follow_dead = A::DIRECTION == Direction::Forward && analysis.follows_dead_edges();
     let edge_sensitive = A::DIRECTION == Direction::Forward && analysis.has_edge_transfer();
 
-    let mut entry: ArenaMap<BasicBlockId<'db>, A::State> = ArenaMap::default();
-    let mut exit: ArenaMap<BasicBlockId<'db>, A::State> = ArenaMap::default();
+    let block_count = cfg.blocks.len();
+    let mut entry: ArenaMap<BasicBlockId<'db>, A::State> = ArenaMap::with_capacity(block_count);
+    let mut exit: ArenaMap<BasicBlockId<'db>, A::State> = ArenaMap::with_capacity(block_count);
     for (id, _) in cfg.blocks.iter() {
         entry.insert(id, bottom.clone());
         exit.insert(id, bottom.clone());
@@ -187,7 +188,7 @@ pub fn solve<'db, A: Analysis<'db>>(
 
     // The visit that last computed each block's state, and the visit that
     // last changed it. No block has been visited at 0.
-    let mut stamps: ArenaMap<BasicBlockId<'db>, Stamps> = ArenaMap::default();
+    let mut stamps: ArenaMap<BasicBlockId<'db>, Stamps> = ArenaMap::with_capacity(block_count);
     for (id, _) in cfg.blocks.iter() {
         stamps.insert(id, Stamps::default());
     }
@@ -256,11 +257,12 @@ pub fn solve<'db, A: Analysis<'db>>(
                     // out = merge of successors' in, or the boundary at exit.
                     // Every successor of a live block is live, so dead code
                     // never reaches a live block's state this way either.
-                    let succs = cfg.successors(block);
-                    let handler = cfg.blocks[block].exception;
-                    if visited > 0 && !succs.iter().copied().chain(handler).any(is_stale) {
+                    let bb = &cfg.blocks[block];
+                    let handler = bb.exception;
+                    if visited > 0 && !block_has_stale_successor(bb, is_stale) {
                         continue;
                     }
+                    let succs = bb.successors();
                     visits += 1;
                     stamps[block].visited = visits;
                     let mut out_state = if block == cfg.exit || succs.is_empty() {
@@ -271,7 +273,7 @@ pub fn solve<'db, A: Analysis<'db>>(
                     };
                     exit.insert(block, out_state.clone());
                     let handler = handler.map(|h| &entry[h]);
-                    analysis.transfer(&cfg.blocks[block], &mut out_state, handler, cfg);
+                    analysis.transfer(bb, &mut out_state, handler, cfg);
                     if entry[block] != out_state {
                         entry.insert(block, out_state);
                         stamps[block].changed = visits;
@@ -288,6 +290,31 @@ pub fn solve<'db, A: Analysis<'db>>(
         block_entry: entry,
         block_exit: exit,
         traversal,
+    }
+}
+
+/// Check whether any terminator successor or exception handler of `block` is
+/// stale without allocating a successor `SmallVec`.
+fn block_has_stale_successor<'db>(
+    block: &BasicBlock<'db>,
+    is_stale: impl Fn(BasicBlockId<'db>) -> bool,
+) -> bool {
+    if block.exception.is_some_and(&is_stale) {
+        return true;
+    }
+    match &block.terminator {
+        crate::cfg::Terminator::Goto(b)
+        | crate::cfg::Terminator::Return { exit: b }
+        | crate::cfg::Terminator::Throw { target: b } => is_stale(*b),
+        crate::cfg::Terminator::Branch {
+            then_block,
+            else_block,
+            ..
+        } => is_stale(*then_block) || is_stale(*else_block),
+        crate::cfg::Terminator::Switch { arms, default, .. } => {
+            arms.iter().any(|&(_, b)| is_stale(b)) || default.is_some_and(is_stale)
+        }
+        crate::cfg::Terminator::Unreachable => false,
     }
 }
 

@@ -1298,3 +1298,96 @@ fn an_instantiation_bounds_the_variable_that_a_declared_bound_names() {
         assert_eq!(ground, expected, "{instantiation:?}");
     }
 }
+
+#[test]
+fn nullable_typealias_and_nullable_capture_respect_nullability() {
+    use vlie_types::CaptureSite;
+
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_kotlin("class Box<T>");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, file_id);
+    let box_id = vlie_def::workspace_type_index(db)
+        .lookup("", "Box")
+        .first()
+        .copied()
+        .expect("Box declared");
+    let string_ty = crate::kotlin_view::builtin(db, view, "String");
+    let string_n = string_ty.or_null(db);
+
+    // `typealias MaybeStr = String?`: `String? <: MaybeStr` and `α? <: MaybeStr`
+    // must both hold even though the outer `Alias` carries `NotNull`.
+    let alias_id = vlie_salsa::TypeId::new(
+        db,
+        vlie_salsa::DeclOrigin::Error,
+        vlie_salsa::FqName::from_segments("", &["MaybeStr"]),
+    );
+    let maybe_str = Type::new(
+        db,
+        TypeKind::Alias {
+            alias_id,
+            expansion: string_n,
+        },
+        Nullability::NotNull,
+    );
+    let mut sess = InferenceSession::new(view);
+    sess.nullable_occurrences = true;
+    assert!(
+        sess.add_constraint(
+            db,
+            &KotlinPolicy,
+            Constraint {
+                lhs: string_n,
+                rhs: maybe_str,
+                rel: Rel::Subtype,
+                source: BoundSource::Argument(0),
+            },
+        ),
+        "String? <: MaybeStr (= String?) must hold"
+    );
+    let alpha = sess.new_var(InferVarFlavour::Invocation);
+    let alpha_n = sess.var_type(db, alpha).or_null(db);
+    assert!(
+        sess.add_constraint(
+            db,
+            &KotlinPolicy,
+            Constraint {
+                lhs: alpha_n,
+                rhs: maybe_str,
+                rel: Rel::Subtype,
+                source: BoundSource::Argument(1),
+            },
+        ),
+        "α? <: MaybeStr (= String?) must hold"
+    );
+
+    // Nullable capture `CAP(out String)? <: String` must be rejected.
+    let cap_nullable = Type::new(
+        db,
+        TypeKind::Captured {
+            owner: box_id,
+            index: 0,
+            upper: string_ty,
+            lower: None,
+            site: CaptureSite::Argument(0),
+            siblings: Box::default(),
+        },
+        Nullability::Nullable,
+    );
+    let mut sess = InferenceSession::new(view);
+    sess.nullable_occurrences = true;
+    assert!(
+        !sess.add_constraint(
+            db,
+            &KotlinPolicy,
+            Constraint {
+                lhs: cap_nullable,
+                rhs: string_ty,
+                rel: Rel::Subtype,
+                source: BoundSource::Argument(0),
+            },
+        ),
+        "CAP(out String)? <: String must be rejected"
+    );
+}

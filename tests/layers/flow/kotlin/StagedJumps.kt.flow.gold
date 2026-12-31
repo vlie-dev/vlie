@@ -919,6 +919,7 @@ bb10:
     declare v5
     write v5
     goto bb46
+    exc -> bb9
 bb11:
     switch -> bb10
     exc -> bb9

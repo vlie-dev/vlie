@@ -43,9 +43,5 @@
 ["16:42-52","x","kotlin.Int!"],
 ["16:50-51","e","'F"],
 ["16:50-51","x","f(;;kotlin.Int!)!"]
-],
-"known_differences":[
-["11:78-93","x",["Stubbing<'T>!"],["Stubbing<:error>!"],3789,"The selected invocation or its recovery has a different error/result type or signature; retain the attributed candidate, including on rejected application paths."],
-["12:84-106","x",["Stubbing<'T>!"],["Stubbing<:error>!"],3789,"The selected invocation or its recovery has a different error/result type or signature; retain the attributed candidate, including on rejected application paths."]
 ]
 }

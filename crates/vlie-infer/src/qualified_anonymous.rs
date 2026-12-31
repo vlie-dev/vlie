@@ -25,7 +25,7 @@ use crate::supertypes::{direct_supertypes, lexically_enclosing_class};
 
 /// Whether `class` is a Java qualified anonymous class creation
 /// (`outer.new Inner() {}`).
-pub(crate) fn is_qualified_anonymous<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
+fn is_qualified_anonymous<'db>(db: &'db dyn Db, class: TypeId<'db>) -> bool {
     if !matches!(class.origin(db), DeclOrigin::Anonymous { .. }) {
         return false;
     }
@@ -262,8 +262,10 @@ fn body_member_name(member: &vlie_def::MemberItem) -> Option<&str> {
         MemberItem::Field(f) => Some(f.name.as_str()),
         MemberItem::Property(p) => Some(p.name.as_str()),
         MemberItem::EnumConstant(c) => Some(c.name.as_str()),
-        MemberItem::Nested(c) => c.name.as_ref().map(|n| n.as_str()),
-        MemberItem::Constructor(_) | MemberItem::TypeAlias(_) | MemberItem::Initializer(_) => None,
+        MemberItem::Nested(_)
+        | MemberItem::Constructor(_)
+        | MemberItem::TypeAlias(_)
+        | MemberItem::Initializer(_) => None,
     }
 }
 
@@ -281,11 +283,14 @@ fn body_member_is_private(member: &vlie_def::MemberItem) -> bool {
 /// Collect inherited members of `owner` through inference-layer direct
 /// supertypes so qualified anonymous classes and nested local/anonymous
 /// classes whose headers depend on them inherit their supertypes' members.
+/// Stops walking supertype fields once a declaring subclass hides them
+/// (JLS 8.3).
 fn inherited_members_for_qualified<'db>(
     db: &'db dyn Db,
     file: FileId,
     owner: TypeId<'db>,
     name: &str,
+    want_methods: bool,
     enforce_visibility: bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     let view = ClassViewKey::of_file(db, file);
@@ -299,9 +304,17 @@ fn inherited_members_for_qualified<'db>(
             continue;
         }
         if vlie_hir::is_local_or_anonymous(db, sup) && depends_on_qualified_anonymous(db, sup) {
+            let mut shadows_value = false;
             if let Some(members) = vlie_hir::local_or_anon_members(db, sup) {
                 for (i, m) in members.iter().enumerate() {
-                    if body_member_name(m) == Some(name)
+                    if body_member_name(m) != Some(name) {
+                        continue;
+                    }
+                    let is_method = matches!(m, vlie_def::MemberItem::Method(_));
+                    if !want_methods && !is_method {
+                        shadows_value = true;
+                    }
+                    if is_method == want_methods
                         && (!enforce_visibility || !body_member_is_private(m))
                     {
                         let cand = ResolvedName::Member {
@@ -314,9 +327,11 @@ fn inherited_members_for_qualified<'db>(
                     }
                 }
             }
-            let mut next = direct_supertypes(db, view, sup);
-            next.reverse();
-            pending.extend(next);
+            if !shadows_value {
+                let mut next = direct_supertypes(db, view, sup);
+                next.reverse();
+                pending.extend(next);
+            }
             continue;
         }
         let mut closure = if enforce_visibility {
@@ -332,8 +347,11 @@ fn inherited_members_for_qualified<'db>(
                 if vlie_hir::is_local_or_anonymous(db, *owner) {
                     vlie_hir::local_or_anon_members(db, *owner).is_none_or(|ms| {
                         ms.get(*member_index as usize).is_none_or(|m| {
-                            !matches!(m, vlie_def::MemberItem::Constructor(_))
-                                && (!enforce_visibility || !body_member_is_private(m))
+                            !matches!(
+                                m,
+                                vlie_def::MemberItem::Constructor(_)
+                                    | vlie_def::MemberItem::Nested(_)
+                            ) && (!enforce_visibility || !body_member_is_private(m))
                         })
                     })
                 } else {
@@ -376,11 +394,20 @@ fn resolve_with_qualified_anonymous<'db>(
         QualifiedLookupMode::Visible(Namespace::Value | Namespace::Both)
             | QualifiedLookupMode::Any(Namespace::Value | Namespace::Both)
     );
-    if !want_methods && !want_values {
+    let want_types = matches!(
+        mode,
+        QualifiedLookupMode::Visible(Namespace::Type | Namespace::Both)
+            | QualifiedLookupMode::Any(Namespace::Type | Namespace::Both)
+    );
+    if !want_methods && !want_values && !want_types {
         return base;
     }
     let enforce_visibility = !matches!(mode, QualifiedLookupMode::Any(_));
     let file = func.file(db);
+    let view = ClassViewKey::of_file(db, file);
+    if want_types && !want_values && !want_methods {
+        return resolve_type_with_qualified_anonymous(db, view, func, name, base);
+    }
     let keep = |candidates: SmallVec<[ResolvedName<'db>; 1]>| {
         candidates
             .into_iter()
@@ -389,20 +416,29 @@ fn resolve_with_qualified_anonymous<'db>(
                     owner,
                     member_index,
                 } => {
-                    let is_method = if vlie_hir::is_local_or_anonymous(db, *owner) {
-                        vlie_hir::local_or_anon_member_method(db, *owner, *member_index).is_some()
+                    if vlie_hir::is_local_or_anonymous(db, *owner) {
+                        vlie_hir::local_or_anon_members(db, *owner).is_some_and(|ms| {
+                            match ms.get(*member_index as usize) {
+                                Some(vlie_def::MemberItem::Method(_)) => want_methods,
+                                Some(
+                                    vlie_def::MemberItem::Field(_)
+                                    | vlie_def::MemberItem::Property(_)
+                                    | vlie_def::MemberItem::EnumConstant(_),
+                                ) => want_values,
+                                _ => false,
+                            }
+                        })
                     } else {
                         vlie_def::type_decl_from(db, file, *owner)
                             .member(db, *member_index)
-                            .is_some_and(|m| {
-                                matches!(
-                                    m.kind,
-                                    vlie_def::MemberDeclKind::Method { .. }
-                                        | vlie_def::MemberDeclKind::Constructor { .. }
-                                )
+                            .is_some_and(|m| match m.kind {
+                                vlie_def::MemberDeclKind::Method { .. }
+                                | vlie_def::MemberDeclKind::Constructor { .. } => want_methods,
+                                vlie_def::MemberDeclKind::Field { .. }
+                                | vlie_def::MemberDeclKind::Property { .. }
+                                | vlie_def::MemberDeclKind::EnumConstant => want_values,
                             })
-                    };
-                    if want_methods { is_method } else { !is_method }
+                    }
                 }
                 _ => !want_methods,
             })
@@ -434,6 +470,7 @@ fn resolve_with_qualified_anonymous<'db>(
                     file,
                     owner,
                     name,
+                    want_methods,
                     enforce_visibility,
                 ));
                 if !own_and_written.is_empty() {
@@ -462,5 +499,141 @@ fn resolve_with_qualified_anonymous<'db>(
         }
         current = creator;
     }
+    if want_types && matches!(base.first(), None | Some(ResolvedName::Type(_))) {
+        return resolve_type_with_qualified_anonymous(db, view, func, name, base);
+    }
+    if want_values || want_methods {
+        return keep(base);
+    }
     base
+}
+
+/// Resolve a `Namespace::Type` lookup inside a body enclosed by a Java
+/// qualified anonymous creation by routing enclosing body-class layers through
+/// [`body_nested_candidates`].
+fn resolve_type_with_qualified_anonymous<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    func: FunctionLoc<'db>,
+    name: &str,
+    base: SmallVec<[ResolvedName<'db>; 1]>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    // A local class declared directly in `func` shadows any enclosing member type.
+    if matches!(
+        base.first(),
+        Some(ResolvedName::Type(tid))
+            if vlie_hir::declaring_body(db, *tid).is_some_and(|(body, _)| body == func)
+    ) {
+        return base;
+    }
+    let mut current = func;
+    while let Some(class) = current.inner_class(db) {
+        let creator = vlie_hir::declaring_function(db, current);
+        let creator_body = vlie_hir::function_body(db, creator);
+        for layer in vlie_resolve::class_layers(&creator_body.body, class) {
+            let owner = match layer {
+                InnerClass::Anonymous(idx) => {
+                    Some(vlie_hir::anonymous_class_type_id(db, creator, idx))
+                }
+                InnerClass::Local(idx) => {
+                    vlie_hir::local_class_type_id(db, &creator_body.body, creator, idx)
+                }
+            };
+            let Some(owner) = owner else { continue };
+            let candidates = body_nested_candidates(db, view, owner, name);
+            if !candidates.is_empty() {
+                return candidates.iter().copied().map(ResolvedName::Type).collect();
+            }
+        }
+        current = creator;
+    }
+    base
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    struct NoFacts;
+
+    impl<'db> vlie_resolve::ResolutionFacts<'db> for NoFacts {
+        fn switch_is_enhanced(
+            &self,
+            _db: &'db dyn Db,
+            _func: FunctionLoc<'db>,
+            _switch: vlie_hir::ExprId<'db>,
+        ) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn nested_class_in_qualified_anonymous_is_not_returned_for_value_namespace() {
+        let mut fixture = TestDb::new();
+        let (sf, _) = fixture.add_java(
+            "class Outer {\n\
+                 class Inner {\n\
+                     class SuperNested {}\n\
+                 }\n\
+             }\n\
+             class Test {\n\
+                 void m(Outer o) {\n\
+                     o.new Inner() {\n\
+                         class OwnNested {}\n\
+                         void f() {\n\
+                             OwnNested a = null;\n\
+                             SuperNested b = null;\n\
+                         }\n\
+                     };\n\
+                 }\n\
+             }\n",
+        );
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let fim = vlie_resolve::file_import_map(db, sf);
+        let funcs = vlie_hir::file_functions(db, sf);
+        let inner_f = funcs
+            .iter()
+            .copied()
+            .find(|func| {
+                func.inner_step(db).is_some()
+                    && vlie_hir::anonymous_method_item(db, *func)
+                        .is_some_and(|m| m.name.as_str() == "f")
+            })
+            .expect("anonymous method f");
+        let bwsm = vlie_hir::function_body(db, inner_f);
+
+        for nested_name in ["OwnNested", "SuperNested"] {
+            let values = resolve_name_in_body(
+                db,
+                &fim,
+                inner_f,
+                &bwsm,
+                bwsm.scopes.root,
+                nested_name,
+                Namespace::Value,
+                &NoFacts,
+            );
+            assert!(
+                values.is_empty(),
+                "nested class `{nested_name}` must not be returned for Namespace::Value, got {values:?}"
+            );
+            let types = resolve_name_in_body(
+                db,
+                &fim,
+                inner_f,
+                &bwsm,
+                bwsm.scopes.root,
+                nested_name,
+                Namespace::Type,
+                &NoFacts,
+            );
+            assert!(
+                matches!(types.as_slice(), [ResolvedName::Type(_)]),
+                "nested class `{nested_name}` should resolve for Namespace::Type, got {types:?}"
+            );
+        }
+    }
 }

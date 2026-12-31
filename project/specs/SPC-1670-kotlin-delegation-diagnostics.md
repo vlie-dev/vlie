@@ -260,15 +260,21 @@ lint category, and `Counterpart::Kotlinc` in
   the missing function. `K16007` is the class-level counterpart.
   `check_delegate_contract` runs where the delegate has a resolved class
   type (`REQ-6356`):
-- `provideDelegate` (arity `2`) is looked up first among the methods of
-  the receiver and then among the extensions in scope that take it. The
-  result type of an applicable one is the receiver of `getValue` and
-  `setValue`; when it is unknown, nothing is reported.
+- `provideDelegate` (arity `2`) is looked up first among the
+  `operator`-marked methods of the receiver (merging multi-bound
+  receivers with subtype overrides taking precedence over supertype
+  bounds) and then among the `operator`-marked extensions in scope that
+  take it. An unmarked `provideDelegate` is ignored as absent. The
+  result type of an applicable `provideDelegate` is the receiver of
+  `getValue` and `setValue`; when it is unknown, nothing is reported.
 - `getValue` (arity `2`) is required, and `setValue` (arity `3`) too for
-  a `var`.
-- Candidate matching checks arity only (`params == required_arity` or
-  trailing `vararg`), reading arity from source item trees. Candidates
-  that tie report `K06015` instead.
+  a `var`. Only `operator`-marked declarations qualify as applicable; an
+  unmarked `getValue` or `setValue` contributes to `K16014`/`K16016`
+  instead of satisfying the convention or reporting `K18005`.
+- Candidate matching checks arity and `operator` eligibility
+  (`params == required_arity` or trailing `vararg`), reading signatures
+  from source and bytecode declarations. Candidates that tie report
+  `K06015` instead.
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/flow.rs`, via
   `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate
@@ -281,7 +287,8 @@ lint category, and `Counterpart::Kotlinc` in
 ### K16014 DelegateOperatorNoneApplicable
 
 - **Trigger**: The delegate of a local or top-level property has a
-  `getValue` or `setValue` that no call fits
+  `getValue` or `setValue` that no call fits (including a candidate
+  lacking the `operator` modifier)
   (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`), or the nearest scope
   with extensions of the name has several that source declares, none for
   the delegate's type, or the delegate can be null and an extension of

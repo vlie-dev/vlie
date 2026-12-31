@@ -350,8 +350,5 @@
 ["109:5-13","e",":bottom"],
 ["109:12-13","e","kotlin.Int!"],
 ["109:12-13","x","kotlin.Int!"]
-],
-"known_differences":[
-["33:5-79","e",["kotlin.Any!"],["f(;;kotlin.Unit!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
 ]
 }

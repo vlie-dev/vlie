@@ -280,3 +280,20 @@ fn sealed_leaves_and_covers_follow_declaring_and_consuming_releases() {
     let (leaves, _covers) = run(&db);
     assert_eq!(leaves, Some(None));
 }
+
+#[test]
+fn record_pattern_coverage_compares_erased_record_class() {
+    let source = r#"
+record Box<T>(T value) {}
+class T {
+    int f(Box<String> box) {
+        return switch (box) {
+            case Box<Integer>(var x) -> 1;
+        };
+    }
+}
+"#;
+    with_switch(source, |coverage, selector, arms, _| {
+        assert_eq!(coverage.covers(selector, arms), Some(true));
+    });
+}

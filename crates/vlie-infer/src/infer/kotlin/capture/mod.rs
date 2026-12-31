@@ -18,6 +18,7 @@ mod step;
 #[cfg(test)]
 mod tests;
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_def::{ClassViewKey, Variance};
 use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
@@ -32,7 +33,7 @@ const MAX_APPROX_DEPTH: usize = 4;
 
 /// Direction in which captured types are approximated relative to the original
 /// type.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 enum ApproxDirection {
     /// Produce a supertype `T_sup` such that `T <: T_sup`.
     ToSupertype,
@@ -155,8 +156,13 @@ fn approximation_direction<'db>(
 /// Whether `ty` is or contains a [`TypeKind::Captured`] at any depth, checked
 /// iteratively for stack safety (`REQ-9889`).
 pub(super) fn contains_captured<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    let mut visited = FxHashSet::default();
     let mut work = vec![ty];
     while let Some(current) = work.pop() {
+        db.unwind_if_revision_cancelled();
+        if !visited.insert(current) {
+            continue;
+        }
         match current.kind(db) {
             TypeKind::Captured { .. } => return true,
             TypeKind::Applied { args, outer, .. } => {
@@ -253,6 +259,9 @@ enum Step<'db> {
         dir: ApproxDirection,
         capture_depth: usize,
     },
+    StoreMemo {
+        key: (Type<'db>, ApproxDirection, usize),
+    },
     FinishAnonymous {
         nullability: Nullability,
         dir: ApproxDirection,
@@ -312,6 +321,7 @@ enum Step<'db> {
     FinishAlias {
         orig: Type<'db>,
         expansion: Type<'db>,
+        dir: ApproxDirection,
     },
 }
 
@@ -339,6 +349,9 @@ fn approximate_type_with_targets<'db>(
     targets: ApproximationTargets,
 ) -> Type<'db> {
     let mut active_self: Vec<(TypeId<'db>, u16)> = Vec::new();
+    let mut active_anon: Vec<TypeId<'db>> = Vec::new();
+    let mut memo: FxHashMap<(Type<'db>, ApproxDirection, usize), (Type<'db>, bool)> =
+        FxHashMap::default();
     let mut values: Vec<(Type<'db>, bool)> = Vec::new();
     let mut arg_values: Vec<(Option<TypeArg<'db>>, bool)> = Vec::new();
     let mut stack: Vec<Step<'db>> = vec![Step::Eval {
@@ -348,23 +361,44 @@ fn approximate_type_with_targets<'db>(
     }];
 
     while let Some(step) = stack.pop() {
+        db.unwind_if_revision_cancelled();
         match step {
             Step::Eval {
                 ty,
                 dir,
                 capture_depth,
-            } => step::eval_type(
-                db,
-                view,
-                ty,
-                dir,
-                capture_depth,
-                targets,
-                &mut active_self,
-                &mut values,
-                &mut stack,
-            ),
+            } => {
+                let key = (ty, dir, capture_depth);
+                if active_self.is_empty() && active_anon.is_empty() {
+                    if let Some(&cached) = memo.get(&key) {
+                        values.push(cached);
+                        continue;
+                    }
+                    stack.push(Step::StoreMemo { key });
+                }
+                step::eval_type(
+                    db,
+                    view,
+                    ty,
+                    dir,
+                    capture_depth,
+                    targets,
+                    &mut active_self,
+                    &mut active_anon,
+                    &mut values,
+                    &mut stack,
+                );
+            }
+            Step::StoreMemo { key } => {
+                if active_self.is_empty()
+                    && active_anon.is_empty()
+                    && let Some(&result) = values.last()
+                {
+                    memo.insert(key, result);
+                }
+            }
             Step::FinishAnonymous { nullability, dir } => {
+                active_anon.pop();
                 if let Some((bound, _)) = values.pop() {
                     values.push((combine_nullability(db, view, nullability, bound, dir), true));
                 }
@@ -585,11 +619,17 @@ fn approximate_type_with_targets<'db>(
                     values.push((built, true));
                 }
             }
-            Step::FinishAlias { orig, expansion } => {
+            Step::FinishAlias {
+                orig,
+                expansion,
+                dir,
+            } => {
                 if let Some((approx, touched)) = values.pop() {
                     if !touched || approx == expansion {
                         values.push((orig, false));
                     } else {
+                        let approx =
+                            combine_nullability(db, view, orig.nullability(db), approx, dir);
                         values.push((approx, true));
                     }
                 }

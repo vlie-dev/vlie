@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin smart casts follow the receiver selected by name resolution.
-//! A loop can ask about a write before the walk has typed its target.
+//! Kotlin implicit and explicit receivers: lexical receiver towers, `this` and
+//! `super` typing, member-extension lookup, and dispatch-receiver tracking
+//! (`Reached`).
 
 mod tower;
 
@@ -99,12 +100,16 @@ pub(super) fn receivers_around_class<'db>(ctx: &InferenceContext<'db>) -> Vec<Sc
 /// The receiver of the extension the item tree declares that holds the body
 /// under inference, with its identity.
 pub(super) fn declared_extension<'db>(ctx: &InferenceContext<'db>) -> Option<ScopedReceiver<'db>> {
-    declared_extension_type(ctx, None).map(|ty| ScopedReceiver {
-        id: PropertyReceiver::Extension(outermost_function(ctx)),
-        ty,
-        // `vlie-resolve` searches the receiver of the body's own function.
-        resolves_members: ctx.func.inner_class(ctx.db).is_some(),
-        smart_cast: false,
+    declared_extension_type(ctx, None).map(|ty| {
+        let from_body_scope = ctx.func.inner_class(ctx.db).is_some();
+        ScopedReceiver {
+            id: PropertyReceiver::Extension(outermost_function(ctx)),
+            ty,
+            // `vlie-resolve` searches the receiver of the body's own function.
+            resolves_members: from_body_scope,
+            from_body_scope,
+            smart_cast: false,
+        }
     })
 }
 
@@ -152,13 +157,139 @@ fn enclosing_receivers<'db>(
         .collect()
 }
 
+/// The declared enclosing classes of `ctx.func` that are in scope as implicit
+/// receivers in Kotlin, innermost first:
+/// - Instance receivers stay in scope across `inner` classes and stop after the
+///   first non-`inner` class.
+/// - Enclosing `object` and `companion object` declarations are singletons, so
+///   they remain in scope even outside a non-`inner` nested class (without
+///   re-opening an ordinary class enclosing the object).
+/// - When `include_companions` is `true`, each enclosing class's companion
+///   object is yielded immediately after that class (even if the class's own
+///   instance is not in scope).
+pub(super) fn declared_kotlin_enclosing_receivers<'db>(
+    ctx: &InferenceContext<'db>,
+    include_companions: bool,
+) -> Vec<Type<'db>> {
+    let mut out = Vec::new();
+    let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
+    let mut push = |ty: Type<'db>| {
+        if let TypeKind::Applied { base, .. } = ty.kind(ctx.db)
+            && seen.insert(*base)
+        {
+            out.push(ty);
+        }
+    };
+    let mut has_instance = true;
+    for class in super::resolve::declared_enclosing_classes(ctx) {
+        let (is_inner, is_object) = match class.kind(ctx.db) {
+            TypeKind::Applied { base, .. } => {
+                let decl = ctx.type_decl(*base);
+                (
+                    decl.modifiers(ctx.db).contains(vlie_def::Modifiers::INNER),
+                    matches!(
+                        decl.kind(ctx.db),
+                        vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject
+                    ),
+                )
+            }
+            _ => (false, false),
+        };
+        if has_instance || is_object {
+            push(class);
+        }
+        if has_instance {
+            has_instance = is_inner;
+        }
+        if include_companions {
+            for companion in companions_of(ctx, class) {
+                push(companion);
+            }
+        }
+    }
+    out
+}
+
+/// The enclosing class instance receivers in scope for `ctx.func` in Kotlin,
+/// innermost first: local/anonymous classes enclosing the body, then declared
+/// enclosing classes stopping ordinary instances at the first non-`inner`
+/// nested class while keeping enclosing `object` / `companion object`
+/// receivers in scope.
+pub(super) fn enclosing_instance_classes<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
+    let mut out = Vec::new();
+    if !is_in_class(ctx) {
+        return out;
+    }
+    if ctx.func.inner_class(ctx.db).is_some() {
+        out.push(enclosing_class_type_with_identity_args(ctx));
+        let mut func = ctx.func;
+        while func.inner_class(ctx.db).is_some() {
+            func = vlie_hir::declaring_function(ctx.db, func);
+            if let Some(ty) = inner_class_type(ctx, func) {
+                out.push(ty);
+            }
+        }
+    }
+    out.extend(declared_kotlin_enclosing_receivers(ctx, false));
+    out
+}
+
+/// The enclosing class and companion receivers of `ctx.func` in Kotlin,
+/// innermost first: local/anonymous classes with their companions, then
+/// declared enclosing classes stopping ordinary instance receivers at the first
+/// non-`inner` class while keeping enclosing `object` / `companion object`
+/// receivers and outer companion objects once without duplicating the current
+/// companion.
+pub(super) fn kotlin_enclosing_class_and_companion_receivers<'db>(
+    ctx: &InferenceContext<'db>,
+) -> Vec<Type<'db>> {
+    let mut out = Vec::new();
+    let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
+    let mut push_unique = |ty: Type<'db>| {
+        if let TypeKind::Applied { base, .. } = ty.kind(ctx.db)
+            && seen.insert(*base)
+        {
+            out.push(ty);
+        }
+    };
+    if !is_in_class(ctx) {
+        return out;
+    }
+    if ctx.func.inner_class(ctx.db).is_some() {
+        let first = enclosing_class_type_with_identity_args(ctx);
+        push_unique(first);
+        for comp in companions_of(ctx, first) {
+            push_unique(comp);
+        }
+        let mut func = ctx.func;
+        while func.inner_class(ctx.db).is_some() {
+            func = vlie_hir::declaring_function(ctx.db, func);
+            if let Some(ty) = inner_class_type(ctx, func) {
+                push_unique(ty);
+                for comp in companions_of(ctx, ty) {
+                    push_unique(comp);
+                }
+            }
+        }
+    }
+    for class in declared_kotlin_enclosing_receivers(ctx, true) {
+        push_unique(class);
+    }
+    out
+}
+
 /// The class types whose members the body reads without a receiver, innermost
 /// first, the function literals' apart: those of the extension it belongs
 /// to, of the enclosing classes and of the receivers around them.
 pub(super) fn body_receivers<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
+    let classes = if super::flow::is_java(ctx) {
+        implicit_receiver_candidates(ctx)
+    } else {
+        kotlin_enclosing_class_and_companion_receivers(ctx)
+    };
     extension_type(ctx, None)
         .into_iter()
-        .chain(implicit_receiver_candidates(ctx))
+        .chain(classes)
         .chain(
             receivers_around_class(ctx)
                 .into_iter()
@@ -202,8 +333,8 @@ pub(super) fn companions_of<'db>(ctx: &InferenceContext<'db>, class: Type<'db>) 
         .collect()
 }
 
-/// The extension functions named `name` that a receiver a function literal or
-/// an extension gives at `expr` has as members, as a DSL's
+/// The extension functions named `name` that a receiver a function literal,
+/// an extension, or a smart cast gives at `expr` has as members, as a DSL's
 /// `operator fun String.unaryPlus()` is one of its builder: those `accepts`
 /// takes of the nearest receiver with one.
 pub(super) fn member_extensions<'db>(
@@ -212,25 +343,31 @@ pub(super) fn member_extensions<'db>(
     name: &str,
     accepts: &dyn Fn(&Reached<'db>) -> bool,
 ) -> smallvec::SmallVec<[Reached<'db>; 1]> {
-    member_call_receivers(ctx, expr)
+    let receivers = lexical_receivers(ctx, expr);
+    let smart_cast_end = receivers
+        .iter()
+        .rposition(|receiver| receiver.smart_cast)
+        .map_or(0, |outermost| outermost + 1);
+    receivers
         .into_iter()
-        .map(|receiver| receiver.ty)
-        .chain(extension_type(ctx, None))
-        .chain(
-            receivers_around_class(ctx)
-                .into_iter()
-                .map(|around| around.ty),
-        )
-        .map(|receiver| extension_functions_of(ctx, receiver, name, accepts))
+        .enumerate()
+        .filter(|(index, receiver)| {
+            *index < smart_cast_end
+                || receiver.resolves_members
+                || matches!(receiver.id, PropertyReceiver::Extension(_))
+        })
+        .map(|(_, receiver)| extension_functions_of(ctx, receiver.ty, name, accepts))
         .find(|functions| !functions.is_empty())
         .unwrap_or_default()
 }
 
 /// The extension functions named `name` that `class` declares and the code
-/// can access through `site_ty`, the class it is reached through.
+/// can access through `site_ty`, the class it is reached through (whose
+/// parameterized supertypes are `supers`).
 fn declared_extension_functions<'db>(
     ctx: &InferenceContext<'db>,
     site_ty: Type<'db>,
+    supers: &[Type<'db>],
     class: Type<'db>,
     name: &str,
 ) -> Vec<ResolvedName<'db>> {
@@ -239,13 +376,12 @@ fn declared_extension_functions<'db>(
     else {
         return Vec::new();
     };
-    let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, site_ty);
     let (site, owner) = (*site, *owner);
     super::call::declared_methods_named(ctx, owner, name)
         .into_iter()
         .filter(|&index| {
             !super::resolve::kotlin_member_hidden(ctx, site, owner, index)
-                && !super::call::replaced_by_delegation(ctx, site, &supers, (owner, index))
+                && !super::call::replaced_by_delegation(ctx, site, supers, (owner, index))
         })
         .map(|member_index| ResolvedName::Member {
             owner,
@@ -267,8 +403,8 @@ fn extension_functions_of<'db>(
     name: &str,
     accepts: &dyn Fn(&Reached<'db>) -> bool,
 ) -> smallvec::SmallVec<[Reached<'db>; 1]> {
-    let declared = |site: Type<'db>, class: Type<'db>| {
-        declared_extension_functions(ctx, site, class, name)
+    let declared = |site: Type<'db>, supers: &[Type<'db>], class: Type<'db>| {
+        declared_extension_functions(ctx, site, supers, class, name)
             .into_iter()
             .map(|function| Reached::through(ctx, function, receiver))
             .filter(|function| accepts(function))
@@ -282,7 +418,7 @@ fn extension_functions_of<'db>(
                 .chain(super::call::overriders_first(ctx, &supers, &|class| {
                     super::call::declares_method_named(ctx, class, name)
                 }))
-                .map(|declaring| declared(class, declaring))
+                .map(|declaring| declared(class, &supers, declaring))
                 .find(|functions| !functions.is_empty())
         })
         .unwrap_or_default()
@@ -300,35 +436,51 @@ pub(super) fn all_member_extensions<'db>(
 ) -> Vec<ResolvedName<'db>> {
     let mut found = Vec::new();
     for receiver in lexical_receivers(ctx, expr) {
-        // The receiver's classes and bounds and their supertypes, a class
-        // before what it inherits from.
-        let classes: Vec<Type<'db>> = member_classes(ctx, receiver.ty)
+        let sites: Vec<(Type<'db>, std::sync::Arc<[Type<'db>]>)> = member_classes(ctx, receiver.ty)
             .into_iter()
-            .flat_map(|class| {
-                let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
-                std::iter::once(class).chain(super::call::overriders_first(
-                    ctx,
-                    &supers,
-                    &|class| super::call::declares_method_named(ctx, class, name),
-                ))
+            .map(|site| {
+                let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, site);
+                (site, supers)
             })
             .collect();
-        let functions = classes.iter().flat_map(|&class| {
-            declared_extension_functions(ctx, class, class, name)
-                .into_iter()
-                .map(move |function| {
-                    let signature = Candidate::member_extension_function(ctx, &function, class);
-                    (function, signature)
+        let functions = sites.iter().flat_map(|(site, supers)| {
+            let site = *site;
+            std::iter::once(site)
+                .chain(super::call::overriders_first(ctx, supers, &|class| {
+                    super::call::declares_method_named(ctx, class, name)
+                }))
+                .flat_map(move |declaring| {
+                    declared_extension_functions(ctx, site, supers, declaring, name)
+                        .into_iter()
+                        .map(move |function| {
+                            let signature =
+                                Candidate::member_extension_function(ctx, &function, site);
+                            (function, signature)
+                        })
                 })
         });
         found.extend(one_per_signature(ctx, functions));
         if let super::call::ReceiverAccess::Property(use_site) = access {
-            let properties = classes.iter().flat_map(|&class| {
-                super::extension_property::declared_by(ctx, class, name, use_site)
-                    .into_iter()
-                    .map(move |property| {
-                        let signature = Candidate::extension_property(ctx, &property, Some(class));
-                        (property, signature)
+            let properties = sites.iter().flat_map(|(site, supers)| {
+                let site = *site;
+                let extra_supers: &[Type<'db>] = match site.kind(ctx.db) {
+                    TypeKind::Applied { base, .. }
+                        if vlie_hir::is_local_or_anonymous(ctx.db, *base) =>
+                    {
+                        supers
+                    }
+                    _ => &[],
+                };
+                std::iter::once(site)
+                    .chain(extra_supers.iter().copied())
+                    .flat_map(move |declaring| {
+                        super::extension_property::declared_by(ctx, declaring, name, use_site)
+                            .into_iter()
+                            .map(move |property| {
+                                let signature =
+                                    Candidate::extension_property(ctx, &property, Some(site));
+                                (property, signature)
+                            })
                     })
             });
             found.extend(one_per_signature(ctx, properties));
@@ -456,6 +608,55 @@ impl<'db> Reached<'db> {
     }
 
     /// `name` through each implicit receiver at `expr` that can dispatch it,
+    /// innermost first, reusing cached receiver-to-owner sets when provided.
+    fn each_with(
+        ctx: &InferenceContext<'db>,
+        expr: ExprId<'db>,
+        implicits: &mut Option<Vec<(Type<'db>, rustc_hash::FxHashSet<TypeId<'db>>)>>,
+        name: &ResolvedName<'db>,
+    ) -> smallvec::SmallVec<[Self; 1]> {
+        let owner =
+            generic_owner(ctx, name).filter(|_| super::call::is_extension_function(ctx, name));
+        let mut each: smallvec::SmallVec<[Self; 1]> = smallvec::SmallVec::new();
+        if let Some(owner) = owner {
+            let receivers = implicits.get_or_insert_with(|| {
+                implicit_receivers(ctx, expr)
+                    .into_iter()
+                    .map(|receiver| {
+                        let mut owners = rustc_hash::FxHashSet::default();
+                        for class in member_classes(ctx, receiver) {
+                            if let TypeKind::Applied { base, .. } = class.kind(ctx.db) {
+                                owners.insert(*base);
+                            }
+                            for sup in
+                                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class)
+                                    .iter()
+                            {
+                                if let TypeKind::Applied { base, .. } = sup.kind(ctx.db) {
+                                    owners.insert(*base);
+                                }
+                            }
+                        }
+                        (receiver, owners)
+                    })
+                    .collect()
+            });
+            for (receiver, owners) in receivers.iter() {
+                if owners.contains(&owner) {
+                    each.push(Self {
+                        name: name.clone(),
+                        dispatch: Some(*receiver),
+                    });
+                }
+            }
+        }
+        if each.is_empty() {
+            each.push(Self::declared(name.clone()));
+        }
+        each
+    }
+
+    /// `name` through each implicit receiver at `expr` that can dispatch it,
     /// innermost first. Never empty: a declaration that needs no dispatch
     /// receiver's type arguments is there once.
     fn each(
@@ -463,24 +664,8 @@ impl<'db> Reached<'db> {
         expr: ExprId<'db>,
         name: &ResolvedName<'db>,
     ) -> smallvec::SmallVec<[Self; 1]> {
-        let owner =
-            generic_owner(ctx, name).filter(|_| super::call::is_extension_function(ctx, name));
-        let mut each: smallvec::SmallVec<[Self; 1]> = owner
-            .into_iter()
-            .flat_map(|owner| {
-                implicit_receivers(ctx, expr)
-                    .into_iter()
-                    .filter(move |receiver| class_with_members_of(ctx, *receiver, owner).is_some())
-            })
-            .map(|dispatch| Self {
-                name: name.clone(),
-                dispatch: Some(dispatch),
-            })
-            .collect();
-        if each.is_empty() {
-            each.push(Self::declared(name.clone()));
-        }
-        each
+        let mut implicits = None;
+        Self::each_with(ctx, expr, &mut implicits, name)
     }
 
     /// `name` as the call that found `reached` reaches it.
@@ -508,10 +693,11 @@ impl<'db> Reached<'db> {
         names: impl IntoIterator<Item = ResolvedName<'db>>,
         accepts: &dyn Fn(&Self) -> bool,
     ) -> smallvec::SmallVec<[Self; 1]> {
+        let mut implicits = None;
         names
             .into_iter()
             .map(|name| {
-                let mut each = Self::each(ctx, expr, &name);
+                let mut each = Self::each_with(ctx, expr, &mut implicits, &name);
                 let taken = match each.len() {
                     1 => 0,
                     _ => each.iter().position(accepts).unwrap_or_default(),
@@ -544,6 +730,11 @@ impl<'db> Reached<'db> {
             (Some(dispatch), Some(owner)) => Site::dispatched(ctx, dispatch, owner),
             _ => Site::Declared,
         }
+    }
+
+    /// The dispatch receiver type, when this candidate is reached through one.
+    pub(super) fn dispatch_type(&self) -> Option<Type<'db>> {
+        self.dispatch
     }
 
     /// Whether the declaration is reached through a dispatch receiver whose
@@ -804,28 +995,32 @@ pub(super) fn kotlin_super<'db>(
     supertype: Option<&vlie_def::TypeRef>,
 ) -> Option<Type<'db>> {
     let class = match label {
-        None => enclosing_class_type_with_identity_args(ctx),
+        None => {
+            if !is_in_class(ctx) {
+                return None;
+            }
+            enclosing_class_type_with_identity_args(ctx)
+        }
         Some(label) => labeled_class(ctx, label)?,
     };
     let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
-    let Some(supertype) = supertype else {
-        let TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
-            return None;
-        };
-        let direct: Box<[Type<'db>]> =
-            crate::supertypes::direct_supertypes(ctx.db, ctx.view, *base)
-                .into_iter()
-                .filter_map(|direct| {
-                    supertypes
+    let TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
+        return None;
+    };
+    let direct: Box<[Type<'db>]> = crate::supertypes::direct_supertypes(ctx.db, ctx.view, *base)
+        .into_iter()
+        .filter_map(|direct| {
+            supertypes
                 .iter()
                 .find(
                     |s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == direct),
                 )
                 .copied()
-                })
-                .collect();
+        })
+        .collect();
+    let Some(supertype) = supertype else {
         return Some(match *direct {
-            [] => crate::supertypes::object_type(ctx.db, ctx.view),
+            [] => crate::kotlin_view::top_class(ctx.db, ctx.view),
             [only] => only,
             _ => Type::new(ctx.db, TypeKind::Intersection(direct), Nullability::NotNull),
         });
@@ -834,10 +1029,26 @@ pub(super) fn kotlin_super<'db>(
     let TypeKind::Applied { base: wanted, .. } = named.kind(ctx.db) else {
         return None;
     };
-    supertypes
+    if let Some(&found) = direct
         .iter()
         .find(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if base == wanted))
-        .copied()
+    {
+        return Some(found);
+    }
+    let top = crate::kotlin_view::top_class(ctx.db, ctx.view);
+    let is_top = matches!(top.kind(ctx.db), TypeKind::Applied { base, .. } if base == wanted);
+    if is_top
+        && !direct.iter().any(|s| {
+            matches!(
+                s.kind(ctx.db),
+                TypeKind::Applied { base, .. }
+                    if ctx.type_decl(*base).kind(ctx.db) == vlie_def::DeclKind::Class
+            )
+        })
+    {
+        return Some(top);
+    }
+    None
 }
 
 /// Give the unqualified `super` at `receiver` the type of the supertype
@@ -902,8 +1113,104 @@ pub(super) fn select_super<'db>(
 
 /// The enclosing class that `label` names.
 fn labeled_class<'db>(ctx: &InferenceContext<'db>, label: &str) -> Option<Type<'db>> {
-    implicit_receiver_candidates(ctx).into_iter().find(|ty| {
+    enclosing_instance_classes(ctx).into_iter().find(|ty| {
         matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. }
             if base.fqn(ctx.db).class_path.last().is_some_and(|name| name.as_str() == label))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_hir::{Expr, FunctionLoc};
+    use vlie_salsa::{TestDb, WellKnownType};
+    use vlie_types::TypeKind;
+
+    use crate::context::InferenceContext;
+
+    #[test]
+    fn kotlin_super_without_explicit_supertype_resolves_to_kotlin_any() {
+        let mut db = TestDb::new();
+        let (sf, file_id) = db.add_kotlin(
+            "class Plain {
+                fun s(): String = super.toString()
+            }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let func = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(0), 0);
+        let body = vlie_hir::function_body(db, func);
+        let super_expr = body
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| matches!(expr, Expr::Super { .. }).then_some(id))
+            .expect("super expression in body");
+        let inferred = crate::inference_cyclic(db, func);
+        let super_ty = inferred
+            .expr_types
+            .get(super_expr)
+            .expect("super expression typed");
+        let TypeKind::Applied { base, .. } = super_ty.kind(db) else {
+            panic!(
+                "expected Applied type for super, got {:?}",
+                super_ty.kind(db)
+            );
+        };
+        assert!(
+            base.is(db, WellKnownType::KotlinAny),
+            "expected kotlin.Any for super on Plain, got {:?}",
+            base.fqn(db)
+        );
+        let diags = crate::type_diagnostics(db, sf);
+        assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
+    }
+
+    #[test]
+    fn this_at_outer_does_not_resolve_inside_non_inner_nested_class() {
+        let mut db = TestDb::new();
+        let (_, file_id) = db.add_kotlin(
+            "class Outer {
+                class Nested {
+                    fun f() { this@Outer }
+                }
+                inner class Inner {
+                    fun g() { this@Outer }
+                }
+            }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let sf = db.lookup_file(file_id).expect("source file");
+        let imports = vlie_resolve::file_import_map(db, sf);
+
+        let nested_loc = vlie_def::ItemLoc::top_level(0).nested(0);
+        let nested_fn = FunctionLoc::of_member(db, file_id, nested_loc, 0);
+        let nested_body = vlie_hir::function_body(db, nested_fn);
+        let nested_this = nested_body
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| matches!(expr, Expr::This { .. }).then_some(id))
+            .expect("this@Outer in Nested");
+        let nested_ctx = InferenceContext::new(db, nested_fn, nested_body, imports.clone());
+        assert!(
+            super::kotlin_this(&nested_ctx, nested_this, Some("Outer")).is_none(),
+            "this@Outer must not resolve inside a non-inner nested class"
+        );
+
+        let inner_loc = vlie_def::ItemLoc::top_level(0).nested(1);
+        let inner_fn = FunctionLoc::of_member(db, file_id, inner_loc, 0);
+        let inner_body = vlie_hir::function_body(db, inner_fn);
+        let inner_this = inner_body
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| matches!(expr, Expr::This { .. }).then_some(id))
+            .expect("this@Outer in Inner");
+        let inner_ctx = InferenceContext::new(db, inner_fn, inner_body, imports);
+        assert!(
+            super::kotlin_this(&inner_ctx, inner_this, Some("Outer")).is_some(),
+            "this@Outer must resolve inside an inner class"
+        );
+    }
 }

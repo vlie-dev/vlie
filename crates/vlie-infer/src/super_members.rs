@@ -158,10 +158,88 @@ fn scope<'db>(
     if visible.is_empty() {
         return None;
     }
-    if visible.iter().any(|d| !d.is_abstract) {
+    // For a call, methods take precedence over properties; a concrete property
+    // must not hide an abstract method of the same name.
+    let has_method = matches!(access, SuperAccess::Call { .. })
+        && visible
+            .iter()
+            .any(|d| matches!(d.signature, MemberSig::Method(_)));
+    let concrete = if has_method {
+        visible
+            .iter()
+            .any(|d| matches!(d.signature, MemberSig::Method(_)) && !d.is_abstract)
+    } else {
+        visible.iter().any(|d| !d.is_abstract)
+    };
+    if concrete {
         Some(Scope::Concrete)
     } else {
         complete.then_some(Scope::Abstract)
+    }
+}
+
+/// Whether a property or field of `owner` may be invoked via `super.name(...)`
+/// (its type is a function type, a type with an `invoke` method, or an
+/// omitted/unresolvable type that may still be callable).
+fn property_may_be_callable<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    decl: &vlie_def::TypeDecl,
+    member_index: u32,
+) -> bool {
+    let Some(type_ref) = decl
+        .kotlin_return_type(member_index)
+        .or_else(|| decl.member_type_ref(db, member_index))
+        .or_else(|| {
+            let cls = match owner.origin(db) {
+                DeclOrigin::Source(_) => source_class(db, view.declared(), owner),
+                DeclOrigin::Local { .. } => vlie_hir::local_class_item(db, owner),
+                _ => None,
+            }?;
+            match cls.members.get(member_index as usize)? {
+                vlie_def::MemberItem::Property(p) => p.type_ref.clone(),
+                vlie_def::MemberItem::Field(f) => Some(f.type_ref.clone()),
+                _ => None,
+            }
+        })
+    else {
+        return true;
+    };
+    match type_ref.unannotated() {
+        vlie_def::TypeRef::Function { .. }
+        | vlie_def::TypeRef::TypeVariable { .. }
+        | vlie_def::TypeRef::Error => true,
+        vlie_def::TypeRef::Primitive(_) | vlie_def::TypeRef::Array { .. } => false,
+        vlie_def::TypeRef::Named { .. } => {
+            let Some(tid) = vlie_resolve::resolve_type_ref_in_class_in(db, view, owner, &type_ref)
+            else {
+                // May be a type parameter or typealias to a function type.
+                return true;
+            };
+            let fqn = tid.fqn_ref(db);
+            if matches!(
+                fqn.package.as_str(),
+                "kotlin" | "kotlin.coroutines" | "kotlin.jvm.functions" | "kotlin.reflect"
+            ) && fqn.class_path.last().is_some_and(|n| {
+                let s = n.as_str();
+                s.starts_with("Function")
+                    || s.starts_with("SuspendFunction")
+                    || s.starts_with("KFunction")
+                    || s.starts_with("KSuspendFunction")
+            }) {
+                return true;
+            }
+            let invoke = Name::new("invoke");
+            let closure = inherited_method_closure(db, view, tid);
+            closure.order.iter().any(|&c| {
+                vlie_def::type_decl_in(db, view, c)
+                    .members_named_in(db, Language::Kotlin, &invoke)
+                    .iter()
+                    .any(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+            })
+        }
+        _ => true,
     }
 }
 
@@ -298,7 +376,16 @@ fn effective_declarations<'db>(
                     has_custom_getter,
                     has_custom_setter,
                     ..
-                } if !calls_any_method => {
+                } if !calls_any_method
+                    && (!matches!(access, SuperAccess::Call { .. })
+                        || property_may_be_callable(
+                            db,
+                            view,
+                            owner,
+                            &decl,
+                            member.member_index,
+                        )) =>
+                {
                     // A source interface's property without an accessor body
                     // is abstract without saying so.
                     is_abstract |= set.is_interface(owner)
@@ -307,7 +394,20 @@ fn effective_declarations<'db>(
                         && !has_custom_setter;
                     MemberSig::Property
                 }
-                MemberDeclKind::Field { .. } if !calls_any_method && !is_any => MemberSig::Property,
+                MemberDeclKind::Field { .. }
+                    if !calls_any_method
+                        && !is_any
+                        && (!matches!(access, SuperAccess::Call { .. })
+                            || property_may_be_callable(
+                                db,
+                                view,
+                                owner,
+                                &decl,
+                                member.member_index,
+                            )) =>
+                {
+                    MemberSig::Property
+                }
                 _ => continue,
             };
             found.push(Declaration {
@@ -339,7 +439,7 @@ fn effective_declarations<'db>(
                     signature: MemberSig::Method(crate::member_parameters::erased_parameter_names(
                         db,
                         view,
-                        java,
+                        start,
                         java,
                         member.member_index,
                     )),
@@ -352,15 +452,20 @@ fn effective_declarations<'db>(
     // A class that delegates an interface implements each of its members
     // (`class C(i: I) : I by i`).
     let mut delegated = Vec::new();
-    for &owner in &set.order {
-        for d in &found {
-            if crate::override_table::delegates_member(db, view, owner, d.member) {
-                delegated.push(Declaration {
-                    owner,
-                    signature: d.signature.clone(),
-                    is_abstract: false,
-                    ..*d
-                });
+    if !found.is_empty() {
+        for &owner in &set.order {
+            if delegated_interfaces(db, view, owner).is_empty() {
+                continue;
+            }
+            for d in &found {
+                if crate::override_table::delegates_member(db, view, owner, d.member) {
+                    delegated.push(Declaration {
+                        owner,
+                        signature: d.signature.clone(),
+                        is_abstract: false,
+                        ..*d
+                    });
+                }
             }
         }
     }
@@ -412,4 +517,69 @@ pub(crate) fn delegated_interfaces<'db>(
             })
             .collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::resolve_type_id_in_view;
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    #[test]
+    fn call_scope_prefers_abstract_method_over_concrete_property_of_same_name() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "interface Base {\n\
+                 fun f()\n\
+                 val f: () -> Unit get() = {}\n\
+             }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, sf.file_id(db));
+        let base_id = resolve_type_id_in_view(db, view, "", "Base").expect("Base");
+        let name = Name::new("f");
+
+        assert_eq!(
+            scope(db, view, base_id, &name, SuperAccess::Call { arguments: 0 }),
+            Some(Scope::Abstract),
+            "concrete callable property must not hide abstract method of the same name"
+        );
+        assert_eq!(
+            scope(db, view, base_id, &name, SuperAccess::Property),
+            Some(Scope::Concrete)
+        );
+    }
+
+    #[test]
+    fn property_may_be_callable_distinguishes_callable_and_plain_properties() {
+        let (mut db, sf) = TestDb::single_kotlin(
+            "class Plain\n\
+             class Invokable { operator fun invoke() {} }\n\
+             class Holder {\n\
+                 val plain: Plain = Plain()\n\
+                 val num: Int = 0\n\
+                 val fn: () -> Unit = {}\n\
+                 val inv: Invokable = Invokable()\n\
+             }",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, sf.file_id(db));
+        let holder = resolve_type_id_in_view(db, view, "", "Holder").expect("Holder");
+        let decl = vlie_def::type_decl_in(db, view, holder);
+        let check = |prop: &str| {
+            let member = decl
+                .members_named_in(db, Language::Kotlin, &Name::new(prop))
+                .iter()
+                .next()
+                .expect(prop);
+            property_may_be_callable(db, view, holder, &decl, member.member_index)
+        };
+
+        assert!(!check("plain"));
+        assert!(!check("num"));
+        assert!(check("fn"));
+        assert!(check("inv"));
+    }
 }

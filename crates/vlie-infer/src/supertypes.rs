@@ -5,13 +5,9 @@
 //!
 //! Given `ArrayList<String>`, produces `[AbstractList<String>, List<String>,
 //! Collection<String>, ...]` — the transitive closure of `DeclProvider`
-//! superclass and interfaces with type arguments propagated.
-//!
-//! ## Current limitations
-//!
-//! - Type argument substitution is positional: the Nth type parameter of the
-//!   current type maps to the Nth type argument. This works for
-//!   `class Foo<T> extends Bar<T>` but not `class Foo<T, U> extends Bar<U, T>`.
+//! superclass and interfaces with type arguments propagated from each
+//! declaration's `extends`/`implements` clauses (falling back to positional
+//! substitution only for providers that do not report clause arguments).
 
 use std::sync::Arc;
 
@@ -105,10 +101,7 @@ fn view_matters_cycle_initial<'db>(
 /// copies differ names. A walk that meets no such class reads the same in
 /// every view.
 #[salsa::tracked(returns(copy), cycle_initial = view_matters_cycle_initial)]
-pub(crate) fn view_matters<'db>(
-    db: &'db dyn Db,
-    class: TypeId<'db>,
-) -> vlie_def::ViewDependence<'db> {
+fn view_matters<'db>(db: &'db dyn Db, class: TypeId<'db>) -> vlie_def::ViewDependence<'db> {
     let own = vlie_def::own_view_dependence(db, class);
     if own == vlie_def::ViewDependence::Compilation {
         return own;
@@ -180,21 +173,19 @@ fn compute_supertypes<'db>(
             return Arc::from([]);
         };
 
-        let mut result: Vec<Type<'db>> = Vec::new();
-        let mut visited: FxHashSet<(TypeId<'db>, TypeId<'db>)> = FxHashSet::default();
+        let mut out = SupertypeCollector::default();
 
         collect_supertypes(
             db,
             view,
-            &mut result,
-            &mut visited,
+            &mut out,
             *base,
             args,
             *outer,
             erases_raw_supertypes(view) && is_raw_class_type(db, view, ty),
         );
 
-        Arc::from(result)
+        Arc::from(out.result)
     })
 }
 
@@ -207,7 +198,7 @@ pub fn direct_supertypes<'db>(
     view: ClassViewKey<'db>,
     tid: TypeId<'db>,
 ) -> Vec<TypeId<'db>> {
-    resolve_direct_supertypes(db, view, tid).ids
+    resolve_direct_supertypes_impl(db, view, tid, false).ids
 }
 
 /// Whether the class of `ty` and each of its supertypes resolve every
@@ -218,11 +209,38 @@ pub(crate) fn hierarchy_resolved<'db>(
     view: ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> bool {
+    let mut roots = Vec::new();
+    match ty.kind(db) {
+        TypeKind::Applied { .. } => roots.push(ty),
+        TypeKind::Intersection(_) => {
+            let mut pending = vec![ty];
+            let mut seen_parts = FxHashSet::default();
+            while let Some(part) = pending.pop() {
+                if !seen_parts.insert(part) {
+                    continue;
+                }
+                match part.kind(db) {
+                    TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
+                    TypeKind::Applied { .. } => roots.push(part),
+                    _ => return false,
+                }
+            }
+            if roots.is_empty() {
+                return false;
+            }
+        }
+        _ => return false,
+    }
     let supertypes = parameterized_supertypes(db, view, ty);
-    std::iter::once(&ty)
+    let mut seen = FxHashSet::default();
+    roots
+        .iter()
         .chain(supertypes.iter())
         .all(|class| match class.kind(db) {
             TypeKind::Applied { base, .. } => {
+                if !seen.insert(*base) {
+                    return true;
+                }
                 !matches!(base.origin_ref(db), DeclOrigin::Error)
                     && resolve_direct_supertypes(db, view, *base).complete
             }
@@ -238,6 +256,15 @@ pub fn supertypes_resolved<'db>(
     tid: TypeId<'db>,
 ) -> bool {
     let mut seen = FxHashSet::default();
+    supertypes_resolved_with_seen(db, view, tid, &mut seen)
+}
+
+fn supertypes_resolved_with_seen<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+    seen: &mut FxHashSet<TypeId<'db>>,
+) -> bool {
     let mut pending = vec![tid];
     while let Some(next) = pending.pop() {
         if !seen.insert(next) {
@@ -261,10 +288,11 @@ pub(crate) fn comparison_hierarchy_resolved<'db>(
     ty: Type<'db>,
 ) -> bool {
     let mut expanded = FxHashSet::default();
+    let mut resolved_seen = FxHashSet::default();
     crate::kotlin_view::type_graph_all(db, ty, |ty, pending| match ty.kind(db) {
         TypeKind::Error | TypeKind::InferVar { .. } => false,
         TypeKind::Applied { base, .. } if expanded.insert(*base) => {
-            if !supertypes_resolved(db, view, *base) {
+            if !supertypes_resolved_with_seen(db, view, *base, &mut resolved_seen) {
                 return false;
             }
             for ancestor in parameterized_supertypes(db, view, ty).iter() {
@@ -291,6 +319,15 @@ pub(crate) fn resolve_direct_supertypes<'db>(
     view: ClassViewKey<'db>,
     tid: TypeId<'db>,
 ) -> DirectSupertypes<'db> {
+    resolve_direct_supertypes_impl(db, view, tid, true)
+}
+
+fn resolve_direct_supertypes_impl<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+    need_complete: bool,
+) -> DirectSupertypes<'db> {
     let as_read = |sup: TypeId<'db>| vlie_def::canonical_in_view(db, view, sup);
     if vlie_hir::is_local_or_anonymous(db, tid) {
         if crate::qualified_anonymous::depends_on_qualified_anonymous(db, tid)
@@ -309,9 +346,11 @@ pub(crate) fn resolve_direct_supertypes<'db>(
                 complete: body.complete,
             };
         }
-        if let Some((func, anon_index)) = matches!(tid.origin(db), DeclOrigin::Anonymous { .. })
-            .then(|| vlie_hir::declaring_body(db, tid))
-            .flatten()
+        if need_complete
+            && let Some((func, anon_index)) =
+                matches!(tid.origin_ref(db), DeclOrigin::Anonymous { .. })
+                    .then(|| vlie_hir::declaring_body(db, tid))
+                    .flatten()
             && let Some(info) = vlie_hir::function_body(db, func)
                 .body
                 .anonymous_classes
@@ -320,22 +359,26 @@ pub(crate) fn resolve_direct_supertypes<'db>(
         {
             let superclass = vlie_resolve::resolved_superclass(db, tid);
             let interfaces = vlie_resolve::resolved_interfaces(db, tid);
+            let base_has_params = superclass
+                .into_iter()
+                .chain(interfaces.iter().copied())
+                .any(|sup| own_type_param_count(db, view, sup) > 0);
+            let resolved_complete = vlie_resolve::resolved_supertypes_complete(db, tid);
+            let settled = if resolved_complete && base_has_params {
+                crate::inference_cyclic(db, func)
+                    .anonymous_supertype(anon_index)
+                    .is_some_and(|ty| is_settled_diamond(db, view, ty))
+            } else {
+                false
+            };
             let ids = superclass
                 .into_iter()
                 .chain(interfaces.iter().copied())
                 .map(as_read)
                 .collect();
-            let settled = crate::inference_cyclic(db, func)
-                .anonymous_supertype(anon_index)
-                .is_some_and(|ty| is_settled_diamond(db, view, ty));
-            let base_has_params = superclass
-                .into_iter()
-                .chain(interfaces.iter().copied())
-                .any(|sup| own_type_param_count(db, view, sup) > 0);
             return DirectSupertypes {
                 ids,
-                complete: vlie_resolve::resolved_supertypes_complete(db, tid)
-                    && (!base_has_params || settled),
+                complete: resolved_complete && (!base_has_params || settled),
             };
         }
         let superclass = vlie_resolve::resolved_superclass(db, tid);
@@ -347,7 +390,7 @@ pub(crate) fn resolve_direct_supertypes<'db>(
             .collect();
         return DirectSupertypes {
             ids,
-            complete: vlie_resolve::resolved_supertypes_complete(db, tid),
+            complete: need_complete && vlie_resolve::resolved_supertypes_complete(db, tid),
         };
     }
     let supertypes = vlie_resolve::direct_supertypes_in(db, view, tid);
@@ -357,21 +400,31 @@ pub(crate) fn resolve_direct_supertypes<'db>(
     }
 }
 
+#[derive(Default)]
+struct SupertypeCollector<'db> {
+    result: Vec<Type<'db>>,
+    visited: FxHashSet<(TypeId<'db>, TypeId<'db>)>,
+    seen_types: FxHashSet<Type<'db>>,
+}
+
+impl<'db> SupertypeCollector<'db> {
+    fn push(&mut self, ty: Type<'db>) {
+        if self.seen_types.insert(ty) {
+            self.result.push(ty);
+        }
+    }
+}
+
 /// Recursively collect supertypes with type args substituted. `current_raw`
 /// says the supertypes of `current_base` are erased (JLS 4.8): the walk starts
 /// from a raw type, a clause names `current_base` raw, or, to a Java reader,
 /// one of the types on the way to it is raw (see [`erases_raw_supertypes`]).
 /// A caller that wants the arguments a class's own clauses give starts from
 /// the class applied to its own type variables, not from the bare class.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameters not yet grouped; #865"
-)]
 fn collect_supertypes<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
-    result: &mut Vec<Type<'db>>,
-    visited: &mut FxHashSet<(TypeId<'db>, TypeId<'db>)>,
+    out: &mut SupertypeCollector<'db>,
     current_base: TypeId<'db>,
     current_args: &[TypeArg<'db>],
     current_outer: Option<Type<'db>>,
@@ -410,18 +463,9 @@ fn collect_supertypes<'db>(
             else {
                 continue;
             };
-            if visited.insert((current_base, *next_base)) {
-                result.push(ty);
-                collect_supertypes(
-                    db,
-                    view,
-                    result,
-                    visited,
-                    *next_base,
-                    next_args,
-                    *next_outer,
-                    next_raw,
-                );
+            if out.visited.insert((current_base, *next_base)) {
+                out.push(ty);
+                collect_supertypes(db, view, out, *next_base, next_args, *next_outer, next_raw);
             }
         }
         return;
@@ -430,9 +474,9 @@ fn collect_supertypes<'db>(
     // A mapped Java type is a Kotlin class to a Kotlin reader, whose members
     // and supertypes it has first.
     if let Some(kotlin) = vlie_resolve::kotlin_side(db, view, current_base)
-        && visited.insert((current_base, kotlin))
+        && out.visited.insert((current_base, kotlin))
     {
-        result.push(Type::new(
+        out.push(Type::new(
             db,
             TypeKind::Applied {
                 base: kotlin,
@@ -441,16 +485,7 @@ fn collect_supertypes<'db>(
             },
             vlie_types::Nullability::NotNull,
         ));
-        collect_supertypes(
-            db,
-            view,
-            result,
-            visited,
-            kotlin,
-            current_args,
-            None,
-            current_raw,
-        );
+        collect_supertypes(db, view, out, kotlin, current_args, None, current_raw);
     }
 
     let vlie_def::DirectSupertypes {
@@ -462,7 +497,7 @@ fn collect_supertypes<'db>(
     // Superclass
     if let Some(super_type_id) = superclass {
         let key = (current_base, super_type_id);
-        if visited.insert(key) {
+        if out.visited.insert(key) {
             let substituted = build_applied_with_substitution(
                 db,
                 view,
@@ -489,17 +524,8 @@ fn collect_supertypes<'db>(
                 else {
                     unreachable!("build_applied_with_substitution always returns Applied")
                 };
-                result.push(ty);
-                collect_supertypes(
-                    db,
-                    view,
-                    result,
-                    visited,
-                    *next_base,
-                    next_args,
-                    *next_outer,
-                    next_raw,
-                );
+                out.push(ty);
+                collect_supertypes(db, view, out, *next_base, next_args, *next_outer, next_raw);
             }
         }
     }
@@ -507,7 +533,7 @@ fn collect_supertypes<'db>(
     // Interfaces
     for iface_type_id in interfaces.iter().copied() {
         let key = (current_base, iface_type_id);
-        if visited.insert(key) {
+        if out.visited.insert(key) {
             let substituted = build_applied_with_substitution(
                 db,
                 view,
@@ -526,36 +552,13 @@ fn collect_supertypes<'db>(
                 else {
                     unreachable!("build_applied_with_substitution always returns Applied")
                 };
-                result.push(ty);
-                collect_supertypes(
-                    db,
-                    view,
-                    result,
-                    visited,
-                    *next_base,
-                    next_args,
-                    *next_outer,
-                    next_raw,
-                );
+                out.push(ty);
+                collect_supertypes(db, view, out, *next_base, next_args, *next_outer, next_raw);
             }
         }
     }
 }
 
-/// `tid`'s enclosing class — the type `resolve_type_ref_with_type_params`'s
-/// `enclosing` argument needs so a local/anonymous class's `extends`/
-/// `implements` clause can find a *nested* type by simple name (JLS
-/// §6.5.5.1's lexical walk climbs the enclosing-class chain before imports).
-/// Without it, a simple name that also happens to match an unrelated
-/// same-named top-level type visible through some other import in the file
-/// resolved to *that* type instead of the real, lexically-nearer nested one
-/// — `POJOPropertyBuilder`'s own private `WithMember` interface, shadowed by
-/// an unrelated top-level `WithMember` elsewhere in the same file's import
-/// set, made `new WithMember<Access>() { ... }`'s declared supertype
-/// `WithMember<Access>` project onto the wrong `WithMember` entirely, so the
-/// projection in `reduce_structural`'s different-bases arm never found it and
-/// silently degraded the anonymous instance's actual parameterization to
-/// `Object`.
 /// The member type `name` of `class`, declared or inherited (JLS 8.5).
 /// Local and anonymous classes route through `vlie-resolve`'s tracked
 /// hierarchy queries (`resolved_nested_types`), with a qualified Java
@@ -827,7 +830,7 @@ fn local_supertypes<'db>(
         .type_params
         .iter()
         .enumerate()
-        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
         .collect();
     let solved: Vec<Type<'db>> = current_args
         .iter()
@@ -1290,7 +1293,7 @@ fn type_param_index<'a>(names: impl IntoIterator<Item = &'a str>, name: &str) ->
 /// blocks nest. A class declared in a block that has ended, or later in the
 /// block, isn't in scope. A body whose blocks lowering didn't record, a
 /// Kotlin one, takes a class of the name only when the body declares one.
-pub(crate) fn sibling_local_class_in_scope<'db>(
+fn sibling_local_class_in_scope<'db>(
     db: &'db dyn Db,
     class: TypeId<'db>,
     name: &str,
@@ -1391,15 +1394,13 @@ pub(crate) fn body_scope_name<'db>(
     }
     let mut class = inner_class_of(db, func);
     while let Some(current) = class.filter(|c| vlie_hir::is_local_or_anonymous(db, *c)) {
-        if let Some(index) = vlie_hir::class_type_params(db, view, current)
-            .iter()
-            .position(|tp| tp.name.as_str() == name)
-        {
+        let own = vlie_hir::class_type_params(db, view, current);
+        if let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name) {
             return Some(match declared_nested_type_in(db, view, current, name) {
                 Some(tid) => BodyTypeName::Class(tid),
                 None => BodyTypeName::TypeVariable {
                     owner: current,
-                    index: index as u16,
+                    index,
                 },
             });
         }
@@ -1424,7 +1425,7 @@ pub(crate) fn body_scope_name<'db>(
 /// its statements or expressions, with the class's index there, or `None`
 /// for a member type of another local or anonymous class, whose scope is
 /// that class's body.
-pub(crate) fn declared_in_body<'db>(
+fn declared_in_body<'db>(
     db: &'db dyn Db,
     class: TypeId<'db>,
 ) -> Option<(vlie_hir::FunctionLoc<'db>, u32)> {
@@ -1780,6 +1781,11 @@ fn local_or_anonymous_clauses<'db>(
     Some(
         body.types()
             .map(|ty| {
+                let ty = if ty.nullability(db) == vlie_types::Nullability::NotNull {
+                    ty
+                } else {
+                    ty.with_top_nullability(db, vlie_types::Nullability::NotNull)
+                };
                 let raw = names_raw
                     && matches!(ty.kind(db), TypeKind::Applied { base, args, .. }
                         if args.is_empty() && own_type_param_count(db, view, *base) > 0);
@@ -1815,7 +1821,24 @@ pub fn is_raw_class_type<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type
     if args.is_empty() && !vlie_hir::class_type_params(db, view, *base).is_empty() {
         return true;
     }
-    outer.is_some_and(|outer| is_raw_class_type(db, view, outer))
+    let Some(mut cur) = *outer else {
+        return false;
+    };
+    let mut seen = FxHashSet::default();
+    seen.insert(ty);
+    while seen.insert(cur) {
+        let TypeKind::Applied { base, args, outer } = cur.kind(db) else {
+            return false;
+        };
+        if args.is_empty() && !vlie_hir::class_type_params(db, view, *base).is_empty() {
+            return true;
+        }
+        let Some(enclosing) = *outer else {
+            return false;
+        };
+        cur = enclosing;
+    }
+    false
 }
 
 /// How a class sees one of its proper supertypes, read along its own and its
@@ -1868,6 +1891,12 @@ fn supertype_view_from<'db>(
     if let Some(body) =
         local_supertypes(db, class, args.unwrap_or(&[])).or_else(|| anonymous_supertypes(db, class))
     {
+        let names_raw = match class.origin_ref(db) {
+            DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => db
+                .lookup_file(*file)
+                .is_some_and(|sf| sf.language(db) == vlie_common::Language::Java),
+            _ => false,
+        };
         return body.types().find_map(|sup| {
             let TypeKind::Applied {
                 base,
@@ -1878,7 +1907,7 @@ fn supertype_view_from<'db>(
                 return None;
             };
             let arity = own_type_param_count(db, view, *base);
-            let raw_clause = sup_args.is_empty() && arity > 0;
+            let raw_clause = names_raw && sup_args.is_empty() && arity > 0;
             let next = args.filter(|_| !raw_clause).map(|_| sup_args.clone());
             if *base == target {
                 return Some(match next {
@@ -1890,19 +1919,26 @@ fn supertype_view_from<'db>(
         });
     }
     if !matches!(
-        class.origin(db),
+        class.origin_ref(db),
         DeclOrigin::Source(_) | DeclOrigin::Bytecode
     ) && !vlie_def::is_kotlin_builtin(class.fqn_ref(db))
     {
         return None;
     }
     let decl = type_decl_in(db, view, class);
+    let java_raw_clauses = matches!(
+        class.origin_ref(db),
+        DeclOrigin::Source(_) | DeclOrigin::Bytecode
+    ) && names_java_raw_types(db, class);
     vlie_resolve::direct_supertypes_in(db, view, class)
         .iter()
         .find_map(|sup| {
             let next: Option<Box<[TypeArg<'db>]>> = args.and_then(|args| {
                 let clause = decl.supertype_type_args(db, sup);
-                if clause.is_empty() && !vlie_hir::class_type_params(db, view, sup).is_empty() {
+                if java_raw_clauses
+                    && clause.is_empty()
+                    && !vlie_hir::class_type_params(db, view, sup).is_empty()
+                {
                     None
                 } else {
                     Some(
@@ -1925,7 +1961,7 @@ fn supertype_view_from<'db>(
 
 /// The number of type parameters `class` declares, a local class's included
 /// (see [`vlie_hir::class_type_params`]).
-pub(crate) fn own_type_param_count<'db>(
+fn own_type_param_count<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
@@ -2128,13 +2164,17 @@ fn type_arg_from_supertype_arg<'db>(
             // A type parameter's argument keeps its own nullness unless the
             // clause adds `null` to it.
             let stated = |t: Type<'db>| match t.kind(db) {
-                TypeKind::Error => t,
+                TypeKind::Error
+                | TypeKind::Primitive(_)
+                | TypeKind::Unit
+                | TypeKind::IntegerLiteral(_) => t,
                 kind if *nullable => Type::new(db, kind.clone(), vlie_types::Nullability::Nullable),
                 kind => Type::new(db, kind.clone(), vlie_types::Nullability::NotNull),
             };
             match type_arg_from_supertype_arg(db, view, class, current_args, ty) {
                 TypeArg::Invariant(t) => TypeArg::Invariant(stated(t)),
                 TypeArg::Covariant(t) => TypeArg::Covariant(stated(t)),
+                TypeArg::Contravariant(t) => TypeArg::Contravariant(stated(t)),
                 other => other,
             }
         }
@@ -2268,8 +2308,11 @@ fn refine_star_args_with_declared_bounds<'a, 'db>(
         if !matches!(arg, TypeArg::Star) {
             continue;
         }
+        let Ok(param_index) = u16::try_from(i) else {
+            continue;
+        };
         let bounds: Vec<Type<'db>> =
-            crate::declared_bounds::declared_bound_types(db, view, current_base, i as u16)
+            crate::declared_bounds::declared_bound_types(db, view, current_base, param_index)
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|b| {
@@ -2307,6 +2350,10 @@ fn refine_star_args_with_declared_bounds<'a, 'db>(
     }
 }
 
+/// Depth cap for [`subst_type_args_for_star_bound`] so deeply nested bounds
+/// cannot overflow the stack.
+const MAX_STAR_BOUND_DEPTH: usize = 64;
+
 /// `ty`, a declared bound of one of `owner`'s type parameters, with each of
 /// `owner`'s parameters it names replaced by its argument in
 /// `current_args`. A parameter in an argument position whose argument is a
@@ -2319,9 +2366,20 @@ fn subst_type_args_for_star_bound<'db>(
     owner: TypeId<'db>,
     current_args: &[TypeArg<'db>],
 ) -> Type<'db> {
-    if !ty.has_type_param(db) {
+    subst_type_args_for_star_bound_inner(db, ty, owner, current_args, 0)
+}
+
+fn subst_type_args_for_star_bound_inner<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    owner: TypeId<'db>,
+    current_args: &[TypeArg<'db>],
+    depth: usize,
+) -> Type<'db> {
+    if depth >= MAX_STAR_BOUND_DEPTH || !ty.has_type_param(db) {
         return ty;
     }
+    let next_depth = depth + 1;
     match ty.kind(db) {
         TypeKind::TypeParam {
             owner: tp_owner,
@@ -2342,11 +2400,12 @@ fn subst_type_args_for_star_bound<'db>(
                             .get(*index as usize)
                             .cloned()
                             .unwrap_or(TypeArg::Star),
-                        _ => TypeArg::Invariant(subst_type_args_for_star_bound(
+                        _ => TypeArg::Invariant(subst_type_args_for_star_bound_inner(
                             db,
                             *t,
                             owner,
                             current_args,
+                            next_depth,
                         )),
                     },
                     TypeArg::Covariant(t) => match t.kind(db) {
@@ -2359,11 +2418,12 @@ fn subst_type_args_for_star_bound<'db>(
                             }
                             _ => TypeArg::Star,
                         },
-                        _ => TypeArg::Covariant(subst_type_args_for_star_bound(
+                        _ => TypeArg::Covariant(subst_type_args_for_star_bound_inner(
                             db,
                             *t,
                             owner,
                             current_args,
+                            next_depth,
                         )),
                     },
                     TypeArg::Contravariant(t) => match t.kind(db) {
@@ -2376,18 +2436,20 @@ fn subst_type_args_for_star_bound<'db>(
                             }
                             _ => TypeArg::Star,
                         },
-                        _ => TypeArg::Contravariant(subst_type_args_for_star_bound(
+                        _ => TypeArg::Contravariant(subst_type_args_for_star_bound_inner(
                             db,
                             *t,
                             owner,
                             current_args,
+                            next_depth,
                         )),
                     },
                     TypeArg::Star => TypeArg::Star,
                 })
                 .collect();
-            let new_outer =
-                outer.map(|o| subst_type_args_for_star_bound(db, o, owner, current_args));
+            let new_outer = outer.map(|o| {
+                subst_type_args_for_star_bound_inner(db, o, owner, current_args, next_depth)
+            });
             Type::new(
                 db,
                 TypeKind::Applied {
@@ -2400,11 +2462,12 @@ fn subst_type_args_for_star_bound<'db>(
         }
         TypeKind::Array(elem) => Type::new(
             db,
-            TypeKind::Array(subst_type_args_for_star_bound(
+            TypeKind::Array(subst_type_args_for_star_bound_inner(
                 db,
                 *elem,
                 owner,
                 current_args,
+                next_depth,
             )),
             ty.nullability(db),
         ),
@@ -2413,7 +2476,15 @@ fn subst_type_args_for_star_bound<'db>(
             TypeKind::Intersection(
                 parts
                     .iter()
-                    .map(|p| subst_type_args_for_star_bound(db, *p, owner, current_args))
+                    .map(|p| {
+                        subst_type_args_for_star_bound_inner(
+                            db,
+                            *p,
+                            owner,
+                            current_args,
+                            next_depth,
+                        )
+                    })
                     .collect(),
             ),
             ty.nullability(db),
@@ -2473,36 +2544,50 @@ fn build_applied_with_substitution<'db>(
     // `Callable<List<String>>` by unchecked conversion.
     let clause_without_args = raw_args.is_empty()
         && matches!(
-            current_base.origin(db),
+            current_base.origin_ref(db),
             DeclOrigin::Source(_) | DeclOrigin::Bytecode
         );
     let super_generic = !vlie_hir::class_type_params(db, view, super_type_id).is_empty();
+    let make_raw = || {
+        let ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: super_type_id,
+                args: Box::new([]),
+                outer: erased_enclosing(db, view, super_type_id),
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        Some((ty, super_generic || erases_raw_supertypes(view)))
+    };
+    let definitely_raw = (current_raw && erases_raw_supertypes(view))
+        || has_raw_enclosing(db, view, current_outer)
+        || (clause_without_args && super_generic && names_java_raw_types(db, current_base));
+    if definitely_raw || (current_raw && raw_args.is_empty()) {
+        return make_raw();
+    }
+
     let effective_args =
         refine_star_args_with_declared_bounds(db, view, current_base, current_args);
-    let clause_args = || -> Vec<TypeArg<'db>> {
-        raw_args
+    let substituted_args: Vec<TypeArg<'db>> = if !raw_args.is_empty() {
+        let clause_args: Vec<TypeArg<'db>> = raw_args
             .iter()
             .map(|arg| {
                 type_arg_from_supertype_arg(db, view, Some(current_base), &effective_args, arg)
             })
-            .collect()
-    };
-    // A raw type supplies no argument for its own type variables, so a clause
-    // argument that names one is unknown. Only such an argument keeps the
-    // supertype from being a parameterization where rawness erases none.
-    let stated_whole = || {
-        !raw_args.is_empty()
-            && clause_args()
+            .collect();
+        // A raw type supplies no argument for its own type variables, so a
+        // clause argument that names one is unknown. Only such an argument
+        // keeps the supertype from being a parameterization where rawness
+        // erases none.
+        if current_raw
+            && clause_args
                 .iter()
-                .all(|arg| arg.inner().is_none_or(|ty| !ty.has_error(db)))
-    };
-    let raw = current_raw && (erases_raw_supertypes(view) || !stated_whole())
-        || has_raw_enclosing(db, view, current_outer)
-        || clause_without_args && super_generic && names_java_raw_types(db, current_base);
-    let substituted_args: Vec<TypeArg<'db>> = if raw {
-        Vec::new()
-    } else if !raw_args.is_empty() {
-        clause_args()
+                .any(|arg| arg.inner().is_some_and(|ty| ty.has_error(db)))
+        {
+            return make_raw();
+        }
+        clause_args
     } else {
         vlie_hir::class_type_params(db, view, super_type_id)
             .iter()
@@ -2532,11 +2617,6 @@ fn build_applied_with_substitution<'db>(
                 None,
             )
         });
-    let outer = if raw {
-        erased_enclosing(db, view, super_type_id)
-    } else {
-        outer
-    };
     let kind = TypeKind::Applied {
         base: super_type_id,
         args: substituted_args.into_boxed_slice(),
@@ -2545,9 +2625,6 @@ fn build_applied_with_substitution<'db>(
     // The resulting nullability mirrors the current type's nullability.
     // In practice, supertypes are almost always NotNull.
     let ty = Type::new(db, kind, vlie_types::Nullability::NotNull);
-    if raw {
-        return Some((ty, super_generic || erases_raw_supertypes(view)));
-    }
     Some((
         crate::context::substitute_enclosing(db, current_outer, ty),
         false,
@@ -2567,9 +2644,9 @@ fn erases_raw_supertypes(view: ClassViewKey<'_>) -> bool {
 /// without arguments is raw (JLS 4.8): a Java source or a class file. A
 /// Kotlin type has no raw form.
 fn names_java_raw_types(db: &dyn Db, class: TypeId<'_>) -> bool {
-    match class.origin(db) {
+    match class.origin_ref(db) {
         DeclOrigin::Source(file) => db
-            .lookup_file(file)
+            .lookup_file(*file)
             .is_some_and(|sf| sf.language(db) == vlie_common::Language::Java),
         DeclOrigin::Bytecode => true,
         _ => false,
@@ -2584,14 +2661,7 @@ fn has_raw_enclosing<'db>(
     view: ClassViewKey<'db>,
     outer: Option<Type<'db>>,
 ) -> bool {
-    std::iter::successors(outer, |o| match o.kind(db) {
-        TypeKind::Applied { outer, .. } => *outer,
-        _ => None,
-    })
-    .any(|o| {
-        matches!(o.kind(db), TypeKind::Applied { base, args, .. }
-            if args.is_empty() && !vlie_hir::class_type_params(db, view, *base).is_empty())
-    })
+    outer.is_some_and(|o| is_raw_class_type(db, view, o))
 }
 
 /// The enclosing type of the class `class` in its erasure (JLS 4.6): its
@@ -2661,17 +2731,17 @@ fn qualified_clause_outer<'db>(
             if levels.is_empty() {
                 return None;
             }
-            let own: Vec<TypeArg<'db>> = (0..vlie_hir::class_type_params(db, view, class).len()
-                as u16)
-                .map(|index| {
-                    TypeArg::Invariant(Type::new(
+            let own: Vec<TypeArg<'db>> = (0..vlie_hir::class_type_params(db, view, class).len())
+                .filter_map(|index| {
+                    let index = u16::try_from(index).ok()?;
+                    Some(TypeArg::Invariant(Type::new(
                         db,
                         TypeKind::TypeParam {
                             owner: class,
                             index,
                         },
                         vlie_types::Nullability::NotNull,
-                    ))
+                    )))
                 })
                 .collect();
             return Some(signature_outer(db, view, enclosing, &levels, &own));
@@ -3944,6 +4014,177 @@ mod tests {
         assert!(
             matches!(found, Some(SignatureTypeName::Class(tid)) if tid == n_tid),
             "same-package qualified anonymous creation must see package-private local member N, got {found:?}"
+        );
+    }
+
+    #[test]
+    fn hierarchy_resolved_handles_intersections() {
+        use vlie_types::Nullability;
+
+        let (mut db, _) = TestDb::single_java(
+            "interface A {}\n\
+             interface B {}\n\
+             interface Bad extends Missing {}\n",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let applied = |name| {
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base: vlie_def::resolve_type_id(db, "", name).expect("class"),
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            )
+        };
+        let a = applied("A");
+        let b = applied("B");
+        let bad = applied("Bad");
+
+        let ok = Type::new(
+            db,
+            TypeKind::Intersection(Box::new([a, b])),
+            Nullability::NotNull,
+        );
+        assert!(hierarchy_resolved(db, ClassViewKey::POOL, ok));
+
+        let unresolved = Type::new(
+            db,
+            TypeKind::Intersection(Box::new([a, bad])),
+            Nullability::NotNull,
+        );
+        assert!(!hierarchy_resolved(db, ClassViewKey::POOL, unresolved));
+
+        let with_error = Type::new(
+            db,
+            TypeKind::Intersection(Box::new([a, Type::new_error(db)])),
+            Nullability::NotNull,
+        );
+        assert!(!hierarchy_resolved(db, ClassViewKey::POOL, with_error));
+    }
+
+    #[test]
+    fn stated_supertype_arg_applies_to_contravariant_and_skips_primitives() {
+        use vlie_def::SupertypeTypeArg;
+        use vlie_types::{Nullability, PrimitiveType};
+
+        let (mut db, _) = TestDb::single_java("class Item {}");
+        db.seal_workspace();
+        let db = db.db();
+        let item_tid = vlie_def::resolve_type_id(db, "", "Item").expect("Item");
+        let item_unknown = Type::new(
+            db,
+            TypeKind::Applied {
+                base: item_tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::Unknown,
+        );
+        let item_nullable = Type::new(
+            db,
+            TypeKind::Applied {
+                base: item_tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::Nullable,
+        );
+        let item_not_null = Type::new(
+            db,
+            TypeKind::Applied {
+                base: item_tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+
+        let contra = [TypeArg::Contravariant(item_unknown)];
+        let stated_nullable = SupertypeTypeArg::Stated {
+            nullable: true,
+            ty: std::sync::Arc::new(SupertypeTypeArg::OwnTypeParam(0)),
+        };
+        let stated_not_null = SupertypeTypeArg::Stated {
+            nullable: false,
+            ty: std::sync::Arc::new(SupertypeTypeArg::OwnTypeParam(0)),
+        };
+        assert_eq!(
+            type_arg_from_supertype_arg(db, ClassViewKey::POOL, None, &contra, &stated_nullable),
+            TypeArg::Contravariant(item_nullable),
+        );
+        assert_eq!(
+            type_arg_from_supertype_arg(db, ClassViewKey::POOL, None, &contra, &stated_not_null),
+            TypeArg::Contravariant(item_not_null),
+        );
+
+        let int_ty = Type::new_primitive(db, PrimitiveType::Int);
+        let unit_ty = Type::new_unit(db);
+        assert_eq!(
+            type_arg_from_supertype_arg(
+                db,
+                ClassViewKey::POOL,
+                None,
+                &[TypeArg::Invariant(int_ty)],
+                &stated_nullable,
+            ),
+            TypeArg::Invariant(int_ty),
+        );
+        assert_eq!(
+            type_arg_from_supertype_arg(
+                db,
+                ClassViewKey::POOL,
+                None,
+                &[TypeArg::Invariant(unit_ty)],
+                &stated_nullable,
+            ),
+            TypeArg::Invariant(unit_ty),
+        );
+    }
+
+    #[test]
+    fn diamond_supertypes_are_deduplicated() {
+        use vlie_types::Nullability;
+
+        let (mut db, _) = TestDb::single_java(
+            "interface Root<T> {}\n\
+             interface Left<T> extends Root<T> {}\n\
+             interface Right<T> extends Root<T> {}\n\
+             class Diamond<T> implements Left<T>, Right<T> {}\n\
+             class Item {}\n",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let diamond_tid = vlie_def::resolve_type_id(db, "", "Diamond").expect("Diamond");
+        let root_tid = vlie_def::resolve_type_id(db, "", "Root").expect("Root");
+        let item_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: vlie_def::resolve_type_id(db, "", "Item").expect("Item"),
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let diamond_ty = Type::new(
+            db,
+            TypeKind::Applied {
+                base: diamond_tid,
+                args: Box::new([TypeArg::Invariant(item_ty)]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let supertypes = parameterized_supertypes(db, ClassViewKey::POOL, diamond_ty);
+        let root_count = supertypes
+            .iter()
+            .filter(|t| matches!(t.kind(db), TypeKind::Applied { base, .. } if *base == root_tid))
+            .count();
+        assert_eq!(
+            root_count, 1,
+            "diamond Root<Item> must appear once: {supertypes:?}"
         );
     }
 }

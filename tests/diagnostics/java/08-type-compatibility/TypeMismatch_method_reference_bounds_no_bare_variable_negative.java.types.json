@@ -33,10 +33,5 @@
 ["27:85-91","d","java.lang.ClassLoader"],
 ["27:96-98","e","java.lang.String"],
 ["27:96-98","x","java.lang.String"]
-],
-"known_differences":[
-["25:79-93","x",["ConfigSource"],["ConfigSource","'V"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["26:85-96","x",["java.util.function.Supplier<java.lang.String>"],["java.util.function.Supplier<java.lang.String>","'V"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."],
-["27:79-98","x",["ConfigSource"],["ConfigSource","'V"],3775,"The Java functional expression publishes a natural function type, an ungrounded wildcard target, or a differently adapted descriptor instead of javac’s ground target attribution."]
 ]
 }

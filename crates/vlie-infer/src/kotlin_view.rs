@@ -76,9 +76,8 @@ pub(crate) fn type_graph_all<'db>(
             }
             TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
             TypeKind::Flexible { lower, upper } => pending.extend([*lower, *upper]),
-            TypeKind::Captured { upper, lower, .. } => {
-                pending.push(*upper);
-                pending.extend(lower.iter().copied());
+            captured @ TypeKind::Captured { .. } => {
+                pending.extend(captured.capture_bounds());
             }
             TypeKind::Never
             | TypeKind::Unit
@@ -215,8 +214,7 @@ pub(crate) fn java_type_for_kotlin<'db>(
             TypeKind::Primitive(primitive) => {
                 let name = primitive.kotlin_array_class_name();
                 let simple = name.strip_prefix("kotlin.").unwrap_or(name);
-                let array = kotlin_class(db, view, simple, Box::default())?;
-                Some(Type::new(db, array.kind(db).clone(), nullability))
+                kotlin_class_with_nullability(db, view, simple, Box::default(), nullability)
             }
             _ => {
                 // Kotlin reads a Java reference array `T[]` as the flexible
@@ -225,18 +223,30 @@ pub(crate) fn java_type_for_kotlin<'db>(
                 // Java `Object[]` / `String[]` parameters while reads retain
                 // invariant `Array<T!>`.
                 let elem = element(*of);
-                let lower = kotlin_class(db, view, "Array", Box::new([TypeArg::Invariant(elem)]))?;
-                let upper = kotlin_class(db, view, "Array", Box::new([TypeArg::Covariant(elem)]))?;
-                let lower = if nullability == Nullability::Nullable {
-                    lower.or_null(db)
+                let lower_nullability = if nullability == Nullability::Nullable {
+                    Nullability::Nullable
                 } else {
-                    lower
+                    Nullability::NotNull
                 };
-                let upper = if nullability == Nullability::NotNull {
-                    upper
+                let upper_nullability = if nullability == Nullability::NotNull {
+                    Nullability::NotNull
                 } else {
-                    upper.or_null(db)
+                    Nullability::Nullable
                 };
+                let lower = kotlin_class_with_nullability(
+                    db,
+                    view,
+                    "Array",
+                    Box::new([TypeArg::Invariant(elem)]),
+                    lower_nullability,
+                )?;
+                let upper = kotlin_class_with_nullability(
+                    db,
+                    view,
+                    "Array",
+                    Box::new([TypeArg::Covariant(elem)]),
+                    upper_nullability,
+                )?;
                 Some(Type::new(
                     db,
                     TypeKind::Flexible { lower, upper },
@@ -259,8 +269,7 @@ pub(crate) fn java_type_for_kotlin<'db>(
                     TypeArg::Star => TypeArg::Star,
                 })
                 .collect();
-            let class = kotlin_class(db, view, class, args)?;
-            Some(Type::new(db, class.kind(db).clone(), nullability))
+            kotlin_class_with_nullability(db, view, class, args, nullability)
         }
         _ => None,
     }
@@ -328,7 +337,11 @@ pub(crate) fn mapped_java_member_class<'db>(
     if kotlin.is(db, WellKnownType::KotlinAny) {
         return None;
     }
-    let kotlin_name = kotlin.fqn_ref(db).display();
+    let fqn = kotlin.fqn_ref(db);
+    if !fqn.package.starts_with("kotlin") {
+        return None;
+    }
+    let kotlin_name = fqn.display();
     let mapped = vlie_def::jvm_mapped_name(&kotlin_name, platform);
     if mapped == kotlin_name {
         return None;
@@ -356,13 +369,19 @@ fn mapped_declarations<'db>(
         Nullability::NotNull,
     );
     let supers = crate::supertypes::parameterized_supertypes(db, view, own);
-    let mut declarations = vec![kotlin];
-    declarations.extend(supers.iter().filter_map(|ty| match ty.kind(db) {
-        TypeKind::Applied { base, .. } if base.fqn_ref(db).package.starts_with("kotlin") => {
-            Some(*base)
+    let mut seen = FxHashSet::default();
+    let mut declarations = Vec::new();
+    if seen.insert(kotlin) {
+        declarations.push(kotlin);
+    }
+    for ty in supers.iter() {
+        if let TypeKind::Applied { base, .. } = ty.kind(db)
+            && base.fqn_ref(db).package.starts_with("kotlin")
+            && seen.insert(*base)
+        {
+            declarations.push(*base);
         }
-        _ => None,
-    }));
+    }
     let counterparts: Vec<_> = declarations
         .iter()
         .filter_map(|class| {
@@ -384,7 +403,11 @@ fn mapped_declarations<'db>(
             })
         })
         .collect();
-    declarations.extend(counterparts);
+    for class in counterparts {
+        if seen.insert(class) {
+            declarations.push(class);
+        }
+    }
     declarations
 }
 
@@ -433,8 +456,7 @@ pub(crate) fn mapped_java_super_member<'db>(
     {
         return false;
     }
-    let erased =
-        crate::member_parameters::erased_parameter_names_given(db, view, java, index, None);
+    let mut erased: Option<Option<Box<[String]>>> = None;
     let property = params
         .is_empty()
         .then(|| vlie_def::jvm_names::kotlin_property_of_java_getter(member.name.as_str()))
@@ -460,17 +482,24 @@ pub(crate) fn mapped_java_super_member<'db>(
                 continue;
             }
             if decl.jvm_member_descriptor(other.member_index) == Some(descriptor)
-                || erased.as_ref().is_some_and(|erased| {
-                    crate::member_parameters::erased_parameter_names_given(
-                        db,
-                        view,
-                        owner,
-                        other.member_index,
-                        None,
-                    )
+                || erased
+                    .get_or_insert_with(|| {
+                        crate::member_parameters::erased_parameter_names_given(
+                            db, view, java, index, None,
+                        )
+                    })
                     .as_ref()
-                        == Some(erased)
-                })
+                    .is_some_and(|erased| {
+                        crate::member_parameters::erased_parameter_names_given(
+                            db,
+                            view,
+                            owner,
+                            other.member_index,
+                            None,
+                        )
+                        .as_ref()
+                            == Some(erased)
+                    })
             {
                 return false;
             }
@@ -486,16 +515,26 @@ fn mapped_class<'db>(db: &'db dyn Db, java: vlie_salsa::TypeId<'db>) -> Option<&
     let [name] = &fqn.class_path[..] else {
         return None;
     };
-    if !fqn.package.starts_with("java.lang") {
-        return None;
-    }
-    let name = format!("{}.{name}", fqn.package);
-    if let Some(primitive) = PrimitiveType::from_boxed_class_name(&name) {
-        return Some(primitive.kotlin_name());
-    }
-    vlie_def::kotlin_mapped_name(&name)?
-        .strip_prefix("kotlin.")
-        .filter(|simple| !simple.contains('.'))
+    Some(match (fqn.package.as_str(), name.as_str()) {
+        ("java.lang", "Boolean") => "Boolean",
+        ("java.lang", "Byte") => "Byte",
+        ("java.lang", "Short") => "Short",
+        ("java.lang", "Integer") => "Int",
+        ("java.lang", "Long") => "Long",
+        ("java.lang", "Float") => "Float",
+        ("java.lang", "Double") => "Double",
+        ("java.lang", "Character") => "Char",
+        ("java.lang", "Object") => "Any",
+        ("java.lang", "String") => "String",
+        ("java.lang", "CharSequence") => "CharSequence",
+        ("java.lang", "Comparable") => "Comparable",
+        ("java.lang", "Number") => "Number",
+        ("java.lang", "Throwable") => "Throwable",
+        ("java.lang", "Cloneable") => "Cloneable",
+        ("java.lang", "Enum") => "Enum",
+        ("java.lang.annotation", "Annotation") => "Annotation",
+        _ => return None,
+    })
 }
 
 /// The array a Kotlin function reads its `vararg` parameter as, whose
@@ -539,28 +578,83 @@ pub(crate) fn unsigned_name<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<&'sta
 /// with its own top-level nullability narrowed, dropping any pure-nullability
 /// enhancement that now matches the narrowed base type.
 pub(crate) fn non_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> Type<'db> {
-    let base = if is_kotlin(view)
-        && let TypeKind::Intersection(parts) = ty.kind(db)
+    non_null_bounded(db, view, ty, 0)
+}
+
+/// Maximum intersection/flexible nesting depth unwrapped by [`non_null`].
+const MAX_NON_NULL_DEPTH: usize = 32;
+
+fn non_null_bounded<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+    depth: usize,
+) -> Type<'db> {
+    if depth >= MAX_NON_NULL_DEPTH {
+        return ty;
+    }
+    let kind = ty.kind(db);
+    let warning = ty.warning_enhancement(db);
+    if ty.nullability(db) == Nullability::NotNull
+        && warning.is_none()
+        && !matches!(kind, TypeKind::Intersection(_) | TypeKind::Flexible { .. })
+        && !holds_null(db, view, ty)
     {
-        // FIR makes each component definitely non-null. Changing only the
-        // outer marker can leave every component nullable, particularly a
-        // previous null-only smart cast with a Nothing? component.
-        Type::new(
-            db,
-            TypeKind::Intersection(parts.iter().map(|&part| non_null(db, view, part)).collect()),
-            Nullability::NotNull,
-        )
-    } else {
-        let base = Type::new(db, ty.kind(db).clone(), Nullability::NotNull);
-        if holds_null(db, view, base) {
-            definitely_non_null(db, view, base)
-        } else {
-            base
+        return ty;
+    }
+    let base = match kind {
+        TypeKind::Intersection(parts) if is_kotlin(view) => {
+            // FIR makes each component definitely non-null. Changing only the
+            // outer marker can leave every component nullable, particularly a
+            // previous null-only smart cast with a Nothing? component.
+            let mut changed = ty.nullability(db) != Nullability::NotNull;
+            let mut updated = Vec::with_capacity(parts.len());
+            for &part in parts.iter() {
+                let next = non_null_bounded(db, view, part, depth + 1);
+                if next != part {
+                    changed = true;
+                }
+                updated.push(next);
+            }
+            if !changed {
+                ty.without_warning_enhancement(db)
+            } else {
+                Type::new(
+                    db,
+                    TypeKind::Intersection(updated.into_boxed_slice()),
+                    Nullability::NotNull,
+                )
+            }
+        }
+        TypeKind::Flexible { lower, upper } => {
+            let lower = non_null_bounded(db, view, *lower, depth + 1);
+            let upper = non_null_bounded(db, view, *upper, depth + 1);
+            if lower == upper {
+                lower
+            } else {
+                Type::new(
+                    db,
+                    TypeKind::Flexible { lower, upper },
+                    Nullability::NotNull,
+                )
+            }
+        }
+        _ => {
+            let base = if ty.nullability(db) == Nullability::NotNull && warning.is_none() {
+                ty
+            } else {
+                Type::new(db, kind.clone(), Nullability::NotNull)
+            };
+            if holds_null(db, view, base) {
+                definitely_non_null(db, view, base)
+            } else {
+                base
+            }
         }
     };
-    match ty.warning_enhancement(db) {
+    match warning {
         Some(ew) => {
-            let enhanced = non_null(db, view, ew.ty);
+            let enhanced = non_null_bounded(db, view, ew.ty, depth + 1);
             if enhanced == base {
                 base
             } else {
@@ -593,8 +687,12 @@ pub(crate) fn holds_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type
         return false;
     }
     let mut work = vec![(ty, 0)];
+    let mut visited = FxHashSet::default();
     while let Some((ty, depth)) = work.pop() {
         if ty.nullability(db) == Nullability::Nullable {
+            continue;
+        }
+        if !visited.insert(ty) {
             continue;
         }
         if depth > LONGEST_CHAIN {
@@ -609,8 +707,17 @@ pub(crate) fn holds_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type
                 };
                 work.extend(bounds.into_iter().map(|bound| (bound, depth + 1)));
             }
-            TypeKind::Captured { upper, .. } => {
-                work.push((*upper, depth + 1));
+            TypeKind::Captured { .. } => {
+                let Some(upper) = ty.captured_upper(db) else {
+                    return false;
+                };
+                work.push((upper, depth + 1));
+            }
+            TypeKind::Alias { expansion, .. } => {
+                work.push((*expansion, depth + 1));
+            }
+            TypeKind::Flexible { lower, .. } => {
+                work.push((*lower, depth + 1));
             }
             TypeKind::Intersection(parts) if !parts.is_empty() => {
                 work.extend(parts.iter().map(|part| (*part, depth + 1)));
@@ -664,10 +771,17 @@ pub(crate) fn is_preferred_number<'db>(db: &'db dyn Db, a: Type<'db>, b: Type<'d
 pub(crate) fn array_element<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
-    array: Type<'db>,
+    mut array: Type<'db>,
 ) -> Option<Type<'db>> {
+    const MAX_UNWRAP: usize = 32;
+    for _ in 0..MAX_UNWRAP {
+        match array.kind(db) {
+            TypeKind::Flexible { lower, .. } => array = *lower,
+            TypeKind::Alias { expansion, .. } => array = *expansion,
+            _ => break,
+        }
+    }
     match array.kind(db) {
-        TypeKind::Flexible { lower, .. } => array_element(db, view, *lower),
         TypeKind::Array(element) => Some(*element),
         TypeKind::Applied { base, args, .. } => {
             let fqn = base.fqn_ref(db);
@@ -730,6 +844,16 @@ pub(crate) fn kotlin_class<'db>(
     name: &str,
     args: Box<[TypeArg<'db>]>,
 ) -> Option<Type<'db>> {
+    kotlin_class_with_nullability(db, view, name, args, Nullability::NotNull)
+}
+
+fn kotlin_class_with_nullability<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    name: &str,
+    args: Box<[TypeArg<'db>]>,
+    nullability: Nullability,
+) -> Option<Type<'db>> {
     let base = vlie_def::kotlin_builtin_type_id_in_view(db, view, name)?;
     Some(Type::new(
         db,
@@ -738,7 +862,7 @@ pub(crate) fn kotlin_class<'db>(
             args,
             outer: None,
         },
-        Nullability::NotNull,
+        nullability,
     ))
 }
 

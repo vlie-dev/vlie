@@ -3,7 +3,7 @@
 
 //! The flow diagnostics of a Kotlin body, for `flow_diagnostics`.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_def::{Modifiers, TypeRef, queries::item_tree};
 use vlie_hir::{
@@ -14,6 +14,10 @@ use vlie_salsa::Db;
 use crate::Cfg;
 use crate::flow::expr_range;
 use crate::kotlin_jumps::{getter_type, is_block};
+
+/// Maximum nesting depth formatted by [`written_type`] before falling back to
+/// `"value"`.
+const MAX_WRITTEN_TYPE_DEPTH: usize = 32;
 
 /// The Kotlin diagnostics flow analysis reports, each counted once per
 /// body. `KUnreachableCode` and `KTailRecursionInTry` are configurable and
@@ -29,40 +33,27 @@ pub(crate) const CODES: &[DiagnosticKind] = &[
     DiagnosticKind::KValReassignment,
 ];
 
-/// What `find` reports for the body's graph, and for the graph of each lambda
-/// and local function in it what it reports about a local declared there. A
-/// local such a graph captures depends on when the code around it runs, so
-/// nothing is reported about it.
-fn own_locals<'db, T>(
-    cfg: &Cfg<'db>,
-    find: impl Fn(&Cfg<'db>) -> Vec<T>,
-    binding: impl Fn(&T) -> BindingId<'db>,
-) -> Vec<T> {
-    let mut found = find(cfg);
-    for graph in crate::graphs_with_lambdas(cfg).into_iter().skip(1) {
-        let own = crate::declared_in(graph);
-        found.extend(
-            find(graph)
-                .into_iter()
-                .filter(|t| own.contains(&binding(t))),
-        );
-    }
-    found
-}
-
 /// K22006: a `when` with a subject and a value no branch covers. kotlinc
 /// requires every `when` whose value is used to cover its subject, and every
 /// `when` over a `Boolean`, an enum or a sealed type.
 fn missing_when_branches<'db>(
     bwsm: &BodyWithSourceMap<'db>,
-    missing_cases: &[(ExprId<'db>, bool)],
+    infer: &InferenceResult<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
-    if missing_cases.is_empty() {
+    let mut missing_cases = infer
+        .when_coverage()
+        .iter()
+        .filter_map(|&(when, coverage)| match coverage {
+            vlie_hir::flow::WhenCoverage::Missing { finite } => Some((when, finite)),
+            _ => None,
+        })
+        .peekable();
+    if missing_cases.peek().is_none() {
         return;
     }
     let lambda_results = lambda_results(bwsm);
-    for &(when, finite) in missing_cases {
+    for (when, finite) in missing_cases {
         let Expr::Match {
             arms,
             is_expression,
@@ -142,67 +133,87 @@ fn uninitialized_reads<'db>(
     cfg: &Cfg<'db>,
     called_local_is_read: bool,
 ) -> Vec<crate::UseBeforeAssignment<'db>> {
-    let functions: rustc_hash::FxHashSet<BindingId<'db>> = bwsm
-        .body
-        .stmts
-        .iter()
-        .filter_map(|(_, stmt)| match stmt {
-            Stmt::Let {
-                pat,
-                initializer: Some(value),
-                ..
-            } if bwsm.is_function_expression(*value) => match bwsm.body.pats[*pat] {
-                Pat::Bind { binding, .. } => Some(binding),
-                _ => None,
-            },
-            _ => None,
-        })
-        .collect();
-    let own: rustc_hash::FxHashSet<ExprId<'db>> =
-        own_locals(cfg, |g| crate::definite_assignment(g).errors, |e| e.binding)
-            .into_iter()
-            .map(|e| e.use_expr)
-            .collect();
-    let mut seen = rustc_hash::FxHashSet::default();
-    let mut reads: Vec<_> = crate::definite_assignment_with_lambdas(cfg)
-        .errors
-        .into_iter()
-        // A read whose expression is a call is that of the called local.
-        .filter(|e| {
-            called_local_is_read || !matches!(bwsm.body.exprs[e.use_expr], Expr::Call { .. })
-        })
-        .filter(|e| {
-            own.contains(&e.use_expr)
-                || !(bwsm.body.is_property(e.binding) || functions.contains(&e.binding))
-        })
-        .filter(|e| seen.insert(e.use_expr))
-        .collect();
-
-    let params = &bwsm.body.params;
-    for &(pat, default) in &bwsm.body.param_defaults {
-        let Some(position) = params.iter().position(|&p| p == pat) else {
-            continue;
-        };
-        let Some(range) = expr_range(&bwsm.source_map, default) else {
-            continue;
-        };
-        let later: rustc_hash::FxHashSet<BindingId<'db>> = params[position..]
+    let has_nested = !cfg.nested.is_empty();
+    let functions: FxHashSet<BindingId<'db>> = if has_nested {
+        bwsm.body
+            .stmts
             .iter()
-            .filter_map(|&p| match bwsm.body.pats[p] {
-                Pat::Bind { binding, .. } => Some(binding),
+            .filter_map(|(_, stmt)| match stmt {
+                Stmt::Let {
+                    pat,
+                    initializer: Some(value),
+                    ..
+                } if bwsm.is_function_expression(*value) => match bwsm.body.pats[*pat] {
+                    Pat::Bind { binding, .. } => Some(binding),
+                    _ => None,
+                },
                 _ => None,
             })
+            .collect()
+    } else {
+        FxHashSet::default()
+    };
+    let declared = if has_nested {
+        crate::definite_assignment::declared_in_all(cfg)
+    } else {
+        FxHashMap::default()
+    };
+    let root_ptr = std::ptr::from_ref(cfg);
+    let mut seen = FxHashSet::default();
+    let mut reads: Vec<_> =
+        crate::definite_assignment::definite_assignment_with_lambdas_by_graph(cfg)
+            .into_iter()
+            // A read whose expression is a call is that of the called local.
+            .filter(|(e, _)| {
+                called_local_is_read || !matches!(bwsm.body.exprs[e.use_expr], Expr::Call { .. })
+            })
+            .filter(|(e, graph_ptr)| {
+                let is_own = *graph_ptr == root_ptr
+                    || declared
+                        .get(graph_ptr)
+                        .is_some_and(|own| own.contains(&e.binding));
+                is_own || !(bwsm.body.is_property(e.binding) || functions.contains(&e.binding))
+            })
+            .filter_map(|(e, _)| seen.insert(e.use_expr).then_some(e))
             .collect();
-        for graph in crate::graphs_with_lambdas(cfg) {
-            for (_, block) in graph.blocks.iter() {
-                for op in &block.ops {
-                    if let crate::CfgOp::Read(binding, use_expr) = *op
-                        && later.contains(&binding)
-                        && expr_range(&bwsm.source_map, use_expr)
-                            .is_some_and(|read| range.contains_range(read))
-                        && seen.insert(use_expr)
-                    {
-                        reads.push(crate::UseBeforeAssignment { binding, use_expr });
+
+    if !bwsm.body.param_defaults.is_empty() {
+        let params = &bwsm.body.params;
+        let default_checks: Vec<(rowan::TextRange, FxHashSet<BindingId<'db>>)> = bwsm
+            .body
+            .param_defaults
+            .iter()
+            .filter_map(|&(pat, default)| {
+                let position = params.iter().position(|&p| p == pat)?;
+                let range = expr_range(&bwsm.source_map, default)?;
+                let later = params[position..]
+                    .iter()
+                    .filter_map(|&p| match bwsm.body.pats[p] {
+                        Pat::Bind { binding, .. } => Some(binding),
+                        _ => None,
+                    })
+                    .collect();
+                Some((range, later))
+            })
+            .collect();
+        if !default_checks.is_empty() {
+            let any_later: FxHashSet<BindingId<'db>> = default_checks
+                .iter()
+                .flat_map(|(_, later)| later.iter().copied())
+                .collect();
+            for graph in crate::graphs_with_lambdas(cfg) {
+                for (_, block) in graph.blocks.iter() {
+                    for op in &block.ops {
+                        if let crate::CfgOp::Read(binding, use_expr) = *op
+                            && any_later.contains(&binding)
+                            && let Some(read) = expr_range(&bwsm.source_map, use_expr)
+                            && default_checks.iter().any(|(range, later)| {
+                                range.contains_range(read) && later.contains(&binding)
+                            })
+                            && seen.insert(use_expr)
+                        {
+                            reads.push(crate::UseBeforeAssignment { binding, use_expr });
+                        }
                     }
                 }
             }
@@ -218,19 +229,22 @@ fn captured_reassignments<'db>(
     cfg: &Cfg<'db>,
 ) -> Vec<(BindingId<'db>, ExprId<'db>)> {
     let graphs = crate::graphs_with_lambdas(cfg);
-    let holding: rustc_hash::FxHashSet<BindingId<'db>> = graphs
-        .iter()
-        .flat_map(|g| {
-            g.declared_with_value
-                .iter()
-                .copied()
-                .chain(g.params.iter().map(|&i| g.locals[i]))
-        })
-        .collect();
-    let mut seen = rustc_hash::FxHashSet::default();
+    if graphs.len() <= 1 {
+        return Vec::new();
+    }
+    // `declared_with_value` is shared across the body's graph and every nested
+    // lambda graph, so seed `holding` from it once.
+    let mut holding: FxHashSet<BindingId<'db>> = cfg.declared_with_value.iter().copied().collect();
+    for g in &graphs {
+        holding.extend(g.params.iter().filter_map(|&i| g.locals.get(i).copied()));
+    }
+    let declared = crate::definite_assignment::declared_in_all(cfg);
+    let mut seen = FxHashSet::default();
     let mut writes = Vec::new();
     for graph in graphs.into_iter().skip(1) {
-        let own = crate::declared_in(graph);
+        let Some(own) = declared.get(&std::ptr::from_ref(graph)) else {
+            continue;
+        };
         for (_, block) in graph.blocks.iter() {
             for op in &block.ops {
                 if let crate::CfgOp::Write(binding, write_expr) = *op
@@ -262,15 +276,8 @@ pub(crate) fn collect<'db>(
 ) {
     crate::kotlin_jumps::collect(db, func, bwsm, infer, clean_parse, out);
 
-    // Kotlin bodies have no evaluator results; the graph folds a bare
-    // boolean literal on its own and reads proven exhaustive when expressions.
-    // A compound assignment writes
-    // its local unless it selects an assignment operator; when
-    // inference leaves the choice open, only a `var` can take the
-    // value operator, which reassigns it.
-    let inputs = crate::builder::KotlinInputs::gather(func, bwsm, infer);
     if clean_parse {
-        missing_when_branches(bwsm, &inputs.missing_cases, out);
+        missing_when_branches(bwsm, infer, out);
     }
     let Some(cfg) = ({
         let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
@@ -328,9 +335,9 @@ pub(crate) fn collect<'db>(
     }
 
     // K21002: a write to a `val` (immutable binding) that is possibly
-    // assigned already, or to a parameter. Kotlin parameters and `val`
-    // locals are both immutable, so every `FinalViolation` variant maps
-    // to the one `VAL_REASSIGNMENT` card.
+    // assigned already, or to a parameter, including a write from a nested
+    // lambda or local function to an enclosing immutable binding that
+    // already holds a value.
     let written = crate::definite_assignment::kotlin_reassignments(&cfg, |b| {
         !bwsm.body.bindings[b].is_mutable
     })
@@ -364,6 +371,7 @@ pub(crate) fn collect<'db>(
         vlie_common::counters::record_check(DiagnosticKind::KTailRecursionInTry);
     }
     if tailrec_check && enclosing_is_tailrec(db, func) {
+        let mut reported_tailrec: FxHashSet<ExprId<'db>> = FxHashSet::default();
         for (_, block) in cfg.blocks.iter() {
             if block.exception.is_none() {
                 continue;
@@ -371,6 +379,7 @@ pub(crate) fn collect<'db>(
             for op in &block.ops {
                 if let crate::CfgOp::Expr(call_expr) = op
                     && infer.is_self_recursive_call(*call_expr)
+                    && reported_tailrec.insert(*call_expr)
                     && let Some(range) = expr_range(&bwsm.source_map, *call_expr)
                 {
                     out.push(Diagnostic::new(DiagnosticKind::KTailRecursionInTry, range));
@@ -424,10 +433,7 @@ fn missing_returns<'db>(
     cfg: &Cfg<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
-    let mut report = |graph: &Cfg<'db>, block: ExprId<'db>, name: &str, ty: &TypeRef| {
-        if !graph.reaches_body_end() {
-            return;
-        }
+    let mut report = |block: ExprId<'db>, name: &str, ty: &TypeRef| {
         if let Some(range) = expr_range(&bwsm.source_map, block) {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KNoReturnInFunctionWithBlockBody,
@@ -469,12 +475,14 @@ fn missing_returns<'db>(
         && returns_value(&ty)
         && let Some(body) = bwsm.body.body_expr
         && is_block(bwsm, body)
+        && cfg.reaches_body_end()
     {
-        report(cfg, body, name.as_str(), &ty);
+        report(body, name.as_str(), &ty);
     }
 
     // A `finally` copies the code it holds, lambdas included.
-    let mut seen = rustc_hash::FxHashSet::default();
+    let mut seen = FxHashSet::default();
+    let mut local_fun_names: Option<FxHashMap<ExprId<'db>, smol_str::SmolStr>> = None;
     for graph in crate::graphs_with_lambdas(cfg) {
         for nested in &graph.nested {
             if let Expr::Lambda {
@@ -486,45 +494,63 @@ fn missing_returns<'db>(
                 && is_block(bwsm, *body)
                 && returns_value(ty)
                 && seen.insert(nested.lambda)
+                && nested.graph.reaches_body_end()
             {
-                report(
-                    &nested.graph,
-                    *body,
-                    &function_name(&bwsm.body, nested.lambda),
-                    ty,
-                );
+                let names = local_fun_names.get_or_insert_with(|| function_names(&bwsm.body));
+                let name = names
+                    .get(&nested.lambda)
+                    .map(smol_str::SmolStr::as_str)
+                    .unwrap_or("<anonymous>");
+                report(*body, name, ty);
             }
         }
     }
 }
 
-/// The name a local function is bound to, for the message.
-fn function_name<'db>(body: &Body<'db>, literal: ExprId<'db>) -> smol_str::SmolStr {
-    body.stmts
-        .iter()
-        .find_map(|(_, stmt)| match stmt {
-            Stmt::Let {
-                pat,
-                initializer: Some(value),
-                ..
-            } if *value == literal => match &body.pats[*pat] {
-                Pat::Bind { binding, .. } => Some(body.bindings[*binding].name.clone()),
-                _ => None,
-            },
-            _ => None,
-        })
-        .unwrap_or_else(|| "<anonymous>".into())
+/// Map each local function literal expression in `body` to its bound name.
+fn function_names<'db>(body: &Body<'db>) -> FxHashMap<ExprId<'db>, smol_str::SmolStr> {
+    let mut names = FxHashMap::default();
+    for (_, stmt) in body.stmts.iter() {
+        if let Stmt::Let {
+            pat,
+            initializer: Some(value),
+            ..
+        } = stmt
+            && let Pat::Bind { binding, .. } = &body.pats[*pat]
+        {
+            names
+                .entry(*value)
+                .or_insert_with(|| body.bindings[*binding].name.clone());
+        }
+    }
+    names
 }
 
 /// A return type as its declaration writes it, for the message.
 fn written_type(ty: &TypeRef) -> String {
+    written_type_bounded(ty, 0)
+}
+
+fn written_type_bounded(ty: &TypeRef, depth: usize) -> String {
+    if depth >= MAX_WRITTEN_TYPE_DEPTH {
+        return "value".to_owned();
+    }
     match ty.unannotated() {
         TypeRef::Named { name, .. } | TypeRef::TypeVariable { name, .. } => name.to_string(),
         TypeRef::Function { params, ret, .. } => {
-            let params: Vec<String> = params.iter().map(written_type).collect();
-            format!("({}) -> {}", params.join(", "), written_type(ret))
+            let params: Vec<String> = params
+                .iter()
+                .map(|p| written_type_bounded(p, depth + 1))
+                .collect();
+            format!(
+                "({}) -> {}",
+                params.join(", "),
+                written_type_bounded(ret, depth + 1)
+            )
         }
-        TypeRef::DefinitelyNonNull(inner) => format!("{} & Any", written_type(inner)),
+        TypeRef::DefinitelyNonNull(inner) => {
+            format!("{} & Any", written_type_bounded(inner, depth + 1))
+        }
         _ => "value".to_owned(),
     }
 }

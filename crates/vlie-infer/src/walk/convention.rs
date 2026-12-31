@@ -1,50 +1,54 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin `for`-loop (`iterator`/`hasNext`/`next`) and destructuring-declaration
-//! (`componentN`) convention-call resolution.
+//! Kotlin `for`-loop (`iterator`/`hasNext`/`next`), destructuring-declaration
+//! (`componentN`), and value-call (`invoke`) convention checks.
 //!
-//! Both conventions reuse [`super::delegate::lookup_operator`] — the same
-//! receiver-scoped member-closure resolution the delegate-operator facet
-//! (`getValue`/`setValue`/`provideDelegate`) already established — so an
-//! ambiguous convention call reports under the same `K06015
-//! ConventionCallAmbiguity` umbrella. Only the ambiguous outcome is a
-//! diagnostic here: zero candidates or zero applicable-arity candidates is
-//! silently left to whatever unrelated diagnostic (if any) covers a missing
-//! convention, and a single applicable candidate is the ordinary resolved
-//! case.
-//!
-//! Both conventions take zero value parameters (`iterator()`, `hasNext()`,
-//! `next()`, `component1()`, `component2()`, …), so every lookup here passes
-//! no arguments.
+//! `for`-loop and destructuring lookups reuse [`super::delegate::lookup_operator`]
+//! — the same receiver-scoped member-closure resolution the delegate-operator
+//! facet (`getValue`/`setValue`/`provideDelegate`) established — reporting
+//! ambiguity under `K06015` (`KConventionCallAmbiguity`) and a missing
+//! `operator` modifier under `K18005` (`KOperatorModifierRequired`). Value
+//! `invoke` checks inspect the selected `invoke` declaration first so an
+//! unrelated same-arity `operator` extension does not suppress `K18005` on an
+//! unmarked member `invoke`.
 
+use vlie_def::{MemberDeclKind, MemberItem};
 use vlie_hir::ExprId;
+use vlie_resolve::ResolvedName;
+use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::InferenceContext;
 
 use super::delegate::{OperatorLookup, lookup_operator, push_ambiguity_error};
 
-/// `ty` as the receiver of a convention call, when it is a class type.
-/// `None` for an unresolved, primitive or otherwise non-nominal type: there
-/// is no receiver to look convention members up on, so the caller stays
-/// silent rather than guessing, as `check_delegate_contract` does.
-fn class_receiver<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Type<'db>> {
-    match ty {
-        InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Applied { .. }) => Some(*t),
-        _ => None,
-    }
+/// The receiver type when at least one concrete class type bounds `ty` (after
+/// peeling type aliases, flexible types, captured types, intersections, and
+/// type parameter bounds via [`super::receivers::member_classes`]).
+fn resolved_class_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: &InferTy<'db>,
+) -> Option<Type<'db>> {
+    let InferTy::Resolved(t) = *ty else {
+        return None;
+    };
+    super::receivers::member_classes(ctx, t)
+        .into_iter()
+        .any(|class| matches!(class.kind(ctx.db), TypeKind::Applied { .. }))
+        .then_some(t)
 }
 
 /// Resolve one convention member (`iterator`/`hasNext`/`next`/`componentN`) by
-/// `name` over `receiver`'s type, reporting `K06015` at `range` when the
-/// resolution is ambiguous, and `K18005` when only a function without the
+/// `name` over `receiver`, gathering members of all receiver bounds as one
+/// candidate set via [`lookup_operator`], reporting `K06015` at `range` when
+/// the resolution is ambiguous, and `K18005` when only a function without the
 /// `operator` modifier answers. Returns the resolved return type on a unique
-/// applicable candidate, with that flag, so a caller than needs to resolve a *further*
-/// convention against that return type (`hasNext`/`next` against `iterator`'s
-/// result) can chain it through; returns `None` on every other outcome
-/// (missing, none applicable, or ambiguous), which soundly stops any further
-/// chaining rather than guessing a receiver.
+/// applicable candidate, with that flag, so a caller that needs to resolve a
+/// *further* convention against that return type (`hasNext`/`next` against
+/// `iterator`'s result) can chain it through; returns `None` on every other
+/// outcome (missing, none applicable, or ambiguous), which soundly stops any
+/// further chaining rather than guessing a receiver.
 fn resolve_convention<'db>(
     ctx: &mut InferenceContext<'db>,
     at: ExprId<'db>,
@@ -53,18 +57,39 @@ fn resolve_convention<'db>(
     range: rowan::TextRange,
 ) -> Option<(InferTy<'db>, bool)> {
     match lookup_operator(ctx, at, receiver, name, &[]) {
-        OperatorLookup::Found(ty, _, unmarked, _) => {
-            if unmarked {
-                report_missing_modifier(ctx, range, name);
-            }
-            Some((ty, unmarked))
+        OperatorLookup::Found(ty, _, false, _) => Some((ty, false)),
+        OperatorLookup::Found(ty, _, true, _) => {
+            report_missing_modifier(ctx, range, name);
+            Some((ty, true))
         }
         OperatorLookup::Ambiguous => {
-            push_ambiguity_error(ctx, range, name);
+            if !range.is_empty() {
+                push_ambiguity_error(ctx, range, name);
+            }
             None
         }
         OperatorLookup::Missing | OperatorLookup::NoneApplicable => None,
     }
+}
+
+/// Whether member `member_index` of `owner` is a method named `name`.
+fn member_is_method_named<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    name: &str,
+) -> bool {
+    if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+        return matches!(
+            members.get(member_index as usize),
+            Some(MemberItem::Method(method)) if method.name.as_str() == name
+        );
+    }
+    ctx.type_decl(owner)
+        .member(ctx.db, member_index)
+        .is_some_and(|member| {
+            matches!(member.kind, MemberDeclKind::Method { .. }) && member.name.as_str() == name
+        })
 }
 
 /// K18005: the convention `name` is answered only by a function without the
@@ -89,7 +114,22 @@ pub(super) fn check_invoke_modifier<'db>(
     args: &[Type<'db>],
 ) {
     let name = vlie_resolve::ConventionName::Invoke.as_str();
-    if let OperatorLookup::Found(_, _, true, _) = lookup_operator(ctx, at, value, name, args) {
+    if let Some((owner, member_index)) = ctx.in_progress.call_resolutions.get(at).copied().flatten()
+        && member_is_method_named(ctx, owner, member_index, name)
+    {
+        let resolved = ResolvedName::Member {
+            owner,
+            member_index,
+        };
+        if !super::operator_selection::is_operator(ctx, &resolved) {
+            let range = ctx.expr_diagnostic_range(at);
+            report_missing_modifier(ctx, range, name);
+        }
+        return;
+    }
+    if resolved_class_receiver(ctx, &InferTy::Resolved(value)).is_some()
+        && let OperatorLookup::Found(_, _, true, _) = lookup_operator(ctx, at, value, name, args)
+    {
         let range = ctx.expr_diagnostic_range(at);
         report_missing_modifier(ctx, range, name);
     }
@@ -111,7 +151,7 @@ pub(super) fn check_for_loop_convention_ambiguity<'db>(
     iterable: ExprId<'db>,
     iterable_ty: &InferTy<'db>,
 ) {
-    let Some(iterable_type) = class_receiver(ctx, iterable_ty) else {
+    let Some(iterable_type) = resolved_class_receiver(ctx, iterable_ty) else {
         return;
     };
     let range = ctx.expr_diagnostic_range(iterable);
@@ -122,7 +162,7 @@ pub(super) fn check_for_loop_convention_ambiguity<'db>(
     else {
         return;
     };
-    let Some(iterator_type) = class_receiver(ctx, &iterator_ty) else {
+    let Some(iterator_type) = resolved_class_receiver(ctx, &iterator_ty) else {
         return;
     };
 
@@ -145,7 +185,7 @@ pub(super) fn check_componentn_convention_ambiguity<'db>(
     receiver_ty: &InferTy<'db>,
     component_name: &str,
 ) {
-    let Some(receiver_type) = class_receiver(ctx, receiver_ty) else {
+    let Some(receiver_type) = resolved_class_receiver(ctx, receiver_ty) else {
         return;
     };
     let range = ctx.expr_diagnostic_range(receiver);

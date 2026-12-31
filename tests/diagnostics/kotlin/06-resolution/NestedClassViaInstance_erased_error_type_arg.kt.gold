@@ -1,0 +1,27 @@
+## Source
+//! verdict: kotlinc 2.5.0 reject h=27c2278247ebe2fb UNRESOLVED_REFERENCE@9:24 UNRESOLVED_REFERENCE@10:7 UNRESOLVED_REFERENCE@17:28 UNRESOLVED_REFERENCE@18:7
+// Erased class name on nested class access through an instance whose type
+// argument failed to resolve: K06006 must display 'Outer.Nested' and
+// 'PairBox.Entry' without '<error>' or '<postponed>'.
+class Outer<T> {
+    class Nested
+}
+
+fun singleArg(o: Outer<Missing>) { //~ K06001
+    o.Nested() //~ K06006
+}
+
+class PairBox<A, B> {
+    class Entry
+}
+
+fun partialArgs(p: PairBox<Missing, String>) { //~ K06001
+    p.Entry() //~ K06006
+}
+
+## Diagnostics
+  (count: 4)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  9:24..9:31    "Missing"
+K06006    KNestedClassViaInstance              Nested class 'Nested' accessed via an instance reference. Qualify it with the class name: 'Outer.Nested'.  10:5..10:15   "o.Nested()"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  17:28..17:35  "Missing"
+K06006    KNestedClassViaInstance              Nested class 'Entry' accessed via an instance reference. Qualify it with the class name: 'PairBox.Entry'.  18:5..18:14   "p.Entry()"

@@ -81,7 +81,7 @@ pub(in crate::walk) fn effective_kotlin_parameters<'db>(
                 is_vararg: candidate.varargs && i + 1 == candidate.params.len(),
             })
             .collect();
-        merge_inherited_parameters(ctx, owner, member_index, &mut params);
+        merge_inherited_parameters(ctx, owner, member_index, &mut params, Some(candidate));
         return params
             .iter()
             .any(|p| p.has_default || !p.name.is_empty())
@@ -95,7 +95,7 @@ pub(in crate::walk) fn effective_kotlin_parameters<'db>(
     } = *name
         && params.iter().any(|p| !p.has_default)
     {
-        merge_inherited_parameters(ctx, owner, member_index, &mut params);
+        merge_inherited_parameters(ctx, owner, member_index, &mut params, None);
     }
     Some((params, vararg_is_element))
 }
@@ -109,6 +109,7 @@ fn merge_inherited_parameters<'db>(
     owner: TypeId<'db>,
     member_index: u32,
     params: &mut [KotlinValueParam],
+    own_candidate: Option<Candidate<'db>>,
 ) {
     let method_name = if vlie_hir::is_local_or_anonymous(ctx.db, owner) {
         let Some(method) = vlie_hir::local_or_anon_member_method(ctx.db, owner, member_index)
@@ -133,7 +134,9 @@ fn merge_inherited_parameters<'db>(
         owner,
         member_index,
     };
-    let Some(own_candidate) = Candidate::of(ctx, &own_name, Site::Declared) else {
+    let Some(own_candidate) =
+        own_candidate.or_else(|| Candidate::of(ctx, &own_name, Site::Declared))
+    else {
         return;
     };
     let own_erased: Vec<Type<'db>> = own_candidate
@@ -152,10 +155,9 @@ fn merge_inherited_parameters<'db>(
             continue;
         };
         let fqn = base.fqn_ref(ctx.db);
-        let mapped_builtin = java && vlie_def::is_kotlin_builtin(fqn) && {
-            let dotted = fqn.display();
-            vlie_def::jvm_mapped_name(&dotted, platform) != dotted
-        };
+        let mapped_builtin = java
+            && vlie_def::is_kotlin_builtin(fqn)
+            && vlie_def::is_kotlin_mapped_type(ctx.db, platform, *base);
         for anc_index in crate::walk::call::declared_methods_named(ctx, *base, method_name.as_str())
         {
             let anc_name = ResolvedName::Member {
@@ -323,6 +325,15 @@ pub(super) fn map_candidate_arguments<'db>(
     if let Some(params) = parameters
         && params.len() == signature.params.len()
     {
+        if candidate_is_java(ctx, &signature.name)
+            && params.iter().all(|p| p.name.is_empty())
+            && let Some(arg_index) = arg_names.iter().position(Option::is_some)
+        {
+            return (
+                CandidateMapping::NamedArgumentsNotAllowed { arg_index },
+                None,
+            );
+        }
         return expand_kotlin_slots(
             ctx,
             signature,
@@ -339,8 +350,15 @@ pub(super) fn map_candidate_arguments<'db>(
     // Defensive fallback when Kotlin parameter metadata length disagrees with
     // the signature's parameter list.
     if parameters.is_some() {
-        if arg_names.iter().any(Option::is_some) {
-            return (CandidateMapping::UnmappedNamedArguments, None);
+        if let Some(arg_index) = arg_names.iter().position(Option::is_some) {
+            return if candidate_is_java(ctx, &signature.name) {
+                (
+                    CandidateMapping::NamedArgumentsNotAllowed { arg_index },
+                    None,
+                )
+            } else {
+                (CandidateMapping::UnmappedNamedArguments, None)
+            };
         }
         return (CandidateMapping::Unmapped, positional_effective(signature));
     }
@@ -485,6 +503,12 @@ fn map_arguments_with_mode<'db>(
     if params.len() != candidate.params.len() {
         return false;
     }
+    if candidate_is_java(ctx, &candidate.name)
+        && params.iter().all(|p| p.name.is_empty())
+        && arg_names.iter().any(Option::is_some)
+    {
+        return false;
+    }
     let (outcome, _) = expand_kotlin_slots(
         ctx,
         candidate,
@@ -533,10 +557,16 @@ fn expand_kotlin_slots<'db>(
         }
     }
     let has_vararg = params.iter().any(|p| p.is_vararg);
+    let mut provided: smallvec::SmallVec<[bool; 16]> = smallvec::smallvec![false; params.len()];
+    for slot in &slots {
+        if let Some(entry) = provided.get_mut(slot.index()) {
+            *entry = true;
+        }
+    }
     let omitted_defaults = params
         .iter()
         .enumerate()
-        .filter(|(p_idx, p)| p.has_default && !slots.iter().any(|s| s.index() == *p_idx))
+        .filter(|&(p_idx, p)| p.has_default && !provided[p_idx])
         .count();
     let ordered_plain = !has_vararg
         && omitted_defaults == 0
@@ -642,7 +672,7 @@ fn check_vararg_spread<'db>(
 
 /// The parameters a source file declares for a call candidate, a class member
 /// or a top-level function; `None` for any other declaration.
-pub(super) fn kt_parameters<'a, 'db>(
+fn kt_parameters<'a, 'db>(
     ctx: &'a InferenceContext<'db>,
     candidate: &ResolvedName<'db>,
 ) -> Option<&'a [vlie_def::ParamItem]> {

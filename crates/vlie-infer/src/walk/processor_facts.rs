@@ -150,27 +150,34 @@ fn local_or_anon_sneaky_throws<'db>(ctx: &InferenceContext<'db>) -> Option<Vec<T
     })?;
     // `@SneakyThrows(X.class)` and `@SneakyThrows({X.class, Y.class})` alike:
     // the item tree records a single class literal on the argument and an
-    // array initializer's on each of its elements.
-    let mut out: Vec<TypeId<'db>> = sneaky
-        .arguments
-        .iter()
-        .flat_map(|arg| arg.elements.as_deref().unwrap_or(std::slice::from_ref(arg)))
-        .filter_map(|arg| arg.class_literal.as_deref()?.split_last())
-        .filter_map(|(last, qual)| {
+    // array initializer's on each of its elements. Check whether any class
+    // literal was written before resolving so `@SneakyThrows(UnknownEx.class)`
+    // does not widen to `Throwable`.
+    let mut written_literals = false;
+    let mut out = Vec::new();
+    for arg in &sneaky.arguments {
+        for elem in arg.elements.as_deref().unwrap_or(std::slice::from_ref(arg)) {
+            let Some((last, qual)) = elem.class_literal.as_deref().and_then(|p| p.split_last())
+            else {
+                continue;
+            };
+            written_literals = true;
             let tr = vlie_def::TypeRef::named(qual, last.clone());
-            base(ctx.db, resolve_in_declaring_file(ctx, &tr))
-        })
-        .collect();
-    if out.is_empty() {
+            if let Some(tid) = base(ctx.db, resolve_in_declaring_file(ctx, &tr)) {
+                out.push(tid);
+            }
+        }
+    }
+    if !written_literals {
         out.extend(class_named(ctx, "java.lang.Throwable"));
     }
     Some(out)
 }
 
 /// `written`, a type a plugin wrote for the class under inference, resolved
-/// in that class's file and scope.
+/// in that class's file and enclosing/body scope.
 fn resolve_in_declaring_file<'db>(ctx: &InferenceContext<'db>, written: &TypeRef) -> Type<'db> {
-    resolve_type_ref_impl(ctx.db, ctx.fim(), written)
+    super::resolve::resolve_type_ref_in_body_scope(ctx, written, None)
 }
 
 /// When an extension class's method is tried for a call: before the
@@ -212,6 +219,11 @@ pub(super) fn extension_call<'db>(
     let ext_arg_tys: Vec<_> = ext_args.iter().map(|a| ctx.expr_ty(*a)).collect();
     classes.into_iter().find_map(|class| {
         let before = ctx.in_progress.diagnostics.len();
+        let before_deferred = ctx.deferred_lambdas.len();
+        let prev_functional: Vec<_> = ext_args
+            .iter()
+            .map(|&arg| (arg, ctx.functional_targets.get(&arg).copied()))
+            .collect();
         let result = super::call::lookup_method_in_type(
             ctx,
             expr_id,
@@ -236,6 +248,21 @@ pub(super) fn extension_call<'db>(
         }
         ctx.in_progress.diagnostics.truncate(before);
         ctx.in_progress.call_resolutions.insert(expr_id, None);
+        ctx.in_progress.invocations.remove(&expr_id);
+        ctx.in_progress.method_type_args.remove(&expr_id);
+        ctx.in_progress.call_candidates.remove(&expr_id);
+        ctx.in_progress.refused_call_candidates.remove(&expr_id);
+        for (arg, prev) in prev_functional {
+            match prev {
+                Some(ty) => {
+                    ctx.functional_targets.insert(arg, ty);
+                }
+                None => {
+                    ctx.functional_targets.remove(&arg);
+                }
+            }
+        }
+        ctx.deferred_lambdas.truncate(before_deferred);
         None
     })
 }
@@ -298,7 +325,10 @@ pub(super) fn delegated_call<'db>(
             return None;
         };
         let (base, targs) = (*base, targs.clone());
-        ctx.hidden_members = delegate.hidden(ctx.db, from, method_name);
+        let previous_hidden = std::mem::replace(
+            &mut ctx.hidden_members,
+            delegate.hidden(ctx.db, from, method_name),
+        );
         let result = super::call::lookup_method_in_type(
             ctx,
             expr_id,
@@ -323,7 +353,7 @@ pub(super) fn delegated_call<'db>(
             };
             super::call::finish_receiver_call(ctx, &call, delegate.ty, result)
         });
-        ctx.hidden_members.clear();
+        ctx.hidden_members = previous_hidden;
         result
     })
 }

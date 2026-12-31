@@ -94,14 +94,14 @@ fn on_receiver_matching_for_use<'db>(
     use_site: vlie_def::KotlinApiUseSite,
     accepts: &dyn Fn(&Property<'db>) -> bool,
 ) -> Option<Property<'db>> {
-    if receiver.has_error(ctx.db) {
+    if matches!(receiver.kind(ctx.db), TypeKind::Error) {
         return None;
     }
     taking_receiver_for_use(ctx, expr, name, receiver, use_site, accepts).or_else(|| {
         // Recovery for a nullable receiver no property takes: the access
         // itself reports it.
         (receiver.nullability(ctx.db) == Nullability::Nullable).then(|| {
-            let not_null = Type::new(ctx.db, receiver.kind(ctx.db).clone(), Nullability::NotNull);
+            let not_null = crate::kotlin_view::non_null(ctx.db, ctx.view, receiver);
             taking_receiver_for_use(ctx, expr, name, not_null, use_site, accepts)
         })?
     })
@@ -170,7 +170,8 @@ fn taking_receiver_for_use<'db>(
     let level = in_scope(ctx, expr, name, use_site, &|candidate, dispatch| {
         ctx.reads_if(|| probe(candidate, dispatch).is_some_and(|(property, _)| accepts(&property)))
     })?;
-    let (mut property, result) = probe(&most_specific(ctx, &level, receiver), level.dispatch)?;
+    let selected = most_specific(ctx, &level, receiver)?;
+    let (mut property, result) = probe(&selected, level.dispatch)?;
     property.ty = result.read(ctx);
     Some(property)
 }
@@ -217,19 +218,21 @@ fn most_specific<'db>(
     ctx: &InferenceContext<'db>,
     level: &Level<'db>,
     receiver: Type<'db>,
-) -> ResolvedName<'db> {
-    let first = level.names[0].clone();
+) -> Option<ResolvedName<'db>> {
+    let first = level.names.first()?.clone();
     if level.names.len() == 1 {
-        return first;
+        return Some(first);
     }
     let candidates = level
         .names
         .iter()
         .filter_map(|name| Candidate::extension_property(ctx, name, level.dispatch))
         .collect();
-    KotlinSelection::among(ctx, candidates, &[receiver], &[])
-        .applicable_candidate()
-        .map_or(first, |candidate| candidate.name.clone())
+    Some(
+        KotlinSelection::among(ctx, candidates, &[receiver], &[])
+            .applicable_candidate()
+            .map_or(first, |candidate| candidate.name.clone()),
+    )
 }
 
 /// A property a bare name reads through an implicit receiver.
@@ -266,7 +269,12 @@ pub(super) fn before<'db>(
     } else {
         vlie_def::KotlinApiUseSite::Read
     };
-    let extends = in_scope(ctx, expr, name, use_site, &|_, _| true).is_some();
+    let receivers = super::receivers::scoped_value_receivers_before(ctx, expr, found);
+    let mut extends_cache: Option<bool> = None;
+    let mut has_extension = || {
+        *extends_cache
+            .get_or_insert_with(|| in_scope(ctx, expr, name, use_site, &|_, _| true).is_some())
+    };
     let member = |receiver: Type<'db>| {
         super::receivers::member_property_for_use(
             ctx,
@@ -276,17 +284,6 @@ pub(super) fn before<'db>(
             use_site,
         )
         .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
-    };
-    // What an accessible getter or extension gives beside a declared member.
-    let accessible_provided = |receiver: Type<'db>| {
-        super::java_property::find(ctx, expr, receiver, name, Getters::Accessible)
-            .map(|property| ImplicitProperty::Java(Box::new(property)))
-            .or_else(|| {
-                (extends || super::dataframe::is_configured(ctx))
-                    .then(|| on_receiver_for_use(ctx, expr, name, receiver, use_site))
-                    .flatten()
-                    .map(ImplicitProperty::Extension)
-            })
     };
     let hidden_getter = |receiver: Type<'db>| {
         super::java_property::find(ctx, expr, receiver, name, Getters::Any)
@@ -325,7 +322,6 @@ pub(super) fn before<'db>(
         ResolvedName::ScriptProperty { .. } => true,
         _ => false,
     });
-    let receivers = super::receivers::scoped_value_receivers_before(ctx, expr, found);
     for receiver in &receivers {
         if receiver.resolves_members
             && !found.is_empty()
@@ -340,22 +336,29 @@ pub(super) fn before<'db>(
         {
             return Some(read);
         }
-        if let Some(read) = accessible_provided(receiver.ty) {
-            return Some(read);
+        if let Some(property) =
+            super::java_property::find(ctx, expr, receiver.ty, name, Getters::Accessible)
+        {
+            return Some(ImplicitProperty::Java(Box::new(property)));
+        }
+        if (super::dataframe::is_configured(ctx) || has_extension())
+            && let Some(property) = on_receiver_for_use(ctx, expr, name, receiver.ty, use_site)
+        {
+            return Some(ImplicitProperty::Extension(property));
         }
     }
-    if extends
-        && let Some(
-            ResolvedName::Member {
-                owner,
-                member_index,
-            }
-            | ResolvedName::Extension {
-                receiver: owner,
-                member_index,
-            },
-        ) = found.first()
+    if let Some(
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        },
+    ) = found.first()
         && super::resolve::kotlin_member_denied(ctx, *owner, *member_index)
+        && has_extension()
         && let Some(property) = on_implicit_receiver(ctx, expr, name)
     {
         return Some(ImplicitProperty::Extension(property));
@@ -414,19 +417,21 @@ pub(super) fn implicit_receiver_of<'db>(
     expr: ExprId<'db>,
     name: &ResolvedName<'db>,
 ) -> Option<Type<'db>> {
+    let receivers = super::receivers::implicit_receivers(ctx, expr);
     let dispatch = match *name {
         ResolvedName::Member { owner, .. }
         | ResolvedName::Extension {
             receiver: owner, ..
-        } => super::receivers::implicit_receivers(ctx, expr)
-            .into_iter()
+        } => receivers
+            .iter()
+            .copied()
             .find(|ty| super::receivers::class_with_members_of(ctx, *ty, owner).is_some()),
         _ => None,
     };
     let property = Candidate::extension_property(ctx, name, dispatch)?;
-    super::receivers::implicit_receivers(ctx, expr)
+    receivers
         .into_iter()
-        .find(|receiver| super::delegate::extension_result(ctx, &property, *receiver).is_some())
+        .find(|receiver| super::delegate::extension_probe(ctx, &property, *receiver).is_some())
 }
 
 /// The type of the access `receiver.name` at `expr` when an extension
@@ -513,7 +518,7 @@ fn visible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> b
 /// The extension properties named `name` that `accepts` takes among the
 /// members of a dispatch receiver of type `dispatch` the code can access,
 /// those of the first of its classes with one.
-pub(super) fn of_dispatch<'db>(
+fn of_dispatch<'db>(
     ctx: &InferenceContext<'db>,
     dispatch: Type<'db>,
     name: &str,
@@ -608,10 +613,10 @@ fn in_scope<'db>(
             else {
                 return false;
             };
-            !dispatches
-                .iter()
-                .any(|ty| super::receivers::class_with_members_of(ctx, *ty, owner).is_some())
-                && visible(ctx, candidate)
+            visible(ctx, candidate)
+                && !dispatches
+                    .iter()
+                    .any(|ty| super::receivers::class_with_members_of(ctx, *ty, owner).is_some())
                 && accepts(candidate, None)
         },
     );

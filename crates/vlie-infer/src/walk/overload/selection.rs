@@ -14,8 +14,8 @@ use crate::walk::candidate::Candidate;
 
 use super::{
     PHASES, Phase, Potential, accessible_sigs, applicable_in, applicable_indices, arg_type,
-    candidate_param_lists, has_unique_most_specific, met_by_form, most_specific_index,
-    pertinent_arg_types, potentially_applicable, recovery_candidate, result_leaves,
+    candidate_param_lists, pertinent_arg_types, potentially_applicable, recovery_candidate,
+    result_leaves, select_most_specific_index,
 };
 
 /// One overload selection at a call site (JLS 15.12.2): the candidates, the
@@ -45,6 +45,9 @@ pub(crate) struct CallSelection<'db> {
     applicable: Option<(Phase, Vec<usize>)>,
     /// The index into the pool of the most specific applicable candidate.
     best: Option<usize>,
+    /// Whether JLS 15.12.2.5 identified a unique most specific applicable
+    /// candidate in the winning phase.
+    has_unique_best: bool,
     /// Whether an argument whose type didn't resolve leaves open which of
     /// several candidates with different results the call invokes
     /// ([`undecided`]).
@@ -114,25 +117,32 @@ impl<'db> CallSelection<'db> {
             let potential = potentially_applicable(ctx, &accessible, args);
             if let Some((phase, applicable)) =
                 applicable_indices(ctx, &accessible, &pertinent, args, &potential)
-                && let Some(best) = most_specific_index(ctx, &accessible, phase, &applicable, args)
             {
-                let undecided = undecided(ctx, &accessible, &pertinent, args, &potential);
-                return Self {
-                    lists,
-                    accessible: Some(accessible),
-                    type_args: Vec::new(),
-                    pertinent,
-                    applicable: Some((phase, applicable)),
-                    best: Some(best),
-                    undecided,
-                };
+                let (best, has_unique_best) =
+                    select_most_specific_index(ctx, &accessible, phase, &applicable, args);
+                if best.is_some() {
+                    let undecided = undecided(ctx, &accessible, &pertinent, args, &potential);
+                    return Self {
+                        lists,
+                        accessible: Some(accessible),
+                        type_args: Vec::new(),
+                        pertinent,
+                        applicable: Some((phase, applicable)),
+                        best,
+                        has_unique_best,
+                        undecided,
+                    };
+                }
             }
         }
         let potential = potentially_applicable(ctx, &lists, args);
         let applicable = applicable_indices(ctx, &lists, &pertinent, args, &potential);
-        let best = applicable.as_ref().and_then(|(phase, applicable)| {
-            most_specific_index(ctx, &lists, *phase, applicable, args)
-        });
+        let (best, has_unique_best) = match &applicable {
+            Some((phase, applicable)) => {
+                select_most_specific_index(ctx, &lists, *phase, applicable, args)
+            }
+            None => (None, false),
+        };
         let undecided = undecided(ctx, &lists, &pertinent, args, &potential);
         Self {
             lists,
@@ -141,6 +151,7 @@ impl<'db> CallSelection<'db> {
             pertinent,
             applicable,
             best,
+            has_unique_best,
             undecided,
         }
     }
@@ -155,18 +166,30 @@ impl<'db> CallSelection<'db> {
         self.accessible.as_deref().unwrap_or(&self.lists)
     }
 
+    /// Whether selection already chose among the accessible subset because an
+    /// accessible candidate applied.
+    pub(super) fn chose_accessible(&self) -> bool {
+        self.accessible.is_some()
+    }
+
+    /// Whether JLS 15.12.2.5 identified a unique most specific applicable
+    /// candidate in the winning phase.
+    pub(super) fn has_unique_most_specific(&self) -> bool {
+        self.has_unique_best
+    }
+
     /// Retain the overload pool for navigation when selection has no winner.
     pub(in crate::walk) fn record_navigation_candidates(
         &self,
         ctx: &mut InferenceContext<'db>,
         expr: ExprId<'db>,
         names: impl Iterator<Item = ResolvedName<'db>>,
-        args: &[ExprId<'db>],
     ) {
-        let (phase, applicable) = self.applicable();
-        if applicable.is_empty()
-            || (applicable.len() > 1 && !has_unique_most_specific(ctx, phase, &applicable, args))
-        {
+        let has_applicable = self
+            .applicable
+            .as_ref()
+            .is_some_and(|(_, indices)| !indices.is_empty());
+        if !has_applicable || !self.has_unique_best {
             let names: Vec<_> = names.collect();
             if !names.is_empty() {
                 ctx.in_progress.call_candidates.insert(expr, names);
@@ -184,7 +207,7 @@ impl<'db> CallSelection<'db> {
     /// The candidate a call with `arg_count` arguments is typed through: the
     /// selected one, else the first applicable one when none is most
     /// specific, which the diagnosis reports as ambiguous, else the one
-    /// [`recovery_candidate`] takes, so a call selection rejected is typed
+    /// `recovery_candidate` takes, so a call selection rejected is typed
     /// from the same selection its diagnosis reads.
     pub(in crate::walk) fn typed_candidate(&self, arg_count: usize) -> Option<&Candidate<'db>> {
         self.applicable_candidate()
@@ -194,7 +217,7 @@ impl<'db> CallSelection<'db> {
     /// The selected candidate, else the first applicable one when none is
     /// most specific: `None` when no candidate applies.
     pub(in crate::walk) fn applicable_candidate(&self) -> Option<&Candidate<'db>> {
-        self.best().or_else(|| self.applicable().1.first().copied())
+        self.best()
     }
 
     /// The type of the call, typed `typed` through its
@@ -250,12 +273,7 @@ impl<'db> ReceiverSelection<'db> {
         candidates: &[ResolvedName<'db>],
         selection: CallSelection<'db>,
     ) -> Self {
-        selection.record_navigation_candidates(
-            ctx,
-            call.expr_id,
-            candidates.iter().cloned(),
-            call.args,
-        );
+        selection.record_navigation_candidates(ctx, call.expr_id, candidates.iter().cloned());
         // A selected but inaccessible method's access error can be folded
         // into an overload error by the applicability diagnosis.
         if let Some(candidate) = selection.typed_candidate(call.args.len())
@@ -304,16 +322,42 @@ fn undecided<'db>(
     args: &[ExprId<'db>],
     potential: &[Potential],
 ) -> bool {
-    if !args.iter().any(|&arg| is_unresolved(ctx, arg)) {
+    if lists.len() <= 1 {
         return false;
     }
-    let known = unknown_types(ctx, pertinent, args);
-    let mut invocable: Vec<usize> = Vec::new();
+    let first_result = lists[0].result.probe().with_nullability_stripped(ctx.db);
+    if lists[1..]
+        .iter()
+        .all(|c| c.result.probe().with_nullability_stripped(ctx.db) == first_result)
+    {
+        return false;
+    }
+    let mut arg_unresolved = Vec::with_capacity(args.len());
+    let mut any_unresolved = false;
+    let mut unresolved_by_form = false;
+    for &arg in args {
+        let leaves = result_leaves(ctx, arg);
+        let unresolved = leaves.iter().any(|&leaf| {
+            !read_by_form(ctx, leaf)
+                && matches!(ctx.expr_ty(leaf), InferTy::Resolved(ty) if ty.has_error(ctx.db))
+        });
+        if unresolved {
+            any_unresolved = true;
+            if leaves.iter().any(|&leaf| read_by_form(ctx, leaf)) {
+                unresolved_by_form = true;
+            }
+        }
+        arg_unresolved.push(unresolved);
+    }
+    if !any_unresolved {
+        return false;
+    }
+    let known = unknown_types(ctx, pertinent, &arg_unresolved, unresolved_by_form);
+    let mut invocable = vec![false; lists.len()];
+    let mut certain_mask = vec![false; lists.len()];
     for phase in PHASES {
         for i in applicable_in(ctx, lists, pertinent, args, potential, phase) {
-            if !invocable.contains(&i) {
-                invocable.push(i);
-            }
+            invocable[i] = true;
         }
         let certain = known
             .as_ref()
@@ -321,7 +365,15 @@ fn undecided<'db>(
             .map(|(_, known)| applicable_in(ctx, lists, known, args, potential, phase))
             .unwrap_or_default();
         if !certain.is_empty() {
-            if invocable.iter().all(|i| certain.contains(i)) {
+            certain_mask.fill(false);
+            for i in certain {
+                certain_mask[i] = true;
+            }
+            if invocable
+                .iter()
+                .enumerate()
+                .all(|(i, &inv)| !inv || certain_mask[i])
+            {
                 return false;
             }
             break;
@@ -329,13 +381,15 @@ fn undecided<'db>(
     }
     let mut results = invocable
         .iter()
-        .map(|&i| lists[i].result.probe().with_nullability_stripped(ctx.db));
+        .enumerate()
+        .filter(|&(_, &inv)| inv)
+        .map(|(i, _)| lists[i].result.probe().with_nullability_stripped(ctx.db));
     results
         .next()
         .is_some_and(|first| results.any(|result| result != first))
 }
 
-/// The types `pertinent` of the arguments `args` with a fresh type variable,
+/// The types `pertinent` of the arguments with a fresh type variable,
 /// of which only `Object` is known to be a supertype, for each part that
 /// didn't resolve, and the first phase in which they tell what applies: an
 /// expression of no type at all can be of a primitive type, which strict
@@ -344,22 +398,19 @@ fn undecided<'db>(
 fn unknown_types<'db>(
     ctx: &InferenceContext<'db>,
     pertinent: &[Type<'db>],
-    args: &[ExprId<'db>],
+    arg_unresolved: &[bool],
+    unresolved_by_form: bool,
 ) -> Option<(Phase, Vec<Type<'db>>)> {
-    if args.len() != pertinent.len()
-        || args
-            .iter()
-            .any(|&arg| met_by_form(ctx, arg) && is_unresolved(ctx, arg))
-    {
+    if arg_unresolved.len() != pertinent.len() || unresolved_by_form {
         return None;
     }
     let mut first = Phase::Strict;
     let mut made = 0;
-    let types = args
+    let types = arg_unresolved
         .iter()
         .zip(pertinent)
-        .map(|(&arg, &ty)| {
-            if !is_unresolved(ctx, arg) {
+        .map(|(&unresolved, &ty)| {
+            if !unresolved {
                 return ty;
             }
             if matches!(ty.kind(ctx.db), TypeKind::Error) {
@@ -378,14 +429,26 @@ fn with_unknown_parts<'db>(
     ty: Type<'db>,
     made: &mut u16,
 ) -> Type<'db> {
+    with_unknown_parts_within(ctx, ty, made, 0)
+}
+
+fn with_unknown_parts_within<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    made: &mut u16,
+    depth: u8,
+) -> Type<'db> {
+    const MAX_DEPTH: u8 = 32;
     let db = ctx.db;
     if !ty.has_error(db) {
         return ty;
     }
     let kind = match ty.kind(db) {
-        TypeKind::Array(elem) => TypeKind::Array(with_unknown_parts(ctx, *elem, made)),
+        TypeKind::Array(elem) if depth < MAX_DEPTH => {
+            TypeKind::Array(with_unknown_parts_within(ctx, *elem, made, depth + 1))
+        }
         TypeKind::Applied { base, args, outer }
-            if !matches!(base.origin(db), DeclOrigin::Error) =>
+            if depth < MAX_DEPTH && !matches!(base.origin(db), DeclOrigin::Error) =>
         {
             TypeKind::Applied {
                 base: *base,
@@ -393,29 +456,30 @@ fn with_unknown_parts<'db>(
                     .iter()
                     .map(|arg| match arg {
                         TypeArg::Invariant(t) => {
-                            TypeArg::Invariant(with_unknown_parts(ctx, *t, made))
+                            TypeArg::Invariant(with_unknown_parts_within(ctx, *t, made, depth + 1))
                         }
                         TypeArg::Covariant(t) => {
-                            TypeArg::Covariant(with_unknown_parts(ctx, *t, made))
+                            TypeArg::Covariant(with_unknown_parts_within(ctx, *t, made, depth + 1))
                         }
-                        TypeArg::Contravariant(t) => {
-                            TypeArg::Contravariant(with_unknown_parts(ctx, *t, made))
-                        }
+                        TypeArg::Contravariant(t) => TypeArg::Contravariant(
+                            with_unknown_parts_within(ctx, *t, made, depth + 1),
+                        ),
                         TypeArg::Star => TypeArg::Star,
                     })
                     .collect(),
-                outer: outer.map(|o| with_unknown_parts(ctx, o, made)),
+                outer: outer.map(|o| with_unknown_parts_within(ctx, o, made, depth + 1)),
             }
         }
         _ => {
-            *made += 1;
+            let index = *made;
+            *made = made.saturating_add(1);
             TypeKind::Captured {
                 owner: TypeId::new(
                     db,
                     DeclOrigin::Error,
                     FqName::from_segments("<unresolved>", &[]),
                 ),
-                index: *made - 1,
+                index,
                 upper: crate::walk::entry::object_type(db, ctx.view),
                 lower: None,
                 site: CaptureSite::Receiver,
@@ -424,17 +488,6 @@ fn with_unknown_parts<'db>(
         }
     };
     Type::new(db, kind, ty.nullability(db))
-}
-
-/// Whether an expression that can be the value of the argument `arg` has a
-/// type that didn't resolve, in whole or in part. A lambda, a method
-/// reference or an open nested generic invocation is none: its form decides
-/// what it fits (JLS 15.12.2.2).
-fn is_unresolved<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
-    result_leaves(ctx, arg).into_iter().any(|leaf| {
-        !read_by_form(ctx, leaf)
-            && matches!(ctx.expr_ty(leaf), InferTy::Resolved(ty) if ty.has_error(ctx.db))
-    })
 }
 
 /// Whether the argument `arg` tells what it fits: each expression that can

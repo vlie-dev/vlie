@@ -465,14 +465,17 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             return Vec::new();
         }
         let reachable = crate::reachable_blocks(graph);
-        let reached = |ret| {
-            (graph.nonlocal_exits.iter())
-                .any(|&(jump, block)| jump == ret && reachable.contains(&block))
-        };
+        let reached_jumps: rustc_hash::FxHashSet<ExprId<'db>> = graph
+            .nonlocal_exits
+            .iter()
+            .filter(|&&(_, block)| reachable.contains(&block))
+            .map(|&(jump, _)| jump)
+            .collect();
+        let mut seen = rustc_hash::FxHashSet::default();
         let mut routes: Vec<(ExprId<'db>, Jump<'db>)> = Vec::with_capacity(returns.len());
         for (ret, left) in returns {
             // Each copy of a `finally` has the `return` expressions in it.
-            if !reached(ret) || routes.iter().any(|&(routed, _)| routed == ret) {
+            if !reached_jumps.contains(&ret) || !seen.insert(ret) {
                 continue;
             }
             let route = self.route_return(ret, left);

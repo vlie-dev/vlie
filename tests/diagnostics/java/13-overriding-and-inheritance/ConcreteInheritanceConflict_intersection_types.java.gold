@@ -5,7 +5,7 @@
 //! tests: J13010 generic-intersection-components
 //! tests: J13026 generic-intersection-components
 //! tests: J13027 generic-intersection-components
-//! verdict: javac 27.0.1.1 reject h=e834ecd9a77ebc9d compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@19:19 compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@21:6 compiler.err.types.incompatible(compiler.misc.incompatible.abstract.default,-)@23:6 compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@31:6 compiler.err.types.incompatible(compiler.misc.incompatible.abstract.default,-)@33:6 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@36:6 compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@41:20 compiler.err.types.incompatible(compiler.misc.incompatible.abstract.default,-)@43:20 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@46:20 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@52:20 compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@54:20 compiler.err.types.incompatible(compiler.misc.incompatible.abstract.default,-)@56:20 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@58:20 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@62:21 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@62:31
+//! verdict: javac 27.0.1.1 reject h=a799aae2872c4e20 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@19:19 compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@21:6 compiler.err.types.incompatible(compiler.misc.incompatible.abstract.default,-)@23:6 compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@31:6 compiler.err.types.incompatible(compiler.misc.incompatible.abstract.default,-)@33:6 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@36:6 compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@41:20 compiler.err.types.incompatible(compiler.misc.incompatible.abstract.default,-)@43:20 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@46:20 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@52:20 compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@54:20 compiler.err.types.incompatible(compiler.misc.incompatible.abstract.default,-)@56:20 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@58:20 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@62:21 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@62:31
 // An intersection type inherits from its components as an abstract class
 // does, in a cast and in the bounds of a type parameter.
 class Intersections {
@@ -64,6 +64,10 @@ class Intersections {
 //                  ^ J06007
 //                            ^ J06007
     }
+
+    interface SharedDefault<T> { default void shared() {} }
+    interface SubSharedDefault extends SharedDefault<String> {}
+    <T extends SharedDefault<String> & SubSharedDefault> void sharedDefaultViaSub() {}
 }
 
 ## Diagnostics

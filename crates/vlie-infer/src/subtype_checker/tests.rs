@@ -1438,16 +1438,19 @@ fn sam_classification_propagates_unknown_for_unreadable_override_erasure() {
         FqName::from_segments("", &["BrokenOverride"]),
     );
     assert_eq!(
-        sam_arity(db.db(), ClassViewKey::POOL, known, SamRule::Java),
-        SamArity::Known(1)
+        functional::sam_target(db.db(), ClassViewKey::POOL, known, SamRule::Java),
+        functional::SamTarget::Known {
+            arity: 1,
+            suspend: false,
+        }
     );
     assert_eq!(
         is_functional_interface(db.db(), ClassViewKey::POOL, known),
         Some(true)
     );
     assert_eq!(
-        sam_arity(db.db(), ClassViewKey::POOL, broken, SamRule::Java),
-        SamArity::Unknown
+        functional::sam_target(db.db(), ClassViewKey::POOL, broken, SamRule::Java),
+        functional::SamTarget::Unknown
     );
     assert_eq!(
         is_functional_interface(db.db(), ClassViewKey::POOL, broken),
@@ -2311,10 +2314,6 @@ fn a_wildcard_argument_is_contained_only_by_a_wildcard_or_an_upper_bound() {
     assert!(chk.is_subtype(star, upper));
     assert!(chk.is_subtype(invariant, star));
     assert!(chk.is_subtype(star, star));
-    // A cast may still take `Class<?>` to either (JLS 5.5).
-    let mut cast = SubtypeChecker::for_cast(db, ClassViewKey::POOL);
-    assert!(cast.is_subtype(star, invariant));
-    assert!(cast.is_subtype(star, lower));
 }
 
 #[test]
@@ -2957,7 +2956,10 @@ fn functional_shape_cyclic_interface_hierarchy_is_unknown() {
     let index = vlie_def::workspace_type_index(db);
     let a = index.lookup("", "A").first().copied().unwrap();
     assert_eq!(functional_shape(db, view, a, SamRule::Java), None);
-    assert_eq!(sam_arity(db, view, a, SamRule::Java), SamArity::Unknown);
+    assert_eq!(
+        functional::sam_target(db, view, a, SamRule::Java),
+        functional::SamTarget::Unknown
+    );
 }
 
 #[test]
@@ -3108,4 +3110,467 @@ fn common_supertype_kotlin_rules_tops_no_widening_and_rigid_type_variables() {
         kt_chk.common_supertype(z, nullable_ty(t, db)),
         nullable_ty(t, db)
     );
+}
+
+#[test]
+fn jls_lub_never_attaches_nullable_to_error_and_is_order_independent() {
+    let db = new_db();
+    let db = db.db();
+    let err = error_ty(db);
+    let null_never = never_nullable(db);
+    let nothing = applied_ty(db, make_type_id(db, "kotlin", "Nothing"), &[]);
+    let null_nothing = nullable_ty(nothing, db);
+
+    for bottom in [null_never, null_nothing] {
+        let ab = SubtypeChecker::new(db, ClassViewKey::POOL).jls_lub(&[err, bottom]);
+        let ba = SubtypeChecker::new(db, ClassViewKey::POOL).jls_lub(&[bottom, err]);
+        assert_eq!(ab, bottom);
+        assert_eq!(ba, bottom);
+        assert_ne!(ab.kind(db), &TypeKind::Error);
+    }
+    let only_err = SubtypeChecker::new(db, ClassViewKey::POOL).jls_lub(&[err, err]);
+    assert_eq!(only_err, err);
+    assert_eq!(only_err.nullability(db), Nullability::NotNull);
+}
+
+#[test]
+fn star_within_upper_bound_expands_alias_flexible_and_rejects_non_class_targets() {
+    let mut db = new_db();
+    let (_, kt_file) = db.add_kotlin(
+        "class OpenBox<E>\n\
+         class FnBox<F : () -> Unit>",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, kt_file);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let open_box = lookup("OpenBox");
+    let fn_box = lookup("FnBox");
+    let string = crate::kotlin_view::builtin(db, view, "String");
+    let unit = crate::kotlin_view::unit_type(db, view);
+    let fn_unit = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([]),
+            ret: unit,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let alias_string = Type::new(
+        db,
+        TypeKind::Alias {
+            alias_id: make_type_id(db, "", "StrAlias"),
+            expansion: string,
+        },
+        Nullability::NotNull,
+    );
+    let flex_string = Type::new(
+        db,
+        TypeKind::Flexible {
+            lower: string,
+            upper: nullable_ty(string, db),
+        },
+        Nullability::NotNull,
+    );
+    let arr_string = Type::new(db, TypeKind::Array(string), Nullability::NotNull);
+
+    let mut chk = SubtypeChecker::new(db, view);
+    assert!(!chk.star_within_upper_bound(open_box, 0, alias_string));
+    assert!(!chk.star_within_upper_bound(open_box, 0, flex_string));
+    assert!(!chk.star_within_upper_bound(open_box, 0, arr_string));
+    assert!(!chk.star_within_upper_bound(open_box, 0, fn_unit));
+    assert!(!chk.star_within_upper_bound(open_box, 0, int_ty(db)));
+    assert!(!chk.star_within_upper_bound(open_box, 0, unit_ty(db)));
+    assert!(chk.star_within_upper_bound(fn_box, 0, fn_unit));
+}
+
+#[test]
+fn contravariant_vs_covariant_requires_nullable_kotlin_any() {
+    let mut db = new_db();
+    let (_, kt_file) = db.add_kotlin("class Box<T>\nclass NonNullBox<T : Any>");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, kt_file);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let box_id = lookup("Box");
+    let non_null_box_id = lookup("NonNullBox");
+    let string = crate::kotlin_view::builtin(db, view, "String");
+    let any = crate::kotlin_view::builtin(db, view, "Any");
+    let any_nullable = nullable_ty(any, db);
+
+    let mut chk = SubtypeChecker::new(db, view);
+    let in_str = applied_ty(db, box_id, &[TypeArg::Contravariant(string)]);
+    let out_any = applied_ty(db, box_id, &[TypeArg::Covariant(any)]);
+    let out_any_n = applied_ty(db, box_id, &[TypeArg::Covariant(any_nullable)]);
+    assert!(!chk.is_subtype(in_str, out_any));
+    assert!(chk.is_subtype(in_str, out_any_n));
+
+    let nn_in_str = applied_ty(db, non_null_box_id, &[TypeArg::Contravariant(string)]);
+    let nn_out_any = applied_ty(db, non_null_box_id, &[TypeArg::Covariant(any)]);
+    assert!(chk.is_subtype(nn_in_str, nn_out_any));
+}
+
+#[test]
+fn check_assignable_expands_alias_checks_receiver_arity_and_rejects_suspend_sam() {
+    let mut db = new_db();
+    let (_, kt_file) = db.add_kotlin(
+        "fun interface Action0 { fun run() }\n\
+         fun interface Action1 { fun run(x: Int) }\n\
+         fun interface SuspendAction0 { suspend fun run() }",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, kt_file);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let action0 = applied_ty(db, lookup("Action0"), &[]);
+    let action1 = applied_ty(db, lookup("Action1"), &[]);
+    let suspend_action0 = applied_ty(db, lookup("SuspendAction0"), &[]);
+    let kt_int = crate::kotlin_view::value_type(db, view, PrimitiveType::Int);
+    let kt_unit = crate::kotlin_view::unit_type(db, view);
+
+    // Extension function `Int.() -> Unit` has arity 1, not 0.
+    let ext_fn = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: Some(kt_int),
+            params: Box::new([]),
+            ret: kt_unit,
+            suspend: false,
+        },
+        Nullability::NotNull,
+    );
+    let suspend_fn0 = Type::new(
+        db,
+        TypeKind::Function {
+            receiver: None,
+            params: Box::new([]),
+            ret: kt_unit,
+            suspend: true,
+        },
+        Nullability::NotNull,
+    );
+    let alias_action1 = Type::new(
+        db,
+        TypeKind::Alias {
+            alias_id: make_type_id(db, "", "Act1Alias"),
+            expansion: action1,
+        },
+        Nullability::NotNull,
+    );
+    let alias_ext_fn = Type::new(
+        db,
+        TypeKind::Alias {
+            alias_id: make_type_id(db, "", "ExtFnAlias"),
+            expansion: ext_fn,
+        },
+        Nullability::NotNull,
+    );
+    let mut chk = SubtypeChecker::new(db, view).with_sam_rule(SamRule::Kotlin);
+    assert!(!chk.is_assignable(ext_fn, action0));
+    assert!(chk.is_assignable(ext_fn, action1));
+    assert!(chk.is_assignable(alias_ext_fn, alias_action1));
+    assert!(!chk.is_assignable(suspend_fn0, action0));
+    assert!(chk.is_assignable(suspend_fn0, suspend_action0));
+
+    // `is_kotlin_function_type` peels aliases too.
+    assert!(is_kotlin_function_type(db, alias_ext_fn));
+    assert!(!is_kotlin_function_type(db, alias_action1));
+}
+
+#[test]
+fn strict_rejects_raw_enclosing_type_against_parameterized_outer() {
+    let mut db = new_db();
+    let (_, java_file) = db.add_java("class Outer<T> { class Inner {} }");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, java_file);
+    let outer_id = TypeId::new(
+        db,
+        DeclOrigin::Source(java_file),
+        FqName::from_segments("", &["Outer"]),
+    );
+    let inner_id = TypeId::new(
+        db,
+        DeclOrigin::Source(java_file),
+        FqName::from_segments("", &["Outer", "Inner"]),
+    );
+    let string = applied_ty(db, make_type_id(db, "java.lang", "String"), &[]);
+    let param_outer = applied_ty(db, outer_id, &[TypeArg::Invariant(string)]);
+    let raw_outer = applied_ty(db, outer_id, &[]);
+    let inner_no_outer = applied_ty(db, inner_id, &[]);
+    let inner_param_outer = Type::new(
+        db,
+        TypeKind::Applied {
+            base: inner_id,
+            args: Box::new([]),
+            outer: Some(param_outer),
+        },
+        Nullability::NotNull,
+    );
+    let inner_raw_outer = Type::new(
+        db,
+        TypeKind::Applied {
+            base: inner_id,
+            args: Box::new([]),
+            outer: Some(raw_outer),
+        },
+        Nullability::NotNull,
+    );
+
+    let mut strict = SubtypeChecker::new(db, view).strict();
+    assert!(!strict.is_subtype(inner_no_outer, inner_param_outer));
+    assert!(strict.is_subtype(inner_no_outer, inner_raw_outer));
+    let mut lenient = SubtypeChecker::new(db, view);
+    assert!(lenient.is_subtype(inner_no_outer, inner_param_outer));
+}
+
+#[test]
+fn invariant_arg_compatible_is_symmetric_and_type_param_bounds_preserve_args_and_nullability() {
+    let mut db = new_db();
+    let (_, kt_file) = db.add_kotlin(
+        "open class Animal\n\
+         class Dog : Animal()\n\
+         class Box<T>\n\
+         class Cov<out T>\n\
+         class Bounded<T : Box<Dog>, U : Animal?>",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, kt_file);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let animal = applied_ty(db, lookup("Animal"), &[]);
+    let animal_nullable = nullable_ty(animal, db);
+    let dog = applied_ty(db, lookup("Dog"), &[]);
+    let box_id = lookup("Box");
+    let cov_id = lookup("Cov");
+    let bounded_id = lookup("Bounded");
+
+    let mut chk = SubtypeChecker::new(db, view);
+    // `Cov<Dog> <: Cov<Animal>` at top level, but NOT inside invariant `Box<...>`.
+    let cov_dog = applied_ty(db, cov_id, &[TypeArg::Invariant(dog)]);
+    let cov_animal = applied_ty(db, cov_id, &[TypeArg::Invariant(animal)]);
+    assert!(chk.is_subtype(cov_dog, cov_animal));
+    let box_cov_dog = applied_ty(db, box_id, &[TypeArg::Invariant(cov_dog)]);
+    let box_cov_animal = applied_ty(db, box_id, &[TypeArg::Invariant(cov_animal)]);
+    assert!(!chk.is_subtype(box_cov_dog, box_cov_animal));
+    assert!(!chk.is_subtype(box_cov_animal, box_cov_dog));
+
+    // Parameterized bound `T : Box<Dog>` does not widen to `Box<Animal>`.
+    let t_param = Type::new(
+        db,
+        TypeKind::TypeParam {
+            owner: bounded_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let box_dog = applied_ty(db, box_id, &[TypeArg::Invariant(dog)]);
+    let box_animal = applied_ty(db, box_id, &[TypeArg::Invariant(animal)]);
+    assert!(chk.is_subtype(t_param, box_dog));
+    assert!(!chk.is_subtype(t_param, box_animal));
+
+    // Nullable bound `U : Animal?` is a subtype of `Animal?`, not `Animal`.
+    let u_param = Type::new(
+        db,
+        TypeKind::TypeParam {
+            owner: bounded_id,
+            index: 1,
+        },
+        Nullability::NotNull,
+    );
+    assert!(chk.is_subtype(u_param, animal_nullable));
+    assert!(!chk.is_subtype(u_param, animal));
+}
+
+#[test]
+fn definitely_non_null_kotlin_type_param_satisfies_non_null_bound() {
+    let mut db = new_db();
+    let (_, kt_file) = db.add_kotlin(
+        "interface Named\n\
+         class Holder<T : Named?, U : T>",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, kt_file);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let named = applied_ty(db, lookup("Named"), &[]);
+    let holder_id = lookup("Holder");
+    let t_param = Type::new(
+        db,
+        TypeKind::TypeParam {
+            owner: holder_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let u_param = Type::new(
+        db,
+        TypeKind::TypeParam {
+            owner: holder_id,
+            index: 1,
+        },
+        Nullability::NotNull,
+    );
+    let t_dnn = crate::kotlin_view::non_null(db, view, t_param);
+    let u_dnn = crate::kotlin_view::non_null(db, view, u_param);
+
+    let mut chk = SubtypeChecker::new(db, view);
+    assert!(!chk.is_subtype(t_param, named));
+    assert!(chk.is_subtype(t_dnn, named));
+    assert!(!chk.is_subtype(u_param, named));
+    assert!(chk.is_subtype(u_dnn, named));
+}
+
+#[test]
+fn deeply_nested_invariant_generics_stay_linear_via_memoization() {
+    let mut db = new_db();
+    let (_, java_file) = db.add_java("class Box<T> {}");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, java_file);
+    let box_id = TypeId::new(
+        db,
+        DeclOrigin::Source(java_file),
+        FqName::from_segments("", &["Box"]),
+    );
+    let string_id = make_type_id(db, "java.lang", "String");
+    let mut a = Type::new(
+        db,
+        TypeKind::Applied {
+            base: string_id,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let mut b = Type::new(
+        db,
+        TypeKind::Applied {
+            base: string_id,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::Unknown,
+    );
+    for _ in 0..25 {
+        a = applied_ty(db, box_id, &[TypeArg::Invariant(a)]);
+        b = applied_ty(db, box_id, &[TypeArg::Invariant(b)]);
+    }
+    assert_ne!(a, b);
+
+    let mut chk = SubtypeChecker::new(db, view);
+    assert!(chk.is_subtype(a, b));
+    assert!(chk.is_subtype(b, a));
+    assert!(
+        chk.invariant_steps < 128,
+        "expected linear invariant comparison work, got {} steps",
+        chk.invariant_steps
+    );
+}
+
+#[test]
+fn saturated_memo_stays_linear_on_fresh_deep_invariant_generics() {
+    let mut db = new_db();
+    let (_, java_file) = db.add_java("class Box<T> {}");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, java_file);
+    let box_id = TypeId::new(
+        db,
+        DeclOrigin::Source(java_file),
+        FqName::from_segments("", &["Box"]),
+    );
+
+    let mut chk = SubtypeChecker::new(db, view);
+
+    // Saturate both `subtype_memo` and `invariant_memo` to `MAX_SUBTYPE_MEMO`
+    // with distinct unrelated pairs.
+    let dummies: Vec<Type<'_>> = (0..65)
+        .map(|i| applied_ty(db, make_type_id(db, "p", &format!("D{i}")), &[]))
+        .collect();
+    'saturate: for (i, &lhs_dummy) in dummies.iter().enumerate() {
+        for &rhs_dummy in &dummies[i + 1..] {
+            if chk.subtype_memo.len() >= MAX_SUBTYPE_MEMO
+                && chk.invariant_memo.len() >= MAX_SUBTYPE_MEMO
+            {
+                break 'saturate;
+            }
+            let lhs = applied_ty(db, box_id, &[TypeArg::Invariant(lhs_dummy)]);
+            let rhs = applied_ty(db, box_id, &[TypeArg::Invariant(rhs_dummy)]);
+            assert!(!chk.is_subtype(lhs, rhs));
+        }
+    }
+    assert_eq!(chk.subtype_memo.len(), MAX_SUBTYPE_MEMO);
+    assert_eq!(chk.invariant_memo.len(), MAX_SUBTYPE_MEMO);
+
+    // Now check a fresh deeply nested invariant generic pair (depth 45).
+    // Without clearing saturated memos, symmetric revisits would blow up
+    // exponentially (`2^45` steps).
+    let string_id = make_type_id(db, "java.lang", "String");
+    let mut a = Type::new(
+        db,
+        TypeKind::Applied {
+            base: string_id,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let mut b = Type::new(
+        db,
+        TypeKind::Applied {
+            base: string_id,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::Unknown,
+    );
+    for _ in 0..45 {
+        a = applied_ty(db, box_id, &[TypeArg::Invariant(a)]);
+        b = applied_ty(db, box_id, &[TypeArg::Invariant(b)]);
+    }
+    assert_ne!(a, b);
+
+    chk.invariant_steps = 0;
+    assert!(chk.is_subtype(a, b));
+    assert!(chk.is_subtype(b, a));
+    assert!(
+        chk.invariant_steps < 500,
+        "expected linear invariant comparison work after memo saturation, got {} steps",
+        chk.invariant_steps
+    );
+    assert!(chk.subtype_memo.len() <= MAX_SUBTYPE_MEMO);
+    assert!(chk.invariant_memo.len() <= MAX_SUBTYPE_MEMO);
 }

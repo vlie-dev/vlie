@@ -131,6 +131,13 @@ fn match_base_reflection<'db>(
     if candidate.type_params.is_some() {
         return None;
     }
+    if let Some((ext_recv, bound_recv)) = candidate.extension_receiver.zip(candidate.bound_receiver)
+        && is_concrete_type(ctx, bound_recv)
+        && !ext_recv.has_error(db)
+        && !target_checker(ctx).is_assignable(bound_recv, ext_recv)
+    {
+        return None;
+    }
     let params = standalone_params(ctx, &candidate);
     let ret = candidate.ret.probe();
     if !reflection_type_fits(ctx, &candidate, &params, ret, candidate.suspend, expected) {
@@ -163,7 +170,6 @@ fn align_receiver<'a, 'db>(
         let (&first, rest) = exp_params.split_first()?;
         if is_concrete_type(ctx, first)
             && !recv_ty.has_error(db)
-            && candidate.extension_receiver.is_none()
             && !target_checker(ctx).is_assignable(first, recv_ty)
         {
             return None;
@@ -214,28 +220,45 @@ fn match_aligned<'db>(
                 pairs.push((formal, given));
             }
         }
-        let return_target = expected.ret.and_then(|exp_ret| {
-            let concrete_ret = is_concrete_type(ctx, exp_ret);
-            let coerce_unit = crate::kotlin_view::is_unit(db, ctx.view, exp_ret)
-                && !expected.kind.is_reflection();
-            (concrete_ret && !coerce_unit).then_some((ret, exp_ret))
+        let coerce_unit = expected.ret.is_some_and(|exp_ret| {
+            is_concrete_type(ctx, exp_ret)
+                && crate::kotlin_view::is_unit(db, ctx.view, exp_ret)
+                && !expected.kind.is_reflection()
         });
-        let sol = super::super::solve::solve(
-            ctx,
-            &super::super::solve::Problem {
-                call: None,
-                owner: own.owner,
-                declared_bounds: own.bounds.clone(),
-                pairs,
-                return_target,
-                recorded: Vec::new(),
-                exact: Vec::new(),
-                mode: crate::infer::CompletionMode::Kotlin(
-                    crate::infer::KotlinCompletionMode::Full,
-                ),
-                exceptions: Default::default(),
-            },
-        );
+        let return_target = expected
+            .ret
+            .filter(|&exp_ret| is_concrete_type(ctx, exp_ret))
+            .map(|exp_ret| (ret, exp_ret));
+        let solve_with = |pairs: Vec<(Type<'db>, Type<'db>)>,
+                          return_target: Option<(Type<'db>, Type<'db>)>| {
+            super::super::solve::solve(
+                ctx,
+                &super::super::solve::Problem {
+                    call: None,
+                    owner: own.owner,
+                    declared_bounds: own.bounds.clone(),
+                    pairs,
+                    return_target,
+                    recorded: Vec::new(),
+                    exact: Vec::new(),
+                    mode: crate::infer::CompletionMode::Kotlin(
+                        crate::infer::KotlinCompletionMode::Full,
+                    ),
+                    exceptions: Default::default(),
+                },
+            )
+        };
+        let sol = if coerce_unit {
+            let first = solve_with(pairs.clone(), return_target);
+            if first.inconsistent {
+                adapted = true;
+                solve_with(pairs, None)
+            } else {
+                first
+            }
+        } else {
+            solve_with(pairs, return_target)
+        };
         if sol.inconsistent {
             return None;
         }
@@ -254,17 +277,24 @@ fn match_aligned<'db>(
             return None;
         }
         for (&given, &formal) in rest.iter().zip(&paired_formals) {
-            if is_concrete_type(ctx, given) && !formal.has_error(db) {
-                if !checker.is_assignable(given, formal) {
-                    return None;
-                }
-                if super::super::call::type_contains_any_postponed(ctx, formal) {
-                    let mut bounds = Vec::new();
-                    super::super::call::extract_postponed_bindings(ctx, formal, given, &mut bounds);
-                    if !ctx.pcla.receiver_fits(db, &bounds) {
-                        return None;
-                    }
-                }
+            if is_concrete_type(ctx, given)
+                && !formal.has_error(db)
+                && !checker.is_assignable(given, formal)
+            {
+                return None;
+            }
+        }
+    }
+
+    for (&given, &formal) in rest.iter().zip(&paired_formals) {
+        if is_concrete_type(ctx, given)
+            && !formal.has_error(db)
+            && super::super::call::type_contains_any_postponed(ctx, formal)
+        {
+            let mut bounds = Vec::new();
+            super::super::call::extract_postponed_bindings(ctx, formal, given, &mut bounds);
+            if !ctx.pcla.receiver_fits(db, &bounds) {
+                return None;
             }
         }
     }
@@ -355,7 +385,7 @@ fn reflection_type_fits<'db>(
     target_checker(ctx).is_assignable(reflected, target_ty)
 }
 
-pub(super) fn reflected_class_for<'db>(
+fn reflected_class_for<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &RefCandidate<'db>,
     params: &[Type<'db>],
@@ -401,7 +431,9 @@ fn align_params<'db>(
     let meta = candidate.param_meta.as_deref();
     let has_default = |i: usize| meta.and_then(|m| m.get(i)).is_some_and(|p| p.has_default);
 
-    let Some(v_idx) = vararg_index(candidate) else {
+    let Some((v_idx, &vararg_formal)) =
+        vararg_index(candidate).and_then(|i| vp.get(i).map(|t| (i, t)))
+    else {
         if rest.len() <= vp.len() && (rest.len()..vp.len()).all(has_default) {
             let omitted = vp.len() - rest.len();
             out.push(AlignedParams {
@@ -413,7 +445,7 @@ fn align_params<'db>(
         return out;
     };
 
-    let (elem, array_ty) = vararg_elem_and_array(ctx, vp[v_idx], candidate.vararg_is_element);
+    let (elem, array_ty) = vararg_elem_and_array(ctx, vararg_formal, candidate.vararg_is_element);
 
     // Alignment 1: declared signature with `vararg` slot as its Kotlin array
     // type (handles non-trailing `vararg` with required or defaulted trailing
@@ -470,6 +502,7 @@ fn vararg_index(candidate: &RefCandidate<'_>) -> Option<usize> {
         .param_meta
         .as_deref()
         .and_then(|m| m.iter().position(|p| p.is_vararg))
+        .filter(|&i| i < candidate.value_params.len())
         .or_else(|| {
             candidate
                 .varargs
@@ -549,11 +582,14 @@ fn at_least_as_specific<'db>(
     if a.params.len() != b.params.len() {
         return false;
     }
-    let mut rigid =
-        rustc_hash::FxHashSet::clone(crate::walk::resolve::rigid_type_param_owners(ctx));
-    if let Some(own) = &a.candidate.type_params {
-        rigid.insert(own.owner);
-    }
+    let base_rigid = crate::walk::resolve::rigid_type_param_owners(ctx);
+    let rigid = if let Some(own) = &a.candidate.type_params {
+        let mut cloned = rustc_hash::FxHashSet::clone(base_rigid);
+        cloned.insert(own.owner);
+        std::sync::Arc::new(cloned)
+    } else {
+        std::sync::Arc::clone(base_rigid)
+    };
     let mut checker = SubtypeChecker::with_rigid(ctx.db, ctx.view, rigid);
     // The written qualifier supplies the reference's first parameter, but
     // the declarations' extension receivers still compete in specificity.
@@ -720,5 +756,185 @@ mod tests {
         assert!(!kind_fits_target(fn_kind, &k_mut_prop));
         assert!(!kind_fits_target(val_prop, &k_mut_prop));
         assert!(kind_fits_target(var_prop, &k_mut_prop));
+    }
+
+    #[test]
+    fn unbound_extension_ref_rejects_unrelated_first_param() {
+        let (mut ok_db, ok_sf) = vlie_salsa::TestDb::single_kotlin(
+            "open class Base\n\
+             class SubA : Base\n\
+             class SubB : Base\n\
+             fun Base.ext(): SubA = SubA()\n\
+             fun use() { val f: (SubA) -> SubA = SubA::ext }",
+        );
+        ok_db.seal_workspace();
+        let ok_diags = crate::type_diagnostics(ok_db.db(), ok_sf);
+        assert!(
+            ok_diags.is_empty(),
+            "expected no diagnostics, got {ok_diags:?}"
+        );
+
+        let (mut bad_db, bad_sf) = vlie_salsa::TestDb::single_kotlin(
+            "open class Base\n\
+             class SubA : Base\n\
+             class SubB : Base\n\
+             fun Base.ext(): SubA = SubA()\n\
+             fun use() { val f: (SubB) -> SubA = SubA::ext }",
+        );
+        bad_db.seal_workspace();
+        let bad_diags = crate::type_diagnostics(bad_db.db(), bad_sf);
+        assert!(
+            bad_diags
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KTypeMismatch),
+            "expected SubA::ext to reject (SubB) -> SubA, got {bad_diags:?}"
+        );
+    }
+
+    #[test]
+    fn unparameterized_list_member_ref_rejects_nullable_receiver() {
+        let (mut ok_db, ok_sf) = vlie_salsa::TestDb::single_kotlin(
+            "class Item\n\
+             class Size\n\
+             interface BoxList<out E> { val size: Size }\n\
+             fun use() { val f: (BoxList<Item>) -> Size = BoxList::size }",
+        );
+        ok_db.seal_workspace();
+        let ok_diags = crate::type_diagnostics(ok_db.db(), ok_sf);
+        assert!(
+            ok_diags.is_empty(),
+            "expected no diagnostics, got {ok_diags:?}"
+        );
+
+        let (mut bad_db, bad_sf) = vlie_salsa::TestDb::single_kotlin(
+            "class Item\n\
+             class Size\n\
+             interface BoxList<out E> { val size: Size }\n\
+             fun use() { val f: (BoxList<Item>?) -> Size = BoxList::size }",
+        );
+        bad_db.seal_workspace();
+        let bad_diags = crate::type_diagnostics(bad_db.db(), bad_sf);
+        assert!(
+            bad_diags
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KTypeMismatch),
+            "expected BoxList::size to reject (BoxList<Item>?) -> Size, got {bad_diags:?}"
+        );
+    }
+
+    #[test]
+    fn bound_nullable_receiver_prefers_nullable_extension() {
+        let (mut ok_db, ok_sf) = vlie_salsa::TestDb::single_kotlin(
+            "class Target\n\
+             class ResA\n\
+             class ResB\n\
+             fun Target?.ext(): ResA = ResA()\n\
+             fun Target.ext(): ResB = ResB()\n\
+             fun use(s: Target?) { val f: () -> ResA = s::ext }",
+        );
+        ok_db.seal_workspace();
+        let ok_diags = crate::type_diagnostics(ok_db.db(), ok_sf);
+        assert!(
+            ok_diags.is_empty(),
+            "expected no diagnostics, got {ok_diags:?}"
+        );
+
+        let (mut bad_db, bad_sf) = vlie_salsa::TestDb::single_kotlin(
+            "class Target\n\
+             class ResA\n\
+             class ResB\n\
+             fun Target?.ext(): ResA = ResA()\n\
+             fun Target.ext(): ResB = ResB()\n\
+             fun use(s: Target?) { val f: () -> ResB = s::ext }",
+        );
+        bad_db.seal_workspace();
+        let bad_diags = crate::type_diagnostics(bad_db.db(), bad_sf);
+        assert!(
+            bad_diags.iter().any(|d| matches!(
+                d.kind,
+                vlie_common::DiagnosticKind::KTypeMismatch
+                    | vlie_common::DiagnosticKind::KInapplicableCandidate
+            )),
+            "expected nullable s::ext to reject () -> ResB (resolving only Target?.ext), got {bad_diags:?}"
+        );
+    }
+
+    #[test]
+    fn annotation_class_with_same_named_function_resolves_callable_candidate() {
+        let (mut ok_db, ok_sf) = vlie_salsa::TestDb::single_kotlin(
+            "annotation class Foo\n\
+             fun Foo(): Int = 1\n\
+             fun use(): Int { val f: () -> Int = ::Foo; return f() }",
+        );
+        ok_db.seal_workspace();
+        let ok_diags = crate::type_diagnostics(ok_db.db(), ok_sf);
+        assert!(
+            ok_diags.is_empty(),
+            "expected ::Foo to resolve fun Foo() without K06012, got {ok_diags:?}"
+        );
+
+        let (mut bad_db, bad_sf) = vlie_salsa::TestDb::single_kotlin(
+            "annotation class Ann\n\
+             class Outer { annotation class NestedAnn }\n\
+             fun use() { val a = ::Ann; val b = Outer::NestedAnn }",
+        );
+        bad_db.seal_workspace();
+        let k06012_count = crate::type_diagnostics(bad_db.db(), bad_sf)
+            .iter()
+            .filter(|d| d.kind == vlie_common::DiagnosticKind::KCallableReferenceLhsNotAClass)
+            .count();
+        assert_eq!(k06012_count, 2);
+    }
+
+    #[test]
+    fn generic_producer_ref_targeting_unit_infers_cleanly() {
+        let (mut tdb, sf) = vlie_salsa::TestDb::single_kotlin(
+            "fun <T> make(): T = make()\n\
+             fun <T> id(x: T): T = x\n\
+             fun use() {\n\
+                 val f: () -> Unit = ::make\n\
+                 val g: (Int) -> Unit = ::id\n\
+             }",
+        );
+        tdb.seal_workspace();
+        let db = tdb.db();
+        let func = vlie_hir::FunctionLoc::of_member(
+            db,
+            sf.file_id(db),
+            vlie_def::ItemLoc::top_level(2),
+            0,
+        );
+        let bwsm = vlie_hir::function_body(db, func);
+        let fim = vlie_resolve::import_map::file_import_map(db, sf);
+        let mut ctx = InferenceContext::new(db, func, bwsm, fim);
+        super::super::super::entry::walk_body(&mut ctx);
+        assert!(
+            ctx.in_progress.diagnostics.is_empty(),
+            "expected no diagnostics, got {:?}",
+            ctx.in_progress.diagnostics
+        );
+
+        let mut make_adapted = None;
+        let mut id_adapted = None;
+        for (id, expr) in ctx.bwsm.body.exprs.iter() {
+            if let vlie_hir::Expr::MethodRef { method_name, .. } = expr {
+                let meta = ctx.kotlin_callable_refs.get(&id).copied();
+                match method_name.as_str() {
+                    "make" => make_adapted = meta.map(|m| m.adapted),
+                    "id" => id_adapted = meta.map(|m| m.adapted),
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(
+            make_adapted,
+            Some(false),
+            "::make targeting () -> Unit should infer T = Unit without Unit coercion"
+        );
+        assert_eq!(
+            id_adapted,
+            Some(true),
+            "::id targeting (Int) -> Unit should retry without return_target and adapt to Unit"
+        );
     }
 }

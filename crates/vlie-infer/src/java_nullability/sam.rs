@@ -151,7 +151,7 @@ fn check_sam_constructor_flexibility<'db>(
     let Some((_, expected_ret)) = crate::walk::extract_sam_signature(target, ctx) else {
         return false;
     };
-    if expected_ret.has_error(db)
+    if crate::infer::contains_unresolved_type(db, expected_ret)
         || crate::kotlin_view::is_unit(db, ctx.view, expected_ret)
         || crate::kotlin_view::holds_null(db, ctx.view, expected_ret)
     {
@@ -165,20 +165,24 @@ fn check_sam_constructor_flexibility<'db>(
     let platform_ret = expected_ret.with_platform_occurrence(db);
     let expected_ret = crate::kotlin_view::non_null(db, ctx.view, expected_ret);
     let mut returned = Vec::new();
-    collect_lambda_returned_exprs(&ctx.bwsm, body, &mut returned);
+    collect_lambda_returned_exprs(ctx, *lambda_expr, body, &mut returned);
     let prohibit = versions.kotlin_feature_enabled(
         "ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces",
     );
-    let report = prohibit
-        || (versions.kotlinc_has(KotlincChange::SamConstructorResult)
-            && ctx.check_enabled(DiagnosticKind::KTypeMismatchWhenFlexibilityChanges));
+    let report_kind = if prohibit {
+        DiagnosticKind::KNullabilityMismatch
+    } else {
+        DiagnosticKind::KTypeMismatchWhenFlexibilityChanges
+    };
+    let report = (prohibit || versions.kotlinc_has(KotlincChange::SamConstructorResult))
+        && ctx.check_enabled(report_kind);
     let mut mismatch = false;
     for ret_expr in returned {
         crate::walk::settle_for_target(ctx, ret_expr, platform_ret);
         let InferTy::Resolved(actual) = ctx.table.shallow_resolve(ctx.expr_ty(ret_expr)) else {
             continue;
         };
-        if actual.has_error(db) {
+        if crate::infer::contains_unresolved_type(db, actual) {
             continue;
         }
         // An unannotated Java result may be used at its non-null platform
@@ -207,16 +211,9 @@ fn check_sam_constructor_flexibility<'db>(
         let printer = ctx.type_printer();
         let actual_str = printer.display_type(actual);
         let expected_str = printer.display_type(expected_ret);
-        let kind = if prohibit {
-            DiagnosticKind::KNullabilityMismatch
-        } else {
-            vlie_common::counters::record_check(
-                DiagnosticKind::KTypeMismatchWhenFlexibilityChanges,
-            );
-            DiagnosticKind::KTypeMismatchWhenFlexibilityChanges
-        };
+        vlie_common::counters::record_check(report_kind);
         ctx.in_progress.diagnostics.push(Diagnostic::with_args(
-            kind,
+            report_kind,
             range,
             [SmolStr::new(&actual_str), SmolStr::new(&expected_str)],
         ));
@@ -224,48 +221,111 @@ fn check_sam_constructor_flexibility<'db>(
     mismatch
 }
 
-/// Collect tail and labeled `return` value expressions of a lambda body
-/// without recursing into nested lambdas.
+/// Collect tail and labeled `return` value expressions of `lambda`'s body
+/// without recursing into nested lambdas, ignoring non-local returns targeting
+/// an outer callable. Children are pushed onto the work stack in reverse so
+/// returned expressions stay in source order.
 pub(crate) fn collect_lambda_returned_exprs<'db>(
-    bwsm: &vlie_hir::BodyWithSourceMap<'db>,
+    ctx: &InferenceContext<'db>,
+    lambda: ExprId<'db>,
     root: ExprId<'db>,
     out: &mut Vec<ExprId<'db>>,
 ) {
+    let bwsm = &ctx.bwsm;
     let body = &bwsm.body;
+    let scope = bwsm.kotlin_return_scope(lambda, ctx.implicit_lambda_labels.get(&lambda));
     let mut stack = vec![(root, true)];
     while let Some((expr, is_tail)) = stack.pop() {
         match &body.exprs[expr] {
             Expr::Block { stmts, tail, .. } => {
-                for &stmt_id in stmts {
-                    if let vlie_hir::Stmt::Expr(e) = &body.stmts[stmt_id] {
-                        stack.push((*e, false));
-                    }
-                }
                 if let Some(t) = tail {
                     stack.push((*t, is_tail));
                 }
+                for &stmt_id in stmts.iter().rev() {
+                    match &body.stmts[stmt_id] {
+                        vlie_hir::Stmt::Expr(e) => stack.push((*e, false)),
+                        vlie_hir::Stmt::Let {
+                            initializer,
+                            delegate,
+                            ..
+                        } => {
+                            if let Some(d) = delegate {
+                                stack.push((*d, false));
+                            }
+                            if let Some(init) = initializer {
+                                stack.push((*init, false));
+                            }
+                        }
+                    }
+                }
             }
             Expr::If {
+                condition,
                 then_branch,
                 else_branch,
-                ..
             } => {
-                stack.push((*then_branch, is_tail));
                 if let Some(el) = else_branch {
                     stack.push((*el, is_tail));
                 }
+                stack.push((*then_branch, is_tail));
+                stack.push((*condition, false));
             }
-            Expr::Match { arms, .. } => {
-                for arm in arms {
-                    stack.push((arm.body, is_tail));
-                }
-            }
-            Expr::Return {
-                value: Some(v),
-                target,
+            Expr::Match {
+                scrutinee, arms, ..
             } => {
-                if target.is_some() || bwsm.source_map.unresolved_jump_label(&expr).is_some() {
+                for arm in arms.iter().rev() {
+                    stack.push((arm.body, is_tail));
+                    if let Some(guard) = arm.guard {
+                        stack.push((guard, false));
+                    }
+                }
+                stack.push((*scrutinee, false));
+            }
+            Expr::Try {
+                body: try_body,
+                catches,
+                finally,
+                ..
+            } => {
+                if is_tail {
+                    out.push(expr);
+                }
+                if let Some(fin) = finally {
+                    stack.push((*fin, false));
+                }
+                for catch in catches.iter().rev() {
+                    stack.push((catch.body, false));
+                }
+                stack.push((*try_body, false));
+            }
+            Expr::Elvis {
+                expr: lhs,
+                fallback,
+            } => {
+                if is_tail {
+                    out.push(expr);
+                }
+                stack.push((*fallback, false));
+                stack.push((*lhs, false));
+            }
+            Expr::Loop {
+                body: loop_body,
+                step,
+                ..
+            } => {
+                if let Some(s) = step {
+                    stack.push((*s, false));
+                }
+                stack.push((*loop_body, false));
+            }
+            Expr::Annotated { expr: inner, .. } => {
+                stack.push((*inner, is_tail));
+            }
+            Expr::Return { value: Some(v), .. } => {
+                if bwsm.returned_scope(expr, std::iter::once(&scope)).is_some() {
                     out.push(*v);
+                } else {
+                    stack.push((*v, false));
                 }
             }
             Expr::Lambda { .. } => {
