@@ -17,6 +17,7 @@ mod flight;
 mod freshness;
 mod gradle;
 mod hashes;
+mod input_hash;
 mod inputs;
 mod inspection;
 mod jdk;
@@ -53,6 +54,7 @@ pub use first::needs_first_sync;
 pub use freshness::{Freshness, check_model, model_freshness, stale_anchors};
 pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::{collect_build_file_hashes, is_build_input, referenced_build_inputs};
+pub use input_hash::{BuildInput, InputChange, hash_build_input};
 pub use inspection::{
     Launcher, LauncherInspection, ModelInspection, inspect_launcher, inspect_model,
     needs_automatic_sync,

@@ -86,7 +86,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Partially implemented                                                                                                                                                                                                                         |
-| Owning crate         | `vlie-project` (`detector.rs`, `convention.rs`, `resolve.rs`, `repo_group.rs`, `cache_identity.rs`, `trust.rs`, `wrapper.rs`, `sync/{mod,config,options,tool,hashes,freshness,build_inputs,inputs,run,gradle,maven,bazel,nested,capture}.rs`) |
+| Owning crate         | `vlie-project` (`detector.rs`, `convention.rs`, `resolve.rs`, `repo_group.rs`, `cache_identity.rs`, `trust.rs`, `wrapper.rs`, `sync/{mod,config,options,tool,hashes,input_hash,freshness,build_inputs,inputs,run,gradle,maven,bazel,nested,capture}.rs`, `regular_file.rs`) |
 | Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-def`, `vlie-analysis`                                                                                                                                                                                   |
 
 ## Scope
@@ -417,9 +417,24 @@ repository cannot trust itself (REQ-0756, REQ-0758):
 
 ### Build-file hashes, sync locking, and pre-answer staleness check (`sync/hashes.rs`, `sync/freshness.rs`, `sync/inputs.rs`, `sync/run.rs`, `sync/flight.rs`, `sync/mod.rs`)
 
+`hash_build_input` (`sync/input_hash.rs`) streams the raw bytes of one
+build input through an 8 KiB buffer, following links, and returns a
+`BuildInput`: `Regular` with its digest, `Missing` (also where a file
+takes the place of a parent directory), `NotRegular` for a directory,
+FIFO, socket or device, which is never read, or `Unreadable` when the
+path can't be opened or read to its end. The file is opened without
+blocking and its type is checked on the open handle (`regular_file.rs`),
+so a special file that replaces a build input after an earlier look is
+refused. `BuildInput::change_since` compares the result with a recorded
+digest and returns `Unchanged`, `Created`, `Changed`, `Deleted`,
+`Unreadable` or `NotRegular`. The text reads that follow references and
+the read of the `[sync]` settings open their files the same way.
+
 `collect_build_file_hashes` computes deterministic 64-bit xxHash3 hex
 digests (`{:016x}`). Keys use the canonical file path with `/`
-separators, relative to the workspace for files inside it. The walk
+separators, relative to the workspace for files inside it. Only a
+`Regular` input has a digest, so a recorded file that is deleted,
+unreadable or no longer a regular file is a change. The walk
 follows links to individual build files without descending into linked
 directories. Explicit references resolve through the filesystem, so a
 parent component after a directory link names the parent of the link

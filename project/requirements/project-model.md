@@ -284,13 +284,14 @@ later or a `JAVA_HOME` setting.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/staleness.rs,
   crates/vlie-lsp/src/watch.rs,
   crates/vlie-project/tests/it/freshness.rs,
   crates/vlie-project/tests/it/bazel_sync.rs, tests/it/trust_cli.rs,
   crates/vlie-project/src/sync/hashes/tests.rs,
+  crates/vlie-project/src/sync/input_hash/tests.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 When a build file changes after the last sync or a model lacks current

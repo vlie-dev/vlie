@@ -19,8 +19,6 @@ mod names;
 mod references;
 
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
@@ -30,6 +28,7 @@ use crate::trust::strip_verbatim_prefix;
 
 use super::build_inputs::{BuildInputs, resolved};
 use super::config::ProjectConfig;
+use super::input_hash::{BuildInput, hash_build_input};
 use super::model_file::PROJECT_CONFIG_PATH;
 
 pub use names::is_build_input;
@@ -37,9 +36,6 @@ pub(super) use names::{BUILD_INPUT_PATTERNS, Place};
 use names::{is_gradle_script, is_named_input, is_settings_gradle, module_files};
 use references::{NamedPoms, is_known_path, pom_at, resolve_against, resolve_gradle_path};
 pub(super) use references::{element_text, maven_base, maven_option_files, parse_xml, read_text};
-
-/// Read buffer size when streaming build files into xxHash3.
-const HASH_BUFFER_BYTES: usize = 8_192;
 
 /// Compute deterministic 64-bit xxHash3 digests (`{:016x}`) for every build
 /// file under `root` (and any referenced parent POM, included build, version
@@ -338,8 +334,18 @@ impl BuildFileCollector {
         let Ok(canonical) = path.canonicalize().map(|p| strip_verbatim_prefix(&p)) else {
             return;
         };
-        if !canonical.is_file() {
-            return;
+        if !self.visited_files.contains(&canonical) {
+            match hash_build_input(&canonical) {
+                BuildInput::Regular(digest) => {
+                    let key = self.format_key(&canonical);
+                    self.hashes.insert(key, digest);
+                }
+                // A sync can't record what it can't read, so a recorded
+                // file that became unreadable is a change.
+                BuildInput::Unreadable => {}
+                BuildInput::Missing | BuildInput::NotRegular => return,
+            }
+            self.visited_files.insert(canonical.clone());
         }
         let name = path
             .file_name()
@@ -348,13 +354,6 @@ impl BuildFileCollector {
         // A link is an input under its own path too.
         self.inputs.add_file(path.to_path_buf());
         self.inputs.add_file(canonical.clone());
-        if self.visited_files.insert(canonical.clone()) {
-            let Ok(digest) = hash_file_xxh3(&canonical) else {
-                return;
-            };
-            let key = self.format_key(&canonical);
-            self.hashes.insert(key, digest);
-        }
         // A POM can have any filename and may already be hashed as another
         // input. Follow what it names once, even in a cycle.
         let linking = match origin {
@@ -572,21 +571,6 @@ pub fn referenced_build_inputs<'a>(
         .iter()
         .filter_map(|file| file.strip_prefix(&root).ok().map(Path::to_path_buf))
         .collect()
-}
-
-fn hash_file_xxh3(path: &Path) -> std::io::Result<String> {
-    let file = File::open(path)?;
-    let mut reader = BufReader::new(file);
-    let mut buffer = [0u8; HASH_BUFFER_BYTES];
-    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-    loop {
-        let read = reader.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(format!("{:016x}", hasher.digest()))
 }
 
 #[cfg(test)]

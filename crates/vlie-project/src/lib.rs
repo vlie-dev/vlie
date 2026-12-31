@@ -62,6 +62,7 @@ pub mod convention;
 pub mod detector;
 pub mod format;
 pub mod path_map;
+mod regular_file;
 mod repo_group;
 pub mod resolve;
 pub mod sync;
@@ -97,6 +98,7 @@ pub use resolve::{
     resolve_classpath,
 };
 pub use sync::{
+    BuildInput, InputChange, hash_build_input,
     BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
     CompilationReference, CompilerOutput, DownloadFailure, DownloadFailureKind, EnvironmentError,
     EnvironmentImport, FailedBuild, Freshness, JavaModulePlacement, MODEL_FEATURES,
