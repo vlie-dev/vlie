@@ -884,7 +884,12 @@ mod tests {
             "entries": [{"match": {"prefix": "kotlin/compiler/testData/"}, "suppress": ["diagnostics"], "reason": "test"}]
         }"#,
         );
-        assert!(suppresses(&al, "kotlin/compiler/testData/foo.kt", None, None));
+        assert!(suppresses(
+            &al,
+            "kotlin/compiler/testData/foo.kt",
+            None,
+            None
+        ));
         assert!(!suppresses(&al, "kotlin/other/foo.kt", None, None));
     }
 

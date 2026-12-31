@@ -38,8 +38,8 @@ pub(crate) fn archive_entries(path: &Path, suffix: &str) -> Vec<(String, Vec<u8>
 /// An archive that stores `entries` as they are.
 pub(crate) fn stored(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     for (name, bytes) in entries {
         archive.start_file(*name, options).unwrap();
         archive.write_all(bytes).unwrap();

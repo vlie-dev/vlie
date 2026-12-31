@@ -78,7 +78,11 @@ fn mismatches(report: &StoredReport) -> usize {
         + totals.read_errors
         + totals.hir_unexpected_missing
         + totals.hir_arena_violations
-        + report.projects.iter().filter(|p| is_false_positive(p)).count()
+        + report
+            .projects
+            .iter()
+            .filter(|p| is_false_positive(p))
+            .count()
 }
 
 fn is_false_positive(project: &StoredProject) -> bool {
@@ -318,7 +322,10 @@ mod tests {
 
     #[test]
     fn a_passing_baseline_unit_missing_from_the_candidate_fails() {
-        let c = compare_reports(&with_units(&["a"], &["b", "c"]), &with_units(&[], &["a", "b"]));
+        let c = compare_reports(
+            &with_units(&["a"], &["b", "c"]),
+            &with_units(&[], &["a", "b"]),
+        );
         assert_eq!(c.missing, [("java/P.java".to_string(), "c".to_string())]);
         assert!(c.verdict().is_err());
     }
@@ -342,7 +349,11 @@ mod tests {
     #[test]
     fn a_repaired_project_level_failure_is_not_missing() {
         let project = |hir: u32, skipped: &str| {
-            let units = if skipped == "null" { unit("u", false) } else { String::new() };
+            let units = if skipped == "null" {
+                unit("u", false)
+            } else {
+                String::new()
+            };
             format!(
                 r#"{{"path":"k/P.kt","units":[{units}],"unit_panics":[],"hir_panics":[],"hir_unexpected_missing":{hir},"hir_arena_violations":0,"skipped_reason":{skipped}}}"#
             )

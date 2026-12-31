@@ -303,7 +303,11 @@ pub(crate) fn before_indexed(
     let (symbols, completion) = early_requests(&mut early, &member, &file);
     early.record(spec, &symbols_figure, ONCE, symbols);
     early.record(spec, &completion_figure, ONCE, completion);
-    Ok(early.finish().into_iter().filter(|r| r.id == "M3").collect())
+    Ok(early
+        .finish()
+        .into_iter()
+        .filter(|r| r.id == "M3")
+        .collect())
 }
 
 /// A member-select site and the symbols of its file.
@@ -611,7 +615,10 @@ mod tests {
             first: now + Duration::from_millis(3),
             last: now + Duration::from_millis(3),
         };
-        assert_eq!(uncancelled(&response(Err(json!({"code": -32603})))).0, Outcome::Error);
+        assert_eq!(
+            uncancelled(&response(Err(json!({"code": -32603})))).0,
+            Outcome::Error
+        );
         let (outcome, took) = uncancelled(&response(Ok(json!([]))));
         assert_eq!((outcome, took), (Outcome::Passed, Some(0.003)));
     }
@@ -645,7 +652,8 @@ mod tests {
     fn the_older_completions_share_one_wait() {
         let text = "class A {\n    int n = b.getName();\n}\n";
         let fixture = Fixture::new(&[("A.java", text)], &[]);
-        let mut session = fixture.unanswered(|n| (n == IN_FLIGHT).then(|| json!([{"label": "getName"}])));
+        let mut session =
+            fixture.unanswered(|n| (n == IN_FLIGHT).then(|| json!([{"label": "getName"}])));
         let site = Site {
             file: fixture.dir.path().join("A.java"),
             position: Pos(1, 14),
@@ -655,7 +663,11 @@ mod tests {
         let spec = catalog::find("M2").unwrap();
         five_in_flight(&mut session, spec, &site, "getName", 1);
         assert_eq!(session.outcomes("M2"), [Outcome::Passed]);
-        assert!(started.elapsed() < OLDER_GRACE * 2, "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() < OLDER_GRACE * 2,
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     /// REQ-4012: M3 runs in a session of its own, where nothing else gives
@@ -692,12 +704,19 @@ mod tests {
         let started = Instant::now();
         let mut dead = fixture.dead_session(json!({}));
         let crashed = (Outcome::Crashed, None);
-        assert_eq!(early_requests(&mut dead, &member, &file), (crashed, crashed));
+        assert_eq!(
+            early_requests(&mut dead, &member, &file),
+            (crashed, crashed)
+        );
         let mut broken = fixture.broken_session();
         let error = (Outcome::Error, None);
         assert_eq!(early_requests(&mut broken, &member, &file), (error, error));
         // Nothing registers any more, so there is nothing to wait for.
-        assert!(started.elapsed() < REGISTRATION_WAIT, "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() < REGISTRATION_WAIT,
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

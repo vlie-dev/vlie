@@ -322,13 +322,7 @@ fn fetch_within(url: &str, to: &Path, stall: u32) -> Result<()> {
     eprintln!("Downloading {url}");
     let stall = stall.to_string();
     let status = Command::new("curl")
-        .args([
-            "-fL",
-            "--compressed",
-            "--retry",
-            "2",
-            "--progress-bar",
-        ])
+        .args(["-fL", "--compressed", "--retry", "2", "--progress-bar"])
         .args(["--connect-timeout", &stall])
         .args(["--speed-limit", "1", "--speed-time", &stall])
         .arg("-o")

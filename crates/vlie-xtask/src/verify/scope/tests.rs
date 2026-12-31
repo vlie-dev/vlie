@@ -626,7 +626,11 @@ fn the_root_packages_files_test_it_and_the_engine() {
         "tests/it/cli.rs",
         "tests/fixtures/p/Use.kt",
     ] {
-        assert_eq!(tested(&graph, Tier::Fast, path), ["vlie", "vlied"], "{path}");
+        assert_eq!(
+            tested(&graph, Tier::Fast, path),
+            ["vlie", "vlied"],
+            "{path}"
+        );
     }
 }
 

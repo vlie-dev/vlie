@@ -37,10 +37,10 @@ pub(super) fn check_diagnostics(output: &Output) -> Result<Vec<ToolDiagnostic>> 
     }
     let mut diagnostics = Vec::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
-        diagnostics.extend(
-            parse_vlie_line(line)
-                .with_context(|| format!("vlie check printed no diagnostic{}", first_line(line)))?,
-        );
+        diagnostics
+            .extend(parse_vlie_line(line).with_context(|| {
+                format!("vlie check printed no diagnostic{}", first_line(line))
+            })?);
     }
     if output.status.code() == Some(1) && !diagnostics.iter().any(|d| d.level == Level::Error) {
         bail!(

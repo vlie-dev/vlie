@@ -143,11 +143,7 @@ fn sources(root: &Path, extension: &str, selector: Option<u8>) -> Result<Vec<Vec
 }
 
 /// The files below `directory` with one extension, each after `selector`.
-fn of_extension(
-    directory: &Path,
-    extension: &str,
-    selector: Option<u8>,
-) -> Result<Vec<Vec<u8>>> {
+fn of_extension(directory: &Path, extension: &str, selector: Option<u8>) -> Result<Vec<Vec<u8>>> {
     files(directory)?
         .iter()
         .filter(|path| has_extension(path, extension))

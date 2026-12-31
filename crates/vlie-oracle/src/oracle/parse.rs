@@ -540,7 +540,10 @@ mod tests {
     #[test]
     fn a_kotlinc_message_at_no_position_is_counted_by_its_name_or_level() {
         for (line, key) in [
-            ("warning: language version 2.1 is deprecated", Some("warning")),
+            (
+                "warning: language version 2.1 is deprecated",
+                Some("warning"),
+            ),
             ("error: [NO_MAIN] no main", Some("NO_MAIN")),
             ("A.kt:1:2: warning: unnamed", Some("warning")),
             ("    println(\"x: error: y\")", None),

@@ -345,7 +345,9 @@ mod tests {
         let fixture = Fixture::new(&[], &[]);
         let mut session = fixture.broken_session();
         let reached = poll_within(&mut session, Duration::from_secs(2), |s| {
-            passing(s.request("textDocument/documentSymbol", json!({})), |_| true)
+            passing(s.request("textDocument/documentSymbol", json!({})), |_| {
+                true
+            })
         });
         assert_eq!(reached, Err(Outcome::Error));
     }
@@ -360,7 +362,9 @@ mod tests {
             Some(Ok(json!([])))
         });
         let reached = poll_within(&mut session, Duration::from_millis(50), |s| {
-            passing(s.request("textDocument/documentSymbol", json!({})), |_| true)
+            passing(s.request("textDocument/documentSymbol", json!({})), |_| {
+                true
+            })
         });
         assert_eq!(reached, Err(Outcome::Timeout));
     }

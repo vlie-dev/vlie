@@ -582,7 +582,8 @@ pub fn f() {}
     #[test]
     fn a_required_crate_without_a_section_fails() {
         let scratch = Scratch::new(LEXER);
-        std::fs::write(scratch.path().join("src/lib.rs"), "//! A crate.\n").expect("writing lib.rs");
+        std::fs::write(scratch.path().join("src/lib.rs"), "//! A crate.\n")
+            .expect("writing lib.rs");
         assert_eq!(
             check_crate("scratch", scratch.path(), workspace_root(), true).len(),
             1

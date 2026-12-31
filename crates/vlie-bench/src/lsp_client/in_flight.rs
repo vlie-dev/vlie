@@ -104,7 +104,10 @@ mod tests {
             }
         };
         let (tag, answer) = next(&mut flight, &mut client);
-        assert_eq!((tag, answer.unwrap().result.unwrap()), ("second", json!("done")));
+        assert_eq!(
+            (tag, answer.unwrap().result.unwrap()),
+            ("second", json!("done"))
+        );
         drop(server);
         let (tag, answer) = next(&mut flight, &mut client);
         assert_eq!(tag, "first");

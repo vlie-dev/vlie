@@ -20,10 +20,7 @@ pub(super) struct StagedPaths<T> {
 
 impl<T: Copy> StagedPaths<T> {
     /// The paths of `files`, as a tool that ran in `ran_in` prints them.
-    pub(super) fn new<'a>(
-        ran_in: PathBuf,
-        files: impl IntoIterator<Item = (&'a Path, T)>,
-    ) -> Self {
+    pub(super) fn new<'a>(ran_in: PathBuf, files: impl IntoIterator<Item = (&'a Path, T)>) -> Self {
         let mut exact = FxHashMap::default();
         let mut by_name: FxHashMap<String, Vec<(Vec<String>, T)>> = FxHashMap::default();
         for (path, file) in files {

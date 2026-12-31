@@ -53,10 +53,7 @@ pub(super) fn messages(reader: impl Read + Send + 'static) -> Receiver<Result<Me
 
 /// Hand each frame of `reader` to `deliver` until the output ends, its
 /// framing breaks or `deliver` returns false.
-fn read_frames(
-    mut reader: impl Read,
-    mut deliver: impl FnMut(Result<Frame, WaitError>) -> bool,
-) {
+fn read_frames(mut reader: impl Read, mut deliver: impl FnMut(Result<Frame, WaitError>) -> bool) {
     let mut framer = Framer::default();
     let mut buffer = vec![0; 64 * 1024];
     loop {

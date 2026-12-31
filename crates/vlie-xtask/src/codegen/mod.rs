@@ -284,7 +284,9 @@ mod tests {
     #[test]
     fn a_rejected_source_gives_the_message_of_rustfmt() {
         let root = workspace_root().expect("workspace root");
-        let error = reformat(&root, "fn (").expect_err("no Rust source").to_string();
+        let error = reformat(&root, "fn (")
+            .expect_err("no Rust source")
+            .to_string();
         assert!(error.contains("rustfmt failed to format"), "{error}");
         assert!(error.contains("<stdin>:1:5"), "{error}");
     }

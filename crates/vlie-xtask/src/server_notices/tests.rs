@@ -73,9 +73,7 @@ impl Fixture {
                 .to_string(),
                 _ if args.contains(&"first-target") => "vlie v2.0.0\n".to_owned(),
                 _ if args.contains(&"empty-target") => String::new(),
-                _ if args.contains(&"unknown-target") => {
-                    "vlie v2.0.0\nghost v3.0.0\n".to_owned()
-                }
+                _ if args.contains(&"unknown-target") => "vlie v2.0.0\nghost v3.0.0\n".to_owned(),
                 _ => "fixture v1.0.0\n".to_owned(),
             })
         })

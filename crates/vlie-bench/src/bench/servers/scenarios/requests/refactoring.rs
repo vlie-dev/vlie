@@ -321,26 +321,22 @@ fn quick_fix_at(
     };
     let outcome = match doc.replace(session, removed) {
         Err(e) => failed(&e),
-        Ok(edited) => match wait_error(
-            session,
-            &doc.uri,
-            first.range.0,
-            edited,
-            DIAGNOSTICS_WAIT,
-        ) {
-            Err(outcome) => (outcome, None),
-            Ok(diagnostic) => {
-                let range = diagnostic["range"].clone();
-                let params = action_params(&doc.uri, range, vec![diagnostic], None);
-                let response = session.request("textDocument/codeAction", params);
-                let file = doc.path.clone();
-                judge::judge(response, false, |a| {
-                    adds_back(a, &file, &import, &target.name, |action| {
-                        resolver.resolve(session, round, action)
+        Ok(edited) => {
+            match wait_error(session, &doc.uri, first.range.0, edited, DIAGNOSTICS_WAIT) {
+                Err(outcome) => (outcome, None),
+                Ok(diagnostic) => {
+                    let range = diagnostic["range"].clone();
+                    let params = action_params(&doc.uri, range, vec![diagnostic], None);
+                    let response = session.request("textDocument/codeAction", params);
+                    let file = doc.path.clone();
+                    judge::judge(response, false, |a| {
+                        adds_back(a, &file, &import, &target.name, |action| {
+                            resolver.resolve(session, round, action)
+                        })
                     })
-                })
+                }
             }
-        },
+        }
     };
     doc.restore(session);
     outcome

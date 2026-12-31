@@ -133,9 +133,7 @@ impl Reader {
             return None;
         }
         let start = root.start_time();
-        let tree = self
-            .tree
-            .get_or_insert_with(|| Tree::new(self.root, start));
+        let tree = self.tree.get_or_insert_with(|| Tree::new(self.root, start));
         // Another process has the root's number now.
         if !tree.members().any(|m| m == (self.root, start)) {
             return None;
@@ -147,7 +145,8 @@ impl Reader {
                 && process.start_time() == start
             {
                 resident += process.memory();
-                self.cpu.insert((pid, start), process.accumulated_cpu_time());
+                self.cpu
+                    .insert((pid, start), process.accumulated_cpu_time());
             }
         }
         Some(Sample {
@@ -353,7 +352,12 @@ mod tests {
         let mut reader = Reader::new(std::process::id()).unwrap();
         let used = |reader: &Reader| -> u64 {
             let of_child = |(pid, _): &(Pid, u64)| pid.as_u32() == child.id();
-            reader.cpu.iter().filter(|(k, _)| of_child(k)).map(|(_, ms)| *ms).sum()
+            reader
+                .cpu
+                .iter()
+                .filter(|(k, _)| of_child(k))
+                .map(|(_, ms)| *ms)
+                .sum()
         };
         while used(&reader) < 200 {
             reader.read().unwrap();

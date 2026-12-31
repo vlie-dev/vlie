@@ -42,7 +42,10 @@ pub(crate) fn download(lang: &str) -> Result<()> {
             source.paths.join(", ")
         );
         let installed = install_with_retries(&cache, source)?;
-        println!("Installed {installed} .{} files of {repo}", source.extension);
+        println!(
+            "Installed {installed} .{} files of {repo}",
+            source.extension
+        );
     }
     Ok(())
 }
@@ -278,7 +281,12 @@ mod tests {
 
         fn git(&self, args: &[&str]) -> String {
             let output = Command::new("git")
-                .args(["-c", "user.name=corpus", "-c", "user.email=corpus@example.org"])
+                .args([
+                    "-c",
+                    "user.name=corpus",
+                    "-c",
+                    "user.email=corpus@example.org",
+                ])
                 .args(["-c", "commit.gpgsign=false"])
                 .args(args)
                 .current_dir(self.0.path())

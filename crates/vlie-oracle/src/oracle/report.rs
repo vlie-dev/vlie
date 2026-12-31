@@ -228,11 +228,15 @@ pub(crate) fn compare(
 
     let mut lines: BTreeMap<(&str, u32), OnLine> = BTreeMap::new();
     for diagnostic in &compiler {
-        let here = lines.entry((&diagnostic.file, diagnostic.line)).or_default();
+        let here = lines
+            .entry((&diagnostic.file, diagnostic.line))
+            .or_default();
         push_reported(&mut here.compiler, diagnostic);
     }
     for diagnostic in vlie.iter().copied().chain(&located) {
-        let here = lines.entry((&diagnostic.file, diagnostic.line)).or_default();
+        let here = lines
+            .entry((&diagnostic.file, diagnostic.line))
+            .or_default();
         push_reported(&mut here.vlie, diagnostic);
     }
     let compiler_rejects = files_with_errors(&compiler);

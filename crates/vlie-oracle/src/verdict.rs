@@ -2023,7 +2023,10 @@ mod tests {
             &["//! class-output: out"],
             &["//! class-output: none", "//! class-output: none"],
             &["//! module-source-path: src"],
-            &["//! module-source-path: none", "//! module-source-path: none"],
+            &[
+                "//! module-source-path: none",
+                "//! module-source-path: none",
+            ],
         ] {
             let header: Vec<String> = lines.iter().map(|l| format!("{l}\n")).collect();
             assert!(CompilerInputs::read(&header).is_err(), "{lines:?}");

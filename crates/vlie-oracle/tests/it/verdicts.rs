@@ -270,9 +270,7 @@ fn a_related_location_answers_in_a_file_comparison() {
          echo \"$a:3:1: compiler.warn.possible.this.escape.location\" >&2\n\
          done"
     );
-    let range = |line: u32| {
-        json!({"start": {"line": line, "character": 0}, "end": {"line": line, "character": 1}})
-    };
+    let range = |line: u32| json!({"start": {"line": line, "character": 0}, "end": {"line": line, "character": 1}});
     let finding = json!({
         "file": "src/A.java", "severity": "warning", "code": "J24011", "range": range(0),
         "relatedInformation": [{"file": "src/A.java", "range": range(2)}],
@@ -397,7 +395,10 @@ fn an_error_exit_without_an_error_is_a_failed_project_run() {
     );
 
     let reason = report["failed_runs"][":bad:main"].to_string();
-    assert!(reason.contains("Could not find or load main class"), "{reason}");
+    assert!(
+        reason.contains("Could not find or load main class"),
+        "{reason}"
+    );
 }
 
 /// javac counts each warning for `-Werror`, one of a class file included.
@@ -519,7 +520,10 @@ fn an_examples_directory_without_examples_is_refused() {
         java: JUDGED,
         vlie: "exit 0",
     };
-    let output = tools.run(&[OsStr::new("--javac-examples"), examples.as_os_str()], &out);
+    let output = tools.run(
+        &[OsStr::new("--javac-examples"), examples.as_os_str()],
+        &out,
+    );
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);

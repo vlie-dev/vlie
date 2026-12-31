@@ -246,8 +246,7 @@ mod tests {
         let (mut client, server) = connected();
         let mut command = Command::new("sh");
         command.args(["-c", "exit 7"]);
-        client.server =
-            Some(Server::start(command, Stdio::null(), Stdio::null(), None).unwrap());
+        client.server = Some(Server::start(command, Stdio::null(), Stdio::null(), None).unwrap());
         let worker = thread::spawn(move || {
             let mut input = BufReader::new(server);
             let request = read_frame(&mut input).unwrap();

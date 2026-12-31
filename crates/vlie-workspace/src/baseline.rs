@@ -147,7 +147,9 @@ mod tests {
             r#"{"file": "B.kt", "text_source": "overlay"}"#,
             "\n",
         );
-        let pieces = ["", "\"", "'", "{", "}", "(", "null", "\n", "\\", "..", "\\ud800"];
+        let pieces = [
+            "", "\"", "'", "{", "}", "(", "null", "\n", "\\", "..", "\\ud800",
+        ];
         for _ in 0..3000 {
             let mut bytes = text.as_bytes().to_vec();
             for _ in 0..=random(3) {

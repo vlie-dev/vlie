@@ -47,8 +47,7 @@ impl FullPathJavac {
     /// own, because a toolchain's older `java` can't load the launcher a
     /// newer javac compiled (REQ-7063).
     pub(super) fn build(javac: &Path, classes: PathBuf) -> Result<Self> {
-        fs::create_dir_all(&classes)
-            .with_context(|| format!("creating {}", classes.display()))?;
+        fs::create_dir_all(&classes).with_context(|| format!("creating {}", classes.display()))?;
         let source = classes.join("FullPathJavac.java");
         fs::write(&source, FULL_PATH_JAVAC)
             .with_context(|| format!("writing {}", source.display()))?;
@@ -238,7 +237,10 @@ mod tests {
             Some(vec!["javac exited with 4".to_string()])
         );
         assert_eq!(
-            failure(Some(3), "\nAn exception has occurred in the compiler\n  at x\n"),
+            failure(
+                Some(3),
+                "\nAn exception has occurred in the compiler\n  at x\n"
+            ),
             Some(vec![
                 "javac exited with 3: An exception has occurred in the compiler".to_string()
             ])

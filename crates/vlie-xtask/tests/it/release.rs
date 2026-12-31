@@ -523,10 +523,7 @@ fn apply_fails_before_writing_when_a_manifest_keeps_its_old_version() {
     for (name, text) in [
         ("Cargo.toml", "[workspace]\nmembers = []\n"),
         ("editors/zed/extension.toml", "version = '0.0.1'\n"),
-        (
-            "editors/neovim/lua/vlie/version.lua",
-            "return \"0.0.1\"\n",
-        ),
+        ("editors/neovim/lua/vlie/version.lua", "return \"0.0.1\"\n"),
         ("grammars/package.json", r#"{"version":"0.0.1"}"#),
         (
             "editors/vscode/package.json",

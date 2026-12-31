@@ -263,7 +263,10 @@ fn a_method_after_a_test_only_item_requires_a_bump() {
             ),
         );
         let error = check(&base, &changed).err().map(|error| error.to_string());
-        assert!(error.is_some_and(|error| error.contains("late.rs")), "{item}");
+        assert!(
+            error.is_some_and(|error| error.contains("late.rs")),
+            "{item}"
+        );
     }
     let mut tested = base.clone();
     tested.insert(
@@ -277,7 +280,11 @@ fn a_method_after_a_test_only_item_requires_a_bump() {
 
 #[test]
 fn a_declaration_that_opens_its_file_is_compared_whole() {
-    let found = range("pub struct Late {\n    id: u32,\n}\n", "pub struct Late", "\n}");
+    let found = range(
+        "pub struct Late {\n    id: u32,\n}\n",
+        "pub struct Late",
+        "\n}",
+    );
     assert_eq!(found.as_deref(), Some("pubstructLate{id:u32,"));
 }
 

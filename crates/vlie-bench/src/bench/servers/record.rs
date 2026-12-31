@@ -335,7 +335,12 @@ mod tests {
             servers: vec![ServerResult {
                 server: "vlie".to_string(),
                 imported: true,
-                scenarios: vec![row("E10", "b"), row("E2", "z"), row("E2", "a"), row("A1", "c")],
+                scenarios: vec![
+                    row("E10", "b"),
+                    row("E2", "z"),
+                    row("E2", "a"),
+                    row("A1", "c"),
+                ],
             }],
         };
         let lines = project_lines(&project);

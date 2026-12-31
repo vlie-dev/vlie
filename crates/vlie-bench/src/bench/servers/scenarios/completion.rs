@@ -108,8 +108,7 @@ fn e1_member(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
             let Expected::Label(name) = &site.expected else {
                 return;
             };
-            let outcome =
-                complete_judged(session, site, |a| check::completion_covers(a, name));
+            let outcome = complete_judged(session, site, |a| check::completion_covers(a, name));
             session.record(spec, spec.title, round, outcome);
         },
     );

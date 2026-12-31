@@ -52,9 +52,15 @@ fn the_thin_clients_share_one_task() {
 #[test]
 fn the_suite_step_runs_each_test_of_the_suite_but_the_gold_runners() {
     let mut suite = package(TESTSUITE, &[]);
-    suite.test_targets = ["counts", "diagnostics", "layers", "library_call_fixes", "meta"]
-        .map(str::to_owned)
-        .into();
+    suite.test_targets = [
+        "counts",
+        "diagnostics",
+        "layers",
+        "library_call_fixes",
+        "meta",
+    ]
+    .map(str::to_owned)
+    .into();
     let graph = WorkspaceGraph::new(vec![suite]);
     let args = testsuite_args(&graph, "2");
     let tests: Vec<_> = args

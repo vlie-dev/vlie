@@ -17,7 +17,10 @@ fuzz_target!(|data: &[u8]| {
         let Ok(text) = std::str::from_utf8(bytes) else {
             return;
         };
-        for (path, language) in [("A.kt", Language::Kotlin), ("a.kts", Language::KotlinScript)] {
+        for (path, language) in [
+            ("A.kt", Language::Kotlin),
+            ("a.kts", Language::KotlinScript),
+        ] {
             for mode in [ParseMode::Full, ParseMode::Diet] {
                 let parse = parse_text(path, text, language, mode);
                 assert_eq!(parse.cst().text().to_string(), text);

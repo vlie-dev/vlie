@@ -112,12 +112,7 @@ fn type_for_a_working_day(
         std::thread::sleep(slot.saturating_duration_since(Instant::now()));
         let (start, end, text) = space_edit(n, site.position.0);
         if let Err(e) = doc.edit(session, start, end, text) {
-            session.record(
-                spec,
-                &window_figure(window_of(n)),
-                ONCE,
-                failed(&e),
-            );
+            session.record(spec, &window_figure(window_of(n)), ONCE, failed(&e));
             break;
         }
         if (n + 1) % COMPLETION_EVERY == 0 {
@@ -129,12 +124,7 @@ fn type_for_a_working_day(
                 window_of(n),
             );
             if let Err(e) = sent {
-                session.record(
-                    spec,
-                    &window_figure(window_of(n)),
-                    ONCE,
-                    failed(&e),
-                );
+                session.record(spec, &window_figure(window_of(n)), ONCE, failed(&e));
                 break;
             }
         }

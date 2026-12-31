@@ -70,7 +70,10 @@ fn seed(donor_root: &Path, dest_root: &Path, args: &WorktreeSeedArgs) -> Result<
         .with_context(|| format!("finding the donor's {}", donor_profile.display()))?;
     let dest_target = dest_root.join("target");
     let dest_profile = dest_target.join(profile);
-    if dest_profile.canonicalize().is_ok_and(|own| own == donor_profile) {
+    if dest_profile
+        .canonicalize()
+        .is_ok_and(|own| own == donor_profile)
+    {
         bail!(
             "the current worktree builds in {} itself; pass --from <other-worktree>",
             donor_profile.display()

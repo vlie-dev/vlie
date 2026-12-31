@@ -384,10 +384,7 @@ fn language_version_header(text: &str) -> Result<Option<KotlinVersion>> {
 
 /// Groups the staged files by their generated project and, in it, by their
 /// module, in staging order.
-fn group_projects<'a>(
-    staged: &'a [Staged],
-    compilers: &'a Compilers,
-) -> Result<Vec<Project<'a>>> {
+fn group_projects<'a>(staged: &'a [Staged], compilers: &'a Compilers) -> Result<Vec<Project<'a>>> {
     let mut projects: Vec<Project<'a>> = Vec::new();
     let mut by_dir: FxHashMap<&Path, usize> = FxHashMap::default();
     // A source root holds one module, and lies in one project.

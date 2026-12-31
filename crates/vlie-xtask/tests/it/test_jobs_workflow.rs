@@ -641,7 +641,10 @@ exit 1
             .status()?;
         assert!(!status.success(), "{suite} hides the failure");
         assert!(dir.path().join("oracle-out/oracle-tag.log").is_file());
-        assert!(dir.path().join("oracle-out/report-tag.json").is_file(), "{suite}");
+        assert!(
+            dir.path().join("oracle-out/report-tag.json").is_file(),
+            "{suite}"
+        );
     }
     Ok(())
 }

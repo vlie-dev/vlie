@@ -94,7 +94,11 @@ pub(crate) fn unwatched_discovery(
         Ok(()) => created(&mut session, "Q5", false),
         Err(outcome) => session.record(spec, UNNOTIFIED_FIGURE, ONCE, (outcome, None)),
     }
-    Ok(session.finish().into_iter().filter(|r| r.id == "Q5").collect())
+    Ok(session
+        .finish()
+        .into_iter()
+        .filter(|r| r.id == "Q5")
+        .collect())
 }
 
 /// Wait until the server offers workspace symbol and has read the project,

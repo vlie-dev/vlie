@@ -814,13 +814,7 @@ impl GoldWriter {
         if !categories.is_empty() {
             args.push(format!("-Xlint:{}", categories.join(",")));
         }
-        args.extend(
-            header
-                .xlint
-                .iter()
-                .filter(|x| x.starts_with('-'))
-                .cloned(),
-        );
+        args.extend(header.xlint.iter().filter(|x| x.starts_with('-')).cloned());
         args.extend(vlie_common::patch_module_args(&files));
         for (module, jar) in &patch_archives {
             args.push("--patch-module".to_string());

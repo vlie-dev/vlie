@@ -450,8 +450,7 @@ mod tests {
     /// How often the stub oracle ran for `project`.
     #[cfg(unix)]
     fn runs(project: &Path) -> usize {
-        std::fs::read_to_string(project.join("oracle-runs"))
-            .map_or(0, |text| text.lines().count())
+        std::fs::read_to_string(project.join("oracle-runs")).map_or(0, |text| text.lines().count())
     }
 
     #[cfg(unix)]

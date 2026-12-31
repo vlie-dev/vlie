@@ -338,8 +338,7 @@ impl<'a> Pairing<'a> {
     /// Every distinct source line where javac reports at least one warning and
     /// no error, yet Vlie reports an error, whatever else pairs there.
     fn warning_lines_with_an_error(&self) -> BTreeSet<(&'a str, u32)> {
-        let has_error =
-            |here: &[&ToolDiagnostic]| here.iter().any(|d| d.level == Level::Error);
+        let has_error = |here: &[&ToolDiagnostic]| here.iter().any(|d| d.level == Level::Error);
         self.compiler_lines
             .iter()
             .filter(|(at, here)| at.1 != 0 && !has_error(here))

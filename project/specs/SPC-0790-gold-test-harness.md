@@ -1125,15 +1125,14 @@ The edit sequence covers:
   metadata for `kotlin_library`, the bundled plugins for
   `starlark_source`, `fuzz/seeds/project_files/`, and
   `fuzz/seeds/extension_manifest/`. A target without a seed fails its
-  job. The target starts from the
-  checked-in seeds and from the corpus of the nights before. After the
-  run, `mise run ci:fuzz-cmin` minimizes the corpus with
-  `cargo fuzz cmin`, also when the run found a failure, and a run on
-  `main` saves the result in a cache. `ci retire-caches` keeps the
-  newest corpus of each target. A failed minimization fails the job and
-  saves nothing, so the next night starts from the corpus before. A
-  crash, hang, or out-of-memory input fails the job and is uploaded as
-  the `fuzz-crash-<target>` artifact.
+  job. The target starts from the checked-in seeds and from the corpus
+  of the nights before. After the run, `mise run ci:fuzz-cmin` minimizes
+  the corpus with `cargo fuzz cmin`, also when the run found a failure,
+  and a run on `main` saves the result in a cache. `ci retire-caches`
+  keeps the newest corpus of each target. A failed minimization fails
+  the job and saves nothing, so the next night starts from the corpus
+  before. A crash, hang, or out-of-memory input fails the job and is
+  uploaded as the `fuzz-crash-<target>` artifact.
   `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
   and seed inputs for every target in `fuzz/Cargo.toml`, runs the seed
   and minimization commands with a stub `cargo fuzz`, checks the time

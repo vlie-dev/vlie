@@ -271,7 +271,10 @@ pub(super) fn crash_excerpt(stderr: &str) -> Option<String> {
     const LAST_LINES: usize = 20;
     const PANIC_LINES: usize = 200;
     let lines: Vec<&str> = stderr.lines().collect();
-    let excerpt = match lines.iter().rposition(|line| line.contains(" panicked at ")) {
+    let excerpt = match lines
+        .iter()
+        .rposition(|line| line.contains(" panicked at "))
+    {
         Some(panic) => &lines[panic..lines.len().min(panic + PANIC_LINES)],
         None => &lines[lines.len().saturating_sub(LAST_LINES)..],
     };

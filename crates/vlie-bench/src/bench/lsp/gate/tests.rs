@@ -150,8 +150,7 @@ fn nightly_gate_fails_on_a_failed_source_selection() {
             .selected(&project, gate, source_files(dir, "java"))
             .map(|found| {
                 let sources = found?;
-                gaps.tokens_file(&project, &sources)
-                    .map(Path::to_path_buf)
+                gaps.tokens_file(&project, &sources).map(Path::to_path_buf)
             });
         (file, gaps)
     };

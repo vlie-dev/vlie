@@ -1208,9 +1208,8 @@ fn position_less(run: &Run, output: &JavacOutput) -> Vec<ToolDiagnostic> {
     if output.failure.is_some() {
         return Vec::new();
     }
-    let line = |key: String, level| {
-        ToolDiagnostic::new(module_line_file(&run.module), 0, 0, key, level)
-    };
+    let line =
+        |key: String, level| ToolDiagnostic::new(module_line_file(&run.module), 0, 0, key, level);
     let mut lines: Vec<ToolDiagnostic> = output
         .unattributed
         .iter()

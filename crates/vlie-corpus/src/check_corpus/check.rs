@@ -110,7 +110,13 @@ pub(super) fn check_project(
     prepared: &Preparation<'_>,
 ) -> ProjectReport {
     check_one(binary, project, dir, root, args, workers, prepared).unwrap_or_else(|error| {
-        unmeasured_report(project, dir, prepared.sync_error, prepared.environment, &error)
+        unmeasured_report(
+            project,
+            dir,
+            prepared.sync_error,
+            prepared.environment,
+            &error,
+        )
     })
 }
 

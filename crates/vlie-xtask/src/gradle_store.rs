@@ -174,7 +174,10 @@ fn extract_reusable_store(raw_home: &Path, dest: &Path) -> Result<()> {
             }
         }
     }
-    if !caches.iter().any(|(subdir, ..)| *subdir == COMPILED_SCRIPTS) {
+    if !caches
+        .iter()
+        .any(|(subdir, ..)| *subdir == COMPILED_SCRIPTS)
+    {
         bail!("Gradle left no compiled init script (caches/<version>/{COMPILED_SCRIPTS})");
     }
 

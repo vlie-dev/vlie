@@ -160,7 +160,11 @@ fn collect_function_specs(
     language: Language,
 ) -> Vec<FunctionSpec> {
     let mut specs = Vec::new();
-    for (index, item) in vlie_def::queries::item_tree(&**db, sf).items.iter().enumerate() {
+    for (index, item) in vlie_def::queries::item_tree(&**db, sf)
+        .items
+        .iter()
+        .enumerate()
+    {
         let item_loc = vlie_hir::ItemLoc::top_level(index as u32);
         match item {
             vlie_def::Item::Class(class) => collect_class_specs(class, "", &item_loc, &mut specs),

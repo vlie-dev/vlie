@@ -586,12 +586,12 @@ holds `vlie.exe` and `vlied.exe` as deflated entries at the archive
 root. All archives also hold `LICENSE` and `THIRD-PARTY-NOTICES.txt` at
 the root. An archive records a fixed time for every entry and nothing
 else of the machine that writes it, so the same files give the same
-archive. Packaging that fails leaves no part of one. The command
-writes `<platform>.signing` and the server SBOM beside the archive. The
-Alpine musl smoke checks run in an `alpine:3.22` image pinned by its
-digest. The `checksums` job runs `mise run release:checksums`, which
-requires exactly the eight archives, and writes their `.sha256` files
-and `SHA256SUMS`. The `bundle` job runs `mise run release:bundle`, which
+archive. Packaging that fails leaves no part of one. The command writes
+`<platform>.signing` and the server SBOM beside the archive. The Alpine
+musl smoke checks run in an `alpine:3.22` image pinned by its digest.
+The `checksums` job runs `mise run release:checksums`, which requires
+exactly the eight archives, and writes their `.sha256` files and
+`SHA256SUMS`. The `bundle` job runs `mise run release:bundle`, which
 counts every kind of file, checks the archives again, adds the packages
 to `SHA256SUMS`, and moves the signing records into `build-info.json`.
 The SBOM lists both workspace packages and the normal dependency closure

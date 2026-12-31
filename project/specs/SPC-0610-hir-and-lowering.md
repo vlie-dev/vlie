@@ -550,8 +550,8 @@ Kotlin member property values, which can read constructor parameters. A
 record anchors its constructors, because the parameters of a compact one
 are the components in the record's header (JLS 8.10.4.2). An accessor
 uses its property's start, since a getter can supply the type at the
-property name. Nested bodies read their declaration pointers from
-their declaring body. A script or missing declaration uses zero.
+property name. Nested bodies read their declaration pointers from their
+declaring body. A script or missing declaration uses zero.
 
 The forward and back maps are writable within `vlie-hir`. Consumers read
 the forward map through `expr_for_node`, `pat_for_node`, `stmt_for_node`

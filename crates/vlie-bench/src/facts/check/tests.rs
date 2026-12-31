@@ -33,8 +33,7 @@ fn links_pass_on_the_exact_count_and_every_url() {
     let targets = json!([{"range": lsp_range(0, 7, 0, 26), "target": "https://a.example/x"},
         {"range": lsp_range(1, 7, 1, 24), "target": "http://b.example"}]);
     assert!(links_match(&targets, text, &urls).passed);
-    let unresolved =
-        json!([{"range": lsp_range(0, 7, 0, 26)}, {"range": lsp_range(1, 7, 1, 24)}]);
+    let unresolved = json!([{"range": lsp_range(0, 7, 0, 26)}, {"range": lsp_range(1, 7, 1, 24)}]);
     assert!(links_match(&unresolved, text, &urls).passed);
     let extra = json!([{"range": lsp_range(0, 7, 0, 26)}, {"range": lsp_range(1, 7, 1, 24)},
         {"range": lsp_range(0, 0, 0, 2), "target": "https://c.example"}]);
@@ -55,8 +54,7 @@ fn a_var_hint_passes_on_its_line_with_the_type_in_its_label() {
         line: 9,
         type_name: "ArrayList".into(),
     }];
-    let string =
-        json!([{"position": {"line": 9, "character": 18}, "label": ": ArrayList<Shape>"}]);
+    let string = json!([{"position": {"line": 9, "character": 18}, "label": ": ArrayList<Shape>"}]);
     let parts = json!([{"position": {"line": 9, "character": 18},
         "label": [{"value": ": "}, {"value": "ArrayList", "location": {}}, {"value": "<Shape>"}]}]);
     assert!(hints_cover(&string, &expected).passed);
@@ -280,8 +278,7 @@ fn signature_help_passes_on_its_name_and_active_parameter() {
 fn a_hover_passes_when_it_names_the_type() {
     let markup = json!({"contents": {"kind": "markdown",
         "value": "```java\njava.util.List<java.lang.String> names\n```"}});
-    let marked =
-        json!({"contents": ["List<String> names", {"language": "java", "value": "x"}]});
+    let marked = json!({"contents": ["List<String> names", {"language": "java", "value": "x"}]});
     assert!(hover_contains(&markup, "java.util.List<java.lang.String>"));
     assert!(hover_contains(&marked, "java.util.List<java.lang.String>"));
     assert!(!hover_contains(&marked, "java.util.Set<java.lang.String>"));

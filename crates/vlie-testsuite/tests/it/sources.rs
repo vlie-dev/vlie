@@ -59,7 +59,10 @@ pub(crate) fn crate_sources(skip: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
     let crates = workspace_root().join("crates");
     let mut files = Vec::new();
     for entry in std::fs::read_dir(&crates).expect("crates/ is readable") {
-        let src = entry.expect("a crates/ entry is readable").path().join("src");
+        let src = entry
+            .expect("a crates/ entry is readable")
+            .path()
+            .join("src");
         if src.is_dir() {
             files.extend(rust_files(&src, &skip));
         }

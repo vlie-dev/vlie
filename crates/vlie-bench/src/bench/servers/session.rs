@@ -821,8 +821,7 @@ pub(crate) mod tests {
         command.args(["-c", "exit 3"]);
         let client = Client::spawn(command, None, Box::new(|_| Value::Null)).unwrap();
         let project = fixture.dir.path().to_path_buf();
-        let mut session =
-            Session::over(client, &fixture.desc, &fixture.facts, project, "cold");
+        let mut session = Session::over(client, &fixture.desc, &fixture.facts, project, "cold");
         let ended = session.request("ping", Value::Null).unwrap_err();
         assert_eq!(super::super::judge::failure(&ended), Outcome::Crashed);
         let results = session.finish();

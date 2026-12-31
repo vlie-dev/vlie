@@ -196,7 +196,10 @@ fn expected_projects(names: &[String]) -> Result<Vec<&'static Project>> {
 fn read_runs(dir: &Path) -> Result<Vec<RunArtifact>> {
     let mut runs = Vec::new();
     if !dir.exists() {
-        eprintln!("{} doesn't exist, so no project has a result", dir.display());
+        eprintln!(
+            "{} doesn't exist, so no project has a result",
+            dir.display()
+        );
         return Ok(runs);
     }
     for entry in WalkDir::new(dir).sort_by_file_name() {

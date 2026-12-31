@@ -782,7 +782,11 @@ mod tests {
             (None, "", "rendered empty"),
             (Some(&b""[..]), "", "rendered empty"),
             (Some(&b""[..]), whole, "the gold file differs"),
-            (Some(&whole.as_bytes()[..20]), whole, "the gold file differs"),
+            (
+                Some(&whole.as_bytes()[..20]),
+                whole,
+                "the gold file differs",
+            ),
             (Some(&b"## Source\n\xff"[..]), whole, "isn't UTF-8"),
         ] {
             let message = failure(gold, actual);

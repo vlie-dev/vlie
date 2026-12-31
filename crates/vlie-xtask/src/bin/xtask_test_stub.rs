@@ -415,7 +415,9 @@ fn run_pgo_engine() -> Result<ExitCode> {
         let mode = msg["params"]["arguments"]["mode"].as_str();
         let (refused, refused_mode) = refuses
             .split_once(':')
-            .map_or((refuses.as_str(), None), |(method, mode)| (method, Some(mode)));
+            .map_or((refuses.as_str(), None), |(method, mode)| {
+                (method, Some(mode))
+            });
         if !refuses.is_empty()
             && msg.get("method").and_then(Value::as_str) == Some(refused)
             && (refused_mode.is_none() || refused_mode == mode)

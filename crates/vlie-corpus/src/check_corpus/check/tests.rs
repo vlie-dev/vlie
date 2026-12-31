@@ -719,7 +719,12 @@ fn a_signal_is_a_crash_whatever_code_time_exits_with() {
 #[cfg(unix)]
 fn a_crash_in_the_middle_of_a_diagnostic_is_a_crash() {
     let dir = tempfile::TempDir::new().unwrap();
-    let report = report_of(dir.path(), r#"printf '{"file":"A.ja'; exit 137"#, false, None);
+    let report = report_of(
+        dir.path(),
+        r#"printf '{"file":"A.ja'; exit 137"#,
+        false,
+        None,
+    );
     assert!(report.crashed);
     assert_eq!(report.artifact.exit_code, Some(137));
 }
@@ -829,10 +834,7 @@ fn a_crash_is_never_served_from_the_cache() {
 #[test]
 #[cfg(unix)]
 fn a_cached_result_keeps_its_duration_and_peak_memory() {
-    let script = format!(
-        "sleep 0.2; {ANALYZED}\n{}exit 0",
-        gnu_time_ends("")
-    );
+    let script = format!("sleep 0.2; {ANALYZED}\n{}exit 0", gnu_time_ends(""));
     let ([first, second], runs) = checked_twice_through_the_cache(&script);
     assert_eq!(runs, 1);
     assert!(second.cache_hit);
@@ -855,7 +857,10 @@ fn a_time_report_is_split_from_the_child_s_own_output() {
                maximum resident set size\n                   0  average shared memory size\n";
     for (child, report) in [
         ("boom\n", bsd),
-        ("boom\n", "\tCommand being timed: \"vlie\"\n\tExit status: 0\n"),
+        (
+            "boom\n",
+            "\tCommand being timed: \"vlie\"\n\tExit status: 0\n",
+        ),
         (
             "boom",
             "Command terminated by signal 9\n\tCommand being timed: \"vlie\"\n",

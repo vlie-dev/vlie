@@ -482,10 +482,7 @@ fn a_selection_that_misses_a_source_fails() {
             [(1, dir.join(format!("A.{language}")))]
         );
         assert!(measured_file(&dir.join("missing"), language).is_err());
-        assert_eq!(
-            tokens::nearest(&source_files(dir, language).unwrap()),
-            None
-        );
+        assert_eq!(tokens::nearest(&source_files(dir, language).unwrap()), None);
     }
 }
 

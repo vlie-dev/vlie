@@ -199,15 +199,13 @@ fn ensure_units_checked(report: &CorpusReport) -> Result<()> {
 
 fn check_paths(cache: &Path, path: Option<&Path>) -> Result<(PathBuf, PathBuf)> {
     let scan = resolve_scan_dir(cache, path);
-    let scan = scan
-        .canonicalize()
-        .with_context(|| {
-            format!(
-                "failed to resolve corpus path {}; `cargo xtask corpus download` fetches the \
+    let scan = scan.canonicalize().with_context(|| {
+        format!(
+            "failed to resolve corpus path {}; `cargo xtask corpus download` fetches the \
                  corpora",
-                scan.display()
-            )
-        })?;
+            scan.display()
+        )
+    })?;
     // An external scan only requires the scanned path to exist.
     let cache = if cache.try_exists()? {
         cache
@@ -753,7 +751,10 @@ mod tests {
         let err = run_check(cache.path(), None, &report).unwrap_err();
         assert!(format!("{err:#}").contains("corpus download"), "{err:#}");
         let absent = run_check(&cache.path().join("absent"), None, &report).unwrap_err();
-        assert!(format!("{absent:#}").contains("corpus download"), "{absent:#}");
+        assert!(
+            format!("{absent:#}").contains("corpus download"),
+            "{absent:#}"
+        );
 
         // A scan of one directory needs only that directory, and says that
         // the files may not be the pinned ones.

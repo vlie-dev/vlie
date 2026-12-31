@@ -412,8 +412,7 @@ impl GoldWriter {
                     error.kind == DiagnosticKind::JExpectedQualifiedName
                         && node.text_range().contains_range(error.range)
                 });
-            starts_here
-                && (missing_qualified_name || node.children().any(|c| names_an_error(&c)))
+            starts_here && (missing_qualified_name || node.children().any(|c| names_an_error(&c)))
         })
     }
 

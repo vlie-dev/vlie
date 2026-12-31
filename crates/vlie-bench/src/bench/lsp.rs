@@ -272,14 +272,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
             }
             let mut runs = Vec::new();
             for _ in 0..args.runs {
-                match session(
-                    &binary,
-                    &dir,
-                    &documents,
-                    args.positions,
-                    &sites,
-                    args.gate,
-                ) {
+                match session(&binary, &dir, &documents, args.positions, &sites, args.gate) {
                     Ok(run) => {
                         gaps.failures.extend(
                             run.failures

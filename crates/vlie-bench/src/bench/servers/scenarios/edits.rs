@@ -1329,11 +1329,7 @@ fn normalized(answer: &Value) -> Value {
 }
 
 /// The answer to `method` after a fresh open of `doc`'s current text.
-fn fresh_answer(
-    session: &mut Session<'_>,
-    doc: &mut Doc,
-    method: &str,
-) -> Result<Value, Outcome> {
+fn fresh_answer(session: &mut Session<'_>, doc: &mut Doc, method: &str) -> Result<Value, Outcome> {
     doc.reopen(session).map_err(|e| failure(&e))?;
     let response = session
         .request(method, json!({"textDocument": {"uri": doc.uri}}))
@@ -1542,11 +1538,7 @@ fn next_push(
 
 /// One pull of `uri`'s diagnostics, answered within `limit`: the report, or
 /// `None` when the server asked to be asked again.
-fn pull(
-    session: &mut Session<'_>,
-    uri: &str,
-    limit: Duration,
-) -> Result<Option<Value>, Outcome> {
+fn pull(session: &mut Session<'_>, uri: &str, limit: Duration) -> Result<Option<Value>, Outcome> {
     let response = session
         .client
         .request(
@@ -1809,7 +1801,11 @@ mod tests {
         let supers = json!({"k": "super", "file": "A.java", "sym": "p.A", "name": "A",
             "kind": "class", "name_range": [0, 6, 0, 7], "supers": [], "body_end": [2, 0],
             "overridable": ["run"]});
-        ("A.java", "class A {\n    int x;\n}\n", vec![decl, scope, supers])
+        (
+            "A.java",
+            "class A {\n    int x;\n}\n",
+            vec![decl, scope, supers],
+        )
     }
 
     /// REQ-3944: a crash is a crash in every edit scenario, also when the

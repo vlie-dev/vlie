@@ -358,8 +358,10 @@ mod tests {
         let offered = json!({"diagnosticProvider": {}});
         let mut session = fixture.session(offered, |request| {
             let asked = request["method"] == "textDocument/diagnostic";
-            let error = |line: u32| json!({"severity": 1, "range": {
-                "start": {"line": line, "character": 0}, "end": {"line": line, "character": 1}}});
+            let error = |line: u32| {
+                json!({"severity": 1, "range": {
+                "start": {"line": line, "character": 0}, "end": {"line": line, "character": 1}}})
+            };
             asked.then(|| Ok(json!({"items": [error(6), error(9)]})))
         });
         let case = Case {

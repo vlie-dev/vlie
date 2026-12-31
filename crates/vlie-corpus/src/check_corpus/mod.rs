@@ -438,8 +438,7 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
                     binaries: binaries.as_deref(),
                 };
                 let active = InFlight::start(&in_flight);
-                let report =
-                    check_project(&binary, project, dir, &root, args, workers, &prepared);
+                let report = check_project(&binary, project, dir, &root, args, workers, &prepared);
                 drop(active);
                 // Progress on stderr, so a long run still says what it is doing
                 // even though the reports themselves are held back for ordering.
@@ -462,8 +461,11 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     // Reports are emitted in *declaration* order, not the order LPT ran them
     // in: scheduling decides what is computed first, never what is reported
     // first, so two runs of one commit produce identical logs.
-    let mut by_project: Vec<(&projects::Project, ProjectReport)> =
-        prepared.iter().map(|(project, _)| *project).zip(reports).collect();
+    let mut by_project: Vec<(&projects::Project, ProjectReport)> = prepared
+        .iter()
+        .map(|(project, _)| *project)
+        .zip(reports)
+        .collect();
     by_project.extend(undownloaded.iter().map(|(project, error)| {
         let dir = download::cache_dir(&root, project);
         let report = unmeasured_report(project, &dir, None, environment, error);
@@ -546,8 +548,10 @@ fn render_reports(
     mut reports: Vec<(&projects::Project, ProjectReport)>,
     context: &ReportContext<'_>,
 ) -> RenderedRun {
-    let position: BTreeMap<&str, usize> =
-        projects::all().enumerate().map(|(i, p)| (p.name, i)).collect();
+    let position: BTreeMap<&str, usize> = projects::all()
+        .enumerate()
+        .map(|(i, p)| (p.name, i))
+        .collect();
     reports.sort_by_key(|(project, _)| position.get(project.name).copied());
     let mut artifacts = Vec::with_capacity(reports.len());
     for (_, report) in &mut reports {

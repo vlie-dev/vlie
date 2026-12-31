@@ -508,7 +508,9 @@ mod tests {
             Framing::NewlineDelimited,
             Duration::from_millis(100),
         )?;
-        let err3 = s3.receive("silent", Instant::now() + Duration::from_millis(100)).unwrap_err();
+        let err3 = s3
+            .receive("silent", Instant::now() + Duration::from_millis(100))
+            .unwrap_err();
         assert!(err3.to_string().contains("no answer to silent"), "{err3:#}");
         Ok(())
     }

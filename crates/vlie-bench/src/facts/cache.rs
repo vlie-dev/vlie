@@ -188,9 +188,8 @@ mod tests {
         let (dir, mut config) = project();
         let oracle = dir.path().join("Oracle.java");
         let before = key(dir.path(), &config, "25", &oracle).unwrap();
-        config.modules[0].compiler = Some(
-            serde_json::from_value(serde_json::json!({"java_release": 17})).unwrap(),
-        );
+        config.modules[0].compiler =
+            Some(serde_json::from_value(serde_json::json!({"java_release": 17})).unwrap());
         assert_ne!(key(dir.path(), &config, "25", &oracle).unwrap(), before);
     }
 

@@ -280,7 +280,10 @@ fn insert_first(text: &str, entries: &str) -> Result<String> {
     let open_end = start_tag_end(element).context("the <toolchains> start tag never closes")?;
     let merged = if let Some(open) = element[..open_end].strip_suffix('/') {
         // `<toolchains/>`: no children to put the entries before.
-        let name = open[1..].split(char::is_whitespace).next().unwrap_or("toolchains");
+        let name = open[1..]
+            .split(char::is_whitespace)
+            .next()
+            .unwrap_or("toolchains");
         format!(
             "{}{}>\n{entries}</{name}>{}",
             &text[..range.start],

@@ -25,7 +25,10 @@ pub(super) fn ask(server: &mut JsonRpcServer, method: &str, params: &Value) -> R
     let reply = server.request(method, params)?;
     let refused = matches!(method, "textDocument/prepareRename" | "textDocument/rename")
         && reply["error"]["code"].as_i64() == Some(REQUEST_FAILED);
-    ensure!(reply.get("result").is_some() || refused, "{method}: {reply}");
+    ensure!(
+        reply.get("result").is_some() || refused,
+        "{method}: {reply}"
+    );
     Ok(())
 }
 

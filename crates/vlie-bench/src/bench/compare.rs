@@ -579,7 +579,11 @@ mod tests {
         base.projects.push(pmd);
         assert_eq!(
             unmatched(&base, &change),
-            ["vavr: peak_rss (base)", "pmd (base)", "vavr: memos (change)"]
+            [
+                "vavr: peak_rss (base)",
+                "pmd (base)",
+                "vavr: memos (change)"
+            ]
         );
     }
 

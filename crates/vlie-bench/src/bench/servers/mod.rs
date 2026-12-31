@@ -876,7 +876,10 @@ mod tests {
             ["--label", "a/b"],
             ["--label", ".."],
         ] {
-            assert!(Cli::try_parse_from(["bench", bad[0], bad[1]]).is_err(), "{bad:?}");
+            assert!(
+                Cli::try_parse_from(["bench", bad[0], bad[1]]).is_err(),
+                "{bad:?}"
+            );
         }
         let args = Cli::try_parse_from(["bench", "--group", "c,D", "--label", "x-1"]);
         assert_eq!(args.unwrap().args.group.len(), 2);

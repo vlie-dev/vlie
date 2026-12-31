@@ -165,8 +165,7 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
         DiagnosticStage::SyntaxAnalysis,
     ));
 
-    let reconstructed =
-        (root.text() != unit.source.as_str()).then(|| root.text().to_string());
+    let reconstructed = (root.text() != unit.source.as_str()).then(|| root.text().to_string());
     let roundtrip_failure = reconstructed.as_deref().map(|text| {
         find_first_diff(&unit.source, text)
             .map(|byte| format!("first diff at byte {byte}"))

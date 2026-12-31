@@ -1496,13 +1496,7 @@ exit 1"#,
     }
 
     fn diagnostic(line: u32, column: u32, key: &str, end: Option<(u32, u32)>) -> ToolDiagnostic {
-        let mut d = ToolDiagnostic::new(
-            "A.java".into(),
-            line,
-            column,
-            key.into(),
-            Level::Error,
-        );
+        let mut d = ToolDiagnostic::new("A.java".into(), line, column, key.into(), Level::Error);
         d.span = end.map(|end| super::super::parse::Span {
             end,
             reported: None,
