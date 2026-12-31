@@ -607,4 +607,4 @@ description = "Optimize the layout of the Linux binaries"
 
 [tasks."pgo:compare"]
 run = "{{vars.xtask}} pgo compare"
-description = "Compare a trained build with one without training"
+description = "Compare a build with optimization passes with a plain one"

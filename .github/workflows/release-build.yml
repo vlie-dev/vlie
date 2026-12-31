@@ -1,4 +1,5 @@
-# Builds, trains, signs, and smoke-tests every final release binary pair.
+# Builds, signs, and smoke-tests every final release binary pair. `pgo` and
+# `bolt` turn on one optimization pass of the engine each. Both are off for a tag.
 # `release.yml` calls it, and `release-package.yml` packages the uploaded pairs.
 # The jobs that sign compile nothing, and no other job reads a signing secret.
 name: "Release part: Build"
@@ -10,10 +11,18 @@ on:
         description: "The version to release"
         required: true
         type: string
-      measure:
-        description: "Time the optimized binary against the plain dist binary"
-        required: true
+      pgo:
+        description: "Build the engine with a profile that each platform collects"
         type: boolean
+        default: false
+      bolt:
+        description: "Lay out the engine with BOLT, on the platforms that it supports"
+        type: boolean
+        default: false
+      measure:
+        description: "Time the engine with these passes against the plain dist one"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,22 +35,28 @@ jobs:
   build:
     name: Compile (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    # The Intel Mac builds the engine twice in about three hours: fat LTO needs
-    # more memory than the runner has, so it swaps.
-    timeout-minutes: 300
+    # The Intel Mac is the slowest: fat LTO needs more memory than it has, so it
+    # swaps. It builds the engine in about 45 minutes. With PGO it prepares the
+    # projects, builds twice, and trains, which took 285 minutes.
+    timeout-minutes: ${{ (inputs.pgo || inputs.bolt) && 330 || 120 }}
     strategy:
       fail-fast: false
       matrix:
         # `toolchain` is the folder of `tests/toolchains` with the JDKs of the
         # training projects. `mise run release:check-tools` checks each.
+        # `bolt` marks the platforms that BOLT supports: it reads ELF files only,
+        # and the x64 musl engine is a static PIE, whose instrumented copy
+        # crashes at the start of the training run.
         include:
           - platform: linux-x64-glibc
             target: x86_64-unknown-linux-gnu
             runner: ubuntu-22.04
+            bolt: true
             toolchain: release
           - platform: linux-arm64-glibc
             target: aarch64-unknown-linux-gnu
             runner: ubuntu-22.04-arm
+            bolt: true
             toolchain: release
           - platform: linux-x64-musl
             target: x86_64-unknown-linux-musl
@@ -50,6 +65,7 @@ jobs:
           - platform: linux-arm64-musl
             target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
+            bolt: true
             toolchain: release
           - platform: darwin-x64
             target: x86_64-apple-darwin
@@ -72,7 +88,8 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       TARGET: ${{ matrix.target }}
       TOOLCHAIN: ${{ matrix.toolchain }}
-      TRAINING: ${{ matrix.platform == 'darwin-x64' && '--half' || '' }}
+      PGO: ${{ inputs.pgo }}
+      BOLT: ${{ inputs.bolt && matrix.bolt || false }}
       # The oldest macOS the binary runs on; the `cc` builds of the C
       # dependencies read it too, and would otherwise target the runner's SDK.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -90,10 +107,11 @@ jobs:
           platform: ${{ matrix.platform }}
           target: ${{ matrix.target }}
 
-      # Fat LTO of the instrumented engine takes 22 GB, and these runners have
-      # 16 GB: without swap the build can starve the runner, which then drops
-      # out. macOS and Windows grow their swap by themselves. The file goes to
-      # the disk with more room, so it doesn't crowd out the build.
+      # Fat LTO of the engine can need more than the 16 GB of these runners, and
+      # of the instrumented one it takes 22 GB: without swap the build can starve
+      # the runner, which then drops out. macOS and Windows grow their swap by
+      # themselves. The file goes to the disk with more room, so it doesn't crowd
+      # out the build.
       - name: Add swap (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -111,18 +129,19 @@ jobs:
           free -h
           df -h
 
-      # The engine is built with profile-guided optimization from a profile
-      # that this leg collects on its own target (REQ-8973, REQ-7427). The
-      # passes live here and in `cargo xtask pgo`, so developer builds never run
-      # them. The training workload is ten Java, ten Kotlin and ten mixed
-      # projects, used from the command line, through an editor session and
-      # through an agent's scripts. A model names absolute jar paths, so each leg
+      - uses: ./.github/actions/setup-mise
+
+      # Each pass trains on projects that this leg uses with an instrumented
+      # engine of its own target (REQ-8973, REQ-7427). The passes live here and
+      # in `cargo xtask pgo`, so developer builds never run them. The workload of
+      # PGO is ten Java, ten Kotlin and ten mixed projects, used from the command
+      # line, through an editor session and through an agent's scripts, and BOLT
+      # takes three of each. A model names absolute jar paths, so each leg
       # prepares the projects itself. The projects are pinned commits and their
       # builds run in the job that compiles the binary, the same trust that every
-      # crate's build script already has here. No secret reaches this job. The
-      # Intel Mac runner is over twice as slow, so it trains on every other
-      # project (TRAINING).
+      # crate's build script already has here. No secret reaches this job.
       - name: Install Maven, Gradle, and the JDKs of the training projects
+        if: inputs.pgo || inputs.bolt && matrix.bolt
         uses: ./.github/actions/setup-mise
         with:
           tools: java maven gradle
@@ -130,6 +149,7 @@ jobs:
           limit: 600
 
       - name: Install the profile tools
+        if: inputs.pgo
         run: tools/attempt.sh "LLVM tools" rustup component add llvm-tools
 
       - run: tools/attempt.sh "Rust packages" cargo fetch --locked --target "$TARGET"
@@ -143,12 +163,12 @@ jobs:
             echo "BIN=target/$TARGET/dist/vlie$suffix"
             echo "ENGINE=target/$TARGET/dist/vlied$suffix"
             echo "PROFILE=$directory/target/vlie.profdata"
-            echo "VLIE_XTASK=$directory/target/$TARGET/release/xtask$suffix"
+            echo "VLIE_XTASK=$directory/target/$TARGET/debug/xtask$suffix"
             echo "VLIE_CORPUS=$directory/target/$TARGET/release/vlie-corpus$suffix"
           } >> "$GITHUB_ENV"
 
-      - name: Build the training tools
-        run: cargo build --locked --release -p vlie-xtask -p vlie-corpus --bin xtask --bin vlie-corpus --target "$TARGET"
+      - name: Build xtask
+        run: cargo build --locked -p vlie-xtask --bin xtask --target "$TARGET"
 
       # Before any training build runs: the job that reads the Apple secrets runs
       # this file.
@@ -161,12 +181,29 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # A registry that doesn't answer stops the job before the long build.
+      - name: Get the Alpine image of the smoke test
+        if: endsWith(matrix.target, '-musl')
+        run: |
+          tools/attempt.sh "Alpine image" \
+            docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+
+      - name: Build the corpus tool
+        if: inputs.pgo || inputs.bolt && matrix.bolt
+        run: cargo build --locked --release -p vlie-corpus --bin vlie-corpus --target "$TARGET"
+
+      # BOLT alone needs only its own projects. The Intel Mac runner is over twice
+      # as slow, so it trains on every other project.
       - name: Prepare the training projects
-        run: mise run pgo:prepare ${TRAINING:+"$TRAINING"}
+        if: inputs.pgo || inputs.bolt && matrix.bolt
+        env:
+          PROJECTS: ${{ !inputs.pgo && '--bolt' || matrix.platform == 'darwin-x64' && '--half' || '' }}
+        run: mise run pgo:prepare ${PROJECTS:+"$PROJECTS"}
 
       # On ARM64, the MSVC linker breaks the profile's symbol names
       # (rust-lang/rust#150123), so that training build links with LLD.
       - name: Build the instrumented engine
+        if: inputs.pgo
         run: |
           if [ "$PLATFORM" = win32-arm64 ]; then
             export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=rust-lld
@@ -175,47 +212,49 @@ jobs:
             --profile dist -p vlied --features pgo-train --target "$TARGET" --target-dir target/pgo-instrumented
 
       - name: Collect and merge the profile
+        if: inputs.pgo
+        env:
+          PROJECTS: ${{ matrix.platform == 'darwin-x64' && '--half' || '' }}
         run: |
           set -euo pipefail
           mise run pgo:train "target/pgo-instrumented/$TARGET/dist/$(basename "$ENGINE")" target/pgo-raw \
-            ${TRAINING:+"$TRAINING"}
+            ${PROJECTS:+"$PROJECTS"}
           mise run pgo:merge target/pgo-raw target/vlie.profdata
           rm -rf target/pgo-instrumented
 
-      # BOLT reads the relocations the linker keeps with `--emit-relocs`, so the
-      # targets it rewrites link with it and the others don't.
+      # One call for both would build the client's dependencies with the features
+      # that only the engine asks for. BOLT reads the relocations the linker keeps
+      # with `--emit-relocs`.
       - name: Build the client and engine
         run: |
+          set -euo pipefail
           cargo build --locked --profile dist -p vlie --target "$TARGET"
-          flags="-C profile-use=$PROFILE"
-          if [ "$RUNNER_OS" = "Linux" ] && [ "$PLATFORM" != linux-x64-musl ]; then
-            flags="$flags -C link-arg=-Wl,--emit-relocs"
-          fi
-          RUSTFLAGS="${RUSTFLAGS:-} $flags" cargo build --locked --profile dist -p vlied --target "$TARGET"
+          flags=
+          if [ "$PGO" = true ]; then flags="$flags -C profile-use=$PROFILE"; fi
+          if [ "$BOLT" = true ]; then flags="$flags -C link-arg=-Wl,--emit-relocs"; fi
+          if [ -n "$flags" ]; then export RUSTFLAGS="${RUSTFLAGS:-}$flags"; fi
+          cargo build --locked --profile dist -p vlied --target "$TARGET"
 
-      # BOLT applies to ELF binaries only, so the macOS and Windows legs skip it.
-      # The x64 musl engine is a static PIE, whose instrumented copy crashes at
-      # the start of the training run, so that leg ships with the profile alone.
       - name: Install BOLT
-        if: runner.os == 'Linux' && matrix.platform != 'linux-x64-musl'
+        if: inputs.bolt && matrix.bolt
         run: tools/install-bolt.sh
 
       - name: Lay out the engine with BOLT
-        if: runner.os == 'Linux' && matrix.platform != 'linux-x64-musl'
+        if: inputs.bolt && matrix.bolt
         run: mise run pgo:bolt "$ENGINE"
 
-      # A manual run with `measure` builds the plain `dist` binary of one leg
-      # and times both on the training projects. The ratio goes to the job
-      # summary, so a release that gains nothing from the passes is visible.
+      # A manual run with `measure` and a pass builds the plain `dist` binary of
+      # one leg and times both on the training projects of BOLT. The ratio goes to
+      # the job summary, under the names of the passes in PGO and BOLT.
       - name: Measure against the plain dist binary
-        if: github.event_name == 'workflow_dispatch' && inputs.measure && matrix.platform == 'linux-x64-glibc'
+        if: inputs.measure && matrix.platform == 'linux-x64-glibc'
         run: |
           set -euo pipefail
           cargo build --locked --profile dist -p vlied --target "$TARGET" --target-dir target/baseline
           mkdir -p target/pgo-compare
           mise run pgo:compare "target/baseline/$TARGET/dist/$(basename "$ENGINE")" "$ENGINE" 5 \
             --json "target/pgo-compare/$PLATFORM.json"
-      - if: github.event_name == 'workflow_dispatch' && inputs.measure && matrix.platform == 'linux-x64-glibc'
+      - if: inputs.measure && matrix.platform == 'linux-x64-glibc'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pgo-compare
@@ -228,8 +267,6 @@ jobs:
         if: endsWith(matrix.target, '-musl')
         run: |
           mise run release:check-static "$BIN" "$ENGINE"
-          tools/attempt.sh "Alpine image" \
-            docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
           docker run --rm --network none \
             --volume "$PWD/$BIN:/usr/local/bin/vlie:ro" \
             --volume "$PWD/$ENGINE:/usr/local/bin/vlied:ro" \

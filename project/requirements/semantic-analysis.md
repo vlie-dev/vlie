@@ -629,12 +629,17 @@ A distributed Vlie binary MUST NOT be built with `target-cpu=native`.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-xtask/tests/it/release_pgo.rs]
+- tests: [crates/vlie-xtask/tests/it/release_pgo.rs,
+  crates/vlie-xtask/src/release/passes/tests.rs]
 
 Profile-guided optimization and BOLT SHOULD run in the release pipeline
 and not in developer builds.
+
+Both are off for now. A release from a tag has neither, and a manual run
+of the release workflow can turn on each of them. #3896 turns them on
+again.
 
 ## REQ-8354
 

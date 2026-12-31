@@ -56,7 +56,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: mise run release:check-prepare
-      # The tools of the training builds too, which only the tag starts.
+      # The tools of every job of both stages. A tag builds without PGO and BOLT,
+      # so those of their training aren't among them.
       - run: mise run release:check-tools
 
   # Debug builds only: no optimization, no profile training, and no signing.

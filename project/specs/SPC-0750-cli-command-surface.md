@@ -2205,17 +2205,19 @@ build starts, then calls `release-build.yml`, `release-package.yml`,
 signed, attested archives and checksums as a GitHub release. A
 `workflow_dispatch` trigger of `release.yml` exercises the optimized
 build, signing, packaging, attestation, and verification steps without
-creating a GitHub release. Its `measure` input also builds the plain
-`dist` binary for `linux-x64-glibc` and reports the wall-time ratio of
-the two on the training projects in the job summary.
+creating a GitHub release. Its inputs `pgo` and `bolt` each turn on one
+optimization pass of the engine. With one of them, `measure` also builds
+the plain `dist` engine for `linux-x64-glibc` and reports the wall-time
+ratio of the two on the training projects in the job summary.
 
 All eight targets build both executables on runners of their own
-operating system. Each target builds `vlie` with the locked `dist`
-profile and builds `vlied` with the same profile plus PGO. The Linux
-engine builds, except x64 musl, also use BOLT (`REQ-7032`, `REQ-7427`,
-`REQ-8973`, `SPC-0830`). After signing where configured,
-`cargo xtask release verify-pair` requires `vlie version` and
-`vlie --version` to print `vlie <version>` and the nonempty build ID
+operating system. Each target builds `vlie` and `vlied` with the locked
+`dist` profile (`REQ-7032`). A release from a tag has neither a PGO
+profile nor a BOLT layout. In a manual run, `pgo` adds a profile to
+`vlied` on every target, and `bolt` a layout on the Linux targets except
+x64 musl (`REQ-7427`, `REQ-8973`, `SPC-0830`). After signing where
+configured, `cargo xtask release verify-pair` requires `vlie version`
+and `vlie --version` to print `vlie <version>` and the nonempty build ID
 from `vlie version --json` to equal the one from `vlied --build-id`
 (`REQ-9962`, `REQ-6222`). The Linux `package` job builds each archive
 from the checked pair (`SPC-0884`, `REQ-9967`). Linux archive names

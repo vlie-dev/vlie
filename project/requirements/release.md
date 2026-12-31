@@ -380,8 +380,7 @@ the notices cannot be generated for any release target.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-xtask/tests/it/release_workflow.rs,
-  .github/workflows/code-checks.yml,
-  .github/workflows/release-verify.yml]
+  .github/workflows/code-checks.yml, .github/workflows/release.yml]
 
 A tagged release `v<version>` MUST be installable from source in one
 command with

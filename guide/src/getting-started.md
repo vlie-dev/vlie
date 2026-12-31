@@ -156,9 +156,9 @@ cargo build --locked --profile dist -p vlie -p vlied
 
 The build takes its revision from the Git checkout; to build a source
 tree without one, set `VLIE_BUILD_COMMIT` to its revision. A source
-build has no profile-guided optimization (PGO) profile or release
-attestation, so the prebuilt [server archives](#server-archive) are the
-faster and verifiable choice when one is available for your platform.
+build has no release attestation, so the prebuilt
+[server archives](#server-archive) are the verifiable choice when one is
+available for your platform.
 
 ### Inspecting the installation
 

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! `cargo xtask pgo compare`: what the passes gain.
+//! `cargo xtask pgo compare`: what the optimization passes gain.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,13 +13,14 @@ use serde::Serialize;
 
 use super::require_executable;
 use crate::actions;
+use crate::release::passes::Passes;
 use crate::release::pgo_train::{self, FilterArgs, RunArgs};
 
 #[derive(Args)]
 pub(crate) struct CompareArgs {
     /// An engine built without the passes.
     baseline: PathBuf,
-    /// The engine built with them.
+    /// The engine built with those that are turned on.
     optimized: PathBuf,
     /// How often each engine runs the workload.
     #[arg(default_value_t = 5, value_parser = clap::value_parser!(u32).range(1..))]
@@ -30,6 +31,9 @@ pub(crate) struct CompareArgs {
     /// A file for the figures as JSON.
     #[arg(long)]
     json: Option<PathBuf>,
+    /// The passes of the optimized engine.
+    #[command(flatten)]
+    passes: Passes,
 }
 
 /// The wall times of the workload, in milliseconds.
@@ -37,6 +41,8 @@ pub(crate) struct CompareArgs {
 struct Comparison {
     schema_version: u32,
     platform: String,
+    /// The names of the passes that the optimized engine has.
+    passes: Vec<&'static str>,
     runs: usize,
     /// The shortest run of each engine.
     baseline_ms: u64,
@@ -51,6 +57,10 @@ struct Comparison {
 /// Times both engines on the workload. The runs alternate, so a drift of a
 /// shared runner reaches both.
 pub(super) fn run(args: &CompareArgs) -> Result<()> {
+    ensure!(
+        args.passes.any(),
+        "name the passes of the optimized engine: --pgo, --bolt"
+    );
     require_executable(&args.baseline)?;
     require_executable(&args.optimized)?;
     let (mut baseline, mut optimized) = (Vec::new(), Vec::new());
@@ -58,13 +68,13 @@ pub(super) fn run(args: &CompareArgs) -> Result<()> {
         baseline.push(time(&args.baseline)?);
         optimized.push(time(&args.optimized)?);
     }
-    let comparison = compare(args.platform.clone(), baseline, optimized)?;
+    let comparison = compare(args.platform.clone(), args.passes, baseline, optimized)?;
     if let Some(path) = &args.json {
         let mut text = serde_json::to_string_pretty(&comparison)?;
         text.push('\n');
         fs::write(path, text).with_context(|| format!("writing {}", path.display()))?;
     }
-    let table = markdown(&comparison);
+    let table = markdown(&comparison, args.passes);
     println!("{table}");
     if std::env::var_os("GITHUB_STEP_SUMMARY").is_some() {
         actions::summary(&table)?;
@@ -87,6 +97,7 @@ fn time(binary: &Path) -> Result<u64> {
 
 fn compare(
     platform: String,
+    passes: Passes,
     baseline_runs_ms: Vec<u64>,
     optimized_runs_ms: Vec<u64>,
 ) -> Result<Comparison> {
@@ -97,6 +108,7 @@ fn compare(
     Ok(Comparison {
         schema_version: 1,
         platform,
+        passes: passes.names(),
         runs: baseline_runs_ms.len(),
         baseline_ms,
         optimized_ms,
@@ -106,11 +118,11 @@ fn compare(
     })
 }
 
-fn markdown(comparison: &Comparison) -> String {
+fn markdown(comparison: &Comparison, passes: Passes) -> String {
     format!(
-        "### PGO and BOLT against plain dist ({})\n\n\
+        "### {passes} against plain dist ({})\n\n\
          | binary | best of {} (ms) |\n| --- | --- |\n\
-         | baseline `dist` | {} |\n| PGO and BOLT | {} |\n\n\
+         | baseline `dist` | {} |\n| {passes} | {} |\n\n\
          Optimized / baseline wall time: {:.3}\n",
         comparison.platform,
         comparison.runs,
@@ -126,8 +138,13 @@ mod tests {
 
     #[test]
     fn the_best_runs_are_compared() {
+        let both = Passes {
+            pgo: true,
+            bolt: true,
+        };
         let comparison = compare(
             "linux-x64-glibc".to_owned(),
+            both,
             vec![1200, 1000],
             vec![900, 800],
         )
@@ -139,16 +156,25 @@ mod tests {
         assert_eq!(json["schema_version"], 1);
         // The report of the release reads these.
         assert_eq!(json["platform"], "linux-x64-glibc");
+        assert_eq!(json["passes"], serde_json::json!(["PGO", "BOLT"]));
         assert_eq!(json["runs"], 2);
         assert_eq!(json["baseline_ms"], 1000);
         assert_eq!(json["optimized_ms"], 800);
         assert_eq!(json["optimized_runs_ms"], serde_json::json!([900, 800]));
-        let text = markdown(&comparison);
+        let text = markdown(&comparison, both);
         assert!(text.starts_with("### PGO and BOLT against plain dist (linux-x64-glibc)\n"));
         assert!(text.contains("| binary | best of 2 (ms) |\n| --- | --- |\n"));
         assert!(text.contains("| baseline `dist` | 1000 |\n| PGO and BOLT | 800 |\n"));
         assert!(text.ends_with("Optimized / baseline wall time: 0.800\n"));
-        assert!(compare(String::new(), Vec::new(), Vec::new()).is_err());
-        assert!(compare(String::new(), vec![0], vec![1]).is_err());
+        // A build with one pass doesn't claim the other.
+        let bolt = Passes {
+            pgo: false,
+            bolt: true,
+        };
+        let text = markdown(&comparison, bolt);
+        assert!(text.starts_with("### BOLT against plain dist"));
+        assert!(text.contains("| BOLT | 800 |\n") && !text.contains("PGO"));
+        assert!(compare(String::new(), both, Vec::new(), Vec::new()).is_err());
+        assert!(compare(String::new(), both, vec![0], vec![1]).is_err());
     }
 }

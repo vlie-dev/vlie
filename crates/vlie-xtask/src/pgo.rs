@@ -14,6 +14,7 @@
 
 mod bolt;
 mod compare;
+mod family;
 mod prepare;
 mod profile;
 

@@ -375,26 +375,26 @@ fn the_packages_of_every_release_runner_are_pinned_by_checksum() -> Result<()> {
         .iter()
         .find(|step| step["run"] == "tools/install-bolt.sh")
         .context("the step that installs BOLT")?;
-    let condition = bolt["if"].as_str().context("its condition")?;
-    let excluded = condition
-        .strip_prefix("runner.os == 'Linux' && matrix.platform != '")
-        .and_then(|rest| rest.strip_suffix('\''))
-        .with_context(|| format!("unknown condition {condition}"))?;
-    let runners = |runs: &dyn Fn(&str) -> bool| -> Vec<String> {
+    assert_eq!(bolt["if"], "inputs.bolt && matrix.bolt");
+    let runners = |runs: &dyn Fn(&Value) -> bool| -> Vec<String> {
         rows.iter()
-            .filter(|row| row["platform"].as_str().is_some_and(runs))
+            .filter(|row| runs(row))
             .filter_map(|row| row["runner"].as_str().map(str::to_owned))
             .collect()
     };
     pins_every_runner(
         "install-bolt.sh",
-        &runners(&|platform| platform.starts_with("linux-") && platform != excluded),
+        &runners(&|row| row["bolt"] == true),
         "https://apt.llvm.org/",
         &["bolt-20", "libbolt-20-dev"],
     )?;
     pins_every_runner(
         "install-musl.sh",
-        &runners(&|platform| platform.ends_with("-musl")),
+        &runners(&|row| {
+            row["target"]
+                .as_str()
+                .is_some_and(|target| target.ends_with("-musl"))
+        }),
         "https://launchpad.net/ubuntu/",
         &["musl", "musl-dev", "musl-tools"],
     )

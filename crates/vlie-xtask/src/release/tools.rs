@@ -19,6 +19,7 @@ use clap::Args;
 use regex::Regex;
 use serde_json::Value;
 
+use super::passes::Passes;
 use super::platforms::PLATFORMS;
 use crate::workspace::workspace_root;
 
@@ -36,7 +37,11 @@ const WORKFLOWS: [&str; 8] = [
 const SETUP: &str = "./.github/actions/setup-mise";
 
 #[derive(Args)]
-pub(crate) struct CheckToolsArgs {}
+pub(crate) struct CheckToolsArgs {
+    /// The passes of the release build, whose training needs tools of its own.
+    #[command(flatten)]
+    passes: Passes,
+}
 
 /// A tool that a job installs on a runner.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -50,8 +55,8 @@ struct Install {
     directory: String,
 }
 
-pub(super) fn run(_args: &CheckToolsArgs) -> Result<()> {
-    let installs = check(&workspace_root()?)?;
+pub(super) fn run(args: &CheckToolsArgs) -> Result<()> {
+    let installs = check(&workspace_root()?, args.passes)?;
     let tools: BTreeSet<_> = installs
         .iter()
         .map(|install| (&install.tool, install.platform))
@@ -62,8 +67,9 @@ pub(super) fn run(_args: &CheckToolsArgs) -> Result<()> {
     Ok(())
 }
 
-/// Every install of the release workflows, or all that have no build.
-fn check(root: &Path) -> Result<Vec<Install>> {
+/// Every install of the release workflows with these passes, or all that have
+/// no build.
+fn check(root: &Path, passes: Passes) -> Result<Vec<Install>> {
     let mut installs = Vec::new();
     for name in WORKFLOWS {
         let path = root.join(format!(".github/workflows/{name}.yml"));
@@ -72,9 +78,9 @@ fn check(root: &Path) -> Result<Vec<Install>> {
         let workflow: Value =
             oneyaml::from_str(&text).with_context(|| format!("parsing {name}.yml"))?;
         if name == "release-build" {
-            every_platform_trains(&workflow)?;
+            every_trained_platform_has_a_jdk(&workflow, passes)?;
         }
-        installs.extend(workflow_installs(name, &workflow)?);
+        installs.extend(workflow_installs(name, &workflow, passes)?);
     }
     let mut problems = Vec::new();
     for install in &installs {
@@ -86,11 +92,19 @@ fn check(root: &Path) -> Result<Vec<Install>> {
     Ok(installs)
 }
 
-/// Fails unless each platform of a release has a training build that installs
-/// a JDK.
-fn every_platform_trains(workflow: &Value) -> Result<()> {
-    let installs = workflow_installs("release-build", workflow)?;
+/// Fails unless each platform whose engine is trained installs a JDK: all of a
+/// release with PGO, and those of BOLT without it.
+fn every_trained_platform_has_a_jdk(workflow: &Value, passes: Passes) -> Result<()> {
+    let installs = workflow_installs("release-build", workflow, passes)?;
+    let rows = rows(&workflow["jobs"]["build"]);
+    let has_bolt = |name: &str| {
+        rows.iter()
+            .any(|row| row["platform"] == name && row["bolt"] == true)
+    };
     for platform in &PLATFORMS {
+        if !passes.pgo && !(passes.bolt && has_bolt(platform.name)) {
+            continue;
+        }
         ensure!(
             installs.iter().any(|install| install.tool == "java"
                 && install.job == format!("release-build/build ({})", platform.name)),
@@ -101,7 +115,7 @@ fn every_platform_trains(workflow: &Value) -> Result<()> {
     Ok(())
 }
 
-fn workflow_installs(name: &str, workflow: &Value) -> Result<Vec<Install>> {
+fn workflow_installs(name: &str, workflow: &Value, passes: Passes) -> Result<Vec<Install>> {
     let mut installs = Vec::new();
     for (id, job) in workflow["jobs"].as_object().context("jobs")? {
         let steps: Vec<&Value> = job["steps"]
@@ -119,6 +133,12 @@ fn workflow_installs(name: &str, workflow: &Value) -> Result<Vec<Install>> {
                 .map_or_else(|| format!("{name}/{id}"), |p| format!("{name}/{id} ({p})"));
             let runner = resolve(job["runs-on"].as_str().context("runs-on")?, &row)?;
             for step in &steps {
+                if step["if"]
+                    .as_str()
+                    .is_some_and(|condition| !passes.allow(condition, &row))
+                {
+                    continue;
+                }
                 let tools = resolve(step["with"]["tools"].as_str().unwrap_or(""), &row)?;
                 let directory = resolve(step["with"]["directory"].as_str().unwrap_or("."), &row)?;
                 for tool in tools.split_whitespace() {

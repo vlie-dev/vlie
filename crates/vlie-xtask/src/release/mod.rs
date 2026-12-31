@@ -15,6 +15,7 @@ mod macos;
 pub(crate) mod notes;
 mod npm;
 mod pair;
+pub(crate) mod passes;
 pub(crate) mod pgo_train;
 pub(crate) mod platforms;
 mod publish;

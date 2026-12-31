@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 
 use self::sources::{Source, sources};
@@ -101,6 +101,10 @@ const BOLT: &[&str] = &[
 
 /// Per-command and per-RPC timeout shared across all training scenarios.
 pub(super) const TIMEOUT: Duration = Duration::from_secs(1800);
+
+/// How long the BOLT runtime may write the profile of one run. It took over a
+/// minute for `vavr` on ARM64.
+const WRITER_LIMIT: Duration = Duration::from_secs(1800);
 
 /// An instrumented engine is several times slower, so a script that takes ten
 /// seconds for a user can pass the default deadline of a minute here.
@@ -312,6 +316,35 @@ fn runs(pgrep: &Path, binary: &Path, callers: &BTreeSet<String>) -> Result<bool>
     }
 }
 
+/// Waits until the writer of `profile` has ended, and returns how long that
+/// took.
+fn wait_for_writer(
+    profile: &Path,
+    limit: Duration,
+    pause: Duration,
+    mut runs: impl FnMut() -> Result<bool>,
+) -> Result<Duration> {
+    let start = Instant::now();
+    while runs()? {
+        let waited = start.elapsed();
+        ensure!(
+            waited < limit,
+            "the BOLT profile writer still runs after {} s and has written {}",
+            waited.as_secs(),
+            profile_size(profile)
+        );
+        thread::sleep(pause);
+    }
+    Ok(start.elapsed())
+}
+
+fn profile_size(profile: &Path) -> String {
+    fs::metadata(profile).map_or_else(
+        |_| "no profile".to_owned(),
+        |file| format!("a profile of {} bytes", file.len()),
+    )
+}
+
 /// The POSIX extended regular expression that matches exactly `text`.
 fn literal_pattern(text: &str) -> String {
     let mut pattern = String::with_capacity(text.len());
@@ -429,18 +462,15 @@ impl Trainer {
             .as_deref()
             .ok_or_else(|| anyhow!("--static-profile requires --merge-fdata"))?;
 
-        let mut finished = false;
-        for _ in 0..600 {
-            if !runs(Path::new("pgrep"), &self.binary, &self.callers)? {
-                finished = true;
-                break;
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
-        if !finished {
-            return Err(TrainError::Failure(anyhow!(
-                "the BOLT profile writer still runs after 60 s"
-            )));
+        let waited = wait_for_writer(path, WRITER_LIMIT, Duration::from_millis(100), || {
+            runs(Path::new("pgrep"), &self.binary, &self.callers)
+        })?;
+        if waited >= Duration::from_secs(10) {
+            println!(
+                "the BOLT profile writer ended after {} s and left {}",
+                waited.as_secs(),
+                profile_size(path)
+            );
         }
 
         let usable = path.is_file()

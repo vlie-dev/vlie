@@ -355,11 +355,14 @@ report it as a number.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: evaluation
 
 The release pipeline SHOULD build with profile-guided optimization and
 BOLT, and schedule analysis from persisted measured per-body cost.
+
+Profile-guided optimization and BOLT are off for now, and #3896 turns
+them on again. The schedule by measured cost is in use.
 
 ## REQ-9401
 

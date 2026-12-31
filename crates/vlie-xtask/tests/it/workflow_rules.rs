@@ -474,10 +474,15 @@ fn a_workflow_started_by_hand_limits_its_runs() -> Result<()> {
 
 #[test]
 fn every_job_has_a_time_limit() -> Result<()> {
+    // One of two limits, by an input.
+    let either = Regex::new(r"^\$\{\{ [^&|]+(?:\|\| [^&|]+)?&& \d+ \|\| \d+ \}\}$")?;
     for definition in definitions()? {
         for (name, job) in definition.jobs() {
+            let limit = &job["timeout-minutes"];
             assert!(
-                job["uses"].is_string() || job["timeout-minutes"].is_number(),
+                job["uses"].is_string()
+                    || limit.is_number()
+                    || limit.as_str().is_some_and(|limit| either.is_match(limit)),
                 "{} {name} has no timeout-minutes",
                 definition.path
             );

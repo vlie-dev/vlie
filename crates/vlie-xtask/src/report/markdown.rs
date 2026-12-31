@@ -339,6 +339,7 @@ fn render_release(out: &mut String, sections: &Sections) {
     let pgo = sections.pgo_compare.iter().map(|pgo| {
         vec![
             pgo.platform.clone(),
+            pgo.passes.join(" and "),
             pgo.runs.to_string(),
             format!("{:.0} ms", pgo.baseline_ms),
             format!("{:.0} ms", pgo.optimized_ms),
@@ -347,8 +348,8 @@ fn render_release(out: &mut String, sections: &Sections) {
     });
     table(
         out,
-        "Profile-guided build",
-        &["Platform", "Runs", "Plain", "Optimized", "Ratio"],
+        "Optimization passes",
+        &["Platform", "Passes", "Runs", "Plain", "Optimized", "Ratio"],
         pgo,
     );
 }

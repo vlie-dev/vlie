@@ -9,9 +9,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
+use clap::builder::FalseyValueParser;
 use semver::Version;
 use serde_json::Value;
 
+use super::passes::Passes;
 use super::{notes, output, version};
 use crate::actions;
 use crate::github::GitHub;
@@ -33,6 +35,12 @@ pub(crate) struct CheckTagArgs {
     /// The name of the tag, or of the branch of a run by hand.
     #[arg(long, env = "GITHUB_REF_NAME")]
     ref_name: String,
+    /// Whether the run compares the optimized build with the plain one.
+    #[arg(long, env = "MEASURE", value_parser = FalseyValueParser::new())]
+    measure: bool,
+    /// The passes that a run by hand asks for.
+    #[command(flatten)]
+    passes: Passes,
 }
 
 /// Sets the outputs `version` and `build_id`.
@@ -54,11 +62,13 @@ pub(super) fn prepare(_args: &CheckPrepareArgs) -> Result<()> {
     actions::output("build_id", &build_id(&root, "prep")?)
 }
 
-/// Sets the outputs `version`, `publish`, `build_id`, and `prep_run`.
+/// Sets the outputs `version`, `publish`, `build_id`, `prep_run`, `pgo`, and
+/// `bolt`. A tag builds without either pass.
 pub(super) fn tag(args: &CheckTagArgs) -> Result<()> {
     let root = workspace_root()?;
     let release = workspace_version(&root)?.to_string();
     let publish = args.event == "push";
+    let passes = args.passes.of_run(publish, args.measure)?;
     let preparation = if publish {
         Some(verify_tag(&root, &release, &args.ref_name)?)
     } else {
@@ -67,6 +77,8 @@ pub(super) fn tag(args: &CheckTagArgs) -> Result<()> {
     let build = if publish { release.as_str() } else { "dev" };
     actions::output("version", &release)?;
     actions::output("publish", &publish.to_string())?;
+    actions::output("pgo", &passes.pgo.to_string())?;
+    actions::output("bolt", &passes.bolt.to_string())?;
     actions::output("build_id", &build_id(&root, build)?)?;
     actions::output(
         "prep_run",

@@ -1,8 +1,8 @@
 # Stage 2 of a release: triggered by a signed version tag after Release
 # preparation (`release-prepare.yml`) passed on that exact `main` commit. Builds
-# optimized binaries with profile training, signs, packages, attests, verifies
-# the final files, and publishes. Manual runs test the optimized build without
-# publishing.
+# optimized binaries, signs, packages, attests, verifies the final files, and
+# publishes. A tag builds without PGO and BOLT. A manual run can turn on each of
+# them, and never publishes.
 name: "Release 2: Build and publish"
 run-name: Release ${{ github.ref_name }}
 
@@ -11,8 +11,16 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      pgo:
+        description: Build the engine with profile-guided optimization, which trains on every platform
+        type: boolean
+        default: false
+      bolt:
+        description: Lay out the engine with BOLT on the Linux platforms that support it
+        type: boolean
+        default: false
       measure:
-        description: Time the PGO and BOLT binary against the plain dist binary on the training projects
+        description: Time the engine with PGO, BOLT or both against the plain dist engine. Needs one of them
         type: boolean
         default: false
 
@@ -38,6 +46,8 @@ jobs:
       publish: ${{ steps.version.outputs.publish }}
       build_id: ${{ steps.version.outputs.build_id }}
       prep_run: ${{ steps.version.outputs.prep_run }}
+      pgo: ${{ steps.version.outputs.pgo }}
+      bolt: ${{ steps.version.outputs.bolt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,12 +71,19 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       # A tag run requires a signed tag on `main` and a successful Release
-      # preparation run on that exact commit before any build starts.
+      # preparation run on that exact commit before any build starts. The outputs
+      # `pgo` and `bolt` are false for a tag. A run by hand gets what it asks for.
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
+          PGO: ${{ inputs.pgo }}
+          BOLT: ${{ inputs.bolt }}
+          MEASURE: ${{ inputs.measure }}
         run: mise run release:check-tag
-      - run: mise run release:check-tools
+      - env:
+          PGO: ${{ steps.version.outputs.pgo }}
+          BOLT: ${{ steps.version.outputs.bolt }}
+        run: mise run release:check-tools
 
   build:
     name: Build
@@ -78,8 +95,72 @@ jobs:
     uses: ./.github/workflows/release-build.yml
     with:
       version: ${{ needs.meta.outputs.version }}
+      pgo: ${{ needs.meta.outputs.pgo == 'true' }}
+      bolt: ${{ needs.meta.outputs.bolt == 'true' }}
       measure: ${{ inputs.measure == true }}
     secrets: inherit
+
+  # Exercises the documented `cargo install` command from the release tag into
+  # an empty root on Linux, macOS and Windows (REQ-0966), with the oldest Rust
+  # that the workspace promises to build with. It reads the commit and none of
+  # the builds, so it runs beside them and fails early.
+  verify-cargo-install:
+    name: Cargo install (${{ matrix.runner }})
+    needs: meta
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04 }
+          - { runner: macos-15 }
+          - { runner: windows-2025 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - run: tools/attempt.sh "Rust toolchain" rustup toolchain install
+      - run: tools/attempt.sh "Rust packages" cargo fetch --locked
+      - name: Build xtask
+        run: |
+          directory=$PWD suffix=
+          if [ "$RUNNER_OS" = Windows ]; then directory=$(cygpath -m "$PWD") suffix=.exe; fi
+          cargo build --locked -p vlie-xtask --bin xtask
+          echo "VLIE_XTASK=$directory/target/debug/xtask$suffix" >> "$GITHUB_ENV"
+      - name: Install the oldest supported Rust
+        run: |
+          set -euo pipefail
+          rust=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$rust" || { echo "::error::Cargo.toml names no rust-version"; exit 1; }
+          tools/attempt.sh "Rust $rust" rustup toolchain install "$rust" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$rust" >> "$GITHUB_ENV"
+      - name: Install vlie and vlied from source into an empty root
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          PUBLISH: ${{ needs.meta.outputs.publish }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          rustc --version
+          root=$RUNNER_TEMP exe=
+          if [ "$RUNNER_OS" = Windows ]; then root=$(cygpath -m "$RUNNER_TEMP") exe=.exe; fi
+          root="$root/cargo-install-root"
+          rm -rf "$root"
+          mkdir -p "$root"
+          if [ "$PUBLISH" = true ]; then
+            ref_args=(--tag "$TAG")
+          else
+            ref_args=(--rev "$COMMIT")
+          fi
+          cargo install --locked --git "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "${ref_args[@]}" \
+            --root "$root" vlie vlied
+          mise run release:verify-pair "$root/bin/vlie$exe" "$root/bin/vlied$exe" "$VERSION"
 
   packaging:
     name: Package
@@ -172,13 +253,12 @@ jobs:
     uses: ./.github/workflows/release-verify.yml
     with:
       version: ${{ needs.meta.outputs.version }}
-      publish: ${{ needs.meta.outputs.publish == 'true' }}
       artifact: ${{ needs.packaging.outputs.artifact }}
 
   # A failure in the report, such as a missed budget, stops the publication.
   report:
     name: Report
-    needs: [meta, build, packaging, provenance, sbom, verify]
+    needs: [meta, build, verify-cargo-install, packaging, provenance, sbom, verify]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15

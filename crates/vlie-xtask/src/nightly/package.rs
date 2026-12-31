@@ -182,7 +182,7 @@ mod tests {
         for (row, (build, platform)) in platforms.iter().zip(&BUILDS[3..]) {
             assert_eq!(row["platform"], *build);
             assert_eq!(row["platform"], *platform);
-            // A release names the JDKs of its training projects too.
+            // A release also names what its optimization passes need.
             assert!(
                 release.iter().any(|other| {
                     ["platform", "target", "runner"]

@@ -66,11 +66,11 @@ Every figure is within its budget and its noise.
 | android | cold | 0.5 s | 1.0 s | 9.0 s | 10.0 s |
 | android | cached | 0.5 s | 1.0 s | 9.0 s | 10.0 s |
 
-## Profile-guided build
+## Optimization passes
 
-| Platform | Runs | Plain | Optimized | Ratio |
-| --- | --- | --- | --- | --- |
-| linux-x64-glibc | 5 | 2000 ms | 1500 ms | 0.750 |
+| Platform | Passes | Runs | Plain | Optimized | Ratio |
+| --- | --- | --- | --- | --- | --- |
+| linux-x64-glibc | PGO | 5 | 2000 ms | 1500 ms | 0.750 |
 
 ## Benchmark conditions
 

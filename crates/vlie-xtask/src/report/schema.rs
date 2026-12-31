@@ -14,7 +14,7 @@
 //!   section `micro-gates`, whose records have these kinds.
 //! - The bytes that `bench workspace` retains for each file: a figure of the
 //!   section `memory`.
-//! - The profile-guided build against the plain one in every release:
+//! - A build with PGO, BOLT or both against the plain one in every release:
 //!   `sections.pgo-compare`, which only a run that measures it has.
 //! - The change of a pull request against its base on one runner: the
 //!   comparison of `performance`, with the base as the previous snapshot.
@@ -330,6 +330,8 @@ pub(super) struct Trial {
 #[derive(Debug, Serialize)]
 pub(super) struct PgoCompare {
     pub(super) platform: String,
+    /// The passes that the optimized build has: `PGO`, `BOLT`, or both.
+    pub(super) passes: Vec<String>,
     pub(super) runs: u32,
     pub(super) baseline_ms: f64,
     pub(super) optimized_ms: f64,

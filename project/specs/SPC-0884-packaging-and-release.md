@@ -91,11 +91,10 @@ A release runs in two stages with the signed tag between them:
    compiles debug binaries only
    (`cargo build --locked -p vlie -p vlied -p vlie-xtask`) using the
    shared `.github/actions/setup-release-toolchain` action, with no
-   optimization, no profile training, and no signing. It runs the
-   source-only VS Code checks (`mise run //vscode:build`), calls
-   `release-package.yml`, and runs the local installer checks and
-   `release-acceptance.yml` on the assembled debug distribution. It
-   publishes nothing.
+   optimization and no signing. It runs the source-only VS Code checks
+   (`mise run //vscode:build`), calls `release-package.yml`, and runs
+   the local installer checks and `release-acceptance.yml` on the
+   assembled debug distribution. It publishes nothing.
 2. **Tag:** signed and pushed as `v<version>` on that exact `main`
    commit only after preparation passes.
 3. **Release (`.github/workflows/release.yml`):** triggered by the `v*`
@@ -103,18 +102,22 @@ A release runs in two stages with the signed tag between them:
    checks the signed tag, verifies the commit is an ancestor of
    `origin/main`, and requires a successful `release-prepare.yml` run
    for that exact commit (without filtering by branch name) before any
-   build starts. It fails with an error naming
+   build starts. It also sets the outputs `pgo` and `bolt`, which are
+   `false` for a tag. It fails with an error naming
    `.github/workflows/release-prepare.yml` when none exists and
    propagates any GitHub API error directly. The workflow then calls
-   `release-build.yml` (optimized `--profile dist` builds with PGO and
-   BOLT using `.github/actions/setup-release-toolchain`, native smoke
-   tests, and signing), the same shared `release-package.yml` workflow,
-   build provenance and SBOM attestations, `release-verify.yml`
-   (final-file checks and `release-acceptance.yml`), and
-   `release-publish.yml` (draft, draft installer check, publication, and
-   optional site and npm publishing). A manual `workflow_dispatch` run
-   of `release.yml` remains available for testing changes to the
-   optimized build itself and never publishes.
+   `release-build.yml` (optimized `--profile dist` builds using
+   `.github/actions/setup-release-toolchain`, native smoke tests, and
+   signing), the same shared `release-package.yml` workflow, build
+   provenance and SBOM attestations, `release-verify.yml` (final-file
+   checks and `release-acceptance.yml`), and `release-publish.yml`
+   (draft, draft installer check, publication, and optional site and npm
+   publishing). A manual `workflow_dispatch` run of `release.yml`
+   remains available for testing changes to the optimized build itself
+   and never publishes. Its inputs `pgo` and `bolt`, both off by
+   default, each turn on one optimization pass of the engine, alone or
+   together. `measure` needs one of them, and `release:check-tag`
+   refuses it without.
 
 `release:check-prepare` requires all of these:
 
@@ -134,8 +137,11 @@ A release runs in two stages with the signed tag between them:
 `release:check-tools` reads each `setup-mise` step of the release
 workflows and of `first-use.yml`, with the runner of each matrix row,
 and requires that `mise.lock` has a download with a checksum for that
-platform. So a tool that its publisher doesn't build for one of the
-platforms stops the preparation and not the release build after the tag.
+platform. It leaves out the steps of an optimization pass that is off,
+so the JDKs, Maven and Gradle of the training count only in a manual run
+with `pgo` or `bolt`. So a tool that its publisher doesn't build for one
+of the platforms stops the preparation and not the release build after
+the tag.
 
 Every matrix job uses `fail-fast: false` and every artifact upload sets
 `overwrite: true`, so a failed job in either stage can be re-run without
@@ -152,11 +158,12 @@ of the eight binary pairs, the version, build and commit of
 `build-info.json`, and the signing status of each platform. The report
 of a release also has what the check of each final macOS archive said,
 the results of the provenance, SBOM and verification jobs, the first-use
-timings, and the profile-guided build against the plain one when the run
-measured it. A macOS or Windows pair without a signature is a warning in
-a release, and expected in a preparation (`SPC-0830` describes the shape
-and the severities). The `publish` job needs the report of the release,
-so a failure in it stops the publication.
+timings, and, when the run measured it, the build with optimization
+passes against the plain one, with the name of each pass that it has. A
+macOS or Windows pair without a signature is a warning in a release, and
+expected in a preparation (`SPC-0830` describes the shape and the
+severities). The `publish` job needs the report of the release, so a
+failure in it stops the publication.
 
 | Check                                                                                                           | Stage              | Owning job                                                          |
 | --------------------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------- |
@@ -177,7 +184,7 @@ so a failure in it stops the publication.
 | Bundle counts (8 archives, 8 VSIX, 8 signing records, 4 Linux packages, 16 SBOMs) and `SHA256SUMS`              | Packaging (shared) | `release-package.yml` (`bundle`)                                    |
 | Tag matches `v<version>`, on `origin/main`, annotated verified signature                                        | Release            | `release.yml` (`meta`)                                              |
 | Successful `release-prepare.yml` run for the exact tagged commit                                                | Release            | `release.yml` (`meta`)                                              |
-| Optimized `--profile dist` builds, PGO training, BOLT layout, and optional `measure`                            | Release            | `release-build.yml` (`build`)                                       |
+| Optimized `--profile dist` builds; in a manual run also PGO, BOLT, and `measure`                                | Release            | `release-build.yml` (`build`)                                       |
 | Musl static linkage (`readelf`) and Alpine `--network none` smoke test                                          | Release            | `release-build.yml` (`build`)                                       |
 | macOS Developer ID signing and notarization; Windows Authenticode signing and check                             | Release            | `release-build.yml` (`sign-macos`, `sign-windows`, `check-windows`) |
 | Native CLI/LSP release smoke test and pair version/build-ID check on final binaries                             | Release            | `release-build.yml` (`build`, `sign-macos`, `check-windows`)        |
@@ -186,7 +193,7 @@ so a failure in it stops the publication.
 | Downloaded macOS archive checksum, quarantine, Gatekeeper/notarization, pair, and smoke                         | Release            | `release-verify.yml` (`verify-macos`)                               |
 | Downloaded Windows archive checksum, Authenticode signature, pair, and smoke                                    | Release            | `release-verify.yml` (`verify-windows`)                             |
 | Optimized first-use timing benchmark (60-second cached budget and syntax-before-sync)                           | Release            | `release-verify.yml` (`first-use`)                                  |
-| Source installation (`cargo install --locked --git ... vlie vlied`) on three systems                            | Release            | `release-verify.yml` (`verify-cargo-install`)                       |
+| Source installation (`cargo install --locked --git ... vlie vlied`) on three systems                            | Release            | `release.yml` (`verify-cargo-install`)                              |
 | Draft release upload and `tools/verify-release.sh` verification                                                 | Release            | `release-publish.yml` (`draft`)                                     |
 | Native draft installer download, signed attestation verification, and final pair check                          | Release            | `release-publish.yml` (`verify-installers`)                         |
 | Draft asset names and digests equal those of the run, and public release `tools/verify-release.sh` verification | Release            | `release-publish.yml` (`release`)                                   |
@@ -293,7 +300,7 @@ the release.
 ### Native artifact smoke test
 
 Every `build` leg of `release-build.yml` runs the smoke test on its
-native architecture after PGO and BOLT where applicable and before it
+native architecture, after BOLT when that pass is on, and before it
 uploads the pair. The macOS and Windows build legs exercise their
 unsigned pairs, and `sign-macos` repeats the test on the pair it leaves.
 The musl legs verify both executables' static linkage and run the smoke
@@ -370,10 +377,12 @@ optimized binary (`REQ-2043`).
 `release.yml` requires a passing preparation run before any optimized
 build starts, and passes its run ID to `release-publish.yml` so the
 published release notes link the acceptance run (`REQ-9960`, `REQ-0961`,
-`REQ-0966`). The `draft` job requires `verify` (attestations, native
-archive verification, `acceptance`, `first-use`, and
-`verify-cargo-install`). The `release` job requires the verified draft
-and the native draft installer checks (`verify-installers`).
+`REQ-0966`). `verify-cargo-install` reads the commit and none of the
+builds, so it runs beside them, and its failure is one of the report.
+Publication requires the report and `verify` (attestations, native
+archive verification, `acceptance`, and `first-use`). The `release` job
+requires the verified draft and the native draft installer checks
+(`verify-installers`).
 
 ### Release preparation
 
@@ -439,7 +448,7 @@ commits publishes nothing.
   `build-info.json`, `perf-snapshot.json` (`SPC-0830`) and `SHA256SUMS`,
   which lists every other file. The figures of a failed measurement are
   missing from `perf-snapshot.json`. The binaries have the `release`
-  profile, no profile training and no signature. `build-info.json` has
+  profile, no optimization pass and no signature. `build-info.json` has
   the fields of a release's, with the build id
   `nightly+<YYYYMMDD>.g<commit>`, where `<commit>` has 12 digits.
 - `attest-nightly` attests every file in `SHA256SUMS`. The job is in
@@ -477,24 +486,28 @@ eight-platform matrix and install the pinned Rust channel from
 rustup gets version 1.29.4 of it, checked against the checksum in the
 action. `release-prepare.yml` builds debug binaries only
 (`cargo build --locked -p vlie -p vlied -p vlie-xtask --target <target>`)
-with no optimization and no profile training. `release-build.yml` builds
-the client with
-`cargo build --locked --profile dist -p vlie --target <target>` and
-builds `vlied` with `--profile dist` twice: once instrumented to collect
-a profile on the training projects, and once with that profile applied.
-The Linux engines in `release-build.yml`, except `linux-x64-musl`, then
-pass through BOLT. `SPC-0830` defines the passes. The training needs the
-toolchain's `llvm-tools` component (`rustup component add llvm-tools`),
-the Maven and Gradle versions `mise.toml` pins and the JDKs of
-`tests/toolchains/release/` to prepare the training projects, and, on
-the BOLT legs, `bolt-20` and `libbolt-20-dev`, which
-`tools/install-bolt.sh` downloads from `apt.llvm.org` by their
-checksums. The musl legs get `musl`, `musl-dev`, and `musl-tools` from
-Launchpad the same way, through `tools/install-musl.sh`.
-`tools/install-packages.sh` installs both sets with `dpkg`, which
-downloads nothing. Temurin builds no JDK 27 for Intel Macs and no JDK
-for Windows on ARM64, so `darwin-x64` and `win32-arm64` take theirs from
-`tests/toolchains/release-macos-x64/` and
+with no optimization. `release-build.yml` builds the client with
+`cargo build --locked --profile dist -p vlie --target <target>` and then
+the engine with the same command for `-p vlied`. One command for both
+would give the client's dependencies the features that only the engine
+asks for. The job may take 120 minutes.
+
+The two optimization passes of the engine are off. `SPC-0830` defines
+them. When a manual run turns one on, the job may take 330 minutes and
+installs what the pass needs. Both prepare the training projects, with
+the Maven and Gradle versions `mise.toml` pins, the JDKs of
+`tests/toolchains/release/` and `vlie-corpus`. PGO also needs the
+toolchain's `llvm-tools` component (`rustup component add llvm-tools`)
+and builds the engine twice: once instrumented to collect a profile, and
+once with that profile applied. BOLT runs on `linux-x64-glibc`,
+`linux-arm64-glibc` and `linux-arm64-musl`, and needs `bolt-20` and
+`libbolt-20-dev`, which `tools/install-bolt.sh` downloads from
+`apt.llvm.org` by their checksums. The musl legs get `musl`, `musl-dev`,
+and `musl-tools` from Launchpad the same way, through
+`tools/install-musl.sh`. `tools/install-packages.sh` installs both sets
+with `dpkg`, which downloads nothing. Temurin builds no JDK 27 for Intel
+Macs and no JDK for Windows on ARM64, so `darwin-x64` and `win32-arm64`
+take theirs from `tests/toolchains/release-macos-x64/` and
 `tests/toolchains/release-windows-arm64/`.
 
 | Platform            | Rust target                  | Build runner       | C and link toolchain                                                                         |
@@ -534,7 +547,7 @@ which also provides `codesign` and `notarytool`.
 | `verify-macos` (`release-verify.yml`)                                                         | `macos-15-intel`, `macos-15`                                                                       | Gatekeeper, `codesign`, notarization, and smoke checks of the assembled archive on each architecture                                                                         |
 | `verify-installers` (`release-publish.yml`)                                                   | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15`, `windows-2025`, `windows-11-arm` | Exercises draft-release download, signed attestation verification, and final binary start on each native architecture, including the musl archive in offline Alpine on Linux |
 | `verify-windows` (`release-verify.yml`)                                                       | `windows-2025`, `windows-11-arm`                                                                   | Opens each assembled `win32` archive on its own architecture and checks the build identity and smoke behavior, and verifies both signatures if signed                        |
-| `verify-cargo-install` (`release-verify.yml`)                                                 | `ubuntu-24.04`, `macos-15`, `windows-2025`                                                         | Exercises `cargo install --locked --git ... vlie vlied` into an empty root on each operating system and verifies the installed pair (`REQ-0966`)                             |
+| `verify-cargo-install` (`release.yml`)                                                        | `ubuntu-24.04`, `macos-15`, `windows-2025`                                                         | Exercises `cargo install --locked --git ... vlie vlied` into an empty root on each operating system and verifies the installed pair (`REQ-0966`)                             |
 
 A native `build` leg never creates an archive. Each build leg also
 compiles `vlie-xtask` for its target and uploads it as
@@ -717,17 +730,16 @@ Root `Cargo.toml` sets `publish = false` and declares `rust-version` in
 - **Release-tag installation:** Users install or upgrade both
   executables in one command with
   `cargo install --locked --git https://github.com/vlie-dev/vlie --tag v<version> vlie vlied`.
-  Source builds have no PGO profile, BOLT layout, or release
-  attestation.
+  Source builds have no release attestation.
 - **Release verification:** The `verify-cargo-install` job of
-  `.github/workflows/release-verify.yml` runs on `ubuntu-24.04`,
-  `macos-15`, and `windows-2025` with the Rust version that
-  `rust-version` names. It installs `vlie` and `vlied` into an empty
-  temporary root using `--tag` on release tags (or `--rev` on manual dry
-  runs) and runs `mise run release:verify-pair` to verify that
-  `vlie version` matches the release version and that `vlied` is beside
-  it with the same build identity. A failure on any of the three systems
-  blocks publication (`REQ-0966`).
+  `.github/workflows/release.yml` runs on `ubuntu-24.04`, `macos-15`,
+  and `windows-2025` with the Rust version that `rust-version` names. It
+  installs `vlie` and `vlied` into an empty temporary root using `--tag`
+  on release tags (or `--rev` on manual dry runs) and runs
+  `mise run release:verify-pair` to verify that `vlie version` matches
+  the release version and that `vlied` is beside it with the same build
+  identity. A failure on any of the three systems blocks publication
+  (`REQ-0966`).
 
 ### SBOMs and attestations
 
@@ -1008,4 +1020,4 @@ configuration.
 | `SHA256SUMS` has no record, or several, for the whole name of the host's archive                               | The installer exits and leaves the installed pair unchanged (`REQ-0964`)                                                       |
 | A release job installs a tool that has no locked download for its platform                                     | `release:check-tools` fails in `meta` before any build starts, naming the job, tool, and platform (`REQ-9960`)                 |
 | Tag differs from root `Cargo.toml` version or lacks a passing `release-prepare.yml` run on `main`              | `.github/workflows/release.yml` stops in `meta` before any build starts, naming `release-prepare.yml` (`REQ-0953`, `REQ-9960`) |
-| Source install via `cargo install` fails on Linux, macOS, or Windows, or installed pair fails version/ID check | `verify-cargo-install` fails in `.github/workflows/release-verify.yml`, blocking publication (`REQ-0966`)                      |
+| Source install via `cargo install` fails on Linux, macOS, or Windows, or installed pair fails version/ID check | `verify-cargo-install` fails in `.github/workflows/release.yml`, blocking publication (`REQ-0966`)                             |

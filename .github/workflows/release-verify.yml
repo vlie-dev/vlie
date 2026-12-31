@@ -9,10 +9,6 @@ on:
         description: "The version to release"
         required: true
         type: string
-      publish:
-        description: "Whether this run publishes the release"
-        required: true
-        type: boolean
       artifact:
         description: "The artifact that holds the assembled distribution"
         required: true
@@ -126,7 +122,7 @@ jobs:
         run: mise run release:verify-archive dist "$VERSION" "$PLATFORM"
 
   # The debug binaries of the preparation passed these jobs before the tag. The
-  # final ones come from other compiler passes, and BOLT has rewritten some.
+  # final ones come from other compiler passes.
   acceptance:
     name: Acceptance
     permissions:
@@ -146,58 +142,3 @@ jobs:
     with:
       distribution: ${{ inputs.artifact }}
       xtask: xtask-linux-x64-glibc
-
-  # Exercises the documented `cargo install` command from the release tag into
-  # an empty root on Linux, macOS and Windows (REQ-0966), with the oldest Rust
-  # that the workspace promises to build with.
-  verify-cargo-install:
-    name: Cargo install (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, platform: linux-x64-glibc }
-          - { runner: macos-15, platform: darwin-arm64 }
-          - { runner: windows-2025, platform: win32-x64 }
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise
-      - uses: ./.github/actions/release-xtask
-        with:
-          artifact: xtask-${{ matrix.platform }}
-      - name: Install the oldest supported Rust
-        run: |
-          set -euo pipefail
-          rust=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
-          test -n "$rust" || { echo "::error::Cargo.toml names no rust-version"; exit 1; }
-          tools/attempt.sh "Rust $rust" rustup toolchain install "$rust" --profile minimal
-          echo "RUSTUP_TOOLCHAIN=$rust" >> "$GITHUB_ENV"
-      - name: Install vlie and vlied from source into an empty root
-        env:
-          VERSION: ${{ inputs.version }}
-          PUBLISH: ${{ inputs.publish }}
-          TAG: ${{ github.ref_name }}
-          COMMIT: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          rustc --version
-          root=$RUNNER_TEMP exe=
-          if [ "$RUNNER_OS" = Windows ]; then root=$(cygpath -m "$RUNNER_TEMP") exe=.exe; fi
-          root="$root/cargo-install-root"
-          rm -rf "$root"
-          mkdir -p "$root"
-          if [ "$PUBLISH" = true ]; then
-            ref_args=(--tag "$TAG")
-          else
-            ref_args=(--rev "$COMMIT")
-          fi
-          cargo install --locked --git "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "${ref_args[@]}" \
-            --root "$root" vlie vlied
-          mise run release:verify-pair "$root/bin/vlie$exe" "$root/bin/vlied$exe" "$VERSION"

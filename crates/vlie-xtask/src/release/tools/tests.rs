@@ -77,7 +77,7 @@ fn fixture(intel: &str) -> tempfile::TempDir {
 fn problems(root: &Path) -> Vec<String> {
     let text = fs::read_to_string(root.join("workflow.yml")).unwrap();
     let workflow = oneyaml::from_str(&text).unwrap();
-    workflow_installs("workflow", &workflow)
+    workflow_installs("workflow", &workflow, Passes::default())
         .unwrap()
         .iter()
         .filter_map(|install| available(root, install).err())
@@ -133,21 +133,36 @@ fn a_job_can_name_one_of_the_pinned_versions() {
     assert!(error.to_string().ends_with("doesn't pin java temurin-21"));
 }
 
-/// The same mistake in the workflow of this repository.
+/// The same mistake in the workflow of this repository. Only a build that is
+/// trained installs tools for it.
 #[test]
 fn each_release_job_of_this_repository_can_install_its_tools() {
     let root = workspace_root().unwrap();
-    let installs = check(&root).unwrap();
-    for platform in &PLATFORMS {
-        for tool in ["java", "maven", "gradle"] {
-            assert!(
-                installs.iter().any(|install| install.tool == tool
-                    && install.job == format!("release-build/build ({})", platform.name)),
-                "{tool} on {}",
-                platform.name
-            );
+    let elf = ["linux-x64-glibc", "linux-arm64-glibc", "linux-arm64-musl"];
+    for (pgo, bolt) in [(false, false), (false, true), (true, false), (true, true)] {
+        let installs = check(&root, Passes { pgo, bolt }).unwrap();
+        for platform in &PLATFORMS {
+            let job = format!("release-build/build ({})", platform.name);
+            let mut tools: Vec<_> = installs
+                .iter()
+                .filter(|install| install.job == job)
+                .map(|install| install.tool.as_str())
+                .collect();
+            tools.sort_unstable();
+            let trained = pgo || bolt && elf.contains(&platform.name);
+            let expected: &[&str] = if trained {
+                &["gradle", "java", "maven"]
+            } else {
+                &[]
+            };
+            assert_eq!(tools, expected, "{job}, PGO {pgo}, BOLT {bolt}");
         }
     }
+    let pgo = Passes {
+        pgo: true,
+        bolt: false,
+    };
+    let installs = check(&root, pgo).unwrap();
     let intel = installs
         .iter()
         .find(|install| install.tool == "java" && install.platform == "macos-x64")

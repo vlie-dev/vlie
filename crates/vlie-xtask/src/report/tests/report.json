@@ -447,6 +447,9 @@
       {
         "baseline_ms": 2000.0,
         "optimized_ms": 1500.0,
+        "passes": [
+          "PGO"
+        ],
         "platform": "linux-x64-glibc",
         "ratio": 0.75,
         "runs": 5

@@ -1367,9 +1367,9 @@ for local or self-hosted CI binaries and must never be enabled on
 distributed release builds (`REQ-7426`), so neither `Cargo.toml` nor
 `.github/workflows/release-build.yml` sets it. Profile-guided
 optimization and BOLT (`REQ-7427`, `REQ-8973`) belong exclusively in the
-release pipeline: no `Cargo.toml` profile, `mise.toml` task, or
-developer build enables either pass, so `release`, `dist`, and every
-local build stay plain.
+release pipeline, where both are off unless a manual run turns them on:
+no `Cargo.toml` profile, `mise.toml` task, or developer build enables
+either pass, so `release`, `dist`, and every local build stay plain.
 
 `vlie check` schedules analysis from persisted measured per-body cost:
 it records each body's and file's inference wall time, measured after
@@ -1380,19 +1380,28 @@ file size for content no run measured (`REQ-7418`, `REQ-8973`,
 private snapshot using the unpersisted cost estimates and does not
 record costs for proposed sources in the checkout store.
 
-`.github/workflows/release-build.yml` builds `--profile dist` with the
-passes below across eight release targets (`linux-x64-glibc`,
-`linux-arm64-glibc`, `linux-x64-musl`, `linux-arm64-musl`, `darwin-x64`,
-`darwin-arm64`, `win32-x64`, `win32-arm64`), verifies `vlie version` /
-`vlie --version`, signs macOS and Windows binaries when secrets are
-present, and hands the checked pairs to `release-package.yml` for
-archives and SHA-256 checksums.
+`.github/workflows/release-build.yml` builds `--profile dist` across
+eight release targets (`linux-x64-glibc`, `linux-arm64-glibc`,
+`linux-x64-musl`, `linux-arm64-musl`, `darwin-x64`, `darwin-arm64`,
+`win32-x64`, `win32-arm64`), verifies `vlie version` / `vlie --version`,
+signs macOS and Windows binaries when secrets are present, and hands the
+checked pairs to `release-package.yml` for archives and SHA-256
+checksums.
 
 ### Release-only optimization passes
 
-Every release build leg builds the thin client with plain `dist` and
-runs the `mise run pgo:*` tasks, which are the commands of
-`cargo xtask pgo`, for `vlied` on its own native runner, in this order:
+A release from a tag is a plain `dist` build, with neither a recorded
+profile nor a BOLT layout. `release-build.yml` has an input for each of
+the two passes, `pgo` and `bolt`, both off by default, and only a manual
+run of `release.yml`, which never publishes, can turn them on. Each
+works alone, and with both the engine that has the profile gets the
+layout. The thin client is always plain `dist`.
+
+With a pass on, each leg that it covers runs `mise run pgo:*` tasks,
+which are the commands of `cargo xtask pgo`, for `vlied` on its own
+native runner, in this order. Step 1 belongs to both passes, steps 2 and
+3 to PGO, and step 5 to BOLT. A leg that no pass covers installs and
+prepares nothing for them.
 
 1. **Training projects.** `cargo xtask pgo-train list` names ten Java,
    ten Kotlin, and ten mixed projects of the check corpus, from small
@@ -1402,12 +1411,16 @@ runs the `mise run pgo:*` tasks, which are the commands of
    them with `vlie-corpus check-corpus --prepare`, two at once, because
    a prepared model names absolute jar paths and cannot move between
    runners. A project that fails to prepare, as when a repository
-   refuses a download, gets two more tries. The leg installs the JDKs
-   that its folder of `tests/toolchains/release*` pins: the first one
-   runs the builds, and the others are for builds that ask Gradle for
-   one of them. The Intel Mac runner is over twice as slow as the
-   others, so `darwin-x64` prepares and trains on every other project
-   (`--half`).
+   refuses a download, gets two more tries. Before each of them, the
+   command ends the processes that the failed try left behind, such as a
+   Gradle that holds a lock of the project. It records the descendants
+   of each try while the try runs, so it ends no other process. The leg
+   installs the JDKs that its folder of `tests/toolchains/release*`
+   pins: the first one runs the builds, and the others are for builds
+   that ask Gradle for one of them. The Intel Mac runner is over twice
+   as slow as the others, so `darwin-x64` prepares and trains on every
+   other project (`--half`). BOLT alone prepares only its own nine
+   projects (`--bolt`).
 2. **Instrumented build.** `--profile dist` with `-C profile-generate`
    and the `vlied` feature `pgo-train` into its own target directory. On
    Windows the feature ends the run through the C runtime, which writes
@@ -1436,9 +1449,9 @@ runs the `mise run pgo:*` tasks, which are the commands of
    instrumented binary links with `rust-lld`, because the MSVC linker
    breaks the names in the profile (rust-lang/rust#150123).
 
-4. **Optimized build.** `--profile dist` with
-   `-C profile-use=<merged profile>`. The three BOLT legs also link with
-   `-C link-arg=-Wl,--emit-relocs`, which BOLT needs.
+4. **Optimized build.** `--profile dist`, with PGO also
+   `-C profile-use=<merged profile>`. With BOLT its three legs link with
+   `-C link-arg=-Wl,--emit-relocs`, which it needs.
 5. **BOLT (ELF targets only).** Three Linux legs (`linux-x64-glibc`,
    `linux-arm64-glibc`, `linux-arm64-musl`) run `pgo:bolt`, which
    instruments the optimized binary with `llvm-bolt -instrument`, runs a
@@ -1452,9 +1465,11 @@ runs the `mise run pgo:*` tasks, which are the commands of
    so a process forked from its instrumented copy writes the profile
    every second and once more after the copy exits
    (`-instrumentation-sleep-time=1 -instrumentation-no-counters-clear`).
-   The driver waits for that process after each run, validates the file
-   with `merge-fdata`, moves it aside, and runs a scenario up to three
-   times when the file is unusable; a dynamic binary writes one file per
+   The driver waits after each run until that process has ended, which
+   can take over a minute. After 30 minutes it fails with the time and
+   the size of the profile. Then it validates the file with
+   `merge-fdata`, moves it aside, and runs a scenario up to three times
+   when the file is unusable; a dynamic binary writes one file per
    process (`-instrumentation-file-append-pid`). The rewritten binary
    must answer `vlied --build-id` before it replaces the original. The
    macOS and Windows legs skip BOLT, and so does `linux-x64-musl`: its
@@ -1463,9 +1478,10 @@ runs the `mise run pgo:*` tasks, which are the commands of
 
 Signing, version and build identity verification, static linkage checks
 on musl, and packaging cover both final executables. A manual `Release`
-run with the `measure` input builds the plain `dist` engine of
-`linux-x64-glibc` too and writes the best-of-five wall time of both on
-BOLT's workload and their ratio to the job summary (`pgo:compare`). The
+run with the `measure` input and at least one pass builds the plain
+`dist` engine of `linux-x64-glibc` too and writes the best-of-five wall
+time of both on BOLT's workload and their ratio to the job summary
+(`pgo:compare`), under the names of the passes that the engine has. The
 run keeps the numbers as the artifact `pgo-compare`, which the release
 report reads.
 

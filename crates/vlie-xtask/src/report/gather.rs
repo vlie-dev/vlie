@@ -544,7 +544,8 @@ impl Gathered {
         let ratio = times.optimized_ms / times.baseline_ms;
         if ratio >= 1.0 {
             let message = format!(
-                "the optimized build for {} takes {ratio:.3} of the plain one's time",
+                "the build with {} for {} takes {ratio:.3} of the plain one's time",
+                times.passes.join(" and "),
                 times.platform
             );
             self.findings
@@ -552,6 +553,7 @@ impl Gathered {
         }
         self.sections.pgo_compare.push(PgoCompare {
             platform: times.platform,
+            passes: times.passes,
             runs: times.runs,
             baseline_ms: times.baseline_ms,
             optimized_ms: times.optimized_ms,

@@ -136,10 +136,11 @@ pub(super) struct KeyTally {
     pub(super) verdicts: BTreeMap<String, u64>,
 }
 
-/// The times of the profile-guided build and of the plain one.
+/// The times of a build with optimization passes and of the plain one.
 #[derive(Debug, Deserialize)]
 pub(super) struct PgoTimes {
     pub(super) platform: String,
+    pub(super) passes: Vec<String>,
     pub(super) runs: u32,
     pub(super) baseline_ms: f64,
     pub(super) optimized_ms: f64,

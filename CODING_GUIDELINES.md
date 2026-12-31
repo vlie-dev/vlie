@@ -723,14 +723,14 @@ Prepare a release in this order:
    by hand on `main` when that run skipped them.
 6. Run **Release 1: Prepare** (`.github/workflows/release-prepare.yml`)
    manually on that commit of `main` before creating any tag. It builds
-   debug binaries only (no optimization and no training), validates
-   versions, changelog notes, the closed milestone, and CI status,
-   packages all archives, Linux packages, and VSIX files through the
-   shared packaging workflow (`.github/workflows/release-package.yml`),
-   and runs the local installers, Linux package lifecycle checks, and
-   acceptance tests without publishing. If a job fails from a transient
-   disturbance, re-run the failed job alone; after a fix, re-run
-   preparation on the new `main` commit.
+   debug binaries only (no optimization), validates versions, changelog
+   notes, the closed milestone, and CI status, packages all archives,
+   Linux packages, and VSIX files through the shared packaging workflow
+   (`.github/workflows/release-package.yml`), and runs the local
+   installers, Linux package lifecycle checks, and acceptance tests
+   without publishing. If a job fails from a transient disturbance,
+   re-run the failed job alone; after a fix, re-run preparation on the
+   new `main` commit.
 7. Once preparation passes on that exact commit, sign a tag named
    `v<version>` with its full SemVer version (`REQ-9960`). The one tag
    releases the server and every plugin, and each plugin reads the
@@ -739,15 +739,15 @@ Prepare a release in this order:
 8. Push the tag. `.github/workflows/release.yml` first verifies the
    signed tag and checks for a passing `release-prepare.yml` run on that
    exact `main` commit, stopping before any build if none exists. It
-   then builds the optimized binaries with profile training, signs,
-   packages through `release-package.yml`, attests, verifies the final
-   files, and publishes the GitHub release (plus optional user guide and
-   `coc-vlie` npm publishing). Read its warnings: an unsigned platform
-   says so there. A failed release job can be re-run without rebuilding
-   targets that passed. A manual run of `release.yml` is no longer a
-   step of a release; it stays available for testing changes to the
-   optimized build itself and publishes nothing. Each plugin's release
-   job publishes that plugin from the same tag. No other plugin has a
+   then builds the optimized binaries, signs, packages through
+   `release-package.yml`, attests, verifies the final files, and
+   publishes the GitHub release (plus optional user guide and `coc-vlie`
+   npm publishing). Read its warnings: an unsigned platform says so
+   there. A failed release job can be re-run without rebuilding targets
+   that passed. A manual run of `release.yml` is no longer a step of a
+   release; it stays available for testing changes to the optimized
+   build itself and publishes nothing. Each plugin's release job
+   publishes that plugin from the same tag. No other plugin has a
    release job yet; each plugin's release automation is tracked in its
    own GitHub issue.
 

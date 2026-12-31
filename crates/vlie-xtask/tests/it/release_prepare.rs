@@ -99,7 +99,8 @@ fn release_stages_share_packaging_and_never_repeat_checks() -> Result<()> {
     }
 
     // Both `build` jobs share the exact same platforms, targets and runners, and
-    // the toolchain action. Only the release names the JDKs of its training.
+    // the toolchain action. Only the release names the JDKs of its training, and
+    // the platforms that BOLT supports.
     let prepare_doc: Value = oneyaml::from_str(&prepare)?;
     let release_build_doc: Value = oneyaml::from_str(&release_build)?;
     let rows = |doc: &Value| -> Result<Vec<Value>> {
@@ -112,6 +113,7 @@ fn release_stages_share_packaging_and_never_repeat_checks() -> Result<()> {
             .map(|mut row| {
                 if let Some(row) = row.as_object_mut() {
                     row.remove("toolchain");
+                    row.remove("bolt");
                 }
                 row
             })
@@ -371,6 +373,15 @@ esac
     assert!(outputs.contains("publish=true\n"), "{outputs}");
     assert!(outputs.contains("prep_run=4242\n"), "{outputs}");
 
+    // A tag builds without PGO and BOLT, also when something asks for them.
+    let asked = [("PGO", "true"), ("BOLT", "true"), ("MEASURE", "true")];
+    let empty = asked.map(|(name, _)| (name, ""));
+    for env in [&asked, &empty] {
+        let (out, outputs) = check_tag("push", &passing.to_string(), env)?;
+        assert!(out.status.success(), "{out:?}");
+        assert!(outputs.contains("pgo=false\nbolt=false\n"), "{outputs}");
+    }
+
     // The tag must be annotated and signed, name the version, and be on `main`.
     for (env, message) in [
         (("TAG_TYPE", "commit"), "must be an annotated, signed tag"),
@@ -402,6 +413,27 @@ esac
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(outputs.contains("publish=false\n"), "{outputs}");
+
+    // It has the passes that it asks for. The inputs are empty on a tag.
+    for (pgo, bolt) in [
+        ("", ""),
+        ("false", "false"),
+        ("false", "true"),
+        ("true", "false"),
+        ("true", "true"),
+    ] {
+        let asked = [("PGO", pgo), ("BOLT", bolt)];
+        let (out, outputs) = check_tag("workflow_dispatch", "", &asked)?;
+        assert!(out.status.success(), "{out:?}");
+        let expected = format!("pgo={}\nbolt={}\n", pgo == "true", bolt == "true");
+        assert!(outputs.contains(&expected), "{outputs}");
+        // Without a pass there is nothing to compare with the plain build.
+        let measured = [asked[0], asked[1], ("MEASURE", "true")];
+        let (out, outputs) = check_tag("workflow_dispatch", "", &measured)?;
+        let any = pgo == "true" || bolt == "true";
+        assert_eq!(out.status.success(), any, "{out:?}");
+        assert_eq!(outputs.is_empty(), !any, "{outputs}");
+    }
 
     git(&["commit", "--allow-empty", "-qm", "fix(cli): not on main"])?;
     let (out, _) = check_tag("push", &passing.to_string(), &[])?;

@@ -252,7 +252,8 @@ fn everything() -> Artifacts {
             "pgo-compare",
             "linux-x64-glibc.json",
             &json!({
-                "platform": "linux-x64-glibc", "runs": 5, "baseline_ms": 2000, "optimized_ms": 1500
+                "platform": "linux-x64-glibc", "passes": ["PGO"], "runs": 5,
+                "baseline_ms": 2000, "optimized_ms": 1500
             }),
         )
         .with(

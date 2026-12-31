@@ -125,6 +125,7 @@ fn only_the_first_job_and_the_native_builds_compile() -> Result<()> {
             "release-prepare/build",
             "release-prepare/meta",
             "release/meta",
+            "release/verify-cargo-install",
             "release-build/build",
         ]
     );
@@ -348,7 +349,12 @@ fn release_verification_checks_cargo_install_on_linux_macos_and_windows() -> Res
     // The oldest Rust that the workspace supports builds it.
     assert!(job.contains("s/^rust-version = "));
     assert!(job.contains("RUSTUP_TOOLCHAIN=$rust"));
-    assert!(jobs["publish"].contains("needs: [meta, packaging, verify, report]"));
+    // It fails beside the builds, and the report then stops the publication.
+    assert!(job.contains("needs: meta\n"));
+    let release: Value = oneyaml::from_str(&self::workflow("release")?)?;
+    let needs = |job: &str| release["jobs"][job]["needs"].to_string();
+    assert!(needs("report").contains("\"verify-cargo-install\""));
+    assert!(needs("publish").contains("\"report\""));
     Ok(())
 }
 

@@ -7,19 +7,24 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 
+use super::family::{Family, Process, list};
 use crate::actions;
 use crate::release::pgo_train::{FilterArgs, selected};
-use crate::release::{capture, run_command, tools};
+use crate::release::{capture, tools};
 use crate::workspace::workspace_root;
 
 /// How often a project is tried. A repository can refuse a request when there
 /// are many.
 const ATTEMPTS: u32 = 3;
+
+/// The time between two looks at the processes of a preparation. A list takes
+/// about a second on Windows.
+const LIST_INTERVAL: Duration = Duration::from_secs(if cfg!(windows) { 5 } else { 2 });
 
 #[derive(Args)]
 pub(crate) struct PrepareArgs {
@@ -73,7 +78,7 @@ pub(super) fn run(args: &PrepareArgs) -> Result<()> {
         command.args(["check-corpus", "--project", name, "--prepare"]);
         command.current_dir(&root).stdin(Stdio::null());
         command.env("JAVA_HOME", home).env("MISE_JAVA_VERSION", jdk);
-        run_command(&format!("the preparation of {name}"), &mut command)
+        attempt(name, &mut command, LIST_INTERVAL, list)
     })?;
     ensure!(
         unprepared.is_empty(),
@@ -81,6 +86,48 @@ pub(super) fn run(args: &PrepareArgs) -> Result<()> {
         unprepared.join(" ")
     );
     Ok(())
+}
+
+/// Runs one try. The build tools of one that failed can still run and hold a
+/// lock in the project, on which the next try would fail too, so they are ended.
+/// Processes that this try didn't start are left alone.
+fn attempt(
+    name: &str,
+    command: &mut Command,
+    interval: Duration,
+    list: impl Fn() -> Result<Vec<Process>>,
+) -> Result<()> {
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("starting the preparation of {name}"))?;
+    let mut family = Family::of(child.id());
+    let mut listed: Option<Instant> = None;
+    let status = loop {
+        if listed.is_none_or(|time| time.elapsed() >= interval) {
+            // A try can succeed without a list. After a failure, `end` needs
+            // one and says why there is none.
+            if let Ok(all) = list() {
+                family.observe(&all);
+            }
+            listed = Some(Instant::now());
+        }
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        thread::sleep(interval.min(Duration::from_millis(100)));
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let left = family
+        .end(list)
+        .with_context(|| format!("the preparation of {name} failed: {status}"))?;
+    if left.is_empty() {
+        bail!("the preparation of {name} failed: {status}");
+    }
+    bail!(
+        "the preparation of {name} failed: {status}. It left the processes {left:?}, which are ended"
+    )
 }
 
 /// Runs `prepare` for each name, `jobs` at once, and returns the names that
@@ -130,8 +177,6 @@ fn succeeds(name: &str, pause: Duration, prepare: impl Fn(&str) -> Result<()>) -
 mod tests {
     use std::sync::atomic::AtomicU32;
 
-    use anyhow::bail;
-
     use super::*;
 
     #[test]
@@ -151,6 +196,44 @@ mod tests {
             assert_eq!(failed.unwrap(), ["c", "d"], "{jobs} jobs");
             assert_eq!(calls.map(AtomicU32::into_inner), [1, 3, 3, 3]);
         }
+    }
+
+    /// The release of 0.0.5 stopped at this: a Gradle process of the first try
+    /// held the lock of the project in each later one.
+    #[cfg(unix)]
+    #[test]
+    fn a_process_that_a_failed_try_left_does_not_hold_up_the_next_one() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let [lock, seen] = ["lock", "seen"].map(|name| dir.path().join(name));
+        // A user's process that names the project too.
+        let mut other = Command::new("sleep").arg("300").spawn().unwrap();
+        // The second try fails as long as the holder of the lock runs. The
+        // first one ends once its holder was in a list.
+        let script =
+            "if [ -e lock ]; then kill -0 \"$(cat lock)\" 2>/dev/null && exit 1; exit 0; fi
+            sleep 300 & echo $! > lock.new; mv lock.new lock
+            while [ ! -e seen ]; do sleep 0.05; done; exit 1";
+        let holder = || fs::read_to_string(&lock).ok()?.trim().parse::<u32>().ok();
+        let failed = each(&["hoplite"], 1, Duration::ZERO, |name| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]).current_dir(dir.path());
+            command.stdin(Stdio::null());
+            attempt(name, &mut command, Duration::from_millis(20), || {
+                let all = list()?;
+                if all.iter().any(|process| Some(process.id) == holder()) {
+                    fs::write(&seen, "")?;
+                }
+                Ok(all)
+            })
+        });
+        let others_run = other.try_wait().unwrap().is_none();
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert!(failed.unwrap().is_empty(), "the lock is still held");
+        assert!(seen.exists());
+        assert!(others_run, "a process of someone else was ended");
     }
 
     #[test]

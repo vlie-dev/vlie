@@ -544,7 +544,7 @@ fn compare_reports_both_binaries_and_a_ratio() -> Result<()> {
     let json = fx.dir.join("compare.json").to_string_lossy().into_owned();
     let result = fx.pgo(
         &["compare", &fast_str, &fast_str, "1", "--json", &json],
-        &[],
+        &[("PGO", "false"), ("BOLT", "true")],
     )?;
     assert!(
         result.status.success(),
@@ -554,20 +554,25 @@ fn compare_reports_both_binaries_and_a_ratio() -> Result<()> {
     );
     let stdout = String::from_utf8_lossy(&result.stdout);
     assert!(stdout.contains("| baseline `dist` |"));
+    assert!(stdout.contains("| BOLT |"));
     assert!(stdout.contains("Optimized / baseline wall time:"));
     let comparison: serde_json::Value = serde_json::from_str(&fs::read_to_string(&json)?)?;
     assert_eq!(comparison["platform"], "fixture");
+    assert_eq!(comparison["passes"], serde_json::json!(["BOLT"]));
     assert_eq!(comparison["runs"], 1);
     assert!(
         comparison["ratio"]
             .as_f64()
             .is_some_and(|ratio| ratio > 0.0)
     );
+    let unnamed = fx.pgo(&["compare", &fast_str, &fast_str, "1"], &[])?;
+    assert!(!unnamed.status.success());
+    assert!(String::from_utf8_lossy(&unnamed.stderr).contains("name the passes"));
     Ok(())
 }
 
 #[test]
-fn release_builds_with_a_collected_profile_and_bolt_on_linux_only() -> Result<()> {
+fn the_release_build_can_collect_a_profile_and_lay_out_the_engine() -> Result<()> {
     let text = release_workflows()?;
     for needle in [
         "-C profile-generate",
@@ -595,25 +600,7 @@ fn release_builds_with_a_collected_profile_and_bolt_on_linux_only() -> Result<()
         !prep.contains("python"),
         "Prepare the training projects should not install or run python"
     );
-    let build_start = text
-        .find("      - name: Build the client and engine\n")
-        .context("missing Build the client and engine step")?;
-    let build_end = text
-        .find("      - name: Install BOLT")
-        .context("missing Install BOLT step")?;
-    let build = &text[build_start..build_end];
-    assert!(build.contains("--emit-relocs"));
-    assert!(build.contains(r#"[ "$RUNNER_OS" = "Linux" ]"#));
-
-    for step in ["Install BOLT", "Lay out the engine with BOLT"] {
-        let marker = format!("- name: {step}");
-        let start = text.find(&marker).context("missing BOLT step")?;
-        let body = text[start..].split("\n      - ").next().unwrap_or("");
-        assert!(
-            body.contains("if: runner.os == 'Linux' && matrix.platform != 'linux-x64-musl'"),
-            "{step} missing Linux/non-x64-musl guard"
-        );
-    }
+    // The unit tests of `release/passes.rs` hold which steps run.
     Ok(())
 }
 
