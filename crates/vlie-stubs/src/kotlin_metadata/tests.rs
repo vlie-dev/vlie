@@ -1118,7 +1118,10 @@ fn jvm_names_raw_class_name_preserves_literal_dollar_only() {
         Some("p/Outer$1.Inner$2")
     );
     let bytes = names.resolved.borrow().bytes;
-    assert_eq!(names.raw_class_name(2).as_deref(), Some("p/Outer$1.Inner$2"));
+    assert_eq!(
+        names.raw_class_name(2).as_deref(),
+        Some("p/Outer$1.Inner$2")
+    );
     assert_eq!(names.resolved.borrow().bytes, bytes);
     assert_eq!(names.raw_class_name(3).as_deref(), Some("Local$Class"));
 }

@@ -324,7 +324,10 @@ mod tests {
         let (_, params, _, _) = parse_method_signature(&format!("({valid}[I)V")).unwrap();
         assert_eq!(
             params,
-            [TypeRef::array(TypeRef::simple("int"), 255), TypeRef::array(TypeRef::simple("int"), 1)]
+            [
+                TypeRef::array(TypeRef::simple("int"), 255),
+                TypeRef::array(TypeRef::simple("int"), 1)
+            ]
         );
         assert!(parse_method_signature(&format!("([{valid})V")).is_err());
     }

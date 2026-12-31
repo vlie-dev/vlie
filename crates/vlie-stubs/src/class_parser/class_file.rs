@@ -14,9 +14,11 @@ use super::ParseError;
 ///
 /// Method code stays undecoded: javac's `ClassReader` reads none, and
 /// `cafebabe` sizes a switch's table by a count the file states, which can ask
-/// for gigabytes. Check pool links before the reader can create reference
-/// cycles. The same guard bounds annotation and attribute nesting before
-/// the reader descends recursively.
+/// for gigabytes. The reader links constant pool entries by reference count
+/// before it checks their kinds, so entries that name each other would leak.
+/// It also recurses into annotation values and attributes, so unchecked
+/// nesting can overflow the native stack and abort the process. The limits
+/// walk checks both hazards before the reader starts.
 pub(crate) fn read_class(bytes: &[u8]) -> Result<ClassFile<'_>, ParseError> {
     super::limits::check(bytes)?;
     let mut options = ParseOptions::default();

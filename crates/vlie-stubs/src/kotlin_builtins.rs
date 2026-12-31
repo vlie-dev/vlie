@@ -103,7 +103,6 @@ impl FragmentNames {
         Some(SmolStr::new(out))
     }
 
-
     fn parse_strings(&mut self, msg: &[u8]) -> Result<(), ProtoError> {
         let mut r = Reader::new(msg);
         while !r.at_end() {
@@ -187,12 +186,18 @@ impl NameTable for FragmentNames {
             } else {
                 "."
             };
-            let len = prefix.binary.len()
+            let len = prefix
+                .binary
+                .len()
                 .checked_add(separator.len())?
                 .checked_add(segment.len())?;
             let needs_raw = prefix.raw.is_some() || (is_class && segment.contains('$'));
             let total = resolved.bytes.checked_add(len)?;
-            let total = if needs_raw { total.checked_add(len)? } else { total };
+            let total = if needs_raw {
+                total.checked_add(len)?
+            } else {
+                total
+            };
             if total > MAX_QUALIFIED_NAME_BYTES {
                 return None;
             }
@@ -216,7 +221,13 @@ impl NameTable for FragmentNames {
 
     fn raw_class_name(&self, index: u32) -> Option<SmolStr> {
         self.class_name(index)?;
-        self.resolved.borrow().names.get(&index)?.as_ref()?.raw.clone()
+        self.resolved
+            .borrow()
+            .names
+            .get(&index)?
+            .as_ref()?
+            .raw
+            .clone()
     }
 }
 

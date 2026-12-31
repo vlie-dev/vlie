@@ -2135,10 +2135,17 @@ mod tests {
         code.extend([0, 1, 0, 7, 0, 0, 0, 12]);
         code.extend([0; 12]);
         let nested = class_bytes(61, 0x21, 1, Some(("Code", &code)), &[]);
-        assert_eq!(
-            [default, nested].map(|bytes| read_class(&bytes).is_err()),
-            [true; 2]
-        );
+        let truncated = class_bytes(61, 0x21, 1, Some(("AnnotationDefault", b"[")), &[]);
+        for (bytes, reason) in [
+            (default, "annotation values nest more than 32 deep"),
+            (nested, "Code and Record attributes cannot be nested"),
+            (truncated, "invalid class structure"),
+        ] {
+            assert!(matches!(
+                read_class(&bytes),
+                Err(ParseError::ParseFailed(message)) if message == reason
+            ));
+        }
     }
 
     #[test]

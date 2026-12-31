@@ -17,6 +17,7 @@
 use smol_str::SmolStr;
 use std::path::Path;
 
+use crate::jar::{MAX_ENTRY_BYTES, read_entry};
 use crate::jdk_modules::{ModuleDescriptor, module_descriptor_from_class_bytes};
 
 type Archive = zip::ZipArchive<crate::jar::JarBytes>;
@@ -68,8 +69,7 @@ pub(crate) fn identified_jar_module(
 /// The module the class directory at `path` is, if it holds a descriptor.
 pub(crate) fn exploded_module(path: &Path) -> Option<JarModule> {
     let file = std::fs::File::open(path.join("module-info.class")).ok()?;
-    let bytes =
-        crate::jar::read_bounded(file, crate::jar::MAX_ENTRY_BYTES, "module descriptor").ok()?;
+    let bytes = read_entry(file, MAX_ENTRY_BYTES).ok()?;
     module_descriptor_from_class_bytes(&bytes).map(explicit_module)
 }
 
@@ -96,8 +96,7 @@ fn archive_module(
     let multi_release = crate::jar::is_multi_release_manifest(manifest.as_deref());
     if let Some(index) = descriptor_index(archive, release, multi_release) {
         let entry = archive.by_index(index)?;
-        let bytes =
-            crate::jar::read_bounded(entry, crate::jar::MAX_ENTRY_BYTES, "module descriptor")?;
+        let bytes = read_entry(entry, MAX_ENTRY_BYTES)?;
         return Ok(module_descriptor_from_class_bytes(&bytes).map(explicit_module));
     }
     if let Some(name) = manifest

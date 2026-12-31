@@ -11,7 +11,8 @@ use super::class_file::ClassCursor;
 /// Shared allowance for repeated text and the tables that reference it.
 /// Modified UTF-8 can require a separate owned string at each reference.
 const MAX_EXPANSION: usize = 64 << 20;
-/// The dependency reads nested annotations and arrays recursively.
+/// The dependency reads nested annotations and arrays recursively. Each
+/// container occupies one slot on the guard's explicit stack (JVMS 4.7.16.1).
 const MAX_ANNOTATION_DEPTH: usize = 32;
 
 /// One slot, including unused halves of longs and doubles.
@@ -25,6 +26,7 @@ struct Slot<'a> {
 struct Guard<'a> {
     pool: Vec<Slot<'a>>,
     remaining: Option<usize>,
+    nesting_error: Option<String>,
 }
 
 pub(super) fn check(bytes: &[u8]) -> Result<(), ParseError> {
@@ -32,6 +34,7 @@ pub(super) fn check(bytes: &[u8]) -> Result<(), ParseError> {
     let mut guard = Guard {
         pool: vec![Slot::default()],
         remaining: Some(MAX_EXPANSION),
+        nesting_error: None,
     };
     cursor
         .pool(|entry| {
@@ -60,9 +63,9 @@ pub(super) fn check(bytes: &[u8]) -> Result<(), ParseError> {
         let reason = if guard.remaining.is_none() {
             "class file exceeds the expanded declaration limit"
         } else {
-            "invalid class structure or excessive annotation nesting"
+            "invalid class structure"
         };
-        ParseError::ParseFailed(reason.into())
+        ParseError::ParseFailed(guard.nesting_error.unwrap_or_else(|| reason.into()))
     })
 }
 
@@ -218,7 +221,10 @@ impl<'a> Guard<'a> {
             let len = usize::try_from(cur.u4()?).ok()?;
             let mut data = cur.section(len)?;
             match name {
-                b"Code" | b"Record" if depth != 0 => return None,
+                b"Code" | b"Record" if depth != 0 => {
+                    self.nesting_error = Some("Code and Record attributes cannot be nested".into());
+                    return None;
+                }
                 b"Code" => {
                     data.skip(4)?;
                     let code_len = usize::try_from(data.u4()?).ok()?;
@@ -344,6 +350,9 @@ impl<'a> Guard<'a> {
             match tag {
                 b'@' | b'[' => {
                     if pending.len() == MAX_ANNOTATION_DEPTH {
+                        self.nesting_error = Some(format!(
+                            "annotation values nest more than {MAX_ANNOTATION_DEPTH} deep"
+                        ));
                         return None;
                     }
                     if tag == b'@' {
