@@ -394,15 +394,14 @@ when the delimiter spans IPC chunks. The framing cursor scans each
 header delimiter candidate once, retains the decoded length until its
 body is complete, and compacts the unread suffix once per input chunk.
 It maps file URIs, including case variants of the file scheme, in both
-message values and object keys, including
-workspace edit maps, and recomputes the frame length. Legacy
-initialization `rootPath` is mapped. The scoped transport uses the
-connection to monitor the client and clears `initialize.processId`,
-because a container's process ID belongs to its own process namespace. A
-malformed or unauthorized path terminates the confined LSP session with
-an error. Virtual `vlie-lib:` URIs retain their library document
-identity. A confined client without `workspace.textDocumentContent`
-receives no library cache location.
+message values and object keys, including workspace edit maps, and
+recomputes the frame length. Legacy initialization `rootPath` is mapped.
+The scoped transport uses the connection to monitor the client and
+clears `initialize.processId`, because a container's process ID belongs
+to its own process namespace. A malformed or unauthorized path
+terminates the confined LSP session with an error. Virtual `vlie-lib:`
+URIs retain their library document identity. A confined client without
+`workspace.textDocumentContent` receives no library cache location.
 
 ## Idle exit
 

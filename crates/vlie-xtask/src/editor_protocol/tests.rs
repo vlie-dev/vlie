@@ -65,13 +65,13 @@ fn wire_changes_require_a_bump() {
             r#"key: "threads""#,
         ),
         (
-            "vlie-lsp/src/actions.rs",
+            "vlie-service/src/fixes.rs",
             r#"ActionKind::QuickFix => "quickfix""#,
             r#"ActionKind::QuickFix => "quickFix""#,
         ),
         (
             "vlie-lsp/src/actions.rs",
-            r#""arguments": [kind_name(kind)]"#,
+            r#""arguments": [kind.as_str()]"#,
             r#""arguments": ["other"]"#,
         ),
         (
@@ -81,17 +81,17 @@ fn wire_changes_require_a_bump() {
         ),
         (
             "vlie-lsp/src/lenses.rs",
-            r#""arguments": [uri.0.as_str(), lens["range"]["start"].clone(), locations]"#,
-            r#""arguments": [uri.0.as_str(), locations]"#,
+            "arguments: Some(vec![json!(uri), json!(lens.range.start), json!(locations)])",
+            "arguments: Some(vec![json!(uri), json!(locations)])",
         ),
         (
             "vlie-lsp/src/lenses.rs",
-            "serde_json::to_value(location).ok()",
-            "Some(Value::Null)",
+            "Ok(location) => Some(location)",
+            "Ok(location) => None",
         ),
         (
             "vlie-lsp/src/lenses.rs",
-            "let locations: Vec<Value>",
+            "let locations: Vec<Location>",
             "let locations: Vec<String>",
         ),
         (

@@ -280,11 +280,9 @@ pub(crate) fn resolve_edit<R: Request>(
             )));
         };
         Some(
-            workspace_edit(fixes, db, file, &fix, &format.options(), &cx).map(|edit| {
-                ActionEdit {
-                    edit,
-                    refactoring: fix.kind().is_refactoring(),
-                }
+            workspace_edit(fixes, db, file, &fix, &format.options(), &cx).map(|edit| ActionEdit {
+                edit,
+                refactoring: fix.kind().is_refactoring(),
             }),
         )
     });
@@ -306,7 +304,8 @@ fn workspace_edit(
     options: &FormatOptions,
     cx: &EditContext,
 ) -> Result<WorkspaceEdit, ResponseError> {
-    let transaction = fixes.compute_fix(db, file, fix, options)
+    let transaction = fixes
+        .compute_fix(db, file, fix, options)
         .map_err(crate::edits::transaction_error)?;
     crate::edits::to_workspace_edit(db, &transaction, cx)
 }
@@ -597,7 +596,10 @@ mod tests {
     #[tokio::test]
     async fn direct_action_commands_require_apply_edit_support() {
         let mut state = ServerState::for_test();
-        state.workspace.db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        state
+            .workspace
+            .db
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
         let data = ResolveData::new(
             &gen_lsp_types::Uri::from("file:///A.java"),
             &vlie_common::ContentHash::of("class A {}"),
@@ -606,11 +608,15 @@ mod tests {
                 fix: FixData::AddImport { fqn: "p.A".into() },
                 anchor: None,
             },
-        ).to_value().unwrap();
+        )
+        .to_value()
+        .unwrap();
         let arguments = [data];
         let apply_error = apply(&mut state, &arguments).await.unwrap_err();
         assert_eq!(apply_error.code, ErrorCode::REQUEST_FAILED);
-        let option_error = crate::refactor_options::run(&mut state, &arguments).await.unwrap_err();
+        let option_error = crate::refactor_options::run(&mut state, &arguments)
+            .await
+            .unwrap_err();
         assert_eq!(option_error.code, ErrorCode::REQUEST_FAILED);
     }
 

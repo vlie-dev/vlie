@@ -1170,14 +1170,14 @@ flowchart LR
   edit-computation cost on every cursor move when the editor queries
   `textDocument/codeAction` to show the lightbulb.
 
-1. `Delivery::Resolve` (literal, data and edit resolve support):
-   omits `edit` and attaches versioned `ResolveData` (`v: 2`, document
-   URI, `ContentHash`, `ResolveItem::Action { title, fix, anchor }`).
+1. `Delivery::Resolve` (literal, data and edit resolve support): omits
+   `edit` and attaches versioned `ResolveData` (`v: 2`, document URI,
+   `ContentHash`, `ResolveItem::Action { title, fix, anchor }`).
 2. `Delivery::Command` (`apply_edit` without literal edit resolve):
-   attaches command
-   `vlie.applyCodeAction` with `[data]` (`REQ-9941`). Running it
-   computes the edit on current text, sends `workspace/applyEdit`
-   (marking `WorkspaceEditMetadata { is_refactoring: Some(true) }` when
+   attaches command `vlie.applyCodeAction` with `[data]` (`REQ-9941`).
+   Running it computes the edit on current text, sends
+   `workspace/applyEdit` (marking
+   `WorkspaceEditMetadata { is_refactoring: Some(true) }` when
    supported, `REQ-9872`), and shows an error message if the client
    rejects the edit (`REQ-9871`).
 3. `Delivery::Eager` (literal support, neither edit resolve nor apply
@@ -1198,9 +1198,9 @@ flowchart LR
   `workspace/applyEdit`.
 - **Resolve and staleness (`codeAction/resolve`)**:
 - Unknown or incompatible `ResolveData` returns the action unchanged.
-- Only a client that declares literal, data and edit resolve support
-  receives a newly resolved edit. An action carrying an edit already
-  returns unchanged.
+- A newly resolved edit requires the client to declare literal, data and
+  edit resolve support. An action carrying an edit already returns
+  unchanged.
 - If the document's `ContentHash` still matches `ResolveData`, actions
   that can proceed with partial diagnostics call `compute_fix` directly,
   with the file's settings resolved on the request worker from the

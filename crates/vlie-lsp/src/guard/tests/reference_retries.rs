@@ -196,12 +196,18 @@ async fn document_requests_retry_across_model_changes() {
             let target = crate::uri::from_path(&canonical_root.join("Target.java"));
             let user = crate::uri::from_path(&canonical_root.join("User.java"));
             let initial_root = canonical_root.clone();
+            let resolves = method == "codeLens/resolve";
             let gate = Arc::new(Gate::default());
             let observed = gate.clone();
             let (client_io, server_io) = tokio::io::duplex(1 << 16);
             let (server_read, server_write) = tokio::io::split(server_io);
             let (main_loop, socket) = async_lsp::MainLoop::new_server(move |socket| {
                 let filter = Arc::new(CapabilityFilter::new());
+                if resolves {
+                    filter.set_client(json!({"textDocument": {"codeLens": {
+                        "resolveSupport": {"properties": ["command"]}
+                    }}}));
+                }
                 let mut state = ServerState::new(Client::new(socket, filter.clone()));
                 state.workspace.db =
                     VlieDatabase::with_event_hook(move |event| observed.event(&event));
@@ -238,8 +244,17 @@ async fn document_requests_retry_across_model_changes() {
                     wire.send_request(1, "textDocument/codeLens", document.clone())
                         .await;
                     let listed = wire.response(1).await;
-                    let mut lens = reference_lens(&listed["result"], "1 reference").clone();
-                    lens.as_object_mut().unwrap().remove("command");
+                    let lens = listed["result"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|lens| lens["data"]["item"]["counts"] == "references")
+                        .expect("a reference lens")
+                        .clone();
+                    assert!(lens["command"].is_null(), "{lens}");
+                    wire.send_request(3, "codeLens/resolve", lens.clone()).await;
+                    let resolved = wire.response(3).await;
+                    assert_eq!(resolved["result"]["command"]["title"], "1 reference");
                     lens
                 }
                 _ => document,

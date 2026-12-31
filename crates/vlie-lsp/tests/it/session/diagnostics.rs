@@ -955,7 +955,9 @@ async fn push_forgets_an_excluded_file_on_close() {
         };
         std::fs::write(modules.workspace.path().join(other.0), other.1).unwrap();
         let (core, web) = (modules.uri(modules.core.0), modules.uri(modules.web.0));
-        let (mut client, _server) = modules.start(json!({})).await;
+        let (mut client, _server) = modules
+            .start(json!({"textDocument": {"publishDiagnostics": {"versionSupport": true}}}))
+            .await;
         modules.open(&mut client, other).await;
         modules.open(&mut client, modules.core).await;
         let until = deadline();

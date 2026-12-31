@@ -426,12 +426,13 @@ documentation.
   signature label when `labelOffsetSupport` is negotiated, or substrings
   otherwise. These offsets are independent of document position
   encoding, as specified by LSP `ParameterInformation.label`. The
-  converter counts UTF-16 units in parameter order, making one pass
-  over the relevant portions of the signature.
-- Populates per-signature `SignatureInformation.active_parameter`
-  only when the client declares `signatureInformation.activeParameterSupport`.
-  Otherwise the active overload's parameter is sent through the
-  top-level `SignatureHelp.active_parameter`. When
+  converter counts UTF-16 units in parameter order, making one pass over
+  the relevant portions of the signature.
+- Populates per-signature `SignatureInformation.active_parameter` only
+  when the client declares
+  `signatureInformation.activeParameterSupport`. Otherwise the active
+  overload's parameter is sent through the top-level
+  `SignatureHelp.active_parameter`. When
   `active_parameter >= parameters.len` and `!signature.variadic`, emits
   `ActiveParameter::Null` if the client declares
   `noActiveParameterSupport`, or omits `active_parameter` otherwise

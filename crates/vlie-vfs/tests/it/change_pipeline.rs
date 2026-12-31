@@ -44,7 +44,9 @@ fn review_pipeline_ignores_unknown_overlay_identity() {
     assert!(!pipeline.vfs().has_overlay(missing));
     assert!(pipeline.vfs_mut().load_file(missing).is_err());
 
-    let file = pipeline.vfs_mut().intern_file(tmp.path().join("Valid.kt"), FileLanguage::Kotlin);
+    let file = pipeline
+        .vfs_mut()
+        .intern_file(tmp.path().join("Valid.kt"), FileLanguage::Kotlin);
     pipeline.submit(ChangeEvent::Overlay(OverlayEdit::Set {
         file,
         content: Arc::from("class Valid"),

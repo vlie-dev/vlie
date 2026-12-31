@@ -1918,10 +1918,19 @@ always = true
             "the tree's watcher covers its files: {watch:?}"
         );
         // The folder's own patterns cover its configuration, which is an
-        // input whether or not it is there.
+        // input whether or not it is there. Those it can inherit, above it
+        // and the user's, are watched one by one.
+        let inherited = root
+            .ancestors()
+            .skip(1)
+            .map(|dir| dir.join(vlie_project::config::CONFIG_FILE_NAME))
+            .chain(vlie_project::config::user_config_path());
+        let expected: BTreeSet<_> = inherited
+            .filter_map(|path| watchable_target(&path))
+            .chain([root.join("build-logic/src/main")])
+            .collect();
         assert_eq!(
-            watch.targets,
-            BTreeSet::from([root.join("build-logic/src/main")]),
+            watch.targets, expected,
             "the plugin root itself is watched for replacement: {watch:?}"
         );
     }

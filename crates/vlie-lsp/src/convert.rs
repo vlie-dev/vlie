@@ -158,9 +158,9 @@ impl<'a> Converter<'a> {
     ) -> Result<Option<vlie_common::ContentHash>, ResponseError> {
         match destination {
             Destination::Workspace(target) => Ok(Some(self.file(target.file)?.1.content_hash())),
-            Destination::Library(location) => {
-                Ok(self.document(&location.document)?.map(|(_, text)| text.content_hash()))
-            }
+            Destination::Library(location) => Ok(self
+                .document(&location.document)?
+                .map(|(_, text)| text.content_hash())),
         }
     }
 

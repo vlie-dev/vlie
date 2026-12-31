@@ -507,6 +507,8 @@ mod tests {
     #[test]
     fn the_content_hash_keys_the_memo_and_the_store() {
         let tmp = tempfile::TempDir::new().unwrap();
+        // Queries read only a cache that someone holds open.
+        let _lease = crate::open_stub_cache_at(tmp.path()).unwrap();
         let path = Path::new("/replaced-in-place/lib/modules");
         let first = DescriptorSource {
             path,
@@ -555,6 +557,8 @@ mod tests {
             return;
         };
         let tmp = tempfile::TempDir::new().unwrap();
+        // Queries read only a cache that someone holds open.
+        let _lease = crate::open_stub_cache_at(tmp.path()).unwrap();
         let source = DescriptorSource {
             path: &path,
             hash: crate::archive_version_fingerprint(&path),

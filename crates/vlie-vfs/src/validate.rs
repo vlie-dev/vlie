@@ -477,7 +477,9 @@ mod tests {
         std::fs::write(&path, "staged").unwrap();
         let stage = DiskStage::read(&vfs.disk_reader(), &[event(&path, ChangeKind::Modified)]);
         std::fs::write(&path, "later").unwrap();
-        let changes = vfs.apply_disk_stage(stage, |_| FileDurability::Medium).changes;
+        let changes = vfs
+            .apply_disk_stage(stage, |_| FileDurability::Medium)
+            .changes;
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0].new_content.as_ref(), "staged");
     }

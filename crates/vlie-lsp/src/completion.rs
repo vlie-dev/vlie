@@ -20,8 +20,8 @@
 
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{
-    Command, CompletionItem, CompletionItemKind, CompletionItemTextEdit,
-    CompletionList, CompletionRequest, CompletionResolveRequest, CompletionResponse, Documentation,
+    Command, CompletionItem, CompletionItemKind, CompletionItemTextEdit, CompletionList,
+    CompletionRequest, CompletionResolveRequest, CompletionResponse, Documentation,
     InlineCompletionItem, InlineCompletionRequest, InlineCompletionResponse, InsertText,
     InsertTextFormat, InsertTextMode, MarkupContent, MarkupKind, Range, TextEdit,
 };
@@ -278,7 +278,11 @@ pub fn register(router: &mut Router<ServerState>) {
     });
 
     router.request::<CompletionResolveRequest, _>(|state, mut item| {
-        let lazy_imports = state.client.filter().negotiated().completion_resolve_imports
+        let lazy_imports = state
+            .client
+            .filter()
+            .negotiated()
+            .completion_resolve_imports
             && item.additional_text_edits.is_none();
         let documentation_missing = item.documentation.is_none();
         let data = ResolveData::from_value(item.data.as_ref());
@@ -325,15 +329,22 @@ pub fn register(router: &mut Router<ServerState>) {
                     };
                     // The import is made on the text as it is now, which the
                     // client applies the edit to.
-                    let import = import.as_ref().filter(|_| lazy_imports).map(|fqn| {
-                        let transaction =
-                            vlie_service::import_transaction(db, file, fqn, &format.options())
-                                .map_err(crate::edits::transaction_error)?;
-                        let mut convert = Converter::new(db, &uris, text.encoding);
-                        transaction.file_edits.first()
-                            .map(|edit| crate::edits::text_edits(&mut convert, edit))
-                            .transpose()
-                    }).transpose().map(Option::flatten);
+                    let import = import
+                        .as_ref()
+                        .filter(|_| lazy_imports)
+                        .map(|fqn| {
+                            let transaction =
+                                vlie_service::import_transaction(db, file, fqn, &format.options())
+                                    .map_err(crate::edits::transaction_error)?;
+                            let mut convert = Converter::new(db, &uris, text.encoding);
+                            transaction
+                                .file_edits
+                                .first()
+                                .map(|edit| crate::edits::text_edits(&mut convert, edit))
+                                .transpose()
+                        })
+                        .transpose()
+                        .map(Option::flatten);
                     Some(import.map(|import| (documentation, import)))
                 },
             )
@@ -349,9 +360,9 @@ pub fn register(router: &mut Router<ServerState>) {
                     None => None,
                 };
                 if main_range.is_some_and(|range| {
-                    import.as_ref().is_some_and(|edits| {
-                        edits.iter().any(|edit| overlaps(edit.range, range))
-                    })
+                    import
+                        .as_ref()
+                        .is_some_and(|edits| edits.iter().any(|edit| overlaps(edit.range, range)))
                 }) {
                     return Err(ResponseError::new(
                         ErrorCode::CONTENT_MODIFIED,
@@ -758,7 +769,8 @@ mod tests {
         let mut wire = Wire::serve(|_| {});
         wire.initialize_full(json!({"textDocument": {"completion": {"completionItem": {
             "insertTextModeSupport": {"valueSet": [2]}
-        }}}})).await;
+        }}}}))
+        .await;
         let text = "class A implements Runnable {\n    public ru\n}\n";
         open(&mut wire, "file:///comp/A.java", "java", text).await;
         wire.wait_for_usage_collection().await;

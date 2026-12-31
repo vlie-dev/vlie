@@ -9754,9 +9754,8 @@ async fn formatting_warns_once_per_workspace_daemon_table_until_removed() {
     await_daemon_notices(&mut client, 5).await;
 }
 
-/// REQ-8872: a request that arrives before the server initializes (so
-/// before indexing could have finished) already formats with the project's
-/// settings.
+/// REQ-8872: a request that arrives before indexing starts already
+/// formats with the project's settings.
 #[tokio::test]
 async fn formatting_uses_project_settings_before_indexing_ends() {
     let workspace = tempfile::tempdir().unwrap();
@@ -9772,11 +9771,19 @@ async fn formatting_uses_project_settings_before_indexing_ends() {
     let root = vlie_lsp::uri::from_path(workspace.path());
     let (mut client, _server) = start();
     client
+        .withheld
+        .push("window/workDoneProgress/create".to_owned());
+    client
         .request(
             1,
             "initialize",
-            json!({"processId": null, "rootUri": root.0, "capabilities": {}}),
+            json!({"processId": null, "rootUri": root.0, "trace": "messages",
+                "capabilities": {"window": {"workDoneProgress": true}}}),
         )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client
+        .server_request("window/workDoneProgress/create")
         .await;
     open_document(&mut client, &uri, "java", source).await;
     let response = client

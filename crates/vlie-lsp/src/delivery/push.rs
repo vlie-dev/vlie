@@ -263,7 +263,11 @@ fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
         }
         let empty = computed.report.items.is_empty();
         if empty {
-            let had_prior = state.delivery.prior_diagnostics.remove(&computed.file).is_some();
+            let had_prior = state
+                .delivery
+                .prior_diagnostics
+                .remove(&computed.file)
+                .is_some();
             if current.is_none() && !had_prior {
                 state.delivery.published.remove(&computed.file);
                 continue;
@@ -449,7 +453,10 @@ mod tests {
         let (client, mut wire) = crate::guard::tests::Wire::capture();
         let mut state = ServerState::new(client);
         let path = std::path::Path::new("/w/User.java");
-        let file = state.workspace.vfs.intern_file(path, vlie_vfs::FileLanguage::Java);
+        let file = state
+            .workspace
+            .vfs
+            .intern_file(path, vlie_vfs::FileLanguage::Java);
         let uri = uri::from_path(path);
         state.delivery.prior_diagnostics.insert(file, uri.clone());
         state.delivery.published.insert(file, "held".into());

@@ -1564,25 +1564,36 @@ async fn review_shutdown_before_initialized_and_on_started_shared_workspace() {
     use vlie_lsp::session::{SessionEndpoint, WorkspaceActor};
 
     let (mut client, exited) = super::session::start();
-    let reply = client.request(1, "initialize", json!({
-        "processId": null, "rootUri": null, "capabilities": {}
-    })).await;
+    let reply = client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null, "rootUri": null, "capabilities": {}
+            }),
+        )
+        .await;
     assert!(reply.get("result").is_some(), "{reply}");
-    assert_eq!(client.request(2, "shutdown", Value::Null).await, json!({
-        "jsonrpc": "2.0", "id": 2, "result": null
-    }));
+    assert_eq!(
+        client.request(2, "shutdown", Value::Null).await,
+        json!({
+            "jsonrpc": "2.0", "id": 2, "result": null
+        })
+    );
     client.notify("exit", Value::Null).await;
     assert_eq!(exited.await.unwrap(), 0);
 
     let workspace = tempfile::tempdir().unwrap();
     let root = vlie_lsp::uri::from_path(workspace.path()).0;
     let actor = WorkspaceActor::new().unwrap();
-    let attach = |actor: Arc<WorkspaceActor>| move |state: &mut vlie_lsp::server::ServerState| {
-        let endpoint = SessionEndpoint::new(move |endpoint, _, _| {
-            endpoint.set_actor(actor.clone());
-            Ok(())
-        });
-        endpoint.attach(state);
+    let attach = |actor: Arc<WorkspaceActor>| {
+        move |state: &mut vlie_lsp::server::ServerState| {
+            let endpoint = SessionEndpoint::new(move |endpoint, _, _| {
+                endpoint.set_actor(actor.clone());
+                Ok(())
+            });
+            endpoint.attach(state);
+        }
     };
     let params = json!({"processId": null, "rootUri": root, "capabilities": {}});
     let (mut started, started_exit) = super::session::start_configured(None, attach(actor.clone()));
@@ -1595,15 +1606,21 @@ async fn review_shutdown_before_initialized_and_on_started_shared_workspace() {
     let (mut joined, joined_exit) = super::session::start_configured(None, attach(actor));
     let reply = joined.request(1, "initialize", params).await;
     assert!(reply.get("result").is_some(), "{reply}");
-    assert_eq!(joined.request(2, "shutdown", Value::Null).await, json!({
-        "jsonrpc": "2.0", "id": 2, "result": null
-    }));
+    assert_eq!(
+        joined.request(2, "shutdown", Value::Null).await,
+        json!({
+            "jsonrpc": "2.0", "id": 2, "result": null
+        })
+    );
     joined.notify("exit", Value::Null).await;
     assert_eq!(joined_exit.await.unwrap(), 0);
 
-    assert_eq!(started.request(2, "shutdown", Value::Null).await, json!({
-        "jsonrpc": "2.0", "id": 2, "result": null
-    }));
+    assert_eq!(
+        started.request(2, "shutdown", Value::Null).await,
+        json!({
+            "jsonrpc": "2.0", "id": 2, "result": null
+        })
+    );
     started.notify("exit", Value::Null).await;
     assert_eq!(started_exit.await.unwrap(), 0);
 }

@@ -31,7 +31,7 @@ pub struct Recency {
 
 impl Recency {
     /// Record an accepted symbol as the most recent, evicting the oldest
-    /// beyond [`CAPACITY`].
+    /// beyond `CAPACITY`.
     pub fn accept(&mut self, symbol: SymbolId) {
         if let Some(at) = self.ranked.iter().position(|seen| *seen == symbol) {
             self.ranked.remove(at);

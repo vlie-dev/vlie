@@ -618,7 +618,11 @@ fn assert_lsp_session_trace(name: &str, language: &str, original: &str, edited: 
 
     // Open an in-process LSP session BEFORE tracing starts.
     let mut lsp = vlie_testsuite::LspClient::start(home.vlie());
-    lsp.initialize(&canonical_root, &json!(null));
+    lsp.initialize_with_capabilities(
+        &canonical_root,
+        &json!(null),
+        &json!({"textDocument": {"publishDiagnostics": {"versionSupport": true}}}),
+    );
     lsp.send(&json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didOpen",

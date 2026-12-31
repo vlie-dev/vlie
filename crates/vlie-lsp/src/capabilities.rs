@@ -146,7 +146,11 @@ impl Negotiated {
         let prefers_markdown = |path: &[&str]| {
             at(capabilities, path)
                 .and_then(Value::as_array)
-                .and_then(|list| list.iter().filter_map(Value::as_str).find(|kind| matches!(*kind, "plaintext" | "markdown")))
+                .and_then(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .find(|kind| matches!(*kind, "plaintext" | "markdown"))
+                })
                 == Some("markdown")
         };
         let resolves_inlay = |property: &str| {
@@ -157,13 +161,24 @@ impl Negotiated {
             .and_then(Value::as_array)
             .is_some_and(|properties| properties.iter().any(|p| p == property))
         };
-        let semantic_format_unsupported = at(capabilities, &["textDocument", "semanticTokens", "formats"])
-            .and_then(Value::as_array)
-            .is_some_and(|formats| !formats.iter().any(|format| format == "relative"));
+        let semantic_format_unsupported =
+            at(capabilities, &["textDocument", "semanticTokens", "formats"])
+                .and_then(Value::as_array)
+                .is_some_and(|formats| !formats.iter().any(|format| format == "relative"));
         Negotiated {
             hover_markdown: prefers_markdown(&["textDocument", "hover", "contentFormat"]),
-            signature_markdown: prefers_markdown(&["textDocument", "signatureHelp", "signatureInformation", "documentationFormat"]),
-            completion_markdown: prefers_markdown(&["textDocument", "completion", "completionItem", "documentationFormat"]),
+            signature_markdown: prefers_markdown(&[
+                "textDocument",
+                "signatureHelp",
+                "signatureInformation",
+                "documentationFormat",
+            ]),
+            completion_markdown: prefers_markdown(&[
+                "textDocument",
+                "completion",
+                "completionItem",
+                "documentationFormat",
+            ]),
             definition_links: links("definition"),
             type_definition_links: links("typeDefinition"),
             implementation_links: links("implementation"),
@@ -186,8 +201,24 @@ impl Negotiated {
                 "completionItem",
                 "snippetSupport",
             ]),
-            completion_adjust_indentation: at(capabilities, &["textDocument", "completion", "insertTextMode"]).and_then(Value::as_u64) == Some(2)
-                || at(capabilities, &["textDocument", "completion", "completionItem", "insertTextModeSupport", "valueSet"]).and_then(Value::as_array).is_some_and(|modes| modes.iter().any(|mode| mode.as_u64() == Some(2))),
+            completion_adjust_indentation: at(
+                capabilities,
+                &["textDocument", "completion", "insertTextMode"],
+            )
+            .and_then(Value::as_u64)
+                == Some(2)
+                || at(
+                    capabilities,
+                    &[
+                        "textDocument",
+                        "completion",
+                        "completionItem",
+                        "insertTextModeSupport",
+                        "valueSet",
+                    ],
+                )
+                .and_then(Value::as_array)
+                .is_some_and(|modes| modes.iter().any(|mode| mode.as_u64() == Some(2))),
             signature_null_active_parameter: declares(&[
                 "textDocument",
                 "signatureHelp",
@@ -212,9 +243,12 @@ impl Negotiated {
                 "documentSymbol",
                 "hierarchicalDocumentSymbolSupport",
             ]),
-            folding_range_limit: at(capabilities, &["textDocument", "foldingRange", "rangeLimit"])
-                .and_then(Value::as_u64)
-                .and_then(|limit| usize::try_from(limit).ok()),
+            folding_range_limit: at(
+                capabilities,
+                &["textDocument", "foldingRange", "rangeLimit"],
+            )
+            .and_then(Value::as_u64)
+            .and_then(|limit| usize::try_from(limit).ok()),
             folding_line_only: declares(&["textDocument", "foldingRange", "lineFoldingOnly"]),
             semantic_format_unsupported,
             semantic_multiline_tokens: declares(&[
@@ -229,13 +263,18 @@ impl Negotiated {
                 "semanticTokens",
                 "serverCancelSupport",
             ]),
-            code_action_documentation: declares(&["textDocument", "codeAction", "documentationSupport"]),
+            code_action_documentation: declares(&[
+                "textDocument",
+                "codeAction",
+                "documentationSupport",
+            ]),
             rename_prepare: declares(&["textDocument", "rename", "prepareSupport"]),
             code_action_data: declares(&["textDocument", "codeAction", "dataSupport"]),
             code_action_literals: at(
                 capabilities,
                 &["textDocument", "codeAction", "codeActionLiteralSupport"],
-            ).is_some_and(Value::is_object),
+            )
+            .is_some_and(Value::is_object),
             code_action_resolve_edit: at(
                 capabilities,
                 &["textDocument", "codeAction", "resolveSupport", "properties"],
@@ -259,7 +298,8 @@ impl Negotiated {
             )
             .and_then(Value::as_array)
             .map(|ops| {
-                ["create", "rename", "delete"].into_iter()
+                ["create", "rename", "delete"]
+                    .into_iter()
                     .filter(|kind| ops.iter().any(|op| op.as_str() == Some(*kind)))
                     .map(str::to_owned)
                     .collect()
@@ -273,7 +313,11 @@ impl Negotiated {
             text_document_content: at(capabilities, &["workspace", "textDocumentContent"])
                 .is_some_and(Value::is_object),
             configuration: declares(&["workspace", "configuration"]),
-            configuration_registration: declares(&["workspace", "didChangeConfiguration", "dynamicRegistration"]),
+            configuration_registration: declares(&[
+                "workspace",
+                "didChangeConfiguration",
+                "dynamicRegistration",
+            ]),
             watched_files_registration: declares(&[
                 "workspace",
                 "didChangeWatchedFiles",
@@ -341,8 +385,19 @@ fn normalize_numeric_sets(capabilities: &mut Value) {
         (&["textDocument", "publishDiagnostics", "tagSupport"], 2),
         (&["textDocument", "diagnostic", "tagSupport"], 2),
         (&["textDocument", "completion", "completionItemKind"], 25),
-        (&["textDocument", "completion", "completionItem", "tagSupport"], 1),
-        (&["textDocument", "completion", "completionItem", "insertTextModeSupport"], 2),
+        (
+            &["textDocument", "completion", "completionItem", "tagSupport"],
+            1,
+        ),
+        (
+            &[
+                "textDocument",
+                "completion",
+                "completionItem",
+                "insertTextModeSupport",
+            ],
+            2,
+        ),
         (&["textDocument", "documentSymbol", "symbolKind"], 26),
         (&["textDocument", "documentSymbol", "tagSupport"], 1),
         (&["workspace", "symbol", "symbolKind"], 26),
@@ -471,7 +526,9 @@ impl CapabilityFilter {
             | "workspace/willCreateFiles"
             | "workspace/willRenameFiles"
             | "workspace/willDeleteFiles" => self.workspace_edit(message),
-            "textDocument/documentSymbol" => self.symbols(message, ["textDocument", "documentSymbol"]),
+            "textDocument/documentSymbol" => {
+                self.symbols(message, ["textDocument", "documentSymbol"])
+            }
             "workspace/symbol" => self.symbols(message, ["workspace", "symbol"]),
             "textDocument/signatureHelp" => self.signature_help(message),
             // A tooltip is the documentation hover shows, so it takes the
@@ -526,7 +583,11 @@ impl CapabilityFilter {
             if next == kind {
                 // A restricted set may omit even the closest baseline kind.
                 // Preserve a valid kind the client listed rather than send one it lacks.
-                if let Some(fallback) = set.and_then(|set| set.iter().filter_map(Value::as_i64).find(|kind| (1..=max_kind).contains(kind))) {
+                if let Some(fallback) = set.and_then(|set| {
+                    set.iter()
+                        .filter_map(Value::as_i64)
+                        .find(|kind| (1..=max_kind).contains(kind))
+                }) {
                     return fallback;
                 }
                 break;
@@ -609,10 +670,15 @@ impl CapabilityFilter {
         if !self.declares(&path("commitCharactersSupport")) {
             map.remove("commitCharacters");
         }
-        if map.get("insertTextMode").and_then(Value::as_i64).is_some_and(|mode| {
-            !self.value_set(&path("insertTextModeSupport"))
-                .is_some_and(|set| contains_number(set, mode))
-        }) {
+        if map
+            .get("insertTextMode")
+            .and_then(Value::as_i64)
+            .is_some_and(|mode| {
+                !self
+                    .value_set(&path("insertTextModeSupport"))
+                    .is_some_and(|set| contains_number(set, mode))
+            })
+        {
             map.remove("insertTextMode");
         }
         let tags = self.value_set(&path("tagSupport"));

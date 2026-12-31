@@ -695,7 +695,8 @@ mod tests {
         let alternate = ordinary.replacen("file:", "FILE:", 1);
         let mut message = serde_json::json!({"uri": alternate, "changes": {(alternate): []}});
         translate_message(&mut message, &paths, Direction::Incoming).unwrap();
-        let canonical = vlie_lsp::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
+        let canonical =
+            vlie_lsp::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
         assert_eq!(message["uri"], canonical);
         assert!(message["changes"].get(&canonical).is_some());
     }
