@@ -12,14 +12,15 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/tests/it/bounded_results.rs,
+  tests/it/mcp_process.rs, crates/vlie-mcp/tests/it/scripts.rs,
+  crates/vlie-mcp/tests/it/conformance.rs]
 
-The MCP server MUST NOT send a log message notification for a request
-that carries no log level.
+Under MCP protocol revision 2026-07-28, the server MUST NOT send a log
+message notification for a request that carries no log level.
 
-Under MCP protocol revision 2026-07-28, unsolicited log notifications
-are forbidden because a client that requested no logs has no destination
-for them.
+A client that requested no logs has no destination for unsolicited log
+notifications.
 
 ## REQ-0659
 
@@ -27,7 +28,9 @@ for them.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/src/session.rs,
+  crates/vlie-mcp/tests/it/call_lifecycle.rs,
+  crates/vlie-mcp/tests/it/conformance.rs]
 
 Every custom JSON-RPC error code defined by the MCP server MUST lie in
 the inclusive range `-32000` to `-32019`.
@@ -58,7 +61,7 @@ JSON-RPC protocol error reaches only the client host.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/mcp_process.rs]
+- tests: [tests/it/daemon/address/mcp.rs, tests/it/mcp_process.rs]
 
 `vlie mcp` MUST serve the Model Context Protocol over standard input and
 standard output (`stdio`).
@@ -73,7 +76,8 @@ transport solely between Vlie processes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/tests/it/bounded_results.rs,
+  crates/vlie-mcp/tests/it/conformance.rs]
 
 Every discovery, listing, and resource-read result returned by the MCP
 server MUST state its cache lifetime and scope (`ttlMs` and
@@ -94,7 +98,7 @@ how long and for whom each result may be cached.
   tests/it/daemon/address/mcp.rs, tests/it/script_surfaces.rs,
   crates/vlie-script/tests/it/answers.rs,
   crates/vlie-script/tests/it/edits.rs, crates/vlied/src/overlay.rs,
-  tests/it/daemon/mcp.rs,
+  crates/vlied/src/overlay/staged.rs, tests/it/daemon/mcp.rs,
   crates/vlied/src/workspace_session/script/tests/gate.rs]
 
 An agent MUST be able to obtain, through both the CLI and MCP, the
@@ -125,7 +129,11 @@ turn a failing run into a passing exit code.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs,
+- tests: [crates/vlie-mcp/src/result/tests.rs,
+  crates/vlie-mcp/tests/it/call_lifecycle.rs,
+  crates/vlie-mcp/tests/it/conformance.rs,
+  crates/vlie-mcp/tests/it/scripts.rs,
+  crates/vlie-mcp/tests/it/wire_metadata.rs,
   tests/it/script_surfaces.rs]
 
 When an MCP request is invalid, the MCP server MUST answer it with a
@@ -235,7 +243,8 @@ declaration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-service/src/target/tests.rs,
-  tests/it/navigation_cli.rs, tests/it/inspection_cli.rs]
+  crates/vlied/src/navigation.rs, tests/it/navigation_cli.rs,
+  tests/it/inspection_cli.rs]
 
 Every declaration target printed by the CLI or MCP MUST resolve back to
 the exact same declaration when passed unchanged against the same file
@@ -333,7 +342,8 @@ deterministic file-position order preserves reproducible output.
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/it/trust_cli.rs, tests/it/sync_cli.rs,
   tests/it/exit_codes.rs, src/usage.rs, crates/vlied/src/main.rs,
-  src/cli.rs, tests/it/navigation_cli.rs, tests/it/inspection_cli.rs]
+  crates/vlied/src/refactor/tests.rs, src/cli.rs,
+  tests/it/navigation_cli.rs, tests/it/inspection_cli.rs]
 
 For every CLI command other than the LSP server, the process exit code
 alone MUST distinguish a clean run (`0`), a run that found diagnostics
@@ -355,8 +365,10 @@ the caller can refine its target.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs,
-  tests/it/check_limit.rs, crates/vlied/src/output/limit/tests.rs,
-  tests/it/navigation_cli.rs, tests/it/inspection_cli.rs]
+  crates/vlied/src/navigation.rs,
+  crates/vlied/src/navigation/inspection.rs, tests/it/check_limit.rs,
+  crates/vlied/src/output/limit/tests.rs, tests/it/navigation_cli.rs,
+  tests/it/inspection_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When a result limit or size bound omits results, the CLI command or MCP
@@ -396,8 +408,8 @@ diagnostic code space reserved for source diagnostics.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/harness.rs, tests/it/smoke.rs,
-  tests/it/fix_cli.rs]
+- tests: [crates/vlie-service/src/fixes/harness.rs,
+  crates/vlied/src/fix/tests.rs, tests/it/smoke.rs, tests/it/fix_cli.rs]
 
 Every offered diagnostic fix MUST carry a stable identifier that remains
 identical across runs and releases for the same kind of fix on the same
@@ -503,7 +515,9 @@ semantic information.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/tests/it/bounded_results.rs,
+  crates/vlie-mcp/tests/it/wire_metadata.rs,
+  crates/vlie-mcp/tests/it/conformance.rs]
 
 The MCP server MUST serve clients speaking MCP protocol revision
 `2026-07-28` and clients speaking revision `2025-11-25`.
@@ -535,7 +549,9 @@ framing.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/tests/it/bounded_results.rs,
+  crates/vlie-mcp/tests/it/wire_metadata.rs,
+  crates/vlie-mcp/tests/it/conformance.rs]
 
 The result of an MCP tool call MUST NOT depend on implicit
 per-connection state; it MUST depend solely on the target workspace
@@ -567,8 +583,8 @@ explicit server configuration or per-call directory arguments.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs,
-  tests/it/script_surfaces.rs]
+- tests: [crates/vlie-mcp/tests/it/bounded_results.rs,
+  crates/vlie-mcp/tests/it/conformance.rs, tests/it/script_surfaces.rs]
 
 An MCP tool that returns diagnostics MUST include in its structured
 content the same diagnostic objects produced by the CLI's JSON output
@@ -618,8 +634,9 @@ them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs,
-  tests/it/script_surfaces.rs]
+- tests: [crates/vlie-mcp/src/session.rs,
+  crates/vlie-mcp/tests/it/call_lifecycle.rs,
+  crates/vlie-mcp/tests/it/conformance.rs, tests/it/script_surfaces.rs]
 
 When a client cancels an MCP request, the server MUST stop that
 request's work and send no response to it.
@@ -634,11 +651,14 @@ conforms to MCP cancellation semantics.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/src/session.rs,
+  crates/vlie-mcp/tests/it/call_lifecycle.rs,
+  crates/vlie-mcp/tests/it/conformance.rs]
 
 A long-running MCP tool MUST send progress notifications only for a
 request that carries a progress token, and MUST NOT send progress
-notifications after delivering the request's result.
+notifications after delivering the request's result. An active token
+MUST be reserved until the request completes or is cancelled.
 
 Clients that do not provide a progress token have no channel to
 associate or display unsolicited progress updates, and notifications
@@ -650,7 +670,9 @@ sent after the final result violate MCP progress ordering.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/src/result/tests.rs,
+  crates/vlie-mcp/tests/it/bounded_results.rs,
+  crates/vlie-mcp/tests/it/conformance.rs]
 
 Every MCP tool result MUST fit within a server-enforced output size
 bound.
@@ -696,8 +718,8 @@ set risk being rejected or renamed unpredictably by MCP clients.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/it/script_surfaces.rs, crates/vlie-mcp/src/result.rs,
-  crates/vlied/src/transaction.rs]
+- tests: [crates/vlie-mcp/src/result/tests.rs,
+  tests/it/script_surfaces.rs, crates/vlied/src/transaction.rs]
 
 When an MCP tool that can change files is asked to stage changes without
 an explicit request to write (`mode: "dry_run"`), it MUST return the
@@ -1075,20 +1097,22 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   tests/it/unsaved_buffers/transactions.rs,
   tests/it/unsaved_buffers/transactions/snapshots.rs,
   crates/vlie-lsp/src/session/actor.rs,
+  crates/vlie-mcp/src/result/tests.rs,
   crates/vlie-script/tests/it/edits.rs,
   crates/vlie-script/tests/it/limits.rs,
   crates/vlie-script/tests/it/semantic.rs,
-  crates/vlie-mcp/src/result.rs,
   crates/vlie-mcp/tests/it/conformance.rs,
   crates/vlied/src/script/transaction.rs,
   crates/vlied/src/workspace_session/script/tests.rs,
   crates/vlied/tests/it/script.rs, crates/vlied/src/transaction.rs,
   crates/vlie-common/src/path.rs,
   crates/vlie-workspace/src/write/tests.rs,
-  crates/vlie-workspace/tests/it/write.rs, tests/it/daemon/mcp.rs,
+  crates/vlie-workspace/tests/it/write.rs,
+  crates/vlied/src/fix/tests.rs, crates/vlied/src/refactor/tests.rs,
+  crates/vlied/src/script/analysis.rs, tests/it/daemon/mcp.rs,
   tests/it/daemon/address/mcp.rs,
   crates/vlied/src/workspace_session/script/tests/gate.rs,
-  crates/vlied/src/refactor.rs, tests/it/unsaved_buffers.rs]
+  tests/it/unsaved_buffers.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic
 batch fix, refactor, and rename) and a single-tool Starlark MCP server
@@ -1106,13 +1130,14 @@ changes under `--check` and `--diff`.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [src/agent_setup/patch.rs, src/agent_setup/record.rs,
+- tests: [crates/vlied/src/workspace_session/tests.rs,
+  src/agent_setup/patch.rs, src/agent_setup/record.rs,
   src/agent_setup/agents.rs, src/agent_setup/command.rs,
-  src/agent_setup/skills.rs, tests/it/agent_setup_patch.rs,
-  tests/it/agent_setup_agents.rs, tests/it/agent_setup_skills.rs,
-  tests/it/agent_cli.rs, tests/it/agent_daemon.rs,
-  tests/it/agent_daemon_status.rs, tests/it/daemon.rs,
-  tests/it/daemon/address/mcp.rs, src/hook.rs]
+  src/agent_setup/skills.rs, src/agent_setup/skills/tests.rs,
+  tests/it/agent_setup_patch.rs, tests/it/agent_setup_agents.rs,
+  tests/it/agent_setup_skills.rs, tests/it/agent_cli.rs,
+  tests/it/agent_daemon.rs, tests/it/agent_daemon_status.rs,
+  tests/it/daemon.rs, tests/it/daemon/address/mcp.rs, src/hook.rs]
 
 Vlie MUST provide `vlie agent setup`, `update`, `status`, and
 `uninstall` commands that detect, configure, and update Vlie MCP wiring
@@ -1204,7 +1229,8 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/it/smoke.rs, crates/vlie-project/src/config.rs,
-  crates/vlie-project/src/format/tests.rs, crates/vlie-lsp/src/watch.rs,
+  crates/vlie-project/src/format/tests.rs,
+  crates/vlied/src/overlay/staged.rs, crates/vlie-lsp/src/watch.rs,
   crates/vlie-lsp/src/workspace.rs, crates/vlied/src/rename_cli.rs,
   crates/vlied/src/workspace_session/script/tests/sharing.rs]
 
@@ -1412,7 +1438,8 @@ disabled spans costing nothing on the hot path.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlied/src/output/tests.rs]
+- tests: [crates/vlied/src/agent/tests.rs,
+  crates/vlied/src/output/tests.rs]
 
 When the agent output format is not requested, collecting its diagnostic
 context MUST NOT change the output or performance of the other formats.
@@ -1424,7 +1451,7 @@ context MUST NOT change the output or performance of the other formats.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/batch_tests.rs,
-  crates/vlied/src/check_fix.rs, crates/vlied/src/main.rs,
+  crates/vlied/src/check_fix/tests.rs, crates/vlied/src/main.rs,
   tests/it/smoke.rs]
 
 `vlie check --fix` SHOULD apply every available fix for enabled,
@@ -1438,7 +1465,7 @@ diagnostics whose codes have no fix.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/batch_tests.rs,
-  crates/vlied/src/check_fix.rs, crates/vlied/src/main.rs,
+  crates/vlied/src/check_fix/tests.rs, crates/vlied/src/main.rs,
   tests/it/smoke.rs]
 
 `vlie check --fix` MUST NOT apply overlapping or conflicting edits in
@@ -1451,7 +1478,7 @@ output changes nothing.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/check_fix.rs, crates/vlied/src/main.rs,
+- tests: [crates/vlied/src/check_fix/tests.rs, crates/vlied/src/main.rs,
   tests/it/smoke.rs]
 
 The exit code and summary of `vlie check --fix` SHOULD distinguish the
@@ -1485,7 +1512,8 @@ before analysis.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs,
+- tests: [crates/vlied/src/output/tests.rs,
+  crates/vlied/src/watch/session.rs, tests/it/smoke.rs,
   src/atomic_output.rs, tests/it/check_limit.rs]
 
 `vlie check` MUST write only the selected output format's payload to

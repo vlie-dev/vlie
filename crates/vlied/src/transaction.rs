@@ -12,7 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::{ContentHash, FileId, path_from_logical};
 use vlie_salsa::Db;
 use vlie_service::transaction::{RefactoringTransaction, apply};
-use vlie_vfs::{DiskReader, SourceEncoding};
+use vlie_vfs::DiskReader;
 use vlie_workspace::write::{
     self, FileCreate, FileDelete, FileMove, FileReplacement, WriteBatch, WriteError, WriteOptions,
     WriteOutcome,
@@ -51,26 +51,8 @@ pub enum ConvertError {
     StaleContent(FileId),
 }
 
-/// Convert a validated [`RefactoringTransaction`] into the owned [`WriteBatch`]
-/// consumed by [`vlie_workspace::write::write_batch`], using UTF-8 encoding.
-///
-/// Use [`to_write_batch_with_reader`] when a workspace's [`DiskReader`] carries
-/// non-UTF-8 source-root encodings.
-///
-/// # Errors
-///
-/// Returns [`ConvertError::MissingFile`] if any referenced [`FileId`] is
-/// absent from `db`, or [`ConvertError::StaleContent`] if an edited file's
-/// current text in `db` no longer matches its recorded [`ContentHash`].
-pub fn to_write_batch(
-    db: &dyn Db,
-    tx: &RefactoringTransaction,
-) -> Result<WriteBatch, ConvertError> {
-    to_write_batch_with_encoding(db, tx, |_| SourceEncoding::utf8())
-}
-
 /// Convert a validated [`RefactoringTransaction`] into a [`WriteBatch`],
-/// carrying each file's source-root [`SourceEncoding`] from `reader`.
+/// carrying each file's source-root [`vlie_vfs::SourceEncoding`] from `reader`.
 ///
 /// # Errors
 ///
@@ -81,14 +63,6 @@ pub fn to_write_batch_with_reader(
     db: &dyn Db,
     tx: &RefactoringTransaction,
     reader: &DiskReader,
-) -> Result<WriteBatch, ConvertError> {
-    to_write_batch_with_encoding(db, tx, |path| reader.encoding_for(path))
-}
-
-fn to_write_batch_with_encoding(
-    db: &dyn Db,
-    tx: &RefactoringTransaction,
-    encoding_for: impl Fn(&Path) -> SourceEncoding,
 ) -> Result<WriteBatch, ConvertError> {
     let mut replacements = Vec::with_capacity(tx.file_edits.len());
     for file_edit in &tx.file_edits {
@@ -104,7 +78,7 @@ fn to_write_batch_with_encoding(
         }
         let new_text = apply(old_text, &file_edit.edits);
         let path = path_from_logical(source.path(db).as_str());
-        let encoding = encoding_for(&path);
+        let encoding = reader.encoding_for(&path);
         replacements.push(FileReplacement {
             path,
             expected_hash: file_edit.content_hash,
@@ -118,7 +92,7 @@ fn to_write_batch_with_encoding(
         .iter()
         .map(|(path, text)| {
             let path = path_from_logical(path);
-            let encoding = encoding_for(&path);
+            let encoding = reader.encoding_for(&path);
             FileCreate {
                 path,
                 text: text.clone(),
@@ -133,7 +107,7 @@ fn to_write_batch_with_encoding(
             .lookup_file(file)
             .ok_or(ConvertError::MissingFile(file))?;
         let path = path_from_logical(source.path(db).as_str());
-        let encoding = encoding_for(&path);
+        let encoding = reader.encoding_for(&path);
         deletes.push(FileDelete {
             path,
             expected_hash: ContentHash::of(source.content(db)),
@@ -148,7 +122,7 @@ fn to_write_batch_with_encoding(
             .ok_or(ConvertError::MissingFile(*file))?;
         let from = path_from_logical(source.path(db).as_str());
         let to = from.with_file_name(new_name);
-        let encoding = encoding_for(&from);
+        let encoding = reader.encoding_for(&from);
         moves.push(FileMove {
             from,
             to,
@@ -271,10 +245,14 @@ mod tests {
     use rowan::{TextRange, TextSize};
     use vlie_common::Language;
     use vlie_salsa::TestDb;
-    use vlie_vfs::Vfs;
+    use vlie_vfs::{SourceEncoding, Vfs};
     use vlie_workspace::write::{WriteError, WriteOptions};
 
     use super::*;
+
+    fn utf8_batch(db: &dyn Db, tx: &RefactoringTransaction) -> Result<WriteBatch, ConvertError> {
+        to_write_batch_with_reader(db, tx, &Vfs::new().disk_reader())
+    }
 
     /// The writer with no editor holding any file, apart from any daemon.
     fn write_unwatched(
@@ -316,7 +294,7 @@ mod tests {
         tx.deletes.push(doomed_id);
 
         let tx = tx.validate(db.db()).unwrap();
-        let batch = to_write_batch(db.db(), &tx).unwrap();
+        let batch = utf8_batch(db.db(), &tx).unwrap();
 
         assert_eq!(batch.replacements.len(), 2);
         assert_eq!(
@@ -389,11 +367,11 @@ mod tests {
 
         let mut mv_tx = RefactoringTransaction::new("move");
         mv_tx.move_file(mv_id, "Moved.java");
-        let mv_batch = to_write_batch(db.db(), &mv_tx.validate(db.db()).unwrap()).unwrap();
+        let mv_batch = utf8_batch(db.db(), &mv_tx.validate(db.db()).unwrap()).unwrap();
 
         let mut del_tx = RefactoringTransaction::new("delete");
         del_tx.deletes.push(del_id);
-        let del_batch = to_write_batch(db.db(), &del_tx.validate(db.db()).unwrap()).unwrap();
+        let del_batch = utf8_batch(db.db(), &del_tx.validate(db.db()).unwrap()).unwrap();
 
         // Modify both files on disk after conversion.
         std::fs::write(&mv_path, "class MoveMe { int changed; }").unwrap();
@@ -427,7 +405,7 @@ mod tests {
         let mut tx = RefactoringTransaction::new("rename");
         tx.edit(db.db(), id, range(text, "A"), "B").unwrap();
         let tx = tx.validate(db.db()).unwrap();
-        let batch = to_write_batch(db.db(), &tx).unwrap();
+        let batch = utf8_batch(db.db(), &tx).unwrap();
         assert_eq!(batch.replacements[0].path, file);
         assert_eq!(
             vlie_common::filesystem::canonical_target(&batch.replacements[0].path).unwrap(),
@@ -460,6 +438,14 @@ mod tests {
         let tx = tx.validate(db.db()).unwrap();
 
         let batch = to_write_batch_with_reader(db.db(), &tx, &reader).unwrap();
+        assert_eq!(
+            batch.replacements[0].encoding,
+            SourceEncoding::javac(Some("ISO-8859-1"))
+        );
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            b"class Cafe { /* caf\xe9 */ }"
+        );
         let opts = WriteOptions {
             allow_dirty: true,
             ..WriteOptions::default()
@@ -483,7 +469,7 @@ mod tests {
 
         db.set_file_text(source, "class A { int z; }");
         assert_eq!(
-            to_write_batch(db.db(), &tx),
+            utf8_batch(db.db(), &tx),
             Err(ConvertError::StaleContent(id))
         );
     }

@@ -514,6 +514,35 @@ fn compare_versions_handles_prerelease_lengths_types_and_lexical_fallback() {
         Ordering::Greater
     );
     assert_eq!(compare_versions("custom-a", "custom-b"), Ordering::Less);
+    assert_eq!(
+        compare_versions("1.0.0-99999999999999999999", "1.0.0-100000000000000000000"),
+        Ordering::Less
+    );
+    assert_eq!(
+        compare_versions("1.0.0-18446744073709551616", "1.0.0-0alpha"),
+        Ordering::Less
+    );
+    assert_eq!(compare_versions("1.0.0-01", "1.0.0-1"), Ordering::Less);
+}
+
+#[test]
+fn uninstall_preserves_stable_lock_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    install(dir).unwrap();
+    let path = dir.join(LOCK_FILE_NAME);
+    let original = same_file::Handle::from_path(&path).unwrap();
+
+    uninstall(dir).unwrap();
+    assert_eq!(same_file::Handle::from_path(&path).unwrap(), original);
+    assert_eq!(status(dir).unwrap(), SkillsStatus::NotInstalled);
+
+    install(dir).unwrap();
+    assert_eq!(same_file::Handle::from_path(&path).unwrap(), original);
+
+    let preview = preview_uninstall(dir, None).unwrap();
+    apply_uninstall(dir, None, &preview).unwrap();
+    assert_eq!(same_file::Handle::from_path(&path).unwrap(), original);
 }
 
 #[test]

@@ -353,9 +353,10 @@ Text output writes one `path:line:column target` line per result. JSON
 writes one object per line with `path`, `line`, `column` and `target`
 fields. Source paths are workspace-relative logical paths, library paths
 name the read-only library document, and line and Unicode scalar column
-numbers start at one. Targets are canonical declaration targets accepted
-by `vlie def`. Results are sorted by path, line, column and target. The
-`compact` format uses text and `agent` uses JSON.
+numbers start at one. LF, CRLF, and CR each advance the line once.
+Targets are canonical declaration targets accepted by `vlie def`.
+Results are sorted by path, line, column and target. The `compact`
+format uses text and `agent` uses JSON.
 
 The default limit is 50 results (`--limit <N>` overrides it, and
 `--limit 0` lifts it). The code-scanning format selections lift the
@@ -703,12 +704,15 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   non-suppressed diagnostic's sole safe quick fix in source order,
   coalesces imports and defers overlapping site edits, sets the changed
   files as in-memory overlays in the CLI database, re-analyzes, and
-  repeats until a pass changes nothing (capped at 8 passes). A pass that
-  would introduce a new error-level diagnostic or parse error drops that
-  file's pass edits and halts further passes on that file (`REQ-9802`).
+  repeats until a pass changes nothing (capped at 8 passes). Compilation
+  views are grouped by their native file paths, so literal backslashes
+  in Unix filenames remain distinct from directory separators. A pass
+  that would introduce a new error-level diagnostic or parse error drops
+  that file's pass edits and halts further passes on that file
+  (`REQ-9802`).
 - **Skipped files:** Generated-source roots
   (`vlie_salsa::is_generated`), files with error-level syntax
-  diagnostics, files with partial analysis, files not matching
+  diagnostics, files with partial or capped analysis, files not matching
   `--include` (when given), and files matching `--exclude` are left
   untouched.
 - **Atomic write and dry-run (`REQ-0656`, `REQ-8883`):** After the loop
@@ -968,8 +972,13 @@ single-pass check uses the same atomic replacement. Failure to publish
 the report exits `2` with `Error:` on stderr. `--min-severity` sets the
 diagnostics floor, `--jobs` sets the worker count (over `VLIE_JOBS` and
 `[analysis].jobs`), and `--file` or `[PATHS...]` limits the initial
-check and every batch while the workspace stays fully indexed. Ctrl+C
-stops the watcher and scanner and exits the check.
+check and every batch while the workspace stays fully indexed. Exact
+file paths match even outside the working set, while directory targets
+match their working-set descendants. A working-set transition publishes
+a batch even when its scope becomes empty. Ctrl+C stops the watcher and
+scanner and exits the check. Each watch owns its process interrupt
+handler until it ends, and a second watch in the same process is
+refused.
 
 ### `vlie run [OPTIONS] <NAME|PATH>` and `vlie eval [OPTIONS] <CODE>`
 
@@ -1091,9 +1100,12 @@ writer failure. Errors name the reason on stderr.
   removes. Every selected file is analyzed: one the workspace scan
   leaves out, such as a copy of another file's text or a file under a
   pruned resources directory, is analyzed as its twin when one holds the
-  same text and otherwise alone. A file whose lexing or whole parse
-  reports a finding is left as it is, including its imports. A file with
-  an unresolved name, whether or not `vlie check` would report it there,
+  same text and otherwise alone. The first omitted-file lookup builds an
+  index by language and content hash over the live files, verifies equal
+  text on a hit, and indexes a newly interned file. A file whose lexing
+  or whole parse reports a finding, or whose analysis is partial or
+  capped, is left as it is, including its imports. A file with an
+  unresolved name, whether or not `vlie check` would report it there,
   keeps every unused import and has its imports ordered. A block with a
   comment between two imports takes only added imports. A panic while
   analyzing a file leaves that file as it is. `--organize-imports`
@@ -1111,12 +1123,13 @@ writer failure. Errors name the reason on stderr.
   A relative path resolves against the working directory, and the path
   need not exist. Settings resolve against it exactly as for a file on
   disk, so the selected configuration and the `.editorconfig` sections
-  whose globs match the path apply (`REQ-8872`, `SPC-0770`).
-  `--language` overrides the extension for the language but not the path
-  for the settings. Without `--stdin-filepath`, standard input resolves
-  as a file named `stdin.<ext>` of the language in the working
-  directory. `--language` and `--stdin-filepath` without `--stdin` exit
-  `2`.
+  whose globs match the path apply (`REQ-8872`, `SPC-0770`). The logical
+  file name also selects the Java module descriptor parser for
+  `module-info.java`, just as for files on disk. `--language` overrides
+  the extension for the language but not the path for the settings.
+  Without `--stdin-filepath`, standard input resolves as a file named
+  `stdin.<ext>` of the language in the working directory. `--language`
+  and `--stdin-filepath` without `--stdin` exit `2`.
 
 ### `vlie fix <TARGET> --fix <ID> [OPTIONS]`
 
@@ -1125,15 +1138,16 @@ identifier (`REQ-0732`, `SPC-0370`). It never triggers automatic build
 sync, so preview and missing-fix invocations are strictly read-only.
 Without `--apply`, it prints a unified diff to stdout and modifies
 nothing on disk. With `--apply`, it writes the validated transaction
-atomically through `vlie_workspace::write::write_batch` (`SPC-0350`).
+atomically through `vlie_workspace::write::write_batch` (`SPC-0350`),
+preserving each affected file's source encoding and BOM.
 
 - **Targets**: `<path>:<line>:<column>` (1-indexed line and UTF-16
   column, matching `vlie check` text output) selects a diagnostic quick
   fix at that location (never a diagnostic-free range refactoring);
   `<path>` selects a file-level action (`organize-imports` or
   `fix-all`). All compilation views of the target file are analyzed; any
-  partial view rejects fixing with exit `2`, and divergent views follow
-  the same highest-severity selection as `vlie check`.
+  partial or capped view rejects fixing with exit `2`, and divergent
+  views follow the same highest-severity selection as `vlie check`.
 - **Missing target or fix**: When `<path>` matches no indexed source
   file or no diagnostic at the target position (or file) offers `<ID>`,
   `vlie fix` leaves the filesystem untouched, lists any fixes offered on
@@ -1158,8 +1172,10 @@ atomically through `vlie_workspace::write::write_batch` (`SPC-0350`).
 `vlie refactor` previews or applies any registered range refactoring
 from `vlie_service::fixes::code_actions` (`SPC-0370`, `REQ-6221`). The
 `<RANGE>` operand has the form `<path>:<line>:<col>[-<line>:<col>]`,
-using 1-based lines and 1-based Unicode scalar columns; omitting the end
-position selects an empty cursor range.
+using 1-based lines and 1-based Unicode scalar columns. LF, CRLF, and CR
+each advance the line once. The position after the last character of a
+line, including an empty final line, may be used as a range boundary;
+omitting the end position selects an empty cursor range.
 
 - **Selection:** Matches `<KIND>` against offered refactoring provider
   identifiers (such as `extract-local-variable` or
@@ -1186,11 +1202,15 @@ position selects an empty cursor range.
   stdout, each as a complete shell-quoted command preserving `--config`,
   `--root`, and `--no-sync`. Cannot be combined with `--apply`,
   `--allow-dirty`, `--option`, or a `<KIND>` operand. Exit `3` guidance
-  uses the same command formatter.
+  uses the same command formatter and preserves supplied options whose
+  keys the candidate's provider accepts, so an option-dependent offer
+  can be retried.
 - **`--option <KEY=VALUE>`:** Repeatable option passed to the owning
   refactoring provider for validation and execution. For
-  `extract-local-variable`, options include `name` and `declare_final`.
-  For `change-signature`, options are `name`, `return_type`, `access`
+  `extract-local-variable`, the options are `name` and
+  `replace_all_occurrences` (boolean) for Java and Kotlin, and
+  `declare_final` and `use_var` (booleans) for Java. For
+  `change-signature`, options are `name`, `return_type`, `access`
   (`public`, `protected`, `package`, `private`), `parameters`
   (comma-separated `#<index>`, `#<index> :<name>`,
   `#<index> <type> <name>`, `<type> <name>`, or
@@ -1553,13 +1573,15 @@ a replacement event with an unambiguous old and new string, that check
 restores the old text in a private overlay. Otherwise it restores the
 prior retained disk buffers that differ from disk or available HEAD
 contents for the edited paths while keeping other files at their
-working-tree contents. When an earlier-buffer check is unavailable,
-dependent errors are omitted. A whole-workspace fallback checks the
-working set and compares all reported dependent errors with the
-earlier-buffer check. The report uses the standard 50-diagnostic limit.
-A clean report is empty. The direct hook prints compact diagnostics;
-`--agent` wraps the report for the named agent's context protocol when
-needed.
+working-tree contents. Physical path identity is canonicalized before
+matching, so a supplied earlier buffer takes precedence over a retained
+or HEAD buffer even when the edited path has another spelling. When an
+earlier-buffer check is unavailable, dependent errors are omitted. A
+whole-workspace fallback checks the working set and compares all
+reported dependent errors with the earlier-buffer check. The report uses
+the standard 50-diagnostic limit. A clean report is empty. The direct
+hook prints compact diagnostics; `--agent` wraps the report for the
+named agent's context protocol when needed.
 
 ### Hidden `vlie mcp [--root <DIR>]`
 
@@ -1579,18 +1601,50 @@ ignores `SIGPIPE` while serving so a closed stdout pipe follows the
 transport-error path. The forwarding client reports the same transport
 failure and exits `2`.
 
-`vlie-mcp::serve` accepts a byte reader, writer, and `EvalHost`. It
-accepts `2026-07-28` requests with per-request protocol version and
-client capabilities in `params._meta`, with optional `server/discover`.
-For `2025-11-25` clients it answers `initialize`, accepts
+`vlie-mcp::serve` accepts a byte reader, writer, and `EvalHost`. The
+[MCP base protocol](https://modelcontextprotocol.io/specification/2026-07-28/basic),
+[versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning),
+[stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio),
+and
+[tool rules](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+define the wire contract. It accepts `2026-07-28` requests with
+per-request protocol version and client capabilities in `params._meta`,
+with optional `server/discover`. Client information is optional and, if
+supplied, has a string name and version. Known nested client capability
+fields and implementation fields follow the
+[2026-07-28 schema](https://modelcontextprotocol.io/specification/2026-07-28/schema#clientcapabilities),
+including the extension identifier grammar and icon field types. Vlie
+also recognizes the legacy optional `roots.listChanged` capability in
+modern requests and validates it as a boolean when present. Other
+unknown capabilities and fields are accepted. Client identity is
+self-reported and its icons are never fetched. Malformed capabilities,
+client information, or an unrecognized per-request log level produces
+`-32602` before dispatch on any method. A request carrying modern
+metadata without the modern protocol version receives the same refusal,
+including an explicit legacy revision and an earlier legacy handshake.
+The server advertises tools and resources with list changes. The legacy
+initialization result also advertises logging. Unimplemented methods
+(including modern requests for legacy-only RPCs) return `-32601`. For
+`2025-11-25` clients it answers `initialize`, accepts
 `notifications/initialized`, and serves legacy `ping`. Discovery, list,
 and resource-read results carry `ttlMs: 0` and `cacheScope: "private"`.
-Modern ordinary results carry `resultType: "complete"`.
+Modern ordinary results carry `resultType: "complete"` and the server
+implementation identity in `_meta.io.modelcontextprotocol/serverInfo`.
+For a tool result, identity is advisory and omitted if the configured
+`max_output_bytes` would otherwise displace fitting evaluation output or
+transaction metadata. Vlie never requests additional client input. On
+modern `resources/read` and `tools/call`, `inputResponses` must be an
+object and `requestState` must be a string if supplied. Their contents
+are ignored, as no continuation state is issued or used by the server.
 
 `tools/list` yields just `vlie_eval`, with `destructiveHint: true` and
-`readOnlyHint: false`. Its description names
-`skills(search = "English prompt")` for workflows and `api()` for API
-discovery. It evaluates inline text and packaged scripts (`REQ-0779`):
+`readOnlyHint: false`. Its JSON Schema uses the 2020-12 default dialect:
+`oneOf` requires exactly one of `script` and `name`, and the presence of
+`base` constrains `mode` to `read_only` and `disk` to `false`. The
+server validates these and the remaining argument values itself. Its
+description names `skills(search = "English prompt")` for workflows and
+`api()` for API discovery. It evaluates inline text and packaged scripts
+(`REQ-0779`):
 
 | Input              | Type    | Behavior                                                                                                                                                 |
 | ------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1647,25 +1701,38 @@ given, it checks the workspace files matching those globs while keeping
 compilation-level diagnostics. Overlay diagnostics and provenance
 records label each proposed path `overlay` and every other divergent
 editor path under the root `disk` (`REQ-0767`, `SPC-0760`), matching
-`vlie check --overlay`. Overlays cannot be combined with `base` or used
-in a packaged transform with `applies_to` preconditions. An invalid
-overlay — malformed item, path outside the workspace root, unsupported
-extension, text over the byte limit, or combination with `base` — is
-answered as a JSON-RPC `-32602` error (`REQ-0671`) after delivering any
-printed log (`REQ-0790`). Both the private workspace load and analysis
-honor request cancellation and the script deadline (`REQ-0788`).
+`vlie check --overlay`. Staged overlay diagnostics resolve quick fixes
+with the script call's format configuration and suppress fixes for a
+physical file if any analyzed compilation view is partial or capped. The
+MCP host indexes these records by relative path, taking the explicit
+overlay record before the default editor provenance. Each path occurs
+once in the sorted records and supplies the provenance of its
+diagnostics. Overlays cannot be combined with `base` or used in a
+packaged transform with `applies_to` preconditions. An invalid overlay —
+malformed item, path outside the workspace root, unsupported extension,
+text over the byte limit, or combination with `base` — is answered as a
+JSON-RPC `-32602` error (`REQ-0671`) after delivering any requested
+script print output (`REQ-0790`). Both the private workspace load and
+analysis honor request cancellation and the script deadline
+(`REQ-0788`).
 
 When both representations fit the byte limit, a staging result also
-carries the CLI JSON evaluation object as its first MCP text block. The
-CLI JSON result and the MCP `structuredContent` share the fields `ok`,
-`result`, `tx`, `truncated`, and `stats`. `result` is the Starlark
-value. `tx` contains `status`, `files_changed` (the number of files in
-the proposed edit, counting a rename once), and `diff` (a unified diff
-relative to the workspace root). Under `verify = "no_new_errors"`, `tx`
-also carries `diagnostics_delta: {fixed, introduced}`, where `fixed`
-counts baseline error-level diagnostics resolved by the transaction and
-`introduced` lists each newly introduced error-level diagnostic in the
-CLI's JSON shape; any introduced error rolls the transaction back
+carries the CLI JSON evaluation object as its first MCP text block.
+Modern results also provide the final `structuredContent` as a
+serialized JSON text block if that complete copy fits in the remaining
+byte budget after the mandatory output and advisory server identity. An
+existing identical block suffices. The compatibility copy follows the
+CLI value and diagnostic text, and precedes the final text-source
+provenance block when present. The CLI JSON result and the MCP
+`structuredContent` share the fields `ok`, `result`, `tx`, `truncated`,
+and `stats`. `result` is the Starlark value. `tx` contains `status`,
+`files_changed` (the number of files in the proposed edit, counting a
+rename once), and `diff` (a unified diff relative to the workspace
+root). Under `verify = "no_new_errors"`, `tx` also carries
+`diagnostics_delta: {fixed, introduced}`, where `fixed` counts baseline
+error-level diagnostics resolved by the transaction and `introduced`
+lists each newly introduced error-level diagnostic in the CLI's JSON
+shape; any introduced error rolls the transaction back
 (`status: "rolled_back"`, `ok: false`) with zero writes.
 `stats.diff_bytes` counts the complete UTF-8 diff. The status is
 `read_only`, `dry_run`, `committed`, `conflict`, `rolled_back`,
@@ -1676,17 +1743,37 @@ editor restoration names the session. A cleanup failure after committing
 retains status `committed` and reports the recovery information. The
 byte limit shortens the diff on a UTF-8 boundary, trims trailing entries
 of `tx.diagnostics_delta.introduced` when needed, and sets `truncated`.
-An oversized value is omitted and reported as an error, with its size in
-`stats.result_bytes` and the byte limit in `stats.max_output_bytes` when
-space permits. A default read-only call refuses every staging primitive.
-Dry runs and unsuccessful validation perform no source writes. A commit
-applies the validated, admitted edits to version-capable attached
-editors through `workspace/applyEdit`; those files stay unsaved in their
-buffers. The atomic writer writes the remaining batch (SPC-0350,
-REQ-6221, REQ-0747, REQ-0754). After any staging call, subsequent
-`workspace`/`ws` reads and `tx.check(paths)` in the same evaluation run
-against an isolated per-call overlay snapshot of the staged texts
-without mutating the shared VFS or disk (`SPC-0330`, `REQ-0668`).
+The introduced list retains its order, subtracting the encoded length of
+each discarded trailing entry and its separator from the total. A value
+that fits with the mandatory transaction fields survives trimming the
+diagnostic list. An oversized value is omitted and reported as an error,
+with its size in `stats.result_bytes` and the byte limit in
+`stats.max_output_bytes` when space permits. At the smallest MCP limits,
+the protocol envelope can leave too little room even for an empty diff
+and diagnostic lists. Vlie omits empty diagnostic arrays and the
+optional result-size statistic as needed. If metadata alone still
+exceeds the limit, an error report with `truncated: true` retains the
+transaction status, file count and complete diff byte count, and
+includes the fixed-diagnostic count when it fits. In that compact error
+report the result value and diff fields are omitted. The CLI's JSON
+evaluation also preserves the mandatory status and counts under its byte
+bound, omitting optional empty lists and statistics if necessary.
+Invalid embedding-host evaluation metadata produces a bounded error
+rather than unwinding the evaluator. A default read-only call refuses
+every staging primitive. Dry runs and unsuccessful validation perform no
+source writes. A commit applies the validated, admitted edits to
+version-capable attached editors through `workspace/applyEdit`; those
+files stay unsaved in their buffers. The atomic writer writes the
+remaining batch (SPC-0350, REQ-6221, REQ-0747, REQ-0754). After any
+staging call, subsequent `workspace`/`ws` reads and `tx.check(paths)` in
+the same evaluation run against an isolated per-call overlay snapshot of
+the staged texts without mutating the shared VFS or disk (`SPC-0330`,
+`REQ-0668`).
+
+The `tools/list`, `resources/list`, and `resources/templates/list`
+responses fit in one page and omit `nextCursor`. A supplied cursor was
+never issued by the server, so the request receives `-32602`
+([MCP pagination](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/pagination)).
 
 `resources/list` yields `vlie://api`, plain text that holds what `api()`
 returns and how to explore further from a script (`REQ-6231`), and
@@ -1697,38 +1784,83 @@ the workspace's scripts once a second and sends
 `notifications/resources/list_changed` when they change, which granting
 or revoking trust does too (`REQ-0663`). A `2026-07-28` client asks for
 it with `subscriptions/listen` and `resourcesListChanged`, and cancels
-that request to end it. A `2025-11-25` client gets it after
-`notifications/initialized`.
+that request to end it. The server acknowledges the supported subset of
+notification types and retains the request ID even when that subset is
+empty. Known list-change filters must be booleans and resource
+subscriptions must be a list of strings, including for unsupported
+notification types. Malformed filters receive `-32602` before
+acknowledgement. At most 32 modern subscriptions may be active on one
+transport; more return `-32603` until a subscription is cancelled.
+Polling stops and the script snapshot is released when the last
+resource-list listener leaves. Client cancellation releases the
+subscription without a reply. On shutdown the daemon signals each
+still-active modern subscription with `notifications/cancelled` and a
+successful completion result, both carrying the subscription ID in
+metadata. The daemon allows the session output streams up to one second
+from shutdown to drain terminal frames through the relay. The deadline
+is shared and never renewed by partial writes. A lost or interrupted
+client closes the session without these terminal messages. A
+`2025-11-25` client gets notifications after
+`notifications/initialized`. These follow the
+[MCP subscription pattern](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions)
+and
+[cancellation](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation).
 
-What a script prints arrives as one `notifications/message` at level
-`info` before the result (`REQ-0790`). A `2026-07-28` request asks for
-it with `io.modelcontextprotocol/logLevel` in its `_meta`. A
-`2025-11-25` client gets it unless it raised the level with
-`logging/setLevel`.
+A `2026-07-28` request opts into script print output with
+`io.modelcontextprotocol/logLevel` in its `_meta`. The output has level
+`info`; when enabled it is written to the calling client's stderr before
+emitting the protocol result (`REQ-0790`). Script print bytes may
+contain arbitrary user data, so modern protocol logging is not offered
+and these bytes are kept out of the daemon operational log. A
+`2025-11-25` client receives one `notifications/message` at level `info`
+unless it raised the level with `logging/setLevel`.
 
 Malformed JSON uses `-32700`, malformed requests `-32600`, unknown
 methods `-32601`, and invalid protocol parameters (including unknown
 tools, unknown resources, and invalid `workspace.diagnostics` overlays)
-`-32602`. Unsupported modern revisions use MCP-defined `-32022` with the
-supported revisions. Vlie uses `-32000` for input frames over 1 MiB,
-including the newline, and `-32001` for a full evaluation queue. A call
-that needs workspace trust, for a workspace's script, a sync, or a
-commit, uses `-32010` and names `vlie sync --trust` or
-`vlie trust --grant` (`REQ-0792`). Correctable tool argument and script
-errors return tool results with `isError: true`. Calls that need a
-stopped evaluator return `-32603`.
+`-32602`. The server refuses an already active request ID with an
+uncorrelated `-32600` before validating the remaining fields, so a
+malformed duplicate cannot be mistaken for the active request's reply.
+Unsupported modern revisions use MCP-defined `-32022` with the supported
+revisions. Vlie uses `-32000` for input frames over 1 MiB, including the
+newline, and `-32001` for a full evaluation queue or an exhausted
+evaluation admission window. A resource provider failure is reported as
+`-32603`; a failed script-list refresh retains the last successful list
+and the watch continues. A call that needs workspace trust, for a
+workspace's script, a sync, or a commit, uses `-32010` and names
+`vlie sync --trust` or `vlie trust --grant` (`REQ-0792`). Correctable
+tool argument and script errors return tool results with
+`isError: true`. Calls that need a stopped evaluator return `-32603`.
 
 The session evaluates one call at a time and queues at most eight more.
-It reads cancellation while the evaluator is running. A cancelled queued
-call is skipped, and a running one stops wherever it is: in the model
-sync, in the load of the workspace, or in the script and the analysis it
-started (`SPC-0330`, `REQ-0788`). The session suppresses the cancelled
-call's response and further progress. Input EOF and write failures
-cancel all outstanding calls. An unwinding evaluator stops its worker
-and abandons its pending evaluations. The stream session reports the
+A transport admits at most 64 valid evaluation attempts in a one-second
+window, counting completed calls and queue refusals. Discovery,
+subscriptions and cancellation do not consume this budget. The window
+resets when a call arrives after its interval. It reads cancellation
+while the evaluator is running. A cancelled queued call is skipped, and
+a running one stops wherever it is: in the model sync, in the load of
+the workspace, or in the script and the analysis it started (`SPC-0330`,
+`REQ-0788`). The session suppresses the cancelled call's response and
+further progress. A malformed cancellation, including an invalid
+optional reason or subscription metadata field, is ignored. Accepted
+client cancellations record their category, whether a reason was
+supplied, and whether the cancelled request was a subscription at debug
+level. Shutdown records its own cancellation category. Arbitrary peer
+IDs and reason text are excluded from these debug records. Input EOF and
+write failures cancel all outstanding calls. An unwinding evaluator
+stops its worker, removes all active and queued reservations, and sends
+a correlated `-32603` for each non-cancelled evaluation. Subsequent
+evaluations receive the same error. The stream session reports the
 worker panic as an I/O error when the input loop ends. Progress requires
-a request's `_meta.progressToken`, increases monotonically, and precedes
-its result.
+a request's `_meta.progressToken`, increases strictly, and precedes its
+result. Each call sends at most 16 notifications in a one-second window,
+renewed by the next increasing progress update after the interval.
+Suppressed updates do not advance the last sent value. Modern progress
+tokens are strings or integers as defined by
+[MCP progress](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/progress);
+a fractional number is rejected with `-32602`. A token already held by
+an active call or subscription is also rejected with `-32602`. The token
+becomes available again on completion or cancellation.
 
 Tool output uses text blocks. A script's result is never cut: one that
 doesn't fit `max_output_bytes` is an error that names the option. Each
@@ -1736,16 +1868,28 @@ diagnostic of a script's result also appears in
 `structuredContent.diagnostics` as the object `vlie check --format json`
 prints, with its `fixes` (`SPC-0760`, `REQ-0746`). The byte limit counts
 the complete UTF-8 JSON serialization of the tool result, including
-text, structured content, and truncation metadata. Vlie keeps items in
-order and preserves each diagnostic's text and structured
-representations together. If the first item that cannot fit is text,
-Vlie includes the longest prefix that fits after JSON escaping, ending
-at a UTF-8 character boundary. When it omits any content, it sets
-`truncated: true` and reports `omittedResults` and `omittedFiles` in
-`summary`. The former counts items with any omitted content, and the
-latter counts distinct files among omitted diagnostics. If a partial
-text block is present, `partialResults: 1` identifies the item included
-in the omission count.
+text, structured content, and truncation metadata. Whole-result and
+provenance sizing counts the string's escaped UTF-8 bytes without
+constructing a text block. The item prefix is sized by reference,
+including on a transaction rebudgeting pass, and only the retained
+blocks and diagnostic objects are materialized. Minimum transaction
+sizing constructs the required metadata without copying the diff,
+introduced diagnostics, or script value. Vlie keeps items in order and
+preserves each diagnostic's text and structured representations
+together. If the omission summary would displace a whole script value,
+the result is an error. When a value is too large, the error still
+carries the provenance block if it fits. A fitting provenance-only
+result needs no summary reservation. If the required provenance cannot
+share the bound with an omission summary, the tool reports an error and
+retains the whole provenance whenever it fits. Rebudgeting cannot leave
+the shared evaluation report successful after an output refusal. If the
+first item that cannot fit is ordinary text, Vlie includes the longest
+prefix that fits after JSON escaping, ending at a UTF-8 character
+boundary. When it omits any content, it sets `truncated: true` and
+reports `omittedResults` and `omittedFiles` in `summary`. The former
+counts items with any omitted content, and the latter counts distinct
+files among omitted diagnostics. If a partial text block is present,
+`partialResults: 1` identifies the item included in the omission count.
 
 ### `vlie version [OPTIONS]`
 
@@ -1868,7 +2012,7 @@ formatted text; it carries no diagnostic code and no `error:` prefix
 | `vlie run`, `vlie eval` | Ordinary result, staging result or default transform preview on stdout. `run --diff FILE` writes the full preview to the named file. `run --apply` applies the admitted transaction atomically. Both flags leave stdout empty.                       | —                                                                                                                                                                                        | Invalid arguments, unknown or untrusted script, script error, exceeded budget or deadline, oversized result or preview, newly introduced error-level diagnostic, library or generated target, stale, dirty or unsaved files, untrusted commit, `--base` with a staging mode, failed transaction (`conflict`, `rolled_back`, `refused`, including dirty or unsaved files, `restore_incomplete`), writer or diff publication failure, request for another pass, `--apply` or `--diff` without a returned edit set, or pre-answer failures of `vlie check`. A failed staging transaction's result is still printed on stdout in JSON or plain format. A `target` selecting no declaration or several exits `3`.                                                                                                                                                                     |
 | `vlie rename`           | Preview printed or rename applied                                                                                                                                                                                                                    | —                                                                                                                                                                                        | Invalid target, refused rename or write failure. A missing or ambiguous declaration target exits `3`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `vlie fmt`              | Formatting succeeded, or `--check` found all files formatted (`REQ-3203`)                                                                                                                                                                            | `--check` found one or more unformatted files (`REQ-3203`)                                                                                                                               | Invalid CLI arguments, a malformed selected configuration, missing explicit `--config` file, or invalid `[format]` value (`REQ-3314`), missing/unsupported paths, `--stdin` with neither `--language` nor a `--stdin-filepath` whose extension names a language, `--stdin` with `--organize-imports`, I/O error, or `git` error (`REQ-3203`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `vlie fix`              | Preview diff printed, fix applied, or recovery (`--restore` / `--discard`) completed                                                                                                                                                                 | —                                                                                                                                                                                        | Invalid CLI arguments, zero-indexed target coordinates, malformed `.vlie.toml`, partial analysis, unfinished transaction run, dirty/untracked/untrusted refusal without `--allow-dirty`, hash mismatch, missing recovery run, write/recovery I/O error, or worker panic. Missing target file or unoffered fix identifier exits `3` and lists offered fixes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `vlie fix`              | Preview diff printed, fix applied, or recovery (`--restore` / `--discard`) completed                                                                                                                                                                 | —                                                                                                                                                                                        | Invalid CLI arguments, zero-indexed target coordinates, malformed `.vlie.toml`, partial or capped analysis, unfinished transaction run, dirty/untracked/untrusted refusal without `--allow-dirty`, hash mismatch, missing recovery run, write/recovery I/O error, or worker panic. Missing target file or unoffered fix identifier exits `3` and lists offered fixes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `vlie refactor`         | Diff preview printed, `--apply` wrote edits, or `--list` listed offered refactorings (`REQ-6221`)                                                                                                                                                    | —                                                                                                                                                                                        | Invalid CLI arguments or range syntax, missing or unsupported source file, malformed `.vlie.toml`, unknown or invalid `--option`, stale/invalid/refused transaction, I/O error, or worker panic. No matching refactoring (or multiple matches for a kind) lists offered commands on stderr and exits `3` (`REQ-0729`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `vlie sync`             | `.vlie/project.json` written                                                                                                                                                                                                                         | —                                                                                                                                                                                        | Sync failure that leaves no model (`REQ-0729`, `REQ-3204`), untrusted workspace refusal (`REQ-0669`), trust-list error, invalid `clap` arguments, or worker panic                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `vlie init`             | `.vlie.toml` written                                                                                                                                                                                                                                 | —                                                                                                                                                                                        | `.vlie.toml` already exists, the file or current directory is not writable, invalid `clap` arguments (including a `--build-system` other than `gradle`, `maven`, or `bazel`), or worker panic                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -2150,7 +2294,8 @@ updates, uninstallation, and status inspection through
   (`SkillsError::NotRegularFile`).
 - **Serialization, incremental bookkeeping, and conflict-aware atomic
   writes:** Mutating operations serialize per directory via an exclusive
-  advisory lock on `.vlie-skills.lock` (removed by `uninstall`). New
+  advisory lock on `.vlie-skills.lock`. The lock file remains across
+  uninstalls so that waiters and new callers acquire the same lock. New
   files are created via `persist_noclobber`; tracked replacements hold
   an exclusive lock on the target, verify its digest and metadata
   snapshot before atomic rename, and return `SkillsError::Conflict` on
@@ -2183,8 +2328,8 @@ updates, uninstallation, and status inspection through
 - **Scoped uninstall (`uninstall`):** Removes only untouched files
   listed in `.vlie-skills.manifest.json`, preserves locally modified
   tracked files with a warning, prunes now-empty real directories
-  strictly inside the skills directory, and deletes the manifest and
-  lock file, leaving all non-Vlie and user-modified files untouched.
+  strictly inside the skills directory, and deletes the manifest. The
+  persistent lock and all non-Vlie and user-modified files remain.
 - **Status inspection (`status` / `status_bundle`):** Reports
   `SkillsStatus::NotInstalled` when no manifest exists,
   `SkillsStatus::Modified` when any manifest-tracked file is missing or
@@ -2196,6 +2341,8 @@ updates, uninstallation, and status inspection through
   tracked files are untouched and installed by a newer SemVer version
   than the running binary, and `SkillsStatus::Current` when the
   installed files match both the manifest and the current binary.
+  Version precedence uses SemVer, ignoring build metadata and falling
+  back to lexical comparison when either version is malformed.
 
 ### Release archives
 
@@ -2375,14 +2522,14 @@ release notes record that signing status.
 A completed human CLI command (exit 0 or 1) with terminal stderr starts
 a separate engine release-notice worker after its work completes
 (`REQ-0797`). The worker has no command stdin or stdout and the caller
-does not wait for it. The standalone engine starts the worker when it
-replaces the client on Unix; forwarded commands start it on the client.
-The shared user-scoped state and release selection are defined in
-`SPC-0884`. Text output, including the command exit status, is
-unaffected by a failed lookup. JSON and other structured output, MCP,
-agent hooks, CI, `doctor`, quiet mode, and opted-out users skip release
-checks. The worker resolves offline mode with the workspace
-configuration loader, honoring its boundaries.
+does not wait for it (`src/release_notice.rs`). The standalone engine
+starts the worker when it replaces the client on Unix; forwarded
+commands start it on the client. The shared user-scoped state and
+release selection are defined in `SPC-0884`. Text output, including the
+command exit status, is unaffected by a failed lookup. JSON and other
+structured output, MCP, agent hooks, CI, `doctor`, quiet mode, and
+opted-out users skip release checks. The worker resolves offline mode
+with the workspace configuration loader, honoring its boundaries.
 
 ## Failure paths
 

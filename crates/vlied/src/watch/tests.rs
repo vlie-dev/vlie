@@ -43,6 +43,7 @@ fn emit_watch_output_writes_and_overwrites_file() {
 /// entering the watch loop).
 #[test]
 fn watch_output_returns_output_error_when_path_is_unwritable() {
+    let _serial = crate::watch::TEST_INTERRUPT_LOCK.lock();
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
     let bad_path = tmp.path().join("missing-dir/watch.compact");
@@ -137,6 +138,7 @@ impl std::io::Write for FailingWriter {
 /// delivered, rather than watch on and deliver nothing.
 #[test]
 fn watch_warns_of_a_missing_archive_and_stops_when_output_fails() {
+    let _serial = crate::watch::TEST_INTERRUPT_LOCK.lock();
     let (tmp, missing) = project_missing_an_archive();
     let mut stderr = Vec::new();
     let result = run_check_watch(

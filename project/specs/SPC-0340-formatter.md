@@ -402,8 +402,9 @@ configuration file reads in `vlie-lsp`.
   `--changed-since <REF>` (trusted workspace Git scope from the merge
   base to HEAD, `SPC-0150`, `REQ-8854`), and `--organize-imports`, which
   organizes each file's imports before formatting it and so loads the
-  classpath and analyzes each file (`SPC-0750`, `SPC-0370`, `REQ-9931`),
-  exiting `0` (clean/formatted), `1` (`--check` found unformatted
+  classpath and analyzes each file (`SPC-0750`, `SPC-0370`, `REQ-9931`).
+  It leaves a file with partial or capped analysis unchanged. The
+  command exits `0` (clean/formatted), `1` (`--check` found unformatted
   files), or `2` (usage, I/O, or git error, `REQ-3203`).
 - **Service layer (`crates/vlie-service/src/formatting.rs`,
   `on_type.rs`, `fixes.rs`)**: Exposes `format` and `format_range` over

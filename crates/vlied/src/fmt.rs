@@ -176,6 +176,7 @@ fn run_fmt_with<R: std::io::Read>(
         ..FmtOutcome::default()
     };
     let cwd = std::env::current_dir().ok();
+    let mut twins = None;
 
     for (path, language) in targets {
         let io_error = |source| FmtError::Io {
@@ -189,7 +190,14 @@ fn run_fmt_with<R: std::io::Read>(
             .and_then(|n| n.to_str())
             .unwrap_or_default();
         let organized = if options.organize_imports {
-            let file = organize::analyzed_file(&mut db, &mut vfs, &path, language, &content.text);
+            let file = organize::analyzed_file(
+                &mut db,
+                &mut vfs,
+                &mut twins,
+                &path,
+                language,
+                &content.text,
+            );
             let Ok(organized) = organize_imports(&db, file, &fmt_opts) else {
                 continue;
             };
@@ -290,7 +298,11 @@ fn run_stdin<R: std::io::Read>(
         )),
     };
     let fmt_opts = options_for(configs, &notional, language)?;
-    let printed = vlie_formatter::format_source(&input, language, &fmt_opts)?;
+    let file_name = notional
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let printed = vlie_formatter::format_source_at(file_name, &input, language, &fmt_opts)?;
     let changed = printed.code != input;
     let mut stdout = String::new();
     if options.diff {
@@ -724,6 +736,60 @@ mod tests {
             run_fmt(&without_stdin, &[][..]),
             Err(FmtError::Usage(_))
         ));
+    }
+
+    #[test]
+    fn stdin_module_descriptor_formats_as_the_same_file_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let format = |name: &str, source: &str| {
+            let path = dir.path().join(name);
+            let stdin = FmtOptions {
+                stdin: true,
+                stdin_filepath: Some(path.clone()),
+                ..FmtOptions::default()
+            };
+            let printed = run_fmt(&stdin, source.as_bytes()).unwrap();
+            std::fs::write(&path, source).unwrap();
+            run_fmt(
+                &FmtOptions {
+                    paths: vec![path.clone()],
+                    ..FmtOptions::default()
+                },
+                std::io::empty(),
+            )
+            .unwrap();
+            let disk = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(printed.stdout, disk, "{name}: {source}");
+            disk
+        };
+
+        for source in [
+            "module m{requires transitive a;exports b to c,d;\
+             uses a.Service;provides a.Service with b.Impl;}",
+            "@Deprecated open module m{requires transitive a;exports b to c,d;}",
+        ] {
+            let disk = format("module-info.java", source);
+            assert!(disk.contains("requires transitive a;"), "{disk}");
+            assert!(disk.contains("exports b to c, d;"), "{disk}");
+        }
+
+        // Without a module declaration the descriptor parser falls back
+        // to the ordinary compilation-unit body.
+        let source = "class NotAModule{int field;}";
+        assert_eq!(
+            format("module-info.java", source),
+            format("NotAModule.java", source)
+        );
+
+        // After a module declaration, descriptor recovery keeps trailing
+        // tokens verbatim. Ordinary compilation-unit parsing reads the
+        // class as a declaration and formats it.
+        let source = "module m{requires a;}class X{int a;}";
+        let descriptor = format("module-info.java", source);
+        assert!(descriptor.contains("class X{int a;}"), "{descriptor}");
+        let ordinary = format("X.java", source);
+        assert!(ordinary.contains("class X {"), "{ordinary}");
+        assert!(!ordinary.contains("class X{int a;}"), "{ordinary}");
     }
 
     #[test]

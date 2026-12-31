@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_common::FileId;
 use vlie_common::filesystem::{canonical_target, require_under};
 use vlie_salsa::Db as _;
 use vlie_service::dependents::ChangedFile;
@@ -24,6 +25,24 @@ use crate::{
 
 const MAX_TEXT: usize = 8 * 1024 * 1024;
 const MAX_CALL: usize = 32 * 1024 * 1024;
+
+#[cfg(test)]
+thread_local! {
+    static MEMBERSHIP_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn workspace_members(db: &vlie_salsa::VlieDatabase) -> io::Result<FxHashSet<FileId>> {
+    let workspace = db
+        .workspace()
+        .ok_or_else(|| invalid("overlay workspace is unavailable"))?;
+    Ok(workspace.files(db).iter().copied().collect())
+}
+
+fn is_member(members: &FxHashSet<FileId>, id: FileId) -> bool {
+    #[cfg(test)]
+    MEMBERSHIP_LOOKUPS.with(|count| count.set(count.get() + 1));
+    members.contains(&id)
+}
 
 /// Read proposed UTF-8 texts from files or one standard-input stream, bounded by
 /// the same byte budgets as the check entry point.
@@ -204,13 +223,12 @@ impl WorkspaceSession {
         crate::script::apply_buffers(&mut loaded, &buffers);
         // An explicitly proposed source may be outside the discovered source
         // roots. Give it a workspace input just as a standalone text gets one.
+        let members = workspace_members(&loaded.db)?;
         for (path, text) in &buffers {
-            let member = loaded.vfs.lookup(path).is_some_and(|id| {
-                loaded
-                    .db
-                    .workspace()
-                    .is_some_and(|workspace| workspace.files(&loaded.db).contains(&id))
-            });
+            let member = loaded
+                .vfs
+                .lookup(path)
+                .is_some_and(|id| is_member(&members, id));
             if !member {
                 vlie_workspace::add_text_file(
                     &mut loaded.db,
@@ -305,6 +323,55 @@ impl WorkspaceSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proposed_file_membership_is_checked_once_per_buffer() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        std::fs::create_dir(root.join("java")).unwrap();
+        std::fs::create_dir(root.join("kotlin")).unwrap();
+        std::fs::create_dir(root.join(".vlie")).unwrap();
+        std::fs::write(root.join(".vlie/project.json"), serde_json::json!({"version":2,"modules":[{"id":":app","path":".","dependencies":[],"source_roots":[{"path":"java","kind":"source","language":"java"},{"path":"kotlin","kind":"source","language":"kotlin"}]}]}).to_string()).unwrap();
+        let mut buffers = Vec::new();
+        for index in 0..16 {
+            let (path, before, after) = if index % 2 == 0 {
+                (
+                    root.join(format!("java/J{index}.java")),
+                    format!("class J{index} {{}}"),
+                    format!("class J{index} {{ int x = 1; }}"),
+                )
+            } else {
+                (
+                    root.join(format!("kotlin/K{index}.kt")),
+                    format!("class K{index}"),
+                    format!("class K{index} {{ val x = 1 }}"),
+                )
+            };
+            std::fs::write(&path, before).unwrap();
+            buffers.push((path, Arc::from(after)));
+        }
+        buffers.push((root.join("New.java"), Arc::from("class New {}")));
+        let request = CheckRequest {
+            project_dir: root,
+            config_path: None,
+            jobs_flag: Some(1),
+            scope: CheckScope::WorkingSet,
+            min_severity: None,
+            reporting: crate::CheckReporting {
+                strict: false,
+                measure: crate::Measure::default(),
+                format: vlie::cli::OutputFormat::Json,
+            },
+        };
+        MEMBERSHIP_LOOKUPS.with(|count| count.set(0));
+        let result = WorkspaceSession::default()
+            .check_overlays(request, &buffers, |_| {})
+            .unwrap();
+        assert_eq!(result.text_sources.len(), buffers.len());
+        assert_eq!(result.files_indexed, buffers.len());
+        assert!(!root.join("New.java").exists());
+        assert!(MEMBERSHIP_LOOKUPS.with(std::cell::Cell::get) <= buffers.len());
+    }
 
     #[test]
     fn overlay_limits_and_paths() {

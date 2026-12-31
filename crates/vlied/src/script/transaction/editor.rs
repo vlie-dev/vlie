@@ -3,11 +3,12 @@
 
 //! Coordinate editor edits and the atomic disk writer after snapshot release.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::ContentHash;
 use vlie_lsp::session::{ApplyFailure, OpenBuffer};
 use vlie_workspace::write::{UnsavedBuffer, WriteError, WriteOptions};
@@ -123,9 +124,11 @@ impl Prepared {
             }
             applied.push(edits.as_slice());
         }
+        let pinned = BufferIndex::new(snapshot.buffers.iter());
         let result = vlie_workspace::write::write_batch(root, &self.batch, options, |paths| {
             let mut held =
                 crate::editor_session::unsaved_buffers(&vlie::daemon::endpoint()?, paths)?;
+            let paths: FxHashSet<_> = paths.iter().map(PathBuf::as_path).collect();
             // A buffer opened after the snapshot must not be overwritten even
             // when its current text still matches disk.
             held.extend(
@@ -134,8 +137,8 @@ impl Prepared {
                     .open_buffers()
                     .into_iter()
                     .filter(|buffer| {
-                        paths.contains(&buffer.path)
-                            && !snapshot.buffers.iter().any(|pinned| {
+                        paths.contains(buffer.path.as_path())
+                            && !pinned.get(buffer).is_some_and(|pinned| {
                                 !pinned.supports_versioned_edit() && pinned.same_revision(buffer)
                             })
                     })
@@ -200,41 +203,53 @@ impl Prepared {
             .iter()
             .filter(|b| touched.contains(b.path.as_path()))
             .collect();
-        if let Some(buffer) = pinned.iter().chain(current.iter()).find(|buffer| {
-            !pinned.iter().any(|b| b.same_revision(buffer))
-                || !current.iter().any(|b| b.same_revision(buffer))
-        }) {
+        if let Some(buffer) = changed_buffer(&pinned, &current) {
             return Err(SplitError::Changed {
                 session: buffer.session.clone(),
                 path: buffer.path.clone(),
             });
         }
         let unsaved = snapshot.actor.unsaved_overlays();
+        let unsaved_keys: FxHashSet<_> = unsaved
+            .iter()
+            .map(|buffer| (buffer.path.as_path(), buffer.session.as_str()))
+            .collect();
+        let replacements: FxHashMap<_, _> = self
+            .batch
+            .replacements
+            .iter()
+            .map(|replacement| (replacement.path.as_path(), replacement))
+            .collect();
+        let resources: FxHashSet<_> = self
+            .batch
+            .moves
+            .iter()
+            .flat_map(|movement| [movement.from.as_path(), movement.to.as_path()])
+            .chain(
+                self.batch
+                    .deletes
+                    .iter()
+                    .map(|delete| delete.path.as_path()),
+            )
+            .chain(
+                self.batch
+                    .creates
+                    .iter()
+                    .map(|create| create.path.as_path()),
+            )
+            .collect();
         let mut groups: Vec<SessionEdits> = Vec::new();
         for buffer in pinned {
-            let replacement = self
-                .batch
-                .replacements
-                .iter()
-                .find(|r| r.path == buffer.path);
-            let Some(replacement) = replacement.filter(|_| {
-                !self
-                    .batch
-                    .moves
-                    .iter()
-                    .any(|m| m.from == buffer.path || m.to == buffer.path)
-                    && !self.batch.deletes.iter().any(|d| d.path == buffer.path)
-                    && !self.batch.creates.iter().any(|c| c.path == buffer.path)
-            }) else {
+            let path = buffer.path.as_path();
+            let Some(replacement) = replacements.get(path).filter(|_| !resources.contains(path))
+            else {
                 return Err(SplitError::Resource {
                     session: buffer.session.clone(),
                     path: buffer.path.clone(),
                 });
             };
             if !buffer.supports_versioned_edit()
-                && unsaved
-                    .iter()
-                    .any(|held| held.path == buffer.path && held.session == buffer.session)
+                && unsaved_keys.contains(&(path, buffer.session.as_str()))
             {
                 return Err(SplitError::Unsupported {
                     session: buffer.session.clone(),
@@ -263,21 +278,33 @@ impl Prepared {
         let editor_paths: FxHashSet<_> = groups
             .iter()
             .flatten()
-            .map(|(buffer, _)| buffer.path.clone())
+            .map(|(buffer, _)| buffer.path.as_path())
             .collect();
         // Consult the daemon for independent worker or folderless buffers too.
         if !editor_paths.is_empty() {
             let paths: Vec<_> = touched.iter().map(|path| path.to_path_buf()).collect();
-            let mut attached = unsaved;
-            attached.retain(|buffer| editor_paths.contains(&buffer.path));
+            // Match the multiset of attached unsaved buffers. A second
+            // occurrence from an independent session must still be refused.
+            let mut attached = FxHashMap::<_, Cell<usize>>::default();
+            for buffer in &unsaved {
+                if editor_paths.contains(buffer.path.as_path()) {
+                    let count = attached
+                        .entry((buffer.path.as_path(), buffer.session.as_str()))
+                        .or_default();
+                    count.set(count.get() + 1);
+                }
+            }
             let found = vlie::daemon::endpoint()
                 .and_then(|endpoint| crate::editor_session::unsaved_buffers(&endpoint, &paths))
                 .map_err(|source| {
                     SplitError::Writer(Box::new(WriteError::UnsavedQuery { source }))
                 })?;
             for buffer in found {
-                if let Some(index) = attached.iter().position(|known| *known == buffer) {
-                    attached.swap_remove(index);
+                if let Some(count) = attached
+                    .get(&(buffer.path.as_path(), buffer.session.as_str()))
+                    .filter(|count| count.get() > 0)
+                {
+                    count.set(count.get() - 1);
                 } else {
                     return Err(SplitError::Writer(Box::new(WriteError::UnsavedBuffers {
                         buffers: vec![buffer],
@@ -287,9 +314,148 @@ impl Prepared {
         }
         self.batch
             .replacements
-            .retain(|replacement| !editor_paths.contains(&replacement.path));
+            .retain(|replacement| !editor_paths.contains(replacement.path.as_path()));
         Ok(groups)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static REVISION_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Index a publication by the connection and canonical path that own each
+/// document. `same_revision` still checks the private stamp, version and text.
+struct BufferIndex<'a> {
+    buffers: FxHashMap<(u64, &'a Path), &'a OpenBuffer>,
+}
+
+impl<'a> BufferIndex<'a> {
+    fn new(buffers: impl IntoIterator<Item = &'a OpenBuffer>) -> Self {
+        Self {
+            buffers: buffers
+                .into_iter()
+                .map(|buffer| ((buffer.owner, buffer.path.as_path()), buffer))
+                .collect(),
+        }
+    }
+
+    fn get(&self, buffer: &OpenBuffer) -> Option<&'a OpenBuffer> {
+        #[cfg(test)]
+        REVISION_LOOKUPS.with(|lookups| lookups.set(lookups.get() + 1));
+        self.buffers
+            .get(&(buffer.owner, buffer.path.as_path()))
+            .copied()
+    }
+}
+
+/// The first touched buffer that is not present at the same revision in both
+/// the snapshot and the latest editor publication.
+fn changed_buffer<'a>(
+    pinned: &[&'a OpenBuffer],
+    current: &[&'a OpenBuffer],
+) -> Option<&'a OpenBuffer> {
+    let current_index = BufferIndex::new(current.iter().copied());
+    if let Some(buffer) = pinned.iter().copied().find(|buffer| {
+        !current_index
+            .get(buffer)
+            .is_some_and(|current| current.same_revision(buffer))
+    }) {
+        return Some(buffer);
+    }
+    // All pinned buffers were already compared. Now only newly opened
+    // connection/path pairs can invalidate the snapshot.
+    let pinned_index = BufferIndex::new(pinned.iter().copied());
+    current
+        .iter()
+        .copied()
+        .find(|buffer| pinned_index.get(buffer).is_none())
+}
+
+#[cfg(test)]
+pub(crate) fn assert_buffer_revision_work(buffer: &OpenBuffer) {
+    let pinned: Vec<_> = (0..128)
+        .map(|id| {
+            let mut candidate = buffer.clone();
+            candidate.path = buffer.path.with_file_name(format!("F{id}.java"));
+            candidate
+        })
+        .collect();
+    let mut current = pinned.clone();
+    let pinned_refs: Vec<_> = pinned.iter().collect();
+    REVISION_LOOKUPS.with(|lookups| lookups.set(0));
+    assert!(changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>()).is_none());
+    assert_eq!(
+        REVISION_LOOKUPS.with(std::cell::Cell::get),
+        pinned.len() * 2
+    );
+    current[5].version += 1;
+    assert_eq!(
+        changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>())
+            .unwrap()
+            .path,
+        pinned[5].path
+    );
+    current[5] = pinned[5].clone();
+    current[19].text = "changed".into();
+    assert_eq!(
+        changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>())
+            .unwrap()
+            .path,
+        pinned[19].path
+    );
+    current[19] = pinned[19].clone();
+    current.remove(22);
+    assert_eq!(
+        changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>())
+            .unwrap()
+            .path,
+        pinned[22].path
+    );
+    current.insert(22, pinned[22].clone());
+    let mut other_connection = pinned[0].clone();
+    other_connection.owner += 1;
+    current.push(other_connection);
+    assert_eq!(
+        changed_buffer(&pinned_refs, &current.iter().collect::<Vec<_>>())
+            .unwrap()
+            .owner,
+        pinned[0].owner + 1
+    );
+    let applied: Vec<_> = pinned
+        .iter()
+        .map(|buffer| (buffer.clone(), "applied".to_owned()))
+        .collect();
+    let mut published = pinned.clone();
+    for buffer in &mut published {
+        buffer.version += 1;
+        buffer.text = "applied".into();
+    }
+    published[3].version -= 1;
+    published[4].text = "user change".into();
+    published[5].owner += 1;
+    REVISION_LOOKUPS.with(|lookups| lookups.set(0));
+    let inverse = inverse_edits(&applied.iter().collect::<Vec<_>>(), &published);
+    assert_eq!(REVISION_LOOKUPS.with(std::cell::Cell::get), pinned.len());
+    assert_eq!(inverse.len(), pinned.len() - 3);
+    for (buffer, text) in inverse {
+        assert_eq!(text, pinned[0].text.as_ref());
+        assert!(![&pinned[3].path, &pinned[4].path, &pinned[5].path].contains(&&buffer.path));
+    }
+}
+
+/// Match each applied document to its latest published version and text.
+fn inverse_edits(changed: &[&(OpenBuffer, String)], current: &[OpenBuffer]) -> SessionEdits {
+    let index = BufferIndex::new(current.iter());
+    changed
+        .iter()
+        .filter_map(|(before, after)| {
+            let buffer = index.get(before).filter(|buffer| {
+                buffer.version > before.version && buffer.text.as_ref() == after
+            })?;
+            Some((buffer.clone(), before.text.to_string()))
+        })
+        .collect()
 }
 
 fn rollback(
@@ -306,18 +472,7 @@ fn rollback(
             .collect();
         let inverse = loop {
             let current = snapshot.actor.open_buffers();
-            let inverse: SessionEdits = changed
-                .iter()
-                .filter_map(|(before, after)| {
-                    let buffer = current.iter().find(|buffer| {
-                        buffer.owner == before.owner
-                            && buffer.path == before.path
-                            && buffer.version > before.version
-                            && buffer.text.as_ref() == after
-                    })?;
-                    Some((buffer.clone(), before.text.to_string()))
-                })
-                .collect();
+            let inverse = inverse_edits(&changed, &current);
             if inverse.len() == changed.len() || Instant::now() >= deadline {
                 break inverse;
             }

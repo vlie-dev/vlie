@@ -38,6 +38,33 @@ impl LineIndex {
         (line as u32, col)
     }
 
+    /// Convert a character boundary to a zero-based line and Unicode scalar column.
+    /// `source` must be the text used to construct this index.
+    pub fn scalar_line_col(&self, source: &str, offset: u32) -> Option<(u32, u32)> {
+        let (line, _) = self.line_col(offset);
+        let start = self.line_start(line) as usize;
+        let prefix = source.get(start..offset as usize)?;
+        Some((line, u32::try_from(prefix.chars().count()).ok()?))
+    }
+
+    /// Convert a zero-based line and Unicode scalar column to a byte offset.
+    /// The position immediately after the last character of a line is valid.
+    /// `source` must be the text used to construct this index.
+    pub fn scalar_offset(&self, source: &str, line: u32, column: u32) -> Option<u32> {
+        let start = *self.line_starts.get(line as usize)? as usize;
+        let end = self
+            .line_starts
+            .get(line as usize + 1)
+            .map_or(source.len(), |&end| end as usize);
+        let content = source.get(start..end)?.trim_end_matches(['\r', '\n']);
+        let offset = content
+            .char_indices()
+            .map(|(offset, _)| offset)
+            .chain(std::iter::once(content.len()))
+            .nth(column as usize)?;
+        u32::try_from(start + offset).ok()
+    }
+
     /// Number of lines in the file.
     pub fn line_count(&self) -> u32 {
         self.line_starts.len() as u32

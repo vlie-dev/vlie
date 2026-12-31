@@ -737,8 +737,11 @@ options used for their verdicts. The javac helper reads attributed
 trees; the kotlinc plugin reads resolved FIR, including attributed
 expressions from rejected source files. The oracle's local `vlie check`
 requests a separate type-record output using the same project model and
-analyzed files. The diagnostic stream and its pairing are independent of
-type comparison.
+analyzed files. The engine serializes a buffered JSON array in selected
+file order, retaining the observations of only one file at a time. An
+empty selection produces an empty array, and output failures fail the
+check. The diagnostic stream and its pairing are independent of type
+comparison.
 
 The shared source-range and semantic type representation is described in
 SPC-0790. Each `inferred_types` report entry names a logical source

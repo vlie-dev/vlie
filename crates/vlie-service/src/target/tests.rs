@@ -6,6 +6,28 @@ use crate::{LibrarySymbol, SymbolKind};
 use vlie_salsa::{Language, TestDb};
 
 #[test]
+fn position_targets_follow_cr_and_unicode_boundaries() {
+    let source = "α\r😀b\r\nç\nx";
+    for (needle, line, column) in [("😀", 2, 1), ("b", 2, 2), ("ç", 3, 1), ("x", 4, 1)] {
+        assert_eq!(
+            position_offset(source, line, column),
+            Some(TextSize::from(source.find(needle).unwrap() as u32)),
+            "{needle}"
+        );
+    }
+    assert!(position_offset(source, 2, 3).is_none());
+    let mut db = TestDb::new();
+    db.add_file_at("p/Box.java", "package p;\rclass Box {}", Language::Java);
+    db.add_file_at("p/Other.kt", "package p\rclass Other", Language::Kotlin);
+    db.seal_workspace();
+    for (position, name) in [("p/Box.java:2:7", "p.Box"), ("p/Other.kt:2:7", "p.Other")] {
+        let named = resolve_target(db.db(), name).unwrap();
+        assert!(resolve_target(db.db(), position).unwrap() == named);
+        assert_eq!(position_target(db.db(), named).as_deref(), Some(position));
+    }
+}
+
+#[test]
 fn java_targets_round_trip_and_disambiguate() {
     let mut db = TestDb::new();
     db.add_file_at("p/Box.java", "package p;\nclass Box { Box(int n) {} int value; void value() {} void put(int n) {} void put(long n) {} class Inner {} }", Language::Java);

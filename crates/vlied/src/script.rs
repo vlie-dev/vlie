@@ -177,6 +177,9 @@ pub struct ScriptWorkspace {
 pub(crate) struct CheckSettings {
     pub(crate) project_root: PathBuf,
     pub(crate) config_path: Option<PathBuf>,
+    /// Formatted edits and fixes use the same explicit or discovered settings
+    /// in base and staged analyses. Clones share parsed format tables.
+    pub(crate) formats: vlie_project::FormatConfigs,
     pub(crate) jobs: vlie_analysis::Jobs,
     pub(crate) is_base: bool,
     pub(crate) editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>,
@@ -254,7 +257,6 @@ pub(crate) fn run_on<E>(
                 layout,
                 config,
                 settings: settings.clone(),
-                formats: vlie_project::FormatConfigs::default(),
                 prepared: Arc::clone(&prepared),
                 editor_snapshot,
                 turns,
@@ -322,6 +324,7 @@ impl ScriptWorkspace {
             check: CheckSettings {
                 project_root: loaded.project_root,
                 config_path: config_path.map(Path::to_path_buf),
+                formats: vlie_project::FormatConfigs::new(config_path).map_err(CheckError::from)?,
                 jobs: loaded.jobs,
                 is_base: false,
                 editor: None,
@@ -364,6 +367,7 @@ impl ScriptWorkspace {
             check: CheckSettings {
                 project_root: loaded.project_root,
                 config_path: config_path.map(Path::to_path_buf),
+                formats: vlie_project::FormatConfigs::new(config_path).map_err(CheckError::from)?,
                 jobs: loaded.jobs,
                 is_base: true,
                 editor: None,

@@ -182,7 +182,8 @@ silently overwritten.
   tests/it/unsaved_buffers/transactions.rs,
   tests/it/unsaved_buffers/transactions/snapshots.rs,
   crates/vlie-workspace/tests/it/write.rs,
-  crates/vlied/src/daemon/editors.rs]
+  crates/vlied/src/daemon/editors.rs,
+  crates/vlied/src/editor_session.rs]
 
 Applying edits from the CLI or MCP MUST NOT overwrite a file that a
 running Vlie language server reports as having unsaved changes in an
@@ -630,7 +631,8 @@ missing `@Override`, MUST carry that edit as a fix.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlied/src/output.rs, tests/it/smoke.rs,
-  crates/vlie-service/src/fixes/tests.rs]
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlied/src/waves/tests.rs]
 
 `vlie check --format json` MUST list, for each diagnostic, every fix the
 diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.

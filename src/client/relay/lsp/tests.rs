@@ -43,6 +43,18 @@ async fn a_lost_connection_retires_its_registrations_and_progress() {
     bridge.record_server_message(
         &mut json!({"method":"window/workDoneProgress/create","params":{"token":"vlie/2"}}),
     );
+    bridge.record_server_message(
+        &mut json!({"method":"window/workDoneProgress/create","params":{"token":2}}),
+    );
+    bridge.record_server_message(
+        &mut json!({"method":"window/workDoneProgress/create","params":{"token":"2"}}),
+    );
+    bridge.record_server_message(
+        &mut json!({"method":"$/progress","params":{"token":"vlie/2","value":{"kind":"end"}}}),
+    );
+    bridge.record_server_message(
+        &mut json!({"method":"$/progress","params":{"token":"vlie/2","value":{"kind":"begin"}}}),
+    );
     let (output, mut messages) = mpsc::channel(8);
     bridge.retire_server(&output).await.unwrap();
     drop(output);
@@ -56,7 +68,7 @@ async fn a_lost_connection_retires_its_registrations_and_progress() {
         unregister["params"]["unregisterations"][0]["id"],
         "watchers"
     );
-    for token in ["vlie/1", "vlie/2"] {
+    for token in [json!("vlie/1"), json!(2), json!("2"), json!("vlie/2")] {
         let progress = frames.next().unwrap().unwrap().value().unwrap();
         assert_eq!(progress["params"]["token"], token);
         assert_eq!(progress["params"]["value"]["kind"], "end");

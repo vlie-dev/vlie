@@ -97,12 +97,9 @@ impl Step {
                 }
                 files
             }
-            Self::Update { dir, report, .. } => {
-                skills_files(&report.changes, lock_change(dir, false))
-            }
+            Self::Update { dir, report, .. } => skills_files(&report.changes, lock_creation(dir)),
             Self::Uninstall { dir, report, .. } => {
-                let removes = report.owners_left.is_empty();
-                skills_files(&report.changes, lock_change(dir, removes))
+                skills_files(&report.changes, lock_creation(dir))
             }
         }
     }
@@ -142,11 +139,10 @@ impl Step {
                 text
             }
             Self::Update { dir, report, .. } => {
-                skills_preview(dir, &report.changes, lock_change(dir, false))
+                skills_preview(dir, &report.changes, lock_creation(dir))
             }
             Self::Uninstall { dir, report, .. } => {
-                let removes = report.owners_left.is_empty();
-                skills_preview(dir, &report.changes, lock_change(dir, removes))
+                skills_preview(dir, &report.changes, lock_creation(dir))
             }
         }
     }
@@ -235,14 +231,10 @@ fn skills_error(dir: &Path, error: &SkillsError) -> String {
     }
 }
 
-/// What a write does to the directory's lock file.
-fn lock_change(dir: &SkillsDir, removes: bool) -> Option<(&'static str, PathBuf)> {
+/// What a write creates when the directory has no lock file yet.
+fn lock_creation(dir: &SkillsDir) -> Option<(&'static str, PathBuf)> {
     let path = dir.path.join(skills::LOCK_FILE_NAME);
-    match (path.exists(), removes) {
-        (true, true) => Some(("delete", path)),
-        (false, false) => Some(("create", path)),
-        _ => None,
-    }
+    (!path.exists()).then_some(("create", path))
 }
 
 fn skills_files(

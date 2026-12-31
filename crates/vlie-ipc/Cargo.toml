@@ -23,7 +23,7 @@ tokio-util = { version = "0.7", features = ["codec"] }
 xxhash-rust = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
 interprocess = { version = "2.4.11", features = ["tokio"] }

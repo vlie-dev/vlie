@@ -355,7 +355,8 @@ executable bit, warn, and retry.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/tool.rs,
+- tests: [crates/vlie-config/src/sync.rs,
+  crates/vlie-project/src/sync/tool.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
   crates/vlie-project/src/sync/redact.rs,

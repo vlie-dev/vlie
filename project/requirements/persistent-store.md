@@ -289,7 +289,7 @@ path identify the same files.
   crates/vlie-lsp/src/delivery/batch.rs,
   crates/vlie-lsp/src/executor/resuming.rs, crates/vlie-lsp/src/idle.rs,
   crates/vlie-lsp/src/usages/write_back.rs,
-  crates/vlied/src/check/tests.rs, crates/vlied/src/check_fix.rs,
+  crates/vlied/src/check/tests.rs, crates/vlied/src/check_fix/tests.rs,
   crates/vlied/src/waves/tests.rs]
 
 The memory the server holds for files that aren't open MUST stay within

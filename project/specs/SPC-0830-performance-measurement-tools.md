@@ -653,7 +653,8 @@ Under `VLIE_PHASES=1`:
 
 - `VLIE_TIMINGS=1`: prints per-file analysis cost concentration (top 1,
   top 10, top 1%, top 10%) and the 10 slowest files (ms, lines, bodies,
-  lines/s) to stderr.
+  lines/s) to stderr. Empty or zero-total timings produce no summary;
+  the zero-total check precedes collecting and ranking the files.
 - `VLIE_TIMINGS=<path>`: writes one JSON object per file
   (`{"path", "lines", "bodies", "wall_ns"}`) to `<path>`. Path text is
   escaped by the JSON encoder. Failure to create, write or flush the
@@ -1018,7 +1019,9 @@ is, so such a record compares only with one that names the same machine.
   and `B per KiB of source`) for `diet_cst`, `expanded_cst`, and
   `item_tree` when built with `--features alloc-stats` (`REQ-9885`). The
   `diet_cst` figure includes the file's `lexed` memo, which that query
-  fills.
+  fills. A sample with zero source bytes has no per-KiB normalization;
+  the report displays `n/a` for that ratio and retains the per-file
+  figure. Zero timing runs are refused before creating the cache.
 
 For startup evaluation, use `cargo xtask bench workspace --files 50000`
 with an output workspace of that size. The benchmark reuses the

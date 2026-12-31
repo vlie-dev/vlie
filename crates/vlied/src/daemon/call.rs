@@ -92,6 +92,15 @@ impl Body {
         }
     }
 
+    /// Closes a call during daemon shutdown, allowing protocol sessions to
+    /// signal that they are ending.
+    fn shutdown(&mut self) {
+        match self {
+            Body::Worker(worker) => worker.interrupt(),
+            Body::Session(session) => session.shutdown(),
+        }
+    }
+
     /// Asks the call of a lost client to end.
     fn terminate(&mut self) {
         match self {
@@ -656,7 +665,7 @@ async fn conduct(
                 stop = None;
                 draining = true;
                 cancelled = true;
-                body.interrupt();
+                body.shutdown();
                 kill_at = Some(Instant::now() + END_PATIENCE);
             }
             result = &mut feeder, if feeding => {

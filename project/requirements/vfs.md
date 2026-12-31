@@ -347,9 +347,10 @@ answering requests as each capability becomes available.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlied/src/watch.rs, crates/vlied/src/watch/session.rs,
-  tests/it/smoke.rs, tests/it/windows_engine.rs,
-  tests/it/daemon/ends.rs]
+- tests: [crates/vlied/src/watch.rs,
+  crates/vlied/src/watch/interrupt.rs,
+  crates/vlied/src/watch/session.rs, tests/it/smoke.rs,
+  tests/it/windows_engine.rs, tests/it/daemon/ends.rs]
 
 `vlie check --watch` MUST re-run on every file change and exit on
 Ctrl+C. Ctrl+C MUST end a command with the same exit status with and

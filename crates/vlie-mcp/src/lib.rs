@@ -8,12 +8,70 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Both protocol revisions expose exactly one tool and one resource. | configuration, project-model or command-line parsing | REQ-0742 | `tests/it/conformance.rs::discovery_and_one_tool_in_both_revisions` |
-//! | Cancelling an evaluation stops its work and suppresses its result. | concurrency or cancellation | REQ-0749 | `tests/it/conformance.rs::cancellation_reaches_the_host_and_suppresses_its_reply` |
+//! | Cancelling an evaluation stops its work and suppresses its result. | concurrency or cancellation | REQ-0749 | `tests/it/call_lifecycle.rs::cancellation_reaches_the_host_and_suppresses_its_reply` |
 //! | A change of the script set reaches a client of either revision once, and only one that asked for it in the modern one. | concurrency or cancellation | REQ-0663 | `tests/it/scripts.rs::a_changed_script_set_is_announced_to_the_clients_that_listen` |
-//! | A printed line reaches the log a client asked for and never the result. | configuration, project-model or command-line parsing | REQ-0790 | `tests/it/scripts.rs::printed_text_goes_to_the_log_the_client_asked_for` |
-//! | UTF-8 output bounds preserve complete diagnostic pairs and count omissions. | a pure data structure or algorithm | REQ-0751 | `tests/it/conformance.rs::bounded_results_keep_diagnostic_objects_and_text_in_sync` |
+//! | A printed line reaches caller stderr or the legacy log at the requested level, separately from the result. | configuration, project-model or command-line parsing | REQ-0790 | `tests/it/scripts.rs::printed_text_goes_to_the_log_the_client_asked_for` |
+//! | Modern script print output stays out of protocol log messages, including arbitrary user data. | configuration, project-model or command-line parsing | REQ-0658, REQ-0790 | `tests/it/bounded_results.rs::modern_script_print_is_never_an_mcp_logging_message` |
+//! | The complete modern structured text copy fits without displacing the value, diagnostics or final provenance. | a pure data structure or algorithm | REQ-0751, REQ-0767 | `result::tests::modern_structured_text_copy_fits_without_displacing_result_or_provenance` |
+//! | UTF-8 output bounds preserve complete diagnostic pairs and count omissions. | a pure data structure or algorithm | REQ-0751 | `tests/it/bounded_results.rs::bounded_results_keep_diagnostic_objects_and_text_in_sync` |
 //! | Transaction diff truncation preserves the status and counts. | a pure data structure or algorithm | REQ-0754 | `result::tests::transaction_result_keeps_status_under_the_byte_limit` |
 //! | Any line leaves the session serving the next request. | error path that no source file can reach | — | `tests/it/conformance.rs::any_line_leaves_the_session_serving` |
+//! | Modern result identity is emitted when it fits without displacing bounded tool output. | configuration, project-model or command-line parsing | REQ-0744, REQ-0751 | `tests/it/bounded_results.rs::modern_success_responses_include_server_identity_within_the_result_bound` |
+//! | Modern unpaged lists omit nextCursor and reject every supplied cursor. | configuration, project-model or command-line parsing | REQ-0671 | `tests/it/wire_metadata.rs::modern_lists_finish_without_cursor_and_reject_unissued_cursors` |
+//! | Server shutdown sends cancellation and completion on each surviving subscription stream. | concurrency or cancellation | REQ-0663 | `../../tests/it/daemon/mcp.rs::daemon_shutdown_completes_live_mcp_subscriptions` |
+//! | Malformed cancellation does not release a live subscription ID; client closure ends its stream. | concurrency or cancellation | REQ-0663, REQ-0749 | `tests/it/scripts.rs::malformed_cancellation_does_not_close_a_subscription` |
+//! | Modern request metadata validates optional client identity and log level on all methods. | configuration, project-model or command-line parsing | REQ-0671, REQ-0744 | `tests/it/wire_metadata.rs::modern_requests_validate_optional_metadata_before_dispatch` |
+//! | Modern client capabilities, extension keys, and implementation metadata validate nested types while accepting unknown fields. | configuration, project-model or command-line parsing | REQ-0671, REQ-0744 | `tests/it/wire_metadata.rs::modern_requests_validate_nested_client_metadata` |
+//! | Modern resource reads and tool calls validate continuation fields without accepting implicit state. | configuration, project-model or command-line parsing | REQ-0671, REQ-0744 | `tests/it/wire_metadata.rs::modern_request_continuation_fields_are_validated_without_reusing_state` |
+//! | Modern metadata cannot inherit a version from a legacy handshake. | configuration, project-model or command-line parsing | REQ-0671, REQ-0744 | `tests/it/wire_metadata.rs::modern_metadata_without_version_does_not_inherit_legacy_state` |
+//! | Explicit legacy metadata cannot carry modern-only fields. | configuration, project-model or command-line parsing | REQ-0671, REQ-0744 | `tests/it/wire_metadata.rs::explicit_legacy_version_cannot_carry_modern_metadata` |
+//! | A malformed duplicate request cannot answer the active request's ID. | concurrency or cancellation | REQ-0671 | `tests/it/call_lifecycle.rs::malformed_duplicate_request_cannot_reply_to_the_live_request_id` |
+//! | Unoffered modern methods are not advertised and are refused. | configuration, project-model or command-line parsing | REQ-0671 | `tests/it/wire_metadata.rs::modern_discovery_does_not_offer_unimplemented_methods` |
+//! | Even unsupported subscription filters have their schema types checked. | configuration, project-model or command-line parsing | REQ-0671, REQ-0663 | `tests/it/scripts.rs::subscriptions_validate_unoffered_filters_before_acknowledgement` |
+//! | Modern progress tokens are strings or integers; a fractional token is refused before evaluation. | configuration, project-model or command-line parsing | REQ-0750 | `tests/it/call_lifecycle.rs::modern_progress_tokens_must_be_strings_or_integers` |
+//! | Subscription IDs remain occupied until cancelled, including empty filters, with a bounded number of streams. | concurrency or cancellation | REQ-0663 | `tests/it/scripts.rs::subscriptions_keep_request_ids_and_bound_active_streams` |
+//! | Stopping the last resource watch releases the snapshot and an in-flight read cannot restore it. | concurrency or cancellation | REQ-0663 | `notify::tests::stopped_watch_releases_its_snapshot_even_during_a_refresh` |
+//! | Trimming introduced diagnostics preserves the longest fitting ordered prefix with a bounded number of full encodings. | property over generated input | REQ-0751 | `result::tests::trimming_diagnostics_does_not_reserialize_the_remaining_evaluation` |
+//! | Progress tokens belong to one active request, including subscriptions, until completion or cancellation. | concurrency or cancellation | REQ-0750 | `tests/it/call_lifecycle.rs::active_requests_reserve_progress_tokens_until_completion_or_cancellation` |
+//! | A progress burst is bounded per request without regressing sent values. | a pure data structure or algorithm | REQ-0750 | `session::tests::progress_window_limits_a_burst_and_preserves_monotonic_values` |
+//! | Accepted cancellation emits debug categories without untrusted request IDs or reason text. | concurrency or cancellation | REQ-0749 | `session::tests::cancellation_debug_records_exclude_untrusted_ids_and_reasons` |
+//! | Sessions preserve per-call options and progress. | concurrency or cancellation | REQ-0750 | `tests/it/conformance.rs::call_state_and_progress_are_request_local` |
+//! | Invalid JSON, protocol parameters, and correctable tool failures use their respective error forms. | configuration, project-model or command-line parsing | REQ-0660 | `tests/it/conformance.rs::validation_distinguishes_protocol_errors_from_correctable_calls` |
+//! | Over-limit frames are drained and later requests remain readable. | error path that no source file can reach | REQ-0659 | `tests/it/call_lifecycle.rs::frame_limit_preserves_framing_and_uses_a_custom_error` |
+//! | A full evaluation queue does not obstruct cancellation or discovery. | concurrency or cancellation | REQ-0749 | `tests/it/call_lifecycle.rs::a_full_queue_still_accepts_cancellation_and_discovery` |
+//! | Text and error truncation retain the longest fitting UTF-8 prefix. | property over generated input | REQ-0751 | `tests/it/bounded_results.rs::oversized_text_and_errors_keep_the_longest_fitting_prefix` |
+//! | EOF cancels active and queued calls. | concurrency or cancellation | REQ-0749 | `tests/it/call_lifecycle.rs::eof_cancels_running_and_queued_calls` |
+//! | A failed output writer cancels running work before the input closes. | error path that no source file can reach | REQ-0749 | `tests/it/call_lifecycle.rs::output_failure_cancels_evaluation_while_input_is_open` |
+//! | A failed evaluator answers each non-cancelled active and queued request with a correlated internal error and releases reservations. | concurrency or cancellation | REQ-0671, REQ-0749 | `tests/it/call_lifecycle.rs::evaluator_panic_replies_to_active_and_queued_requests` |
+//! | Completed evaluations still consume admission attempts until the fixed window renews, independently of discovery. | a pure data structure or algorithm | REQ-0659 | `session::tests::completed_calls_still_count_toward_the_invocation_limit` |
+//! | The advertised tool schema declares the mutually exclusive script/name choice and base constraints. | configuration, project-model or command-line parsing | REQ-0660 | `tests/it/conformance.rs::tool_declaration_expresses_the_script_choice_and_base_constraints` |
+//! | Resource provider failure returns a correlated internal error without stopping discovery or later reads. | error path that no source file can reach | REQ-0671 | `tests/it/conformance.rs::resource_provider_failures_are_correlated_internal_errors` |
+//! | A failed resource-list refresh retains the last successful snapshot. | error path that no source file can reach | REQ-0663 | `notify::tests::failed_refresh_preserves_the_snapshot_until_a_successful_read` |
+//! | Modern envelopes match the published request, error, and result ID and member shapes. | configuration, project-model or command-line parsing | REQ-0671, REQ-0742 | `tests/it/wire_metadata.rs::modern_wire_envelopes_correlate_valid_ids_and_reject_invalid_messages` |
+//! | Every offered modern method requires its own valid metadata envelope before any dispatch. | configuration, project-model or command-line parsing | REQ-0671, REQ-0744 | `tests/it/wire_metadata.rs::every_modern_method_requires_its_own_metadata_envelope` |
+//! | Modern offered result, tool, resource, and text payloads match the published fields. | configuration, project-model or command-line parsing | REQ-0662, REQ-0742 | `tests/it/bounded_results.rs::modern_offered_results_carry_the_published_payload_shapes` |
+//! | Direct stdio and daemon relay preserve split and coalesced frames, oversized-frame recovery and script print output on caller stderr. | concurrency or cancellation | REQ-0661, REQ-0743, REQ-0790 | `../../tests/it/mcp_process.rs::mcp_stdio_and_daemon_relay_preserve_frame_boundaries_and_limits` |
+//! | A mapped MCP attachment authorizes the root and maps print output to the calling client stderr. | configuration, project-model or command-line parsing | REQ-0790 | `../../tests/it/daemon/address/mcp.rs::mapped_agent_mcp_entry` |
+//! | A panicked evaluator ends the worker and surfaces a session error. | error path that no source file can reach | — | `tests/it/call_lifecycle.rs::evaluator_panic_is_returned_as_a_session_error` |
+//! | Bounded results preserve text-source provenance of clean files. | property over generated input | REQ-0767 | `tests/it/bounded_results.rs::bounded_results_keep_the_text_sources_of_clean_files` |
+//! | Disk policy is optional and boolean. | configuration, project-model or command-line parsing | REQ-0767 | `tests/it/wire_metadata.rs::the_disk_argument_defaults_to_false_and_is_a_boolean` |
+//! | Evaluator-side invalid parameters become protocol errors after requested print output. | error path that no source file can reach | REQ-0671 | `tests/it/call_lifecycle.rs::evaluator_invalid_params_becomes_json_rpc_error` |
+//! | A script can be listed, read, and evaluated by its advertised name. | configuration, project-model or command-line parsing | REQ-0742 | `tests/it/scripts.rs::a_script_is_listed_read_and_called_by_its_name` |
+//! | An oversized script result fails instead of producing a misleading truncated value. | property over generated input | REQ-0751 | `tests/it/scripts.rs::a_result_that_does_not_fit_is_an_error_and_never_cut` |
+//! | Transaction truncation reports an oversized value and preserves its byte count. | property over generated input | REQ-0751 | `result::tests::transaction_result_reports_an_oversized_value_as_an_error` |
+//! | A diagnostic omission summary cannot displace and cut a complete script value. | error path that no source file can reach | REQ-0751 | `result::tests::diagnostic_summary_cannot_cut_a_script_value` |
+//! | An oversized value still carries fitting source-provenance records. | error path that no source file can reach | REQ-0767 | `result::tests::oversized_script_value_keeps_fitting_provenance` |
+//! | Rebudgeting a transaction cannot keep a successful report when required provenance is refused. | error path that no source file can reach | REQ-0767, REQ-0751 | `result::tests::transaction_rebudgeting_cannot_report_success_without_required_provenance` |
+//! | A provenance-only result uses its available byte bound without reserving an unnecessary summary. | a pure data structure or algorithm | REQ-0751, REQ-0767 | `result::tests::provenance_only_result_does_not_reserve_an_unneeded_summary` |
+//! | A fitting transaction value survives trimming a large introduced-diagnostic list. | a pure data structure or algorithm | REQ-0751 | `result::tests::small_transaction_value_survives_trimming_a_large_diagnostic_delta` |
+//! | The CLI evaluation retains mandatory status and counts at the minimum byte bound. | property over generated input | REQ-0751 | `result::tests::cli_evaluation_metadata_fits_the_minimum_bound` |
+//! | Minimum report sizing does not copy introduced diagnostics. | a pure data structure or algorithm | REQ-0751 | `result::tests::minimum_transaction_estimate_does_not_copy_diagnostic_payloads` |
+//! | Malformed embedding-host evaluation metadata becomes a bounded error. | error path that no source file can reach | REQ-0671, REQ-0751 | `result::tests::malformed_evaluation_metadata_is_a_tool_error` |
+//! | Whole-result and provenance size preflight counts escaped bytes without constructing text blocks. | a pure data structure or algorithm | REQ-0751 | `result::tests::result_size_preflight_does_not_build_text_blocks` |
+//! | Transaction metadata fits the minimum tool output bound in either protocol revision. | error path that no source file can reach | REQ-0751 | `result::tests::transaction_metadata_fits_the_minimum_tool_output_bound` |
+//! | A metadata overflow preserves the write outcome under the bound. | property over generated input | REQ-0751 | `result::tests::oversized_transaction_metadata_preserves_the_write_outcome` |
+//! | The introduced-diagnostic list fits with the transaction status and counts. | property over generated input | REQ-0751 | `result::tests::transaction_result_bounds_introduced_diagnostics_delta_under_limit` |
+//! | An oversized value is dropped before trimming introduced errors. | a pure data structure or algorithm | REQ-0751 | `result::tests::bound_evaluation_drops_oversized_result_before_trimming_introduced_errors` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -33,7 +91,7 @@ use vlie_common::evaluation::{EvalMode, Verify};
 pub use protocol::{MAX_OUTPUT_BYTES, MIN_OUTPUT_BYTES};
 pub use result::bound_evaluation;
 
-pub use session::serve;
+pub use session::{serve, serve_with_shutdown};
 
 /// A workspace evaluator supplied by the embedding application.
 pub trait EvalHost: Sync {
@@ -46,6 +104,11 @@ pub trait EvalHost: Sync {
     /// client waits for changes, so the host reads only what lists them.
     fn scripts(&self, root: &Path) -> Vec<PackagedScript>;
 
+    /// Deliver requested script print output on the caller's separate text
+    /// stream, never as a modern MCP notification or an operational log.
+    /// A host with multiple sessions routes these bytes to this session alone.
+    fn script_output(&self, text: &str);
+
     /// Evaluates a script in the requested mode with fresh per-call state.
     ///
     /// The host must refuse commits in untrusted workspaces, enforce the step
@@ -53,7 +116,7 @@ pub trait EvalHost: Sync {
     /// promptly when the context reports cancellation. It must leave the
     /// protocol's byte streams to the session. Report correctable failures as
     /// tool outcomes. An unwind escaping the evaluator terminates the worker
-    /// and abandons its pending evaluations. Hosts using query-level
+    /// and returns errors for its pending non-cancelled evaluations. Hosts using query-level
     /// cancellation must handle it at their own evaluation boundary.
     ///
     /// # Errors
@@ -224,7 +287,8 @@ impl EvalOutcome {
         self
     }
 
-    /// Adds what the script printed, which goes to the client's log and
+    /// Adds what the script printed, which goes to the caller's separate
+    /// output stream in the modern revision or legacy log notifications,
     /// never into the result (REQ-0790).
     #[must_use]
     pub fn with_log(mut self, log: String) -> Self {

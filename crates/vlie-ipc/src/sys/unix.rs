@@ -6,6 +6,7 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use rustix::fs::{FlockOperation, Mode, OFlags};
 use rustix::process::geteuid;
 use tokio::net::{UnixListener, UnixStream};
 
@@ -59,21 +60,13 @@ impl LocalAddress for Address {
             identity: identity(&self.path)?,
             path: self.path.clone(),
             uid: self.uid,
+            _named_lock: None,
         })
     }
 
     async fn connect(&self) -> Result<Stream, Error> {
         self.validate_directory()?;
-        let stream = loop {
-            match UnixStream::connect(&self.path).await {
-                Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                    tokio::time::sleep(CONNECT_RETRY_DELAY).await;
-                }
-                result => break result?,
-            }
-        };
-        verify_uid(&stream, self.uid).map_err(Error::Peer)?;
-        Ok(stream)
+        connect_with_uid(&self.path, self.uid).await
     }
 
     async fn probe(&self) -> io::Result<EndpointState> {
@@ -151,31 +144,90 @@ fn check_length(path: &Path) -> io::Result<()> {
 /// Listen on a socket a user named, for the same user only. A socket of this user that no
 /// process listens on is replaced; any other file is left alone.
 pub(crate) async fn listen_at_path(path: &Path) -> io::Result<Listener> {
-    check_length(path)?;
     let uid = geteuid().as_raw();
-    if let Err(error) = UnixStream::connect(path).await
+    let parent = path
+        .parent()
+        .filter(|_| crate::address::valid_unix_path(path));
+    let (Some(parent), Some(name)) = (parent, path.file_name()) else {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            "expected an absolute socket path",
+        ));
+    };
+    let parent = parent.canonicalize()?;
+    let path = parent.join(name);
+    check_length(&path)?;
+    validate_ancestors(&parent, uid)?;
+    // Different engine builds have distinct startup locks. Coordinate an
+    // explicitly named socket by its path, including stale-file replacement.
+    let lock = lock_named_socket(&path, uid)?;
+    if let Err(error) = UnixStream::connect(&path).await
         && error.kind() == ErrorKind::ConnectionRefused
-        && fs::symlink_metadata(path)
+        && fs::symlink_metadata(&path)
             .is_ok_and(|found| found.file_type().is_socket() && found.uid() == uid)
     {
-        fs::remove_file(path)?;
+        fs::remove_file(&path)?;
     }
-    let socket = UnixListener::bind(path)?;
+    let socket = UnixListener::bind(&path)?;
     // The peer check admits this user alone; the mode says so to everyone else.
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     Ok(Listener {
         socket,
-        identity: identity(path)?,
-        path: path.to_owned(),
+        identity: identity(&path)?,
+        path,
         uid,
+        _named_lock: Some(lock),
     })
+}
+
+/// Keep a user-owned lock beside the socket. Its file remains after shutdown so
+/// contenders always lock the same inode, including after a crash.
+fn lock_named_socket(path: &Path, uid: u32) -> io::Result<fs::File> {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".vlied.lock");
+    let file = fs::File::from(rustix::fs::open(
+        Path::new(&name),
+        OFlags::CREATE | OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+        Mode::RUSR | Mode::WUSR,
+    )?);
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.uid() != uid || metadata.mode() & 0o077 != 0 {
+        return Err(io::Error::new(
+            ErrorKind::PermissionDenied,
+            "IPC address lock must be a private user-owned file",
+        ));
+    }
+    rustix::fs::flock(&file, FlockOperation::NonBlockingLockExclusive).map_err(|error| {
+        if error == rustix::io::Errno::WOULDBLOCK {
+            io::Error::new(
+                ErrorKind::AddrInUse,
+                "another daemon owns the socket address",
+            )
+        } else {
+            error.into()
+        }
+    })?;
+    Ok(file)
 }
 
 /// Connect to a socket a user named, and check that this user serves it.
 pub(crate) async fn connect_to_path(path: &Path) -> Result<UnixStream, Error> {
     check_length(path)?;
-    let stream = UnixStream::connect(path).await?;
-    verify_uid(&stream, geteuid().as_raw()).map_err(Error::Peer)?;
+    connect_with_uid(path, geteuid().as_raw()).await
+}
+
+/// Both socket address forms retry a full listen queue within the caller's
+/// connection deadline and verify the peer before handing over the stream.
+async fn connect_with_uid(path: &Path, uid: u32) -> Result<UnixStream, Error> {
+    let stream = loop {
+        match UnixStream::connect(path).await {
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                tokio::time::sleep(CONNECT_RETRY_DELAY).await;
+            }
+            result => break result?,
+        }
+    };
+    verify_uid(&stream, uid).map_err(Error::Peer)?;
     Ok(stream)
 }
 
@@ -230,6 +282,8 @@ pub(crate) struct Listener {
     /// Which file the listener created at `path`.
     identity: (u64, u64),
     uid: u32,
+    /// A named listener holds the path lock until its socket is closed.
+    _named_lock: Option<fs::File>,
 }
 
 impl LocalListener for Listener {
@@ -263,7 +317,7 @@ fn verify_uid(stream: &UnixStream, expected: u32) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{OpenOptionsExt as _, symlink};
     use tempfile::{Builder, TempDir};
     use tokio::io::AsyncReadExt;
 
@@ -347,6 +401,94 @@ mod tests {
             .unwrap()
             .unwrap();
         drop(queued);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn addressed_socket_retries_a_full_backlog() {
+        let temp = runtime_parent();
+        let path = temp.path().join("addressed.sock");
+        let listener = listen_at_path(&path).await.unwrap();
+        rustix::net::listen(&listener.socket, 0).unwrap();
+        let queued = UnixStream::connect(&path).await.unwrap();
+        let mut waiting = std::pin::pin!(connect_to_path(&path));
+        assert!(futures_util::poll!(waiting.as_mut()).is_pending());
+        let _first = listener.accept().await.unwrap();
+        let _second = tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+        drop(queued);
+    }
+
+    #[tokio::test]
+    async fn addressed_socket_replacement_is_serialized_by_path() {
+        let temp = runtime_parent();
+        let path = temp.path().join("addressed.sock");
+        drop(UnixListener::bind(&path).unwrap());
+        let stale_identity = identity(&path).unwrap();
+        let lock_path = temp.path().join("addressed.sock.vlied.lock");
+        let lock = fs::OpenOptions::new()
+            .mode(0o600)
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .unwrap();
+        lock.try_lock().unwrap();
+        // Another process is between its observation of a stale socket and
+        // publishing the replacement. No contender may alter that path.
+        let error = listen_at_path(&path).await.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::AddrInUse);
+        assert_eq!(identity(&path).unwrap(), stale_identity);
+        drop(lock);
+        let listener = listen_at_path(&path).await.unwrap();
+        let alias = temp.path().join("alias");
+        symlink(temp.path(), &alias).unwrap();
+        let error = listen_at_path(&alias.join("addressed.sock"))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), ErrorKind::AddrInUse);
+        assert!(listen_at_path(&path).await.is_err());
+        drop(listener);
+        let replacement = listen_at_path(&path).await.unwrap();
+        replacement.close().unwrap();
+        assert!(!path.exists());
+        assert!(lock_path.is_file());
+    }
+
+    #[tokio::test]
+    async fn named_socket_refuses_unsafe_lock_files_and_ancestors() {
+        let temp = runtime_parent();
+        let path = temp.path().join("addressed.sock");
+        let lock_path = temp.path().join("addressed.sock.vlied.lock");
+        let other = temp.path().join("other");
+        fs::write(&other, "unchanged").unwrap();
+        symlink(&other, &lock_path).unwrap();
+        assert!(listen_at_path(&path).await.is_err());
+        assert_eq!(fs::read_to_string(&other).unwrap(), "unchanged");
+        assert!(!path.exists());
+        fs::remove_file(&lock_path).unwrap();
+        fs::write(&lock_path, "unchanged").unwrap();
+        for mode in [0o666, 0o640, 0o604, 0o610] {
+            fs::set_permissions(&lock_path, fs::Permissions::from_mode(mode)).unwrap();
+            let error = listen_at_path(&path)
+                .await
+                .err()
+                .expect("lock must be private");
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied, "mode {mode:o}");
+            assert_eq!(fs::read_to_string(&lock_path).unwrap(), "unchanged");
+            assert!(!path.exists());
+        }
+        fs::remove_file(&lock_path).unwrap();
+        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(listen_at_path(&path).await.is_err());
+        assert!(!path.exists());
+        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(listen_at_path(&path.join(".")).await.is_err());
+        assert!(!path.exists());
     }
 
     #[test]

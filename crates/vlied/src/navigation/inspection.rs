@@ -18,7 +18,7 @@ use vlie_service::target::{
 };
 use vlie_service::{DefKind, FoundSymbol, LibrarySymbol, SearchScope, Symbol, SymbolKind};
 
-use super::{Answer, Location, Omitted, Row, Workspace, position, position_of, shown_path};
+use super::{Answer, Location, Omitted, Row, Workspace, position_of, shown_path};
 
 /// A declaration a symbol search or an outline lists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -126,6 +126,8 @@ pub(super) fn symbols(
         rows: Vec::new(),
         omitted: 0,
         files: BTreeSet::new(),
+        #[cfg(test)]
+        omitted_file_lookups: 0,
     };
     // A file several compilations compile is found once in each, and one
     // library declaration under more than one entry.
@@ -149,7 +151,7 @@ pub(super) fn symbols(
                     continue;
                 }
                 if listing.is_full() {
-                    listing.omit(path);
+                    listing.omit_many(path, 1);
                 } else if let Some(declaration) = workspace_declaration(workspace, &symbol) {
                     listing.rows.push(declaration);
                 }
@@ -164,36 +166,30 @@ pub(super) fn symbols(
                 }) {
                     group.push(next);
                 }
-                let declarations: Vec<_> = group
+                let declarations = group
                     .iter()
                     .flat_map(|entry| {
                         indexed_declarations(db, entry)
                             .into_iter()
                             .map(move |found| (entry, found))
                     })
-                    .filter(|&(_, found)| libraries.insert(found))
-                    .collect();
+                    .filter(|&(_, found)| libraries.insert(found));
                 let owner =
                     top_level_class(db, &group[0].fqn).unwrap_or_else(|| group[0].fqn.to_string());
                 if listing.is_full() {
-                    declarations.iter().for_each(|_| listing.omit(&owner));
+                    listing.omit_many(&owner, declarations.count());
                     continue;
                 }
                 let mut located: Vec<_> = declarations
-                    .into_iter()
                     .filter_map(|(entry, found)| library_declaration(workspace, entry, found))
                     .collect();
                 located.sort_by(|a, b| {
                     (&a.path, a.line, a.column, &a.target)
                         .cmp(&(&b.path, b.line, b.column, &b.target))
                 });
-                for declaration in located {
-                    if listing.is_full() {
-                        listing.omit(&owner);
-                    } else {
-                        listing.rows.push(declaration);
-                    }
-                }
+                let shown = located.len().min(listing.limit - listing.rows.len());
+                listing.omit_many(&owner, located.len() - shown);
+                listing.rows.extend(located.into_iter().take(shown));
             }
         }
     }
@@ -214,6 +210,8 @@ struct Listing {
     omitted: usize,
     /// The files and library classes of the omitted ones.
     files: BTreeSet<String>,
+    #[cfg(test)]
+    omitted_file_lookups: usize,
 }
 
 impl Listing {
@@ -221,8 +219,15 @@ impl Listing {
         self.rows.len() >= self.limit
     }
 
-    fn omit(&mut self, file: &str) {
-        self.omitted += 1;
+    fn omit_many(&mut self, file: &str, count: usize) {
+        if count == 0 {
+            return;
+        }
+        self.omitted += count;
+        #[cfg(test)]
+        {
+            self.omitted_file_lookups += 1;
+        }
         if !self.files.contains(file) {
             self.files.insert(file.to_owned());
         }
@@ -247,7 +252,7 @@ fn workspace_declaration(
     let target = declaration_at_position(db, file, offset)
         .and_then(|found| canonical_target(db, found).ok());
     let named = target.is_some();
-    let mut location = position(
+    let mut location = workspace.position(
         file.path(db).to_string(),
         file.content(db),
         offset,
@@ -268,7 +273,7 @@ fn library_declaration(
     let target = canonical_target(db, found).ok();
     let named = target.is_some();
     let nav = destination(db, None, &found)?;
-    let mut location = position_of(db, nav, target.unwrap_or_default())?;
+    let mut location = position_of(workspace, nav, target.unwrap_or_default())?;
     workspace.show(&mut location);
     let mut declaration = Declaration::new(location, symbol.kind, &symbol.name);
     declaration.target = declaration.target.filter(|_| named);
@@ -415,4 +420,28 @@ pub(super) fn type_at(workspace: &Workspace<'_>, target: &str) -> Answer {
             ty: vlie_service::type_text(&ty, kotlin),
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn omitted_overloads_count_each_class_once_per_group() {
+        let mut listing = Listing {
+            limit: 1,
+            rows: Vec::new(),
+            omitted: 0,
+            files: BTreeSet::new(),
+            omitted_file_lookups: 0,
+        };
+        listing.omit_many("A.java", 1);
+        listing.omit_many("library.Overloads", 128);
+        listing.omit_many("library.Overloads", 64);
+        listing.omit_many("library.Empty", 0);
+        listing.omit_many("library.Other", 2);
+        assert_eq!(listing.omitted, 195);
+        assert_eq!(listing.files.len(), 3);
+        assert_eq!(listing.omitted_file_lookups, 4);
+    }
 }

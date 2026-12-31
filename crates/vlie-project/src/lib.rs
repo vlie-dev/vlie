@@ -37,6 +37,7 @@
 //! | Bazel imports Android and Kotlin compiler actions as JVM compilations | configuration, project-model or command-line parsing | REQ-9522 | `sync::bazel::tests::android_jvm_compiler_actions` |
 //! | Checkouts of one project that differ only in their directory have one model fingerprint | configuration, project-model or command-line parsing | REQ-6223 | `cache_identity::tests::the_fingerprint_does_not_depend_on_where_the_checkout_is` |
 //! | Release lookup honors the nearest workspace offline setting | configuration, project-model or command-line parsing | REQ-0797 | `config::tests::release_notice_respects_nearest_offline_configuration` |
+//! | Relative configuration lookup includes ancestors above the invocation directory | configuration, project-model or command-line parsing | REQ-3300 | `config::tests::relative_configuration_search_reaches_ancestors_of_current_directory` |
 //! | Workspace daemon settings are ignored even with invalid values | configuration, project-model or command-line parsing | REQ-3316 | `config::tests::workspace_daemon_settings_are_ignored_even_when_invalid` |
 //! | `[lint.rules]` accepts both level strings and parameter tables with optional `level` | configuration, project-model or command-line parsing | REQ-1285 | `config::rules::tests::parses_rule_table_form_with_and_without_level` |
 //! | Unknown built-in rule parameters fail with `InvalidRuleParam` | configuration, project-model or command-line parsing | REQ-3302 | `config::rules::tests::rejects_unknown_parameter_on_builtin_rule` |

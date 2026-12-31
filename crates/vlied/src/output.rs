@@ -77,7 +77,8 @@ pub(crate) fn line_col_utf16(index: &LineIndex, source: &str, offset: u32) -> (u
     (line, col)
 }
 
-fn cached_line_index<'c>(
+/// Reuse the index of a source whose backing allocation remains alive for the cache lifetime.
+pub(crate) fn cached_line_index<'c>(
     cache: &'c mut FxHashMap<(usize, usize), LineIndex>,
     source: &str,
 ) -> &'c LineIndex {

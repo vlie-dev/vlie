@@ -384,6 +384,14 @@ pub trait FixProvider: Sync {
         Vec::new()
     }
 
+    /// The caller-supplied option keys accepted for this action on the CLI.
+    fn cli_option_keys(&self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<SmolStr> {
+        self.options(db, file, data)
+            .into_iter()
+            .map(|option| option.key)
+            .collect()
+    }
+
     /// Whether the action `data` names needs an interactive option prompt to
     /// produce a meaningful edit, such as when all defaults match the current
     /// declaration and running with defaults alone can only fail.

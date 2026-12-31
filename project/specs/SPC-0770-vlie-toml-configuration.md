@@ -120,18 +120,19 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 Configuration loading follows a strict two-layer split (`REQ-3310`):
 
 1. **Salsa-free parsing (`crates/vlie-project/src/config.rs`)**:
-   `find_config_file` walks upward from a starting directory to the
-   filesystem root and returns the nearest `.vlie.toml` (`REQ-3300`).
-   `vlie check`, `vlie rename` and the navigation queries start at the
-   workspace as the caller names it, so a file above a symbolic link to
-   the workspace applies. `vlie mcp` and `vlie doctor` start at the
-   canonical path of the workspace. If no ancestor file exists, it
-   selects the user `config.toml` if present (`REQ-8853`). Files are
-   selected as a whole; their settings are never merged. `load_from`
-   parses that file into a plain `Config` struct, or returns
-   `Config::default` (fully permissive, no overrides) when no file is
-   found (`REQ-3301`). `vlie check --config <PATH>` calls `load(path)`
-   directly.
+   `find_config_file` makes the starting directory absolute and walks
+   upward to the filesystem root, returning the nearest `.vlie.toml`
+   (`REQ-3300`). Relative directory names therefore search ancestors
+   above the invocation directory as well. `vlie check`, `vlie rename`
+   and the navigation queries start at the workspace as the caller names
+   it, so a file above a symbolic link to the workspace applies.
+   `vlie mcp` and `vlie doctor` start at the canonical path of the
+   workspace. If no ancestor file exists, it selects the user
+   `config.toml` if present (`REQ-8853`). Files are selected as a whole;
+   their settings are never merged. `load_from` parses that file into a
+   plain `Config` struct, or returns `Config::default` (fully
+   permissive, no overrides) when no file is found (`REQ-3301`).
+   `vlie check --config <PATH>` calls `load(path)` directly.
 2. **Salsa application (`crates/vlie-workspace/src/config.rs` &
    `extensions.rs`)**:
 
@@ -326,10 +327,10 @@ formatting settings; the full configuration consumer validates every
 known key. The nondefault parsed `[sync]` settings and named init
 scripts are hashed as build inputs (`SPC-0160`). Unrelated tables and
 comments do not change the sync settings digest. Init script paths must
-name files without a trailing directory separator. Bazel target patterns
-are validated by `vlie_config::sync::validate_bazel_target_pattern`, and
-an invalid entry fails configuration loading naming the rejected
-pattern.
+name files without a trailing directory separator or final `.` component
+using either `/` or `\` as the separator. Bazel target patterns are
+validated by `vlie_config::sync::validate_bazel_target_pattern`, and an
+invalid entry fails configuration loading naming the rejected pattern.
 
 #### `[lint]`
 
@@ -726,12 +727,14 @@ that names the file (`REQ-3302`). `ConfigError::Io` and
 `ConfigError::Toml` report a file that can't be read or parsed. The
 latter gives the line, the column and what is wrong there, and never
 quotes the line or the value of a build property, which may be a secret.
-A user configuration that can't be parsed is reported in the same way.
-Every rejected value is a `ConfigError::Invalid`, whose message is the
-file's path followed by the `InvalidSetting` naming the key or value;
-the sync-only loader reports it the same way. Invalid sync settings
-given on the command line come from no file, so sync reports them as
-`SyncError::InvalidSettings`.
+A user configuration with malformed TOML reports the same position and
+message. Type and value errors in the user-only settings report the full
+configured key and the expected type or value, without quoting a source
+line. Every rejected project setting value is a `ConfigError::Invalid`,
+whose message is the file's path followed by the `InvalidSetting` naming
+the key or value; the sync-only loader reports it the same way. Invalid
+sync settings given on the command line come from no file, so sync
+reports them as `SyncError::InvalidSettings`.
 
 - Unreadable explicit config path (`ConfigError::Io`) or malformed TOML
   syntax (`ConfigError::Toml`).

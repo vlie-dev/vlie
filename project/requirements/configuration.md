@@ -39,7 +39,8 @@ disabled, no overrides, latest language versions) and report no error.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-lsp/tests/it/window.rs, crates/vlie-project/src/config.rs,
+  crates/vlie-config/src/lib.rs, crates/vlie-lsp/tests/it/window.rs,
+  crates/vlie-project/src/config.rs,
   crates/vlie-project/src/config/compiler.rs,
   crates/vlie-project/src/config/lint.rs,
   crates/vlie-project/src/config/rules.rs,
@@ -203,7 +204,8 @@ displayed at its resolved severity.
   crates/vlie-service/src/file_moves/tests.rs,
   crates/vlie-service/src/fixes/layout_tests.rs,
   crates/vlie-formatter/src/imports.rs,
-  crates/vlie-service/src/imports/rewrite_tests.rs]
+  crates/vlie-service/src/imports/rewrite_tests.rs,
+  crates/vlied/src/script/analysis.rs]
 
 `.vlie.toml` MUST accept a shared `[format]` table and `[format.java]`
 and `[format.kotlin]` language tables with `indent_style`,

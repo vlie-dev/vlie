@@ -441,7 +441,7 @@ fn uninstall_preserves_locally_modified_tracked_files_with_warning() {
     assert_eq!(fs::read_to_string(&cli_skill).unwrap(), user_edit);
     assert!(!dir.join("vlie-legacy").exists());
     assert!(!manifest_path(dir).exists());
-    assert!(!dir.join(".vlie-skills.lock").exists());
+    assert!(dir.join(".vlie-skills.lock").is_file());
     assert_eq!(status_bundle(dir, &v1).unwrap(), SkillsStatus::NotInstalled);
 }
 

@@ -14,7 +14,10 @@ use vlie_mcp::{
     serve,
 };
 
+mod bounded_results;
+mod call_lifecycle;
 mod scripts;
+mod wire_metadata;
 
 const MODERN: &str = "2026-07-28";
 const LEGACY: &str = "2025-11-25";
@@ -23,16 +26,36 @@ const LEGACY: &str = "2025-11-25";
 struct Fixture {
     started: Option<SyncSender<()>>,
     stopped: Option<Sender<()>>,
+    panic_gate: Option<std::sync::Barrier>,
+    panic_api: std::sync::atomic::AtomicBool,
+    panic_scripts: std::sync::atomic::AtomicBool,
+    printed: parking_lot::Mutex<Vec<String>>,
     scripts: parking_lot::Mutex<Vec<PackagedScript>>,
 }
 
 impl EvalHost for Fixture {
     fn api_reference(&self) -> &str {
+        assert!(
+            !self
+                .panic_api
+                .swap(false, std::sync::atomic::Ordering::AcqRel),
+            "fixture API provider panicked"
+        );
         "fixture API\nsecond line"
     }
 
     fn scripts(&self, _: &Path) -> Vec<PackagedScript> {
+        assert!(
+            !self
+                .panic_scripts
+                .swap(false, std::sync::atomic::Ordering::AcqRel),
+            "fixture script provider panicked"
+        );
         self.scripts.lock().clone()
+    }
+
+    fn script_output(&self, text: &str) {
+        self.printed.lock().push(text.to_owned());
     }
 
     fn eval(
@@ -57,7 +80,13 @@ impl EvalHost for Fixture {
         Ok(match script {
             "printing" => EvalOutcome::success(vec![EvalItem::Result("7".into())])
                 .with_log("one\ntwo\n".into()),
+            "private-print" => EvalOutcome::success(vec![EvalItem::Result("7".into())])
+                .with_log("password=fixture-secret; email=fixture@example.invalid\n".into()),
             "large-result" => EvalOutcome::success(vec![EvalItem::Result(large_text(false))]),
+            "summary-value" => EvalOutcome::success(vec![
+                EvalItem::Result(json!("x".repeat(120)).to_string()),
+                diagnostic("A.java", &"long ".repeat(100)),
+            ]),
             "cancel" | "write-fails" => {
                 self.started
                     .as_ref()
@@ -103,6 +132,9 @@ impl EvalHost for Fixture {
                     .expect("panic fixture provides a start signal")
                     .send(())
                     .expect("test receives the start signal");
+                if let Some(gate) = &self.panic_gate {
+                    gate.wait();
+                }
                 panic!("fixture host panicked");
             }
             "diagnostics" => EvalOutcome::success(vec![
@@ -296,10 +328,11 @@ fn discovery_and_one_tool_in_both_revisions() {
         ]);
         let output = exchange(&Fixture::default(), frames(&input), 6);
         let hello = &reply(&output, 1)["result"];
-        assert_eq!(
-            hello["capabilities"],
-            json!({"tools":{},"resources":{"listChanged":true},"logging":{}})
-        );
+        let mut capabilities = json!({"tools":{},"resources":{"listChanged":true}});
+        if version == LEGACY {
+            capabilities["logging"] = json!({});
+        }
+        assert_eq!(hello["capabilities"], capabilities);
         if version == MODERN {
             assert_eq!(hello["supportedVersions"], json!([MODERN, LEGACY]));
             assert_eq!(
@@ -359,6 +392,67 @@ fn discovery_and_one_tool_in_both_revisions() {
                 assert_eq!(result["resultType"], "complete");
             }
         }
+    }
+}
+
+#[test]
+fn tool_declaration_expresses_the_script_choice_and_base_constraints() {
+    let input = [
+        request(1, "tools/list", json!({}), MODERN),
+        request(2, "tools/call", params(json!({"script":"ok"})), MODERN),
+        request(3, "tools/call", params(json!({"name":"count"})), MODERN),
+        request(
+            4,
+            "tools/call",
+            params(json!({"script":"ok","name":"count"})),
+            MODERN,
+        ),
+        request(5, "tools/call", params(json!({})), MODERN),
+        request(
+            6,
+            "tools/call",
+            params(json!({"script":"ok","base":"HEAD","mode":"commit"})),
+            MODERN,
+        ),
+        request(
+            7,
+            "tools/call",
+            params(json!({"script":"ok","base":"HEAD","disk":true})),
+            MODERN,
+        ),
+        request(
+            8,
+            "tools/call",
+            params(json!({"script":"ok","base":"HEAD","mode":"read_only","disk":false})),
+            MODERN,
+        ),
+    ];
+    let output = exchange(&Fixture::default(), frames(&input), input.len());
+    let schema = &reply(&output, 1)["result"]["tools"][0]["inputSchema"];
+    assert_eq!(schema["type"], "object");
+    assert_eq!(schema["additionalProperties"], false);
+    assert_eq!(
+        schema["oneOf"],
+        json!([{"required":["script"]},{"required":["name"]}])
+    );
+    assert_eq!(schema["if"], json!({"required":["base"]}));
+    assert_eq!(
+        schema["then"],
+        json!({"properties":{"mode":{"const":"read_only"},"disk":{"const":false}}})
+    );
+    for id in [2, 3, 8] {
+        assert_eq!(
+            reply(&output, id)["result"]["isError"],
+            false,
+            "request {id}"
+        );
+    }
+    for id in [4, 5, 6, 7] {
+        assert_eq!(
+            reply(&output, id)["result"]["isError"],
+            true,
+            "request {id}"
+        );
     }
 }
 
@@ -429,7 +523,59 @@ fn call_state_and_progress_are_request_local() {
             assert_eq!(frame["method"], "notifications/progress");
             assert_eq!(frame["params"]["progressToken"], "only-this-call");
             assert_eq!(frame["params"]["progress"], index + 1);
+            assert_eq!(
+                frame,
+                &json!({"jsonrpc":"2.0","method":"notifications/progress","params":{
+                    "progressToken":"only-this-call","progress":index+1,"total":2
+                }})
+            );
         }
+    }
+}
+
+#[test]
+fn resource_provider_failures_are_correlated_internal_errors() {
+    for (method, arguments, panic_api) in [
+        ("resources/list", json!({}), false),
+        (
+            "resources/read",
+            json!({"uri":"vlie://scripts/count"}),
+            false,
+        ),
+        ("resources/read", json!({"uri":"vlie://api"}), true),
+        (
+            "subscriptions/listen",
+            json!({"notifications":{"resourcesListChanged":true}}),
+            false,
+        ),
+    ] {
+        let host = Fixture {
+            panic_api: std::sync::atomic::AtomicBool::new(panic_api),
+            panic_scripts: std::sync::atomic::AtomicBool::new(!panic_api),
+            ..Fixture::default()
+        };
+        let input = [
+            request(1, method, arguments, MODERN),
+            request(2, "server/discover", json!({}), MODERN),
+            request(1, "resources/list", json!({}), MODERN),
+            request(3, "resources/read", json!({"uri":"vlie://api"}), MODERN),
+        ];
+        let output = exchange(&host, frames(&input), input.len());
+        assert_eq!(output[0]["id"], 1, "{method}: {:?}", output);
+        assert_eq!(output[0]["error"]["code"], -32603, "{method}: {:?}", output);
+        assert!(
+            output[0]["error"]["message"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty())
+        );
+        assert!(output[0].get("result").is_none());
+        assert_eq!(reply(&output, 2)["result"]["resultType"], "complete");
+        assert_eq!(output[2]["id"], 1);
+        assert_eq!(output[2]["result"]["resources"][0]["uri"], "vlie://api");
+        assert_eq!(
+            reply(&output, 3)["result"]["contents"][0]["mimeType"],
+            "text/plain"
+        );
     }
 }
 
@@ -553,110 +699,6 @@ fn validation_distinguishes_protocol_errors_from_correctable_calls() {
     }
 }
 
-#[test]
-fn bounded_results_keep_diagnostic_objects_and_text_in_sync() {
-    let input = [
-        request(
-            1,
-            "tools/call",
-            params(json!({"script":"diagnostics"})),
-            MODERN,
-        ),
-        request(
-            2,
-            "tools/call",
-            params(json!({"script":"diagnostics","max_output_bytes":512})),
-            MODERN,
-        ),
-        request(
-            3,
-            "tools/call",
-            params(json!({"script":"diagnostics","max_output_bytes":256})),
-            MODERN,
-        ),
-    ];
-    let output = exchange(&Fixture::default(), frames(&input), 3);
-    let full = &reply(&output, 1)["result"];
-    assert_eq!(full["content"].as_array().unwrap().len(), 3);
-    assert_eq!(
-        full["structuredContent"]["diagnostics"][0]["file"],
-        "A.java"
-    );
-    assert_eq!(
-        full["content"][0]["text"],
-        "A.java:1:1: error[J06004]: small"
-    );
-    let limited = &reply(&output, 2)["result"];
-    assert!(limited.to_string().len() <= 512);
-    assert_eq!(
-        limited["structuredContent"]["diagnostics"],
-        json!([full["structuredContent"]["diagnostics"][0]])
-    );
-    assert_eq!(limited["content"], json!([full["content"][0]]));
-    assert_eq!(limited["truncated"], true);
-    assert_eq!(
-        limited["summary"],
-        json!({"omittedResults":2,"omittedFiles":1})
-    );
-    let smallest = &reply(&output, 3)["result"];
-    assert!(smallest.to_string().len() <= 256);
-    assert_eq!(
-        smallest["summary"],
-        json!({"omittedResults":3,"omittedFiles":2})
-    );
-}
-
-#[test]
-fn cancellation_reaches_the_host_and_suppresses_its_reply() {
-    for version in [MODERN, LEGACY] {
-        let (started, ready) = mpsc::sync_channel(0);
-        let host = Fixture {
-            started: Some(started),
-            ..Fixture::default()
-        };
-        let (replies, result) = session(&host, |send, replies| {
-            let mut input = startup(version);
-            let mut call = request(
-                2,
-                "tools/call",
-                params(json!({"script":"cancel","verify":"none","max_steps":42})),
-                version,
-            );
-            call["params"]["_meta"]["progressToken"] = json!(42.5);
-            input.push(call);
-            send.send(frames(&input)).unwrap();
-            ready.recv_timeout(Duration::from_secs(5)).unwrap();
-            assert_eq!(receive(&replies)["id"], 1);
-            let cancel = json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}});
-            send.send(frames(&[
-                cancel,
-                request(3, "tools/call", params(json!({"script":"after"})), version),
-            ]))
-            .unwrap();
-            let reply = receive(&replies);
-            assert_eq!(reply["id"], 3);
-            assert_eq!(
-                reply["result"]["content"][0]["text"],
-                "selected|after|ParseOk|None"
-            );
-            replies
-        });
-        result.unwrap();
-        assert!(replies.try_iter().next().is_none());
-    }
-}
-
-#[test]
-fn frame_limit_preserves_framing_and_uses_a_custom_error() {
-    let mut input = vec![b' '; 1_048_577];
-    input.extend_from_slice(b"{}\n");
-    input.extend(frames(&[request(1, "tools/list", json!({}), MODERN)]));
-    let output = exchange(&Fixture::default(), input, 2);
-    assert_eq!(output.len(), 2);
-    assert_eq!(output[0]["error"]["code"], -32000);
-    assert_eq!(reply(&output, 1)["result"]["tools"][0]["name"], "vlie_eval");
-}
-
 /// A client writes any bytes at all, so a session answers each line or
 /// ignores it, and serves the next one: a line never ends the session.
 #[test]
@@ -735,241 +777,4 @@ fn any_line_leaves_the_session_serving() {
         replies
     });
     result.expect("session exits at EOF");
-}
-
-#[test]
-fn a_full_queue_still_accepts_cancellation_and_discovery() {
-    let (started, ready) = mpsc::sync_channel(0);
-    let host = Fixture {
-        started: Some(started),
-        ..Fixture::default()
-    };
-    let (replies, result) = session(&host, |send, replies| {
-        let first = request(1, "tools/call", params(json!({"script":"cancel"})), MODERN);
-        send.send(frames(&[first])).unwrap();
-        ready.recv_timeout(Duration::from_secs(5)).unwrap();
-        let mut rest = vec![request(
-            1,
-            "tools/call",
-            params(json!({"script":"skipped"})),
-            MODERN,
-        )];
-        rest.extend((2..=10).map(|id| {
-            let script = if id == 2 { "skipped" } else { "queued" };
-            request(id, "tools/call", params(json!({"script":script})), MODERN)
-        }));
-        rest.extend([
-            json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}),
-            json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}),
-            request(11, "server/discover", json!({}), MODERN),
-        ]);
-        send.send(frames(&rest)).unwrap();
-        let output: Vec<_> = (0..10).map(|_| receive(&replies)).collect();
-        assert!(output[0].get("id").is_none());
-        assert_eq!(output[0]["error"]["code"], -32600);
-        for id in 3..=9 {
-            assert_eq!(reply(&output, id)["result"]["isError"], false);
-        }
-        assert_eq!(reply(&output, 10)["error"]["code"], -32001);
-        assert_eq!(
-            reply(&output, 11)["result"]["supportedVersions"],
-            json!([MODERN, LEGACY])
-        );
-        replies
-    });
-    result.unwrap();
-    assert!(replies.try_iter().next().is_none());
-}
-
-#[test]
-fn oversized_text_and_errors_keep_the_longest_fitting_prefix() {
-    let (output, result) = session(&Fixture::default(), |send, replies| {
-        let input = [
-            request(
-                1,
-                "tools/call",
-                params(json!({"script":"large-text"})),
-                MODERN,
-            ),
-            request(
-                2,
-                "tools/call",
-                params(json!({"script":"large-error","max_output_bytes":256})),
-                MODERN,
-            ),
-        ];
-        send.send(frames(&input)).unwrap();
-        [receive(&replies), receive(&replies)]
-    });
-    result.unwrap();
-    for (id, budget, is_error) in [(1, 262_144, false), (2, 256, true)] {
-        let result = &reply(&output, id)["result"];
-        assert_eq!(result["isError"], is_error);
-        assert_eq!(result["truncated"], true);
-        assert_eq!(
-            result["summary"],
-            json!({"omittedResults":1,"omittedFiles":0,"partialResults":1})
-        );
-        let source = large_text(is_error);
-        let prefix = result["content"][0]["text"].as_str().unwrap();
-        assert!(!prefix.is_empty() && prefix.len() < source.len() && source.starts_with(prefix));
-        if is_error {
-            assert!(prefix.starts_with("invalid Starlark"));
-        }
-        assert!(result.to_string().len() <= budget);
-        let next = source[prefix.len()..].chars().next().unwrap();
-        let mut longer = result.clone();
-        longer["content"][0]["text"] = json!(format!("{prefix}{next}"));
-        assert!(longer.to_string().len() > budget);
-    }
-}
-
-#[test]
-fn eof_cancels_running_and_queued_calls() {
-    let (started, ready) = mpsc::sync_channel(0);
-    let (stopped, cancelled) = mpsc::channel();
-    let host = Fixture {
-        started: Some(started),
-        stopped: Some(stopped),
-        ..Fixture::default()
-    };
-    let (replies, result) = session(&host, |send, replies| {
-        send.send(frames(&[request(
-            1,
-            "tools/call",
-            params(json!({"script":"cancel"})),
-            MODERN,
-        )]))
-        .unwrap();
-        ready.recv_timeout(Duration::from_secs(5)).unwrap();
-        send.send(frames(&[request(
-            2,
-            "tools/call",
-            params(json!({"script":"skipped"})),
-            MODERN,
-        )]))
-        .unwrap();
-        replies
-    });
-    result.unwrap();
-    cancelled.try_recv().unwrap();
-    assert!(replies.try_iter().next().is_none());
-}
-
-#[test]
-fn output_failure_cancels_evaluation_while_input_is_open() {
-    let (started, ready) = mpsc::sync_channel(0);
-    let (stopped, cancelled) = mpsc::channel();
-    let host = Fixture {
-        started: Some(started),
-        stopped: Some(stopped),
-        ..Fixture::default()
-    };
-    let ((), result) = session(&host, |send, replies| {
-        let mut call = request(
-            1,
-            "tools/call",
-            params(json!({"script":"write-fails"})),
-            MODERN,
-        );
-        call["params"]["_meta"]["progressToken"] = json!(1);
-        drop(replies);
-        send.send(frames(&[call])).unwrap();
-        ready.recv_timeout(Duration::from_secs(5)).unwrap();
-        cancelled.recv_timeout(Duration::from_secs(5)).unwrap();
-        // Unblock the reader if it was already waiting when the writer failed.
-        let _ = send.send(frames(&[request(
-            2,
-            "tools/call",
-            params(json!({"script":"skipped"})),
-            MODERN,
-        )]));
-    });
-    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
-}
-
-#[test]
-fn evaluator_panic_is_returned_as_a_session_error() {
-    let (started, ready) = mpsc::sync_channel(0);
-    let host = Fixture {
-        started: Some(started),
-        ..Fixture::default()
-    };
-    let ((), result) = session(&host, |send, _| {
-        send.send(frames(&[request(
-            1,
-            "tools/call",
-            params(json!({"script":"panic"})),
-            MODERN,
-        )]))
-        .unwrap();
-        ready.recv_timeout(Duration::from_secs(5)).unwrap();
-    });
-    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Other);
-}
-
-/// REQ-0767: truncation drops diagnostics and never the record of where the
-/// text of a file without any came from. An answer without room for it is an
-/// error.
-#[test]
-fn bounded_results_keep_the_text_sources_of_clean_files() {
-    let call = |id, limit: u64| {
-        request(
-            id,
-            "tools/call",
-            params(json!({"script":"sources","max_output_bytes":limit})),
-            MODERN,
-        )
-    };
-    let input = [call(1, 512), call(2, 256)];
-    let output = exchange(&Fixture::default(), frames(&input), 2);
-    let limited = &reply(&output, 1)["result"];
-    assert!(limited.to_string().len() <= 512, "{limited}");
-    assert_eq!(limited["truncated"], true, "{limited}");
-    let content = limited["content"].as_array().unwrap();
-    assert_eq!(content[0]["text"], "1");
-    assert_eq!(content.last().unwrap()["text"], SOURCES);
-    let refused = &reply(&output, 2)["result"];
-    assert!(refused.to_string().len() <= 256, "{refused}");
-    assert_eq!(refused["isError"], true, "{refused}");
-}
-
-/// The `disk` argument is off unless given, and is a boolean.
-#[test]
-fn the_disk_argument_defaults_to_false_and_is_a_boolean() {
-    let call = |id, arguments| request(id, "tools/call", params(arguments), MODERN);
-    let input = [
-        call(1, json!({"script":"disk"})),
-        call(2, json!({"script":"disk","disk":true})),
-        call(3, json!({"script":"disk","disk":"true"})),
-    ];
-    let output = exchange(&Fixture::default(), frames(&input), 3);
-    let text = |id| reply(&output, id)["result"]["content"][0]["text"].clone();
-    assert_eq!(text(1), "false");
-    assert_eq!(text(2), "true");
-    assert_eq!(reply(&output, 3)["result"]["isError"], true);
-    assert_eq!(text(3), "disk must be a boolean");
-}
-
-/// REQ-0671, REQ-0790: invalid parameters reported by the evaluator (such as
-/// an invalid overlay) are answered as protocol-level JSON-RPC `-32602` errors
-/// rather than tool results, after delivering any log printed before failure.
-#[test]
-fn evaluator_invalid_params_becomes_json_rpc_error() {
-    let mut call_params = params(json!({"script":"invalid-overlay"}));
-    call_params["_meta"]["io.modelcontextprotocol/logLevel"] = json!("info");
-    let call = request(1, "tools/call", call_params, MODERN);
-    let output = exchange(&Fixture::default(), frames(&[call]), 2);
-    assert_eq!(output[0]["method"], "notifications/message", "{output:?}");
-    assert_eq!(
-        output[0]["params"]["data"], "before invalid overlay\n",
-        "{output:?}"
-    );
-    let response = reply(&output, 1);
-    assert!(response.get("result").is_none(), "{response}");
-    assert_eq!(response["error"]["code"], -32602, "{response}");
-    assert_eq!(
-        response["error"]["message"], "overlay path escapes workspace root",
-        "{response}"
-    );
 }

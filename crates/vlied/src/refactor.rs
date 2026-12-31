@@ -13,9 +13,12 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use rowan::{TextRange, TextSize};
+use vlie_parser::LineIndex;
 use vlie_project::FormatConfigs;
 use vlie_salsa::Db;
-use vlie_service::fixes::{CodeAction, code_actions_with_options, compute_fix_with_options};
+use vlie_service::fixes::{
+    CodeAction, FixRegistry, code_actions_with_options, compute_fix_with_options,
+};
 use vlie_service::transaction::{
     AdmitError, RefactoringTransaction, TransactionError, admit, apply,
 };
@@ -176,6 +179,8 @@ fn resolve_root_from(
     if let Some(enclosing) = vlie_project::enclosing_workspace(parent) {
         return Ok(enclosing);
     }
+    #[cfg(test)]
+    PREVIEW_ROOT_LOOKUPS.with(|steps| steps.set(steps.get() + 1));
     let canonical_cwd = Vfs::canonical_path(cwd);
     if canonical.starts_with(&canonical_cwd) {
         Ok(canonical_cwd)
@@ -263,10 +268,21 @@ pub fn run_refactor(
         request.options,
     );
 
+    let command = |action: &CodeAction| {
+        let keys = if request.options.is_empty() {
+            Vec::new()
+        } else {
+            FixRegistry::default().cli_option_keys(&loaded.db, file, &action.data)
+        };
+        format_refactor_command(&action.id, request, |key| {
+            keys.iter().any(|accepted| accepted.as_str() == key)
+        })
+    };
+
     if request.list {
         let mut stdout = String::new();
         for action in &actions {
-            let _ = writeln!(stdout, "{}", format_refactor_command(&action.id, request));
+            let _ = writeln!(stdout, "{}", command(action));
         }
         return Ok(RefactorOutcome {
             stdout,
@@ -285,7 +301,7 @@ pub fn run_refactor(
                 "no refactoring matching `{wanted}` is offered for {}",
                 request.range
             );
-            format_offered(&mut stderr, &actions, request);
+            format_offered(&mut stderr, &actions, command);
             return Ok(RefactorOutcome {
                 stdout: String::new(),
                 stderr,
@@ -300,11 +316,7 @@ pub fn run_refactor(
                 request.range
             );
             for candidate in candidates {
-                let _ = writeln!(
-                    stderr,
-                    "  {}",
-                    format_refactor_command(&candidate.id, request)
-                );
+                let _ = writeln!(stderr, "  {}", command(candidate));
             }
             return Ok(RefactorOutcome {
                 stdout: String::new(),
@@ -363,7 +375,11 @@ fn shell_quote(value: &str) -> String {
     }
 }
 
-fn format_refactor_command(action_id: &str, request: &RefactorRequest<'_>) -> String {
+fn format_refactor_command(
+    action_id: &str,
+    request: &RefactorRequest<'_>,
+    accepts: impl Fn(&str) -> bool,
+) -> String {
     let mut cmd = String::from("vlie refactor");
     if let Some(config) = request.config_path {
         let _ = write!(
@@ -378,6 +394,11 @@ fn format_refactor_command(action_id: &str, request: &RefactorRequest<'_>) -> St
     if request.no_sync {
         cmd.push_str(" --no-sync");
     }
+    for (key, value) in request.options {
+        if accepts(key) {
+            let _ = write!(cmd, " --option {}", shell_quote(&format!("{key}={value}")));
+        }
+    }
     let _ = write!(
         cmd,
         " {} {}",
@@ -387,14 +408,18 @@ fn format_refactor_command(action_id: &str, request: &RefactorRequest<'_>) -> St
     cmd
 }
 
-fn format_offered(out: &mut String, actions: &[CodeAction], request: &RefactorRequest<'_>) {
+fn format_offered(
+    out: &mut String,
+    actions: &[CodeAction],
+    command: impl Fn(&CodeAction) -> String,
+) {
     if actions.is_empty() {
         let _ = writeln!(out, "no refactorings are offered for this range");
         return;
     }
     let _ = writeln!(out, "offered refactorings:");
     for action in actions {
-        let _ = writeln!(out, "  {}", format_refactor_command(&action.id, request));
+        let _ = writeln!(out, "  {}", command(action));
     }
 }
 
@@ -491,32 +516,25 @@ fn parse_range_spec(input: &str) -> Result<RangeSpec, RefactorError> {
     })
 }
 
-fn position_offset(text: &str, pos: Position) -> Option<TextSize> {
-    let line_idx = pos.line.checked_sub(1)?;
-    let col_idx = pos.column.checked_sub(1)?;
-    let mut lines = text.split_inclusive('\n');
-    let line_start: usize = lines.by_ref().take(line_idx).map(str::len).sum();
-    let line = lines.next()?;
-    let content = line.trim_end_matches(['\r', '\n']);
-    let col_offset = match content.char_indices().nth(col_idx) {
-        Some((offset, _)) => offset,
-        None if col_idx == content.chars().count() => content.len(),
-        None => return None,
-    };
-    Some(TextSize::from(u32::try_from(line_start + col_offset).ok()?))
+fn position_offset(index: &LineIndex, text: &str, pos: Position) -> Option<TextSize> {
+    let line = u32::try_from(pos.line.checked_sub(1)?).ok()?;
+    let column = u32::try_from(pos.column.checked_sub(1)?).ok()?;
+    index.scalar_offset(text, line, column).map(TextSize::from)
 }
 
 fn resolve_text_range(text: &str, spec: &RangeSpec, raw: &str) -> Result<TextRange, RefactorError> {
-    let start = position_offset(text, spec.start).ok_or_else(|| RefactorError::InvalidRange {
-        input: raw.to_owned(),
-        reason: format!(
-            "position {}:{} is out of bounds",
-            spec.start.line, spec.start.column
-        ),
-    })?;
+    let index = LineIndex::new(text);
+    let start =
+        position_offset(&index, text, spec.start).ok_or_else(|| RefactorError::InvalidRange {
+            input: raw.to_owned(),
+            reason: format!(
+                "position {}:{} is out of bounds",
+                spec.start.line, spec.start.column
+            ),
+        })?;
     let end = match spec.end {
         Some(end_pos) => {
-            position_offset(text, end_pos).ok_or_else(|| RefactorError::InvalidRange {
+            position_offset(&index, text, end_pos).ok_or_else(|| RefactorError::InvalidRange {
                 input: raw.to_owned(),
                 reason: format!(
                     "position {}:{} is out of bounds",
@@ -529,10 +547,14 @@ fn resolve_text_range(text: &str, spec: &RangeSpec, raw: &str) -> Result<TextRan
     Ok(TextRange::new(start, end))
 }
 
-fn display_label(path: &Path, cwd: &Path) -> String {
-    let canonical_cwd = Vfs::canonical_path(cwd);
+#[cfg(test)]
+thread_local! {
+    static PREVIEW_ROOT_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn display_label(path: &Path, cwd: &Path, canonical_cwd: &Path) -> String {
     let shown = path
-        .strip_prefix(&canonical_cwd)
+        .strip_prefix(canonical_cwd)
         .or_else(|_| path.strip_prefix(cwd))
         .unwrap_or(path);
     vlie_common::logical_path(shown).to_string()
@@ -544,6 +566,9 @@ fn render_preview(
     cwd: &Path,
 ) -> Result<String, RefactorError> {
     let mut out = String::new();
+    #[cfg(test)]
+    PREVIEW_ROOT_LOOKUPS.with(|steps| steps.set(steps.get() + 1));
+    let canonical_cwd = Vfs::canonical_path(cwd);
     for file_edit in &tx.file_edits {
         if file_edit.edits.is_empty() {
             continue;
@@ -556,11 +581,12 @@ fn render_preview(
         let label = display_label(
             &vlie_common::path_from_logical(source.path(db).as_str()),
             cwd,
+            &canonical_cwd,
         );
         write_unified_diff(&mut out, &label, old_text, &new_text);
     }
     for (path, text) in &tx.creates {
-        let label = display_label(&vlie_common::path_from_logical(path), cwd);
+        let label = display_label(&vlie_common::path_from_logical(path), cwd, &canonical_cwd);
         write_unified_diff(&mut out, &label, "", text);
     }
     for &file in &tx.deletes {
@@ -570,6 +596,7 @@ fn render_preview(
         let label = display_label(
             &vlie_common::path_from_logical(source.path(db).as_str()),
             cwd,
+            &canonical_cwd,
         );
         write_unified_diff(&mut out, &label, source.content(db), "");
     }
@@ -579,8 +606,12 @@ fn render_preview(
             .ok_or(TransactionError::MissingFile(*file))?;
         let from = vlie_common::path_from_logical(source.path(db).as_str());
         let to = from.with_file_name(new_name);
-        let _ = writeln!(out, "rename from {}", display_label(&from, cwd));
-        let _ = writeln!(out, "rename to {}", display_label(&to, cwd));
+        let _ = writeln!(
+            out,
+            "rename from {}",
+            display_label(&from, cwd, &canonical_cwd)
+        );
+        let _ = writeln!(out, "rename to {}", display_label(&to, cwd, &canonical_cwd));
     }
     Ok(out)
 }
@@ -613,232 +644,4 @@ fn write_to_disk(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_common::{ContentHash, Language};
-    use vlie_salsa::{SourceFile, VlieDatabase};
-    use vlie_vfs::FileLanguage;
-
-    fn add_disk_file(
-        db: &mut VlieDatabase,
-        vfs: &mut Vfs,
-        path: &Path,
-        text: &str,
-    ) -> vlie_common::FileId {
-        let id = vfs.intern_file(path, FileLanguage::Java);
-        let file = SourceFile::new(
-            &*db,
-            id,
-            vlie_salsa::SourceText::from(text),
-            ContentHash::of(text),
-            Language::Java,
-            vlie_common::logical_path(vfs.file_path(id)),
-        );
-        db.insert_file(id, file);
-        id
-    }
-
-    #[test]
-    fn parses_cursor_and_explicit_ranges_with_hyphens_and_drive_letters() {
-        assert_eq!(
-            parse_range_spec("src/my-pkg/My-File.java:4:10").unwrap(),
-            RangeSpec {
-                path: PathBuf::from("src/my-pkg/My-File.java"),
-                start: Position {
-                    line: 4,
-                    column: 10
-                },
-                end: None,
-            }
-        );
-        assert_eq!(
-            parse_range_spec("src/my-pkg/My-File.java:4:10-4:18").unwrap(),
-            RangeSpec {
-                path: PathBuf::from("src/my-pkg/My-File.java"),
-                start: Position {
-                    line: 4,
-                    column: 10
-                },
-                end: Some(Position {
-                    line: 4,
-                    column: 18
-                }),
-            }
-        );
-        assert_eq!(
-            parse_range_spec(r"C:\work\my-app\Main.kt:2:5-3:9").unwrap(),
-            RangeSpec {
-                path: PathBuf::from(r"C:\work\my-app\Main.kt"),
-                start: Position { line: 2, column: 5 },
-                end: Some(Position { line: 3, column: 9 }),
-            }
-        );
-    }
-
-    #[test]
-    fn rejects_malformed_and_inverted_ranges() {
-        for bad in [
-            "Main.java",
-            "Main.java:1",
-            ":1:1",
-            "Main.java:0:1",
-            "Main.java:1:0",
-            "Main.java:4:10-4:5",
-            "Main.java:5:1-4:9",
-            "Main.java:1:a",
-        ] {
-            assert!(parse_range_spec(bad).is_err(), "input: {bad:?}");
-        }
-    }
-
-    #[test]
-    fn resolves_unicode_columns_and_line_end_positions() {
-        let text = "val s = \"αβ\"\nval x = 1 + 2\n";
-        let spec = parse_range_spec("A.kt:2:9-2:14").unwrap();
-        let range = resolve_text_range(text, &spec, "A.kt:2:9-2:14").unwrap();
-        assert_eq!(
-            &text[usize::from(range.start())..usize::from(range.end())],
-            "1 + 2"
-        );
-        let unicode_spec = parse_range_spec("A.kt:1:9-1:13").unwrap();
-        let unicode_range = resolve_text_range(text, &unicode_spec, "A.kt:1:9-1:13").unwrap();
-        assert_eq!(
-            &text[usize::from(unicode_range.start())..usize::from(unicode_range.end())],
-            "\"αβ\""
-        );
-    }
-
-    #[test]
-    fn formats_commands_with_shell_quoting_and_context_flags() {
-        let root = PathBuf::from("/tmp/my workspace");
-        let cfg = PathBuf::from("/tmp/my config/vlie.toml");
-        let req = RefactorRequest {
-            list: true,
-            kind: None,
-            range: "my dir/Calc.java:3:16-3:23",
-            apply: false,
-            allow_dirty: false,
-            options: &[],
-            root: Some(&root),
-            config_path: Some(&cfg),
-            no_sync: true,
-        };
-        assert_eq!(
-            format_refactor_command("extract-local-variable", &req),
-            "vlie refactor --config '/tmp/my config/vlie.toml' --root '/tmp/my workspace' \
-             --no-sync extract-local-variable 'my dir/Calc.java:3:16-3:23'"
-        );
-    }
-
-    #[test]
-    fn preview_renders_moves_alongside_edits() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("Old.java");
-        let text = "class Old {}\n";
-        std::fs::write(&path, text).unwrap();
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let id = add_disk_file(&mut db, &mut vfs, &path, text);
-        let mut tx = RefactoringTransaction::new("move");
-        tx.moves.push((id, "New.java".to_owned()));
-        let preview = render_preview(&db, &tx, dir.path()).unwrap();
-        assert!(preview.contains("rename from Old.java\n"), "{preview}");
-        assert!(preview.contains("rename to New.java\n"), "{preview}");
-    }
-
-    #[test]
-    fn apply_refuses_stale_disk_and_admit_rejects_generated_files() {
-        let dirty = WriteOptions {
-            allow_dirty: true,
-            ..WriteOptions::default()
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("A.java");
-        let text = "class A {}\n";
-        std::fs::write(&path, text).unwrap();
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let id = add_disk_file(&mut db, &mut vfs, &path, text);
-        let mut tx = RefactoringTransaction::new("edit");
-        tx.edit(&db, id, TextRange::new(0.into(), 5.into()), "final class")
-            .unwrap();
-        std::fs::write(&path, "class A { int x; }\n").unwrap();
-        let err = write_to_disk(&db, &vfs.disk_reader(), dir.path(), &tx, &dirty);
-        assert!(
-            matches!(
-                err,
-                Err(RefactorError::Write(WriteError::HashMismatch { .. }))
-            ),
-            "{err:?}"
-        );
-
-        let gen_dir = dir.path().join("build/generated/src");
-        std::fs::create_dir_all(&gen_dir).unwrap();
-        let gen_file = gen_dir.join("Gen.java");
-        std::fs::write(&gen_file, text).unwrap();
-        let gen_id = add_disk_file(&mut db, &mut vfs, &gen_file, text);
-        let mut gen_tx = RefactoringTransaction::new("gen");
-        gen_tx
-            .edit(
-                &db,
-                gen_id,
-                TextRange::new(0.into(), 5.into()),
-                "public class",
-            )
-            .unwrap();
-        assert!(admit(&db, &gen_tx).is_err());
-    }
-
-    #[test]
-    fn apply_handles_create_delete_move_and_rolls_back_on_failure() {
-        let dirty = WriteOptions {
-            allow_dirty: true,
-            ..WriteOptions::default()
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let root = Vfs::canonical_path(dir.path());
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let [a, b, c, e] = ["A", "B", "C", "E"].map(|name| {
-            let path = root.join(format!("{name}.java"));
-            let text = format!("class {name} {{}}\n");
-            std::fs::write(&path, &text).unwrap();
-            add_disk_file(&mut db, &mut vfs, &path, &text)
-        });
-        let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
-        let created = root.join("D.java").to_string_lossy().into_owned();
-
-        let mut tx = RefactoringTransaction::new("multi");
-        tx.edit(&db, a, TextRange::new(0.into(), 5.into()), "public class")
-            .unwrap();
-        tx.creates.push((created, "class D {}\n".to_owned()));
-        tx.deletes.push(b);
-        tx.moves.push((c, "C2.java".to_owned()));
-
-        // The second move fails under a parent that is a file, after the edit,
-        // the create and the first move have been made.
-        let mut failing = tx.clone();
-        failing.moves.push((e, "D.java/E.java".to_owned()));
-        let err = write_to_disk(&db, &vfs.disk_reader(), &root, &failing, &dirty);
-        assert!(
-            matches!(
-                err,
-                Err(RefactorError::Write(WriteError::RolledBack { .. }))
-            ),
-            "{err:?}"
-        );
-        for name in ["A", "B", "C", "E"] {
-            let original = format!("class {name} {{}}\n");
-            assert_eq!(read(&format!("{name}.java")), Some(original));
-        }
-        assert_eq!(read("C2.java"), None);
-        assert_eq!(read("D.java"), None);
-
-        write_to_disk(&db, &vfs.disk_reader(), &root, &tx, &dirty).unwrap();
-        assert_eq!(read("A.java").as_deref(), Some("public class A {}\n"));
-        assert_eq!(read("B.java"), None);
-        assert_eq!(read("C.java"), None);
-        assert_eq!(read("C2.java").as_deref(), Some("class C {}\n"));
-        assert_eq!(read("D.java").as_deref(), Some("class D {}\n"));
-    }
-}
+mod tests;

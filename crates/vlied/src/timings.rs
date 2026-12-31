@@ -61,6 +61,11 @@ pub(crate) fn report_phases(outcome: &vlied::CheckOutcome) {
     ));
 }
 
+#[cfg(test)]
+thread_local! {
+    static RANKED_FILES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Report what each file cost, either as a summary on stderr (`VLIE_TIMINGS=1`)
 /// or as JSON-lines to a path (`VLIE_TIMINGS=<path>`).
 ///
@@ -84,13 +89,15 @@ pub(crate) fn report_file_timings(timings: &[vlied::FileTiming], dest: &str) {
         return;
     }
 
-    let mut sorted: Vec<&vlied::FileTiming> = timings.iter().collect();
-    sorted.sort_by_key(|t| std::cmp::Reverse(t.wall));
-
     let total: f64 = timings.iter().map(|t| t.wall.as_secs_f64()).sum();
     if total <= 0.0 {
         return;
     }
+
+    #[cfg(test)]
+    RANKED_FILES.with(|ranked| ranked.set(ranked.get() + timings.len()));
+    let mut sorted: Vec<&vlied::FileTiming> = timings.iter().collect();
+    sorted.sort_by_key(|t| std::cmp::Reverse(t.wall));
     let share = |n: usize| -> f64 {
         100.0
             * sorted
@@ -117,7 +124,7 @@ pub(crate) fn report_file_timings(timings: &[vlied::FileTiming], dest: &str) {
         let name = t
             .path
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
+            .map(|n| n.to_string_lossy())
             .unwrap_or_default();
         report(format_args!(
             "    {:>8.1}ms  {:>6} lines  {:>4} bodies  {:>7.0} lines/s  {}",
@@ -199,7 +206,18 @@ mod tests {
         assert!(summary.find("fast.kt").unwrap() < summary.find("zero.kt").unwrap());
         assert!(!summary.contains("NaN"));
         assert_eq!(capture_summary(&timings, ""), summary);
+        RANKED_FILES.with(|ranked| ranked.set(0));
         assert!(capture_summary(&timings[1..2], "1").is_empty());
+        let zero_timings: Vec<_> = (0..256)
+            .map(|index| vlied::FileTiming {
+                path: PathBuf::from(format!("zero{index}.kt")),
+                lines: 6,
+                bodies: 1,
+                wall: Duration::ZERO,
+            })
+            .collect();
+        assert!(capture_summary(&zero_timings, "1").is_empty());
+        RANKED_FILES.with(|ranked| assert_eq!(ranked.get(), 0));
         let dir = tempfile::tempdir().unwrap();
         assert!(
             capture_summary(&timings, dir.path().to_str().unwrap())

@@ -13,7 +13,7 @@ use tokio::time::Instant;
 use vlie::daemon::{self, CALL_ID, Call, Method, Outcome};
 use vlie_ipc::{Channel, Message, StreamKind};
 
-use super::mirror::{Frames, Mirror, WireMessage, frame, frame_bytes};
+use super::mirror::{ActiveIds, Frames, Mirror, WireMessage, frame, frame_bytes};
 use super::{
     Chunk, End, Forwarding, INPUT_END, INTERRUPT_PATIENCE, daemon_log_hint, end_of, interrupts,
     lost_output, read_input_notifying, until, write_output,
@@ -115,7 +115,7 @@ struct Bridge {
     failures: Failures,
     configuration_version: u64,
     registrations: BTreeMap<String, Value>,
-    progress: Vec<Value>,
+    progress: ActiveIds,
 }
 
 struct ServerRequest {
@@ -281,7 +281,7 @@ impl Bridge {
             )
             .await?;
         }
-        for token in std::mem::take(&mut self.progress) {
+        for token in self.progress.drain() {
             let message = json!({"jsonrpc":"2.0","method":"$/progress",
                 "params":{"token":token,"value":{"kind":"end"}}});
             send_editor(output, &message).await?;
@@ -318,17 +318,13 @@ impl Bridge {
             }
             Some("window/workDoneProgress/create") => {
                 let token = &message["params"]["token"];
-                if !self.progress.contains(token) {
-                    self.progress.push(token.clone());
-                }
+                self.progress.insert(token);
             }
             Some("$/progress") => {
                 let token = &message["params"]["token"];
                 match message["params"]["value"]["kind"].as_str() {
-                    Some("begin") if !self.progress.contains(token) => {
-                        self.progress.push(token.clone());
-                    }
-                    Some("end") => self.progress.retain(|active| active != token),
+                    Some("begin") => self.progress.insert(token),
+                    Some("end") => self.progress.remove(token),
                     _ => {}
                 }
             }

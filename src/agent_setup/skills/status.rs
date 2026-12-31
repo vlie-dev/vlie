@@ -169,67 +169,11 @@ pub fn status_bundle(dir: &Path, bundle: &SkillBundle<'_>) -> Result<SkillsStatu
 /// Compares two SemVer 2.0.0 version strings (ignoring optional `+build`
 /// metadata), falling back to lexical ordering for non-SemVer strings.
 pub(super) fn compare_versions(installed: &str, binary: &str) -> Ordering {
-    match (parse_semver(installed), parse_semver(binary)) {
-        (Some(a), Some(b)) => a
-            .core
-            .cmp(&b.core)
-            .then_with(|| compare_prerelease(a.pre, b.pre)),
+    match (
+        semver::Version::parse(installed),
+        semver::Version::parse(binary),
+    ) {
+        (Ok(a), Ok(b)) => a.cmp_precedence(&b),
         _ => installed.cmp(binary),
-    }
-}
-
-struct ParsedSemver<'a> {
-    core: (u64, u64, u64),
-    pre: Option<&'a str>,
-}
-
-fn parse_semver(raw: &str) -> Option<ParsedSemver<'_>> {
-    let without_build = raw.split('+').next()?;
-    let (core_str, pre) = match without_build.split_once('-') {
-        Some((core, pre)) if !pre.is_empty() => (core, Some(pre)),
-        Some(_) => return None,
-        None => (without_build, None),
-    };
-    let mut parts = core_str.split('.');
-    let major = parts.next()?.parse::<u64>().ok()?;
-    let minor = parts.next()?.parse::<u64>().ok()?;
-    let patch = parts.next()?.parse::<u64>().ok()?;
-    if parts.next().is_some() {
-        return None;
-    }
-    Some(ParsedSemver {
-        core: (major, minor, patch),
-        pre,
-    })
-}
-
-fn compare_prerelease(a: Option<&str>, b: Option<&str>) -> Ordering {
-    match (a, b) {
-        (None, None) => Ordering::Equal,
-        // A normal release has higher precedence than a pre-release.
-        (None, Some(_)) => Ordering::Greater,
-        (Some(_), None) => Ordering::Less,
-        (Some(a), Some(b)) => {
-            let mut a_ids = a.split('.');
-            let mut b_ids = b.split('.');
-            loop {
-                match (a_ids.next(), b_ids.next()) {
-                    (None, None) => return Ordering::Equal,
-                    (None, Some(_)) => return Ordering::Less,
-                    (Some(_), None) => return Ordering::Greater,
-                    (Some(x), Some(y)) => {
-                        let ord = match (x.parse::<u64>(), y.parse::<u64>()) {
-                            (Ok(nx), Ok(ny)) => nx.cmp(&ny),
-                            (Ok(_), Err(_)) => Ordering::Less,
-                            (Err(_), Ok(_)) => Ordering::Greater,
-                            (Err(_), Err(_)) => x.cmp(y),
-                        };
-                        if ord != Ordering::Equal {
-                            return ord;
-                        }
-                    }
-                }
-            }
-        }
     }
 }

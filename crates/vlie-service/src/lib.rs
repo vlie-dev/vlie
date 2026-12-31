@@ -17,6 +17,7 @@
 //! | Schema completion and definition use the typed generated property and its source anchor. | pure data structure or algorithm | REQ-8491 | `completion::top_level_tests::dataframe_schema_column_completion_and_navigation` |
 //! | Cursor recovery within a method agrees with a full placeholder parse. | a pure data structure or algorithm | REQ-8758 | `completion::cursor::tests::marker_splice_matches_whole_cursor_parse` |
 //! | Folding preserves exact block, import and comment bounds in Java and Kotlin. | a pure data structure or algorithm | REQ-8802 | `structure::folding::tests::folding_covers_bodies_imports_and_comments` |
+//! | Java and Kotlin position targets round-trip CR, CRLF and Unicode scalar coordinates. | a pure data structure or algorithm | REQ-0724 | `target::tests::position_targets_follow_cr_and_unicode_boundaries` |
 //! | Declaration targets uniquely round-trip or list every match | a pure data structure or algorithm | REQ-0723, REQ-0724, REQ-0725 | `target::tests::java_targets_round_trip_and_disambiguate` |
 //! | Kotlin top-level declarations resolve through package and facade names | a pure data structure or algorithm | REQ-0726 | `target::tests::kotlin_package_and_facade_targets_agree` |
 //! | Duplicate qualified declarations have distinct file targets | a pure data structure or algorithm | REQ-0723, REQ-0724 | `target::tests::duplicate_qualified_names_have_independent_file_targets` |

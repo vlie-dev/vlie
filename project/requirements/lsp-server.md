@@ -1724,7 +1724,7 @@ there.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-bench/src/bench/check.rs,
-  crates/vlied/src/allocator.rs]
+  crates/vlied/src/bench/tests.rs, crates/vlied/src/allocator.rs]
 
 `vlie bench` MUST report the memory that each never-evicted query
 retains per workspace file, `diet_cst` and `item_tree` included.
@@ -1848,7 +1848,8 @@ Java use leaves the mixed-language build broken after a rename.
   crates/vlie-lsp/src/server/working_set.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-project/src/sync/config.rs,
-  crates/vlie-lsp/tests/it/session/diagnostics.rs]
+  crates/vlie-lsp/tests/it/session/diagnostics.rs,
+  crates/vlied/src/scope.rs, crates/vlied/src/watch/session.rs]
 
 When the project model names a working set of modules, the server MUST
 analyze bodies and report diagnostics only for files in those modules,
@@ -2245,7 +2246,8 @@ test coverage across Java and Kotlin.
   crates/vlie-service/src/fixes/tests.rs,
   crates/vlie-service/src/fixes/layout_tests.rs,
   crates/vlie-lsp/src/actions.rs,
-  crates/vlie-service/src/imports/rewrite_tests.rs]
+  crates/vlie-service/src/imports/rewrite_tests.rs,
+  crates/vlied/src/fmt/organize.rs]
 
 The LSP server MUST offer a `source.organizeImports` code action for any
 Java, Kotlin, or Kotlin script file whose import block is not organized,

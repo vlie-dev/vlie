@@ -467,7 +467,8 @@ pub fn find_config_file(start_dir: &Path) -> Option<PathBuf> {
 }
 
 fn find_config_file_with_user(start_dir: &Path, user: Option<PathBuf>) -> Option<PathBuf> {
-    let mut dir = Some(start_dir);
+    let absolute = std::path::absolute(start_dir).ok();
+    let mut dir = absolute.as_deref();
     while let Some(d) = dir {
         if vlie_common::filesystem::check_workspace(d).is_err() {
             break;
@@ -768,6 +769,35 @@ mod tests {
             find_config_file(&nested),
             Some(tmp.path().join(CONFIG_FILE_NAME))
         );
+    }
+
+    #[test]
+    fn relative_configuration_search_reaches_ancestors_of_current_directory() {
+        const ROOT: &str = "VLIE_TEST_RELATIVE_CONFIG_ROOT";
+        if let Some(root) = std::env::var_os(ROOT) {
+            let expected = std::path::PathBuf::from(root).join(CONFIG_FILE_NAME);
+            for start in [".", "child"] {
+                assert_eq!(
+                    find_config_file(std::path::Path::new(start)),
+                    Some(expected.clone())
+                );
+            }
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let nested = tmp.path().join("nested");
+        std::fs::create_dir_all(nested.join("child")).unwrap();
+        std::fs::write(tmp.path().join(CONFIG_FILE_NAME), "").unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .current_dir(nested)
+            .env(ROOT, tmp.path().canonicalize().unwrap())
+            .args([
+                "--exact",
+                "config::tests::relative_configuration_search_reaches_ancestors_of_current_directory",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
     }
 
     #[test]

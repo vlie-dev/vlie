@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, Weak, mpsc};
 use std::time::Duration;
 
+use rustc_hash::FxHashMap;
 use vlie::daemon::{
     CALL_ID, CONTROL_METHOD, Control, ControlReply, OverlayAnswer, OverlayQuery, from_payload,
     to_payload,
@@ -28,23 +29,36 @@ const QUERY_PATIENCE: Duration = Duration::from_secs(30);
 /// serves its editor regardless.
 const REGISTRATION_PATIENCE: Duration = Duration::from_secs(10);
 
+#[cfg(test)]
+thread_local! {
+    static PATH_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The buffers of `held` whose file is one of `paths`, each named as `paths`
 /// names it, with its session.
 #[must_use]
-pub fn among(held: Vec<UnsavedBuffer>, paths: &[OsString]) -> Vec<(OsString, String)> {
-    if held.is_empty() {
+pub fn among(
+    held: impl IntoIterator<Item = UnsavedBuffer>,
+    paths: &[OsString],
+) -> Vec<(OsString, String)> {
+    let mut held = held.into_iter().peekable();
+    if held.peek().is_none() {
         return Vec::new();
     }
-    let asked: Vec<(PathBuf, &OsString)> = paths
-        .iter()
-        .map(|path| (Vfs::canonical_path(path.as_ref()), path))
-        .collect();
-    held.into_iter()
-        .filter_map(|buffer| {
-            let (_, path) = asked.iter().find(|(known, _)| *known == buffer.path)?;
-            Some(((*path).clone(), buffer.session))
-        })
-        .collect()
+    let mut asked = FxHashMap::default();
+    for path in paths {
+        // The first spelling of a physical path is the one the caller sees.
+        asked
+            .entry(Vfs::canonical_path(path.as_ref()))
+            .or_insert(path);
+    }
+    held.filter_map(|buffer| {
+        #[cfg(test)]
+        PATH_LOOKUPS.with(|count| count.set(count.get() + 1));
+        let path = asked.get(&buffer.path)?;
+        Some(((*path).clone(), buffer.session))
+    })
+    .collect()
 }
 
 /// Which of `paths` an editor session of the daemon at `endpoint` holds with
@@ -216,6 +230,48 @@ async fn answer(mut channel: Channel, writer: &OnceLock<Weak<WorkspaceActor>>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsaved_path_selection_preserves_spelling_and_visits_each_buffer_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let paths: Vec<OsString> = (0..64)
+            .map(|index| {
+                root.join(".")
+                    .join(format!("F{index}.java"))
+                    .into_os_string()
+            })
+            .chain(std::iter::once(root.join("F63.java").into_os_string()))
+            .collect();
+        let held = vec![
+            UnsavedBuffer {
+                path: root.join("F63.java"),
+                session: "first".into(),
+            },
+            UnsavedBuffer {
+                path: root.join("F0.java"),
+                session: "first".into(),
+            },
+            UnsavedBuffer {
+                path: root.join("F63.java"),
+                session: "second".into(),
+            },
+            UnsavedBuffer {
+                path: root.join("Other.java"),
+                session: "third".into(),
+            },
+        ];
+        PATH_LOOKUPS.with(|count| count.set(0));
+        assert_eq!(
+            among(held, &paths),
+            [
+                (paths[63].clone(), "first".into()),
+                (paths[0].clone(), "first".into()),
+                (paths[63].clone(), "second".into()),
+            ]
+        );
+        assert_eq!(PATH_LOOKUPS.with(std::cell::Cell::get), 4);
+    }
 
     /// What a fake daemon does with the query.
     #[derive(Clone, Copy)]
