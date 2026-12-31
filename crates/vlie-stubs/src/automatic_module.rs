@@ -64,9 +64,8 @@ pub(crate) fn jar_module_of(jar_path: &Path, is_dir: bool) -> Option<JarModule> 
 
 /// The module the class directory at `path` is, if it holds a descriptor.
 fn exploded_module(path: &Path) -> Option<JarModule> {
-    let mut file = vlie_common::filesystem::open_read(&path.join("module-info.class")).ok()?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).ok()?;
+    let file = vlie_common::filesystem::open_read(&path.join("module-info.class")).ok()?;
+    let bytes = read_entry(file, MAX_ENTRY_BYTES).ok()?;
     module_descriptor_from_class_bytes(&bytes).map(explicit_module)
 }
 
@@ -362,6 +361,18 @@ mod tests {
         let descriptor = exploded.descriptor.unwrap();
         assert!(descriptor.exports.is_empty());
         assert_eq!(jar_module(&modules.join("classes-only")), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let copied = dir.path().join("module-info.class");
+        std::fs::copy(modules.join("api/module-info.class"), &copied).unwrap();
+        assert_eq!(declared_module(dir.path()).unwrap().name, "api");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&copied)
+            .unwrap()
+            .set_len(MAX_ENTRY_BYTES + 1)
+            .unwrap();
+        assert!(jar_module(dir.path()).is_none());
     }
 
     #[test]

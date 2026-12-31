@@ -21,6 +21,7 @@
 //! | The stub memo remembers that a stub was stored across its generations. | pure data structure or algorithm | REQ-8624 | `stub_memo::tests::a_stored_stub_stays_stored` |
 //! | A malformed class entry retains its binary name and parse failure while its healthy sibling loads. | bytecode decoding | REQ-6042 | `tests/it/jar_integration.rs::corrupt_class_entry_retains_its_name_and_healthy_sibling` |
 //! | Class entry paths retain the binary name across archive formats. | bytecode decoding | REQ-6040 | `queries::tests::archive_entry_binary_names_preserve_class_identity` |
+//! | Class directories require a readable module descriptor within the entry size limit. | bytecode decoding | REQ-6928 | `automatic_module::tests::a_class_directory_is_a_module_only_with_a_descriptor` |
 //! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::unreadable_class_stubs_round_trip` |
 //! | A class file whose annotation values or attributes nest too deep is refused before the class reader recurses. | error path that no source file can reach | REQ-9442 | `tests/it/class_reader_properties.rs::a_deeply_nested_attribute_is_refused` |
 //! | A mutated real class file is read or refused without a panic. | error path that no source file can reach | REQ-9441 | `tests/it/class_reader_properties.rs::reader_never_panics_on_a_mutated_real_class` |

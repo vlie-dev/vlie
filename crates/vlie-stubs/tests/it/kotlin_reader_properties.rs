@@ -11,7 +11,9 @@ use std::sync::OnceLock;
 
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
-use vlie_stubs::{CompositeArchive, JarClassIndex, JarReader, ProjectStructure};
+use vlie_stubs::{
+    CompositeArchive, JarClassIndex, JarReader, PlatformResolution, ProjectStructure,
+};
 
 use crate::mutation::{apply, archive_entries, edits, fixture, stored};
 
@@ -117,8 +119,12 @@ proptest! {
         edits in edits(),
     ) {
         if let Ok(structure) = ProjectStructure::parse(&apply(&file, &edits)) {
-            let none: [Option<&[&str]>; 0] = [];
-            structure.visible_source_sets(&none, vlie_common::KmpMetadataVisibility::default());
+            let visibility = vlie_common::KmpMetadataVisibility::default();
+            let common = structure.visible_source_sets_for::<&str>(&[], visibility);
+            prop_assert_eq!(
+                structure.visible_source_sets_for::<&str>(&[PlatformResolution::Unrecorded], visibility),
+                common
+            );
         }
     }
 

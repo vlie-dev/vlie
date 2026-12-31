@@ -512,7 +512,9 @@ unconfirmed when discovery proceeds past `JAVA_HOME`.
 - **Class directory JPMS rule
   (`crates/vlie-stubs/src/automatic_module.rs`):** A class directory is
   a JPMS module only when it contains a root `module-info.class`
-  (exploded module, with no automatic module name).
+  (exploded module, with no automatic module name). The descriptor is
+  read through an authorized handle with the same entry size limit as an
+  archive descriptor.
 - **Fingerprint freshness:** Fingerprints are content identities
   computed before class metadata is read. Class directories rehash their
   class files on each verification, and file hashes can be reused only

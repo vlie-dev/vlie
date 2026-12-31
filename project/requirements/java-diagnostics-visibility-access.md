@@ -364,8 +364,8 @@ same import inside the main compilation reports nothing.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-5463]
-- tests:
-  [tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed.java,
+- tests: [crates/vlie-stubs/src/automatic_module.rs,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_add_exports_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_exported_to_another_module.java]
 
