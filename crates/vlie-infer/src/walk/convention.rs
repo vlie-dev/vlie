@@ -41,9 +41,12 @@ fn resolved_class_receiver<'db>(
         .then_some(t)
 }
 
-/// Reports what the lookup of the convention member `name` found, at `range`:
-/// `K06015` when it is ambiguous, and `K18005` when only a function without
-/// the `operator` modifier answers.
+/// Reports what [`lookup_operator`] found for one convention member
+/// (`iterator`/`hasNext`/`next`/`componentN`) by `name`, gathering members of
+/// all receiver bounds as one candidate set: `K06015` at `range` when the
+/// resolution is ambiguous, and `K18005` when only a function without the
+/// `operator` modifier answers. An empty `range` has no place to report an
+/// ambiguity at.
 fn report_lookup<'db>(
     ctx: &mut InferenceContext<'db>,
     lookup: &OperatorLookup<'db>,
@@ -80,6 +83,12 @@ struct Steps<'db> {
 /// The functions that a `for` loop over `iterable`, a value of the type `ty`
 /// that a class bounds, calls: `iterator()`, and `hasNext()` and `next()` on
 /// its result.
+///
+/// The result type of a unique applicable `iterator()` is the receiver of the
+/// *further* conventions `hasNext()` and `next()`. Every other outcome
+/// (missing, none applicable, or ambiguous) soundly stops any further
+/// chaining rather than guessing a receiver, and so does a function without
+/// the `operator` modifier.
 fn for_loop<'db>(
     ctx: &InferenceContext<'db>,
     iterable: ExprId<'db>,

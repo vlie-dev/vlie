@@ -153,11 +153,12 @@ pub use lowering_facts::{
     BodyInferenceWithFacts, BodyLoweringFacts, CapturedMutableLocal, CapturedWrite, Coercion,
     CoercionKind, LoweringInvocation, LoweringLambdaReceiver, LoweringReferenceSite,
 };
+pub use member_parameters::kotlin_member_type;
 pub use member_parameters::{
     MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
-    erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
-    member_field_type, member_parameters, member_throws, method_type_param_names,
-    parameter_erasure, parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
+    erased_parameter_names_given, implementation_return_substitutable, member_field_type,
+    member_parameters, member_throws, method_type_param_names, parameter_erasure,
+    parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
     same_parameter_erasures, type_variable_parameters,
 };
 pub use override_return::ReturnSubstitution;
@@ -178,9 +179,10 @@ pub use subtypes::{
     warm_subtypes, workspace_subtypes,
 };
 pub use super_members::{SuperAccess, kotlin_super_candidates};
+pub use supertypes::{body_class_named, is_raw_class_type};
 pub use supertypes::{
-    body_class_named, direct_supertypes, is_raw_class_type, lexically_enclosing_class,
-    parameterized_supertypes, resolve_body_class_member_type, supertypes_resolved,
+    direct_supertypes, lexically_enclosing_class, parameterized_supertypes,
+    resolve_body_class_member_type, supertypes_resolved,
 };
 pub use type_printer::{TypePart, TypePrinter};
 pub use type_tests::{tests_castable_type, tests_non_reifiable_type, tests_unconditional_pattern};
