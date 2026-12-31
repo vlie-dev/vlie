@@ -530,3 +530,13 @@ fn a_script_applied_through_the_root_directory_is_hashed() {
     let script = ["src/build/publish.gradle"];
     assert_eq!(hashed(dir.path(), &script), script);
 }
+
+#[test]
+fn dot_gradle_and_bare_settings_prefix_are_not_build_inputs() {
+    assert!(!is_named_input(Path::new(".gradle")));
+    assert!(!is_build_input(Path::new(".gradle")));
+    assert!(!is_named_input(Path::new("settings.gradle.")));
+    assert!(!names::is_gradle_script(".gradle"));
+    assert!(!names::is_gradle_script(".gradle.kts"));
+    assert!(names::is_gradle_script("build.gradle"));
+}

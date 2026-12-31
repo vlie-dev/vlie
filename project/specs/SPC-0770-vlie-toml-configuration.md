@@ -43,7 +43,7 @@ states:
 
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `exclude`, `severity`, `baseline`, `groups`, `categories`, `rules`, `overrides`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.                                                                                                                                                                                         |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `exclude`, `severity`, `baseline`, `groups`, `categories`, `rules`, `overrides`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`, `memory_limit`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.                                                                                                                                                                         |
 | Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/compiler.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` with `editorconfig/parser.rs` and `editorconfig/glob.rs` (`.editorconfig` core), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules) and `path_lints.rs` (path globs), `crates/vlie-salsa/src/lint_scope.rs` (configuration per file and per compilation), `crates/vlied/src/load/config.rs` and `crates/vlied/src/check.rs` (CLI consumer), and `crates/vlie-lsp/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
@@ -139,7 +139,8 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
   `[project]` while preserving per-module overrides recorded from Gradle
   or Maven (`REQ-3311`, `SPC-0180`). Unset fields revert to built-in
   defaults so reloading a changed config drops removed overrides
-  (`REQ-9950`). The default compiler is the greater of the detected JDK
+  (`REQ-9950`). Reapplying equal defaults leaves the Salsa revision
+  unchanged. The default compiler is the greater of the detected JDK
   version and the resolved Java target. The original detected compiler
   remains available when the target is lowered or reset.
 - `apply_refactor_options` resolves `[refactor.rename]` and
@@ -213,18 +214,20 @@ workspace report without applying analysis settings.
 All keys use snake\_case (`serde` field names). The deserialization
 structs for top-level tables and fixed-schema sections in
 `crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`,
-`RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`,
-`RawStarlarkSection`, `RawFormatTable`) intentionally omit
-`#[serde(deny_unknown_fields)]`, relying on serde's default ignore
-behavior so unrecognized top-level tables and unrecognized structural
-fields (including hyphenated spellings such as `memo-scale`) load
-without error (`REQ-3303`). Unrecognized keys inside `[starlark]` are
-likewise accepted and ignored during loading while collected in
-`StarlarkSection::unknown_keys` so `vlie check` and `vlie lsp` warn
-about them. Dynamic map sections apply their own entry rules rather than
-ignoring keys: `[lint.categories]` validates slugs against
-`Category::from_slug` (`InvalidSetting::UnknownCategory`), built-in
-`[lint.rules."<code>"]` tables validate parameter keys against
+`RawAnalysisSection`, `RawExtensionsSection`),
+`crates/vlie-project/src/config/lint.rs` (`RawLintSection`), and
+`crates/vlie-project/src/config/starlark.rs` (`RawStarlarkSection`)
+intentionally omit `#[serde(deny_unknown_fields)]`, and `[format]`
+parsing in `crates/vlie-project/src/format.rs` (`parse_section`)
+likewise ignores unrecognized keys so unrecognized top-level tables and
+unrecognized structural fields (including hyphenated spellings such as
+`memo-scale`) load without error (`REQ-3303`). Unrecognized keys inside
+`[starlark]` are likewise accepted and ignored during loading while
+collected in `StarlarkSection::unknown_keys` so `vlie check` and
+`vlie lsp` warn about them. Dynamic map sections apply their own entry
+rules rather than ignoring keys: `[lint.categories]` validates slugs
+against `Category::from_slug` (`InvalidSetting::UnknownCategory`),
+built-in `[lint.rules."<code>"]` tables validate parameter keys against
 `DiagnosticKind::params` (`InvalidSetting::InvalidRuleParam`), and
 extension `[lint.rules."<code>"]` tables retain arbitrary parameter keys
 whose values map to `RuleParamValue` while rejecting unsupported TOML
@@ -618,9 +621,10 @@ and ignored, as is a pair with an empty key. Property names are
 lowercased, non-ASCII letters included. `root` is read from the
 preamble, where no other pair takes effect.
 
-**Limits.** Section names and keys of up to 1024 characters and values
-of up to 4096 are accepted. A longer pair is skipped, and so is a longer
-section with all its pairs.
+**Limits.** `.editorconfig` files larger than 1 MiB are skipped. Section
+names and keys of up to 1024 characters and values of up to 4096 are
+accepted. A longer pair is skipped, and so is a longer section with all
+its pairs.
 
 **Values.** Every syntactically valid pair is reported, known or not.
 The values of `charset`, `end_of_line`, `indent_size`, `indent_style`,
@@ -629,8 +633,9 @@ lowercased; others keep their spelling. `unset` is reported as the
 value, and a consumer treats the property as not set, which removes what
 an earlier section or farther file set. After the files are applied,
 `indent_style = tab` without `indent_size` gives `indent_size = tab`,
-`indent_size = tab` takes the value of `tab_width` when there is one,
-and a missing `tab_width` takes a numeric `indent_size`.
+`indent_size = tab` takes a positive numeric `tab_width` when there is
+one, and a missing `tab_width` takes a positive numeric `indent_size`
+(non-numeric values such as `unset` or `tab` are not copied).
 
 **Globs.** `*` and `?` stop at `/`, `**` matches any characters,
 newlines included, and `/**/` also matches a single `/`, as does a run

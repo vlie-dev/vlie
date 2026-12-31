@@ -290,13 +290,70 @@ struct ImpactQuery<'a> {
 
 impl ImpactQuery<'_> {
     fn packages(&self, changed_files: &[&str]) -> Result<Option<BTreeSet<String>>, SyncError> {
+        if changed_files.is_empty() {
+            return Ok(Some(BTreeSet::new()));
+        }
         let mut packages = BTreeSet::new();
+        // Batch all changed files into one `rbuildfiles("a", "b", ...)` query
+        // when more than one changed; fall back per-file only if needed.
+        if changed_files.len() == 1 {
+            let Some(buildfiles) = self.run(&format!("rbuildfiles(\"{}\")", changed_files[0]))?
+            else {
+                return Ok(None);
+            };
+            if buildfiles.is_empty() {
+                return Ok(None);
+            }
+            for label in buildfiles {
+                let Some((package, "BUILD" | "BUILD.bazel")) = label
+                    .strip_prefix("//")
+                    .and_then(|label| label.split_once(':'))
+                else {
+                    return Ok(None);
+                };
+                packages.insert(package.to_owned());
+            }
+            return Ok(Some(packages));
+        }
+        // `rbuildfiles` returns the union of affected BUILD files across its
+        // arguments. When every changed path is itself a BUILD file, each path
+        // must map to at least one BUILD label, so batching is exact as long
+        // as the returned label count is at least `changed_files.len()`.
+        // Otherwise (e.g. `.bzl` files) query each path individually so an
+        // unrecognized file cannot be hidden by another file's non-empty match.
+        let all_build_files = changed_files.iter().all(|path| {
+            Path::new(path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| matches!(n, "BUILD" | "BUILD.bazel"))
+        });
+        if all_build_files {
+            let args = changed_files
+                .iter()
+                .map(|p| format!("\"{p}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let Some(buildfiles) = self.run(&format!("rbuildfiles({args})"))? else {
+                return Ok(None);
+            };
+            if buildfiles.len() < changed_files.len() {
+                return Ok(None);
+            }
+            for label in buildfiles {
+                let Some((package, "BUILD" | "BUILD.bazel")) = label
+                    .strip_prefix("//")
+                    .and_then(|label| label.split_once(':'))
+                else {
+                    return Ok(None);
+                };
+                packages.insert(package.to_owned());
+            }
+            return Ok(Some(packages));
+        }
         for path in changed_files {
             let Some(buildfiles) = self.run(&format!("rbuildfiles(\"{path}\")"))? else {
                 return Ok(None);
             };
-            // Macros outside the package graph may participate in repository
-            // or module extension evaluation, so coverage is unknown.
             if buildfiles.is_empty() {
                 return Ok(None);
             }
@@ -350,7 +407,7 @@ impl ImpactQuery<'_> {
         };
         if manual
             .iter()
-            .any(|label| cached.contains(label.as_str()) || labels.contains(label))
+            .any(|label| cached.contains(label.as_str()) || labels.binary_search(label).is_ok())
         {
             return Ok(false);
         }
@@ -367,9 +424,29 @@ impl ImpactQuery<'_> {
 
     fn run(&self, expression: &str) -> Result<Option<Vec<String>>, SyncError> {
         let mut command = Command::new(self.bazel);
-        command.current_dir(self.root).args([
-            "query",
-            expression,
+        let query_file_guard;
+        command.current_dir(self.root).arg("query");
+        if expression.len() > 16 * 1024 {
+            let Ok(tmp) = super::TempDirGuard::new("vlie-bazel-query") else {
+                self.options.report_warn(
+                    "Bazel impact query could not stage query file; running full sync",
+                );
+                return Ok(None);
+            };
+            let qfile = tmp.path().join("query.txt");
+            if std::fs::write(&qfile, expression).is_err() {
+                self.options.report_warn(
+                    "Bazel impact query could not write query file; running full sync",
+                );
+                return Ok(None);
+            }
+            command.arg(format!("--query_file={}", qfile.display()));
+            query_file_guard = Some(tmp);
+        } else {
+            command.arg(expression);
+            query_file_guard = None;
+        }
+        command.args([
             "--output=label",
             "--universe_scope=//...",
             "--order_output=no",
@@ -377,7 +454,16 @@ impl ImpactQuery<'_> {
         if self.options.offline {
             command.arg("--nofetch");
         }
-        let output = tool::run(&mut command, BuildTool::Bazel, self.options)?;
+        let output = match tool::run(&mut command, BuildTool::Bazel, self.options) {
+            Ok(out) => out,
+            Err(SyncError::IoError(_)) => {
+                self.options
+                    .report_warn("Bazel impact query could not run; running full sync");
+                return Ok(None);
+            }
+            Err(err) => return Err(err),
+        };
+        drop(query_file_guard);
         if !output.status.success() {
             self.options
                 .report_warn("Bazel impact query failed; running full sync");

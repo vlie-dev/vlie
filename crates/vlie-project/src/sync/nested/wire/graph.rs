@@ -12,9 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::super::super::config::{
     ClasspathItem, CompilationConfig, DependencyConfig, ModuleConfig, ProjectConfig,
 };
-use super::pom::{
-    DeclaredDependency, child_text, declared_dependencies, inherited_poms, pom_group,
-};
+use super::pom::{DeclaredDependency, child_text, declared_dependencies, pom_group};
 
 #[derive(Clone, Debug)]
 pub(super) struct MatchedSibling {
@@ -243,6 +241,7 @@ pub(super) fn build_wiring_plans(
         }
     }
 
+    let mut pom_cache = super::pom::PomReadCache::default();
     for m in outer.modules.iter().filter(|m| is_nested(&m.id)) {
         let Some(path) = m.path.as_deref() else {
             continue;
@@ -255,7 +254,7 @@ pub(super) fn build_wiring_plans(
         } else {
             continue;
         };
-        let poms = inherited_poms(&dir, nested_dir);
+        let poms = super::pom::inherited_poms_cached(&dir, nested_dir, &mut pom_cache);
         let docs: Vec<roxmltree::Document> = poms
             .iter()
             .filter_map(|xml| roxmltree::Document::parse(xml).ok())

@@ -167,8 +167,13 @@ pub(super) fn parse_compiler_extras(
             .and_then(|v| java_level_number(&v))
             .or(main_level.source);
         let raw_args = read_compiler_args(cfg, "compilerArgs", "compilerArgument");
-        let preview = child_text(cfg, "enablePreview").is_some_and(|v| v == "true")
-            || raw_args.iter().any(|a| a == "--enable-preview");
+        let plugin_preview = plugin_config
+            .and_then(|c| child_text(c, "enablePreview"))
+            .is_some_and(|v| v == "true");
+        let preview = match child_text(cfg, "enablePreview") {
+            Some(v) => v == "true",
+            None => plugin_preview,
+        } || raw_args.iter().any(|a| a == "--enable-preview");
         let (args, options, processor_path) = compiler_plugin_args(
             raw_args,
             plugin_config,
@@ -195,7 +200,7 @@ pub(super) fn parse_compiler_extras(
         };
         let filter = Some(SourceFilter { includes, excludes }).filter(|f| !f.is_empty());
         let output = child_text(cfg, "outputDirectory").map(|raw| resolve_dir(&raw));
-        let name = if id.is_empty() {
+        let name = if id.is_empty() || matches!(id.as_str(), "main" | "test") {
             format!("extra-{}", extra_executions.len())
         } else {
             id

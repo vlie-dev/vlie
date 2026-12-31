@@ -7,15 +7,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_common::{FileId, TargetVersions};
+use vlie_common::{ContentHash, FileId, TargetVersions, Undecodable};
 use vlie_salsa::Db;
 use vlie_vfs::{DiskRead, DiskReader, FileLanguage, SourceEncoding, Vfs};
 
-use super::snapshot::{
-    ScanTemplate, SiblingFile, extract_root_tables, relativize_encodings, relativize_paths,
-};
+use super::snapshot::{ScanTemplate, SiblingFile, relativize_encodings, relativize_paths};
 use super::{AttachReport, SiblingBase};
 use crate::bootstrap::{
     BootstrapReport, ModuleRoots, SourceLayout, WorkspaceInputs, install_workspace_inputs,
@@ -29,7 +28,10 @@ pub(super) struct FastAttachFile {
     pub(super) file_id: FileId,
     pub(super) language: FileLanguage,
     pub(super) encoding: SourceEncoding,
-    pub(super) read: DiskRead,
+    pub(super) content: Arc<str>,
+    pub(super) hash: ContentHash,
+    pub(super) mtime: Option<SystemTime>,
+    pub(super) undecodable: Option<Arc<Undecodable>>,
     pub(super) interned: Arc<InternedFile>,
     pub(super) known_canonical: bool,
     pub(super) version: Option<TargetVersions>,
@@ -92,7 +94,7 @@ pub(super) fn try_fast_rebase_attach(
     if resolved.model_fingerprint != base.model_fingerprint || resolved.synced != template.synced {
         return None;
     }
-    let (source_roots, encodings, trusted_roots) = extract_root_tables(&resolved);
+    let (source_roots, encodings, trusted_roots) = resolved.root_tables();
     let target_source_root_rels = relativize_paths(target_root, &source_roots)?;
     let target_encoding_rels = relativize_encodings(target_root, &encodings)?;
     if target_source_root_rels != template.source_root_rels
@@ -105,7 +107,15 @@ pub(super) fn try_fast_rebase_attach(
     target_reader.set_source_encodings(encodings.iter().cloned());
 
     let modified_set: FxHashSet<&Path> = modified_rels.iter().map(PathBuf::as_path).collect();
-    let mut modified_reads: FxHashMap<usize, (DiskRead, Arc<InternedFile>)> = FxHashMap::default();
+    type LoadedModified = (
+        Arc<str>,
+        ContentHash,
+        Option<SystemTime>,
+        Option<Arc<Undecodable>>,
+        Arc<InternedFile>,
+    );
+    let mut modified_reads: FxHashMap<usize, LoadedModified> = FxHashMap::default();
+    let mut seen_modified_hashes: FxHashSet<ContentHash> = FxHashSet::default();
     let mut disk_reads = 0usize;
 
     for (idx, file) in base.files.iter().enumerate() {
@@ -126,53 +136,50 @@ pub(super) fn try_fast_rebase_attach(
             // File grew past size limit — fall back to full discovery.
             return None;
         };
-        if base.hashes.contains(&hash) {
-            // Modified content matches another file's hash — fall back so
-            // copy deduplication runs with full context.
+        if base.hashes.contains(&hash) || !seen_modified_hashes.insert(hash) {
+            // Modified content matches another file's hash (either in `base`
+            // or another modified file in `target`) — fall back so copy
+            // deduplication runs with full context.
             return None;
         }
         let entry = interner.intern(partition, hash, map_language(file.language), content);
         let shared_content = entry.content();
-        modified_reads.insert(
-            idx,
-            (
-                DiskRead::Loaded {
-                    content: shared_content,
-                    hash,
-                    mtime,
-                    undecodable,
-                },
-                entry,
-            ),
-        );
+        modified_reads.insert(idx, (shared_content, hash, mtime, undecodable, entry));
     }
 
     let mut files = Vec::with_capacity(base.files.len());
     let mut interned_hits = 0usize;
 
     for (idx, file) in base.files.iter().enumerate() {
-        let (read, interned, known_canonical) =
-            if let Some((read, entry)) = modified_reads.remove(&idx) {
-                (read, entry, false)
+        let (content, hash, mtime, undecodable, interned, known_canonical) =
+            if let Some((content, hash, mtime, undecodable, entry)) = modified_reads.remove(&idx) {
+                (content, hash, mtime, undecodable, entry, false)
             } else {
                 let stats = unchanged.get(base.relative_paths[idx].as_path())?;
-                if stats.base_mtime != file.disk_mtime || stats.target_symlink {
+                if stats.base_mtime.is_none()
+                    || stats.base_mtime != file.disk_mtime
+                    || stats.target_symlink
+                {
                     return None;
                 }
-                let read = DiskRead::Loaded {
-                    content: file.interned.content(),
-                    hash: file.hash,
-                    mtime: stats.target_mtime,
-                    undecodable: file.undecodable.clone(),
-                };
                 interned_hits += 1;
-                (read, Arc::clone(&file.interned), true)
+                (
+                    file.interned.content(),
+                    file.hash,
+                    stats.target_mtime,
+                    file.undecodable.clone(),
+                    Arc::clone(&file.interned),
+                    true,
+                )
             };
         files.push(FastAttachFile {
             file_id: file.file_id,
             language: file.language,
             encoding: file.encoding.clone(),
-            read,
+            content,
+            hash,
+            mtime,
+            undecodable,
             interned,
             known_canonical,
             version: file.version,
@@ -295,23 +302,22 @@ pub(super) fn apply_fast_attach<D: Db>(
 
     for (idx, file) in files.into_iter().enumerate() {
         vlie_common::cancellation::checkpoint();
-        let DiskRead::Loaded {
+        let hash = file.hash;
+        let mtime = file.mtime;
+        let undecodable_clone = file.undecodable.clone();
+        let read = DiskRead::Loaded {
+            content: file.content,
             hash,
             mtime,
-            ref undecodable,
-            ..
-        } = file.read
-        else {
-            continue;
+            undecodable: file.undecodable,
         };
-        let undecodable_clone = undecodable.clone();
         let target_path = workspace_root.join(&relative_paths[idx]);
         let file_id = if file.known_canonical {
             vfs.intern_known_canonical(target_path, file.language, Some(file.file_id))
         } else {
             vfs.intern_file_with_id(&target_path, file.language, Some(file.file_id))
         };
-        vfs.install(file_id, file.read);
+        vfs.install(file_id, read);
         if !file.interned.has_item_tree(vfs.file_path(file_id)) {
             uncached_files.push(file_id);
         }

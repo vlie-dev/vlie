@@ -5,6 +5,7 @@
 //! `.vlie/transactions/<run>/`.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
@@ -12,9 +13,105 @@ use vlie_vfs::SourceEncoding;
 
 use super::FaultHook;
 use super::apply::record_parent;
-use super::fs_ops::{flush_dir, hash_file_on_disk, restore_copy};
-use super::manifest::{ManifestEntry, backup_path, read_manifest, run_dir, validate_run_id};
+use super::fs_ops::{
+    flush_dir, hash_file_on_disk, path_exists_checked, restore_copy, symlink_target,
+};
+use super::manifest::{
+    Manifest, ManifestEntry, backup_path, check_recovery_path, read_manifest, run_dir,
+    validate_backup_name, validate_run_id,
+};
 use super::{RestoreOutcome, WriteError};
+
+fn check_run_dir(workspace_root: &Path, run_id: &str) -> Result<PathBuf, WriteError> {
+    validate_run_id(run_id).map_err(|source| WriteError::Io {
+        path: run_dir(workspace_root, run_id),
+        source,
+    })?;
+    let dir = run_dir(workspace_root, run_id);
+    check_recovery_path(workspace_root, &dir).map_err(|source| WriteError::Io {
+        path: dir.clone(),
+        source,
+    })?;
+    match fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            let target = fs::read_link(&dir).map_err(|source| WriteError::Io {
+                path: dir.clone(),
+                source,
+            })?;
+            Err(WriteError::Symlink { path: dir, target })
+        }
+        Ok(meta) if meta.file_type().is_dir() => Ok(dir),
+        Ok(_) => Err(WriteError::RunNotFound {
+            run_id: run_id.to_owned(),
+        }),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Err(WriteError::RunNotFound {
+            run_id: run_id.to_owned(),
+        }),
+        Err(source) => Err(WriteError::Io { path: dir, source }),
+    }
+}
+
+fn validate_manifest_paths(workspace_root: &Path, manifest: &Manifest) -> Result<(), WriteError> {
+    let check_target = |path: &Path| -> Result<(), WriteError> {
+        check_recovery_path(workspace_root, path).map_err(|source| WriteError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        if let Some(target) = symlink_target(path).map_err(|source| WriteError::Io {
+            path: path.to_path_buf(),
+            source,
+        })? {
+            return Err(WriteError::Symlink {
+                path: path.to_path_buf(),
+                target,
+            });
+        }
+        Ok(())
+    };
+    for entry in &manifest.entries {
+        match entry {
+            ManifestEntry::Replace {
+                path,
+                backup,
+                temp_path,
+                ..
+            } => {
+                check_target(path)?;
+                check_target(temp_path)?;
+                validate_backup_name(backup).map_err(|source| WriteError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+            }
+            ManifestEntry::Create { path, .. } => {
+                check_target(path)?;
+            }
+            ManifestEntry::Move {
+                from, to, backup, ..
+            } => {
+                check_target(from)?;
+                check_target(to)?;
+                validate_backup_name(backup).map_err(|source| WriteError::Io {
+                    path: from.clone(),
+                    source,
+                })?;
+            }
+            ManifestEntry::Delete { path, backup, .. } => {
+                check_target(path)?;
+                validate_backup_name(backup).map_err(|source| WriteError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn remove_checked(path: &Path) -> io::Result<()> {
+    vlie_common::filesystem::check_workspace(path)?;
+    fs::remove_file(path)
+}
 
 /// Restore an interrupted run from `.vlie/transactions/<run_id>/`.
 ///
@@ -28,24 +125,24 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
     run_id: &str,
     hook: &mut H,
 ) -> Result<RestoreOutcome, WriteError> {
-    validate_run_id(run_id).map_err(|source| WriteError::Io {
-        path: run_dir(workspace_root, run_id),
-        source,
-    })?;
-    let dir = run_dir(workspace_root, run_id);
-    if !dir.is_dir() {
-        return Err(WriteError::RunNotFound {
-            run_id: run_id.to_owned(),
-        });
-    }
+    let dir = check_run_dir(workspace_root, run_id)?;
     let manifest = read_manifest(&dir).map_err(|source| WriteError::Io {
         path: dir.clone(),
         source,
     })?;
+    validate_manifest_paths(workspace_root, &manifest)?;
 
     let mut outcome = RestoreOutcome::default();
     let mut touched_dirs = FxHashSet::default();
     let mut handled_by_move: FxHashSet<PathBuf> = FxHashSet::default();
+    let replace_paths: FxHashSet<&Path> = manifest
+        .entries
+        .iter()
+        .filter_map(|e| match e {
+            ManifestEntry::Replace { path, .. } => Some(path.as_path()),
+            _ => None,
+        })
+        .collect();
 
     // 1. Undo moves first so a file that was both replaced and moved is
     // verified against both `from` and `to`.
@@ -62,8 +159,14 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
             continue;
         };
         let enc = SourceEncoding::javac(Some(encoding));
-        let from_exists = from.exists();
-        let to_exists = to.exists();
+        let from_exists = path_exists_checked(from).map_err(|source| WriteError::Io {
+            path: from.clone(),
+            source,
+        })?;
+        let to_exists = path_exists_checked(to).map_err(|source| WriteError::Io {
+            path: to.clone(),
+            source,
+        })?;
 
         match (from_exists, to_exists) {
             (false, true) => {
@@ -76,7 +179,7 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
                     let src = backup_path(&dir, backup);
                     hook.before_rollback_restore(from)
                         .and_then(|()| restore_copy(&src, from))
-                        .and_then(|()| fs::remove_file(to))
+                        .and_then(|()| remove_checked(to))
                         .map_err(|source| WriteError::RestoreIncomplete {
                             path: to.clone(),
                             run_id: run_id.to_owned(),
@@ -92,7 +195,7 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
             }
             (true, true) => {
                 // Conflict: `from` was recreated or modified after the move.
-                // Never overwrite `from`; report both paths as skipped.
+                // Never overwrite `from` or delete `to`; report both paths as skipped.
                 outcome.skipped.push(from.clone());
                 outcome.skipped.push(to.clone());
                 handled_by_move.insert(from.clone());
@@ -106,11 +209,7 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
                 // Stopped before the move executed. If `from` also has a
                 // Replace entry, step 2 handles it; otherwise verify `from`
                 // still matches `original_hash`.
-                let has_replace = manifest
-                    .entries
-                    .iter()
-                    .any(|e| matches!(e, ManifestEntry::Replace { path, .. } if path == from));
-                if !has_replace {
+                if !replace_paths.contains(from.as_path()) {
                     let current =
                         hash_file_on_disk(from, &enc).map_err(|source| WriteError::Io {
                             path: from.clone(),
@@ -138,9 +237,15 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         else {
             continue;
         };
-        if temp_path.exists() {
+        let temp_exists =
+            path_exists_checked(temp_path).map_err(|source| WriteError::RestoreIncomplete {
+                path: temp_path.clone(),
+                run_id: run_id.to_owned(),
+                source,
+            })?;
+        if temp_exists {
             hook.before_rollback_temp_remove(temp_path)
-                .and_then(|()| fs::remove_file(temp_path))
+                .and_then(|()| remove_checked(temp_path))
                 .map_err(|source| WriteError::RestoreIncomplete {
                     path: temp_path.clone(),
                     run_id: run_id.to_owned(),
@@ -151,7 +256,11 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         if handled_by_move.contains(path) {
             continue;
         }
-        if !path.exists() {
+        let exists = path_exists_checked(path).map_err(|source| WriteError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if !exists {
             // Missing replacement path is a conflict, never silently ignored.
             outcome.skipped.push(path.clone());
             continue;
@@ -187,7 +296,11 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         else {
             continue;
         };
-        if !path.exists() {
+        let exists = path_exists_checked(path).map_err(|source| WriteError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if !exists {
             continue;
         }
         let enc = SourceEncoding::javac(Some(encoding));
@@ -197,7 +310,7 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         })?;
         if current == *written_hash {
             hook.before_rollback_restore(path)
-                .and_then(|()| fs::remove_file(path))
+                .and_then(|()| remove_checked(path))
                 .map_err(|source| WriteError::RestoreIncomplete {
                     path: path.clone(),
                     run_id: run_id.to_owned(),
@@ -221,7 +334,11 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         else {
             continue;
         };
-        if !path.exists() {
+        let exists = path_exists_checked(path).map_err(|source| WriteError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if !exists {
             let src = backup_path(&dir, backup);
             hook.before_rollback_restore(path)
                 .and_then(|()| restore_copy(&src, path))
@@ -245,7 +362,13 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
     }
 
     for touched in &touched_dirs {
-        if touched.exists() {
+        let exists =
+            path_exists_checked(touched).map_err(|source| WriteError::RestoreIncomplete {
+                path: touched.clone(),
+                run_id: run_id.to_owned(),
+                source,
+            })?;
+        if exists {
             hook.before_rollback_flush(touched)
                 .and_then(|()| flush_dir(touched))
                 .map_err(|source| WriteError::RestoreIncomplete {
@@ -268,19 +391,6 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
 
 /// Delete `.vlie/transactions/<run_id>/`.
 pub(crate) fn discard_unlocked(workspace_root: &Path, run_id: &str) -> Result<(), WriteError> {
-    validate_run_id(run_id).map_err(|source| WriteError::Io {
-        path: run_dir(workspace_root, run_id),
-        source,
-    })?;
-    let dir = run_dir(workspace_root, run_id);
-    if !dir.is_dir() {
-        return Err(WriteError::RunNotFound {
-            run_id: run_id.to_owned(),
-        });
-    }
-    vlie_common::filesystem::check_workspace(&dir).map_err(|source| WriteError::Io {
-        path: dir.clone(),
-        source,
-    })?;
+    let dir = check_run_dir(workspace_root, run_id)?;
     fs::remove_dir_all(&dir).map_err(|source| WriteError::Io { path: dir, source })
 }

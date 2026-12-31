@@ -11,7 +11,16 @@ use super::super::options::{BuildTool, SyncError, SyncOptions};
 use super::super::tool;
 use super::build::ModelLifecycle;
 use super::pom::{ReactorProject, parse_reactor};
+use super::reactor::reactor_poms;
 use super::{DEPENDENCY_LIST, NO_BUILD_CACHE, VERIFICATION_SKIPS, maven_run};
+
+struct RemoveOnDrop(std::path::PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
 
 /// A usable reactor and any failure Maven reported while producing it.
 pub(super) struct ModelRun {
@@ -48,6 +57,12 @@ pub(super) fn run(
         std::fs::create_dir_all(parent)?;
     }
     std::fs::remove_file(&output_path).ok();
+    // Clear any stale per-module dependency reports left by a previously
+    // interrupted run so `-DappendOutput=true` never merges stale data.
+    for module in reactor_poms(root) {
+        let _ = std::fs::remove_file(module.dir.join(DEPENDENCY_LIST));
+    }
+    let _cleanup = RemoveOnDrop(output_path.clone());
     let mut args = vec![
         "help:effective-pom".to_string(),
         format!("-Doutput={}", output_path.display()),
@@ -86,12 +101,18 @@ pub(super) fn run(
     ]);
     let output = maven_run(&mut Command::new(mvn), &args, root, options)?;
     let xml = std::fs::read_to_string(&output_path).ok();
-    std::fs::remove_file(&output_path).ok();
+    drop(_cleanup);
     let projects = xml.as_deref().map(parse_reactor).unwrap_or_default();
     if projects.is_empty() {
         return Err(
             download::failure(BuildTool::Maven, &output, root, options).unwrap_or_else(|| {
-                SyncError::MavenFailed(tool::error_lines(BuildTool::Maven, &output))
+                let message = tool::error_lines(BuildTool::Maven, &output);
+                let message = if message.trim().is_empty() {
+                    "Maven exited without writing a readable effective POM; run `mvn help:effective-pom` in the project root to inspect the Maven error".to_string()
+                } else {
+                    message
+                };
+                SyncError::MavenFailed(message)
             }),
         );
     }

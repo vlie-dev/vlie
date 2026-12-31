@@ -87,8 +87,6 @@ pub struct UnchangedFileStats {
     pub base_mtime: Option<SystemTime>,
     /// Modification time of the target file when compared.
     pub target_mtime: Option<SystemTime>,
-    /// File length in bytes (equal on both sides).
-    pub len: u64,
     /// Whether the target path on disk is a symbolic link.
     pub target_symlink: bool,
 }
@@ -226,8 +224,10 @@ fn evidence(old: &Side, new: &Side) -> Evidence {
         .filter_map(|side| side.index.as_ref())
         .flat_map(|index| index.attribute_files().cloned())
         .collect();
-    if let Ok(prefix) = old.root.strip_prefix(&old_git.top) {
-        attributes.extend(prefix.ancestors().map(|dir| dir.join(".gitattributes")));
+    for (side, git) in [(old, old_git), (new, new_git)] {
+        if let Ok(prefix) = side.root.strip_prefix(&git.top) {
+            attributes.extend(prefix.ancestors().map(|dir| dir.join(".gitattributes")));
+        }
     }
     sort_unique(&mut attributes);
     let paths = || attributes.iter().map(PathBuf::as_path);

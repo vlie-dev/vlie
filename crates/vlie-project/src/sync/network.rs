@@ -31,7 +31,7 @@ pub struct Proxy {
 
 /// The arguments `text` holds: whitespace separates them, and quotes group
 /// one that holds whitespace, as a launch script reads an options variable.
-pub(super) fn words(text: &str) -> Vec<String> {
+fn words(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = None::<String>;
     let mut quote = None;
@@ -92,7 +92,9 @@ pub(super) fn options(
 ) -> Vec<(String, Vec<String>)> {
     let variable = |name: &str| (name.to_owned(), variable_words(environment, name));
     let file = |name: &str, read: fn(&str) -> Vec<String>| {
-        let base = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let base = crate::trust::strip_verbatim_prefix(
+            &root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
+        );
         let path = super::hashes::maven_base(&base).unwrap_or(&base).join(name);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         (path.display().to_string(), read(&text))
@@ -114,7 +116,7 @@ pub(super) fn options(
     }
 }
 
-/// The path the last of `flags` in Maven's arguments names.
+/// The path the first of `flags` in Maven's highest-precedence argument source names.
 fn maven_argument(environment: &SyncEnvironment, root: &Path, flags: [&str; 2]) -> Option<PathBuf> {
     let mut found = None;
     for (_, arguments) in options(BuildTool::Maven, environment, root) {
@@ -129,7 +131,7 @@ fn maven_argument(environment: &SyncEnvironment, root: &Path, flags: [&str; 2]) 
                     .map(|(_, value)| value.to_owned())
             };
             if let Some(value) = value.filter(|value| !value.is_empty()) {
-                found = Some(root.join(value));
+                found = Some(vlie_common::join_path(root, Path::new(&value)));
                 break;
             }
         }
@@ -266,13 +268,19 @@ fn maven_proxy(path: &Path) -> Option<String> {
             .find(|child| child.has_tag_name(name))
             .and_then(|child| child.text())
             .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty())
     };
     let proxy = document
         .descendants()
+        .filter(|node| node.has_tag_name("proxies"))
+        .flat_map(|proxies| proxies.children())
         .filter(|node| node.has_tag_name("proxy"))
-        .find(|node| child(*node, "active").is_none_or(|active| active != "false"))?;
+        .find(|node| {
+            child(*node, "active").is_none_or(|active| !active.eq_ignore_ascii_case("false"))
+        })?;
+    let host = child(proxy, "host")?;
     let port = child(proxy, "port").unwrap_or_else(|| "8080".to_owned());
-    Some(format!("{}:{port}", child(proxy, "host")?))
+    Some(format!("{host}:{port}"))
 }
 
 /// The Java system properties set for `tool` at `root`, each with where it is
@@ -350,13 +358,64 @@ pub(super) fn trust_store_source(
     Some(PathBuf::from(source)).filter(|path| path.is_file())
 }
 
+fn is_host_port(s: &str, require_port: bool) -> bool {
+    if s.is_empty()
+        || s.bytes()
+            .any(|b| b.is_ascii_whitespace() || b == b'@' || b == b'/')
+    {
+        return false;
+    }
+    if let Some(rest) = s.strip_prefix('[') {
+        let Some((addr, after)) = rest.split_once(']') else {
+            return false;
+        };
+        if addr.is_empty() {
+            return false;
+        }
+        return if let Some(port) = after.strip_prefix(':') {
+            !port.is_empty() && port.parse::<u16>().is_ok()
+        } else {
+            after.is_empty() && !require_port
+        };
+    }
+    match s.split_once(':') {
+        Some((host, port)) => !host.is_empty() && !port.is_empty() && port.parse::<u16>().is_ok(),
+        None => !require_port,
+    }
+}
+
+/// Split a proxy URL value (with or without `scheme://`) into optional
+/// `user[:password]` userinfo and `host[:port]` authority, handling both `@`
+/// in a trailing path and `/` inside a proxy password without leaking either.
+pub(super) fn split_proxy_authority(raw: &str) -> (Option<&str>, &str) {
+    let rest = raw.split_once("://").map_or(raw, |(_, rest)| rest);
+    let first_seg = rest.split('/').next().unwrap_or_default();
+    if let Some((login, host)) = first_seg.rsplit_once('@') {
+        return (Some(login), host);
+    }
+    // Check whether a `/` occurred inside a proxy password before `@host[:port]`.
+    if let Some(at) = rest.find('@') {
+        let after_at = &rest[at + 1..];
+        let host_end = after_at.find('/').unwrap_or(after_at.len());
+        let authority_end = at + 1 + host_end;
+        let candidate_authority = &rest[..authority_end];
+        if let Some((login, host)) = candidate_authority.rsplit_once('@')
+            && (!is_host_port(first_seg, false) || is_host_port(host, true))
+        {
+            return (Some(login), host);
+        }
+    }
+    (None, first_seg)
+}
+
 /// The proxy the environment's proxy variables name, without credentials.
 pub fn variable_proxy(environment: &SyncEnvironment) -> Option<Proxy> {
     PROXY_VARIABLES.iter().find_map(|&name| {
         let value = environment.var(name)?.to_string_lossy().into_owned();
-        let rest = value.split_once("://").map_or(&*value, |(_, rest)| rest);
-        let rest = rest.rsplit_once('@').map_or(rest, |(_, rest)| rest);
-        let address = rest.split('/').next().filter(|a| !a.is_empty())?;
+        let (_, address) = split_proxy_authority(&value);
+        if address.is_empty() {
+            return None;
+        }
         Some(Proxy {
             address: address.to_owned(),
             source: name.to_owned(),
@@ -399,24 +458,100 @@ pub(super) fn settings_secrets(
         }
     }
     for path in settings_layers(BuildTool::Gradle, environment, root) {
-        secrets.extend(
-            properties(&path)
-                .into_iter()
-                .filter(|(key, _)| is_secret(key))
-                .map(|(_, value)| value),
-        );
-    }
-    // `machine h login u password p`, which Bazel and the Maven wrapper read.
-    if let Some(home) = environment.home() {
-        let netrc = std::fs::read_to_string(home.join(".netrc")).unwrap_or_default();
-        let mut tokens = netrc.split_whitespace();
-        while let Some(token) = tokens.next() {
-            if token == "password" {
-                secrets.extend(tokens.next().map(str::to_owned));
+        for (key, value) in properties(&path) {
+            if is_secret(&key) {
+                secrets.push(value);
+            } else if value.contains("://")
+                && let (Some(login), _) = split_proxy_authority(&value)
+            {
+                // Keep the URL host visible for download failure reports
+                // (REQ-1140); only hide the embedded userinfo/password.
+                secrets.push(login.to_owned());
+                if let Some((_, password)) = login.split_once(':') {
+                    secrets.push(password.to_owned());
+                }
             }
         }
     }
+    // `machine h login u password p`, which Bazel and the Maven wrapper read.
+    if let Some(home) = environment.home() {
+        for name in [".netrc", "_netrc"] {
+            let Ok(netrc) = std::fs::read_to_string(home.join(name)) else {
+                continue;
+            };
+            secrets.extend(netrc_secrets(&netrc));
+        }
+    }
     secrets
+}
+
+fn netrc_secrets(text: &str) -> Vec<String> {
+    let mut secrets = Vec::new();
+    let mut tokens = netrc_tokens(text).into_iter();
+    while let Some(token) = tokens.next() {
+        match token.as_str() {
+            "machine" | "login" => {
+                // Consume the keyword's argument so `login password` does not
+                // treat `password` as the next keyword.
+                let _ = tokens.next();
+            }
+            "password" | "account" => {
+                if let Some(secret) = tokens.next() {
+                    secrets.push(secret);
+                }
+            }
+            _ => {}
+        }
+    }
+    secrets
+}
+
+fn netrc_tokens(text: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut chars = trimmed.chars().peekable();
+        while let Some(&c) = chars.peek() {
+            if c.is_whitespace() {
+                chars.next();
+                continue;
+            }
+            if c == '"' {
+                chars.next();
+                let mut token = String::new();
+                while let Some(ch) = chars.next() {
+                    if ch == '\\' {
+                        if let Some(escaped) = chars.next() {
+                            token.push(escaped);
+                        }
+                    } else if ch == '"' {
+                        break;
+                    } else {
+                        token.push(ch);
+                    }
+                }
+                if !token.is_empty() {
+                    tokens.push(token);
+                }
+            } else {
+                let mut token = String::new();
+                while let Some(&ch) = chars.peek() {
+                    if ch.is_whitespace() {
+                        break;
+                    }
+                    token.push(ch);
+                    chars.next();
+                }
+                if !token.is_empty() {
+                    tokens.push(token);
+                }
+            }
+        }
+    }
+    tokens
 }
 
 #[cfg(test)]
@@ -528,5 +663,60 @@ mod tests {
                 ("f".into(), "A".into()),
             ]
         );
+    }
+
+    #[test]
+    fn maven_settings_uses_first_flag_and_variable_proxy_handles_slash_in_password_and_at_in_path()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("first.xml");
+        let second = dir.path().join("second.xml");
+        write(&first, "<settings/>");
+        write(&second, "<settings/>");
+        let args = format!("-s {} -s {}", first.display(), second.display());
+        let env = environment(&[
+            ("HOME", dir.path().to_str().unwrap()),
+            ("MAVEN_ARGS", &args),
+            ("HTTPS_PROXY", "http://u:p@proxy.corp:8080/path@with@at"),
+        ]);
+        assert_eq!(
+            settings_file(BuildTool::Maven, &env, dir.path()),
+            Some(first)
+        );
+        assert_eq!(
+            variable_proxy(&env).map(|p| p.address),
+            Some("proxy.corp:8080".to_owned())
+        );
+
+        let slash_pass = environment(&[(
+            "HTTPS_PROXY",
+            "http://alice:p/ass@proxy.corp:8080/path@with@at",
+        )]);
+        assert_eq!(
+            variable_proxy(&slash_pass).map(|p| p.address),
+            Some("proxy.corp:8080".to_owned())
+        );
+        assert_eq!(
+            split_proxy_authority("http://alice:p/ass@proxy.corp:8080/path@with@at"),
+            (Some("alice:p/ass"), "proxy.corp:8080")
+        );
+
+        // Plain URL property in gradle.properties must NOT be treated as a secret
+        // so download reports still name the host (REQ-1140).
+        write(
+            &dir.path().join("gradle.properties"),
+            "repoUrl=https://repo.example/maven\nauthUrl=https://bot:pw123@auth.example/maven\n",
+        );
+        let found = settings_secrets(&env, dir.path(), |_| false);
+        assert!(
+            !found.iter().any(|s| s.contains("repo.example")),
+            "{found:?}"
+        );
+        assert!(found.iter().any(|s| s == "pw123"), "{found:?}");
+
+        let secrets = netrc_secrets(
+            "machine repo.example login password password \"my secret pass\" account acct1\n",
+        );
+        assert_eq!(secrets, vec!["my secret pass", "acct1"]);
     }
 }

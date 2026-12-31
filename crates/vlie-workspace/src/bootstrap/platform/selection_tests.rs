@@ -8,7 +8,7 @@ use crate::bootstrap::test_support::{java_module, project};
 fn missing_toolchain_image_is_reported() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("release"), "JAVA_VERSION=\"99\"\n").unwrap();
-    let (platform, warning) = toolchain_platform(tmp.path(), Some(11));
+    let (platform, warning) = PlatformCache::default().toolchain_platform(tmp.path(), Some(11));
     let warning = warning.expect("the declared alternate JDK has no runtime image");
     assert_eq!(warning.home, tmp.path());
     assert!(warning.reason.contains("lib/modules"), "{warning}");
@@ -32,7 +32,7 @@ fn a_release_less_toolchain_with_a_readable_image_is_used() {
         .finish()
         .unwrap();
 
-    let (platform, warning) = toolchain_platform(tmp.path(), Some(8));
+    let (platform, warning) = PlatformCache::default().toolchain_platform(tmp.path(), Some(8));
     assert!(warning.is_none(), "{warning:?}");
     assert_eq!(
         platform,
@@ -93,15 +93,25 @@ fn jdk_view_release_needs_a_release_on_every_java_module() {
         java_module("a", Some(11), None),
         java_module("b", Some(17), Some(17)),
     ]);
-    assert_eq!(jdk_view_release(&both), Some(17));
+    assert_eq!(
+        jdk_view_release_across([&both], &mut PlatformCache::default()),
+        Some(17)
+    );
 
     let one_source_only = project(vec![
         java_module("a", Some(17), None),
         java_module("b", None, Some(17)),
     ]);
-    assert_eq!(jdk_view_release(&one_source_only), None);
+    assert_eq!(
+        jdk_view_release_across([&one_source_only], &mut PlatformCache::default()),
+        None
+    );
 
-    assert_eq!(jdk_view_release(&project(Vec::new())), None);
+    let empty = project(Vec::new());
+    assert_eq!(
+        jdk_view_release_across([&empty], &mut PlatformCache::default()),
+        None
+    );
 }
 
 /// javac 8 reads the whole boot class path before the class path, so the

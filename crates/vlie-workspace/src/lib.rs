@@ -52,6 +52,13 @@
 //! | `intern_lazy_into_db` rejects invalid registrations and routes active overlays and replacements through `apply_vfs_changes` | an error path that no source file can reach | REQ-8304 | `tests/it/lazy_text.rs::intern_lazy_into_db_handles_active_overlays_and_rejects_invalid_registration` |
 //! | Temporary source revisions save and restore lazy files without reading disk | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::temporary_sources_preserve_lazy_file_without_loading_from_disk` |
 //! | A concurrent `PropagatedPanic` caused by a stale lazy load cancels cleanly without `J90001` | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::concurrent_propagated_panic_during_stale_lazy_load_cancels_cleanly` |
+//! | Write batches reject non-canonical duplicate paths, refuse overwriting move targets, reject tampered manifests, and spare move conflicts during restore | an error path that no source file can reach | REQ-0648 | `write::tests::restore_spares_move_conflict_even_when_hashes_match_and_normalizes_manifest_paths` |
+//! | Same-batch `Created` followed by `Modified` stays `Created` with the latest text and `Created` followed by `Deleted` leaves no member | incremental recomputation | REQ-8540 | `changes::tests::coalesced_create_then_delete_leaves_no_dangling_file_id_and_merge_clears_regrouped` |
+//! | Referenced build input edits and deletions trigger `BuildInputChanged` and merge conflicts fail cleanly | error path that no source file can reach | REQ-0734 | `git_scope::tests::merge_conflict_and_copy_detection_and_build_inputs_are_handled` |
+//! | Symlinked extension directories are refused in trusted and untrusted workspaces and non-regular archive paths are rejected | error path that no source file can reach | REQ-1459 | `extensions::tests::symlinked_extensions_dir_and_subdir_are_refused` |
+//! | Rule directory `CurDir` entries normalize cleanly and deduplicate | configuration, project-model or command-line parsing | REQ-1433 | `rules::tests::curdir_and_plain_rule_dir_entries_deduplicate` |
+//! | Unchanged `apply_language_versions` calls do not invalidate HIGH durability queries | incremental recomputation | REQ-3311 | `config::tests::diagnostics_config_is_medium_and_language_versions_is_high_durability` |
+//! | Compilationless Kotlin source roots in synced modules retain the configured Kotlin compiler version | configuration, project-model or command-line parsing | REQ-3311 | `bootstrap::model::version_tests::synced_module_with_compilationless_kotlin_root_sets_kotlin_compiler` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -108,8 +115,7 @@ pub use extensions::{
     collect_extensions, read_extension_config, read_source_file, skipped_extensions_notice,
 };
 pub use interner::{
-    ContentInterner, InternedFile, InternerKey, InternerPartition, PartitionStats,
-    SessionRetention, TenantId,
+    ContentInterner, InternerPartition, PartitionStats, SessionRetention, TenantId,
 };
 pub use lint_listing::{LintListing, ListedCode, ListedSet, lint_listing};
 pub use working_set::{RootModules, WorkingSet};
@@ -121,8 +127,7 @@ pub use placement::{
     place_arrivals, reconcile_membership, with_temporary_sources,
 };
 pub use ref_overlay::{
-    RefOverlayReport, SharedWorkingFile, WorkingTreeSnapshot, bootstrap_ref_overlay,
-    bootstrap_ref_overlay_from_delta,
+    RefOverlayReport, WorkingTreeSnapshot, bootstrap_ref_overlay, bootstrap_ref_overlay_from_delta,
 };
 pub use rules::{
     CollectedRuleFiles, DiscoveredRuleFile, RefusedRuleFile, RuleOrigin, collect_rule_files,

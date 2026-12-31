@@ -106,6 +106,12 @@ impl Vfs {
         ids
     }
 
+    /// Look up a file by a path already in the canonical form
+    /// [`Self::canonical_path`] returns, without calling into the filesystem.
+    pub fn lookup_canonical(&self, canonical: &Path) -> Option<FileId> {
+        self.held(canonical)
+    }
+
     /// The file held at `canonical`, a path already in the form
     /// [`Self::canonical_path`] gives, which [`Self::lookup`] would ask the
     /// file system for again.

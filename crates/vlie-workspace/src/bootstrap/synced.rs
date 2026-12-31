@@ -25,29 +25,15 @@ pub(super) fn synced_modules(
     let descriptor_root = workspace_root
         .canonicalize()
         .unwrap_or_else(|_| workspace_root.to_path_buf());
-    let host = detected_compiler();
+    let mut platform_cache = PlatformCache::default();
+    let mut archive_cache = ArchiveMetadataCache::default();
+    let host = platform_cache.host_compiler();
     let synced_build = matches!(
         config.build_system.as_deref(),
         Some("maven" | "gradle" | "bazel")
     );
     let host_platform =
         platform_view(None).map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
-    // ADR-0645: `ct.sym` at each release a compilation names, as
-    // `scan_classpath` puts it in the pool.
-    let mut release_views: FxHashMap<(u8, Option<String>), Option<vlie_salsa::PlatformArchive>> =
-        FxHashMap::default();
-    let mut release_view = |release: u8, java_home: Option<&str>| {
-        let key = (release, java_home.map(str::to_owned));
-        release_views
-            .entry(key)
-            .or_insert_with(|| {
-                release_ct_sym(release.into(), java_home).map(|path| vlie_salsa::PlatformArchive {
-                    path,
-                    release: Some(release.into()),
-                })
-            })
-            .clone()
-    };
     let incomplete_compilations = config.incomplete_compilations();
     let failed_nested_builds = config.failed_nested_build_paths();
     let under_failed_nested = |path: &str| {
@@ -106,6 +92,26 @@ pub(super) fn synced_modules(
                     }
                 }
             }
+            let module_dir =
+                vlie_common::join_path(workspace_root, Path::new(m.path.as_deref().unwrap_or("")));
+            let module_args = m
+                .compiler
+                .as_ref()
+                .map_or(&[][..], |c| &c.java_compiler_args);
+            let module_javac_raw = parse_javac(module_args, &module_dir);
+            let comp_javac_raw: Vec<Option<vlie_salsa::JavacOptions>> = derived
+                .iter()
+                .map(|c| {
+                    c.java_compiler_args
+                        .as_deref()
+                        .map(|args| parse_javac(args, &module_dir))
+                })
+                .collect();
+            let comp_index: FxHashMap<&str, usize> = derived
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (c.name.as_str(), i))
+                .collect();
             let mut roots: Vec<ModuleRoot> = Vec::new();
             for r in m.source_roots.iter().filter(|r| r.language.is_some()) {
                 let path = vlie_common::join_path(workspace_root, Path::new(&r.path));
@@ -137,18 +143,21 @@ pub(super) fn synced_modules(
                             .java_release
                             .map(|r| (vlie_common::JavaVersion(r), true))
                             .or(c.java_source.map(|s| (vlie_common::JavaVersion(s), false)));
-                        root.java_preview = c
-                            .java_compiler_args
-                            .as_ref()
-                            .map(|args| vlie_salsa::JavacOptions::parse(args).enable_preview);
+                        root.java_preview = comp_index
+                            .get(c.name.as_str())
+                            .and_then(|&i| comp_javac_raw[i].as_ref())
+                            .map(|opts| opts.enable_preview);
                         // The build's toolchain javac compiles it, whatever
                         // `--release` it reads the platform at.
-                        root.java_compiler = c.java_home.as_deref().and_then(toolchain_compiler);
+                        root.java_compiler = c
+                            .java_home
+                            .as_deref()
+                            .and_then(|home| platform_cache.toolchain_compiler(home));
                         roots.push(root);
                     }
                 }
             }
-            let module_archives = m.module_archives(config);
+            let mut module_archives_cache: Option<Vec<PathBuf>> = None;
             let coordinates = Arc::new(
                 m.dependency_refs
                     .iter()
@@ -165,28 +174,30 @@ pub(super) fn synced_modules(
                     })
                     .collect::<BTreeMap<_, _>>(),
             );
-            let module_dir =
-                vlie_common::join_path(workspace_root, Path::new(m.path.as_deref().unwrap_or("")));
             let compilations: BTreeMap<smol_str::SmolStr, vlie_salsa::Compilation> = derived
                 .iter()
-                .map(|c| {
-                    let args = c
-                        .java_compiler_args
+                .enumerate()
+                .map(|(idx, c)| {
+                    let options = comp_javac_raw[idx]
                         .as_ref()
-                        .or(m.compiler.as_ref().map(|c| &c.java_compiler_args));
-                    let options = args.map(|args| vlie_salsa::JavacOptions::parse(args));
+                        .or_else(|| m.compiler.as_ref().map(|_| &module_javac_raw));
                     let module_path = options
-                        .as_ref()
                         .map(|o| o.module_path.as_slice())
                         .unwrap_or_default();
                     let patches: Arc<[vlie_salsa::PatchArchive]> = options
-                        .as_ref()
                         .map(|o| patch_archives(o, &module_dir))
                         .unwrap_or_default()
                         .into();
-                    let mut archives = module_path_archives(&module_archives, module_path);
+                    let mut archives = if module_path.is_empty() {
+                        Vec::new()
+                    } else {
+                        let module_archives =
+                            module_archives_cache.get_or_insert_with(|| m.module_archives(config));
+                        module_path_archives(module_archives, module_path)
+                    };
+                    let mut seen_archives: FxHashSet<PathBuf> = archives.iter().cloned().collect();
                     for archive in m.compilation_archives(config, c) {
-                        if !archives.contains(&archive) {
+                        if seen_archives.insert(archive.clone()) {
                             archives.push(archive);
                         }
                     }
@@ -220,14 +231,14 @@ pub(super) fn synced_modules(
                             }
                             Arc::new(options)
                         });
-                    let preview = options.as_ref().is_some_and(|o| o.enable_preview);
+                    let preview = options.is_some_and(|o| o.enable_preview);
                     let platform = java_compilation_platform(
                         m,
                         c,
                         preview,
                         host,
                         host_platform.as_ref(),
-                        &mut release_view,
+                        &mut platform_cache,
                     )
                     .0;
                     let kotlin_platform = kotlin_compilation_platform(
@@ -235,6 +246,7 @@ pub(super) fn synced_modules(
                         c,
                         kotlinc.as_deref().and_then(|o| o.jdk_release),
                         host_platform.as_ref(),
+                        &mut platform_cache,
                     )
                     .0
                     .filter(|kp| Some(kp) != platform.as_ref());
@@ -271,7 +283,7 @@ pub(super) fn synced_modules(
                             name: smol_str::SmolStr::new(name),
                         })
                         .collect();
-                    let explicit_output = options.as_ref().and_then(|o| o.output_dir.as_deref());
+                    let explicit_output = options.and_then(|o| o.output_dir.as_deref());
                     let modeled_output = c.java_output.as_deref().map(Path::new);
                     // Bazel resolves its relative arguments against the execroot, not
                     // the build module's directory. The synced path records that root.
@@ -346,12 +358,8 @@ pub(super) fn synced_modules(
             // with options of its own, none where the model records no
             // arguments, so its compilations keep their own level, compiler
             // and build descriptor.
-            let module_args = m
-                .compiler
-                .as_ref()
-                .map_or(&[][..], |c| &c.java_compiler_args);
             let javac = {
-                let javac = parse_javac(module_args, &module_dir);
+                let javac = module_javac_raw.clone();
                 Some(Arc::new(if all_take_system {
                     toolchain_system(
                         javac,
@@ -373,12 +381,11 @@ pub(super) fn synced_modules(
             let compilation_javac: BTreeMap<smol_str::SmolStr, Arc<vlie_salsa::JavacOptions>> =
                 derived
                     .iter()
-                    .filter_map(|c| {
-                        let own = c.java_compiler_args.as_ref();
-                        let args = own.map_or(module_args, Vec::as_slice);
-                        let mut javac = parse_javac(args, &module_dir);
+                    .zip(comp_javac_raw)
+                    .filter_map(|(c, own_javac)| {
+                        let mut own_options = own_javac.is_some();
+                        let mut javac = own_javac.unwrap_or_else(|| module_javac_raw.clone());
                         let class_path = m.compilation_archives(config, c);
-                        let mut own_options = own.is_some();
                         let modular = gradle
                             && c.source_roots.iter().any(|r| {
                                 overlay_file_exists(
@@ -388,14 +395,20 @@ pub(super) fn synced_modules(
                                 )
                             });
                         if modular && javac.module_path.is_empty() {
-                            javac.module_path = gradle_module_path(&class_path);
+                            javac.module_path = gradle_module_path(&class_path, &mut archive_cache);
                             own_options |= !javac.module_path.is_empty();
                         }
-                        let class_path: Vec<PathBuf> = class_path
-                            .into_iter()
-                            .filter(|entry| !javac.module_path.contains(entry))
-                            .collect();
-                        let missing = missing_manifest_class_path(&class_path);
+                        let class_path: Vec<PathBuf> = if javac.module_path.is_empty() {
+                            class_path
+                        } else {
+                            let mp: FxHashSet<&Path> =
+                                javac.module_path.iter().map(PathBuf::as_path).collect();
+                            class_path
+                                .into_iter()
+                                .filter(|entry| !mp.contains(entry.as_path()))
+                                .collect()
+                        };
+                        let missing = missing_manifest_class_path(&class_path, &mut archive_cache);
                         own_options |= !missing.is_empty();
                         javac.missing_path_elements.extend(missing);
                         if !own_options {
@@ -437,6 +450,10 @@ pub(super) fn synced_modules(
                     kotlin_features: vlie_common::KotlinFeatures::from_compiler_args(
                         &c.kotlin_compiler_args,
                     ),
+                    kotlin_compiler: c
+                        .kotlin_version
+                        .as_deref()
+                        .and_then(vlie_common::KotlinCompilerVersion::of_release),
                     // ADR-0392: the build's own `--enable-preview` decides
                     // whether a preview feature is legal in the module.
                     java_preview: javac.as_ref().is_some_and(|j| j.enable_preview),
@@ -470,6 +487,8 @@ pub(super) fn synced_modules(
                                 name: smol_str::SmolStr::new(name),
                             })
                             .collect();
+                        let mut seen_deps: FxHashSet<vlie_salsa::CompilationId> =
+                            deps.iter().cloned().collect();
                         for item in &c.classpath {
                             if let vlie_project::sync::ClasspathItem::Compilation {
                                 module,
@@ -480,7 +499,7 @@ pub(super) fn synced_modules(
                                     module: smol_str::SmolStr::new(module),
                                     name: smol_str::SmolStr::new(compilation),
                                 };
-                                if !deps.contains(&dep) {
+                                if seen_deps.insert(dep.clone()) {
                                     deps.push(dep);
                                 }
                             }
@@ -493,7 +512,7 @@ pub(super) fn synced_modules(
                                         d.compilation.as_deref().unwrap_or("main"),
                                     ),
                                 };
-                                if !deps.contains(&dep) {
+                                if seen_deps.insert(dep.clone()) {
                                     deps.push(dep);
                                 }
                             }
@@ -504,9 +523,11 @@ pub(super) fn synced_modules(
             // A compilation sees another module's compilation only by an
             // edge of its own, so `main` never sees what only `test` reads.
             let mut compilations = compilations;
+            let own: FxHashSet<smol_str::SmolStr> = compilations.keys().cloned().collect();
             for (name, deps) in &compilation_deps {
-                let own: Vec<_> = compilations.keys().cloned().collect();
                 if let Some(compilation) = compilations.get_mut(name) {
+                    let mut existing: FxHashSet<vlie_salsa::CompilationId> =
+                        compilation.depends_on.iter().cloned().collect();
                     // A dependency on the module's own project is its `main`
                     // (or the named compilation) unless that is this one.
                     let reads = |dep: &&vlie_salsa::CompilationId| {
@@ -514,7 +535,7 @@ pub(super) fn synced_modules(
                             || (dep.name != *name && own.contains(&dep.name))
                     };
                     for dep in deps.iter().filter(reads) {
-                        if !compilation.depends_on.contains(dep) {
+                        if existing.insert(dep.clone()) {
                             compilation.depends_on.push(dep.clone());
                         }
                     }
@@ -534,6 +555,8 @@ pub(super) fn synced_modules(
                         .iter()
                         .map(|d| smol_str::SmolStr::new(&d.id))
                         .collect();
+                    let mut seen_mod_deps: FxHashSet<smol_str::SmolStr> =
+                        deps.iter().cloned().collect();
                     // Compilations (e.g., Gradle `internalClusterTest`) can
                     // depend on another module's compilation via
                     // `ClasspathItem::Compilation` without that module
@@ -541,7 +564,9 @@ pub(super) fn synced_modules(
                     // module-level visibility matches compilation-level edges.
                     for comp_deps in compilation_deps.values() {
                         for dep in comp_deps {
-                            if dep.module != m.id.as_str() && !deps.contains(&dep.module) {
+                            if dep.module != m.id.as_str()
+                                && seen_mod_deps.insert(dep.module.clone())
+                            {
                                 deps.push(dep.module.clone());
                             }
                         }
@@ -552,7 +577,12 @@ pub(super) fn synced_modules(
                 compilations,
                 jar_releases: derived
                     .iter()
-                    .map(|c| (c.name.as_str().into(), jar_release(m, c, host)))
+                    .map(|c| {
+                        (
+                            c.name.as_str().into(),
+                            jar_release(m, c, host, &mut platform_cache),
+                        )
+                    })
                     .collect(),
                 unpinned: derived
                     .iter()

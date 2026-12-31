@@ -5,6 +5,12 @@
 
 use super::*;
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum CachedTreeRead {
+    Include,
+    SkipCached,
+}
+
 /// One additional compilation view of a physical source file (ADR-0437).
 #[derive(Clone)]
 pub(crate) struct FileView {
@@ -104,34 +110,95 @@ impl WorkspaceScan {
     /// gives them to the inputs, so the workspace store can be probed for
     /// them before the scan is applied.
     pub fn read_files(&self) -> Vec<ReadFile> {
-        let read: FxHashMap<&Path, (vlie_salsa::Language, ContentHash)> = self
-            .discovered
-            .iter()
-            .filter_map(|(path, language, read)| match read {
-                Ok(vlie_vfs::DiskRead::Loaded { hash, .. }) => {
-                    Some((path.as_path(), (map_language(*language), *hash)))
+        self.collect_read_files(CachedTreeRead::Include)
+    }
+
+    /// Like [`Self::read_files`], omitting entries whose pre-interned sibling
+    /// entry already holds an in-memory `ItemTree`.
+    pub(crate) fn uncached_read_files(&self) -> Vec<ReadFile> {
+        self.collect_read_files(CachedTreeRead::SkipCached)
+    }
+
+    fn collect_read_files(&self, mode: CachedTreeRead) -> Vec<ReadFile> {
+        let mut canonical_dirs: FxHashMap<PathBuf, PathBuf> = FxHashMap::default();
+        let mut canonical_of = |path: &Path| -> PathBuf {
+            if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+                if let Some(canon_parent) = canonical_dirs.get(parent) {
+                    canon_parent.join(name)
+                } else {
+                    let canon_parent = Vfs::canonical_path(parent);
+                    let full = canon_parent.join(name);
+                    canonical_dirs.insert(parent.to_path_buf(), canon_parent);
+                    full
                 }
-                _ => None,
-            })
-            .collect();
-        let entry = |path: &Path, compilation: Option<vlie_salsa::CompilationId>| {
-            let (language, content_hash) = *read.get(path)?;
-            Some(ReadFile {
-                path: vlie_common::logical_path(&Vfs::canonical_path(path)),
-                compilation,
-                language,
-                content_hash,
-            })
+            } else {
+                Vfs::canonical_path(path)
+            }
         };
-        let primaries = self
-            .discovered
-            .iter()
-            .filter_map(|(path, _, _)| entry(path, self.path_compilations.get(path).cloned()));
-        let views = self
-            .views
-            .iter()
-            .filter_map(|view| entry(&view.path, Some(view.compilation.clone())));
-        primaries.chain(views).collect()
+        let is_cached = |raw: &Path, canon: &Path| {
+            mode == CachedTreeRead::SkipCached
+                && self
+                    .seeded
+                    .get(raw)
+                    .is_some_and(|seed| seed.interned.has_item_tree(canon))
+        };
+
+        if self.views.is_empty() {
+            return self
+                .discovered
+                .iter()
+                .filter_map(|(path, language, read)| {
+                    let Ok(vlie_vfs::DiskRead::Loaded { hash, .. }) = read else {
+                        return None;
+                    };
+                    let canon = canonical_of(path);
+                    if is_cached(path, &canon) {
+                        return None;
+                    }
+                    Some(ReadFile {
+                        path: vlie_common::logical_path(&canon),
+                        compilation: self.path_compilations.get(path).cloned(),
+                        language: map_language(*language),
+                        content_hash: *hash,
+                    })
+                })
+                .collect();
+        }
+
+        let mut read: FxHashMap<&Path, (PathBuf, vlie_salsa::Language, ContentHash)> =
+            FxHashMap::with_capacity_and_hasher(self.discovered.len(), Default::default());
+        let mut out = Vec::with_capacity(self.discovered.len() + self.views.len());
+        for (path, language, disk) in &self.discovered {
+            let Ok(vlie_vfs::DiskRead::Loaded { hash, .. }) = disk else {
+                continue;
+            };
+            let lang = map_language(*language);
+            let canon = canonical_of(path);
+            if !is_cached(path, &canon) {
+                out.push(ReadFile {
+                    path: vlie_common::logical_path(&canon),
+                    compilation: self.path_compilations.get(path).cloned(),
+                    language: lang,
+                    content_hash: *hash,
+                });
+            }
+            read.insert(path.as_path(), (canon, lang, *hash));
+        }
+        for view in &self.views {
+            let Some((canon, language, content_hash)) = read.get(view.path.as_path()) else {
+                continue;
+            };
+            if is_cached(&view.path, canon) {
+                continue;
+            }
+            out.push(ReadFile {
+                path: vlie_common::logical_path(canon),
+                compilation: Some(view.compilation.clone()),
+                language: *language,
+                content_hash: *content_hash,
+            });
+        }
+        out
     }
 }
 

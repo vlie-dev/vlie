@@ -73,6 +73,7 @@ impl ChangeSummary {
         self.modified.extend(reconciled.modified);
         self.rejected.extend(reconciled.rejected);
         self.arrived = reconciled.arrived;
+        self.regrouped = reconciled.regrouped;
         self.rearranged |= reconciled.rearranged;
         self.unread.extend(reconciled.unread);
     }
@@ -89,13 +90,22 @@ pub struct PendingChanges {
 impl PendingChanges {
     /// Expand `changes` across primary files and secondary compilation views in
     /// `vfs`, determining which files are added or removed relative to `db`.
+    /// Duplicate events for the same physical file keep only the last change.
     pub fn prepare<D: Db>(
         db: &D,
         vfs: &vlie_vfs::Vfs,
         changes: Vec<ValidatedChange>,
     ) -> PendingChanges {
         let mut summary = ChangeSummary::default();
+        if changes.is_empty() {
+            return PendingChanges {
+                vfs_changes: Vec::new(),
+                summary,
+            };
+        }
+        let changes = last_change_per_file(vfs, changes);
         let mut vfs_changes = Vec::with_capacity(changes.len());
+        let mut workspace_members: Option<FxHashSet<FileId>> = None;
 
         for change in changes {
             let durability = map_durability(change.durability);
@@ -103,7 +113,6 @@ impl PendingChanges {
             match change.kind {
                 ChangeKind::Created => {
                     let language = map_language(change.language);
-                    let workspace_files = db.workspace().map(|w| w.files(db).clone());
                     for id in ids {
                         if db.lookup_file(id).is_none() {
                             summary.added.push(id);
@@ -118,10 +127,12 @@ impl PendingChanges {
                                 .decoded_from_disk(change.undecodable.clone()),
                             );
                         } else {
-                            if workspace_files
-                                .as_ref()
-                                .is_some_and(|files| !files.contains(&id))
-                            {
+                            let members = workspace_members.get_or_insert_with(|| {
+                                db.workspace()
+                                    .map(|w| w.files(db).iter().copied().collect())
+                                    .unwrap_or_default()
+                            });
+                            if db.workspace().is_some() && !members.contains(&id) {
                                 summary.added.push(id);
                             }
                             vfs_changes.push(
@@ -133,6 +144,7 @@ impl PendingChanges {
                 }
                 ChangeKind::Modified => {
                     for id in ids {
+                        summary.modified.push(id);
                         vfs_changes.push(
                             VfsChange::modify(id, change.new_content.clone(), durability)
                                 .decoded_from_disk(change.undecodable.clone()),
@@ -253,12 +265,7 @@ fn sync_workspace<D: Db>(
     // Keep the scan's order: when two files declare the same type the
     // earlier one wins (REQ-8540), and the next start must see the order
     // this one does (REQ-9895).
-    for &added in &summary.added {
-        if !files.contains(&added) {
-            let at = layout.position(vfs, &files, added);
-            files.insert(at, added);
-        }
-    }
+    layout.insert_files(vfs, &mut files, &summary.added);
     let updated: Arc<[FileId]> = files.into();
     if updated.as_ref() != workspace.files(db).as_ref() {
         workspace.set_files(db).to(updated);
@@ -310,6 +317,9 @@ pub fn apply_disk_changes<D: Db>(
     vfs: &Vfs,
     changes: Vec<ValidatedChange>,
 ) -> ChangeSummary {
+    if changes.is_empty() {
+        return ChangeSummary::default();
+    }
     let members: FxHashSet<FileId> = db
         .workspace()
         .map(|w| w.files(db).iter().copied().collect())
@@ -378,28 +388,47 @@ fn regroups<D: Db>(
     if keeps_a_copy_out {
         return true;
     }
-    let mut holders: FxHashMap<ContentHash, usize> = FxHashMap::default();
-    for &id in members.iter().filter(|&&id| vfs.file_of(id) == id) {
-        let hash = vfs.content_hash(id);
-        if !hash.is_unknown() {
-            *holders.entry(hash).or_default() += 1;
+    if let &[(file, hash)] = edited {
+        return !hash.is_unknown()
+            && members
+                .iter()
+                .any(|&id| id != file && vfs.file_of(id) == id && vfs.content_hash(id) == hash);
+    }
+    let mut target_hashes: FxHashMap<ContentHash, Option<FileId>> =
+        FxHashMap::with_capacity_and_hasher(edited.len(), Default::default());
+    for &(file, hash) in edited {
+        if hash.is_unknown() {
+            continue;
+        }
+        if let Some(prev) = target_hashes.insert(hash, Some(file))
+            && prev != Some(file)
+        {
+            return true;
         }
     }
-    edited.iter().any(|&(file, hash)| {
-        let own = usize::from(vfs.content_hash(file) == hash);
-        holders.get(&hash).is_some_and(|&held| held > own)
+    members.iter().any(|&id| {
+        vfs.file_of(id) == id
+            && target_hashes
+                .get(&vfs.content_hash(id))
+                .is_some_and(|&editor| editor != Some(id))
     })
 }
 
-/// `changes` with each file's last change only, in the order of each
-/// file's first change.
+/// `changes` collapsed to one effective change per physical file, in the order
+/// of each file's first change. A `Created` followed by `Modified` stays
+/// `Created` with the latest text so a brand-new file is never lost.
 fn last_change_per_file(vfs: &Vfs, changes: Vec<ValidatedChange>) -> Vec<ValidatedChange> {
     let mut at: FxHashMap<FileId, usize> = FxHashMap::default();
     let mut out: Vec<ValidatedChange> = Vec::with_capacity(changes.len());
-    for change in changes {
+    for mut change in changes {
         let file = vfs.file_of(change.file);
         match at.get(&file) {
-            Some(&index) => out[index] = change,
+            Some(&index) => {
+                if out[index].kind == ChangeKind::Created && change.kind == ChangeKind::Modified {
+                    change.kind = ChangeKind::Created;
+                }
+                out[index] = change;
+            }
             None => {
                 at.insert(file, out.len());
                 out.push(change);
@@ -730,5 +759,85 @@ mod tests {
             db.workspace().unwrap().files(&db).as_ref(),
             [primary, secondary]
         );
+    }
+
+    #[test]
+    fn coalesced_create_then_delete_leaves_no_dangling_file_id_and_merge_clears_regrouped() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("Transient.java");
+        std::fs::write(&path, "class Transient {}").unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = vlie_vfs::Vfs::new();
+        let layout = crate::bootstrap_workspace(&mut db, &mut vfs, tmp.path()).layout;
+
+        let new_path = tmp.path().join("Gone.java");
+        let id = vfs.intern_file(new_path.clone(), vlie_vfs::FileLanguage::Java);
+        let logical = vlie_common::logical_path(&new_path);
+        let created = ValidatedChange {
+            file: id,
+            new_content: Arc::from("class Gone {}"),
+            new_hash: vlie_common::ContentHash::of("class Gone {}"),
+            kind: ChangeKind::Created,
+            language: vlie_vfs::FileLanguage::Java,
+            path: logical.clone(),
+            durability: FileDurability::Medium,
+            undecodable: None,
+        };
+        let deleted = ValidatedChange {
+            file: id,
+            new_content: Arc::from(""),
+            new_hash: vlie_common::ContentHash::UNKNOWN,
+            kind: ChangeKind::Deleted,
+            language: vlie_vfs::FileLanguage::Java,
+            path: logical,
+            durability: FileDurability::Medium,
+            undecodable: None,
+        };
+        let summary = apply_validated_changes(&mut db, &mut vfs, &layout, vec![created, deleted]);
+        assert!(summary.added.is_empty(), "{summary:?}");
+        assert!(db.lookup_file(id).is_none());
+        assert!(!db.workspace().unwrap().files(&db).contains(&id));
+
+        // Created followed by Modified in the same batch must stay Created with
+        // the latest text so the brand-new file is not dropped.
+        let new_path2 = tmp.path().join("src/NewThenEdited.java");
+        let id2 = vfs.intern_file(new_path2.clone(), vlie_vfs::FileLanguage::Java);
+        let logical2 = vlie_common::logical_path(&new_path2);
+        let created2 = ValidatedChange {
+            file: id2,
+            new_content: Arc::from("class NewThenEdited { int v = 1; }"),
+            new_hash: vlie_common::ContentHash::of("class NewThenEdited { int v = 1; }"),
+            kind: ChangeKind::Created,
+            language: vlie_vfs::FileLanguage::Java,
+            path: logical2.clone(),
+            durability: FileDurability::Medium,
+            undecodable: None,
+        };
+        let modified2 = ValidatedChange {
+            file: id2,
+            new_content: Arc::from("class NewThenEdited { int v = 2; }"),
+            new_hash: vlie_common::ContentHash::of("class NewThenEdited { int v = 2; }"),
+            kind: ChangeKind::Modified,
+            language: vlie_vfs::FileLanguage::Java,
+            path: logical2,
+            durability: FileDurability::Medium,
+            undecodable: None,
+        };
+        let summary2 =
+            apply_validated_changes(&mut db, &mut vfs, &layout, vec![created2, modified2]);
+        assert_eq!(summary2.added, vec![id2]);
+        assert_eq!(
+            db.lookup_file(id2).unwrap().content(&db).as_ref(),
+            "class NewThenEdited { int v = 2; }"
+        );
+        assert!(db.workspace().unwrap().files(&db).contains(&id2));
+
+        let mut first = ChangeSummary {
+            regrouped: true,
+            ..ChangeSummary::default()
+        };
+        first.merge(ChangeSummary::default());
+        assert!(!first.regrouped);
     }
 }

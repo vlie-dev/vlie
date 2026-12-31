@@ -12,7 +12,11 @@ fn declared_by(poms: &[(&str, &str)], module: &str) -> Vec<(String, String)> {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("pom.xml"), xml).unwrap();
     }
-    let texts = inherited_poms(&tmp.path().join(module), tmp.path());
+    let texts = inherited_poms_cached(
+        &tmp.path().join(module),
+        tmp.path(),
+        &mut PomReadCache::default(),
+    );
     let docs: Vec<roxmltree::Document> = texts
         .iter()
         .filter_map(|xml| roxmltree::Document::parse(xml).ok())
@@ -138,6 +142,9 @@ fn a_pom_that_does_not_parse_is_not_in_the_chain() {
     let head = format!("<parent>{PARENT}</parent><artifactId>sub</artifactId>");
     std::fs::write(sub.join("pom.xml"), pom(&head, &[])).unwrap();
     std::fs::write(tmp.path().join("pom.xml"), "<project").unwrap();
-    assert_eq!(inherited_poms(&sub, tmp.path()), [pom(&head, &[])]);
-    assert!(inherited_poms(tmp.path(), tmp.path()).is_empty());
+    assert_eq!(
+        inherited_poms_cached(&sub, tmp.path(), &mut PomReadCache::default()),
+        [pom(&head, &[])]
+    );
+    assert!(inherited_poms_cached(tmp.path(), tmp.path(), &mut PomReadCache::default()).is_empty());
 }

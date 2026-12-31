@@ -260,10 +260,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         root_modules.insert(*view, Some(compilation.module.clone()));
     }
 
-    let mut by_file: BTreeMap<FileId, vlie_salsa::CompilationId> = db
-        .file_compilations()
-        .map(|fc| fc.by_file(db).clone())
-        .unwrap_or_default();
+    let mut by_file = existing_compilations;
     for (path, id) in &path_compilations {
         if let Some(file_id) = resolve_id(vfs, path) {
             by_file.insert(file_id, id.clone());

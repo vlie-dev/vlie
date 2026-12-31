@@ -28,7 +28,7 @@ pub(super) fn selected_build_system(
         None => {}
     }
     match published.and_then(|model| model.build_system.as_deref()) {
-        Some("maven") if root.join("pom.xml").exists() || has_maven_wrapper(root) => {
+        Some("maven") if root.join("pom.xml").is_file() || has_maven_wrapper(root) => {
             BuildSystem::Maven
         }
         Some("gradle")
@@ -76,17 +76,34 @@ pub(super) fn build_tool_display(
 
 /// The tool the build files at `root` name.
 pub(super) fn detect_build_system(root: &Path) -> BuildSystem {
-    if root.join("build.gradle.kts").exists()
-        || root.join("build.gradle").exists()
-        || root.join("settings.gradle.kts").exists()
-        || root.join("settings.gradle").exists()
+    if root.join("build.gradle.kts").is_file()
+        || root.join("build.gradle").is_file()
+        || root.join("settings.gradle.kts").is_file()
+        || root.join("settings.gradle").is_file()
     {
         BuildSystem::Gradle
-    } else if root.join("pom.xml").exists() {
+    } else if root.join("pom.xml").is_file() {
         BuildSystem::Maven
     } else if has_bazel_workspace_marker(root) {
         BuildSystem::Bazel
     } else {
         BuildSystem::Unknown
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_named_pom_or_build_gradle_is_not_selected_as_build_system() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("pom.xml")).unwrap();
+        std::fs::create_dir(dir.path().join("build.gradle")).unwrap();
+        assert_eq!(detect_build_system(dir.path()), BuildSystem::Unknown);
+        assert_eq!(
+            selected_build_system(dir.path(), None, None),
+            BuildSystem::Unknown
+        );
     }
 }

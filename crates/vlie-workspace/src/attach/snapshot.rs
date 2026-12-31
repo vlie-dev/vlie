@@ -97,7 +97,9 @@ pub(super) fn seeded_discovery_scan(
     mut on_file: impl FnMut(),
 ) -> (WorkspaceScan, usize, usize) {
     let discovered = discover_workspace_with_seeds(target_root, reader, seeds);
-    let crate::bootstrap::DiscoveredWorkspace { mut scan, files } = discovered;
+    let crate::bootstrap::DiscoveredWorkspace {
+        mut scan, files, ..
+    } = discovered;
     let mut target_reader = reader.clone();
     target_reader.set_source_encodings(scan.encodings.iter().cloned());
 
@@ -174,7 +176,10 @@ pub(super) fn capture_scan_template(root: &Path, scan: &WorkspaceScan) -> Option
         || !scan.source_path_files.is_empty()
         || scan.captured.is_some()
         || scan.layout.unread_paths().next().is_some()
-        || scan.discovered.iter().any(|(_, _, read)| read.is_err())
+        || scan
+            .discovered
+            .iter()
+            .any(|(_, _, read)| !matches!(read, Ok(DiskRead::Loaded { .. })))
         || scan.layout.candidate_count() != scan.discovered.len()
     {
         return None;
@@ -189,46 +194,6 @@ pub(super) fn capture_scan_template(root: &Path, scan: &WorkspaceScan) -> Option
         synced: scan.synced,
         layout_header: scan.layout.clone_header(),
     })
-}
-
-pub(super) fn extract_root_tables(
-    resolved: &crate::bootstrap::ResolvedModules,
-) -> (Vec<PathBuf>, Vec<(PathBuf, SourceEncoding)>, Vec<PathBuf>) {
-    let mut walked = FxHashSet::default();
-    let source_roots: Vec<PathBuf> = resolved
-        .modules
-        .iter()
-        .flat_map(|m| m.roots.iter().map(|r| r.path.clone()))
-        .filter(|path| walked.insert(path.clone()))
-        .collect();
-    let mut encoded = FxHashSet::default();
-    let encodings: Vec<(PathBuf, SourceEncoding)> = resolved
-        .modules
-        .iter()
-        .flat_map(|m| {
-            let encoding =
-                SourceEncoding::javac(m.javac.as_ref().and_then(|javac| javac.encoding.as_deref()));
-            m.roots
-                .iter()
-                .map(|r| r.path.clone())
-                .chain(m.source_path_entries().into_iter().cloned())
-                .map(move |path| (path, encoding.clone()))
-        })
-        .filter(|(path, _)| encoded.insert(path.clone()))
-        .collect();
-    let trusted_roots = resolved
-        .modules
-        .iter()
-        .take(resolved.synced_root_count)
-        .flat_map(|m| m.roots.iter().map(|r| r.path.clone()))
-        .chain(
-            resolved
-                .modules
-                .iter()
-                .flat_map(|m| m.source_path_entries().into_iter().cloned()),
-        )
-        .collect();
-    (source_roots, encodings, trusted_roots)
 }
 
 pub(super) fn build_sibling_base(args: SiblingBaseBuild<'_>) -> Arc<SiblingBase> {
@@ -314,13 +279,19 @@ pub(super) fn scan_target_generated(
     target_root: &Path,
     generated_roots_rel: &[PathBuf],
     base_rels: &FxHashSet<&Path>,
-) -> Vec<PathBuf> {
+) -> (Vec<PathBuf>, bool) {
     let mut added = Vec::new();
     let mut unread = Vec::new();
     for rel_dir in generated_roots_rel {
         let dir = vlie_common::join_path(target_root, rel_dir);
-        if !dir.is_dir() {
-            continue;
+        match std::fs::metadata(&dir) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => continue,
+            Err(err) if vlie_vfs::is_confirmed_absent(err.kind()) => continue,
+            Err(_) => {
+                unread.push(dir);
+                continue;
+            }
         }
         let canonical_dir = dir.canonicalize().unwrap_or(dir);
         for (path, _) in walk_source_files(&canonical_dir, &mut unread) {
@@ -331,7 +302,7 @@ pub(super) fn scan_target_generated(
             }
         }
     }
-    added
+    (added, !unread.is_empty())
 }
 
 pub(super) fn copy_keeper_rels(root: &Path, keepers: &FxHashSet<PathBuf>) -> FxHashSet<PathBuf> {

@@ -164,7 +164,7 @@ fn interpolate_build_path(
 fn targets_main_output(dest: &str, main_output: &Path) -> bool {
     let norm_dest = normalize_pom_path(dest);
     let norm_out = normalize_pom_path(&main_output.to_string_lossy());
-    norm_dest == norm_out || norm_dest.to_string_lossy().ends_with("/target/classes")
+    norm_dest == norm_out
 }
 
 enum AntUnzipSource {
@@ -229,7 +229,8 @@ pub(super) fn source_copies(
         if path.is_empty() || path.contains("${") {
             return None;
         }
-        Some(build_dir.parent()?.join(path))
+        let joined = vlie_common::join_path(build_dir.parent()?, Path::new(&path));
+        Some(normalize_pom_path(&joined.to_string_lossy()))
     };
     pre_compile_ant(build)
         .flat_map(|cfg| cfg.children())

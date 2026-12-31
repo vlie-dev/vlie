@@ -22,7 +22,7 @@ impl ProjectConfig {
             return false;
         }
         let path = path.replace('\\', "/");
-        let path = path.trim_start_matches("./").trim_end_matches('/');
+        let path = path.trim_start_matches("./").trim_matches('/');
         path == dir
             || path
                 .strip_prefix(dir)
@@ -183,6 +183,9 @@ fn legacy_unresolved_compilations(config: &ProjectConfig) -> FxHashSet<(String, 
         return affected;
     }
 
+    let by_id: FxHashMap<&str, &super::config::ModuleConfig> =
+        config.modules.iter().map(|m| (m.id.as_str(), m)).collect();
+
     for failed in config.failed_builds.iter().filter(|f| f.unresolved_only) {
         let mut matched_any_module_line = false;
         for line in failed.error.lines() {
@@ -195,11 +198,7 @@ fn legacy_unresolved_compilations(config: &ProjectConfig) -> FxHashSet<(String, 
             };
             let raw_id = raw_id.trim();
             let remapped = remap_nested_module_id(&failed.path, raw_id);
-            let Some(module) = config
-                .modules
-                .iter()
-                .find(|m| m.id == raw_id || m.id == remapped)
-            else {
+            let Some(&module) = by_id.get(raw_id).or_else(|| by_id.get(remapped.as_str())) else {
                 continue;
             };
             matched_any_module_line = true;

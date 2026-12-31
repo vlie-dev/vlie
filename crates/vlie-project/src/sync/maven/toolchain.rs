@@ -160,15 +160,21 @@ impl Toolchains {
 }
 
 /// Whether the JDK version `version` meets the toolchain requirement
-/// `requirement`: a Maven version range contains it, or a plain version equals
-/// it.
+/// `requirement`: a Maven version range contains it, or a plain version
+/// matches its normalized components (treating trailing zeros as equal, as
+/// Maven's `VersionMatcher` does).
 fn version_meets(version: &str, requirement: &str) -> bool {
     super::version::meets(version, requirement, |v| {
-        v.strip_prefix("1.")
+        let mut parts: Vec<u32> = v
+            .strip_prefix("1.")
             .unwrap_or(v)
             .split(['.', '-', '+', '_'])
             .map_while(|part| part.parse().ok())
-            .collect::<Vec<u32>>()
+            .collect();
+        while parts.last() == Some(&0) && parts.len() > 1 {
+            parts.pop();
+        }
+        parts
     })
 }
 
@@ -656,5 +662,17 @@ mod tests {
         assert_eq!(dep.artifact, "tools");
         assert_eq!(dep.path, "/opt/jdk/lib/tools.jar");
         assert_eq!(dep.scope, "compile");
+    }
+
+    #[test]
+    fn version_meets_matches_normalized_minor_and_patch_versions() {
+        assert!(version_meets("21.0", "21"));
+        assert!(version_meets("21.0.0", "21"));
+        assert!(version_meets("1.8", "8"));
+        assert!(!version_meets("21.0.2", "21"));
+        assert!(!version_meets("1.8.0_412", "8"));
+        assert!(version_meets("21.0.2", "[21,22)"));
+        assert!(version_meets("17.0.12", "[17,18)"));
+        assert!(!version_meets("17.0.12", "21"));
     }
 }

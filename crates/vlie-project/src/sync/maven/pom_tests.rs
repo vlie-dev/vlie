@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::pom::conventional_source_roots;
 use super::toolchain::JarArtifact;
 use crate::sync::config::SourceRootConfig;
 
@@ -15,37 +14,6 @@ fn parse_effective_pom_model(
 ) -> Option<(Vec<SourceRootConfig>, Vec<SourceRootConfig>, JavaLevel)> {
     let doc = roxmltree::Document::parse(xml).ok()?;
     parse_project_model(doc.root_element(), module_root)
-}
-
-#[test]
-fn conventional_source_roots_finds_maven_layout() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    std::fs::create_dir_all(tmp.path().join("src/main/java")).unwrap();
-    std::fs::create_dir_all(tmp.path().join("src/test/java")).unwrap();
-
-    let roots = conventional_source_roots(tmp.path(), crate::convention::SourceRootKind::Source);
-    assert_eq!(roots.len(), 1);
-    assert_eq!(roots[0].language.as_deref(), Some("java"));
-    assert_eq!(
-        roots[0].path,
-        tmp.path().join("src/main/java").to_string_lossy()
-    );
-
-    let test_roots = conventional_source_roots(tmp.path(), crate::convention::SourceRootKind::Test);
-    assert_eq!(test_roots.len(), 1);
-    assert_eq!(test_roots[0].kind, "test");
-    assert_eq!(
-        test_roots[0].path,
-        tmp.path().join("src/test/java").to_string_lossy()
-    );
-}
-
-#[test]
-fn conventional_source_roots_empty_when_no_layout_present() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    assert!(
-        conventional_source_roots(tmp.path(), crate::convention::SourceRootKind::Source).is_empty()
-    );
 }
 
 /// `find_maven` must return an absolute path: every Maven invocation runs

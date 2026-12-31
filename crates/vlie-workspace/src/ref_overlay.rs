@@ -29,17 +29,17 @@ use crate::git_scope::{GitFallback, GitRefDelta, GitScope};
 /// A disk-backed working-tree file whose text and shared artifacts can be
 /// reused zero-copy by a read-only ref overlay.
 #[derive(Clone)]
-pub struct SharedWorkingFile {
+pub(crate) struct SharedWorkingFile {
     /// Decoded UTF-8 text shared via `Arc<str>`.
-    pub content: Arc<str>,
+    pub(crate) content: Arc<str>,
     /// Content hash of `content`.
-    pub hash: ContentHash,
+    pub(crate) hash: ContentHash,
     /// Undecodable byte record produced when decoding with `encoding`.
-    pub undecodable: Option<Arc<Undecodable>>,
+    pub(crate) undecodable: Option<Arc<Undecodable>>,
     /// Source encoding that decoded `content`.
-    pub encoding: SourceEncoding,
+    pub(crate) encoding: SourceEncoding,
     /// Optional shared-content handle (reusing in-memory item trees and filters).
-    pub shared: Option<vlie_salsa::SharedContent>,
+    pub(crate) shared: Option<vlie_salsa::SharedContent>,
 }
 
 /// Snapshot of disk-backed working-tree source files, excluding any file with
@@ -51,8 +51,9 @@ pub struct WorkingTreeSnapshot {
 
 impl WorkingTreeSnapshot {
     /// Capture disk-backed source files from an already-loaded workspace `db`
-    /// and `vfs`. Files with active editor overlays or stale on-disk metadata
-    /// (as detected by [`vlie_vfs::scan_known_files`]) are skipped so unsaved
+    /// and `vfs`. Files with active editor overlays, unloaded lazy texts, or
+    /// stale on-disk content (as detected by [`vlie_vfs::scan_known_files`],
+    /// including same-timestamp edits per `REQ-0766`) are skipped so unsaved
     /// buffers and outdated retained-session texts never leak into a ref
     /// overlay.
     #[must_use]
@@ -61,15 +62,18 @@ impl WorkingTreeSnapshot {
             return Self::default();
         };
         let scan_snapshot = vfs.snapshot_for_scanner();
-        let stale: FxHashSet<PathBuf> = vlie_vfs::scan_known_files(&scan_snapshot)
+        let scan = vlie_vfs::scan_known_files_with_errors(&scan_snapshot);
+        let stale: FxHashSet<PathBuf> = scan
+            .events
             .into_iter()
             .map(|event| event.path)
+            .chain(scan.unread)
             .collect();
         let reader = vfs.disk_reader();
         let mut files = FxHashMap::default();
         for &file_id in workspace.files(db).iter() {
             let primary = vfs.file_of(file_id);
-            if vfs.has_overlay(primary) {
+            if vfs.has_overlay(primary) || !vfs.has_loaded_text(primary) {
                 continue;
             }
             let path = vfs.file_path(primary).to_path_buf();
@@ -97,25 +101,11 @@ impl WorkingTreeSnapshot {
     pub(crate) fn get(&self, path: &Path) -> Option<&SharedWorkingFile> {
         self.files.get(path)
     }
-
-    /// Number of disk-backed files captured in this snapshot.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.files.len()
-    }
-
-    /// Whether this snapshot contains no files.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.files.is_empty()
-    }
 }
 
 /// Outcome of loading a read-only Git ref overlay into a fresh `Vfs` and `Db`.
 #[derive(Debug, Clone)]
 pub struct RefOverlayReport {
-    /// Resolved commit object id for the requested ref.
-    pub commit: String,
     /// Standard bootstrap report for the ref overlay view.
     pub bootstrap: BootstrapReport,
     /// Unchanged files whose text was shared directly from the working tree
@@ -232,7 +222,6 @@ pub fn bootstrap_ref_overlay_from_delta<D: Db>(
     discovered.scan.discovered = entries;
     let bootstrap = apply_workspace_scan(db, vfs, discovered.scan);
     RefOverlayReport {
-        commit: delta.commit,
         bootstrap,
         shared_files,
         blob_files,

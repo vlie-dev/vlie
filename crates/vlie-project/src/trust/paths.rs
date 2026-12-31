@@ -66,14 +66,14 @@ pub(super) fn resolve_trust_file(
             workspace: workspace.path.clone(),
         });
     }
-    let (resolved_dir, _) = canonicalize_longest_ancestor(&abs_dir)?;
+    let resolved_dir = canonicalize_longest_ancestor_path(&abs_dir)?;
     if path_starts_with(&resolved_dir, &workspace.path, workspace.case_insensitive) {
         return Err(TrustError::ConfigInsideWorkspace {
             config_path: resolved_dir.join(TRUST_FILE_NAME),
             workspace: workspace.path.clone(),
         });
     }
-    let (resolved_file, _) = canonicalize_longest_ancestor(&abs_file)?;
+    let resolved_file = canonicalize_longest_ancestor_path(&abs_file)?;
     if path_starts_with(&resolved_file, &workspace.path, workspace.case_insensitive) {
         return Err(TrustError::ConfigInsideWorkspace {
             config_path: resolved_file,
@@ -91,32 +91,69 @@ fn make_absolute(path: &Path) -> Result<PathBuf, std::io::Error> {
     }
 }
 
-/// Canonicalize the longest existing ancestor of `abs_path`, strip any Windows
-/// verbatim prefix, and lexically re-attach any non-existent trailing segments.
+/// Canonicalize the longest existing ancestor of `abs_path`, following even
+/// dangling symbolic links so a dangling link into a workspace cannot bypass
+/// containment checks, and return the resolved path along with whether its
+/// volume is case-insensitive.
 fn canonicalize_longest_ancestor(abs_path: &Path) -> Result<(PathBuf, bool), std::io::Error> {
+    let (canonical, missing) = resolve_longest_existing(abs_path)?;
+    let case_insensitive = is_case_insensitive_volume(&canonical);
+    let mut resolved = strip_verbatim_prefix(&canonical);
+    resolved.extend(missing.into_iter().rev());
+    Ok((resolved, case_insensitive))
+}
+
+/// Like [`canonicalize_longest_ancestor`], skipping the volume case-sensitivity
+/// probe when the caller already knows it.
+fn canonicalize_longest_ancestor_path(abs_path: &Path) -> Result<PathBuf, std::io::Error> {
+    let (canonical, missing) = resolve_longest_existing(abs_path)?;
+    let mut resolved = strip_verbatim_prefix(&canonical);
+    resolved.extend(missing.into_iter().rev());
+    Ok(resolved)
+}
+
+fn resolve_longest_existing(
+    abs_path: &Path,
+) -> Result<(PathBuf, Vec<std::ffi::OsString>), std::io::Error> {
+    const MAX_SYMLINK_HOPS: usize = 40;
     // Let the filesystem resolve links before any following `..`. Collapsing
     // them first can check a different directory from the one we open.
-    let mut current = abs_path;
-    let mut missing = Vec::new();
+    let mut current = abs_path.to_path_buf();
+    let mut missing: Vec<std::ffi::OsString> = Vec::new();
+    let mut hops = 0usize;
     loop {
-        match fs::canonicalize(current) {
-            Ok(canonical) => {
-                let case_insensitive = is_case_insensitive_volume(&canonical);
-                let mut resolved = strip_verbatim_prefix(&canonical);
-                resolved.extend(missing.into_iter().rev());
-                return Ok((resolved, case_insensitive));
-            }
+        match fs::canonicalize(&current) {
+            Ok(canonical) => return Ok((canonical, missing)),
             Err(error) => {
                 // Only plain, missing names can be appended safely. An
                 // unresolved parent component has no known destination.
                 if error.kind() != std::io::ErrorKind::NotFound {
                     return Err(error);
                 }
+                if fs::symlink_metadata(&current).is_ok_and(|meta| meta.file_type().is_symlink()) {
+                    hops += 1;
+                    if hops > MAX_SYMLINK_HOPS {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "symbolic link depth exceeded",
+                        ));
+                    }
+                    let target = fs::read_link(&current)?;
+                    let next = if target.is_absolute() {
+                        target
+                    } else if let Some(parent) = current.parent() {
+                        vlie_common::join_path(parent, &target)
+                    } else {
+                        target
+                    };
+                    current = next;
+                    continue;
+                }
                 let (Some(name), Some(parent)) = (current.file_name(), current.parent()) else {
                     return Err(error);
                 };
-                missing.push(name);
-                current = parent;
+                missing.push(name.to_os_string());
+                current = parent.to_path_buf();
             }
         }
     }

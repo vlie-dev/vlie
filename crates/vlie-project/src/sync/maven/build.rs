@@ -16,7 +16,7 @@ use super::super::nested::nested_build_roots;
 use super::super::options::{BuildTool, SyncError, SyncOptions};
 use super::super::{ensure_workspace_trusted, tool};
 use super::compiler::JavaLevel;
-use super::pom::{ReactorProject, reactor_member};
+use super::pom::{ReactorIndex, ReactorProject};
 use super::reactor::{PomModule, reactor_poms};
 use super::recovery::{RecoveredClasspaths, reactor_plugin_coordinates, uses_reactor_plugin};
 use super::toolchain::{HostJdk, LocalRepository, Toolchains};
@@ -80,6 +80,7 @@ pub(super) fn compile_processors(
     let (mvn, root, options) = (local.mvn, local.root, local.options);
     let mut archives = FxHashMap::default();
     let reactor_plugin_coords = reactor_plugin_coordinates(reactor);
+    let reactor_index = ReactorIndex::new(reactor);
     let mut states: Vec<ProcessorRun> = reactor
         .iter()
         .enumerate()
@@ -94,6 +95,7 @@ pub(super) fn compile_processors(
                     level,
                     entries.as_deref(),
                     reactor,
+                    &reactor_index,
                     local.evaluated_path(),
                     &mut archives,
                 )
@@ -125,17 +127,32 @@ pub(super) fn compile_processors(
         .map(|(index, _)| index)
         .collect();
     let poms = reactor_poms(root);
+    let mut poms_by_dir: FxHashMap<&Path, Vec<PathBuf>> = FxHashMap::default();
+    for m in &poms {
+        poms_by_dir
+            .entry(m.dir.as_path())
+            .or_default()
+            .push(m.pom.clone());
+    }
+    let rebuild_processors = options.build || options.resync;
     let unbuilt: Vec<usize> = processing
         .iter()
         .copied()
         .filter(|&index| {
+            if rebuild_processors {
+                return true;
+            }
             let project = &reactor[index];
-            let listed: Vec<PathBuf> = poms
-                .iter()
-                .filter(|m| m.dir == project.dir)
-                .map(|m| m.pom.clone())
-                .collect();
-            !built_since_last_change(&project.dir, &project.build_dir, &project.roots, &listed)
+            let listed = poms_by_dir
+                .get(project.dir.as_path())
+                .map_or(&[][..], Vec::as_slice);
+            !built_since_last_change(
+                &project.dir,
+                &project.build_dir,
+                &project.roots,
+                listed,
+                None,
+            )
         })
         .collect();
     if !options.build && unbuilt.is_empty() {
@@ -176,7 +193,10 @@ pub(super) fn compile_processors(
             .map(|&index| {
                 reactor[index].dir.strip_prefix(root).map_or_else(
                     |_| ".".into(),
-                    |d| d.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"),
+                    |d| {
+                        let s = d.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+                        if s.is_empty() { ".".into() } else { s }
+                    },
                 )
             })
             .collect();
@@ -257,6 +277,7 @@ pub(super) fn runs_processor_in_reactor(
     level: &JavaLevel,
     classpath: Option<&[String]>,
     reactor: &[ReactorProject],
+    reactor_index: &ReactorIndex<'_>,
     repository: Option<&Path>,
     archives: &mut FxHashMap<String, bool>,
 ) -> bool {
@@ -285,7 +306,7 @@ pub(super) fn runs_processor_in_reactor(
     }
     let reactor_has_source_processor = reactor.iter().any(|p| p.declares_source_processor);
     classpath.into_iter().flatten().any(|entry| {
-        if let Some((sibling, _)) = reactor_member(reactor, Path::new(entry), repository)
+        if let Some((sibling, _)) = reactor_index.lookup(reactor, Path::new(entry), repository)
             && (reactor[sibling].declares_source_processor
                 || (reactor_has_source_processor && reactor[sibling].shaded_or_plugin))
         {
@@ -350,6 +371,7 @@ fn built_since_last_change(
     build_dir: &Path,
     roots: &[SourceRootConfig],
     other_inputs: &[PathBuf],
+    shared_newest: Option<std::time::SystemTime>,
 ) -> bool {
     let resolved_build_dir = super::super::build_inputs::resolved(build_dir);
     let mut inputs: Vec<PathBuf> = roots
@@ -358,9 +380,14 @@ fn built_since_last_change(
         .filter(|p| {
             !p.starts_with(build_dir)
                 && !super::super::build_inputs::resolved(p).starts_with(&resolved_build_dir)
+                && !other_inputs.iter().any(|other| p.starts_with(other))
         })
         .collect();
-    if inputs.is_empty() {
+    if inputs.is_empty()
+        && !other_inputs
+            .iter()
+            .any(|other| dir.join("src").starts_with(other))
+    {
         inputs.push(dir.join("src"));
     }
     let Some(newest_input) = std::iter::once(dir.join("pom.xml"))
@@ -368,6 +395,7 @@ fn built_since_last_change(
         .chain(inputs)
         .chain(other_inputs.iter().cloned())
         .filter_map(|p| newest_modified(&p))
+        .chain(shared_newest)
         .max()
     else {
         return false;
@@ -418,12 +446,12 @@ pub(super) fn model_lifecycle(root: &Path) -> ModelLifecycle {
         return ModelLifecycle::Generate;
     }
     // An aggregator's POM, the root's included, configures the modules below
-    // it, so it is an input of each.
-    let shared: Vec<PathBuf> = reactor
+    // it, so it is an input of each. Compute their max mtime once across all modules.
+    let shared_newest = reactor
         .iter()
         .filter(|m| m.aggregator || m.path == ".")
-        .map(|m| m.pom.clone())
-        .collect();
+        .filter_map(|m| newest_modified(&m.pom))
+        .max();
     let compiled: Vec<&PomModule> = reactor.iter().filter(|m| single || !m.aggregator).collect();
     let built = !compiled.is_empty()
         && compiled.iter().all(|module| {
@@ -434,14 +462,11 @@ pub(super) fn model_lifecycle(root: &Path) -> ModelLifecycle {
                 .and_then(|m| m.build_dir.clone())
                 .or_else(|| single.then(|| module.dir.join("target")));
             let roots = known.map_or(&[][..], |m| &m.roots);
-            let mut others = shared.clone();
-            // A reactor may list a POM file of any name.
-            others.push(module.pom.clone());
-            // Generators read inputs beside the source roots, such as
-            // `.proto` files and templates.
-            others.push(module.dir.join("src"));
+            // A reactor may list a POM file of any name, and generators read
+            // inputs beside the source roots (`.proto` files, templates).
+            let others = [module.pom.clone(), module.dir.join("src")];
             build_dir.is_some_and(|build_dir| {
-                built_since_last_change(&module.dir, &build_dir, roots, &others)
+                built_since_last_change(&module.dir, &build_dir, roots, &others, shared_newest)
             })
         });
     if !built {
@@ -550,12 +575,35 @@ fn newest_modified(path: &Path) -> Option<std::time::SystemTime> {
     if !meta.is_dir() {
         return Some(own);
     }
-    std::fs::read_dir(path)
-        .ok()?
-        .filter_map(Result::ok)
-        .filter_map(|entry| newest_modified(&entry.path()))
-        .chain(std::iter::once(own))
-        .max()
+    let mut max_time = own;
+    let mut visited: rustc_hash::FxHashSet<PathBuf> = rustc_hash::FxHashSet::default();
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        visited.insert(canon);
+    }
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let child = entry.path();
+            let Ok(child_meta) = std::fs::metadata(&child) else {
+                continue;
+            };
+            if let Ok(t) = child_meta.modified() {
+                max_time = max_time.max(t);
+            }
+            if child_meta.is_dir() {
+                let Ok(canon) = std::fs::canonicalize(&child) else {
+                    continue;
+                };
+                if visited.insert(canon) {
+                    stack.push(child);
+                }
+            }
+        }
+    }
+    Some(max_time)
 }
 
 pub(in crate::sync) fn package_modules(
@@ -619,6 +667,35 @@ mod tests {
                 seconds: 12.34,
             }),
             "Maven build phase: ran test-compile (failed) then compile (succeeded), 12.3 s"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn newest_modified_does_not_recurse_on_cyclic_directory_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("src");
+        let linked_target = dir.path().join("external");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(&linked_target).unwrap();
+        std::fs::write(sub.join("A.java"), "class A {}").unwrap();
+        std::os::unix::fs::symlink(&sub, sub.join("loop")).unwrap();
+        std::os::unix::fs::symlink(&linked_target, sub.join("linked")).unwrap();
+
+        let before = newest_modified(&sub).unwrap();
+        let future = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        let ext_file = linked_target.join("B.java");
+        std::fs::write(&ext_file, "class B {}").unwrap();
+        let f = std::fs::File::options()
+            .write(true)
+            .open(&ext_file)
+            .unwrap();
+        f.set_modified(future).unwrap();
+
+        let after = newest_modified(&sub).unwrap();
+        assert!(
+            after > before,
+            "non-cyclic symlinked source directory must still be walked: before={before:?} after={after:?}"
         );
     }
 }

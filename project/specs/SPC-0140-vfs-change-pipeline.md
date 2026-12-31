@@ -190,7 +190,8 @@ from persisted per-file indexes (`SPC-0175`) inspect `path`,
   (`UnknownHash`), and already-disconnected senders
   (`DisconnectedPipeline`, tracked via `DiskSender::is_disconnected`).
   `vlie_workspace::DiskTextLoader` adapts `DiskTextSource` to
-  `vlie_salsa::TextLoader`, and `vlie_workspace::intern_lazy_into_db`
+  `vlie_salsa::TextLoader`, `vlie_workspace::lazy_text_loader` builds
+  one from `Vfs::text_source`, and `vlie_workspace::intern_lazy_into_db`
   validates the sender and installs a file and its secondary compilation
   views through `vlie_salsa::apply_vfs_changes`, sharing one `LazyText`
   slot (or installing overlay text eagerly at `LOW` durability when an
@@ -617,8 +618,8 @@ excluded files do not leak into Salsa as false diagnostics:
   or a file's metadata, which changes results though no file joined or
   left; `ChangeSummary::changed_membership` is true for an addition, a
   removal or a rearrangement.
-  `apply_validated_changes(db, vfs, roots, changes)` runs both steps in
-  one call for a caller with no main loop to keep responsive.
+  `apply_watch_changes(db, vfs, roots, changes)` runs both steps in one
+  call for a caller with no main loop to keep responsive.
 - **Placement ahead of discovery (`place_arrivals(db, vfs, arrived)`,
   `crates/vlie-workspace/src/placement.rs`)**: For a caller that
   discovers off its main loop but must reflect a new file in every
@@ -951,8 +952,10 @@ transaction staging requires the working-tree snapshot (`SPC-0750`).
   `git cat-file --batch` call.
 - `WorkingTreeSnapshot::from_workspace` captures disk-backed `Arc<str>`
   texts and `SharedContent` handles from an already-loaded working-tree
-  workspace while excluding files with active editor overlays and files
-  that `vlie_vfs::scan_known_files` reports as stale on disk.
+  workspace while excluding files with active editor overlays, unloaded
+  lazy entries, unreadable or non-regular paths, and files whose on-disk
+  metadata or content within the racy mtime window diverges from the
+  retained VFS state.
 - Unchanged files share their decoded `Arc<str>` (and `SharedContent`
   handle when present) with the working tree without re-reading disk;
   files changed at the ref or deleted in the working tree decode the
