@@ -592,3 +592,37 @@ fn bootstrap_and_classpath_singletons_carry_high_durability() {
         }
     }
 }
+
+#[test]
+fn a_resolved_archive_replaced_before_authorized_open_is_unreadable() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("dependency.jar");
+    std::fs::write(&path, "archive").unwrap();
+    assert!(vlie_project::compute_jar_hash(&path).is_ok());
+    std::fs::remove_file(&path).unwrap();
+    let error = open_resolved_archive(&path).unwrap_err();
+    let vlie_project::UnresolvedArchive::Unreadable {
+        path: reported,
+        reason,
+    } = error
+    else {
+        panic!("expected an unreadable archive warning");
+    };
+    assert_eq!(reported, path);
+    assert!(!reason.is_empty());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let classes = directory.path().join("classes");
+        std::fs::create_dir(&classes).unwrap();
+        std::fs::set_permissions(&classes, std::fs::Permissions::from_mode(0o111)).unwrap();
+        let opened = open_resolved_archive(&classes);
+        std::fs::set_permissions(&classes, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            matches!(opened, Ok(None)),
+            "class directory classification needs search permission"
+        );
+    }
+}

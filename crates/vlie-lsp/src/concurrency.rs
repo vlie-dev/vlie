@@ -154,12 +154,16 @@ where
     fn notify(&mut self, notification: AnyNotification) -> ControlFlow<async_lsp::Result<()>> {
         if notification.method == "$/cancelRequest" {
             if !notification.params.is_object() {
-                tracing::warn!("ignored malformed $/cancelRequest; supply an object with a request ID");
+                tracing::warn!(
+                    "ignored malformed $/cancelRequest; supply an object with a request ID"
+                );
                 return ControlFlow::Continue(());
             }
             match serde_json::from_value::<CancelParams>(notification.params) {
                 Ok(params) => self.ongoing.cancel(&params.id),
-                Err(error) => tracing::warn!(%error, "ignored malformed $/cancelRequest; supply a request ID"),
+                Err(error) => {
+                    tracing::warn!(%error, "ignored malformed $/cancelRequest; supply a request ID");
+                }
             }
             return ControlFlow::Continue(());
         }
@@ -210,7 +214,10 @@ mod tests {
         let mut live = Vec::new();
         for id in 0..1_000 {
             let (handle, registration) = AbortHandle::new_pair();
-            live.push((ongoing.track(async_lsp::RequestId::Number(id), handle), registration));
+            live.push((
+                ongoing.track(async_lsp::RequestId::Number(id), handle),
+                registration,
+            ));
         }
         assert_eq!(ongoing.0.lock().len(), 1_000);
         let (first, registration) = live.pop().unwrap();
@@ -244,13 +251,22 @@ mod tests {
         });
         wire.initialize().await;
         wire.send_request(1, "test/wait", json!(null)).await;
-        tokio::time::timeout(Duration::from_secs(10), waiting).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .unwrap()
+            .unwrap();
         wire.send_request(1, "test/ping", json!(null)).await;
         let duplicate = wire.response(1).await;
-        assert_eq!(duplicate["error"]["code"], json!(async_lsp::ErrorCode::INVALID_REQUEST.0));
+        assert_eq!(
+            duplicate["error"]["code"],
+            json!(async_lsp::ErrorCode::INVALID_REQUEST.0)
+        );
         wire.notify("$/cancelRequest", json!({"id": 1})).await;
         let original = wire.response(1).await;
-        assert_eq!(original["error"]["code"], json!(async_lsp::ErrorCode::REQUEST_CANCELLED.0));
+        assert_eq!(
+            original["error"]["code"],
+            json!(async_lsp::ErrorCode::REQUEST_CANCELLED.0)
+        );
         wire.send_request(1, "test/ping", json!(null)).await;
         assert_eq!(wire.response(1).await["result"], json!("ping"));
     }
@@ -268,18 +284,29 @@ mod tests {
                 .request::<PingRequest, _>(|_, _| std::future::ready(Ok(json!("ping"))));
         });
         wire.initialize().await;
-        wire.send(json!({"jsonrpc": "2.0", "id": "1", "method": "test/wait"})).await;
+        wire.send(json!({"jsonrpc": "2.0", "id": "1", "method": "test/wait"}))
+            .await;
         wire.send_request(1, "test/wait", Value::Null).await;
         wire.notify("$/cancelRequest", json!(["1"])).await;
+        wire.notify("$/cancelRequest", json!({})).await;
+        wire.notify("$/cancelRequest", json!({"id": true})).await;
+        wire.notify("$/cancelRequest", json!({"id": "missing"}))
+            .await;
         wire.notify("$/cancelRequest", json!({"id": 1})).await;
         let cancelled = wire.response(1).await;
-        assert_eq!(cancelled["error"]["code"], async_lsp::ErrorCode::REQUEST_CANCELLED.0);
+        assert_eq!(
+            cancelled["error"]["code"],
+            async_lsp::ErrorCode::REQUEST_CANCELLED.0
+        );
         wire.send_request(2, "test/ping", Value::Null).await;
         assert_eq!(wire.response(2).await["result"], "ping");
         assert!(!wire.seen().iter().any(|message| message["id"] == "1"));
         wire.notify("$/cancelRequest", json!({"id": "1"})).await;
         let cancelled = wire.until(|message| message["id"] == "1").await;
-        assert_eq!(cancelled["error"]["code"], async_lsp::ErrorCode::REQUEST_CANCELLED.0);
+        assert_eq!(
+            cancelled["error"]["code"],
+            async_lsp::ErrorCode::REQUEST_CANCELLED.0
+        );
     }
 
     /// REQ-1299, REQ-1300: many concurrent in-flight requests (more than

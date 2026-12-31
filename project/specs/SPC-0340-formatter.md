@@ -2,7 +2,7 @@
 id: SPC-0340
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-9972,
@@ -65,11 +65,13 @@ ordering, `vlie-service` wrappers, `vlie fmt` CLI behavior, and
 
 ## Boundary
 
-In a confined daemon worker, the formatter checks each resolved file
-before reading it for editing and before writing it. Configuration
-discovery, owning-project discovery, and `.editorconfig` traversal stop
-at the attached workspace root. Confined workers refuse
-`--changed-since` because it executes Git (`SPC-0755`).
+In a confined daemon worker, the formatter reads each resolved file for
+editing through `Vfs::read_for_edit`, which authorizes the opened file
+handle under the workspace grant (SPC-0140). The formatter checks the
+resolved path before writing it. Configuration discovery, owning-project
+discovery, and `.editorconfig` traversal stop at the attached workspace
+root. Confined workers refuse `--changed-since` because it executes Git
+(`SPC-0755`).
 
 - **Strictly outside Salsa (`SPC-0110`)**: `crates/vlie-formatter`
   depends only on `vlie-common`, `vlie-parser`, `rowan`, `rustc-hash`,

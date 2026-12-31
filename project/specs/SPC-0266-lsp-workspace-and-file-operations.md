@@ -136,19 +136,19 @@ configuration across a daemon restart (SPC-0755).
   pull. Changes received during registration coalesce into the first
   pull. Rejection or a five-second timeout is logged and proceeds with
   the pull; later configuration changes never register again. The first
-  folder setting a key wins;
-  unknown keys and wrong-typed values are ignored. A configuration
-  response must return one section per requested item in request order,
-  including null for an unavailable section. A response of a different
-  length is logged and leaves the current settings in force. Project settings in
-  `.vlie.toml` govern analysis. The server loads the nearest
-  `.vlie.toml` found upward from each workspace folder as named by the
-  client, falling back to the user configuration when no ancestor file
-  exists. Each file takes its diagnostic configuration from the deepest
-  workspace folder containing its canonical path, using workspace order
-  to break ties and falling back to the first folder for files outside
-  all folders (`REQ-9944`). Language versions, extensions and analysis
-  settings come from the first folder.
+  folder setting a key wins; unknown keys and wrong-typed values are
+  ignored. A configuration response must return one section per
+  requested item in request order, including null for an unavailable
+  section. A response of a different length is logged and leaves the
+  current settings in force. Project settings in `.vlie.toml` govern
+  analysis. The server loads the nearest `.vlie.toml` found upward from
+  each workspace folder as named by the client, falling back to the user
+  configuration when no ancestor file exists. Each file takes its
+  diagnostic configuration from the deepest workspace folder containing
+  its canonical path, using workspace order to break ties and falling
+  back to the first folder for files outside all folders (`REQ-9944`).
+  Language versions, extensions and analysis settings come from the
+  first folder.
 - **Live configuration and extension-config reload (`REQ-9950`)**: A
   watched `.vlie.toml` change reloads each workspace folder whose
   ancestor chain reaches that file with no nearer configuration. A
@@ -186,13 +186,13 @@ configuration across a daemon restart (SPC-0755).
   layout lookup share a warning for an ignored workspace `[daemon]`
   table, once per configuration file until the file or table is removed.
   Checking for removed configurations reads their paths outside the
-  notice mutex and clears only the generation observed before the
-  check, leaving any replacement notice active.
-  A malformed selected configuration is shown once per configuration
-  file via `window/showMessage`, including when several folders share
-  it. Defaults apply to the affected folders and a successful load
-  clears the notice. When client trust is unspecified, the server checks
-  the first folder’s per-user trust decision each second in a background
+  notice mutex and clears only the generation observed before the check,
+  leaving any replacement notice active. A malformed selected
+  configuration is shown once per configuration file via
+  `window/showMessage`, including when several folders share it.
+  Defaults apply to the affected folders and a successful load clears
+  the notice. When client trust is unspecified, the server checks the
+  first folder’s per-user trust decision each second in a background
   task, waking the main loop only when the installed extension trust
   differs. A changed decision reloads extensions in place, refreshes
   configuration watchers and diagnostics, and warns once per folder and
@@ -386,14 +386,14 @@ configuration across a daemon restart (SPC-0755).
   indexing uses the same VFS batch validator, including exclusions, size
   limits, decoding and unread-path recording, and preserves overlays
   held by any attached editor. The replay restores compilation
-  membership lost during indexing as needed, and checks for input changes
-  before canceling snapshots. A disk
-  batch records unread file or directory paths in the layout and logs
-  the read failure, so discovery can retry them. A finite command that
-  refreshes that workspace reports an error if verification or discovery
-  cannot read a source file or directory for a reason other than
-  confirmed absence. The next refresh discovers an incomplete layout
-  again (`SPC-0140`, `SPC-0755`).
+  membership lost during indexing as needed, and checks for input
+  changes before canceling snapshots. A disk batch records unread file
+  or directory paths in the layout and logs the read failure, so
+  discovery can retry them. A finite command that refreshes that
+  workspace reports an error if verification or discovery cannot read a
+  source file or directory for a reason other than confirmed absence.
+  The next refresh discovers an incomplete layout again (`SPC-0140`,
+  `SPC-0755`).
 
 ### File operations (`REQ-9865`–`REQ-9869`)
 

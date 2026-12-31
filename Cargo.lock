@@ -4643,6 +4643,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "rayon",
  "rowan",
+ "rustix",
  "serde",
  "serde_json",
  "smol_str",
@@ -5274,7 +5275,6 @@ dependencies = [
  "vlie-wasm",
  "walkdir",
  "wat",
- "windows-sys 0.61.2",
  "zip",
 ]
 

@@ -2,7 +2,7 @@
 id: SPC-0740
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-5870,
@@ -559,14 +559,20 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
   archive hashes as a whole file, and a class directory hashes each
   `.class` relative path and content hash in sorted order. On Unix, the
   file hash registry may reuse a settled stamp of size, modification
-  time, device, inode, and status-change time, taken before hashing. A
-  file changed within the preceding second is hashed again until its
-  change time settles. Other platforms hash each entry on verification.
-  The content identity keeps the same key on a rewrite of the same
-  entries and changes when entry bytes change. `load_class_stub_through`
-  passes `path_str` (the entry path inside the archive, such as
-  `java/lang/String.class` or `META-INF/versions/17/Foo.class`) as the
-  second half of the stub key.
+  time, device, inode, and status-change time, taken from the opened
+  file before hashing. The fallback whole-file hash uses that same
+  opened file. Request-derived workspace archive fingerprints use
+  `ContentHash::of_authorized_classpath_entry_cached`, which uses
+  authorized file and directory handles and shares the hash registry.
+  Both readers use the same class-directory walk: an unreadable
+  directory is skipped, while a failure to open or hash a listed class
+  file is returned. A file changed within the preceding second is hashed
+  again until its change time settles. Other platforms hash each entry
+  on verification. The content identity keeps the same key on a rewrite
+  of the same entries and changes when entry bytes change.
+  `load_class_stub_through` passes `path_str` (the entry path inside the
+  archive, such as `java/lang/String.class` or
+  `META-INF/versions/17/Foo.class`) as the second half of the stub key.
 - **Maintenance helpers.** `disk_cache::invalidate_stale_cache` prunes
   obsolete archives. `library_cache_status`, `clear_library_cache`, and
   `compact_library_cache` delegate explicit maintenance of the shared

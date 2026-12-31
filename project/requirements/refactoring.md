@@ -147,6 +147,7 @@ moves must project cross-language JVM names consistently.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/write.rs,
+  crates/vlie-workspace/tests/confined_writer.rs,
   crates/vlie-workspace/tests/it/write.rs]
 
 When any part of applying a Starlark script's edits is refused or fails,
@@ -162,7 +163,8 @@ broken, uncompilable state.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/it/write.rs,
+- tests: [crates/vlie-workspace/tests/confined_writer.rs,
+  crates/vlie-workspace/tests/it/write.rs,
   crates/vlied/src/transaction.rs, crates/vlied/tests/it/script.rs]
 
 Vlie MUST refuse to write any file whose contents on disk changed after
@@ -339,7 +341,8 @@ preview a proposed change.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/it/write.rs]
+- tests: [crates/vlie-workspace/tests/confined_writer.rs,
+  crates/vlie-workspace/tests/it/write.rs]
 
 Vlie MUST refuse a script or refactoring transaction that attempts to
 create a file at a path that already exists on disk.

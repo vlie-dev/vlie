@@ -88,8 +88,9 @@ pub use kotlin_project_structure::{
 
 /// JAR reading and class indexing.
 pub use jar::{
-    JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar, manifest_class_path,
-    open_archive,
+    JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar,
+    is_multi_release_jar_file, manifest_class_path, manifest_class_path_from_file, open_archive,
+    open_archive_file,
 };
 pub use nullability::is_null_unmarked_fqn;
 pub use prefetch::{Prefetch, prefetch_archives};

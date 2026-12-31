@@ -93,9 +93,7 @@ fn extract(root: &Path, document: &LibraryDocument) -> Option<PathBuf> {
         }
     }
     let destination = directory.join(relative.file_name()?);
-    if std::fs::symlink_metadata(&destination)
-        .is_ok_and(|metadata| !metadata.is_file())
-    {
+    if std::fs::symlink_metadata(&destination).is_ok_and(|metadata| !metadata.is_file()) {
         return None;
     }
     if copy_matches(&destination, document.text.as_bytes()) {

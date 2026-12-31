@@ -213,19 +213,31 @@ fn declared_forms_pass_unchanged() {
 fn flat_document_symbols_use_the_document_symbol_capability() {
     let capabilities = json!({
         "textDocument": {"documentSymbol": {
-            "symbolKind": {"valueSet": [26]}, "tagSupport": {"valueSet": [1]}
+            "symbolKind": {"valueSet": [26, 19]}, "tagSupport": {"valueSet": [1]}
         }},
         "workspace": {"symbol": {"symbolKind": {"valueSet": [5]}}}
     });
-    let value = json!([{"name": "T", "kind": 26, "deprecated": true,
-        "location": {"uri": "file:///A.java", "range": {}}}]);
-    let document = filtered(Some(capabilities.clone()), "textDocument/documentSymbol", value.clone());
+    let value = json!([
+        {"name": "T", "kind": 26, "deprecated": true,
+            "location": {"uri": "file:///A.java", "range": {}}},
+        {"name": "Singleton", "kind": 19, "tags": [1],
+            "location": {"uri": "file:///Singleton.kt", "range": {}}}
+    ]);
+    let document = filtered(
+        Some(capabilities.clone()),
+        "textDocument/documentSymbol",
+        value.clone(),
+    );
     assert_eq!(document[0]["kind"], 26);
     assert_eq!(document[0]["tags"], json!([1]));
     assert!(document[0].get("deprecated").is_none());
+    assert_eq!(document[1]["kind"], 19);
+    assert_eq!(document[1]["tags"], json!([1]));
     let workspace = filtered(Some(capabilities), "workspace/symbol", value);
     assert_eq!(workspace[0]["kind"], 5);
     assert!(workspace[0].get("tags").is_none());
+    assert_eq!(workspace[1]["kind"], 5);
+    assert!(workspace[1].get("tags").is_none());
 }
 
 #[test]
@@ -235,7 +247,11 @@ fn resolved_actions_filter_diagnostics_and_preference_like_offered_actions() {
     }}});
     let action = json!({"title": "fix", "isPreferred": true, "data": 1,
         "diagnostics": [{"message": {"kind": "markdown", "value": "text"}, "tags": [1]}]});
-    let offered = filtered(Some(capabilities.clone()), "textDocument/codeAction", json!([action.clone()]));
+    let offered = filtered(
+        Some(capabilities.clone()),
+        "textDocument/codeAction",
+        json!([action]),
+    );
     let resolved = filtered(Some(capabilities), "codeAction/resolve", action);
     assert_eq!(resolved, offered[0]);
     assert_eq!(resolved["diagnostics"][0], json!({"message": "text"}));
@@ -246,7 +262,8 @@ fn resolved_actions_filter_diagnostics_and_preference_like_offered_actions() {
 fn dynamic_registration_is_scoped_to_the_actual_feature_path() {
     let negotiated = Negotiated::of(&json!({"textDocument.hover": {"dynamicRegistration": true}}));
     assert!(!negotiated.registers_dynamically(&["textDocument", "hover"]));
-    let negotiated = Negotiated::of(&json!({"textDocument": {"hover": {"dynamicRegistration": true}}}));
+    let negotiated =
+        Negotiated::of(&json!({"textDocument": {"hover": {"dynamicRegistration": true}}}));
     assert!(negotiated.registers_dynamically(&["textDocument", "hover"]));
 }
 
@@ -256,7 +273,11 @@ fn kind_fallback_stays_in_a_restricted_client_value_set() {
         "documentSymbol": {"symbolKind": {"valueSet": [5]}},
         "completion": {"completionItemKind": {"valueSet": [1]}}
     }});
-    let symbols = filtered(Some(caps.clone()), "textDocument/documentSymbol", json!([{"kind": 6}]));
+    let symbols = filtered(
+        Some(caps.clone()),
+        "textDocument/documentSymbol",
+        json!([{"kind": 6}]),
+    );
     assert_eq!(symbols[0]["kind"], 5);
     let completion = filtered(Some(caps), "textDocument/completion", json!([{"kind": 2}]));
     assert_eq!(completion[0]["kind"], 1);
@@ -274,11 +295,18 @@ fn completion_item_edit_modes_and_optional_fields_follow_declared_support() {
         "insertTextModeSupport": {"valueSet": [2]}, "preselectSupport": true,
         "commitCharactersSupport": true
     }}}});
-    assert_eq!(filtered(Some(caps), "completionItem/resolve", item.clone()), item);
+    assert_eq!(
+        filtered(Some(caps), "completionItem/resolve", item.clone()),
+        item
+    );
     let caps = json!({"textDocument": {"completion": {"completionItem": {
         "insertTextModeSupport": {"valueSet": [1]}
     }}}});
-    assert!(filtered(Some(caps), "completionItem/resolve", item).get("insertTextMode").is_none());
+    assert!(
+        filtered(Some(caps), "completionItem/resolve", item)
+            .get("insertTextMode")
+            .is_none()
+    );
 }
 
 #[test]
@@ -288,14 +316,38 @@ fn preferred_plaintext_markup_removes_commonmark_syntax() {
         "signatureHelp": {"signatureInformation": {"documentationFormat": ["plaintext", "markdown"]}},
         "completion": {"completionItem": {"documentationFormat": ["plaintext", "markdown"]}}
     }});
-    let markup = json!({"kind": "markdown", "value": "**name** `value`"});
-    let expected = json!({"kind": "plaintext", "value": "name value"});
-    let hover = filtered(Some(caps.clone()), "textDocument/hover", json!({"contents": markup.clone()}));
-    assert_eq!(hover["contents"], expected);
-    let item = filtered(Some(caps.clone()), "completionItem/resolve", json!({"documentation": markup.clone()}));
-    assert_eq!(item["documentation"], expected);
-    let help = filtered(Some(caps), "textDocument/signatureHelp", json!({"signatures": [{"documentation": markup}]}));
-    assert_eq!(help["signatures"][0]["documentation"], expected);
+    for (markdown, plain) in [
+        ("**name** `value`", "name value"),
+        (
+            "```java\npublic int count()\n```\n\nReturns the [`count`](file:///Count.java).",
+            "public int count()\n\nReturns the count.",
+        ),
+        (
+            "```kotlin\nfun count(): Int\n```\n\nReturns the [`count`](file:///Count.kt).",
+            "fun count(): Int\n\nReturns the count.",
+        ),
+    ] {
+        let markup = json!({"kind": "markdown", "value": markdown});
+        let expected = json!({"kind": "plaintext", "value": plain});
+        let hover = filtered(
+            Some(caps.clone()),
+            "textDocument/hover",
+            json!({"contents": markup}),
+        );
+        assert_eq!(hover["contents"], expected);
+        let item = filtered(
+            Some(caps.clone()),
+            "completionItem/resolve",
+            json!({"documentation": markup}),
+        );
+        assert_eq!(item["documentation"], expected);
+        let help = filtered(
+            Some(caps.clone()),
+            "textDocument/signatureHelp",
+            json!({"signatures": [{"documentation": markup}]}),
+        );
+        assert_eq!(help["signatures"][0]["documentation"], expected);
+    }
 }
 
 #[test]
@@ -307,7 +359,10 @@ fn large_numeric_capability_sets_keep_distinct_supported_choices() {
     operations.extend(["unknown", "create", "rename"]);
     filter.set_client(json!({"textDocument": {"documentSymbol": {"symbolKind": {"valueSet": kinds}}},
         "workspace": {"workspaceEdit": {"documentChanges": true, "resourceOperations": operations}}}));
-    assert_eq!(filter.value_set(&["textDocument", "documentSymbol", "symbolKind"]), Some([Value::from(26), Value::from(5)].as_slice()));
+    assert_eq!(
+        filter.value_set(&["textDocument", "documentSymbol", "symbolKind"]),
+        Some([Value::from(26), Value::from(5)].as_slice())
+    );
     assert_eq!(filter.negotiated().resource_operations.len(), 2);
     assert!(filter.negotiated().takes_resource_operation("rename"));
     assert!(filter.negotiated().takes_resource_operation("create"));

@@ -134,8 +134,6 @@ impl ExclusionSet {
         }
         self.is_excluded_with_type(&inside, true)
     }
-
-
 }
 
 impl Default for ExclusionSet {

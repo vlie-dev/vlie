@@ -2,7 +2,7 @@
 id: SPC-0330
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-5869,
@@ -1015,7 +1015,10 @@ a name that isn't bundled is refused there with a message that names
 workspace. Bundled scripts, inline text, and files from elsewhere run
 without trust. A `.star` file is read as an entry file is: it has to be
 a regular file of at most `MAX_SOURCE_BYTES`, and never more than that
-is read (`REQ-8813`).
+is read (`REQ-8813`). Source, configuration and configuration-import
+reads use the common filesystem boundary (SPC-0140). Size and type
+checks use the opened file, and archive imports read the authorized
+archive handle.
 
 The bundled script `deprecated-callers`
 (`extensions/deprecated-callers/`) lists the callers of every method and

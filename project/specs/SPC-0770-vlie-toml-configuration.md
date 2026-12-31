@@ -99,9 +99,9 @@ check, fmt, doctor, and the language server report a warning
 (`REQ-3316`). The language server shares the notice across root
 configuration loading, per-document formatting and import layout lookup,
 once per configuration file while the table is present. Reading the file
-without the table or observing its removal clears the notice.
-Removal checks preserve a fresh notice installed concurrently for a
-replacement file (SPC-0266).
+without the table or observing its removal clears the notice. Removal
+checks preserve a fresh notice installed concurrently for a replacement
+file (SPC-0266).
 
 ## Boundary
 

@@ -125,15 +125,22 @@ fn folders_of(
     let argument = match arguments {
         [] => return Ok(state.roots.clone()),
         [argument] => argument,
-        _ => return Err(ResponseError::new(ErrorCode::INVALID_PARAMS, "expected at most one document URI")),
+        _ => {
+            return Err(ResponseError::new(
+                ErrorCode::INVALID_PARAMS,
+                "expected at most one document URI",
+            ));
+        }
     };
     let path = argument
         .as_str()
         .and_then(|uri| crate::uri::to_path(&Uri::from(uri)))
-        .ok_or_else(|| ResponseError::new(
-            ErrorCode::INVALID_PARAMS,
-            "the command's document must be a file URI",
-        ))?;
+        .ok_or_else(|| {
+            ResponseError::new(
+                ErrorCode::INVALID_PARAMS,
+                "the command's document must be a file URI",
+            )
+        })?;
     Ok(crate::workspace::folder_holding(&state.roots, &path)
         .into_iter()
         .collect())
@@ -278,8 +285,17 @@ mod tests {
             vec![json!("https://example.invalid/Document.java")],
             vec![json!("file:///workspace/A.java"), json!("extra")],
         ] {
-            assert_eq!(sync(&mut state, &arguments).await.unwrap_err().code, ErrorCode::INVALID_PARAMS);
-            assert_eq!(open_build_file(&mut state, &arguments).await.unwrap_err().code, ErrorCode::INVALID_PARAMS);
+            assert_eq!(
+                sync(&mut state, &arguments).await.unwrap_err().code,
+                ErrorCode::INVALID_PARAMS
+            );
+            assert_eq!(
+                open_build_file(&mut state, &arguments)
+                    .await
+                    .unwrap_err()
+                    .code,
+                ErrorCode::INVALID_PARAMS
+            );
         }
         assert_eq!(folders_of(&state, &[]).unwrap(), state.roots);
     }

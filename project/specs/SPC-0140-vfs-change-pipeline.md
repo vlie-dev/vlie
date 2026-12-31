@@ -2,7 +2,7 @@
 id: SPC-0140
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-8875,
@@ -100,19 +100,35 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]);
 ## Behaviour
 
 A confined daemon worker receives only daemon-side paths (`SPC-0755`).
-The common filesystem scope checks the canonical target immediately
-before `DiskReader` or `read_bytes` opens a regular file and before
-`Vfs::read_for_edit` reads a file for editing. A read may use the
-workspace or a granted library directory; an edit must remain within the
-workspace. Symlink targets outside the scope return a filesystem error.
-The watcher operates on the native filesystem paths. The VFS stores
-native canonical paths, while `SourceFile::path` uses slash-separated
-logical paths from `vlie_common::logical_path`. Whether one is below a
-root is decided on that text (`vlie_common::below_logical_root`), as a
-native path reads `/` after a Windows verbatim prefix as part of a name.
-Transaction boundaries use `vlie_common::path_from_logical` to recover
-native paths before filesystem resolution or VFS interning; on Windows,
-this restores the backslashes required by verbatim paths.
+The common filesystem scope holds open directory handles for the
+daemon-validated canonical workspace and read-only library grants.
+`DiskReader`, `read_bytes`, and `Vfs::read_for_edit` consume regular
+file handles opened relative to these grants. A read may use the
+workspace or a granted library directory; an edit read must use the
+workspace. The common boundary walks each path component without
+following symbolic links or Windows reparse points, rejects parent
+traversal, and checks the requested type on the opened handle. Grant and
+intermediate directory handles require search or traverse permission. A
+directory is opened with read rights when its entries are listed or its
+metadata is flushed; a pinned grant can be reopened for that access
+without resolving its name again. Unix opens use nonblocking mode so a
+substituted FIFO cannot stall the reader. Windows file opens also verify
+that the handle names a disk file, excluding named pipes and devices. A
+successful handle identifies the opened object even if the name is
+removed and recreated. A Windows filesystem can retain a delete-pending
+name until the last handle closes, in which case recreation fails until
+that handle closes. File creation uses an authorized parent handle.
+Opening for writing preserves existing contents, and exclusive creation
+refuses an existing target. Standalone opens use ordinary path
+resolution and still check the opened type. The watcher operates on the
+native filesystem paths. The VFS stores native canonical paths, while
+`SourceFile::path` uses slash-separated logical paths from
+`vlie_common::logical_path`. Whether one is below a root is decided on
+that text (`vlie_common::below_logical_root`), as a native path reads
+`/` after a Windows verbatim prefix as part of a name. Transaction
+boundaries use `vlie_common::path_from_logical` to recover native paths
+before filesystem resolution or VFS interning; on Windows, this restores
+the backslashes required by verbatim paths.
 
 ### Content sources and multi-compilation views
 
@@ -155,21 +171,22 @@ this restores the backslashes required by verbatim paths.
   live-path index in `Vfs` supports exact and component subtree
   selection via `files_at_or_under`, yielding each physical file once
   without walking unrelated members. Directory-event validation uses
-  this index, and `file_count` takes its length in constant time. It excludes tombstones without
-  overlays and includes files restored by an overlay or disk reload.
-  `Vfs::notify_disk_change` emits a `ChangeEvent::Disk` without mutating
-  VFS deletion state; deletion state transitions and duplicate-deletion
-  deduplication occur at a single boundary
-  (`Vfs::validate_disk_events` / `Vfs::apply_disk_stage`, shared by
-  `ChangePipeline`, LSP disk reports, and post-index rereads). Recreating a deleted file with
-  identical bytes reuses its `FileId` without false content-hash
-  deduplication (with a `Modified` event on a deleted entry upgraded to
+  this index, and `file_count` takes its length in constant time. It
+  excludes tombstones without overlays and includes files restored by an
+  overlay or disk reload. `Vfs::notify_disk_change` emits a
+  `ChangeEvent::Disk` without mutating VFS deletion state; deletion
+  state transitions and duplicate-deletion deduplication occur at a
+  single boundary (`Vfs::validate_disk_events` /
+  `Vfs::apply_disk_stage`, shared by `ChangePipeline`, LSP disk reports,
+  and post-index rereads). Recreating a deleted file with identical
+  bytes reuses its `FileId` without false content-hash deduplication
+  (with a `Modified` event on a deleted entry upgraded to
   `ChangeKind::Created`).
 - **Max file size**: `Vfs` defaults to `DEFAULT_MAX_FILE_SIZE = 16 MiB`
-  (`FileContent::TooLarge`). The reader checks the opened file and limits
-  the read to the configured size plus one byte, so a file that grows
-  during the read cannot bypass the limit. An oversized installed file
-  has an unknown hash and no recorded modification time.
+  (`FileContent::TooLarge`). The reader checks the opened file and
+  limits the read to the configured size plus one byte, so a file that
+  grows during the read cannot bypass the limit. An oversized installed
+  file has an unknown hash and no recorded modification time.
 
 ### Lazy text loading
 
@@ -305,10 +322,9 @@ a file under no registered root, and every Kotlin file decode as UTF-8
 - For **editable sources**, `Vfs::read_for_edit` applies the registered
   decoder and requires the decoded text to encode back to the original
   bytes. It rejects non-regular files, binary files, unsupported
-  encodings and lossy input.
-  `EditableSource::encode` preserves the byte order and any byte order
-  mark, then checks that decoding the new bytes reproduces the edited
-  text before `vlie fmt` writes them.
+  encodings and lossy input. `EditableSource::encode` preserves the byte
+  order and any byte order mark, then checks that decoding the new bytes
+  reproduces the edited text before `vlie fmt` writes them.
 
 ### Change pipeline
 
@@ -334,13 +350,13 @@ flowchart LR
   for an unregistered identity. `Clear` removes it and reads the file
   again, because disk events for it were ignored meanwhile, yielding a
   `Modified` change with the disk's text and the file's source-root
-  durability, or a `Deleted`
-  change when the file is gone or over the size limit. A disk event for
-  a file whose overlay was set through the sender alone is therefore
-  ignored like any other overlaid file's (`REQ-1085`). Disk events enter
-  a bounded channel of `DISK_EVENT_CHANNEL_CAPACITY` (10 000) through
-  `DiskSender::send`, a `try_send` whose every drop on a full channel
-  increments one counter shared by all clones of the sender, which
+  durability, or a `Deleted` change when the file is gone or over the
+  size limit. A disk event for a file whose overlay was set through the
+  sender alone is therefore ignored like any other overlaid file's
+  (`REQ-1085`). Disk events enter a bounded channel of
+  `DISK_EVENT_CHANNEL_CAPACITY` (10 000) through `DiskSender::send`, a
+  `try_send` whose every drop on a full channel increments one counter
+  shared by all clones of the sender, which
   `PipelineMetrics::events_dropped_backpressure` reads. Each overlay
   send also puts a wake marker on the disk channel, which is never
   counted as an event or a drop, so a pipeline waiting on disk events
@@ -409,18 +425,18 @@ flowchart LR
   forwarding predicate selects the accepted events. The polling fallback
   preserves registration modes. `NativeWatcher::watch_children` watches
   a directory non-recursively, reporting the directory itself for
-  recovery. On a notify error or a notify rescan flag, the watcher
-  sends a `Created` event for
-  each watched root, watched parent directory, or explicitly watched
-  file, so a receiver rescans that directory or rereads that file.
+  recovery. On a notify error or a notify rescan flag, the watcher sends
+  a `Created` event for each watched root, watched parent directory, or
+  explicitly watched file, so a receiver rescans that directory or
+  rereads that file.
 - **Disk validation (`crates/vlie-vfs/src/validate.rs`)**: The pipeline
   and the language server validate disk events by one rule, in two
   steps. `DiskStage::read(reader, events)` does all of a batch's disk
   work with a `DiskReader` and no `Vfs`, so it runs on any thread: it
   canonicalizes each path, walks each created directory and reads each
   candidate file once, including a non-source file the VFS may hold
-  because an editor opened it. A directory replacing a file produces
-  a staged non-regular-file error.
+  because an editor opened it. A directory replacing a file produces a
+  staged non-regular-file error.
   `Vfs::apply_disk_stage(stage, durability)` then reads nothing: it
   expands each staged event to the files it names, coalesces the result
   to one event per file, drops every event for a file an editor overlay
@@ -535,11 +551,11 @@ excluded files do not leak into Salsa as false diagnostics:
   entries, on the `Vfs` as trusted roots (`Vfs::set_trusted_roots`), and
   `DiskReader` admits a path under one of them, and never prunes a
   directory that holds or lies under one, so a disk event or a rescan
-  admits what bootstrap admitted. Trusted roots use ordered path
-  lookups for descendants and ancestor probes for containment. Root
-  durability and Java encoding registers use ancestor-keyed lookups,
-  starting with the deepest matching root. Cloned readers keep the root
-  registrations they captured.
+  admits what bootstrap admitted. Trusted roots use ordered path lookups
+  for descendants and ancestor probes for containment. Root durability
+  and Java encoding registers use ancestor-keyed lookups, starting with
+  the deepest matching root. Cloned readers keep the root registrations
+  they captured.
 - `ExclusionSet::prunes_dir` answers whether a walk may skip a whole
   directory: an excluded directory that can't hold a generated-source
   directory. Both exclusion entry points give build configuration

@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-8875,
@@ -79,14 +79,19 @@ spans as specified in SPC-0140.
 
 For a confined attachment (`SPC-0755`), project model loading supplies
 canonical daemon-side paths for discovery and classpath scanning.
-Manifest classpath traversal skips entries outside the filesystem grants
-and reports the refused path. Starlark source-file reads check the same
-filesystem scope before opening a file. Model-relative source roots,
-module directories, and attached generated-root paths join onto the
-workspace root via `vlie_common::join_path`, which delegates to native
-`Path::join` on ordinary roots (preserving symlink parent traversal) and
-joins relative components with native separators under Windows verbatim
-(`\\?\`) roots.
+Manifest classpath traversal opens an archive through the common
+filesystem scope and parses the manifest from that same handle. It skips
+entries outside the grants and reports refused paths. Request-derived
+processor archives, patch archives, generated-class fingerprints,
+declared modules, and Kotlin metadata archive reads use authorized
+handles. Archive repair reads the same opened file. Starlark source and
+configuration reads and directory enumeration use authorized handles
+(SPC-0140), with size and type checks on the opened files.
+Model-relative source roots, module directories, and attached
+generated-root paths join onto the workspace root via
+`vlie_common::join_path`, which delegates to native `Path::join` on
+ordinary roots (preserving symlink parent traversal) and joins relative
+components with native separators under Windows verbatim (`\\?\`) roots.
 
 `vlie-workspace` sits as the bridge layer above `vlie-vfs`,
 `vlie-salsa`, and `vlie-project` so `vlie-vfs` and `vlie-salsa` remain
@@ -544,10 +549,13 @@ compiled root:
   options receive `--system` from that compilation's own toolchain JDK
   when targeting Java 9 or later against a non-workspace toolchain
   (REQ-9985), and resolve relative `-processorpath` entries against the
-  owning build module's directory (`module_dir`). Bootstrap resolves
-  build descriptors against the canonical workspace root when available
-  and records unpinned Maven and Gradle compilers separately from the
-  JDK used to read class files.
+  owning build module's directory (`module_dir`). Missing processor
+  archives are omitted; refused and unreadable processor entries also
+  produce warnings. A resolved dependency whose authorized open fails is
+  reported as an unreadable archive. Bootstrap resolves build
+  descriptors against the canonical workspace root when available and
+  records unpinned Maven and Gradle compilers separately from the JDK
+  used to read class files.
 - **Gradle module-path inference (REQ-6962)**: Mirrors Gradle 7+
   `JavaCompile`'s default `modularity.inferModulePath` behavior, which
   Gradle does not expose in task compiler arguments (Maven builds are

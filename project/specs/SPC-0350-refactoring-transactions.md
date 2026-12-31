@@ -2,7 +2,7 @@
 id: SPC-0350
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-31
 states:
   [
     REQ-1435,
@@ -539,7 +539,12 @@ accepts owned filesystem operations in a `WriteBatch`:
 
 `write_batch`, `restore`, and `discard` serialize against each other
 within a workspace using an exclusive OS lock at
-`.vlie/transactions/.lock`.
+`.vlie/transactions/.lock`. In a confined worker, the lock, backup,
+manifest, and source files open through the common workspace grant
+(SPC-0140). Directory creation, enumeration, rename, and removal use
+directory handles. A missing target is created relative to an authorized
+parent with exclusive creation for a new file. Preflight observations do
+not authorize subsequent opens or mutations.
 
 #### Pre-flight refusals
 
@@ -550,7 +555,9 @@ the entire batch (changing nothing on disk) when:
 - an unfinished transaction run exists under `.vlie/transactions/`
   (`WriteError::UnfinishedRun`, naming `restore` and `discard`);
 - any touched path is a symbolic link (`WriteError::Symlink`, naming the
-  link's target);
+  link's target in a standalone process); a confined worker also refuses
+  linked path components and Windows reparse points as filesystem
+  errors;
 - operations in the batch conflict with each other (duplicate targets,
   moving or replacing a deleted file, or colliding destinations:
   `WriteError::InvalidBatch`);
@@ -671,11 +678,18 @@ Dirty status is queried through `vlie_workspace::write::git_dirty_files`
    upon opening, creates parent directories needed by creates and moves,
    moves files, and deletes files last. On Unix, flushes every touched
    directory including newly created directories and their pre-existing
-   parent directories. On Windows, renames use `MoveFileExW` with
-   `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` and retry
+   parent directories. Confined Unix renames use `renameat` with
+   authorized parent handles. Confined Windows renames use native
+   handle-relative rename information and open the source for
+   write-through. Standalone Windows renames use `MoveFileExW` with
+   `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`. Windows retries
    `ERROR_SHARING_VIOLATION` for up to two seconds.
-4. **Cleanup**: removes `.vlie/transactions/<run>/` on success. If
-   removing `<run>/` fails after edits are already committed, returns
+4. **Cleanup**: removes `.vlie/transactions/<run>/` on success. Within a
+   confined worker, directory-relative removal unlinks special entries
+   and symbolic links without opening their targets. Windows removal
+   opens reparse points themselves for deletion and uses disposition
+   flags that permit deleting read-only backup files. If removing
+   `<run>/` fails after edits are already committed, returns
    `WriteError::CleanupFailed` naming `discard <run>` without rolling
    back the committed edits.
 
@@ -698,8 +712,10 @@ Dirty status is queried through `vlie_workspace::write::git_dirty_files`
   replacement file, partial/edited create, or move whose original source
   was recreated. It removes `<run>/` when `skipped` is empty and
   preserves `<run>/` until `discard(workspace_root, run_id)` when
-  conflicts remain. `list_unfinished_runs(workspace_root)` lists pending
-  run directories.
+  conflicts remain. Recovery validates manifest paths and backup names
+  against the workspace, and reads, restores, and removes through the
+  same filesystem boundary as apply.
+  `list_unfinished_runs(workspace_root)` lists pending run directories.
 
 Every writer preflight resolves each touched path under the canonical
 workspace root, independently of any daemon worker authorization scope.

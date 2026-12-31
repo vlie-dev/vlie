@@ -15,9 +15,7 @@ use crate::encoding::SourceEncoding;
 use crate::exclusion::ExclusionSet;
 use crate::reader::{DiskRead, DiskReader};
 use crate::scanner::{KnownFile, ScanSnapshot};
-use crate::types::{
-    ChangeEvent, ChangeKind, FileContent, FileLanguage, RawFileEvent, VfsEntry,
-};
+use crate::types::{ChangeEvent, ChangeKind, FileContent, FileLanguage, RawFileEvent, VfsEntry};
 
 mod identity;
 
@@ -133,9 +131,11 @@ impl Vfs {
 
     /// Read a file for an edit that will preserve the file's disk encoding.
     pub fn read_for_edit(&self, path: &Path) -> std::io::Result<crate::EditableSource> {
-        vlie_common::filesystem::check_workspace(path)?;
+        use std::io::Read as _;
+        let mut bytes = Vec::new();
+        vlie_common::filesystem::open_workspace_read(path)?.read_to_end(&mut bytes)?;
         let encoding = self.reader.encoding_for(&Self::canonical_path(path));
-        crate::EditableSource::decode(encoding, &crate::read_bytes(path)?)
+        crate::EditableSource::decode(encoding, &bytes)
     }
 
     fn is_live_entry(&self, index: usize, entry: &VfsEntry) -> bool {
@@ -434,7 +434,10 @@ impl Vfs {
     pub fn load_file(&mut self, file: FileId) -> std::io::Result<()> {
         let file = self.file_of(file);
         if !self.contains_file(file) {
-            return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "file id is not registered in the VFS"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "file id is not registered in the VFS",
+            ));
         }
         let path = self.id_to_path[file.index() as usize].clone();
         let read = self.disk_reader().read(&path)?;
@@ -443,7 +446,9 @@ impl Vfs {
     }
 
     fn contains_file(&self, file: FileId) -> bool {
-        self.entries.get(file.index() as usize).is_some_and(Option::is_some)
+        self.entries
+            .get(file.index() as usize)
+            .is_some_and(Option::is_some)
     }
 
     /// A reader with this VFS's file size limit, exclusions, trusted roots

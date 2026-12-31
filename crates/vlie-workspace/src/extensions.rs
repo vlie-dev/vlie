@@ -147,12 +147,9 @@ pub(crate) fn read_entry(dir: &Path, entry: &str) -> Result<String, String> {
 /// The text of the regular file `path`, refusing a symbolic link and a file
 /// over the size cap.
 pub(crate) fn read_regular_file(path: &Path) -> Result<String, String> {
-    let meta = std::fs::symlink_metadata(path)
+    let file = vlie_common::filesystem::open_read_no_follow(path)
         .map_err(|e| format!("can't read {}: {e}", path.display()))?;
-    if !meta.file_type().is_file() {
-        return Err(format!("{} isn't a regular file", path.display()));
-    }
-    read_source_file(path)
+    read_source_handle(path, file)
 }
 
 /// The text of the Starlark source `path` names, following a symbolic link.
@@ -163,16 +160,20 @@ pub(crate) fn read_regular_file(path: &Path) -> Result<String, String> {
 /// Says why the path can't be read, isn't a regular file, isn't UTF-8 or is
 /// larger than [`MAX_SOURCE_BYTES`].
 pub fn read_source_file(path: &Path) -> Result<String, String> {
+    let file = vlie_common::filesystem::open_read(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::InvalidInput {
+            format!("{} isn't a regular file", path.display())
+        } else {
+            format!("can't read {}: {error}", path.display())
+        }
+    })?;
+    read_source_handle(path, file)
+}
+
+fn read_source_handle(path: &Path, file: std::fs::File) -> Result<String, String> {
     let unreadable = |e: std::io::Error| format!("can't read {}: {e}", path.display());
-    // A pipe blocks the open itself, so the kind is checked before it.
-    vlie_common::filesystem::check_read(path).map_err(unreadable)?;
-    if !std::fs::metadata(path).map_err(unreadable)?.is_file() {
-        return Err(format!("{} isn't a regular file", path.display()));
-    }
     let mut text = String::new();
-    std::fs::File::open(path)
-        .map_err(unreadable)?
-        .take(MAX_SOURCE_BYTES as u64 + 1)
+    file.take(MAX_SOURCE_BYTES as u64 + 1)
         .read_to_string(&mut text)
         .map_err(unreadable)?;
     if text.len() > MAX_SOURCE_BYTES {
@@ -187,14 +188,17 @@ pub fn read_source_file(path: &Path) -> Result<String, String> {
 /// The directories under `root`'s `.vlie/extensions/` that hold a
 /// manifest, in path order so every run reads them alike.
 fn project_extension_dirs(root: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(root.join(PROJECT_EXTENSIONS_DIR)) else {
+    let base = root.join(PROJECT_EXTENSIONS_DIR);
+    let Ok(entries) = vlie_common::filesystem::read_directory(&base) else {
         return Vec::new();
     };
     let mut dirs: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| e.path())
-        .filter(|p| p.join(MANIFEST_FILE).exists())
+        .into_iter()
+        .filter(|e| e.kind == vlie_common::filesystem::EntryKind::Directory)
+        .map(|e| base.join(e.name))
+        .filter(|p| {
+            vlie_common::filesystem::read_path_exists(&p.join(MANIFEST_FILE)).unwrap_or(false)
+        })
         .collect();
     dirs.sort();
     dirs
@@ -572,13 +576,12 @@ impl ImportTarget {
 
     fn read(&self) -> Result<String, String> {
         let Some(entry) = &self.entry else {
-            let kind = std::fs::metadata(&self.disk)
-                .map(|m| m.file_type())
-                .map_err(|e| format!("can't read {}: {e}", self.disk.display()))?;
-            return read_config_file(&self.disk, kind);
+            return read_config_file(&self.disk);
         };
         use std::io::Read as _;
-        let mut archive = vlie_stubs::open_archive(&self.disk)
+        let file = vlie_common::filesystem::open_read(&self.disk)
+            .map_err(|e| format!("can't read {}: {e}", self.disk.display()))?;
+        let mut archive = vlie_stubs::open_archive_file(file)
             .map_err(|e| format!("can't read {}: {e}", self.disk.display()))?;
         let file = archive
             .by_name(entry)
@@ -728,27 +731,23 @@ pub fn collect_config_files(
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut stack = vec![root];
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+        let Ok(mut entries) = vlie_common::filesystem::read_directory(&dir) else {
             continue;
         };
-        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
-        entries.sort_by_key(|e| e.file_name());
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
         let mut subdirs = Vec::new();
         for entry in entries {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if kind.is_dir() {
+            let name = entry.name.to_string_lossy().into_owned();
+            let path = dir.join(&entry.name);
+            if entry.kind == vlie_common::filesystem::EntryKind::Directory {
                 if !skipped_dir(&name) {
-                    subdirs.push(entry.path());
+                    subdirs.push(path);
                 }
                 continue;
             }
             if !names.contains(name.as_str()) {
                 continue;
             }
-            let path = entry.path();
             if files.len() >= MAX_CONFIG_FILES {
                 skipped.push(format!(
                     "{} is past the first {MAX_CONFIG_FILES} configuration files, so no extension reads it",
@@ -756,7 +755,7 @@ pub fn collect_config_files(
                 ));
                 continue;
             }
-            match read_config_file(&path, kind) {
+            match read_config_file(&path) {
                 Ok(text) => files.push(ExtensionConfigFile {
                     dir: vlie_common::logical_path(&dir),
                     name: name.into(),
@@ -772,14 +771,10 @@ pub fn collect_config_files(
     (files, skipped)
 }
 
-fn read_config_file(path: &Path, kind: std::fs::FileType) -> Result<String, String> {
-    if !kind.is_file() {
-        return Err(format!(
-            "{} isn't a regular file, so no extension reads it",
-            path.display()
-        ));
-    }
-    let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(u64::MAX);
+fn read_config_file(path: &Path) -> Result<String, String> {
+    let unreadable = |e: std::io::Error| format!("can't read {}: {e}", path.display());
+    let file = vlie_common::filesystem::open_read_no_follow(path).map_err(unreadable)?;
+    let len = file.metadata().map_err(unreadable)?.len();
     if len > MAX_CONFIG_BYTES {
         return Err(format!(
             "{} is larger than {MAX_CONFIG_BYTES} bytes, so no extension reads it",
@@ -789,8 +784,8 @@ fn read_config_file(path: &Path, kind: std::fs::FileType) -> Result<String, Stri
     // Read at most one byte past the cap, and refuse a file whose content
     // isn't the length its metadata states: a `/proc` file reports 0.
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(MAX_CONFIG_BYTES + 1).read_to_end(&mut bytes))
+    file.take(MAX_CONFIG_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|e| format!("can't read {}: {e}", path.display()))?;
     if bytes.len() as u64 != len {
         return Err(format!(
@@ -980,8 +975,7 @@ always = true
     #[test]
     fn a_procfs_file_is_not_read_as_configuration() {
         let path = Path::new("/proc/self/environ");
-        let kind = std::fs::metadata(path).unwrap().file_type();
-        assert!(read_config_file(path, kind).is_err());
+        assert!(read_config_file(path).is_err());
     }
 
     /// A missing directory before a parent component must not turn `..`

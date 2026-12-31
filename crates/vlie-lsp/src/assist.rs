@@ -39,7 +39,10 @@ fn parameters(label: &str, ranges: &[(u32, u32)], offsets: bool) -> Vec<Paramete
             } else {
                 ParameterInformationLabel::String(parameter.to_owned())
             };
-            ParameterInformation { label, documentation: None }
+            ParameterInformation {
+                label,
+                documentation: None,
+            }
         })
         .collect()
 }
@@ -178,6 +181,9 @@ mod tests {
         assert_eq!(encoded[0].label, ParameterInformationLabel::Tuple((2, 10)));
         assert_eq!(encoded[1].label, ParameterInformationLabel::Tuple((12, 18)));
         let plain = parameters(label, &ranges, false);
-        assert_eq!(plain[0].label, ParameterInformationLabel::String("é😀: Int".into()));
+        assert_eq!(
+            plain[0].label,
+            ParameterInformationLabel::String("é😀: Int".into())
+        );
     }
 }

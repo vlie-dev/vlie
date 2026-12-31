@@ -170,9 +170,11 @@ fn check_confinement_and_symlinks(
             source,
         })?;
     for path in batch.touched_paths() {
-        vlie_common::filesystem::check_workspace(path).map_err(|source| WriteError::Io {
-            path: path.to_path_buf(),
-            source,
+        vlie_common::filesystem::validate_workspace_target(path).map_err(|source| {
+            WriteError::Io {
+                path: path.to_path_buf(),
+                source,
+            }
         })?;
         if let Some(target) = symlink_target(path).map_err(|source| WriteError::Io {
             path: path.to_path_buf(),

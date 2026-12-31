@@ -3,12 +3,11 @@
 
 //! Four-step atomic write execution and rollback (`REQ-0648`).
 
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_common::ContentHash;
+use vlie_common::{ContentHash, filesystem};
 
 use super::FaultHook;
 use super::fs_ops::{
@@ -141,7 +140,8 @@ pub(crate) fn execute_write<H: FaultHook>(
         .enumerate()
     {
         hook.on_mutation_start(temp_path);
-        let perms = fs::metadata(&rep.path)
+        let perms = filesystem::open_workspace_read(&rep.path)
+            .and_then(|file| file.metadata())
             .map_err(|source| WriteError::Io {
                 path: rep.path.clone(),
                 source,
@@ -271,11 +271,7 @@ pub(crate) fn execute_write<H: FaultHook>(
                 path: del.path.clone(),
                 source,
             })?;
-        vlie_common::filesystem::check_workspace(&del.path).map_err(|source| WriteError::Io {
-            path: del.path.clone(),
-            source,
-        })?;
-        fs::remove_file(&del.path).map_err(|source| WriteError::Io {
+        filesystem::remove_file(&del.path).map_err(|source| WriteError::Io {
             path: del.path.clone(),
             source,
         })?;
@@ -342,7 +338,7 @@ pub(crate) fn rollback<H: FaultHook>(
     // 3. Remove created files.
     for created in state.created_paths.iter().rev() {
         hook.before_rollback_restore(created)
-            .and_then(|()| fs::remove_file(created))
+            .and_then(|()| filesystem::remove_file(created))
             .map_err(|source| WriteError::RestoreIncomplete {
                 path: created.clone(),
                 run_id: run_id.to_owned(),
@@ -377,9 +373,15 @@ pub(crate) fn rollback<H: FaultHook>(
     // 5. Remove any remaining sibling temporaries; preserve recovery copies if
     // removal fails.
     for temp in &state.temp_files_written {
-        if temp.exists() {
+        if filesystem::workspace_path_exists(temp).map_err(|source| {
+            WriteError::RestoreIncomplete {
+                path: temp.clone(),
+                run_id: run_id.to_owned(),
+                source,
+            }
+        })? {
             hook.before_rollback_temp_remove(temp)
-                .and_then(|()| fs::remove_file(temp))
+                .and_then(|()| filesystem::remove_file(temp))
                 .map_err(|source| WriteError::RestoreIncomplete {
                     path: temp.clone(),
                     run_id: run_id.to_owned(),
@@ -391,11 +393,19 @@ pub(crate) fn rollback<H: FaultHook>(
 
     // 6. Remove any empty directories created during this run, deepest first.
     for created_dir in state.created_dirs.iter().rev() {
-        if created_dir.exists() {
-            fs::remove_dir(created_dir).map_err(|source| WriteError::RestoreIncomplete {
+        if filesystem::workspace_path_exists(created_dir).map_err(|source| {
+            WriteError::RestoreIncomplete {
                 path: created_dir.clone(),
                 run_id: run_id.to_owned(),
                 source,
+            }
+        })? {
+            filesystem::remove_directory(created_dir).map_err(|source| {
+                WriteError::RestoreIncomplete {
+                    path: created_dir.clone(),
+                    run_id: run_id.to_owned(),
+                    source,
+                }
             })?;
             record_parent(&mut touched_dirs, created_dir);
         }
@@ -404,7 +414,13 @@ pub(crate) fn rollback<H: FaultHook>(
     // 7. Flush every existing touched directory; preserve recovery copies if
     // flushing fails.
     for touched in &touched_dirs {
-        if touched.exists() {
+        if filesystem::workspace_path_exists(touched).map_err(|source| {
+            WriteError::RestoreIncomplete {
+                path: touched.clone(),
+                run_id: run_id.to_owned(),
+                source,
+            }
+        })? {
             hook.before_rollback_flush(touched)
                 .and_then(|()| flush_dir(touched))
                 .map_err(|source| WriteError::RestoreIncomplete {
@@ -427,24 +443,23 @@ fn ensure_parent_dirs(
     created: &mut Vec<PathBuf>,
     touched_dirs: &mut FxHashSet<PathBuf>,
 ) -> io::Result<()> {
-    if dir.as_os_str().is_empty() || dir.exists() {
+    if dir.as_os_str().is_empty() || filesystem::workspace_path_exists(dir)? {
         return Ok(());
     }
     let mut missing = Vec::new();
     let mut cur = dir;
-    while !cur.as_os_str().is_empty() && !cur.exists() {
+    while !cur.as_os_str().is_empty() && !filesystem::workspace_path_exists(cur)? {
         missing.push(cur.to_path_buf());
         match cur.parent() {
             Some(parent) => cur = parent,
             None => break,
         }
     }
-    if !cur.as_os_str().is_empty() && cur.exists() {
+    if !cur.as_os_str().is_empty() && filesystem::workspace_path_exists(cur)? {
         touched_dirs.insert(cur.to_path_buf());
     }
     for subdir in missing.into_iter().rev() {
-        vlie_common::filesystem::check_workspace(&subdir)?;
-        fs::create_dir(&subdir)?;
+        filesystem::create_directory(&subdir)?;
         touched_dirs.insert(subdir.clone());
         created.push(subdir);
     }

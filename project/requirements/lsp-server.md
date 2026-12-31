@@ -37,8 +37,7 @@ with `-32603 InternalError` and keep serving.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/concurrency.rs,
-  crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/executor.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/priority.rs]
 
@@ -408,7 +407,8 @@ cursor at end of file, and a request with no results.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-service/src/structure/folding.rs,
-  crates/vlie-service/src/structure.rs, crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-service/src/structure.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 The server MUST provide folding ranges for blocks, import groups, and
 comments from the CST, and document highlights for occurrences of the
@@ -495,8 +495,7 @@ falling back to lexical classification for unresolved identifiers.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs,
-  crates/vlie-lsp/src/uri.rs,
+- tests: [tests/it/lsp_process.rs, crates/vlie-lsp/src/uri.rs,
   crates/vlie-lsp/tests/it/conformance.rs,
   crates/vlied/src/daemon/path_stream.rs]
 
@@ -565,7 +564,8 @@ like a broken editor.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/position.rs, crates/vlie-lsp/src/registration.rs]
+- tests: [crates/vlie-lsp/src/position.rs,
+  crates/vlie-lsp/src/registration.rs]
 
 When a client declares no position encodings, or declares only encodings
 the server doesn't support, the LSP server MUST use UTF-16 positions.
@@ -580,8 +580,7 @@ default when a client sends no `positionEncodings`.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/assist.rs,
-  crates/vlie-lsp/src/position.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/src/position.rs, crates/vlie-lsp/tests/it/session.rs]
 
 Internal source positions MUST be byte offsets, converted to and from
 the position encoding negotiated at `initialize` only at the LSP
@@ -1531,8 +1530,8 @@ broke. Returning no edit is the default I chose.
 
 `workspace/executeCommand` MUST run every command the LSP server lists
 in its `executeCommandProvider`, and answer any other command with
-`-32602 InvalidParams`. A provided malformed folder URI MUST receive
-the same error before any workspace folder is selected.
+`-32602 InvalidParams`. A provided malformed folder URI MUST receive the
+same error before any workspace folder is selected.
 
 ## REQ-9871
 
@@ -2781,7 +2780,8 @@ the descriptor holds the options that cause it.
 - verification: behavioural
 - tests: [crates/vlie-service/tests/it/semantic_token_modifiers.rs,
   crates/vlie-service/tests/it/editor_legend.rs,
-  crates/vlie-lsp/tests/it/semantic_tokens.rs, crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/tests/it/semantic_tokens.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/semanticTokens` MUST mark Kotlin extension functions and
 properties `extension`, and each Kotlin use of a nullable or platform

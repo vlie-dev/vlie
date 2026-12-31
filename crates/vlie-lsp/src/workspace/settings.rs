@@ -4,8 +4,8 @@
 //! Editor settings, schema export, and `workspace/configuration` sync.
 
 use gen_lsp_types::{
-    ConfigurationItem, ConfigurationParams, ConfigurationRequest, Registration,
-    RegistrationParams, RegistrationRequest,
+    ConfigurationItem, ConfigurationParams, ConfigurationRequest, Registration, RegistrationParams,
+    RegistrationRequest,
 };
 use serde_json::{Value, json};
 
@@ -304,17 +304,17 @@ fn register_configuration_changes(state: &mut ServerState) {
             client.request::<RegistrationRequest>(RegistrationParams {
                 registrations: vec![registration],
             }),
-        ).await;
+        )
+        .await;
         match reply {
             Ok(Ok(())) => {}
             Ok(Err(error)) => crate::window::log_error(
                 &client,
                 format!("configuration change registration was refused: {error}"),
             ),
-            Err(_) => crate::window::log_error(
-                &client,
-                "configuration change registration timed out",
-            ),
+            Err(_) => {
+                crate::window::log_error(&client, "configuration change registration timed out");
+            }
         }
         let _ = client.emit(ConfigurationRegistered);
     });
@@ -331,7 +331,13 @@ pub fn request_configuration(state: &mut ServerState) {
         });
         return;
     }
-    if request == 1 && state.client.filter().negotiated().configuration_registration {
+    if request == 1
+        && state
+            .client
+            .filter()
+            .negotiated()
+            .configuration_registration
+    {
         register_configuration_changes(state);
         return;
     }
@@ -402,7 +408,8 @@ mod tests {
         impl Request for Pending {
             type Params = Value;
             type Result = bool;
-            const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/configPending");
+            const METHOD: LspRequestMethod<'static> =
+                LspRequestMethod::Custom("test/configPending");
             const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
         }
         for refused in [false, true] {
@@ -417,16 +424,31 @@ mod tests {
                     "configuration": true,
                     "didChangeConfiguration": {"dynamicRegistration": true}
                 }}
-            })).await;
-            let registration = wire.until(|message| message["method"] == "client/registerCapability").await;
-            assert_eq!(registration["params"]["registrations"], json!([{
-                "id": "vlie:workspace/didChangeConfiguration",
-                "method": "workspace/didChangeConfiguration"
-            }]));
-            wire.notify("workspace/didChangeConfiguration", json!({"settings": null})).await;
-            wire.send_request(1, "test/configPending", Value::Null).await;
+            }))
+            .await;
+            let registration = wire
+                .until(|message| message["method"] == "client/registerCapability")
+                .await;
+            assert_eq!(
+                registration["params"]["registrations"],
+                json!([{
+                    "id": "vlie:workspace/didChangeConfiguration",
+                    "method": "workspace/didChangeConfiguration"
+                }])
+            );
+            wire.notify(
+                "workspace/didChangeConfiguration",
+                json!({"settings": null}),
+            )
+            .await;
+            wire.send_request(1, "test/configPending", Value::Null)
+                .await;
             assert_eq!(wire.response(1).await["result"], true);
-            assert!(wire.seen().iter().all(|message| message["method"] != "workspace/configuration"));
+            assert!(
+                wire.seen()
+                    .iter()
+                    .all(|message| message["method"] != "workspace/configuration")
+            );
             let reply = if refused {
                 json!({"jsonrpc": "2.0", "id": registration["id"],
                     "error": {"code": -32603, "message": "refused"}})
@@ -434,12 +456,25 @@ mod tests {
                 json!({"jsonrpc": "2.0", "id": registration["id"], "result": null})
             };
             wire.send(reply).await;
-            let configuration = wire.until(|message| message["method"] == "workspace/configuration").await;
-            wire.send(json!({"jsonrpc": "2.0", "id": configuration["id"], "result": [null]})).await;
-            wire.notify("workspace/didChangeConfiguration", json!({"settings": null})).await;
-            let next = wire.until(|message| message["method"] == "workspace/configuration").await;
+            let configuration = wire
+                .until(|message| message["method"] == "workspace/configuration")
+                .await;
+            wire.send(json!({"jsonrpc": "2.0", "id": configuration["id"], "result": [null]}))
+                .await;
+            wire.notify(
+                "workspace/didChangeConfiguration",
+                json!({"settings": null}),
+            )
+            .await;
+            let next = wire
+                .until(|message| message["method"] == "workspace/configuration")
+                .await;
             assert_ne!(configuration["id"], next["id"]);
-            assert!(wire.seen().iter().all(|message| message["method"] != "client/registerCapability"));
+            assert!(
+                wire.seen()
+                    .iter()
+                    .all(|message| message["method"] != "client/registerCapability")
+            );
         }
     }
 
@@ -462,12 +497,16 @@ mod tests {
         wire.initialize_with(json!({
             "processId": null,
             "capabilities": {"workspace": {"configuration": true}}
-        })).await;
-        let request = wire.until(|message| message["method"] == "workspace/configuration").await;
+        }))
+        .await;
+        let request = wire
+            .until(|message| message["method"] == "workspace/configuration")
+            .await;
         assert_eq!(request["params"]["items"].as_array().unwrap().len(), 1);
         wire.send(json!({
             "jsonrpc": "2.0", "id": request["id"], "result": [{"telemetry": true}]
-        })).await;
+        }))
+        .await;
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
                 wire.send_request(1, "test/telemetry", Value::Null).await;
@@ -476,19 +515,30 @@ mod tests {
                 }
                 tokio::task::yield_now().await;
             }
-        }).await.expect("valid configuration applied");
+        })
+        .await
+        .expect("valid configuration applied");
         for malformed in [json!([]), json!([{"telemetry": false}, null])] {
-            wire.notify("workspace/didChangeConfiguration", json!({"settings": null})).await;
-            let request = wire.until(|message| message["method"] == "workspace/configuration").await;
+            wire.notify(
+                "workspace/didChangeConfiguration",
+                json!({"settings": null}),
+            )
+            .await;
+            let request = wire
+                .until(|message| message["method"] == "workspace/configuration")
+                .await;
             wire.send(json!({
                 "jsonrpc": "2.0", "id": request["id"], "result": malformed
-            })).await;
-            let logged = wire.until(|message| {
-                message["method"] == "window/logMessage"
-                    && message["params"]["message"].as_str().is_some_and(|text| {
-                        text.contains("keeping the current settings")
-                    })
-            }).await;
+            }))
+            .await;
+            let logged = wire
+                .until(|message| {
+                    message["method"] == "window/logMessage"
+                        && message["params"]["message"]
+                            .as_str()
+                            .is_some_and(|text| text.contains("keeping the current settings"))
+                })
+                .await;
             assert_eq!(logged["params"]["type"], 1);
             wire.send_request(2, "test/telemetry", Value::Null).await;
             assert_eq!(wire.response(2).await["result"], true);

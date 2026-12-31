@@ -146,8 +146,12 @@ fn install_checked(state: &mut ServerState, checked: Checked) {
         }
     }
     let roots: FxHashSet<&Path> = state.roots.iter().map(PathBuf::as_path).collect();
-    staleness.folders.retain(|root, _| roots.contains(root.as_path()));
-    staleness.latest.retain(|root, _| roots.contains(root.as_path()));
+    staleness
+        .folders
+        .retain(|root, _| roots.contains(root.as_path()));
+    staleness
+        .latest
+        .retain(|root, _| roots.contains(root.as_path()));
     let stale = staleness
         .folders
         .values()

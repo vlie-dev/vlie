@@ -202,35 +202,44 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
     // One pool entry per physical dependency, except for JEP 238 archives
     // whose class entries depend on the referencing compilation's release.
     let mut listed: FxHashSet<PathBuf> = jars.iter().map(|jar| jar.path.clone()).collect();
-    let mut add_archive = |path: PathBuf, hash, sources: Option<PathBuf>| {
-        // A composite metadata archive is read one source set at a time,
-        // each its own entry, as the compilations that read it choose.
-        if let Some(composite) = vlie_stubs::CompositeArchive::open(&path) {
-            for source_set in composite.source_sets {
-                jars.push(
-                    JarEntry::source_set_of(path.clone(), hash, source_set)
-                        .with_sources(sources.clone()),
-                );
+    let mut add_archive =
+        |path: PathBuf, hash, sources: Option<PathBuf>, file: Option<std::fs::File>| {
+            // A composite metadata archive is read one source set at a time,
+            // each its own entry, as the compilations that read it choose.
+            let composite = file
+                .as_ref()
+                .and_then(|file| file.try_clone().ok())
+                .and_then(|file| vlie_stubs::CompositeArchive::from_file(&path, file));
+            if let Some(composite) = composite {
+                for source_set in composite.source_sets {
+                    jars.push(
+                        JarEntry::source_set_of(path.clone(), hash, source_set)
+                            .with_sources(sources.clone()),
+                    );
+                }
+            } else if file.is_some_and(vlie_stubs::is_multi_release_jar_file) {
+                let views = releases
+                    .remove(&path)
+                    .unwrap_or_else(|| BTreeSet::from([u16::from(host.0)]));
+                for release in views {
+                    jars.push(
+                        JarEntry::at_release(path.clone(), hash, release)
+                            .with_sources(sources.clone()),
+                    );
+                }
+            } else {
+                jars.push(JarEntry::new(path, hash).with_sources(sources));
             }
-        } else if vlie_stubs::is_multi_release_jar(&path) {
-            let views = releases
-                .remove(&path)
-                .unwrap_or_else(|| BTreeSet::from([u16::from(host.0)]));
-            for release in views {
-                jars.push(
-                    JarEntry::at_release(path.clone(), hash, release).with_sources(sources.clone()),
-                );
-            }
-        } else {
-            jars.push(JarEntry::new(path, hash).with_sources(sources));
-        }
-    };
+        };
     // The fallback Kotlin stdlib can itself be a multi-release dependency.
     if let Some(path) = vlie_stubs::detect_kotlin_stdlib()
         && listed.insert(path.clone())
     {
+        // The detected fallback is a daemon-side library, independent of
+        // the request's model and grants.
         let hash = compute_file_hash(&path);
-        add_archive(path, hash, None);
+        let file = std::fs::File::open(&path).ok();
+        add_archive(path, hash, None, file);
     }
     for (_, config) in &configs {
         vlie_common::cancellation::checkpoint();
@@ -243,14 +252,25 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
         }
         for jar in resolved.jars {
             if listed.insert(jar.path.clone()) {
-                add_archive(jar.path, jar.hash, jar.source_path);
+                let file = match open_resolved_archive(&jar.path) {
+                    Ok(file) => file,
+                    Err(unresolved) => {
+                        if seen_unresolved.insert(unresolved.clone()) {
+                            warnings.push(ClasspathWarning::UnresolvedArchive(unresolved));
+                        }
+                        continue;
+                    }
+                };
+                add_archive(jar.path, jar.hash, jar.source_path, file);
             }
         }
     }
     for patch in patches {
-        if listed.insert(patch.clone()) {
-            let hash = compute_file_hash(&patch);
-            add_archive(patch, hash, None);
+        if listed.insert(patch.clone())
+            && let Some(hash) = compute_authorized_file_hash(&patch)
+            && let Ok(file) = vlie_common::filesystem::open_read(&patch)
+        {
+            add_archive(patch, hash, None, Some(file));
         }
     }
     ClasspathScan::reconciled(
@@ -259,6 +279,26 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
         workspace_roots,
         &vlie_stubs::default_cache_dir(None),
     )
+}
+
+/// Open a resolved dependency through the scope. A class directory has no
+/// archive file to inspect; an unreadable path becomes a classpath warning.
+fn open_resolved_archive(
+    path: &Path,
+) -> Result<Option<std::fs::File>, vlie_project::UnresolvedArchive> {
+    match vlie_common::filesystem::open_read(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(_)
+            if vlie_common::filesystem::read_metadata(path)
+                .is_ok_and(|metadata| metadata.is_dir()) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(vlie_project::UnresolvedArchive::Unreadable {
+            path: path.to_path_buf(),
+            reason: error.to_string(),
+        }),
+    }
 }
 
 #[cfg(test)]

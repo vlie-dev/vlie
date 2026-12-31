@@ -18,8 +18,8 @@ use gen_lsp_types::{
     RenameFile, SnippetTextEdit, StringValue, TextDocumentEdit, TextDocumentIdentifier, TextEdit,
     Uri, WorkspaceEdit,
 };
-use rustc_hash::FxHashMap;
 use rowan::TextRange;
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_salsa::VlieDatabase;
@@ -85,7 +85,9 @@ fn failed(message: impl std::fmt::Display) -> ResponseError {
 }
 
 /// Convert a refused transaction to the request error the client can act on.
-pub(crate) fn transaction_error(error: vlie_service::transaction::TransactionError) -> ResponseError {
+pub(crate) fn transaction_error(
+    error: vlie_service::transaction::TransactionError,
+) -> ResponseError {
     let code = match error {
         vlie_service::transaction::TransactionError::StaleContent(_) => ErrorCode::CONTENT_MODIFIED,
         _ => ErrorCode::REQUEST_FAILED,
@@ -267,7 +269,9 @@ fn workspace_edit(
                     .iter()
                     .zip(edits)
                     .map(|(edit, sent)| {
-                        let marks = marks.remove(&(file_edit.file, edit.range)).unwrap_or_default();
+                        let marks = marks
+                            .remove(&(file_edit.file, edit.range))
+                            .unwrap_or_default();
                         client_edit(marks, edit, sent)
                     })
                     .collect(),

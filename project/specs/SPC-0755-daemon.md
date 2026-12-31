@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-0722,
@@ -345,9 +345,14 @@ working directory for LSP and formatting. The daemon uses its existing
 worker boundary for an attachment with an explicit map or workspace root
 policy. It passes the validated scope to the worker, which checks model
 and configuration paths and request-derived filesystem reads and writes
-at their access boundaries. The worker operates on daemon-side paths and
-uses native filesystem watching. Its workspace state cannot be reused by
-an attachment with different grants. Confined calls accept analysis
+at their access boundaries. The worker pins the canonical grants as
+directory handles. VFS reads authorize and open relative to those
+handles, rejecting symlinks and reparse points during the walk
+(SPC-0140). The workspace writer, bootstrap archive readers and
+extension source and configuration readers also use the handle boundary
+(SPC-0150, SPC-0350). The worker operates on daemon-side paths and uses
+native filesystem watching. Its workspace state cannot be reused by an
+attachment with different grants. Confined calls accept analysis
 (`check`, `run`, `eval`, `mcp`, `lsp`), formatter (`fmt`), fix (`fix`),
 and query requests. They read the project model produced in the client's
 container, skip automatic build sync, and treat the workspace as
@@ -394,15 +399,14 @@ when the delimiter spans IPC chunks. The framing cursor scans each
 header delimiter candidate once, retains the decoded length until its
 body is complete, and compacts the unread suffix once per input chunk.
 It maps file URIs, including case variants of the file scheme, in both
-message values and object keys, including
-workspace edit maps, and recomputes the frame length. Legacy
-initialization `rootPath` is mapped. The scoped transport uses the
-connection to monitor the client and clears `initialize.processId`,
-because a container's process ID belongs to its own process namespace. A
-malformed or unauthorized path terminates the confined LSP session with
-an error. Virtual `vlie-lib:` URIs retain their library document
-identity. A confined client without `workspace.textDocumentContent`
-receives no library cache location.
+message values and object keys, including workspace edit maps, and
+recomputes the frame length. Legacy initialization `rootPath` is mapped.
+The scoped transport uses the connection to monitor the client and
+clears `initialize.processId`, because a container's process ID belongs
+to its own process namespace. A malformed or unauthorized path
+terminates the confined LSP session with an error. Virtual `vlie-lib:`
+URIs retain their library document identity. A confined client without
+`workspace.textDocumentContent` receives no library cache location.
 
 ## Idle exit
 
@@ -708,14 +712,15 @@ reports the current warning. Classpath fingerprints include directories
 of classes, archives (even replacements with equal size and modification
 time), processor paths, captured generated classes, and missing entries
 that may arrive later. The session keeps the fingerprints the bootstrap
-used before reading class metadata. `--jobs` sets each call's batch-lane
-share ceiling and memo capacities, and `--min-severity` updates the
-diagnostics configuration input. Neither discards the session. The
-extension loader checks trust before each warm call, rereads permitted
-manifests, entry scripts and their configuration files, and updates only
-changed inputs (`REQ-0664`, `REQ-0792`, `SPC-0330`). The native watcher
-can drop events or fail to start without invalidating the synchronous
-freshness check.
+used before reading class metadata. Processor, patch, generated-class,
+and refused archive fingerprints are rechecked through the authorized
+reader. `--jobs` sets each call's batch-lane share ceiling and memo
+capacities, and `--min-severity` updates the diagnostics configuration
+input. Neither discards the session. The extension loader checks trust
+before each warm call, rereads permitted manifests, entry scripts and
+their configuration files, and updates only changed inputs (`REQ-0664`,
+`REQ-0792`, `SPC-0330`). The native watcher can drop events or fail to
+start without invalidating the synchronous freshness check.
 
 The command-only call boundary catches unwinds under the session lock,
 discards the affected workspace's state and reports exit `2` for an

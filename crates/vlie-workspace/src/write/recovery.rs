@@ -4,8 +4,8 @@
 //! Recovery operations (`restore` and `discard`) for interrupted runs under
 //! `.vlie/transactions/<run>/`.
 
-use std::fs;
 use std::path::{Path, PathBuf};
+use vlie_common::filesystem;
 
 use rustc_hash::FxHashSet;
 use vlie_vfs::SourceEncoding;
@@ -33,15 +33,61 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         source,
     })?;
     let dir = run_dir(workspace_root, run_id);
-    if !dir.is_dir() {
+    if !exists(&dir)?
+        || !filesystem::workspace_metadata(&dir)
+            .map_err(|source| WriteError::Io {
+                path: dir.clone(),
+                source,
+            })?
+            .is_dir()
+    {
         return Err(WriteError::RunNotFound {
             run_id: run_id.to_owned(),
         });
     }
+    super::manifest::check_recovery_path(workspace_root, &dir).map_err(|source| {
+        WriteError::Io {
+            path: dir.clone(),
+            source,
+        }
+    })?;
     let manifest = read_manifest(&dir).map_err(|source| WriteError::Io {
         path: dir.clone(),
         source,
     })?;
+
+    for entry in &manifest.entries {
+        let (paths, backup): (Vec<&Path>, Option<&str>) = match entry {
+            ManifestEntry::Replace {
+                path,
+                temp_path,
+                backup,
+                ..
+            } => (vec![path, temp_path], Some(backup)),
+            ManifestEntry::Delete { path, backup, .. } => (vec![path], Some(backup)),
+            ManifestEntry::Move {
+                from, to, backup, ..
+            } => (vec![from, to], Some(backup)),
+            ManifestEntry::Create { path, .. } => (vec![path], None),
+        };
+        for path in paths {
+            super::manifest::check_recovery_path(workspace_root, path).map_err(|source| {
+                WriteError::Io {
+                    path: path.to_path_buf(),
+                    source,
+                }
+            })?;
+        }
+        if let Some(backup) = backup {
+            validate_run_id(backup).map_err(|source| WriteError::Io {
+                path: dir.clone(),
+                source,
+            })?;
+            let path = backup_path(&dir, backup);
+            super::manifest::check_recovery_path(workspace_root, &path)
+                .map_err(|source| WriteError::Io { path, source })?;
+        }
+    }
 
     let mut outcome = RestoreOutcome::default();
     let mut touched_dirs = FxHashSet::default();
@@ -62,8 +108,8 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
             continue;
         };
         let enc = SourceEncoding::javac(Some(encoding));
-        let from_exists = from.exists();
-        let to_exists = to.exists();
+        let from_exists = exists(from)?;
+        let to_exists = exists(to)?;
 
         match (from_exists, to_exists) {
             (false, true) => {
@@ -76,7 +122,7 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
                     let src = backup_path(&dir, backup);
                     hook.before_rollback_restore(from)
                         .and_then(|()| restore_copy(&src, from))
-                        .and_then(|()| fs::remove_file(to))
+                        .and_then(|()| filesystem::remove_file(to))
                         .map_err(|source| WriteError::RestoreIncomplete {
                             path: to.clone(),
                             run_id: run_id.to_owned(),
@@ -138,9 +184,9 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         else {
             continue;
         };
-        if temp_path.exists() {
+        if exists(temp_path)? {
             hook.before_rollback_temp_remove(temp_path)
-                .and_then(|()| fs::remove_file(temp_path))
+                .and_then(|()| filesystem::remove_file(temp_path))
                 .map_err(|source| WriteError::RestoreIncomplete {
                     path: temp_path.clone(),
                     run_id: run_id.to_owned(),
@@ -151,7 +197,7 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         if handled_by_move.contains(path) {
             continue;
         }
-        if !path.exists() {
+        if !exists(path)? {
             // Missing replacement path is a conflict, never silently ignored.
             outcome.skipped.push(path.clone());
             continue;
@@ -187,7 +233,7 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         else {
             continue;
         };
-        if !path.exists() {
+        if !exists(path)? {
             continue;
         }
         let enc = SourceEncoding::javac(Some(encoding));
@@ -197,7 +243,7 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         })?;
         if current == *written_hash {
             hook.before_rollback_restore(path)
-                .and_then(|()| fs::remove_file(path))
+                .and_then(|()| filesystem::remove_file(path))
                 .map_err(|source| WriteError::RestoreIncomplete {
                     path: path.clone(),
                     run_id: run_id.to_owned(),
@@ -221,7 +267,7 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         else {
             continue;
         };
-        if !path.exists() {
+        if !exists(path)? {
             let src = backup_path(&dir, backup);
             hook.before_rollback_restore(path)
                 .and_then(|()| restore_copy(&src, path))
@@ -245,7 +291,7 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
     }
 
     for touched in &touched_dirs {
-        if touched.exists() {
+        if exists(touched)? {
             hook.before_rollback_flush(touched)
                 .and_then(|()| flush_dir(touched))
                 .map_err(|source| WriteError::RestoreIncomplete {
@@ -260,7 +306,8 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
     // Remove the run directory only when every entry resolved cleanly without
     // conflicts; otherwise keep the backups until the caller calls `discard`.
     if outcome.skipped.is_empty() {
-        fs::remove_dir_all(&dir).map_err(|source| WriteError::Io { path: dir, source })?;
+        filesystem::remove_directory_tree(&dir)
+            .map_err(|source| WriteError::Io { path: dir, source })?;
     }
 
     Ok(outcome)
@@ -273,14 +320,30 @@ pub(crate) fn discard_unlocked(workspace_root: &Path, run_id: &str) -> Result<()
         source,
     })?;
     let dir = run_dir(workspace_root, run_id);
-    if !dir.is_dir() {
+    if !exists(&dir)?
+        || !filesystem::workspace_metadata(&dir)
+            .map_err(|source| WriteError::Io {
+                path: dir.clone(),
+                source,
+            })?
+            .is_dir()
+    {
         return Err(WriteError::RunNotFound {
             run_id: run_id.to_owned(),
         });
     }
-    vlie_common::filesystem::check_workspace(&dir).map_err(|source| WriteError::Io {
-        path: dir.clone(),
-        source,
+    super::manifest::check_recovery_path(workspace_root, &dir).map_err(|source| {
+        WriteError::Io {
+            path: dir.clone(),
+            source,
+        }
     })?;
-    fs::remove_dir_all(&dir).map_err(|source| WriteError::Io { path: dir, source })
+    filesystem::remove_directory_tree(&dir).map_err(|source| WriteError::Io { path: dir, source })
+}
+
+fn exists(path: &Path) -> Result<bool, WriteError> {
+    filesystem::workspace_path_exists(path).map_err(|source| WriteError::Io {
+        path: path.to_path_buf(),
+        source,
+    })
 }

@@ -38,14 +38,18 @@ fn apply_captured<D: Db>(
                 .name
                 .split('.')
                 .try_fold(file, |path, _| path.parent());
-            let Some(root) = root.filter(|root| root.join(&class_path) == file && file.is_file())
+            let Some(root) =
+                root.filter(|root| vlie_common::join_path(root, Path::new(&class_path)) == file)
             else {
+                continue;
+            };
+            let Some(hash) = compute_authorized_file_hash(file) else {
                 continue;
             };
             generated_classes.push(vlie_salsa::GeneratedClassFile {
                 module: module.clone(),
                 name: smol_str::SmolStr::new(&class.name),
-                root: vlie_salsa::JarEntry::new(root.to_path_buf(), compute_file_hash(file)),
+                root: vlie_salsa::JarEntry::new(root.to_path_buf(), hash),
                 class_path: smol_str::SmolStr::new(class_path),
             });
         }

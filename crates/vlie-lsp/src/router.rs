@@ -26,7 +26,8 @@ use tower::Service;
 use crate::capabilities::CapabilityFilter;
 
 type BoxResponse = Pin<Box<dyn Future<Output = Result<Value, ResponseError>> + Send>>;
-type RequestHandler<St> = Box<dyn Fn(&mut St, AnyRequest, Option<Refusal<St>>) -> BoxResponse + Send>;
+type RequestHandler<St> =
+    Box<dyn Fn(&mut St, AnyRequest, Option<Refusal<St>>) -> BoxResponse + Send>;
 type NotificationHandler<St> =
     Box<dyn Fn(&mut St, AnyNotification) -> ControlFlow<async_lsp::Result<()>> + Send>;
 type Refusal<St> = fn(&mut St, &Uri) -> Option<ResponseError>;
@@ -305,29 +306,54 @@ mod tests {
             "array": [null, true, false, -2147483648i64, 2147483647, 0, 0.125, "é😀"],
             "object": {"name": "漢字"}
         });
-        for id in [json!(-2147483648i64), json!(2147483647), json!("漢字😀") ] {
-            wire.send(json!({"jsonrpc": "2.0", "id": id, "method": "test/echo", "params": payload})).await;
+        for id in [json!(-2147483648i64), json!(2147483647), json!("漢字😀")] {
+            wire.send(
+                json!({"jsonrpc": "2.0", "id": id, "method": "test/echo", "params": payload}),
+            )
+            .await;
             let response = wire.until(|message| message.get("id") == Some(&id)).await;
-            assert_eq!(response, json!({"jsonrpc": "2.0", "id": id, "result": payload}));
+            assert_eq!(
+                response,
+                json!({"jsonrpc": "2.0", "id": id, "result": payload})
+            );
         }
-        wire.send(json!({"jsonrpc": "2.0", "id": 10, "method": "test/echo"})).await;
-        assert_eq!(wire.response(10).await, json!({"jsonrpc": "2.0", "id": 10, "result": null}));
-        wire.send_request(11, "test/echo", json!(["custom", 42])).await;
+        wire.send(json!({"jsonrpc": "2.0", "id": 10, "method": "test/echo"}))
+            .await;
+        assert_eq!(
+            wire.response(10).await,
+            json!({"jsonrpc": "2.0", "id": 10, "result": null})
+        );
+        wire.send_request(11, "test/echo", json!(["custom", 42]))
+            .await;
         assert_eq!(wire.response(11).await["result"], json!(["custom", 42]));
 
         let named = json!({"textDocument": {"uri": "file:///A.java"}, "position": {"line": 0, "character": 0}});
         for (id, method, params, code) in [
             (12, "test/Echo", Value::Null, -32601),
             (13, "$/custom", named.clone(), -32601),
-            (14, "textDocument/hover", json!([named["textDocument"], named["position"]]), -32602),
-            (15, "textDocument/hover", json!({"textDocument": named["textDocument"]}), -32602),
+            (
+                14,
+                "textDocument/hover",
+                json!([named["textDocument"], named["position"]]),
+                -32602,
+            ),
+            (
+                15,
+                "textDocument/hover",
+                json!({"textDocument": named["textDocument"]}),
+                -32602,
+            ),
         ] {
             wire.send_request(id, method, params).await;
             let response = wire.response(id).await;
             assert_eq!(response["jsonrpc"], "2.0");
             assert_eq!(response["id"], id);
             assert_eq!(response["error"]["code"], code);
-            assert!(response["error"]["message"].as_str().is_some_and(|s| !s.is_empty()));
+            assert!(
+                response["error"]["message"]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty())
+            );
             assert!(response.get("result").is_none());
             assert!(response.get("method").is_none());
         }
@@ -339,7 +365,16 @@ mod tests {
         let mut extra = named;
         extra["unknownField"] = json!("ignored");
         wire.send_request(16, "textDocument/hover", extra).await;
-        assert_eq!(wire.response(16).await, json!({"jsonrpc": "2.0", "id": 16, "result": null}));
-        assert!(wire.seen().iter().all(|message| message.get("method").is_some()), "notifications answered: {:?}", wire.seen());
+        assert_eq!(
+            wire.response(16).await,
+            json!({"jsonrpc": "2.0", "id": 16, "result": null})
+        );
+        assert!(
+            wire.seen()
+                .iter()
+                .all(|message| message.get("method").is_some()),
+            "notifications answered: {:?}",
+            wire.seen()
+        );
     }
 }

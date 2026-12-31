@@ -67,11 +67,23 @@ impl Seek for JarBytes {
 /// from a copy in memory with both fields retagged as an id no reader
 /// interprets.
 pub fn open_archive(path: &Path) -> Result<ZipArchive<JarBytes>, JarReadError> {
-    let file = BufReader::new(File::open(path)?);
-    match ZipArchive::new(JarBytes::File(file)) {
+    open_archive_file(File::open(path)?)
+}
+
+/// Read an archive from an already opened file, including repair of legacy
+/// Unicode extra fields, using the same open object for every read.
+///
+/// # Errors
+/// Returns the archive or I/O error when the file cannot be read.
+pub fn open_archive_file(file: File) -> Result<ZipArchive<JarBytes>, JarReadError> {
+    let mut repair = file.try_clone()?;
+    let reader = BufReader::new(file);
+    match ZipArchive::new(JarBytes::File(reader)) {
         Ok(archive) => Ok(archive),
         Err(error @ zip::result::ZipError::InvalidArchive(_)) => {
-            let mut bytes = std::fs::read(path)?;
+            repair.rewind()?;
+            let mut bytes = Vec::new();
+            repair.read_to_end(&mut bytes)?;
             if !retag_unicode_extra_fields(&mut bytes) {
                 return Err(error.into());
             }
@@ -103,11 +115,11 @@ fn read_manifest_unwrapped<R: Read>(mut reader: R) -> Option<String> {
     Some(String::from_utf8_lossy(&unwrapped).into_owned())
 }
 
-/// The value of the main section's attribute `name` in the archive's
-/// `META-INF/MANIFEST.MF`, with continuation lines joined, or `None` when
-/// the archive or the attribute is missing.
-pub(crate) fn manifest_attribute(path: &Path, name: &str) -> Option<String> {
-    let mut archive = open_archive(path).ok()?;
+/// The value of a manifest attribute in an opened archive.
+pub(crate) fn manifest_attribute_in(
+    archive: &mut ZipArchive<JarBytes>,
+    name: &str,
+) -> Option<String> {
     let manifest = archive.by_name("META-INF/MANIFEST.MF").ok()?;
     let unwrapped = read_manifest_unwrapped(manifest)?;
     let prefix = format!("{name}:");
@@ -122,7 +134,19 @@ pub(crate) fn manifest_attribute(path: &Path, name: &str) -> Option<String> {
 /// read against the archive's directory, as javac's `FSInfo.getJarClassPath`
 /// adds them to the class path.
 pub fn manifest_class_path(path: &Path) -> Vec<std::path::PathBuf> {
-    let Some(value) = manifest_attribute(path, "Class-Path") else {
+    let Ok(file) = vlie_common::filesystem::open_read(path) else {
+        return Vec::new();
+    };
+    manifest_class_path_from_file(path, file)
+}
+
+/// The manifest class path of an already authorized archive file. Relative
+/// entries resolve against the archive's original path.
+pub fn manifest_class_path_from_file(path: &Path, file: File) -> Vec<std::path::PathBuf> {
+    let Some(value) = open_archive_file(file)
+        .ok()
+        .and_then(|mut archive| manifest_attribute_in(&mut archive, "Class-Path"))
+    else {
         return Vec::new();
     };
     let base = path.parent().unwrap_or(Path::new(""));
@@ -350,6 +374,17 @@ pub(crate) fn read_metadata(reader: impl Read, limit: u64) -> Result<Vec<u8>, Ja
 /// Whether the archive opts in to versioned entries under JEP 238.
 pub fn is_multi_release_jar(path: &Path) -> bool {
     JarReader::from_path(path).is_ok_and(|mut jar| jar.is_multi_release())
+}
+
+/// Whether the already opened archive opts in to versioned entries.
+pub fn is_multi_release_jar_file(file: File) -> bool {
+    open_archive_file(file).is_ok_and(|archive| {
+        let mut jar = JarReader {
+            archive,
+            metadata: MetadataBudget::default(),
+        };
+        jar.is_multi_release()
+    })
 }
 
 impl JarReader<JarBytes> {

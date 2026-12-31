@@ -23,7 +23,6 @@ mod recovery;
 mod tests;
 
 use std::fmt;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -609,7 +608,7 @@ pub(crate) fn write_batch_with_hook<H: FaultHook>(
         match stage_backups_and_manifest(workspace_root, &dir, &run_id, batch, &prepared, hook) {
             Ok(manifest) => manifest,
             Err(err) => {
-                let _ = fs::remove_dir_all(&dir);
+                let _ = vlie_common::filesystem::remove_directory_tree(&dir);
                 return Err(err);
             }
         };
@@ -621,7 +620,7 @@ pub(crate) fn write_batch_with_hook<H: FaultHook>(
         // Full rollback succeeded; remove the run directory so future writes
         // are not blocked. If cleanup fails, report RestoreIncomplete so the
         // leftover directory is not silently ignored.
-        if let Err(source) = fs::remove_dir_all(&dir) {
+        if let Err(source) = vlie_common::filesystem::remove_directory_tree(&dir) {
             return Err(WriteError::RestoreIncomplete {
                 path: dir,
                 run_id,
@@ -637,7 +636,7 @@ pub(crate) fn write_batch_with_hook<H: FaultHook>(
     // edits are already committed, report CleanupFailed without rolling back.
     if let Err(source) = hook
         .before_cleanup_run_dir(&dir)
-        .and_then(|()| fs::remove_dir_all(&dir))
+        .and_then(|()| vlie_common::filesystem::remove_directory_tree(&dir))
     {
         return Err(WriteError::CleanupFailed {
             path: dir,
