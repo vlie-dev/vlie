@@ -3,7 +3,7 @@
 # version, and a short fuzz run. They don't wait for `binaries.yml`. `ci.yml` and
 # `nightly.yml` call it. The nightly run leaves the short fuzz run out, because
 # `fuzz.yml` fuzzes the same target for an hour.
-name: Code checks
+name: "Check: Code"
 
 on:
   workflow_call:
@@ -33,7 +33,7 @@ permissions:
 # A run by hand replaces an older one of the same branch and inputs. A run that another
 # workflow calls has a group of its own.
 concurrency:
-  group: code-checks-${{ github.workflow == 'Code checks' && format('{0}-{1}-{2}', github.ref, inputs.full, inputs.fuzz) || github.run_id }}
+  group: "code-checks-${{ github.workflow == 'Check: Code' && format('{0}-{1}-{2}', github.ref, inputs.full, inputs.fuzz) || github.run_id }}"
   cancel-in-progress: true
 
 env:
@@ -69,7 +69,7 @@ jobs:
         run: cargo check --locked -p vlied --all-targets --features alloc-stats
 
   docs:
-    name: API documentation
+    name: API docs
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -89,7 +89,7 @@ jobs:
   # `editorconfig` example of `vlie-project`. The pinned commit of the suite
   # is the one for specification 0.17.2.
   editorconfig:
-    name: EditorConfig core tests
+    name: EditorConfig
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -143,7 +143,7 @@ jobs:
           cargo build --locked -p vlie -p vlied
 
   fuzz-extension-manifest:
-    name: Extension manifest fuzzing
+    name: Fuzz the extension manifest
     if: inputs.fuzz
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -154,6 +154,6 @@ jobs:
         with:
           tools: rust cargo:cargo-fuzz
           limit: "300"
-      - run: tools/attempt.sh "Nightly Rust" mise run ci:fuzz-toolchain
+      - run: mise run ci:fuzz-toolchain
       - name: Fuzz manifest parser for 30 seconds
         run: mise run ci:fuzz-manifest

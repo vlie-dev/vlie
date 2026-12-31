@@ -1,6 +1,6 @@
 # Runs every corpus, one language after another, so the runs leave runners for
 # the merge queue. `corpus.yml` checks one language or a few of its projects.
-name: Corpus checks
+name: "Test: All corpora"
 
 on:
   workflow_call:
@@ -23,12 +23,12 @@ permissions:
 # `github.workflow` is the name of the workflow that was started. A called run
 # gets a group of its own, so it can't wait for its caller.
 concurrency:
-  group: corpora-${{ github.workflow == 'Corpus checks' && github.ref || github.run_id }}
+  group: "corpora-${{ github.workflow == 'Test: All corpora' && github.ref || github.run_id }}"
   cancel-in-progress: false
 
 jobs:
   binaries:
-    name: Binaries
+    name: Build
     if: inputs.standalone
     uses: ./.github/workflows/binaries.yml
     with:

@@ -4,8 +4,8 @@
 //! `cargo xtask release publish-npm`: the `coc-vlie` package.
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
+use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -44,19 +44,21 @@ pub(super) fn run(args: &PublishNpmArgs) -> Result<()> {
     }
 
     // A new version takes a moment to appear.
-    let work = tempfile::tempdir()?;
     let wait = Duration::from_secs(args.retry_seconds);
     retry(wait, || {
+        // What a failed attempt left must not decide the next one.
+        let prefix = tempfile::tempdir()?;
         let mut install = Command::new("npm");
-        install.args(["install", "--prefix"]);
-        install.arg(work.path().join("install"));
+        install.args(["install", "--prefix"]).arg(prefix.path());
         install.args(["--omit=dev", "--no-audit", "--no-fund", "--ignore-scripts"]);
         install.args(["--legacy-peer-deps", &package]);
         run_command("npm install", &mut install)
     })
     .with_context(|| format!("{package} doesn't install from the registry"))?;
+    let served = retry(wait, || served(&package))
+        .with_context(|| format!("the registry doesn't serve {package}"))?;
     ensure!(
-        served(&package, work.path())? == fs::read(&tarball)?,
+        served == fs::read(&tarball)?,
         "the registry's {package} differs from the tested tarball"
     );
     // A rerun may follow a newer release, which then holds the dist-tag.
@@ -100,18 +102,20 @@ fn is_published(package: &str, version: &str) -> Result<bool> {
 }
 
 /// The file that the registry serves.
-fn served(package: &str, directory: &Path) -> Result<Vec<u8>> {
+fn served(package: &str) -> Result<Vec<u8>> {
+    let directory = tempfile::tempdir()?;
     let mut pack = Command::new("npm");
     pack.args(["pack", package, "--silent", "--pack-destination"]);
-    let printed = capture(pack.arg(directory).stderr(Stdio::inherit()))?;
+    let printed = capture(pack.arg(directory.path()))?;
     let name = printed.lines().last().context("npm pack named no file")?;
-    fs::read(directory.join(name)).with_context(|| format!("reading {name}"))
+    fs::read(directory.path().join(name)).with_context(|| format!("reading {name}"))
 }
 
-fn retry(wait: Duration, mut check: impl FnMut() -> Result<()>) -> Result<()> {
+fn retry<T>(wait: Duration, mut check: impl FnMut() -> Result<T>) -> Result<T> {
     for attempt in 1.. {
-        let Err(error) = check() else {
-            return Ok(());
+        let error = match check() {
+            Ok(value) => return Ok(value),
+            Err(error) => error,
         };
         if attempt == ATTEMPTS {
             return Err(error);
@@ -136,15 +140,15 @@ mod tests {
     #[test]
     fn a_check_is_repeated_ten_times() {
         let mut calls = 0;
-        retry(Duration::ZERO, || {
+        let value = retry(Duration::ZERO, || {
             calls += 1;
             ensure!(calls == 3, "not yet");
-            Ok(())
-        })
-        .unwrap();
+            Ok("served")
+        });
+        assert_eq!(value.unwrap(), "served");
         assert_eq!(calls, 3);
         let mut calls = 0;
-        let result = retry(Duration::ZERO, || {
+        let result: Result<()> = retry(Duration::ZERO, || {
             calls += 1;
             bail!("never")
         });

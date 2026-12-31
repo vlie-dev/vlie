@@ -3,7 +3,7 @@
 # workflow that is started by hand calls it itself.
 #
 # Rust links with `rust-lld` on this platform, so no linker is set here.
-name: Binaries
+name: "Build: Binaries"
 
 on:
   workflow_call:
@@ -42,7 +42,7 @@ env:
 
 jobs:
   debug:
-    name: Debug binaries
+    name: Debug
     if: inputs.debug || inputs.tests
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -188,7 +188,7 @@ jobs:
   # it compile nothing. The nightly channel publishes these builds, so they need
   # no newer glibc or macOS than those of a release.
   release:
-    name: Release binaries (${{ matrix.system }})
+    name: Release (${{ matrix.system }})
     if: inputs.release != ''
     strategy:
       fail-fast: false

@@ -1,6 +1,6 @@
 # Checks the Helix configuration (editors/helix). `editors.yml` calls it. The
 # check reads the configuration alone. `guide.yml` opens it in Helix.
-name: Helix
+name: "Editor: Helix"
 
 on:
   workflow_call:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   checks:
-    name: Helix checks
+    name: Checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -23,7 +23,7 @@ jobs:
 
   # Not written yet: #2245.
   java:
-    name: Helix end-to-end (Java)
+    name: End to end (Java)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -32,7 +32,7 @@ jobs:
 
   # Not written yet: #2245.
   kotlin:
-    name: Helix end-to-end (Kotlin)
+    name: End to end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -41,7 +41,7 @@ jobs:
 
   # Not written yet: #2245.
   mixed:
-    name: Helix end-to-end (Mixed)
+    name: End to end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

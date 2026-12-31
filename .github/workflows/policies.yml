@@ -2,7 +2,7 @@
 # the static checks of the repository, and the dependency policy. `ci.yml` calls
 # it, and `nightly.yml` calls it for the dependencies, whose advisories appear
 # without new commits.
-name: Policies
+name: "Check: Policies"
 
 on:
   workflow_call:
@@ -34,7 +34,7 @@ permissions:
 # A run by hand replaces an older one of the same branch and inputs. A run that
 # another workflow calls has a group of its own.
 concurrency:
-  group: policies-${{ github.workflow == 'Policies' && format('{0}-{1}-{2}', github.ref, inputs.repository, inputs.dependencies) || github.run_id }}
+  group: "policies-${{ github.workflow == 'Check: Policies' && format('{0}-{1}-{2}', github.ref, inputs.repository, inputs.dependencies) || github.run_id }}"
   cancel-in-progress: true
 
 env:
@@ -43,7 +43,7 @@ env:
 
 jobs:
   contribution:
-    name: Contribution
+    name: Contribution rules
     if: inputs.repository && github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -58,7 +58,7 @@ jobs:
   # The checks that need no build of an analysis crate, in one job because each
   # takes seconds. A failed step doesn't hide the ones after it.
   static:
-    name: Static checks
+    name: Formatting and static checks
     if: inputs.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30

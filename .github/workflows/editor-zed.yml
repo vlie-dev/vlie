@@ -1,5 +1,5 @@
 # Checks the Zed extension (editors/zed). `editors.yml` calls it.
-name: Zed
+name: "Editor: Zed"
 
 on:
   workflow_call:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   checks:
-    name: Zed checks
+    name: Checks
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -32,7 +32,7 @@ jobs:
 
   # Not written yet: #2247.
   java:
-    name: Zed end-to-end (Java)
+    name: End to end (Java)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -41,7 +41,7 @@ jobs:
 
   # Not written yet: #2247.
   kotlin:
-    name: Zed end-to-end (Kotlin)
+    name: End to end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -50,7 +50,7 @@ jobs:
 
   # Not written yet: #2247.
   mixed:
-    name: Zed end-to-end (Mixed)
+    name: End to end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

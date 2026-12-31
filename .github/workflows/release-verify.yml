@@ -1,6 +1,6 @@
 # Checks the assembled distribution the way a recipient would. `release.yml`
 # calls it on every run, and nothing is published until it passes.
-name: Release verification
+name: "Release part: Verify"
 
 on:
   workflow_call:
@@ -140,7 +140,7 @@ jobs:
   # Measures first-use diagnostic latency of the optimized Linux binary against
   # the 60-second cached budget and syntax-before-sync invariant (REQ-2043).
   first-use:
-    name: First-use timing
+    name: First use
     needs: [verify]
     uses: ./.github/workflows/first-use.yml
     with:

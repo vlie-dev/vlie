@@ -7,15 +7,14 @@
 //! Its text consists of fixed sentences, the names of the workflow's jobs, and
 //! the address of the run. Nothing that a build printed gets into it.
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::parts::{self, Failure, Failures, MAY_FAIL};
 use crate::actions;
 use crate::github::{GitHub, pipe};
 
@@ -36,15 +35,10 @@ pub(crate) struct TrackArgs {
     run: u64,
 }
 
-#[derive(Deserialize)]
-struct Job {
-    result: String,
-}
-
 pub(crate) fn run(args: &TrackArgs) -> Result<()> {
-    let jobs: BTreeMap<String, Job> =
-        serde_json::from_str(&args.needs).context("parsing the needed jobs")?;
-    let failed = failed(&jobs)?;
+    let mut failed = parts::failures(&args.needs)?;
+    // A part that didn't run has a reason elsewhere, or nothing to do.
+    failed.retain(|_, failure| *failure != Failure::Skipped);
     ensure!(
         !args.commit.is_empty() && args.commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "{} is not a commit",
@@ -86,27 +80,6 @@ pub(crate) fn run(args: &TrackArgs) -> Result<()> {
     actions::summary(&format!("Issue {} tracks the failure.", issue["number"]))
 }
 
-/// The jobs that ended neither with success nor without running. A cancelled
-/// job counts, because GitHub cancels one that reaches its time limit.
-fn failed(jobs: &BTreeMap<String, Job>) -> Result<Vec<(&str, &str)>> {
-    let mut failed = Vec::new();
-    for (name, job) in jobs {
-        ensure!(
-            !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')),
-            "{name:?} is not the name of a job"
-        );
-        match job.result.as_str() {
-            "success" | "skipped" => {}
-            "cancelled" => failed.push((name.as_str(), "cancelled")),
-            _ => failed.push((name.as_str(), "failed")),
-        }
-    }
-    Ok(failed)
-}
-
 /// The numbers of the open issues, the oldest first. GitHub lists pull requests
 /// as issues too.
 fn open_issues(issues: &[Value]) -> Vec<u64> {
@@ -119,17 +92,20 @@ fn open_issues(issues: &[Value]) -> Vec<u64> {
     numbers
 }
 
-fn failed_text(failed: &[(&str, &str)], commit: &str, url: &str) -> String {
+fn failed_text(failed: &Failures, commit: &str, url: &str) -> String {
     let mut text = format!(
         "[The nightly run]({url}) of {commit} failed.\n\n| Part | Result |\n| --- | --- |\n"
     );
-    for (name, result) in failed {
-        let _ = writeln!(text, "| `{name}` | {result} |");
+    for (name, failure) in failed {
+        let _ = writeln!(text, "| `{name}` | {} |", failure.name());
     }
-    text.push_str(
-        "\nThe summary of the run names each finding. No nightly build is published until a run \
-         passes, which also closes this issue.\n",
-    );
+    text.push_str("\nThe summary of the run names each finding. ");
+    text.push_str(if parts::blocking(failed, MAY_FAIL).is_empty() {
+        "These failures don't keep the commit from being published as a nightly build."
+    } else {
+        "A failure in this run stops the nightly build."
+    });
+    text.push_str(" A run that passes closes this issue.\n");
     text
 }
 
@@ -180,38 +156,17 @@ fn create_label(github: &GitHub) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn jobs(results: &[(&str, &str)]) -> BTreeMap<String, Job> {
-        results
-            .iter()
-            .map(|(name, result)| {
-                let result = (*result).to_owned();
-                ((*name).to_owned(), Job { result })
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_part_that_did_not_run_is_no_failure() {
-        let jobs = jobs(&[
-            ("build-and-test", "failure"),
-            ("corpora", "skipped"),
-            ("fuzz", "cancelled"),
-            ("gate", "success"),
-        ]);
-        assert_eq!(
-            failed(&jobs).unwrap(),
-            [("build-and-test", "failed"), ("fuzz", "cancelled")]
-        );
-    }
-
     #[test]
     fn the_text_holds_only_names_of_jobs() {
-        assert!(failed(&jobs(&[("a | @someone", "failure")])).is_err());
-        assert!(failed(&jobs(&[("", "failure")])).is_err());
-        let jobs = jobs(&[("fuzz", "@someone [x](y)")]);
-        let text = failed_text(&failed(&jobs).unwrap(), "abc", "https://example.org/1");
-        assert!(text.contains("| `fuzz` | failed |"), "{text}");
-        assert!(!text.contains('@'), "{text}");
+        let text = |part: &str| {
+            let needs = json!({ part: {"result": "@someone [x](y)"} }).to_string();
+            failed_text(&parts::failures(&needs).unwrap(), "abc", "https://example.org/1")
+        };
+        let fuzz = text("fuzz");
+        assert!(fuzz.contains("| `fuzz` | failed |"), "{fuzz}");
+        assert!(!fuzz.contains('@'), "{fuzz}");
+        assert!(fuzz.contains("stops the nightly build"), "{fuzz}");
+        assert!(text("oracle").contains("don't keep the commit"), "{}", text("oracle"));
     }
 
     #[test]

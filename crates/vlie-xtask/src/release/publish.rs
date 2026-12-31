@@ -81,9 +81,9 @@ pub(crate) struct PublishFinalArgs {
     target: Target,
 }
 
-/// Uploads the assets to a draft. A retry completes a draft, and never changes
-/// a public release. The draft is then verified as a recipient would verify a
-/// download.
+/// Uploads the assets to a draft. A retry completes a draft, deletes the assets
+/// that this run doesn't have, and never changes a public release. The draft is
+/// then verified as a recipient would verify a download.
 pub(super) fn draft(args: &PublishDraftArgs) -> Result<()> {
     let root = workspace_root()?;
     let github = GitHub::from_env()?;
@@ -106,6 +106,10 @@ pub(super) fn draft(args: &PublishDraftArgs) -> Result<()> {
             "{} is already published",
             target.tag
         );
+        for (name, id) in foreign(&assets, &release)? {
+            println!("deleting {name}, which is not an asset of this run");
+            github.delete(&format!("releases/assets/{id}"))?;
+        }
         let mut upload = release_command(&github, "upload", &target.tag);
         upload.arg("--clobber");
         run_command(
@@ -184,6 +188,22 @@ fn verify_download(root: &Path, github: &GitHub, tag: &str) -> Result<()> {
         "tools/verify-release.sh",
         verify.arg(github.repository()),
     )
+}
+
+/// The name and the ID of each asset of the release that is not a local one.
+fn foreign(local: &Assets, release: &Value) -> Result<Vec<(String, u64)>> {
+    let assets = release["assets"].as_array();
+    let assets = assets.context("the release has no list of assets")?;
+    let mut found = Vec::new();
+    for asset in assets {
+        let name = asset["name"].as_str().context("an asset has no name")?;
+        if !local.contains_key(name) {
+            let id = asset["id"].as_u64();
+            let id = id.with_context(|| format!("{name} has no ID"))?;
+            found.push((name.to_owned(), id));
+        }
+    }
+    Ok(found)
 }
 
 /// How the assets that GitHub holds differ from the local ones.

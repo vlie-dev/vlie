@@ -3,16 +3,17 @@
 #
 # - Checks: format, lint, types, unit tests and package, as far as the editor
 #   has them.
-# - Java, Kotlin and Mixed end-to-end: open Maven and Gradle projects of that
+# - End to end (Java, Kotlin and Mixed): open Maven and Gradle projects of that
 #   type in the editor, against a server built from the same commit. On Linux
 #   alone, as in `ci.yml`, that is the debug build. The nightly run opens them on
 #   every system against the release build.
 #
-# Vim also has Plugin tests, which run ALE and coc.nvim in headless Vim. A job
+# Vim also has Plugins, which runs ALE and coc.nvim in headless Vim. A job
 # that isn't written yet is skipped and names its issue. The jobs run the
 # `mise` tasks of the editor's folder. VS Code, Neovim, and Vim start a server,
 # which `binaries.yml` built. The other editors need no build of it.
-name: Editor integrations
+name: "Editor: All"
+run-name: "Editors: ${{ inputs.editors }} (${{ inputs.systems }})"
 
 on:
   workflow_call:
@@ -61,7 +62,7 @@ permissions:
 # A run by hand replaces an older one of the same branch and inputs. A run that another
 # workflow calls has a group of its own.
 concurrency:
-  group: editors-${{ github.workflow == 'Editor integrations' && format('{0}-{1}-{2}', github.ref, inputs.editors, inputs.systems) || github.run_id }}
+  group: "editors-${{ github.workflow == 'Editor: All' && format('{0}-{1}-{2}', github.ref, inputs.editors, inputs.systems) || github.run_id }}"
   cancel-in-progress: true
 
 jobs:
@@ -69,12 +70,22 @@ jobs:
   # run. The checks of Neovim and Vim start the debug build. The end-to-end jobs
   # start it too on Linux alone, and the release build otherwise.
   binaries:
-    name: Binaries
-    if: inputs.standalone && contains(fromJSON('["all","vscode","neovim","vim"]'), inputs.editors)
+    name: Build
+    if: >-
+      inputs.standalone && (inputs.editors == 'all'
+      || contains(format(' {0} ', inputs.editors), ' vscode ')
+      || contains(format(' {0} ', inputs.editors), ' neovim ')
+      || contains(format(' {0} ', inputs.editors), ' vim '))
     uses: ./.github/workflows/binaries.yml
     with:
-      debug: ${{ inputs.editors != 'vscode' || inputs.systems == 'Linux' }}
-      release: ${{ inputs.editors != 'vim' && inputs.systems != 'Linux' && inputs.systems || '' }}
+      debug: >-
+        ${{ inputs.systems == 'Linux' || inputs.editors == 'all'
+        || contains(format(' {0} ', inputs.editors), ' neovim ')
+        || contains(format(' {0} ', inputs.editors), ' vim ') }}
+      release: >-
+        ${{ inputs.systems != 'Linux' && (inputs.editors == 'all'
+        || contains(format(' {0} ', inputs.editors), ' vscode ')
+        || contains(format(' {0} ', inputs.editors), ' neovim ')) && inputs.systems || '' }}
 
   vscode:
     name: VS Code

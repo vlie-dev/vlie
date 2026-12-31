@@ -132,7 +132,7 @@ fn a_failed_private_lookup_leaves_no_private_latency_in_the_record() {
             language: None,
             invalid_reason: None,
             name: "p".to_string(),
-            figures: figures(&[run], "java"),
+            figures: figures(&[run], "java", false),
         }
     };
     let failed = |record: &ProjectRecord| record.figure(FAILED_LOOKUPS).unwrap().samples.clone();
@@ -174,7 +174,7 @@ fn a_failed_session_keeps_its_budgeted_figures() {
         language: None,
         invalid_reason: None,
         name: "p".to_string(),
-        figures: figures(&[], language),
+        figures: figures(&[], language, true),
     };
     let java = record("java");
     for (name, budget) in [
@@ -190,6 +190,9 @@ fn a_failed_session_keeps_its_budgeted_figures() {
             Bound::below(0.020),
         ),
         ("errors textDocument/hover", Bound::at_most(0.0)),
+        ("soak completion p95 window 1", Bound::at_most(0.050)),
+        ("soak completion p95 window 10", Bound::at_most(0.050)),
+        ("soak RSS growth", Bound::at_most(10.0)),
     ] {
         let figure = java.figure(name).unwrap_or_else(|| panic!("no {name}"));
         assert_eq!(figure.budget, Some(budget), "{name}");
@@ -204,6 +207,40 @@ fn a_failed_session_keeps_its_budgeted_figures() {
     }
     // No Kotlin file is asked for private references, so none is missing.
     assert!(record("kt").figure(&format!("p95 {PRIVATE_REFERENCES}")).is_none());
+}
+
+/// A soak that stopped early keeps the windows it finished, and the record
+/// says which ones and which growth are missing. A run without a gate has no
+/// soak to miss.
+#[test]
+fn a_partial_soak_keeps_its_budgeted_figures() {
+    let run = Run {
+        sampled: Sampled::default(),
+        cold_start: 0.0,
+        warm_up: 0.0,
+        index: 0.0,
+        keystrokes: vec![0.0],
+        tokens: Vec::new(),
+        soak: vec![
+            Figure::new("soak RSS window 1", Unit::Bytes, vec![1_000.0]),
+            Figure::new("soak completion p95 window 1", Unit::Seconds, vec![0.01])
+                .with_budget(Bound::at_most(0.050)),
+        ],
+        failures: vec!["soak: the server stopped".to_string()],
+    };
+    for language in ["java", "kt"] {
+        let figures = figures(std::slice::from_ref(&run), language, true);
+        let soak = figures.iter().filter(|figure| {
+            figure.name.starts_with("soak ") && figure.budget.is_some()
+        });
+        let soak: Vec<_> = soak.map(|figure| (figure.name.as_str(), figure.meets_budget())).collect();
+        assert_eq!(soak.len(), 11, "{soak:?}");
+        assert_eq!(soak[0], ("soak completion p95 window 1", true));
+        assert_eq!(soak[1], ("soak completion p95 window 2", false));
+        assert_eq!(soak[10], ("soak RSS growth", false));
+    }
+    let ungated = figures(&[], "java", false);
+    assert!(ungated.iter().all(|figure| !figure.name.starts_with("soak ")));
 }
 
 /// The soak's growth is the last window's share over the first, and a missing
@@ -222,16 +259,20 @@ fn soak_growth_compares_the_last_window_with_the_first() {
             })
             .collect()
     };
-    let growth = gate::growth_figure(&windows(1_100.0));
+    let growth_of = |mut figures: Vec<Figure>| {
+        gate::complete_soak(&mut figures);
+        figures.pop().unwrap()
+    };
+    let growth = growth_of(windows(1_100.0));
     assert_eq!((growth.unit, growth.measured()), (Unit::Percent, Some(10.0)));
     assert_eq!(growth.budget, Some(Bound::at_most(10.0)));
     assert!(growth.meets_budget());
-    assert!(!gate::growth_figure(&windows(1_101.0)).meets_budget());
-    assert_eq!(gate::growth_figure(&windows(900.0)).measured(), Some(-10.0));
+    assert!(!growth_of(windows(1_101.0)).meets_budget());
+    assert_eq!(growth_of(windows(900.0)).measured(), Some(-10.0));
 
     let mut missing = windows(1_000.0);
     missing.remove(4);
-    let growth = gate::growth_figure(&missing);
+    let growth = growth_of(missing);
     assert!(growth.samples.is_empty());
     assert!(!growth.meets_budget());
 }
@@ -291,7 +332,7 @@ fn token_samples_aggregate_per_row_and_run() {
         language: None,
         invalid_reason: None,
         name: "p".to_string(),
-        figures: figures(&[run(1.0), run(10.0)], "java"),
+        figures: figures(&[run(1.0), run(10.0)], "java", false),
     };
     let samples = |label: &str, row: &str| {
         record

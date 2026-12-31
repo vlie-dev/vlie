@@ -37,16 +37,10 @@ case "$codename-$arch" in
     ;;
 esac
 
-tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-packages=$(mktemp -d)
-trap 'rm -rf "$packages"' EXIT
 base="https://apt.llvm.org/$codename/pool/main/l/llvm-toolchain-20"
-"$tools/download.sh" bolt-20 "$bolt" "$packages/bolt.deb" "$base/bolt-20_${version}_$arch.deb"
-"$tools/download.sh" libbolt-20-dev "$runtime" "$packages/runtime.deb" "$base/libbolt-20-dev_${version}_$arch.deb"
-# apt reads the files as its own user.
-chmod 0755 "$packages"
-sudo "$tools/attempt.sh" "apt package lists" apt-get update
-sudo "$tools/attempt.sh" "BOLT" apt-get install --yes "$packages/bolt.deb" "$packages/runtime.deb"
+"$(dirname "${BASH_SOURCE[0]}")/install-packages.sh" \
+  bolt-20 "$bolt" "$base/bolt-20_${version}_$arch.deb" \
+  libbolt-20-dev "$runtime" "$base/libbolt-20-dev_${version}_$arch.deb"
 
 llvm=/usr/lib/llvm-20/bin
 for tool in llvm-bolt merge-fdata; do

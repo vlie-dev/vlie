@@ -3,7 +3,7 @@
 # and assembles server archives, checksums, VSIX packages, Linux packages,
 # SBOMs, and the distribution bundle. The caller's first job has uploaded the
 # `xtask-tools` artifact, so no job here compiles.
-name: Release packaging
+name: "Release part: Package"
 
 on:
   workflow_call:

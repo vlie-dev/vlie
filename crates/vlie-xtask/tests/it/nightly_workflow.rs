@@ -23,16 +23,28 @@ use crate::support::{prepend_path, sha256_hex};
 use vlie_test_support::write_executable;
 
 /// The parts that run what `binaries.yml` built.
-const REUSE: [&str; 6] = [
+const REUSE: [&str; 7] = [
     "corpora",
     "corpus",
     "oracle",
     "lsp-budgets",
+    "memory",
     "kotlin-probes",
     "first-use",
 ];
-/// The parts of the channel, which run after the report.
-const CHANNEL: [&str; 3] = ["package-nightly", "attest-nightly", "publish-nightly"];
+/// The jobs of the channel, which run after the report.
+const CHANNEL: [&str; 4] = ["decide", "package-nightly", "attest-nightly", "publish-nightly"];
+/// The parts whose failure doesn't stop the publication: the comparisons with
+/// the compilers and the performance measurements.
+#[cfg(unix)]
+const MAY_FAIL: [&str; 6] = [
+    "corpora",
+    "oracle",
+    "lsp-budgets",
+    "kotlin-probes",
+    "first-use",
+    "memory",
+];
 
 fn read(name: &str) -> Result<String> {
     let path = repo_root()?.join(format!(".github/workflows/{name}.yml"));
@@ -86,11 +98,13 @@ fn the_report_and_the_tracking_issue_cover_every_part() -> Result<()> {
         .filter(|name| !CHANNEL.contains(name) && !["report", "track"].contains(name))
         .collect();
     assert_eq!(needs(jobs["report"]), parts);
-    let mut tracked = parts;
+    let mut decided = parts;
+    decided.insert("report");
+    assert_eq!(needs(jobs["decide"]), decided);
+    let mut tracked = decided;
     tracked.extend(CHANNEL);
-    tracked.insert("report");
     assert_eq!(needs(jobs["track"]), tracked);
-    for name in ["report", "track"] {
+    for name in ["report", "decide", "track"] {
         assert!(condition(jobs[name]).contains("!cancelled()"), "{name}");
     }
     Ok(())
@@ -164,7 +178,7 @@ fn the_extension_manifest_is_fuzzed_once() -> Result<()> {
 /// Figures compare only between machines of one class.
 #[test]
 fn every_benchmark_names_its_class_of_runner() -> Result<()> {
-    for name in ["lsp-budgets", "kotlin-probes"] {
+    for name in ["lsp-budgets", "memory", "kotlin-probes"] {
         let workflow = parse(name)?;
         for (job, value) in jobs(&workflow)? {
             let mut measures = steps(value)
@@ -180,7 +194,8 @@ fn every_benchmark_names_its_class_of_runner() -> Result<()> {
                 "{name}/{job}"
             );
         }
-        assert!(!read(name)?.contains("tee"), "{name}");
+        // The memory benchmark prints its report, and the others write theirs.
+        assert_eq!(read(name)?.contains("tee"), name == "memory", "{name}");
     }
     Ok(())
 }
@@ -200,27 +215,40 @@ fn macos_and_windows_run_the_same_file_operation_tests() -> Result<()> {
 }
 
 #[test]
-fn only_a_green_night_on_main_reaches_the_channel() -> Result<()> {
+fn only_the_decision_on_main_opens_the_channel() -> Result<()> {
     let nightly = parse("nightly")?;
     let jobs = jobs(&nightly)?;
-    let package = condition(jobs["package-nightly"]);
-    for part in [
-        "github.ref == 'refs/heads/main'",
-        "needs.gate.outputs.run == 'true'",
-        "needs.report.result == 'success'",
-    ] {
-        assert!(package.contains(part), "{package}");
-    }
+    assert_eq!(
+        condition(jobs["decide"]),
+        "${{ !cancelled() && github.ref == 'refs/heads/main' && needs.gate.outputs.run == 'true' }}"
+    );
+    // The decision comes from the tested command alone.
+    let outputs = &jobs["decide"]["outputs"];
+    assert_eq!(outputs["publish"], "${{ steps.decide.outputs.publish }}");
+    let decide = steps(jobs["decide"])
+        .find(|step| step["id"] == "decide")
+        .context("the decision")?;
+    assert_eq!(decide["run"], "mise run nightly:decide");
+    assert_eq!(decide["env"]["NEEDS_JSON"], "${{ toJSON(needs) }}");
+    assert_eq!(
+        condition(jobs["package-nightly"]),
+        "${{ !cancelled() && needs.decide.outputs.publish == 'true' }}"
+    );
+    assert_eq!(needs(jobs["package-nightly"]), BTreeSet::from(["decide"]));
     for (job, before) in [
         ("attest-nightly", "package-nightly"),
         ("publish-nightly", "attest-nightly"),
     ] {
-        assert_eq!(needs(jobs[job]), BTreeSet::from([before]));
-        assert!(
-            condition(jobs[job]).contains(&format!("needs.{before}.result == 'success'")),
-            "{job}"
+        assert!(needs(jobs[job]).contains(before), "{job}");
+        assert_eq!(
+            condition(jobs[job]),
+            format!("${{{{ !cancelled() && needs.{before}.result == 'success' }}}}")
         );
     }
+    let publish = steps(jobs["publish-nightly"])
+        .find(|step| step["name"] == "Publish")
+        .context("the publication")?;
+    assert_eq!(publish["env"]["FAILED"], "${{ needs.decide.outputs.failed }}");
     assert!(condition(jobs["track"]).contains("github.ref == 'refs/heads/main'"));
     Ok(())
 }
@@ -342,8 +370,33 @@ esac
             .env("GITHUB_REF", "refs/heads/main")
             .env("GITHUB_SERVER_URL", "https://github.com")
             .env("GITHUB_RUN_ID", "42")
+            .env("GITHUB_OUTPUT", self.path("outputs"))
             .env_remove("GITHUB_STEP_SUMMARY")
+            .env_remove("FAILED")
             .output()?)
+    }
+
+    /// What `nightly decide` sets for the parts of `nightly.yml`, all of which
+    /// passed except `failed`.
+    fn decide(&self, failed: &[(&str, &str)]) -> Result<(String, String)> {
+        let nightly = parse("nightly")?;
+        let mut parts: serde_json::Map<String, Value> = needs(jobs(&nightly)?["decide"])
+            .into_iter()
+            .map(|part| (part.to_owned(), json!({"result": "success"})))
+            .collect();
+        for (part, result) in failed {
+            let part = parts.get_mut(*part).with_context(|| format!("no part {part}"))?;
+            part["result"] = json!(result);
+        }
+        fs::write(self.path("outputs"), "")?;
+        succeeded(&self.xtask(&["decide", "--needs", &Value::Object(parts).to_string()])?)?;
+        let outputs = fs::read_to_string(self.path("outputs"))?;
+        let output = |name: &str| {
+            let mut lines = outputs.lines();
+            let value = lines.find_map(|line| line.strip_prefix(&format!("{name}=")));
+            value.map(str::to_owned).with_context(|| format!("no output {name}"))
+        };
+        Ok((output("publish")?, output("failed")?))
     }
 
     fn log(&self) -> String {
@@ -416,6 +469,54 @@ fn prune_deletes_only_nightly_builds_past_the_newest_seven() -> Result<()> {
     Ok(())
 }
 
+/// The report fails with every part, so it is red whenever one is.
+#[cfg(unix)]
+#[test]
+fn only_a_comparison_or_a_measurement_may_fail() -> Result<()> {
+    let github = GitHub::new(&[(1, "v1.0.0")], &[])?;
+    let yes = |failed: &str| ("true".to_owned(), failed.to_owned());
+    let no = ("false".to_owned(), String::new());
+    assert_eq!(github.decide(&[])?, yes(""));
+    // A figure outside its limit fails the report alone.
+    assert_eq!(github.decide(&[("report", "failure")])?, yes("report=failed"));
+
+    let nightly = parse("nightly")?;
+    for part in needs(jobs(&nightly)?["report"]) {
+        for (result, name) in [
+            ("failure", "failed"),
+            ("cancelled", "cancelled"),
+            ("skipped", "skipped"),
+        ] {
+            let decision = github.decide(&[(part, result), ("report", "failure")])?;
+            let expected = if MAY_FAIL.contains(&part) {
+                yes(&format!("{part}={name} report=failed"))
+            } else {
+                no.clone()
+            };
+            assert_eq!(decision, expected, "{part}: {result}");
+        }
+    }
+
+    let all: Vec<_> = MAY_FAIL.map(|part| (part, "failure")).to_vec();
+    assert_eq!(github.decide(&all)?.0, "true");
+    let with_tests = [&all[..], &[("build-and-test", "failure")]].concat();
+    assert_eq!(github.decide(&with_tests)?, no);
+    Ok(())
+}
+
+/// A commit whose night failed runs again, and has its build already.
+#[cfg(unix)]
+#[test]
+fn a_commit_gets_one_nightly_build() -> Result<()> {
+    let tag = "nightly-20261230";
+    let failed = [("corpora", "failure"), ("report", "failure")];
+    let same = GitHub::new(&[(1, tag)], &[(tag, COMMIT)])?;
+    assert_eq!(same.decide(&failed)?.0, "false");
+    let other = GitHub::new(&[(1, tag)], &[(tag, "fedcba9876543210")])?;
+    assert_eq!(other.decide(&failed)?.0, "true");
+    Ok(())
+}
+
 /// The files of a nightly build, as `nightly package` writes them.
 #[cfg(unix)]
 fn packages(directory: &Path) -> Result<()> {
@@ -476,6 +577,28 @@ fn publish_creates_a_prerelease_of_the_commit_once() -> Result<()> {
     for github in [&same, &other] {
         assert!(!github.log().contains("release create"));
         assert!(github.deleted().is_empty());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn the_release_names_the_parts_that_failed() -> Result<()> {
+    let github = GitHub::new(&[], &[])?;
+    let dist = github.path("dist");
+    packages(&dist)?;
+    let publish = |failed: &str| {
+        github.xtask(&["publish", dist.to_str().context("path")?, "--failed", failed])
+    };
+    assert!(!publish("build-and-test=failed")?.status.success());
+    assert_eq!(github.log(), "");
+    succeeded(&publish("corpora=failed report=failed")?)?;
+    let log = github.log();
+    for part in [
+        "- `corpora`: failed",
+        "https://github.com/vlie-dev/vlie/actions/runs/42",
+    ] {
+        assert!(log.contains(part), "{log}");
     }
     Ok(())
 }

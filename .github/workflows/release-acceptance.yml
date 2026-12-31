@@ -2,7 +2,7 @@
 # distribution, and the archive, the Visual Studio Code extension, and Neovim in
 # real projects. Both stages of a release call it, so the debug binaries of the
 # preparation and the final binaries pass the same checks.
-name: Release acceptance
+name: "Release part: Acceptance"
 
 on:
   workflow_call:
@@ -57,7 +57,7 @@ jobs:
   # Installs the archive and the VSIX with `install.sh` and in Visual Studio
   # Code, and works on a Maven and a Gradle project with both and with Neovim.
   editors:
-    name: Acceptance tests
+    name: Editors and MCP
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -67,10 +67,10 @@ jobs:
       - uses: ./.github/actions/setup-mise
         with:
           tools: java maven gradle node
-      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/setup-editor
         with:
-          tools: neovim@0.11.5
-          directory: editors/neovim
+          editor: neovim
+          cache: false
       - uses: ./.github/actions/release-xtask
         with:
           artifact: xtask-linux-x64-glibc
@@ -83,5 +83,5 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: >-
-          mise exec java maven gradle node neovim@0.11.5 --
+          mise exec java maven gradle node --
           "$VLIE_XTASK" release-acceptance dist "$VERSION"

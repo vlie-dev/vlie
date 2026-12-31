@@ -92,7 +92,7 @@ fn the_jobs_are_those_of_the_plan() -> Result<()> {
     assert_eq!(run["env"]["CRATES"], "${{ matrix.crates }}");
 
     let gold = &jobs["gold"];
-    assert_eq!(gold["name"], "Gold ${{ matrix.share }}");
+    assert_eq!(gold["name"], "Gold fixtures ${{ matrix.share }}");
     assert_eq!(
         gold["strategy"]["matrix"]["share"],
         "${{ fromJSON(needs.prepare.outputs.gold) }}"
@@ -175,11 +175,18 @@ fn a_job_restores_only_the_layers_its_tests_read() -> Result<()> {
     let jobs = jobs(TESTS)?;
     const SETUP: &str = "./.github/actions/setup-test-environment";
     for (name, layers) in [
-        ("test", json!({"runner": true, "jdk": "${{ contains(matrix.tools, 'jdk') }}"})),
+        (
+            "test",
+            json!({
+                "runner": true,
+                "jdk": "${{ contains(matrix.tools, 'jdk') }}",
+                "gold": "${{ contains(matrix.tools, 'gold') }}",
+            }),
+        ),
         ("gold", json!({"jdk": true, "gold": true})),
-        ("layers", json!({"jdk": true})),
+        // A fixture of this tree can name a javac release too.
+        ("layers", json!({"jdk": true, "gold": true})),
         ("jobs-invariance", json!({"jdk": true})),
-        ("memory", json!({"jdk": true})),
     ] {
         assert_eq!(jobs[name]["needs"], "prepare", "{name}");
         assert_eq!(using(&jobs[name], SETUP)?["with"], layers, "{name}");
@@ -240,7 +247,8 @@ fn a_step_for_a_tool_names_one_of_a_manifest() -> Result<()> {
     }
 
     let jobs = jobs(TESTS)?;
-    let mut used = BTreeSet::from(["jdk".to_owned()]);
+    // These are layers of the test environment.
+    let mut used = BTreeSet::from(["gold", "jdk"].map(str::to_owned));
     for step in steps(&jobs["test"])? {
         let tool = text(step, "if")
             .strip_prefix("contains(matrix.tools, '")
@@ -266,7 +274,7 @@ fn a_change_builds_its_tests_once_and_measures_nothing() -> Result<()> {
     for input in ["release", "tools"] {
         assert!(binaries["with"][input].is_null(), "{input}");
     }
-    assert!(ci["build-and-test"]["with"]["memory"].is_null());
+    assert!(!called_workflows("ci")?.contains("memory"));
 
     let tests = jobs(TESTS)?;
     for name in ["prepare", "test", "gold", "layers"] {
@@ -443,6 +451,7 @@ fn nightly_only_and_release_workflows_have_no_actions_caches() -> Result<()> {
     uncached.extend(
         [
             "release",
+            "release-acceptance",
             "release-prepare",
             "release-build",
             "release-package",
@@ -528,19 +537,14 @@ fn pull_request_and_merge_queue_never_run_release_build_or_training() -> Result<
                 && !uses.contains("lsp-budgets")
                 && !uses.contains("kotlin-probes")
                 && !uses.contains("corpus")
-                && !uses.contains("oracle"),
+                && !uses.contains("oracle")
+                && !uses.contains("memory"),
             "ci/{name} calls release or benchmark workflow {uses}"
         );
         if uses.ends_with("/binaries.yml") {
             assert!(
                 job["with"].get("release").is_none(),
                 "ci/{name} must not request release binaries"
-            );
-        }
-        if uses.ends_with("/build-and-test.yml") {
-            assert!(
-                job["with"].get("memory").is_none() || job["with"]["memory"] == false,
-                "ci/{name} must not request release memory budgets"
             );
         }
         if uses.ends_with("/editors.yml") {

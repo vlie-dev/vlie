@@ -113,23 +113,47 @@ fn fuzzing_runs_at_night_and_by_hand_but_never_for_a_change() -> Result<()> {
     Ok(())
 }
 
-/// A finding reproduces only with the compiler that found it.
+/// A finding reproduces only with the compiler that found it, so one place names
+/// it, and a job installs it from there before it uses the name.
 #[test]
-fn the_fuzz_jobs_and_the_tasks_pin_the_same_toolchain() -> Result<()> {
+fn the_fuzz_jobs_take_their_toolchain_from_the_tasks() -> Result<()> {
     let pin = Regex::new(r"nightly-\d{4}-\d{2}-\d{2}")?;
-    let tasks = read("mise.toml")?;
-    let toolchain = pin.find(&tasks).context("`fuzz_toolchain`")?.as_str();
-    for path in [
-        "mise.toml",
-        ".github/workflows/fuzz.yml",
-        ".github/workflows/code-checks.yml",
-    ] {
-        for found in pin.find_iter(&read(path)?) {
-            assert_eq!(found.as_str(), toolchain, "{path}");
-        }
+    let text = read("mise.toml")?;
+    assert_eq!(pin.find_iter(&text).count(), 1);
+    let tasks: toml::Table = toml::from_str(&text)?;
+    assert!(pin.is_match(&tasks["vars"]["fuzz_toolchain"].to_string()));
+    let install = tasks["tasks"]["ci:fuzz-toolchain"]["run"].to_string();
+    assert!(install.contains("FUZZ_TOOLCHAIN={{vars.fuzz_toolchain}}"), "{install}");
+    for path in [".github/workflows/fuzz.yml", ".github/workflows/code-checks.yml"] {
+        let workflow = read(path)?;
+        assert!(!pin.is_match(&workflow), "{path}");
+        assert!(workflow.contains("run: mise run ci:fuzz-toolchain"), "{path}");
     }
-    let workflow: Value = oneyaml::from_str(&read(".github/workflows/fuzz.yml")?)?;
-    assert_eq!(workflow["env"]["FUZZ_TOOLCHAIN"], toolchain);
+    let steps = steps()?;
+    let runs = |part: &str| {
+        let mut steps = steps.iter();
+        steps.position(|step| step["run"].as_str().is_some_and(|run| run.contains(part)))
+    };
+    assert!(runs("ci:fuzz-toolchain") < runs("$FUZZ_TOOLCHAIN"));
+    Ok(())
+}
+
+/// The targets never ship, so nobody receives them under a license.
+#[test]
+fn the_crates_of_the_fuzz_targets_are_checked_without_their_licenses() -> Result<()> {
+    let tasks: toml::Table = toml::from_str(&read("mise.toml")?)?;
+    let commands = tasks["tasks"]["deny-parts"]["run"].as_array().context("commands")?;
+    let check = |manifest: &str| {
+        let mut commands = commands.iter().filter_map(toml::Value::as_str);
+        let command = commands.find(|command| {
+            command.contains("cargo deny") && command.contains(manifest)
+        });
+        command.with_context(|| format!("no check of {manifest}"))
+    };
+    let fuzz = check("fuzz/Cargo.toml")?;
+    assert!(fuzz.ends_with(" check advisories bans sources"), "{fuzz}");
+    let zed = check("editors/zed/Cargo.toml")?;
+    assert!(zed.ends_with(" check advisories bans licenses sources"), "{zed}");
     Ok(())
 }
 

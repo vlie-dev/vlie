@@ -9,6 +9,7 @@
 //! rendered from the report alone, and `perf-snapshot.json`, the figures that
 //! the next run is compared with. `schema.rs` documents the shape.
 
+mod expected;
 mod gather;
 mod inputs;
 mod markdown;
@@ -110,24 +111,21 @@ pub(crate) fn release(args: &ReleaseReportArgs) -> Result<()> {
     run(pipeline, &args.report)
 }
 
-/// Writes the files and the summary page, and fails when the report does.
+/// Writes the files and the summary page, and fails when the report does. What
+/// failed in the run is in the report, so the files are there after every run.
 fn run(pipeline: Pipeline, args: &ReportArgs) -> Result<()> {
-    let jobs: BTreeMap<String, NeededJob> =
-        serde_json::from_str(&args.needs).context("parsing the needed jobs")?;
     let (report, snapshot) = build(
         pipeline,
         args.run.describe(),
         &args.artifacts,
-        &jobs,
+        &args.needs,
         args.previous.as_deref(),
-    )?;
+    );
     let summary = markdown::render(&report);
     fs::create_dir_all(&args.out).with_context(|| format!("creating {}", args.out.display()))?;
     write_json(&args.out.join("report.json"), &report)?;
     write(&args.out.join("summary.md"), &summary)?;
-    if let Some(snapshot) = &snapshot {
-        write_json(&args.out.join("perf-snapshot.json"), snapshot)?;
-    }
+    write_json(&args.out.join("perf-snapshot.json"), &snapshot)?;
     actions::summary(&summary)?;
     let failures = report
         .findings
@@ -138,16 +136,22 @@ fn run(pipeline: Pipeline, args: &ReportArgs) -> Result<()> {
     Ok(())
 }
 
-/// The report of a run, and the snapshot of its figures, if it has any.
+/// The report of a run whose jobs are `needs`, and the snapshot of its figures.
 fn build(
     pipeline: Pipeline,
     run: Run,
     artifacts: &Path,
-    jobs: &BTreeMap<String, NeededJob>,
+    needs: &str,
     previous: Option<&Path>,
-) -> Result<(Report, Option<Snapshot>)> {
-    let gathered = gather::gather(pipeline, artifacts, jobs)?;
-    let mut findings = gathered.findings;
+) -> (Report, Snapshot) {
+    let mut findings = Vec::new();
+    let jobs: BTreeMap<String, NeededJob> = serde_json::from_str(needs).unwrap_or_else(|error| {
+        let message = format!("the results of the needed jobs are malformed: {error}");
+        findings.push(Finding::fail(Section::Jobs, message));
+        BTreeMap::new()
+    });
+    let gathered = gather::gather(pipeline, artifacts, &jobs);
+    findings.extend(gathered.findings);
     let previous = match previous.map(read_snapshot) {
         Some(Ok(snapshot)) => snapshot,
         Some(Err(finding)) => {
@@ -177,7 +181,7 @@ fn build(
         sections: gathered.sections,
         performance,
     };
-    Ok((report, snapshot))
+    (report, snapshot)
 }
 
 /// The snapshot in `path`, or `None` when there is no such file. A snapshot of

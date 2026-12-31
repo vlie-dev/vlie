@@ -340,7 +340,8 @@ fn prepare(root: &Path, args: &Prepare) -> Result<()> {
 
 // Match text-file reads with universal newline handling on every host.
 fn read_text(path: &Path) -> Result<String> {
-    Ok(fs::read_to_string(path)?
+    Ok(fs::read_to_string(path)
+        .with_context(|| format!("reading {}", path.display()))?
         .replace("\r\n", "\n")
         .replace('\r', "\n"))
 }
@@ -351,10 +352,13 @@ fn replace(text: &str, pattern: &str, replacement: &str, count: usize) -> Result
         .into_owned())
 }
 
+/// The manifest whose numeric `version` stands beside the full `vlieVersion`.
+const EXTENSION: &str = "editors/vscode/package.json";
+
 fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
     let mut updated = Vec::new();
     for name in [
-        "editors/vscode/package.json",
+        EXTENSION,
         "editors/vscode/package-lock.json",
         "editors/vim/coc-vlie/package.json",
         "editors/vim/coc-vlie/package-lock.json",
@@ -373,6 +377,10 @@ fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
         } else {
             v.to_string()
         };
+        ensure!(
+            !name.ends_with("package-lock.json") || data["packages"][""]["version"].is_string(),
+            "{name} declares no version of its root package"
+        );
         let count = if data["packages"][""]["version"].as_str() == Some(old) {
             2
         } else {
@@ -384,7 +392,11 @@ fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
             &format!("${{1}}{value}${{2}}"),
             count,
         )?;
-        if name == "editors/vscode/package.json" {
+        if name == EXTENSION {
+            ensure!(
+                data["vlieVersion"].is_string(),
+                "{name} declares no vlieVersion"
+            );
             text = replace(
                 &text,
                 r#"("vlieVersion": ")[^"]+(")"#,
@@ -463,6 +475,9 @@ pub(super) fn check(root: &Path, v: &Version) -> Result<()> {
             stale.push(name);
         }
     }
+    if !lock_carries(&read_text(&root.join("Cargo.lock"))?, v)? {
+        stale.push("Cargo.lock".to_owned());
+    }
     ensure!(
         stale.is_empty(),
         "these files don't carry the workspace version {v}: {}",
@@ -480,6 +495,26 @@ fn package_carries(text: &str, v: &Version) -> Result<bool> {
     let full = &data["vlieVersion"];
     Ok((root.is_null() || root["version"] == data["version"])
         && (full.is_null() || *full == v.to_string()))
+}
+
+/// Whether `Cargo.lock` has this version of every workspace crate. These are
+/// its packages without a source, and all of them inherit the version.
+fn lock_carries(text: &str, v: &Version) -> Result<bool> {
+    let lock: toml::Table = toml::from_str(text).context("parsing Cargo.lock")?;
+    let packages = lock.get("package").and_then(toml::Value::as_array);
+    let mut crates = packages
+        .into_iter()
+        .flatten()
+        .filter(|package| package.get("source").is_none())
+        .peekable();
+    ensure!(
+        crates.peek().is_some(),
+        "Cargo.lock names no crate of the workspace"
+    );
+    let version = v.to_string();
+    Ok(crates.all(|package| {
+        package.get("version").and_then(toml::Value::as_str) == Some(version.as_str())
+    }))
 }
 
 #[cfg(test)]

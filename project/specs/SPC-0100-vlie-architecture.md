@@ -352,23 +352,23 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 
 Every development job starts through `cargo xtask <job>`, which runs
 `codegen`, `check-jobs`, `check-contribution`, `check-editor-protocol`,
-`check-python`, `check-zed`, `ci`, `editor-test`, `guide-test`,
-`license-headers`, `nightly`, `pgo`, `pgo-train`, `release`,
-`release-version`, `release-notes`, `release-sbom`, `release-smoke`,
-`release-first-use`, `installer-smoke`, `release-acceptance`,
-`server-notices`, `sweep`, `test-jobs`, `verify`, and `worktree-seed`
-directly and forwards `corpus`, `check-corpus`, `bench`, `oracle`, and
-`verdict` to their own crates in its active build profile (`REQ-9460`).
-`cargo xtask check-python` refuses any tracked `.py` file outside the
-documented allowlist for `editors/sublime/` (corpus and test-data trees
-are excluded), and any call of Python in a workflow, a local action, or
-`tools/`, except in `editor-sublime.yml`. So building, checking, and
-releasing Vlie requires only the Rust, JVM/Kotlin, Node.js, and
-auxiliary tools pinned in the root `mise.toml` and no Python toolchain.
-Hot-loop tasks in `mise.toml`
-invoke `vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid
-nested `cargo run` overhead while `cargo xtask <job>` remains the single
-CLI entry point forwarding every job. Because `vlie-xtask` links no
+`check-python`, `check-zed`, `ci`, `editor-test`, `gradle-test-store`,
+`guide-test`, `license-headers`, `maven-test-repository`, `nightly`,
+`pgo`, `pgo-train`, `release`, `release-version`, `release-notes`,
+`release-sbom`, `release-smoke`, `release-first-use`, `installer-smoke`,
+`release-acceptance`, `server-notices`, `sweep`, `test-jobs`, `verify`,
+and `worktree-seed` directly and forwards `corpus`, `check-corpus`,
+`bench`, `oracle`, and `verdict` to their own crates in its active build
+profile (`REQ-9460`). `cargo xtask check-python` refuses any tracked
+`.py` file outside the documented allowlist for `editors/sublime/`
+(corpus and test-data trees are excluded), and any call of Python in a
+workflow, a local action, or `tools/`, except in `editor-sublime.yml`.
+So building, checking, and releasing Vlie requires only the Rust,
+JVM/Kotlin, Node.js, and auxiliary tools pinned in the root `mise.toml`
+and no Python toolchain. Hot-loop tasks in `mise.toml` invoke
+`vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid nested
+`cargo run` overhead while `cargo xtask <job>` remains the single CLI
+entry point forwarding every job. Because `vlie-xtask` links no
 workspace crate at all (only third-party crates), `cargo xtask codegen`
 builds and runs even when `vlie-parser` or `vlie-common` does not
 compile, and edits to analysis crates leave `vlie-xtask` nothing to
@@ -720,8 +720,8 @@ the other pipelines. The caches of the repository have a budget of 10
 GB, and `ci retire-caches` keeps the newest of each family of keys after
 a push to `main`. `crates/vlie-xtask/tests/it/workflow_rules.rs` holds
 every workflow and action to the shared rules, such as a time limit for
-each job, a lock file for each Cargo command, and a checksum for each
-download.
+each job, a lock file for each Cargo command, a name that starts with
+the group of the workflow, and a checksum for each download.
 
 The JDK pin (`temurin-27.0.1.1+4`) matches the `javac` version recorded
 in `tests/oracle/reference.toml` (27.0.1.1 by default, with

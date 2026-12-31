@@ -9,7 +9,7 @@ publish.workspace = true
 description = "Gold test infrastructure for Vlie: the diagnostics gold, the layer gold trees and their one entry point"
 
 [package.metadata.vlie]
-test-tools = ["jdk"]
+test-tools = ["gold", "jdk"]
 
 [lints]
 workspace = true

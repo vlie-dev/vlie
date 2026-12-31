@@ -112,7 +112,7 @@ jobs:
 
   # Everything below that runs `vlie` runs the binaries built here.
   binaries:
-    name: Binaries
+    name: Build
     needs: changes
     if: needs.changes.outputs.binaries == 'true'
     uses: ./.github/workflows/binaries.yml
@@ -124,7 +124,7 @@ jobs:
   # No pull request can read a cache that a merge group saved. So a push that
   # changes Rust fills the compiler cache of `main`, without its tests.
   warm-compiler-cache:
-    name: Warm main compiler cache
+    name: Fill the compiler cache
     needs: changes
     if: github.event_name == 'push' && needs.changes.outputs.warm == 'true'
     uses: ./.github/workflows/binaries.yml
@@ -135,7 +135,7 @@ jobs:
   # Cache keys are immutable. Once `main` has a new cache, the ones it replaces
   # only use up the quota.
   retire-caches:
-    name: Retire obsolete caches
+    name: Delete old caches
     needs: [binaries, warm-compiler-cache]
     if: >-
       !cancelled() && github.event_name == 'push' &&
@@ -156,7 +156,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   build-and-test:
-    name: Build and test
+    name: Tests
     needs: [changes, binaries]
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.tests == 'true' }}
     uses: ./.github/workflows/build-and-test.yml
@@ -170,7 +170,7 @@ jobs:
     uses: ./.github/workflows/grammars.yml
 
   editors:
-    name: Editor integrations
+    name: Editors
     needs: [changes, binaries]
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.editors != '' }}
     uses: ./.github/workflows/editors.yml

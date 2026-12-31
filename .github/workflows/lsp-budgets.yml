@@ -2,7 +2,7 @@
 # projects, reference search, and the reparse after a keystroke, and fails on a
 # breached budget (SPC-0830). Only the nightly run calls it: a benchmark needs
 # the release build, and a noisy runner must not hold up the merge queue.
-name: Language server budgets
+name: "Performance: Language server"
 
 on:
   workflow_call:
@@ -24,7 +24,7 @@ permissions:
 
 # A called run gets a group of its own, so it can't wait for its caller.
 concurrency:
-  group: lsp-budgets-${{ github.workflow == 'Language server budgets' && github.ref || github.run_id }}
+  group: "lsp-budgets-${{ github.workflow == 'Performance: Language server' && github.ref || github.run_id }}"
   cancel-in-progress: false
 
 env:
@@ -33,7 +33,7 @@ env:
 
 jobs:
   binaries:
-    name: Binaries
+    name: Build
     if: inputs.standalone
     uses: ./.github/workflows/binaries.yml
     with:

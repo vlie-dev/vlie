@@ -2,7 +2,7 @@
 # diagnostics in small Maven, Gradle, and Android projects (REQ-2043). The
 # nightly run measures the release build of `binaries.yml`, and
 # `release-verify.yml` the assembled distribution of a release.
-name: First-use benchmark
+name: "Performance: First use"
 
 on:
   workflow_call:
@@ -32,19 +32,19 @@ permissions:
 
 # A called run gets a group of its own, so it can't wait for its caller.
 concurrency:
-  group: first-use-${{ github.workflow == 'First-use benchmark' && github.ref || github.run_id }}
+  group: "first-use-${{ github.workflow == 'Performance: First use' && github.ref || github.run_id }}"
   cancel-in-progress: false
 
 jobs:
   binaries:
-    name: Binaries
+    name: Build
     if: inputs.standalone
     uses: ./.github/workflows/binaries.yml
     with:
       release: Linux
 
   acceptance:
-    name: First-use timing
+    name: Timing
     needs: binaries
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
@@ -94,6 +94,8 @@ jobs:
       # The one archive for this platform names the version.
       - name: Measure first use
         run: |
+          # Without a match, the pattern itself would count as an archive.
+          shopt -s nullglob
           archives=(dist/vlie-*-linux-x64-glibc.tar.gz)
           if [ "${#archives[@]}" -ne 1 ]; then echo "::error::expected one archive for Linux"; exit 1; fi
           version=${archives[0]#dist/vlie-}

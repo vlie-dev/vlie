@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Regression checks for `cargo xtask release package-archive`.
+//! Regression checks for `cargo xtask release package-archive`, and for the
+//! commands that sign and publish a release.
 
 #![cfg(unix)]
+
+mod publication;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};

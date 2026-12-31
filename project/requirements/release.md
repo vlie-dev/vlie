@@ -305,6 +305,16 @@ matching build IDs. See
 [installer smoke checks](../../crates/vlie-xtask/src/release/installer_smoke.rs).
 Release notes MUST link the passing preparation acceptance run.
 
+The nightly run on `main` MUST publish its release builds as a
+pre-release when every part passed that has to. A failed corpus check,
+comparison with the compilers or performance measurement MUST NOT stop
+the publication, and one that is cancelled or times out counts as
+failed. A failure of any other part, such as a test, a build or an
+editor, MUST stop it. The text of the pre-release MUST name what failed,
+and the run itself MUST stay failed. The rule is covered by [the tests
+of the nightly
+workflow](../../crates/vlie-xtask/tests/it/nightly_workflow.rs).
+
 The packaging workflow selects the official server archive for each VSIX
 target. Checksums bind the packaged binary to its release archive and
 let users verify the published files.
@@ -367,7 +377,7 @@ the notices cannot be generated for any release target.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-xtask/tests/it/release_workflow.rs,
-  .github/workflows/build-and-test.yml,
+  .github/workflows/code-checks.yml,
   .github/workflows/release-verify.yml]
 
 A tagged release `v<version>` MUST be installable from source in one

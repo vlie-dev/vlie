@@ -3,7 +3,7 @@
 # (SPC-0830). Only the nightly run calls it: no job of a pull request or of
 # the merge queue runs a benchmark. It measures the release build of
 # `binaries.yml`.
-name: Kotlin probe benchmarks
+name: "Performance: Kotlin probes"
 
 on:
   workflow_call:
@@ -25,7 +25,7 @@ permissions:
 
 # A called run gets a group of its own, so it can't wait for its caller.
 concurrency:
-  group: kotlin-probes-${{ github.workflow == 'Kotlin probe benchmarks' && github.ref || github.run_id }}
+  group: "kotlin-probes-${{ github.workflow == 'Performance: Kotlin probes' && github.ref || github.run_id }}"
   cancel-in-progress: false
 
 env:
@@ -34,7 +34,7 @@ env:
 
 jobs:
   binaries:
-    name: Binaries
+    name: Build
     if: inputs.standalone
     uses: ./.github/workflows/binaries.yml
     with:

@@ -59,6 +59,30 @@ fn release_acceptance_assembled_artifacts_and_acceptance_gate_publication() -> R
     Ok(())
 }
 
+/// `setup-editor` installs the editor that the job names, at the version of the
+/// editor's own `mise.toml`, and touches no cache.
+#[test]
+fn a_release_takes_its_editors_from_their_pins() -> Result<()> {
+    let version = regex::Regex::new(r"\b(?:neovim|vim)@")?;
+    for (name, job, editor) in [
+        ("release-acceptance", "editors", "neovim"),
+        ("release-publish", "npm-coc-vlie", "vim"),
+    ] {
+        let text = workflow(name)?;
+        assert!(!version.is_match(&text), "{name}.yml names a version");
+        let parsed: Value = oneyaml::from_str(&text)?;
+        let steps = parsed["jobs"][job]["steps"].as_array().context("steps")?;
+        let setups: Vec<_> = steps
+            .iter()
+            .filter(|step| step["uses"] == "./.github/actions/setup-editor")
+            .map(|step| &step["with"])
+            .collect();
+        // Without `release`, that is the oldest pinned one.
+        assert_eq!(setups, [&json!({"editor": editor, "cache": false})], "{name}");
+    }
+    Ok(())
+}
+
 /// A job of a release that has an `xtask` to download doesn't compile one, and
 /// none reads a cache, which a run of another branch could have filled.
 #[test]
@@ -75,8 +99,15 @@ fn only_the_first_job_and_the_native_builds_compile() -> Result<()> {
         "release-publish",
     ] {
         let text = workflow(name)?;
-        for cache in ["setup-xtask", "actions/cache", "rust-cache", "setup-editor"] {
+        for cache in ["setup-xtask", "actions/cache", "rust-cache"] {
             assert!(!text.contains(cache), "{name}.yml uses {cache}");
+        }
+        let parsed: Value = oneyaml::from_str(&text)?;
+        let jobs = parsed["jobs"].as_object().context("jobs")?.values();
+        for step in jobs.flat_map(|job| job["steps"].as_array().into_iter().flatten()) {
+            if step["uses"] == "./.github/actions/setup-editor" {
+                assert_eq!(step["with"]["cache"], false, "{name}.yml: {step}");
+            }
         }
         for (job, body) in workflow_jobs(&text)? {
             if compiles.is_match(body) {
@@ -145,13 +176,17 @@ fn the_apple_secrets_are_read_by_the_signing_step_alone() -> Result<()> {
 }
 
 /// The report judges the runs, so it is written after a failure too, and it
-/// comes before the publication.
+/// comes before the publication. The first job builds the `xtask` that writes
+/// it, and nothing runs without that job.
 #[test]
 fn each_stage_ends_with_a_report() -> Result<()> {
     for (name, stage) in [("release-prepare", "prepare"), ("release", "release")] {
         let parsed: Value = oneyaml::from_str(&workflow(name)?)?;
         let report = &parsed["jobs"]["report"];
-        assert_eq!(report["if"], "${{ !cancelled() }}");
+        assert_eq!(
+            report["if"],
+            "${{ !cancelled() && needs.meta.result == 'success' }}"
+        );
         let mut needed: Vec<_> = report["needs"]
             .as_array()
             .context("needs")?

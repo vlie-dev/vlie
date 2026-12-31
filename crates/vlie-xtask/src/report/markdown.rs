@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use super::performance::show_value;
+use super::performance::{show_limit, show_value};
 use super::schema::{
     ArtifactStatus, CacheUse, Change, FigureReport, Finding, Measurement, Performance, Pipeline,
     Report, Sections, Status,
@@ -138,12 +138,16 @@ fn render_performance(out: &mut String, performance: &Performance) {
     let _ = writeln!(out, "\n## Performance\n");
     match &performance.previous {
         Some(run) => {
-            let name = run.id.as_deref().unwrap_or("of an unknown run");
+            let id = run.id.as_ref();
+            let name = id.map_or_else(|| "an unknown run".to_owned(), |id| format!("run {id}"));
             let _ = writeln!(
                 out,
-                "Compared with {} of commit {}, {}.",
-                link(&format!("run {name}"), run.url.as_deref()),
-                escape(run.commit.as_deref().unwrap_or("unknown")),
+                "Compared with {} of {}, {}.",
+                link(&name, run.url.as_deref()),
+                run.commit.as_ref().map_or_else(
+                    || "an unknown commit".to_owned(),
+                    |commit| format!("commit {}", escape(commit)),
+                ),
                 escape(&run.time)
             );
         }
@@ -184,12 +188,7 @@ fn figures<'a>(out: &mut String, figures: impl Iterator<Item = &'a FigureReport>
         value.map_or_else(|| "–".to_owned(), |value| format!("{value:.1} %"))
     };
     let rows = figures.map(|figure| {
-        let show = |value: Option<f64>, missing: &str| {
-            value.map_or_else(
-                || missing.to_owned(),
-                |value| show_value(figure.unit, value),
-            )
-        };
+        let show = |value: f64| show_value(figure.unit, value);
         let status = match (figure.status, figure.gated || figure.limit.is_none()) {
             (Status::Pass, _) => "pass",
             (Status::Fail, _) => "**fail**",
@@ -199,13 +198,13 @@ fn figures<'a>(out: &mut String, figures: impl Iterator<Item = &'a FigureReport>
         vec![
             figure.input.clone(),
             figure.name.clone(),
-            show(figure.value, "missing"),
-            show(figure.limit, "–"),
+            figure.value.map_or_else(|| "missing".to_owned(), show),
+            show_limit(figure).unwrap_or_else(|| "–".to_owned()),
             percent(figure.headroom_percent),
             percent(figure.spread_percent),
             figure.change.as_ref().map_or_else(
                 || "–".to_owned(),
-                |change| show_change(change, &show(Some(change.previous), "")),
+                |change| show_change(change, &show(change.previous)),
             ),
             status.to_owned(),
         ]

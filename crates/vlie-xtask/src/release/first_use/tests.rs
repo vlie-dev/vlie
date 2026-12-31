@@ -37,7 +37,7 @@ fn first_use_report_retains_every_trial_after_a_slow_sync() -> Result<()> {
         version: "0.0.4-pre-alpha".to_owned(),
         report: scratch.path().join("report.json"),
     };
-    let result = report_rows(&args, scratch.path(), |input, report| {
+    let measure = |input: &Trial<'_>, report: &mut Value| {
         report["first_syntax_s"] = json!(5);
         report["sync_end_s"] = json!(10);
         report["first_correct_semantic_s"] = json!(11);
@@ -46,8 +46,27 @@ fn first_use_report_retains_every_trial_after_a_slow_sync() -> Result<()> {
             report["first_correct_semantic_s"] = json!(62);
         }
         validate(report)
+    };
+    let mut summary = String::new();
+    let result = report_rows(&args, scratch.path(), measure, |text| {
+        summary.push_str(text);
+        Ok(())
     });
     assert!(result.is_err());
+    assert_eq!(
+        summary,
+        "### First use of an installed release\n\n\
+         | Project | Caches | Installed | First syntax error | Synced | First correct diagnostic | Result |\n\
+         | --- | --- | --- | --- | --- | --- | --- |\n\
+         | maven | cold | – | 5.0 s | 10.0 s | 11.0 s | passed |\n\
+         | maven | cached | – | 5.0 s | 10.0 s | 11.0 s | passed |\n\
+         | gradle | cold | – | 5.0 s | 10.0 s | 11.0 s | passed |\n\
+         | gradle | cached | – | 5.0 s | 10.0 s | 11.0 s | passed |\n\
+         | android | cold | – | 5.0 s | 10.0 s | 11.0 s | passed |\n\
+         | android | cached | – | 5.0 s | 61.0 s | 62.0 s | failed |\n\n\
+         Errors:\n\n\
+         - android, cached: cached first correct diagnostic exceeded 60 seconds\n"
+    );
     let rows: Vec<Value> = serde_json::from_slice(&fs::read(args.report)?)?;
     assert_eq!(rows.len(), 6);
     assert_eq!(
@@ -61,6 +80,26 @@ fn first_use_report_retains_every_trial_after_a_slow_sync() -> Result<()> {
             .contains("exceeded 60 seconds")
     );
     Ok(())
+}
+
+#[test]
+fn first_use_summary_names_each_error_on_one_line() {
+    let passed = json!({"project": "maven", "cache": "cold", "install_s": 1.26});
+    let text = markdown(std::slice::from_ref(&passed));
+    assert!(text.ends_with("| maven | cold | 1.3 s | – | – | – | passed |\n"));
+
+    let failed = json!({
+        "project": "gradle", "cache": "cached",
+        "error": "sync failed:\n  <a> | b & C:\\d\n", "cleanup_error": "busy",
+    });
+    let text = markdown(&[passed, failed]);
+    let (_, rows) = text.split_once("| passed |\n").unwrap();
+    assert_eq!(
+        rows,
+        "| gradle | cached | – | – | – | – | failed |\n\nErrors:\n\n\
+         - gradle, cached: sync failed: &lt;a> \\| b &amp; C:\\\\d\n\
+         - gradle, cached: busy\n"
+    );
 }
 
 #[test]

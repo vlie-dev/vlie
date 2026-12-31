@@ -112,8 +112,24 @@ pub(super) fn run(args: &BoltArgs) -> Result<()> {
             .code()
             .map_or_else(|| "by a signal".to_owned(), |code| code.to_string())
     );
-    fs::copy(&optimized, binary).with_context(|| format!("replacing {}", binary.display()))?;
-    make_executable(binary)
+    replace(binary, &optimized)
+}
+
+/// Puts a copy of `replacement` in the place of `binary`, with the permissions
+/// of `binary`. The copy is written beside it and then renamed, so that a
+/// failure leaves the whole old file and never a part of the new one.
+fn replace(binary: &Path, replacement: &Path) -> Result<()> {
+    let context = || format!("replacing {}", binary.display());
+    // A link stays, and the file it names is replaced.
+    let binary = canonical_path(binary)?;
+    let permissions = fs::metadata(&binary).with_context(context)?.permissions();
+    let directory = binary.parent().context("the engine is in no folder")?;
+    let staged = tempfile::NamedTempFile::new_in(directory)
+        .with_context(context)?
+        .into_temp_path();
+    fs::copy(replacement, &staged).with_context(context)?;
+    fs::set_permissions(&staged, permissions).with_context(context)?;
+    staged.persist(&binary).with_context(context)
 }
 
 fn is_elf(binary: &Path) -> Result<bool> {
@@ -199,6 +215,35 @@ mod tests {
             written_profiles(dir.path()).unwrap(),
             ["profile.fdata", "profile.fdata.12"].map(|name| dir.path().join(name))
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_engine_is_replaced_whole_and_keeps_its_permissions() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+        let dir = tempfile::tempdir().unwrap();
+        let [engine, link, before, optimized] =
+            ["vlied", "link", "before", "optimized"].map(|name| dir.path().join(name));
+        fs::write(&engine, "old").unwrap();
+        fs::set_permissions(&engine, fs::Permissions::from_mode(0o750)).unwrap();
+        symlink("vlied", &link).unwrap();
+        // A second name of the old file, which a copy into it would change.
+        fs::hard_link(&engine, &before).unwrap();
+        fs::write(&optimized, "new").unwrap();
+        let files = || fs::read_dir(dir.path()).unwrap().count();
+
+        assert!(replace(&engine, &dir.path().join("missing")).is_err());
+        assert_eq!(fs::read_to_string(&engine).unwrap(), "old");
+        assert_eq!(files(), 4, "a failure leaves no copy");
+
+        replace(&link, &optimized).unwrap();
+        assert_eq!(fs::read_to_string(&engine).unwrap(), "new");
+        assert_eq!(fs::read_to_string(&before).unwrap(), "old");
+        assert!(link.is_symlink());
+        let mode = fs::metadata(&engine).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o750);
+        assert_eq!(files(), 4);
     }
 
     #[test]

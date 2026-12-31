@@ -288,6 +288,42 @@ fn callers() -> BTreeSet<String> {
     found
 }
 
+/// Whether a process other than `callers` names `binary` in its command line.
+/// `pgrep` exits with 1 when it finds none, and any other failure is an error:
+/// a profile that is still being written must not count as complete.
+fn runs(pgrep: &Path, binary: &Path, callers: &BTreeSet<String>) -> Result<bool> {
+    let name = binary
+        .to_str()
+        .with_context(|| format!("the path {} is not UTF-8", binary.display()))?;
+    let output = Command::new(pgrep)
+        .args(["-f", &literal_pattern(name)])
+        .output()
+        .context("running pgrep")?;
+    match output.status.code() {
+        Some(0) => Ok(String::from_utf8_lossy(&output.stdout)
+            .split_whitespace()
+            .any(|pid| !callers.contains(pid))),
+        Some(1) => Ok(false),
+        _ => bail!(
+            "pgrep failed: {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ),
+    }
+}
+
+/// The POSIX extended regular expression that matches exactly `text`.
+fn literal_pattern(text: &str) -> String {
+    let mut pattern = String::with_capacity(text.len());
+    for character in text.chars() {
+        if r"\.[(*+?{|^$)".contains(character) {
+            pattern.push('\\');
+        }
+        pattern.push(character);
+    }
+    pattern
+}
+
 fn resolve_optional_path(path: &Path) -> Result<PathBuf> {
     if path.exists() {
         canonical_path(path)
@@ -393,19 +429,9 @@ impl Trainer {
             .as_deref()
             .ok_or_else(|| anyhow!("--static-profile requires --merge-fdata"))?;
 
-        let binary_str = self.binary.to_string_lossy();
         let mut finished = false;
         for _ in 0..600 {
-            let output = Command::new("pgrep")
-                .args(["-f", binary_str.as_ref()])
-                .output();
-            let active = match output {
-                Ok(out) => String::from_utf8_lossy(&out.stdout)
-                    .split_whitespace()
-                    .any(|pid| !self.callers.contains(pid)),
-                Err(_) => false,
-            };
-            if !active {
+            if !runs(Path::new("pgrep"), &self.binary, &self.callers)? {
                 finished = true;
                 break;
             }

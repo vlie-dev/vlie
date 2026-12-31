@@ -1,5 +1,5 @@
 # Tests `vlie`, `vlied` and the rest of the Rust workspace. `ci.yml` and
-# `nightly.yml` call it, and only `nightly.yml` checks the memory budgets.
+# `nightly.yml` call it.
 #
 # `cargo xtask test-jobs` lists the jobs: all of them for a `full` run, and
 # otherwise, as on a pull request, those that the change can break most
@@ -11,7 +11,7 @@
 # jobs read is prepared once, in `prepare`: the program that runs the tests, the
 # default JDK with the Kotlin libraries, and the JDKs of the gold tests. Each is
 # a cache of its own, and a job restores only those its tests read.
-name: Build and test
+name: "Test: Crates and gold fixtures"
 
 on:
   workflow_call:
@@ -20,10 +20,6 @@ on:
         description: "Run every test, not only the ones picked for the change"
         required: true
         type: boolean
-      memory:
-        description: "Check the memory budgets"
-        type: boolean
-        default: false
       standalone:
         description: "Build the binaries first, as no other workflow has"
         type: boolean
@@ -32,10 +28,6 @@ on:
     inputs:
       full:
         description: "Run every test, not only the ones picked for the change"
-        type: boolean
-        default: true
-      memory:
-        description: "Check the memory budgets"
         type: boolean
         default: true
       standalone:
@@ -59,19 +51,17 @@ jobs:
   # Only for a run by hand: `ci.yml` and `nightly.yml` build them for the whole
   # run.
   binaries:
-    name: Binaries
+    name: Build
     if: inputs.standalone
     uses: ./.github/workflows/binaries.yml
     with:
       tests: true
       full: ${{ inputs.full }}
-      release: ${{ inputs.memory && 'Linux' || '' }}
-      tools: ${{ inputs.memory }}
 
   # Reads the list of test jobs, and fills the layers of the test environment
   # that no earlier run has saved: on `main`, once for each change of a pin.
   prepare:
-    name: Prepare tests
+    name: Prepare
     needs: binaries
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
@@ -147,26 +137,27 @@ jobs:
           key: ${{ steps.jdk.outputs.cache-primary-key }}
       # The gold harness reads each explicit compiler release that
       # reference.toml pins, so fixture classpaths and compiled archives match
-      # the javac that recorded their verdicts.
+      # the javac that recorded their verdicts. The layer golds and the tests of
+      # the harness name such releases too.
       - name: Look for the JDKs of the gold tests
         id: gold
-        if: steps.jobs.outputs.gold != '[]'
+        if: steps.jobs.outputs.gold-jdks == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-environment/gold
           key: test-env-v1-gold-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/toolchains/gold/mise.lock', 'tests/oracle/reference.toml', 'crates/vlie-xtask/src/ci/prepare_env.rs') }}
           lookup-only: true
       - name: Install the JDKs of the gold tests
-        if: steps.jobs.outputs.gold != '[]' && steps.gold.outputs.cache-hit != 'true'
+        if: steps.jobs.outputs.gold-jdks == 'true' && steps.gold.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-mise
         with:
           tools: java
           directory: tests/toolchains/gold
       - name: Prepare the JDKs of the gold tests
-        if: steps.jobs.outputs.gold != '[]' && steps.gold.outputs.cache-hit != 'true'
+        if: steps.jobs.outputs.gold-jdks == 'true' && steps.gold.outputs.cache-hit != 'true'
         run: mise run ci:prepare-env --layer gold --directory "$RUNNER_TEMP/test-environment"
       - name: Save the JDKs of the gold tests
-        if: steps.jobs.outputs.gold != '[]' && steps.gold.outputs.cache-hit != 'true'
+        if: steps.jobs.outputs.gold-jdks == 'true' && steps.gold.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/test-environment/gold
@@ -197,6 +188,7 @@ jobs:
         with:
           runner: true
           jdk: ${{ contains(matrix.tools, 'jdk') }}
+          gold: ${{ contains(matrix.tools, 'gold') }}
       - name: List the archives of the crates
         id: archives
         run: |
@@ -354,7 +346,7 @@ jobs:
   # fixture is in one job. A Java fixture's trial also checks that the two
   # judgments of reachability agree.
   gold:
-    name: Gold ${{ matrix.share }}
+    name: Gold fixtures ${{ matrix.share }}
     needs: prepare
     if: ${{ !failure() && !cancelled() && needs.prepare.outputs.gold != '[]' }}
     runs-on: ubuntu-24.04
@@ -394,11 +386,11 @@ jobs:
       - *checkout
       - *mise
       - *xtask
-      - &jdk-environment
-        name: Set up the test environment
+      - name: Set up the test environment
         uses: ./.github/actions/setup-test-environment
         with:
           jdk: true
+          gold: true
       - *debug-binaries
       - name: Run the layer gold tree
         run: |
@@ -420,7 +412,10 @@ jobs:
       - *debug-binaries
       - *mise
       - *xtask
-      - *jdk-environment
+      - name: Set up the test environment
+        uses: ./.github/actions/setup-test-environment
+        with:
+          jdk: true
       - run: chmod +x "$RUNNER_TEMP"/debug-binaries/{vlie,vlied,vlie-corpus}
       - name: Restore the HikariCP project
         id: hikaricp-cache
@@ -449,37 +444,3 @@ jobs:
           key: ${{ steps.hikaricp-cache.outputs.cache-primary-key }}
       - name: Check jobs invariance
         run: '"$VLIE_XTASK" check-jobs --project hikaricp --binary "$RUNNER_TEMP/debug-binaries/vlie"'
-
-  memory:
-    name: Memory budgets
-    needs: prepare
-    if: ${{ !failure() && !cancelled() && inputs.memory }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      VLIE_BENCH_RUNNER_CLASS: github-hosted-ubuntu-24.04
-      VLIE_BENCH: ${{ github.workspace }}/target/release/vlie-bench
-    steps:
-      - *checkout
-      - name: Download the release binaries
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-binaries-Linux
-          path: target/release
-      - run: chmod +x target/release/*
-      - *mise
-      - *xtask
-      - *jdk-environment
-      - name: Check server and batch RSS
-        shell: bash
-        run: |
-          mise run bench:memory --label nightly-ubuntu-24.04-memory \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: memory-budgets
-          path: target/bench/*-nightly-ubuntu-24.04-memory.json
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 14

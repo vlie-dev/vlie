@@ -8,7 +8,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'PowerShell 7 or later is required' }
 $repository = 'vlie-dev/vlie'
 $windows = [System.Environment]::OSVersion.Platform -eq 'Win32NT'
-$directory = if ($windows) { Join-Path $env:LOCALAPPDATA 'Programs/vlie' } else { Join-Path $HOME '.local/bin' }
+$directory = $null
 $version = $null
 $channel = $null
 $pinned = $false
@@ -54,6 +54,11 @@ for ($index = 0; $index -lt $args.Count; $index++) {
         default { throw "Unknown argument: $($args[$index])" }
     }
 }
+if (!$directory) {
+    $variable, $parent, $child = if ($windows) { 'LOCALAPPDATA', $env:LOCALAPPDATA, 'Programs/vlie' } else { 'HOME', $env:HOME, '.local/bin' }
+    if (!$parent) { throw "$variable is not set; specify --dir DIRECTORY" }
+    $directory = Join-Path $parent $child
+}
 $architecture = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()) {
     'X64' { 'x64' }
     'Arm64' { 'arm64' }
@@ -95,7 +100,20 @@ if ($pinned) {
 } else {
     # The list has prereleases, unlike /releases/latest. At most a few nightly
     # builds are kept, so one page always reaches the newest release.
-    $releases = Invoke-RestMethod "https://api.github.com/repos/$repository/releases?per_page=30"
+    $list = "https://api.github.com/repos/$repository/releases?per_page=30"
+    $releases = $null
+    # GitHub limits the calls without a token by address, so the user's token
+    # goes first, and to no address that a redirect names. A token that GitHub
+    # refuses must not block what everyone can read.
+    $token = if ($env:GH_TOKEN) { $env:GH_TOKEN } else { $env:GITHUB_TOKEN }
+    if ($token) {
+        try {
+            $releases = Invoke-RestMethod $list -Headers @{ Authorization = "Bearer $token" } -MaximumRedirection 0
+        } catch {
+            $releases = $null
+        }
+    }
+    if ($null -eq $releases) { $releases = Invoke-RestMethod $list }
     $published = @($releases | Where-Object { !$_.draft } | ForEach-Object { $_.tag_name })
     if ($channel -eq 'nightly') {
         $tag = $published | Where-Object { $_ -cmatch $nightlyPattern } | Sort-Object | Select-Object -Last 1
@@ -140,9 +158,12 @@ try {
         if ($versions.Count -ne 1 -or $versions[0] -cnotmatch $versionPattern) { throw "$tag has no archive for $platform" }
         $version = $versions[0]
     }
-    if (!$pinned -and (Test-Path -LiteralPath $installed)) {
-        $old = (& $installed version) -replace '^vlie ', ''
-        if ($LASTEXITCODE -ne 0 -or $old -cnotmatch $versionPattern) { throw 'Cannot identify installed version' }
+    if (!$pinned -and (Test-Path -LiteralPath $installed -PathType Leaf)) {
+        # A file that this system can't run makes the call itself throw.
+        try { $old = "$(& $installed version)" -replace '^vlie ', '' } catch { $old = $null }
+        if (!$old -or $LASTEXITCODE -ne 0 -or $old -cnotmatch $versionPattern) {
+            throw "Cannot identify installed version of $installed; specify --version $($tag -creplace '^v', '') to replace it"
+        }
         if (Test-LaterVersion $old $version) {
             throw "Refusing downgrade from $old to $version; specify --version $($tag -creplace '^v', '')"
         }

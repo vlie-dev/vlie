@@ -5,12 +5,11 @@
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use clap::Args;
 
 use crate::actions;
@@ -75,7 +74,7 @@ pub(super) fn run(args: &PrepareArgs) -> Result<()> {
         command.current_dir(&root).stdin(Stdio::null());
         command.env("JAVA_HOME", home).env("MISE_JAVA_VERSION", jdk);
         run_command(&format!("the preparation of {name}"), &mut command)
-    });
+    })?;
     ensure!(
         unprepared.is_empty(),
         "these training projects can't be prepared: {}",
@@ -91,25 +90,27 @@ fn each(
     jobs: usize,
     pause: Duration,
     prepare: impl Fn(&str) -> Result<()> + Sync,
-) -> Vec<String> {
+) -> Result<Vec<String>> {
     let next = AtomicUsize::new(0);
-    let failed = Mutex::new(Vec::new());
-    thread::scope(|scope| {
-        for _ in 0..jobs.max(1) {
-            scope.spawn(|| {
-                while let Some(name) = names.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if !succeeds(name, pause, &prepare)
-                        && let Ok(mut failed) = failed.lock()
-                    {
-                        failed.push((*name).to_owned());
-                    }
-                }
-            });
+    let work = || {
+        let mut failed = Vec::new();
+        while let Some(name) = names.get(next.fetch_add(1, Ordering::Relaxed)) {
+            if !succeeds(name, pause, &prepare) {
+                failed.push((*name).to_owned());
+            }
         }
+        failed
+    };
+    let results: Vec<_> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..jobs.max(1)).map(|_| scope.spawn(work)).collect();
+        workers.into_iter().map(|worker| worker.join()).collect()
     });
-    let mut failed = failed.into_inner().unwrap_or_else(|error| error.into_inner());
+    let mut failed = Vec::new();
+    for result in results {
+        failed.extend(result.map_err(|_| anyhow!("a preparation thread panicked"))?);
+    }
     failed.sort();
-    failed
+    Ok(failed)
 }
 
 fn succeeds(name: &str, pause: Duration, prepare: impl Fn(&str) -> Result<()>) -> bool {
@@ -127,26 +128,34 @@ fn succeeds(name: &str, pause: Duration, prepare: impl Fn(&str) -> Result<()>) -
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicU32;
+
     use anyhow::bail;
 
     use super::*;
 
     #[test]
     fn a_project_gets_three_attempts_and_every_failure_is_named() {
-        let calls = Mutex::new(Vec::new());
-        let failed = each(&["a", "b", "c", "d"], 2, Duration::ZERO, |name| {
-            let mut calls = calls.lock().unwrap();
-            calls.push(name.to_owned());
-            let count = calls.iter().filter(|call| *call == name).count();
-            match name {
-                "a" => Ok(()),
-                "b" if count == 3 => Ok(()),
-                _ => bail!("refused"),
-            }
-        });
-        assert_eq!(failed, ["c", "d"]);
-        let mut calls = calls.into_inner().unwrap();
-        calls.sort();
-        assert_eq!(calls.concat(), "abbbcccddd");
+        let names = ["a", "b", "c", "d"];
+        for jobs in [0, 1, 2, 8] {
+            let calls = [const { AtomicU32::new(0) }; 4];
+            let failed = each(&names, jobs, Duration::ZERO, |name| {
+                let index = names.iter().position(|known| *known == name).unwrap();
+                let call = calls[index].fetch_add(1, Ordering::Relaxed) + 1;
+                match name {
+                    "a" => Ok(()),
+                    "b" if call == 3 => Ok(()),
+                    _ => bail!("refused"),
+                }
+            });
+            assert_eq!(failed.unwrap(), ["c", "d"], "{jobs} jobs");
+            assert_eq!(calls.map(AtomicU32::into_inner), [1, 3, 3, 3]);
+        }
+    }
+
+    #[test]
+    fn a_worker_that_panics_fails_the_preparation() {
+        let result = each(&["a", "b"], 1, Duration::ZERO, |_| panic!("a defect"));
+        assert!(result.is_err());
     }
 }

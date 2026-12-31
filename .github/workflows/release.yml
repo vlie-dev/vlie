@@ -3,7 +3,8 @@
 # optimized binaries with profile training, signs, packages, attests, verifies
 # the final files, and publishes. Manual runs test the optimized build without
 # publishing.
-name: Release
+name: "Release 2: Build and publish"
+run-name: Release ${{ github.ref_name }}
 
 on:
   push:
@@ -28,7 +29,7 @@ env:
 
 jobs:
   meta:
-    name: Verify tag and preparation
+    name: Check the tag
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -93,7 +94,7 @@ jobs:
   # bind each final asset digest to this workflow run. A manual
   # run attests and verifies the same way as a tag run, but never publishes.
   provenance:
-    name: Attest build provenance
+    name: Attest provenance
     needs: [packaging]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -174,8 +175,9 @@ jobs:
   # A failure in the report, such as a missed budget, stops the publication.
   report:
     name: Report
+    # Without `meta` there is no `xtask` to write one, and nothing ran.
     needs: [meta, build, packaging, provenance, sbom, verify]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.meta.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

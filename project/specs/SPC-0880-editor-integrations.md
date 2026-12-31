@@ -600,12 +600,13 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   subdirectory packages.
 - **Monorepo `mise` and CI tool pinning**: Root `mise.toml` runs the
   repository in `mise` monorepo mode (`monorepo_root = true`,
-  `config_roots = ["grammars", "editors/*"]`), holding shared tool pins
-  (`node`, `java`, `kotlin`) while each part's `mise.toml` declares only
-  its own tasks (invocable via `//grammars:<task>`, `//vscode:<task>`,
-  or `ci:*`) and any differing tool versions. `grammars/mise.toml` and
-  `editors/vscode/mise.toml` pin no tools of their own and inherit
-  Node.js, JDK, and Kotlin from root `mise.toml`.
+  `config_roots = ["grammars", "editors/*", "tests/toolchains/*"]`),
+  holding shared tool pins (`node`, `java`, `kotlin`) while each part's
+  `mise.toml` declares only its own tasks (invocable via
+  `//grammars:<task>`, `//vscode:<task>`, or `ci:*`) and any differing
+  tool versions. `grammars/mise.toml` and `editors/vscode/mise.toml` pin
+  no tools of their own and inherit Node.js, JDK, and Kotlin from root
+  `mise.toml`.
 
   Each editor's `mise.toml` pins the editor its checks run: Neovim's
   oldest supported release (0.11.5) and its stable one (0.12.7), Vim,
@@ -613,11 +614,13 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   other part uses. `.github/actions/setup-editor` puts a pinned editor
   on the `PATH`. It restores it from a cache whose key holds the pins,
   the lock file, and the runner image, so a run with a full cache
-  downloads none of it. Each download has a time limit and three
-  attempts, and a job whose attempts all fail names the download. One
-  job saves each cache, on `main` only: `editor-emacs.yml`, the
-  `plugins` job of `editor-vim.yml`, the oldest leg of
-  `editor-neovim.yml`, and `guide.yml` for Helix.
+  downloads none of it. A release job sets `cache: false` and neither
+  restores nor saves one, and the nightly build of Neovim is never
+  cached. Each download has a time limit and three attempts, and a job
+  whose attempts all fail names the download. One job saves each cache,
+  on `main` only: `editor-emacs.yml`, the `plugins` job of
+  `editor-vim.yml`, the oldest leg of `editor-neovim.yml`, and
+  `guide.yml` for Helix.
 
   `.github/workflows/editors.yml` calls one workflow per editor,
   `editor-<name>.yml`, and all have the same jobs. The jobs run the
@@ -737,8 +740,8 @@ to the file `GITHUB_ENV` names, so the server's own Maven runs stay
 offline. With `--model-project` it prepares a copy of that
 mixed-language project instead: it always warms the sync goals, runs
 them offline, and exports nothing. `neovim-e2e` reads `VLIE_E2E_BINARY`
-and `VLIE_E2E_FIXTURES`. The release acceptance job builds `xtask`
-before it isolates `HOME` and runs that binary.
+and `VLIE_E2E_FIXTURES`. The release acceptance job downloads the
+`xtask` of its run before it isolates `HOME` and runs that binary.
 
 The Sublime Text test stays a Python script, because Sublime Text runs
 the package's `plugin.py` in the interpreter it brings, and the test

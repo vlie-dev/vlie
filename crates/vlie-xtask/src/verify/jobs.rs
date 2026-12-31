@@ -56,6 +56,8 @@ pub(super) enum TestTool {
     /// The Android fixture of the Bazel tests, built ahead of them.
     Android,
     Bazel,
+    /// The JDKs of the javac releases that a fixture can name.
+    Gold,
     Gradle,
     /// The oldest Gradle the sync supports, which runs on JDK 11.
     #[serde(rename = "gradle-5")]
@@ -77,7 +79,7 @@ impl TestTool {
     pub(super) fn is_build_tool(self) -> bool {
         match self {
             Self::Android | Self::Bazel | Self::Gradle | Self::Gradle5 | Self::Maven => true,
-            Self::Jdk | Self::Jdk11 | Self::Kotlinc | Self::Rust => false,
+            Self::Gold | Self::Jdk | Self::Jdk11 | Self::Kotlinc | Self::Rust => false,
         }
     }
 
@@ -88,7 +90,12 @@ impl TestTool {
             Self::Gradle => Some("gradle"),
             Self::Kotlinc => Some("kotlin"),
             Self::Maven => Some("maven"),
-            Self::Android | Self::Gradle5 | Self::Jdk | Self::Jdk11 | Self::Rust => None,
+            Self::Android
+            | Self::Gold
+            | Self::Gradle5
+            | Self::Jdk
+            | Self::Jdk11
+            | Self::Rust => None,
         }
     }
 
@@ -319,6 +326,47 @@ fn write_list<'a>(dir: &Path, name: &str, lines: impl IntoIterator<Item = &'a st
     std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
 }
 
+/// The tests of a run.
+struct Selected {
+    crates: Vec<CrateTests>,
+    fixtures: BTreeSet<String>,
+    layers: bool,
+}
+
+impl Selected {
+    /// What the change of a pull request can break most directly.
+    fn for_change(
+        root: &Path,
+        list: &TestList,
+        graph: &WorkspaceGraph,
+        mut scope: ChangeScope,
+        diff: &str,
+    ) -> Result<Self> {
+        scope.widen_for_dependencies(graph);
+        Ok(Self {
+            crates: tested_crates(list, graph, Some(&scope.pull_request_crates(graph))),
+            fixtures: selection::select(root, &scope, diff)?,
+            layers: scope.run_layers,
+        })
+    }
+
+    fn everything(root: &Path, list: &TestList, graph: &WorkspaceGraph) -> Result<Self> {
+        Ok(Self {
+            crates: tested_crates(list, graph, None),
+            fixtures: selection::all(root)?,
+            layers: true,
+        })
+    }
+
+    /// Whether a job reads the JDKs of the javac releases: a fixture of either
+    /// gold tree can name one.
+    fn reads_gold_jdks(&self) -> bool {
+        !self.fixtures.is_empty()
+            || self.layers
+            || self.crates.iter().any(|krate| krate.tools.contains(&TestTool::Gold))
+    }
+}
+
 /// Prints the jobs as `name=value` lines for `GITHUB_OUTPUT`.
 pub(crate) fn run(args: &TestJobsArgs) -> Result<()> {
     print!("{}", plan(args)?);
@@ -340,42 +388,37 @@ pub(crate) fn plan(args: &TestJobsArgs) -> Result<String> {
         args.tests.display()
     );
 
-    let (crates, fixtures, layers, edits) = match &args.base {
+    let (selected, edits) = match &args.base {
         Some(base) => {
             let scope = ChangeScope::detect(&root, &graph, Some(base))?;
             ensure!(scope.git_available, "git cannot tell what changed");
-            let fixtures = selection::select(&root, &scope, &rust_diff(&root, Some(base)))?;
+            let diff = rust_diff(&root, Some(base));
             (
-                tested_crates(&list, &graph, Some(&scope.pull_request_crates(&graph))),
-                fixtures,
-                scope.run_layers,
+                Selected::for_change(&root, &list, &graph, scope, &diff)?,
                 EditScope::Stated,
             )
         }
-        None => (
-            tested_crates(&list, &graph, None),
-            selection::all(&root)?,
-            true,
-            EditScope::Full,
-        ),
+        None => (Selected::everything(&root, &list, &graph)?, EditScope::Full),
     };
 
-    let gold = gold_jobs(&fixtures);
+    let gold = gold_jobs(&selected.fixtures);
     std::fs::create_dir_all(&args.gold)
         .with_context(|| format!("creating {}", args.gold.display()))?;
     for (name, share) in &gold {
         write_list(&args.gold, name, share.iter().copied())?;
     }
     if let Some(dir) = &args.archives {
-        archives::write(&root, &list, &graph, &crates, dir)?;
+        archives::write(&root, &list, &graph, &selected.crates, dir)?;
     }
 
     let gold: Vec<_> = gold.iter().map(|(name, _)| name).collect();
     Ok(format!(
-        "crates={}\ngold={}\nlayers={layers}\nedits={}\n",
-        serde_json::to_string(&crate_jobs(crates))?,
+        "gold-jdks={}\ngold={}\nlayers={}\nedits={}\ncrates={}\n",
+        selected.reads_gold_jdks(),
         serde_json::to_string(&gold)?,
-        edits.as_env()
+        selected.layers,
+        edits.as_env(),
+        serde_json::to_string(&crate_jobs(selected.crates))?,
     ))
 }
 
@@ -542,6 +585,53 @@ pub(super) mod tests {
         assert_eq!(everything, graph.all_packages);
     }
 
+    /// The lock file is no crate's own, and any crate can use what it moved.
+    #[test]
+    fn a_dependency_change_tests_every_crate() {
+        let (root, graph) = workspace();
+        let list = listing(&graph);
+        let select = |file: &str| {
+            Selected::for_change(&root, &list, &graph, scope(&graph, &[file]), "").expect("tests")
+        };
+        for file in ["Cargo.lock", "Cargo.toml"] {
+            let selected = select(file);
+            assert_eq!(names(&selected.crates).len(), graph.all_packages.len(), "{file}");
+            assert!(!selected.fixtures.is_empty() && selected.layers, "{file}");
+        }
+        assert!(select("guide/src/SUMMARY.md").crates.is_empty());
+    }
+
+    /// The suite's own tests use these crates, though no fixture depends on them.
+    #[test]
+    fn the_suite_is_tested_with_the_crates_it_uses() {
+        let (_, graph) = workspace();
+        for krate in ["vlie-service", "vlie-test-support"] {
+            let scope = scope(&graph, &[&format!("crates/{krate}/src/lib.rs")]);
+            assert!(!scope.run_meta_testsuite, "{krate}");
+            assert!(scope.pull_request_crates(&graph).contains("vlie-testsuite"), "{krate}");
+        }
+    }
+
+    #[test]
+    fn the_jdks_of_the_javac_releases_are_prepared_for_whoever_reads_them() {
+        let (root, graph) = workspace();
+        let list = listing(&graph);
+        let reads = |file: &str| {
+            Selected::for_change(&root, &list, &graph, scope(&graph, &[file]), "")
+                .expect("tests")
+                .reads_gold_jdks()
+        };
+        assert!(reads("tests/layers/hir/java/A.java"));
+        assert!(reads("crates/vlie-gold/src/lib.rs"));
+        assert!(!reads("crates/vlie-config/src/lib.rs"));
+        let alone = Selected {
+            crates: tested_crates(&list, &graph, Some(&BTreeSet::from(["vlie-gold".to_owned()]))),
+            fixtures: BTreeSet::new(),
+            layers: false,
+        };
+        assert!(alone.reads_gold_jdks());
+    }
+
     #[test]
     fn a_crate_whose_tests_never_run_gets_no_job() {
         let (_, graph) = workspace();
@@ -580,9 +670,11 @@ pub(super) mod tests {
     }
 
     /// A test that needs the JDK or the Kotlin libraries fails in CI without
-    /// them, and a crate gets them only when its manifest says so.
+    /// them, or passes with the wrong ones, and a crate gets them only when its
+    /// manifest says so. The harness of the gold fixtures puts both on the
+    /// class path of every source it reads.
     #[test]
-    fn a_crate_that_checks_for_a_jdk_names_it() {
+    fn a_crate_that_reads_a_jdk_names_it() {
         let (root, graph) = workspace();
         for package in &graph.all_packages {
             let dirs: Vec<_> = match package.as_str() {
@@ -593,39 +685,52 @@ pub(super) mod tests {
                     .map(|dir| root.join("crates").join(name).join(dir))
                     .to_vec(),
             };
-            if dirs.iter().any(|dir| checks_for_a_jdk(dir)) {
-                let tools = graph.test_tools.get(package).into_iter().flatten();
+            let tools = graph.test_tools.get(package).cloned().unwrap_or_default();
+            if package == "vlie-gold" || dirs.iter().any(|dir| any_source(dir, reads_a_jdk)) {
                 assert!(
-                    tools.copied().any(|tool| tool == TestTool::Jdk),
+                    tools.contains(&TestTool::Jdk),
                     "{package} names no jdk in [package.metadata.vlie]"
                 );
             }
         }
+        // Only the harness itself is tested with fixtures of other releases.
+        assert_eq!(
+            graph.test_tools["vlie-gold"],
+            [TestTool::Gold, TestTool::Jdk]
+        );
     }
 
-    fn checks_for_a_jdk(dir: &Path) -> bool {
+    /// Whether `matches` holds for the text of a source file below `dir`.
+    fn any_source(dir: &Path, matches: fn(&str) -> bool) -> bool {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return false;
         };
         entries.flatten().any(|entry| {
             let path = entry.path();
             if path.is_dir() {
-                return checks_for_a_jdk(&path);
+                return any_source(&path, matches);
             }
             path.extension().is_some_and(|extension| extension == "rs")
-                && std::fs::read_to_string(&path).is_ok_and(|text| {
-                    if text.contains("detect_kotlin_stdlib()") || text.contains("detect_jdk()") {
-                        return true;
-                    }
-                    let mut checks = text.split("lacks(").skip(1);
-                    checks.any(|rest| {
-                        let what = rest.trim_start().get(..60).unwrap_or(rest);
-                        ["JDK", "Kotlin", "kotlin-stdlib", "ct.sym"]
-                            .iter()
-                            .any(|name| what.contains(name))
-                    })
-                })
+                && std::fs::read_to_string(&path).is_ok_and(|text| matches(&text))
         })
+    }
+
+    fn reads_a_jdk(text: &str) -> bool {
+        const HELPERS: [&str; 4] = [
+            "GoldWriter::",
+            "jdk_jar_entry()",
+            "detect_jdk()",
+            "detect_kotlin_stdlib()",
+        ];
+        HELPERS.iter().any(|helper| text.contains(helper)) || {
+            let mut checks = text.split("lacks(").skip(1);
+            checks.any(|rest| {
+                let what = rest.trim_start().get(..60).unwrap_or(rest);
+                ["JDK", "Kotlin", "kotlin-stdlib", "ct.sym"]
+                    .iter()
+                    .any(|name| what.contains(name))
+            })
+        }
     }
 
     #[test]

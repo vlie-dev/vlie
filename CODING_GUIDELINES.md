@@ -614,53 +614,42 @@ crates.io. Vlie publishes none, so these rules don't apply here:
 ## CI caches
 
 The repository's GitHub Actions caches share a 10 GB budget, including
-old revisions. Keep their combined size below that limit. Inspect the
-repository cache inventory when adding a cache or changing its key. A
-missing or stale entry only costs build or download time. Test results
-are never cached.
+old revisions. A missing or stale entry only costs build or download
+time. Test results are never cached. Each family of keys has a quota in
+`crates/vlie-xtask/src/ci/caches.rs`: after a push to `main`,
+`cargo xtask ci retire-caches` keeps that many of the newest ones and
+deletes the rest. Add a new family there, or its caches are deleted.
 
-| Cache                                       | Readers                                                               | Writers                                             |
-| ------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------- |
-| `debug-sccache-v1` (2 GiB local disk limit) | Debug binaries, including test archives                               | Main pushes, manual main CI and nightly main builds |
-| Rust dependency outputs                     | Clippy, API docs, EditorConfig, MSRV, Zed and Linux editor end-to-end | Main runs of those jobs                             |
-| Kotlin libraries                            | Test environment preparation                                          | Main test environment preparation                   |
-| Maven repository                            | Crate tests with Maven                                                | Main crate tests with Maven                         |
-| Bazel repository and Android disk cache     | Bazel sync and Android fixture tests                                  | Main Android fixture preparation                    |
-| HikariCP project and Maven repository       | Parallel determinism                                                  | Main parallel determinism                           |
-| Linux editor Maven repository               | VS Code and Neovim end-to-end                                         | Main Linux editor end-to-end                        |
-| npm downloads                               | VS Code and Vim checks and Vim plugin tests                           | Main runs of those jobs                             |
+| Family                 | What it holds                                                 | Who restores it                        | Who saves it                                     |
+| ---------------------- | ------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------ |
+| `debug-sccache-v1-`    | Compiled crates of the debug build, at most 2 GiB             | `binaries.yml`                         | `binaries.yml` on `main`                         |
+| `xtask-v1-`            | `xtask`, by the hash of its sources                           | `setup-xtask`                          | The first job that misses it, on any branch      |
+| `test-env-v1-`         | The layers `runner`, `jdk` and `gold` of the test environment | The test jobs                          | `Prepare` of `build-and-test.yml`, on any branch |
+| `editor-v1-`           | A pinned editor                                               | `setup-editor`                         | One job per editor on `main`                     |
+| `npm-v1-`              | npm downloads                                                 | VS Code, Vim and grammar checks        | Those jobs on `main`                             |
+| `v0-rust-`             | Cargo's dependency outputs                                    | `code-checks.yml` and `editor-zed.yml` | Those jobs on `main`                             |
+| `maven-sync-tests-v1-` | The Maven repository of the sync tests                        | The crate job with Maven               | The same job on `main`                           |
+| `bazel-*-v1-`          | The Bazel repository and the Android disk cache               | The crate job with Bazel               | The same job on `main`                           |
+| `hikaricp-corpus-v1-`  | The HikariCP project and its Maven repository                 | `Parallel determinism`                 | The same job on `main`                           |
+| `editor-e2e-maven-v1-` | The Maven repository of the end-to-end projects               | VS Code and Neovim end to end on Linux | VS Code end to end on `main`                     |
+| `fuzz-corpus-v1-*`     | The minimized corpus of a fuzz target                         | `fuzz.yml`                             | `fuzz.yml` on `main`                             |
 
-Debug binaries first looks for an exact build artifact with the same
-commit, source tree, ref, toolchain, runner image, build flags and build
-mode. The artifact contains staged binaries, the test listing and every
-crate's compressed test archive. It expires after one day and uses
-workflow artifact storage, outside the 10 GB Actions cache quota. A run
-can reuse its own ref's build artifacts after checking workflow-run
-provenance. Pull requests cannot supply artifacts to main. An exact hit
-skips Cargo compilation and reports zero workspace crate compilations.
-Each run selects its own jobs and publishes the selected archives for
-its tests, which always run anew.
+What a pull request or a merge group saves, no other run can read, so
+only `main` saves. `xtask-v1-` and `test-env-v1-` are the exceptions:
+the later jobs of the same run read what its first one saved. No release
+job restores or saves a cache, and `setup-editor` takes `cache: false`
+there.
 
-On an exact miss, Debug binaries restores one compiler archive keyed by
-toolchain and commit, falling back to the newest archive for that
-toolchain. A single sccache wrapper uses non-incremental compilation and
-caches library and supported proc-macro invocations. Unit-test
-harnesses, integration tests, binaries and build scripts compile in full
-when Cargo needs them. The summary reports workspace target build
-requests, executable and test-harness compilations, and sccache hits,
-misses and non-cacheable calls. Main pushes that reuse a successful
-merge group build warm both layers without repeating tests. Older
-compiler archives are retired after the new main archive exists. The
-retirement job reports total compressed repository cache bytes against
-the shared budget.
-
-Pull requests and merge groups restore the shared caches. Only main
-writes them. Nightly-only jobs, non-Linux editor end-to-end jobs and
-release workflows neither read nor write Actions caches. Mise steps
-install their pinned tools without the implicit Actions cache. Fuzzing
-starts from checkout seeds and uploads findings and minimized corpora as
-run artifacts. The nightly run can refresh caches used by daytime jobs.
-No benchmark runs in the pull request or merge queue gate.
+`binaries.yml` first looks for an exact build of the same commit,
+toolchain, runner image, flags and content. Its artifacts expire after
+one day and don't count against the budget. `SPC-0790` describes which
+runs may take it. A run that finds one compiles nothing and still runs
+all of its tests. Without one, `binaries.yml` restores the compiler
+cache of the toolchain and the commit, or the newest of the toolchain,
+and compiles through `sccache` without incremental compilation. Test
+harnesses, integration tests, binaries and build scripts compile in
+full. A push to `main` that the merge queue has verified fills the
+compiler cache and repeats no test.
 
 ## Verification
 
@@ -674,12 +663,14 @@ counts, coverage and requirement tests cross crates. A failing local
 check blocks the commit: fix the change and run the check again, because
 a failure that lands blocks everyone after it.
 
-CI runs the full test verb, that is the whole nextest suite, the
-doctests and the whole gold suite, on every push to a pull request, and
-a failing CI job blocks the pull request. Read its verdict with
-`gh pr checks` and `gh run view --log-failed`, and run the full suite
-locally only when the owner asks or a CI failure needs it to reproduce,
-because a full local run repeats CI's run of the same commit.
+The merge queue runs the full test verb, that is the whole nextest
+suite, the doctests and the whole gold suite. A pull request gets the
+tests that the change can break most directly, as
+[WORKFLOW.md](WORKFLOW.md) describes, and a failing job blocks it. Read
+the verdict with `gh pr checks` and `gh run view --log-failed`, and run
+the full suite locally only when the owner asks or a CI failure needs it
+to reproduce, because a full local run repeats the queue's run of the
+same commit.
 
 Install the pre-commit hook with `mise run hooks`. It checks SPDX
 headers and formatting on staged files. Run the full local verification
@@ -726,9 +717,11 @@ Prepare a release in this order:
    `editors/` to match, because a plugin carries the server's version
    (REQ-9965). Open the change as a pull request, so CI runs the full
    test verb on it. A failing check blocks the release commit.
-5. Merge the release PR onto `main` (`chore: release v<version>`) and
-   run a full manual CI (`ci.yml`) on that exact `main` commit.
-6. Run **Release preparation** (`.github/workflows/release-prepare.yml`)
+5. Merge the release PR onto `main` (`chore: release v<version>`).
+   Preparation needs a passed run of `ci.yml` on that exact commit in
+   which the Rust jobs ran. The merge queue's run counts. Start `ci.yml`
+   by hand on `main` when that run skipped them.
+6. Run **Release 1: Prepare** (`.github/workflows/release-prepare.yml`)
    manually on that commit of `main` before creating any tag. It builds
    debug binaries only (no optimization and no training), validates
    versions, changelog notes, the closed milestone, and CI status,

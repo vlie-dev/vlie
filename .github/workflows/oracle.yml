@@ -1,7 +1,7 @@
 # Runs `vlie-oracle` against the upstream compiler diagnostic tests, downloaded on
 # demand: OpenJDK's `javac` examples, and Kotlin's
 # `compiler/testData/diagnostics`, pure Kotlin and mixed with Java (REQ-9713).
-name: Compiler oracle
+name: "Test: Compiler oracle"
 
 on:
   workflow_call:
@@ -46,7 +46,7 @@ permissions:
 
 # A called run gets a group of its own, so it can't wait for its caller.
 concurrency:
-  group: oracle-${{ github.workflow == 'Compiler oracle' && github.ref || github.run_id }}
+  group: "oracle-${{ github.workflow == 'Test: Compiler oracle' && github.ref || github.run_id }}"
   cancel-in-progress: false
 
 env:
@@ -55,7 +55,7 @@ env:
 
 jobs:
   binaries:
-    name: Binaries
+    name: Build
     if: inputs.standalone
     uses: ./.github/workflows/binaries.yml
     with:

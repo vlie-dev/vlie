@@ -23,9 +23,9 @@ Every figure is within its budget and its noise.
 | gradle (cached) | first correct diagnostic | 10.00 s | 60.00 s | 83.3 % | 0.0 % | – | pass |
 | android (cached) | first correct diagnostic | 10.00 s | 60.00 s | 83.3 % | 0.0 % | – | pass |
 | p | total | 2.00 s | – | – | 25.0 % | – | pass |
-| p | p95 hover | 10.00 ms | 50.00 ms | 80.0 % | 0.0 % | – | pass |
+| p | p95 hover | 10.00 ms | &lt; 50.00 ms | 80.0 % | 0.0 % | – | pass |
 | p | interrupted requests | 0 | 0 | – | 0.0 % | – | pass |
-| p | batch peak RSS | 2000.0 MB | 4000.0 MB | 50.0 % | 0.0 % | – | pass |
+| p | batch peak RSS | 2000.0 MB | &lt; 4000.0 MB | 50.0 % | 0.0 % | – | pass |
 
 </details>
 

@@ -155,7 +155,10 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
     if args.check {
         let over = over_budget(&record, &edited_files);
         if !over.is_empty() {
-            bail!("body edit over the budget:\n{}", over.join("\n"));
+            bail!(
+                "body edit over the budget or not measured:\n{}",
+                over.join("\n")
+            );
         }
     }
     Ok(())
@@ -173,26 +176,28 @@ fn default_label(cache: &str, all_diagnostics: bool) -> String {
     format!("edit-{cache}{mode}")
 }
 
-/// One line per project whose `body:file` minimum exceeds [`EDIT_BUDGET`],
-/// naming the project, the edited file and the figure.
+/// One line per project whose `body:file` minimum exceeds [`EDIT_BUDGET`] or
+/// wasn't measured, naming the project, the edited file and the figure.
 fn over_budget(record: &Record, edited: &[(String, String)]) -> Vec<String> {
     record
         .projects
         .iter()
         .filter_map(|project| {
-            let minimum = project.figure("body:file").and_then(Figure::stats)?.min;
-            (!EDIT_BUDGET.admits(minimum)).then(|| {
-                let file = edited
-                    .iter()
-                    .find(|(name, _)| *name == project.name)
-                    .map_or("?", |(_, file)| file.as_str());
-                format!(
-                    "{} ({file}): body:file {:.1} ms, budget {:.0} ms",
-                    project.name,
-                    minimum * 1000.0,
-                    EDIT_BUDGET.limit * 1000.0
-                )
-            })
+            let minimum = project.figure("body:file").and_then(Figure::measured);
+            let measured = match minimum {
+                Some(minimum) if EDIT_BUDGET.admits(minimum) => return None,
+                Some(minimum) => format!("{:.1} ms", minimum * 1000.0),
+                None => "missing".to_string(),
+            };
+            let file = edited
+                .iter()
+                .find(|(name, _)| *name == project.name)
+                .map_or("?", |(_, file)| file.as_str());
+            Some(format!(
+                "{} ({file}): body:file {measured}, budget {:.0} ms",
+                project.name,
+                EDIT_BUDGET.limit * 1000.0
+            ))
         })
         .collect()
 }
@@ -503,14 +508,16 @@ fn report(record: &Record, all_diagnostics: bool) {
         EDIT_BUDGET.limit * 1000.0
     );
     for p in &record.projects {
-        if let Some(stats) = p.figure("body:file").and_then(Figure::stats) {
-            let verdict = if EDIT_BUDGET.admits(stats.min) {
-                "within"
-            } else {
-                "OVER"
-            };
-            println!("  {:<18} {:.1} ms, {verdict}", p.name, stats.min * 1000.0);
-        }
+        let Some(stats) = p.figure("body:file").and_then(Figure::stats) else {
+            println!("  {:<18} missing", p.name);
+            continue;
+        };
+        let verdict = if EDIT_BUDGET.admits(stats.min) {
+            "within"
+        } else {
+            "OVER"
+        };
+        println!("  {:<18} {:.1} ms, {verdict}", p.name, stats.min * 1000.0);
     }
     println!();
     println!("Work re-run per phase after each edit:");

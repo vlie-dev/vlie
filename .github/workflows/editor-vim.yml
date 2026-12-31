@@ -1,5 +1,5 @@
 # Checks the coc.nvim extension and the ALE linters (editors/vim). `editors.yml` calls it.
-name: Vim
+name: "Editor: Vim"
 
 on:
   workflow_call:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   checks:
-    name: Vim checks
+    name: Checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -38,7 +38,7 @@ jobs:
       - run: mise run //vim:build
 
   plugins:
-    name: Vim plugin tests
+    name: Plugins
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -79,7 +79,7 @@ jobs:
 
   # Not written yet: #2248.
   java:
-    name: Vim end-to-end (Java)
+    name: End to end (Java)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -88,7 +88,7 @@ jobs:
 
   # Not written yet: #2248.
   kotlin:
-    name: Vim end-to-end (Kotlin)
+    name: End to end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -97,7 +97,7 @@ jobs:
 
   # Not written yet: #2248.
   mixed:
-    name: Vim end-to-end (Mixed)
+    name: End to end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

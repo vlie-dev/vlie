@@ -4,6 +4,7 @@
 //! The rules that every workflow and every local action keeps. A new one is
 //! checked without being named here.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -121,33 +122,137 @@ fn every_step(rule: &str, check: impl Fn(&Step<'_>) -> Vec<String>) -> Result<()
     Ok(())
 }
 
-/// How long an artifact is kept, in days, by the start of its name.
-fn retention(name: &str) -> Option<u64> {
-    const KEPT: &[(u64, &[&str])] = &[
+/// A script, with the place to name in a failure.
+struct Script {
+    place: String,
+    /// The file that holds it, from the root of the repository.
+    path: String,
+    text: String,
+}
+
+/// Every script of the automation: the steps, each command of a `mise` task,
+/// and the files in `tools/`.
+fn scripts() -> Result<Vec<Script>> {
+    let root = repo_root()?;
+    let mut scripts = Vec::new();
+    for definition in definitions()? {
+        for step in definition.steps() {
+            scripts.push(Script {
+                text: step.text("run").to_owned(),
+                path: definition.path.clone(),
+                place: step.place,
+            });
+        }
+    }
+    let mut configurations = vec!["mise.toml".to_owned(), "grammars/mise.toml".to_owned()];
+    for parent in ["editors", "tests/toolchains"] {
+        for entry in fs::read_dir(root.join(parent))? {
+            let name = entry?.file_name();
+            configurations.push(format!("{parent}/{}/mise.toml", name.to_string_lossy()));
+        }
+    }
+    configurations.sort();
+    for path in configurations {
+        let Ok(text) = fs::read_to_string(root.join(&path)) else {
+            continue;
+        };
+        let configuration: toml::Table = toml::from_str(&text).with_context(|| path.clone())?;
+        let tasks = configuration.get("tasks").and_then(toml::Value::as_table);
+        for (name, task) in tasks.into_iter().flatten() {
+            let commands = ["run", "run_windows"].into_iter().filter_map(|key| task.get(key));
+            for command in commands.flat_map(task_commands) {
+                scripts.push(Script {
+                    place: format!("{path} task {name}"),
+                    path: path.clone(),
+                    text: command.to_owned(),
+                });
+            }
+        }
+    }
+    for entry in fs::read_dir(root.join("tools"))? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|extension| extension == "sh") {
+            let name = path.file_name().context("a script")?.to_string_lossy();
+            let name = format!("tools/{name}");
+            scripts.push(Script {
+                place: name.clone(),
+                path: name,
+                text: fs::read_to_string(&path)?,
+            });
+        }
+    }
+    Ok(scripts)
+}
+
+/// The commands of a task: its `run` is one or a list of them.
+fn task_commands(run: &toml::Value) -> Vec<&str> {
+    match run {
+        toml::Value::Array(commands) => commands.iter().flat_map(task_commands).collect(),
+        command => command.as_str().into_iter().collect(),
+    }
+}
+
+/// Collects the commands that `breaks` a rule, and fails with all of them.
+fn every_command(rule: &str, breaks: impl Fn(&Script, &str) -> bool) -> Result<()> {
+    let mut problems = Vec::new();
+    for script in scripts()? {
+        for command in commands(&script.text) {
+            if breaks(&script, &command) {
+                problems.push(format!("{}: {command}", script.place));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{rule}:\n{}", problems.join("\n"));
+    Ok(())
+}
+
+/// How long an artifact may be kept, in days, by the start of its name.
+fn retention(name: &str) -> Option<&'static [u64]> {
+    const KEPT: &[(&[u64], &[&str])] = &[
         // Read by other jobs of the same run, or of one on the same day.
         (
-            1,
+            &[1],
             &[
-                "nextest-",
                 "${{ steps.exact.outputs.name }}",
                 "cache-use-",
-                "release-binaries-${{ matrix.system }}",
+                "release-binaries-",
             ],
         ),
         // Between the parts of a release, which can wait for an approval.
         (
-            7,
+            &[7],
             &[
-                "unsigned-", "binary-", "xtask-", "vlie-", "linux-packages-", "debug-binaries",
+                "binary-",
+                "build-info",
+                "debug-binaries",
+                "linux-packages",
+                "pgo-compare",
+                "server-archives",
+                "unsigned-",
+                "vlie-",
+                "vscode-packages",
+                "windows-binaries",
+                "xtask-",
+                // The whole distribution of a release or its preparation.
+                "${{ steps.bundle.outputs.artifact }}",
             ],
         ),
         (
-            14,
+            &[14],
             &[
-                "ci-report", "nightly-", "corpus-", "oracle-", "lsp-", "kotlin-probes-", "memory-",
+                "ci-report",
+                "corpus-",
+                "fuzz-crash-",
+                "kotlin-probes-",
+                "lsp-",
+                "memory-",
+                "nightly-",
+                "oracle-",
             ],
         ),
-        (90, &["release-report", "verification-"]),
+        (&[90], &["release-report", "verification-"]),
+        // A night, and a release.
+        (&[14, 90], &["first-use-timings"]),
     ];
     KEPT.iter()
         .find(|(_, names)| names.iter().any(|start| name.starts_with(start)))
@@ -171,36 +276,36 @@ fn an_upload_replaces_its_artifact_and_says_how_long_it_is_kept() -> Result<()> 
         let name = with["name"].as_str().unwrap_or_default();
         match (days, retention(name)) {
             (None, _) => problems.push("no `retention-days`".to_owned()),
-            (Some(days), Some(expected)) if days != expected => {
-                problems.push(format!("{name} is kept {days} days, not {expected}"));
+            (_, None) => problems.push(format!("{name} has no place in `retention`")),
+            (Some(days), Some(expected)) if !expected.contains(&days) => {
+                problems.push(format!("{name} is kept {days} days, not {expected:?}"));
             }
             _ => {}
         }
         problems
-    })
+    })?;
+    // The action that uploads the test archives, one for each crate.
+    let upload = ".github/actions/upload-files/upload.mjs";
+    let upload = fs::read_to_string(repo_root()?.join(upload))?;
+    assert!(upload.contains("retentionDays: 1 "), "{upload}");
+    assert!(upload.contains("deleteArtifact(name)"), "{upload}");
+    Ok(())
 }
 
 #[test]
 fn cargo_uses_the_lock_file() -> Result<()> {
     let call = Regex::new(
-        r"\bcargo (?:\+\S+ )?(build|test|run|check|clippy|doc|nextest|xtask|fetch|metadata|install|package|publish|deny (?:check|list))\b",
+        r"\bcargo (?:\+\S+ )?(build|test|run|check|clippy|doc|nextest|xtask|fetch|metadata|install|package|publish|deny (?:check|fetch|list))\b",
     )?;
-    let unlocked = |script: &str| -> Vec<String> {
-        commands(script)
-            .into_iter()
-            .filter(|line| call.is_match(line) && !line.contains("--locked"))
-            .collect()
-    };
-    every_step("cargo without --locked", |step| unlocked(step.text("run")))?;
-
-    let text = fs::read_to_string(repo_root()?.join("mise.toml"))?;
-    let config: toml::Table = toml::from_str(&text)?;
-    let tasks = config["tasks"].as_table().context("the tasks")?;
-    for (name, task) in tasks {
-        let run = task.get("run").map(ToString::to_string).unwrap_or_default();
-        assert_eq!(unlocked(&run), [""; 0], "mise task {name}");
-    }
-    Ok(())
+    every_command("cargo without --locked", |_, command| {
+        // Each call of a line needs its own.
+        let starts: Vec<_> = call.find_iter(command).map(|call| call.start()).collect();
+        let ends = starts.iter().skip(1).copied().chain([command.len()]);
+        starts
+            .iter()
+            .zip(ends)
+            .any(|(start, end)| !command[*start..end].contains("--locked"))
+    })
 }
 
 /// The action gives each install its token and its time limit.
@@ -216,9 +321,11 @@ fn only_one_action_installs_mise_and_its_tools() -> Result<()> {
                 problems.push(action.to_owned());
             }
         }
-        let install = |line: &String| line.contains("mise install") || line.contains("mise use");
-        problems.extend(commands(step.text("run")).into_iter().filter(install));
         problems
+    })?;
+    let install = Regex::new(r"\bmise (?:-\S+ (?:\S+ )?)*(?:install|use|upgrade)\b")?;
+    every_command("tools installed without setup-mise", |script, command| {
+        script.path != SETUP_MISE && install.is_match(command)
     })?;
 
     let definitions = definitions()?;
@@ -242,6 +349,82 @@ fn only_one_action_installs_mise_and_its_tools() -> Result<()> {
         let expected = usize::from(definition.path == SETUP_MISE);
         assert_eq!(tokens, expected, "{} names the token", definition.path);
     }
+    Ok(())
+}
+
+/// GitHub lists the workflows by name, so the start of a name puts those of one
+/// kind together. The three pipelines come under their own names.
+#[test]
+fn a_workflow_is_named_after_its_group() -> Result<()> {
+    const GROUPS: &[&str] = &[
+        "Build",
+        "Check",
+        "Editor",
+        "Maintenance",
+        "Performance",
+        "Release 1",
+        "Release 2",
+        "Release part",
+        "Test",
+    ];
+    let own_name = Regex::new(r"github\.workflow == '([^']*)'")?;
+    let mut names = BTreeSet::new();
+    for definition in definitions()? {
+        if !definition.path.starts_with(".github/workflows/") {
+            continue;
+        }
+        let name = definition.value["name"].as_str().context("a name")?;
+        let group = name.split_once(": ").map(|(group, _)| group);
+        assert!(
+            ["CI", "Nightly"].contains(&name) || group.is_some_and(|group| GROUPS.contains(&group)),
+            "{} is named {name}, which starts with no group",
+            definition.path
+        );
+        assert!(names.insert(name.to_owned()), "two workflows are named {name}");
+        // It tells a run of its own from a called one, and compares nothing
+        // after a rename.
+        let text = definition.value.to_string();
+        for found in own_name.captures_iter(&text) {
+            assert_eq!(&found[1], name, "{}", definition.path);
+        }
+    }
+    Ok(())
+}
+
+/// GitHub shows a job of a called workflow as `<caller> / <job>`.
+#[test]
+fn a_job_has_a_name_that_reads_well_behind_its_caller() -> Result<()> {
+    let definitions = definitions()?;
+    let mut pipelines: BTreeMap<&str, &str> = BTreeMap::new();
+    for definition in &definitions {
+        let mut names = BTreeSet::new();
+        for (id, job) in definition.jobs() {
+            let place = format!("{} {id}", definition.path);
+            let name = job["name"].as_str().with_context(|| format!("{place} has no name"))?;
+            assert!(names.insert(name), "{place}: two jobs are named {name}");
+            let Some(called) = job["uses"].as_str() else {
+                continue;
+            };
+            let callee = definitions
+                .iter()
+                .find(|callee| called.ends_with(&callee.path))
+                .with_context(|| format!("{place} calls {called}"))?;
+            for (id, job) in callee.jobs() {
+                let inner = job["name"].as_str().unwrap_or_default();
+                let repeats = inner.to_lowercase().starts_with(&name.to_lowercase());
+                assert!(!repeats || job["uses"].is_string(), "{} {id}: {name} / {inner}", callee.path);
+            }
+            // The same part has the same name in CI and at night.
+            let pipeline = ["ci.yml", "nightly.yml"]
+                .iter()
+                .any(|file| definition.path.ends_with(&format!("/{file}")));
+            if pipeline && id != "warm-compiler-cache" {
+                let known = *pipelines.entry(called).or_insert(name);
+                assert_eq!(known, name, "{place}");
+            }
+        }
+    }
+    assert!(pipelines.len() > 10, "{pipelines:?}");
     Ok(())
 }
 
@@ -289,19 +472,74 @@ fn actions_are_pinned_by_commit() -> Result<()> {
 fn downloads_are_pinned_and_limited() -> Result<()> {
     let fetch = Regex::new(r"(?:^|[\s;&|(])(?:curl|wget|Invoke-WebRequest|iwr)\s")?;
     let bounded = Regex::new(
-        r"(?:^|[\s;&|(])(?:rustup toolchain install|apt-get (?:update|install)|git fetch|npm ci|docker pull)\b",
+        r"(?:^|[\s;&|(])(?:rustup (?:toolchain install|component add|target add)|apt-get (?:update|install)|git (?:-\S+ \S+ )*(?:fetch|clone)|npm ci|mise run //\S+:install|docker pull|cargo fetch)\b",
     )?;
     let image = Regex::new(r"\bdocker (?:run|pull)\b")?;
-    every_step("downloads", |step| {
-        commands(step.text("run"))
-            .into_iter()
-            .filter(|line| {
-                fetch.is_match(line)
-                    || (bounded.is_match(line) && !line.contains("attempt.sh"))
-                    || (image.is_match(line) && !line.contains("@sha256:"))
-            })
-            .collect()
+    every_command("downloads", |script, command| {
+        // It runs inside a container, which has no `attempt.sh`, and installs
+        // the package under test.
+        if script.path == "tools/check-linux-package.sh" {
+            return false;
+        }
+        // The caller of a client's task limits it, since people run it too.
+        let task = script.path.ends_with("/mise.toml");
+        (fetch.is_match(command) && script.path != "tools/download.sh")
+            || (bounded.is_match(command) && !task && !command.contains("attempt.sh"))
+            || (image.is_match(command) && !command.contains("@sha256:"))
     })
+}
+
+/// `include_str!` builds a file from outside the crate into `xtask`, so the
+/// cached one is stale when the file changes.
+#[test]
+fn the_cached_xtask_is_keyed_by_every_file_it_is_built_from() -> Result<()> {
+    let root = repo_root()?;
+    let action = fs::read_to_string(root.join(".github/actions/setup-xtask/action.yml"))?;
+    let include = Regex::new(r#"include_(?:str|bytes)!\(\s*"([^"]+)""#)?;
+    let mut pending = vec![root.join("crates/vlie-xtask/src")];
+    let mut outside = Vec::new();
+    while let Some(path) = pending.pop() {
+        if path.is_dir() {
+            for entry in fs::read_dir(&path)? {
+                pending.push(entry?.path());
+            }
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        for found in include.captures_iter(&text) {
+            let file = path.parent().context("a folder")?.join(&found[1]);
+            let file = file.canonicalize().with_context(|| file.display().to_string())?;
+            let file = file.strip_prefix(root.canonicalize()?)?.to_owned();
+            if !file.starts_with("crates/vlie-xtask") {
+                outside.push(file);
+            }
+        }
+    }
+    assert!(!outside.is_empty(), "the scan finds the smoke test's sources");
+    for file in outside {
+        let folder = file.parent().context("a folder")?.display().to_string();
+        let keyed = action.contains(&format!("'{folder}/**'"))
+            || action.contains(&format!("'{}'", file.display()));
+        assert!(keyed, "{} is not in the key of the cached xtask", file.display());
+    }
+    Ok(())
+}
+
+/// The rules find a command however it is written.
+#[test]
+fn a_script_is_read_command_by_command() -> Result<()> {
+    let run: toml::Table = toml::from_str("run = ['cargo test --locked', 'cargo test']")?;
+    assert_eq!(task_commands(&run["run"]), ["cargo test --locked", "cargo test"]);
+    let run: toml::Table = toml::from_str("run = 'cargo test'")?;
+    assert_eq!(task_commands(&run["run"]), ["cargo test"]);
+    assert_eq!(commands("# cargo\ngit \\\n  fetch\necho cargo"), ["git    fetch"]);
+    let scripts = scripts()?;
+    for path in ["mise.toml", "editors/vscode/mise.toml", "tools/install-bolt.sh"] {
+        assert!(scripts.iter().any(|script| script.path == path), "{path}");
+    }
+    Ok(())
 }
 
 /// What a pull request or a merge group saves, no other run can read, and it

@@ -20,7 +20,7 @@ use crate::workspace::workspace_root;
 /// The jobs of `ci.yml` that a run without the full gate skips. The queue
 /// skips them for a change that no Rust check reads, and a push skips them
 /// once the queue has passed its commit.
-const FULL_GATE: [&str; 2] = ["Code checks", "Build and test"];
+const FULL_GATE: [&str; 2] = ["Code checks", "Tests"];
 
 #[derive(Args)]
 pub(crate) struct CheckPrepareArgs {}
@@ -89,10 +89,7 @@ fn verify_tag(root: &Path, release: &str, tag: &str) -> Result<u64> {
         .filter(|_| object["type"] == "tag")
         .with_context(|| format!("{tag} must be an annotated, signed tag"))?;
     let signed = github.get(&format!("git/tags/{annotated}"))?;
-    ensure!(
-        signed["verification"]["verified"] == true,
-        "{tag} has no verified signature"
-    );
+    check_signed_tag(&signed, tag, &commit)?;
     // Preparation may have been started on another branch that names the
     // commit, so the query has no branch.
     let runs = github.get(&format!(
@@ -103,6 +100,29 @@ fn verify_tag(root: &Path, release: &str, tag: &str) -> Result<u64> {
             "run Release preparation (.github/workflows/release-prepare.yml) successfully on {commit} before tagging {tag}"
         )
     })
+}
+
+/// Checks that the signature of a tag object is verified, and that what it
+/// signs is this tag of this commit. A ref can name any tag object, also one
+/// that was signed for another version.
+fn check_signed_tag(signed: &Value, tag: &str, commit: &str) -> Result<()> {
+    ensure!(
+        signed["verification"]["verified"] == true,
+        "{tag} has no verified signature"
+    );
+    let name = signed["tag"].as_str().unwrap_or_default();
+    ensure!(name == tag, "{tag} names an object signed as tag '{name}'");
+    let kind = signed["object"]["type"].as_str().unwrap_or_default();
+    ensure!(
+        kind == "commit",
+        "{tag} must be a tag of a commit, not of an object of type '{kind}'"
+    );
+    let tagged = signed["object"]["sha"].as_str().unwrap_or_default();
+    ensure!(
+        tagged == commit,
+        "{tag} is the tag of commit '{tagged}', and this run is on {commit}"
+    );
+    Ok(())
 }
 
 fn passed_preparation(runs: &Value, commit: &str) -> Option<u64> {
@@ -245,21 +265,21 @@ mod tests {
         let job = |name: &str, conclusion: &str| json!({"name": name, "conclusion": conclusion});
         let full = [
             job("Code checks / Clippy", "success"),
-            job("Build and test / Test (vlie-hir)", "success"),
+            job("Tests / vlie-hir", "success"),
             job("Grammars", "skipped"),
         ];
         assert!(ran_full_gate(&full));
         // What the queue reports for a change of a workflow alone.
         let partial = [
             job("Code checks", "skipped"),
-            job("Build and test", "skipped"),
+            job("Tests", "skipped"),
             job("CI", "success"),
         ];
         assert!(!ran_full_gate(&partial));
         assert!(!ran_full_gate(&full[..1]));
         assert!(!ran_full_gate(&[
             job("Code checks and more", "success"),
-            job("Build and test / Test", "success"),
+            job("Tests / vlie-hir", "success"),
         ]));
     }
 
@@ -277,6 +297,33 @@ mod tests {
             .collect();
         for gate in FULL_GATE {
             assert!(names.contains(&gate), "{gate}: {names:?}");
+        }
+    }
+
+    #[test]
+    fn a_verified_tag_object_counts_for_its_own_name_and_commit() {
+        let signed = json!({
+            "tag": "v1.0.0",
+            "object": {"type": "commit", "sha": "a"},
+            "verification": {"verified": true},
+        });
+        check_signed_tag(&signed, "v1.0.0", "a").unwrap();
+        for (field, value, message) in [
+            ("/verification/verified", json!(false), "no verified signature"),
+            ("/verification/verified", json!("true"), "no verified signature"),
+            ("/tag", json!("v0.9.0"), "signed as tag 'v0.9.0'"),
+            ("/tag", Value::Null, "signed as tag ''"),
+            // A tag of a tag, whose signature covers no commit.
+            ("/object/type", json!("tag"), "of type 'tag'"),
+            ("/object/type", json!("tree"), "of type 'tree'"),
+            ("/object/type", Value::Null, "of type ''"),
+            ("/object/sha", json!("b"), "the tag of commit 'b'"),
+            ("/object/sha", Value::Null, "the tag of commit ''"),
+        ] {
+            let mut other = signed.clone();
+            *other.pointer_mut(field).unwrap() = value;
+            let error = check_signed_tag(&other, "v1.0.0", "a").unwrap_err();
+            assert!(error.to_string().contains(message), "{field}: {error}");
         }
     }
 

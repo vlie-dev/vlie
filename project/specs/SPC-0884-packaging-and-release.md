@@ -38,10 +38,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, `.deb` and `.rpm` packaging for x64 and arm64, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `crates/vlie-xtask/src/nightly/`, `tools/check-linux-package.sh`, `tools/install-bolt.sh`, `tools/verify-macos-release.sh`, `tools/verify-release.sh`, `tools/verify-windows-release.ps1`, `tests/toolchains/release*/`, `install.sh`, `install.ps1`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/actions/release-xtask/action.yml`, `.github/actions/setup-release-toolchain/action.yml`, `.github/workflows/release-prepare.yml`, `.github/workflows/release-acceptance.yml`, `.github/workflows/release-package.yml`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs`, `crates/vlie-xtask/src/guide/` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, `.deb` and `.rpm` packaging for x64 and arm64, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `crates/vlie-xtask/src/nightly/`, `tools/check-linux-package.sh`, `tools/install-bolt.sh`, `tools/install-musl.sh`, `tools/install-packages.sh`, `tools/verify-macos-release.sh`, `tools/verify-release.sh`, `tools/verify-windows-release.ps1`, `tests/toolchains/release*/`, `install.sh`, `install.ps1`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/actions/release-xtask/action.yml`, `.github/actions/setup-release-toolchain/action.yml`, `.github/workflows/release-prepare.yml`, `.github/workflows/release-acceptance.yml`, `.github/workflows/release-package.yml`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs`, `crates/vlie-xtask/src/guide/` |
 
 ## Scope
 
@@ -125,9 +125,9 @@ A release runs in two stages with the signed tag between them:
 - the commit is an ancestor of `origin/main`;
 - a run of `ci.yml` on that commit from the merge queue, a push to
   `main`, or a manual start on `main` passed, and the jobs **Code
-  checks** and **Build and test** ran in it. A run that skipped them, as
-  one of a change that no Rust check reads does, doesn't count, and a
-  manual run always has them;
+  checks** and **Tests** ran in it. A run that skipped them, as one of a
+  change that no Rust check reads does, doesn't count, and a manual run
+  always has them;
 - one milestone is named `v<version>`, and it is closed with zero open
   issues.
 
@@ -207,15 +207,16 @@ installation compile.
 - **Version convention:** `cargo xtask release-version` validates the
   release version, derives its numeric part and stage, and classifies
   suffixed versions as pre-releases. `release-prepare.yml` checks that
-  all editor and grammar manifests agree with the workspace version,
-  that no existing version tag uses the same numeric version (including
-  an already-tagged identical version), that the changelog section
-  exists, that the `v<version>` milestone is closed with zero open
-  issues, and that CI passed with its Rust jobs on that exact `main`
-  commit. `release.yml` checks that the pushed tag is signed and matches
-  `v<version>` and that `release-prepare.yml` passed on that exact
-  commit. The VS Code package manifest uses the numeric part in
-  `version` and the full version in `vlieVersion`. The description,
+  all editor and grammar manifests and `Cargo.lock` agree with the
+  workspace version, that no existing version tag uses the same numeric
+  version (including an already-tagged identical version), that the
+  changelog section exists, that the `v<version>` milestone is closed
+  with zero open issues, and that CI passed with its Rust jobs on that
+  exact `main` commit. `release.yml` checks that the pushed tag is
+  signed, that the signed object names this tag and this commit, that
+  the tag matches `v<version>`, and that `release-prepare.yml` passed on
+  that exact commit. The VS Code package manifest uses the numeric part
+  in `version` and the full version in `vlieVersion`. The description,
   output log, and **Vlie: Show Version** command show the full version.
   VSIX packaging passes `--pre-release` for suffixed builds and uses the
   full version in archive lookups and asset names. The scripts run the
@@ -359,9 +360,10 @@ In `release-verify.yml`, the `first-use` job calls `first-use.yml` with
 the assembled optimized distribution after `verify` validates its
 checksums and attestations. It runs `xtask release-first-use` for Maven,
 Gradle, and mixed Android projects with cold and cached build-tool
-dependencies. It uploads the phase timings and enforces the 60-second
-cached diagnostic budget and the syntax-before-sync invariant on the
-final optimized binary (`REQ-2043`).
+dependencies. It uploads the phase timings, writes them and each error
+to the summary page of the run, and enforces the 60-second cached
+diagnostic budget and the syntax-before-sync invariant on the final
+optimized binary (`REQ-2043`).
 
 `release.yml` requires a passing preparation run before any optimized
 build starts, and passes its run ID to `release-publish.yml` so the
@@ -402,11 +404,23 @@ analysis crate.
 
 ### Nightly builds
 
-When every part of the nightly run passed on `main`, `nightly.yml`
-publishes its release builds as the pre-release `nightly-YYYYMMDD`,
-named after the UTC date of the packaging. A night without new commits
-publishes nothing.
+On `main`, `nightly.yml` publishes the release builds of the run as the
+pre-release `nightly-YYYYMMDD`, named after the UTC date of the
+packaging, when every part passed that has to. A night without new
+commits publishes nothing.
 
+- `decide` runs `mise run nightly:decide`
+  (`crates/vlie-xtask/src/nightly/decide.rs`) after every part and the
+  report. The parts `corpora`, `oracle`, `lsp-budgets`, `kotlin-probes`,
+  `first-use` and `memory` may fail, be cancelled or time out, and so
+  may `report`, which fails with each of them and with a budget that a
+  figure misses. Every other part has to pass. `MAY_FAIL` in
+  `crates/vlie-xtask/src/nightly/parts.rs` is the only list of these
+  parts, and without an entry every part has to pass. The memory budgets
+  are a workflow of their own, `memory.yml`, so a failed test in
+  `build-and-test.yml` still stops the publication. A failed night runs
+  again on the same commit, and a commit that is published already isn't
+  published a second time.
 - `package-nightly` runs `mise run nightly:package`
   (`crates/vlie-xtask/src/nightly/package.rs`). It packages the builds
   of `binaries.yml` for `linux-x64-glibc`, `darwin-arm64` and
@@ -414,27 +428,31 @@ publishes nothing.
   `darwin-x64` and `win32-arm64`, with the code that packages a release.
   A build has the archives and the SBOMs of these six platforms,
   `build-info.json`, `perf-snapshot.json` (`SPC-0830`) and `SHA256SUMS`,
-  which lists every other file. The binaries have the `release` profile,
-  no profile training and no signature. `build-info.json` has the fields
-  of a release's, with the build id `nightly+<YYYYMMDD>.g<commit>`,
-  where `<commit>` has 12 digits.
+  which lists every other file. The figures of a failed measurement are
+  missing from `perf-snapshot.json`. The binaries have the `release`
+  profile, no profile training and no signature. `build-info.json` has
+  the fields of a release's, with the build id
+  `nightly+<YYYYMMDD>.g<commit>`, where `<commit>` has 12 digits.
 - `attest-nightly` attests every file in `SHA256SUMS`. The job is in
   `nightly.yml` itself, because the installers accept an attestation of
   that workflow on `main` only.
 - `publish-nightly` is the one job with `contents: write`, and it
   compiles nothing. `mise run nightly:publish` checks each file against
   `SHA256SUMS` and creates the pre-release, which is never marked as the
-  latest release. A published date is never replaced: a second run is a
-  no-op for the same commit and an error for another one.
-  `mise run nightly:prune --keep 7` then deletes all but the newest
-  seven builds with their tags. It counts and deletes only tags that are
-  `nightly-` and eight digits, so it can't delete a release.
+  latest release. Its text names the parts that failed, were cancelled
+  or were skipped, and links the run. A published date is never
+  replaced: a second run is a no-op for the same commit and an error for
+  another one. `mise run nightly:prune --keep 7` then deletes all but
+  the newest seven builds with their tags. It counts and deletes only
+  tags that are `nightly-` and eight digits, so it can't delete a
+  release.
 
 The job `track`, the one with `issues: write`, runs
-`mise run nightly:track` after every run on `main`. A failed run opens
-an issue with the label `nightly-failure`, or comments on the open one,
-and a run that passed closes it. The text names the jobs and links the
-run.
+`mise run nightly:track` after every run on `main`. A run with a failed
+part stays failed, whether or not its build is published. It opens an
+issue with the label `nightly-failure`, or comments on the open one, and
+a run that passed closes it. The text names each part that didn't pass,
+says which of them don't stop the publication, and links the run.
 
 ### Release job hosts
 
@@ -460,8 +478,11 @@ the Maven and Gradle versions `mise.toml` pins and the JDKs of
 `tests/toolchains/release/` to prepare the training projects, and, on
 the BOLT legs, `bolt-20` and `libbolt-20-dev`, which
 `tools/install-bolt.sh` downloads from `apt.llvm.org` by their
-checksums. Temurin builds no JDK 27 for Intel Macs and no JDK for
-Windows on ARM64, so `darwin-x64` and `win32-arm64` take theirs from
+checksums. The musl legs get `musl`, `musl-dev`, and `musl-tools` from
+Launchpad the same way, through `tools/install-musl.sh`.
+`tools/install-packages.sh` installs both sets with `dpkg`, which
+downloads nothing. Temurin builds no JDK 27 for Intel Macs and no JDK
+for Windows on ARM64, so `darwin-x64` and `win32-arm64` take theirs from
 `tests/toolchains/release-macos-x64/` and
 `tests/toolchains/release-windows-arm64/`.
 
@@ -752,17 +773,17 @@ a signed tag run with a passing `release-prepare.yml` run continues to
 
 `tools/verify-release.sh <tag-or-ref> <dir> [<owner/repo>]` checks
 `SHA256SUMS`, requires for each asset the exact record
-`<sha256>  <name>` that `sha256sum` or `shasum -a 256` writes, so a
-missing or malformed line fails, requires 8 archives, 8 VSIX files and 4
-Linux packages, and for each asset runs `gh attestation verify` (GitHub
-CLI 2.68 or later) against the repository, the `release.yml` signer
-workflow, and the source ref (`refs/tags/<tag>` for a bare tag). It then
-verifies the CycloneDX attestation and requires its predicate to equal
-the published `.cdx.json` file. The `draft` job runs
-`mise run release:publish-draft`, which creates the draft or completes
-the one that an earlier attempt left, and fails for a public release. It
-then downloads the draft assets and runs the script on them with
-`refs/tags/<tag>`. The `verify-installers` job downloads
+`<sha256>  <name>` that `sha256sum` or `shasum -a 256` writes, so a missing or malformed
+line fails, requires 8 archives, 8 VSIX files and 4 Linux packages, and
+for each asset runs `gh attestation verify` (GitHub CLI 2.68 or later)
+against the repository, the `release.yml` signer workflow, and the
+source ref (`refs/tags/<tag>` for a bare tag). It then verifies the
+CycloneDX attestation and requires its predicate to equal the published
+`.cdx.json` file. The `draft` job runs `mise run release:publish-draft`,
+which creates the draft or completes the one that an earlier attempt
+left, deleting the assets that this run doesn't have, and fails for a
+public release. It then downloads the draft assets and runs the script
+on them with `refs/tags/<tag>`. The `verify-installers` job downloads
 `xtask-<platform>` (and `xtask-<musl-platform>` on Linux) and runs
 `xtask installer-smoke` to exercise downloading the installer and
 archive from the draft, verifying the signed attestation, and confirming
@@ -875,7 +896,7 @@ difference; a unit test of `vlie-xtask` runs the same comparison.
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Operating systems and architectures | The `build` job of `release-build.yml`: every matrix entry, whose `target` must match its `platform`, its Linux runner's glibc and `MACOSX_DEPLOYMENT_TARGET`         |
 | Languages                           | `MIN` and `LATEST` of `JavaVersion` and `KotlinVersion` in `vlie-common`                                                                                              |
-| JDKs and build tools                | The `java`, `gradle` and `maven` pins of `mise.toml`, and the legacy Gradle and JDK `build-and-test.yml` installs                                                     |
+| JDKs and build tools                | The `java`, `gradle` and `maven` pins of `mise.toml`, and the legacy Gradle and JDK of `tests/toolchains/sync/mise.toml`                                              |
 | Editors                             | `engines.vscode`, the Neovim plugin's version check and `engines.coc` of `coc-vlie`; the clients with a `README.md` under `editors/` must be exactly those with a row |
 | How long a release gets fixes       | The supported versions table of `SECURITY.md`, whose section links to the page                                                                                        |
 
@@ -928,7 +949,9 @@ must match. A release's attestation must come from `release.yml` at the
 release tag, and a nightly build's from `nightly.yml` at
 `refs/heads/main`. Without `--version`, an installer refuses to replace
 an installed version with a lower one, and names the `--version` value
-that permits it.
+that permits it. It sends `GH_TOKEN` or `GITHUB_TOKEN` to
+`api.github.com` alone, follows no redirect with it, and asks again
+without it when that call fails.
 
 ### Release upgrade notices
 

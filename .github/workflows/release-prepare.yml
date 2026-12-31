@@ -3,7 +3,7 @@
 # platform (no optimization, no training, no signing), puts them through the
 # shared release packaging, and runs the local installers, Linux package checks,
 # and acceptance tests. Publishes nothing.
-name: Release preparation
+name: "Release 1: Prepare"
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ env:
 
 jobs:
   meta:
-    name: Check release readiness
+    name: Check readiness
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -58,7 +58,7 @@ jobs:
 
   # Debug builds only: no optimization, no profile training, and no signing.
   build:
-    name: Debug binaries (${{ matrix.platform }})
+    name: Build (${{ matrix.platform }})
     needs: [meta]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -141,7 +141,7 @@ jobs:
   # Source-only VS Code package, settings, and asset checks run once in
   # preparation rather than repeating in `release-package.yml`.
   check-vscode:
-    name: Check VS Code package
+    name: VS Code package sources
     needs: [meta]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -233,8 +233,9 @@ jobs:
 
   report:
     name: Report
+    # Without `meta` there is no `xtask` to write one, and nothing ran.
     needs: [meta, build, check-vscode, packaging, verify-local-installers, acceptance]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.meta.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

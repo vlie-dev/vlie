@@ -6,6 +6,9 @@ use tempfile::TempDir;
 
 use super::*;
 
+mod nightly;
+mod release;
+
 const TIME: &str = "2026-12-31T01:00:00Z";
 
 /// The artifacts of a run.
@@ -27,7 +30,7 @@ impl Artifacts {
         self
     }
 
-    fn report(&self, pipeline: Pipeline, jobs: &Value) -> (Report, Option<Snapshot>) {
+    fn report(&self, pipeline: Pipeline, jobs: &Value) -> (Report, Snapshot) {
         self.compare(pipeline, jobs, None)
     }
 
@@ -36,21 +39,57 @@ impl Artifacts {
         pipeline: Pipeline,
         jobs: &Value,
         previous: Option<&Path>,
-    ) -> (Report, Option<Snapshot>) {
-        let jobs = jobs.as_object().unwrap().iter();
-        let jobs = jobs
-            .map(|(name, result)| {
-                // `gate` has the decision of the nightly gate as its value.
-                let (result, outputs) = match (name.as_str(), result.as_str().unwrap()) {
-                    ("gate", run) => ("success", [("run".to_owned(), run.to_owned())].into()),
-                    (_, result) => (result, BTreeMap::new()),
-                };
-                let result = result.to_owned();
-                (name.clone(), NeededJob { result, outputs })
-            })
-            .collect();
-        build(pipeline, a_run(), self.0.path(), &jobs, previous).unwrap()
+    ) -> (Report, Snapshot) {
+        build(pipeline, a_run(), self.0.path(), &needs(jobs), previous)
     }
+
+    /// The error of a whole run of the command, and the files it wrote.
+    fn write(&self, pipeline: Pipeline, needs: &str) -> (Option<String>, Written) {
+        let out = tempfile::tempdir().unwrap();
+        let args = ReportArgs {
+            artifacts: self.0.path().to_owned(),
+            needs: needs.to_owned(),
+            previous: None,
+            out: out.path().join("a/report"),
+            run: RunArgs {
+                run_id: Some("7".to_owned()),
+                repository: Some("o/r".to_owned()),
+                server_url: Some("https://github.com".to_owned()),
+                event: Some(String::new()),
+                commit: None,
+            },
+        };
+        let error = run(pipeline, &args).err().map(|error| error.to_string());
+        let read = |name: &str| fs::read_to_string(args.out.join(name)).unwrap();
+        let written = Written {
+            report: serde_json::from_str(&read("report.json")).unwrap(),
+            summary: read("summary.md"),
+            snapshot: serde_json::from_str(&read("perf-snapshot.json")).unwrap(),
+        };
+        (error, written)
+    }
+}
+
+/// The files of a report.
+struct Written {
+    report: Value,
+    summary: String,
+    snapshot: Snapshot,
+}
+
+/// The `needs` context of jobs with these results. `gate` has the decision of
+/// the nightly gate as its value.
+fn needs(jobs: &Value) -> String {
+    let jobs = jobs.as_object().unwrap().iter();
+    let jobs = jobs.map(|(name, result)| {
+        let job = if name == "gate" {
+            json!({"result": "success", "outputs": {"run": result}})
+        } else {
+            json!({"result": result, "outputs": {}})
+        };
+        (name.clone(), job)
+    });
+    Value::Object(jobs.collect()).to_string()
 }
 
 fn a_run() -> Run {
@@ -104,7 +143,7 @@ fn listed(report: &Report) -> Vec<(Status, String)> {
 fn drift(old: &Value, new: &Value) -> (Report, Vec<(Status, String)>) {
     let jobs = json!({"binaries": "skipped"});
     let base = Artifacts::new().with("lsp-a", "a.json", old);
-    let snapshot = base.report(Pipeline::Ci, &jobs).1.unwrap();
+    let snapshot = base.report(Pipeline::Ci, &jobs).1;
     let previous = base.0.path().join("previous.json");
     write_json(&previous, &snapshot).unwrap();
     let artifacts = Artifacts::new().with("lsp-a", "a.json", new);
@@ -210,15 +249,15 @@ fn everything() -> Artifacts {
             }),
         )
         .with_text("verification-darwin-arm64", "darwin-arm64.txt", "accepted\n")
-        .with("cache-use-ci", "debug.json", &sccache)
+        .with("cache-use-debug", "cache-use.json", &sccache)
         .with(
-            "cache-use-ci",
-            "repository.json",
+            "cache-use-repository",
+            "cache-use.json",
             &json!({"active_caches_size_in_bytes": 9_000_000_000_u64, "active_caches_count": 31}),
         )
 }
 
-fn everything_report() -> (Report, Option<Snapshot>) {
+fn everything_report() -> (Report, Snapshot) {
     everything().report(
         Pipeline::Ci,
         &json!({"binaries": "success", "guide": "skipped"}),
@@ -241,7 +280,7 @@ fn the_summary_shows_every_section() {
 
 #[test]
 fn the_snapshot_reads_back_as_it_was_written() {
-    let snapshot = everything_report().1.unwrap();
+    let snapshot = everything_report().1;
     let text = serde_json::to_string(&snapshot).unwrap();
     assert_eq!(serde_json::from_str::<Snapshot>(&text).unwrap(), snapshot);
     let figures = ["maven", "gradle", "android"].map(|project| {
@@ -265,16 +304,28 @@ fn the_snapshot_reads_back_as_it_was_written() {
     assert_eq!(snapshot.pipeline, Pipeline::Ci);
 }
 
+/// Whoever packages or uploads the snapshot finds one after every run.
 #[test]
-fn a_run_without_figures_has_no_snapshot() {
-    let (report, snapshot) = Artifacts::new().report(Pipeline::Ci, &json!({"binaries": "skipped"}));
-    assert_eq!(report.status, Status::Pass);
-    assert!(snapshot.is_none());
+fn a_run_without_figures_has_an_empty_snapshot() {
+    let artifacts = Artifacts::new();
+    for (pipeline, name) in [
+        (Pipeline::Ci, "ci"),
+        (Pipeline::Nightly, "nightly"),
+        (Pipeline::Prepare, "prepare"),
+        (Pipeline::Release, "release"),
+    ] {
+        let (_, written) = artifacts.write(pipeline, "{}");
+        let snapshot = serde_json::to_value(&written.snapshot).unwrap();
+        assert_eq!(snapshot["schema_version"], 1);
+        assert_eq!(snapshot["pipeline"], name);
+        assert_eq!(snapshot["records"], json!([]));
+    }
 }
 
+/// The limit of 50 ms is exclusive, so its message says that 50 ms is over it.
 #[test]
 fn only_a_gated_record_fails_on_a_missed_budget() {
-    let message = "p, p95 hover: 50.00 ms misses the budget of 50.00 ms";
+    let message = "p, p95 hover: 50.00 ms misses the budget of < 50.00 ms";
     for (gated, severity) in [(true, Status::Fail), (false, Status::Warn)] {
         assert_eq!(
             problems(&record("lsp-gate", gated, &latency(&[0.05, 0.06]))),
@@ -298,12 +349,31 @@ fn a_budget_judges_the_fastest_run_and_the_highest_count() {
 }
 
 #[test]
+fn a_limit_of_zero_binds_a_record_that_is_not_gated() {
+    let errors = |count: f64| {
+        let figures = json!([{
+            "name": "errors hover", "unit": "count", "samples": [count],
+            "budget": {"limit": 0.0, "inclusive": true}
+        }]);
+        problems(&record("lsp", false, &figures))
+    };
+    let message = "p, errors hover: 1, and the limit is zero";
+    assert_eq!(errors(1.0), [(Status::Fail, message.to_owned())]);
+    assert!(errors(0.0).is_empty());
+}
+
+#[test]
 fn a_figure_that_should_be_there_fails_the_run() {
     let missing = "p, p95 hover: the budgeted figure is missing";
-    assert_eq!(
-        problems(&record("lsp-gate", true, &latency(&[]))),
-        [(Status::Fail, missing.to_owned())]
-    );
+    for gated in [true, false] {
+        assert_eq!(
+            problems(&record("lsp-gate", gated, &latency(&[]))),
+            [(Status::Fail, missing.to_owned())]
+        );
+    }
+    // A figure without a budget may be absent: nothing promises it.
+    let watched = json!([{"name": "peak_rss", "unit": "bytes", "samples": []}]);
+    assert!(problems(&record("check", false, &watched)).is_empty());
     let mut empty = record("lsp-gate", true, &latency(&[]));
     empty["projects"] = json!([]);
     let nothing = "a-lsp-gate measured nothing";
@@ -422,6 +492,69 @@ fn a_figure_that_vanished_is_a_warning() {
     assert_eq!(findings, [(Status::Warn, message.to_owned())]);
 }
 
+/// A run that failed in part publishes what it measured, and the next one
+/// compares with that. Only the figures that this run lacks count against it.
+#[test]
+fn a_previous_snapshot_may_lack_figures_and_records() {
+    let hover = record("lsp-gate", true, &latency(&[0.010]));
+    let mut both = hover.clone();
+    let completion = json!({
+        "name": "p95 completion", "unit": "seconds", "samples": [0.010],
+        "budget": {"limit": 0.05, "inclusive": false}
+    });
+    both["projects"][0]["figures"].as_array_mut().unwrap().push(completion);
+    let (report, findings) = drift(&hover, &both);
+    assert_eq!(findings, []);
+    let changes = report.performance.figures.iter();
+    let changes: Vec<_> = changes.map(|figure| figure.change.is_some()).collect();
+    assert_eq!(changes, [true, false]);
+
+    // The measurement of the previous run failed, so its record is absent.
+    let failed = record("lsp-gate", true, &latency(&[]));
+    let (report, findings) = drift(&failed, &hover);
+    assert_eq!(findings, []);
+    assert!(report.performance.previous.is_some());
+    let note = "p (a-lsp-gate) isn't compared: the previous snapshot lacks it";
+    assert_eq!(report.performance.notes, [note]);
+
+    let (_, findings) = drift(&hover, &failed);
+    let missing = "p, p95 hover: the budgeted figure is missing";
+    assert_eq!(findings, [(Status::Fail, missing.to_owned())]);
+    let other = record("check", false, &json!([]));
+    assert_eq!(drift(&hover, &other).1, []);
+}
+
+#[test]
+fn the_summary_names_a_previous_run_without_an_id() {
+    let (mut report, _) = drift(
+        &record("lsp-gate", true, &latency(&[0.010])),
+        &record("lsp-gate", true, &latency(&[0.010])),
+    );
+    let run = "Compared with [run 42](https://github.com/o/r/actions/runs/42) of commit \
+               ce47cc7b5412, 2026-12-31T01:00:00Z.";
+    assert!(markdown::render(&report).contains(run));
+    report.performance.previous = Some(Run {
+        time: TIME.to_owned(),
+        ..Run::default()
+    });
+    let summary = markdown::render(&report);
+    let unknown = "Compared with an unknown run of an unknown commit, 2026-12-31T01:00:00Z.";
+    assert!(summary.contains(unknown), "{summary}");
+}
+
+#[test]
+fn the_summary_shows_which_limits_are_exclusive() {
+    let mut figures = latency(&[0.010]);
+    let mut inclusive = figures[0].clone();
+    inclusive["name"] = "p95 definition".into();
+    inclusive["budget"]["inclusive"] = true.into();
+    figures.as_array_mut().unwrap().push(inclusive);
+    let artifacts = Artifacts::new().with("lsp-a", "a.json", &record("lsp-gate", true, &figures));
+    let summary = markdown::render(&artifacts.report(Pipeline::Ci, &json!({})).0);
+    assert!(summary.contains("| p95 hover | 10.00 ms | &lt; 50.00 ms |"), "{summary}");
+    assert!(summary.contains("| p95 definition | 10.00 ms | 50.00 ms |"), "{summary}");
+}
+
 #[test]
 fn a_previous_snapshot_may_be_absent_and_not_malformed() {
     let directory = tempfile::tempdir().unwrap();
@@ -451,107 +584,6 @@ fn an_artifact_that_a_run_needs_must_be_there() {
     assert!(report("skipped").is_empty());
     let message = "debug-binaries is missing, and the result of its job binaries is success";
     assert_eq!(report("success"), [(Status::Warn, message.to_owned())]);
-}
-
-/// The jobs of a nightly run whose parts were all skipped.
-fn skipped_night(gate: Option<&str>) -> Value {
-    let mut jobs = json!({"policies": "success"});
-    for part in [
-        "binaries",
-        "build-and-test",
-        "corpora",
-        "first-use",
-        "kotlin-probes",
-        "lsp-budgets",
-        "oracle",
-    ] {
-        jobs[part] = "skipped".into();
-    }
-    if let Some(gate) = gate {
-        jobs["gate"] = gate.into();
-    }
-    jobs
-}
-
-#[test]
-fn a_night_with_nothing_to_check_passes() {
-    let mut jobs = skipped_night(Some("false"));
-    let (report, snapshot) = Artifacts::new().report(Pipeline::Nightly, &jobs);
-    assert_eq!(listed(&report), []);
-    assert!(report.idle);
-    assert!(snapshot.is_none());
-    assert!(report.performance.figures.is_empty());
-    let summary = markdown::render(&report);
-    assert!(summary.contains("This night had nothing to check"), "{summary}");
-    let mut artifacts = report.artifacts.iter();
-    assert!(artifacts.all(|artifact| artifact.status == schema::ArtifactStatus::Skipped));
-
-    jobs["policies"] = "failure".into();
-    let (report, _) = Artifacts::new().report(Pipeline::Nightly, &jobs);
-    let policies = "policies ended with failure";
-    assert_eq!(listed(&report), [(Status::Fail, policies.to_owned())]);
-}
-
-/// A part whose own needs failed is skipped too, so its figures are missing.
-#[test]
-fn a_night_with_something_to_check_needs_every_figure() {
-    for gate in [Some("true"), Some(""), None] {
-        let jobs = skipped_night(gate);
-        let (report, _) = Artifacts::new().report(Pipeline::Nightly, &jobs);
-        assert!(!report.idle);
-        let failures: Vec<_> = report
-            .findings
-            .iter()
-            .filter(|finding| finding.severity == Status::Fail)
-            .map(|finding| finding.message.split(' ').next().unwrap())
-            .collect();
-        assert_eq!(
-            failures,
-            [
-                "lsp-ubuntu-24.04-hikaricp",
-                "lsp-ubuntu-24.04-kittinunf-result",
-                "lsp-ubuntu-24.04-keystroke",
-                "lsp-ubuntu-24.04-references",
-                "kotlin-probes-ubuntu-24.04-hamkrest",
-                "kotlin-probes-ubuntu-24.04-ktlint",
-                "kotlin-probes-ubuntu-24.04-retrofit",
-                "memory-budgets",
-                "first-use-timings",
-            ],
-            "{gate:?}"
-        );
-    }
-}
-
-#[test]
-fn an_artifact_must_hold_every_record_of_its_job() {
-    let probe = "kotlin-probes-ubuntu-24.04-ktlint";
-    let artifacts = Artifacts::new().with(probe, "a.json", &record("check", false, &json!([])));
-    let (report, _) = artifacts.report(Pipeline::Nightly, &json!({}));
-    let message = format!("{probe} holds no record of `edit`");
-    assert!(listed(&report).contains(&(Status::Fail, message)));
-}
-
-#[test]
-fn a_missing_shard_of_the_oracle_is_reported() {
-    let name = "oracle-kotlin-2-of-3";
-    let artifacts = Artifacts::new().with(name, "report-kotlin-2-of-3.json", &json!({}));
-    let (report, _) = artifacts.report(Pipeline::Nightly, &json!({"oracle": "success"}));
-    let oracle = report.artifacts.iter();
-    let oracle: Vec<_> = oracle
-        .filter(|artifact| artifact.section == Section::Oracle)
-        .map(|artifact| (artifact.name.as_str(), artifact.status))
-        .collect();
-    assert_eq!(
-        oracle,
-        [
-            (name, schema::ArtifactStatus::Malformed),
-            ("oracle-javac", schema::ArtifactStatus::Missing),
-            ("oracle-kotlin-1-of-3", schema::ArtifactStatus::Missing),
-            ("oracle-kotlin-3-of-3", schema::ArtifactStatus::Missing),
-            ("oracle-mixed", schema::ArtifactStatus::Missing),
-        ]
-    );
 }
 
 #[test]
@@ -601,78 +633,6 @@ fn a_corpus_project_that_got_worse_fails_the_run() {
     );
 }
 
-/// `REQ-2043`: the first correct diagnostic takes at most 60 seconds with
-/// filled caches.
-#[test]
-fn a_slow_or_failed_first_use_fails_the_run() {
-    let findings = |trials: &Value| {
-        let artifacts = Artifacts::new().with("first-use-timings", "first-use.json", trials);
-        let jobs = json!({"binaries": "skipped"});
-        listed(&artifacts.report(Pipeline::Ci, &jobs).0)
-    };
-    assert_eq!(
-        findings(&first_use(&json!({"first_correct_semantic_s": 61.0}))),
-        [(
-            Status::Fail,
-            "maven (cached), first correct diagnostic: 61.00 s misses the budget of 60.00 s"
-                .to_owned()
-        )]
-    );
-    assert_eq!(
-        findings(&first_use(&json!({"error": "sync failed"}))),
-        [(
-            Status::Fail,
-            "the cached first use of maven failed: sync failed".to_owned()
-        )]
-    );
-    let mut trials = first_use(&json!({}));
-    trials.as_array_mut().unwrap().truncate(5);
-    assert_eq!(
-        findings(&trials),
-        [(
-            Status::Fail,
-            "the cached first use of android wasn't measured".to_owned()
-        )]
-    );
-}
-
-#[test]
-fn a_release_reports_its_attestations_and_unsigned_binaries() {
-    let info = json!({
-        "version": "0.0.6", "build_id": "b", "commit": "c",
-        "signing": {
-            "darwin-x64": "unsigned", "linux-x64-musl": "unsigned", "win32-x64": "signed"
-        }
-    });
-    let jobs = json!({
-        "build": "skipped", "packaging": "success", "provenance": "success", "sbom": "failure",
-        "verify": "skipped"
-    });
-    let artifacts = Artifacts::new().with("b", "build-info.json", &info);
-    let (report, _) = artifacts.report(Pipeline::Release, &jobs);
-    let unsigned = "the binaries for darwin-x64 are unsigned";
-    assert_eq!(
-        listed(&report),
-        [
-            (Status::Fail, "sbom ended with failure".to_owned()),
-            (Status::Warn, unsigned.to_owned()),
-        ]
-    );
-    assert_eq!(
-        serde_json::to_value(&report.sections.attestation).unwrap(),
-        json!({"provenance": "success", "sbom": "failure", "verification": "skipped"})
-    );
-    assert!(markdown::render(&report).contains("| SBOM | failure |"));
-
-    let (report, _) = artifacts.report(Pipeline::Prepare, &jobs);
-    assert_eq!(report.findings.len(), 1);
-    assert!(report.sections.attestation.is_none());
-
-    let (report, _) = Artifacts::new().report(Pipeline::Prepare, &jobs);
-    let missing = "build-info.json is missing, and the result of its job packaging is success";
-    assert!(listed(&report).contains(&(Status::Fail, missing.to_owned())));
-}
-
 #[test]
 fn a_name_from_the_data_stays_in_its_cell() {
     let mut hostile = record("lsp-gate", true, &latency(&[0.06]));
@@ -687,50 +647,41 @@ fn a_name_from_the_data_stays_in_its_cell() {
 }
 
 #[test]
-fn a_release_report_names_its_stage() {
-    #[derive(clap::Parser)]
-    struct Cli {
-        #[command(flatten)]
-        args: ReleaseReportArgs,
-    }
-
-    let parse = |stage: &[&str]| {
-        let arguments = ["x", "--artifacts", "a", "--needs", "{}", "--out", "o"];
-        <Cli as clap::Parser>::try_parse_from(arguments.iter().chain(stage))
-    };
-    let stage = parse(&["--stage", "prepare"]).map(|cli| cli.args.stage);
-    assert!(matches!(stage, Ok(Stage::Prepare)));
-    let stage = parse(&["--stage", "release"]).map(|cli| cli.args.stage);
-    assert!(matches!(stage, Ok(Stage::Release)));
-    assert!(parse(&[]).is_err());
-}
-
-#[test]
 fn a_failure_fails_the_command_after_it_wrote_the_files() {
     let artifacts = Artifacts::new()
         .with("lsp-a", "a.json", &record("lsp-gate", true, &latency(&[0.06])));
-    let out = artifacts.0.path().join("out/report");
-    let args = ReportArgs {
-        artifacts: artifacts.0.path().to_owned(),
-        needs: r#"{"binaries": {"result": "skipped", "outputs": {}}}"#.to_owned(),
-        previous: None,
-        out: out.clone(),
-        run: RunArgs {
-            run_id: Some("7".to_owned()),
-            repository: Some("o/r".to_owned()),
-            server_url: Some("https://github.com".to_owned()),
-            event: Some(String::new()),
-            commit: None,
-        },
-    };
-    let error = run(Pipeline::Ci, &args).unwrap_err();
-    assert_eq!(error.to_string(), "failures in the report: 1");
-    let read = |name: &str| fs::read_to_string(out.join(name)).unwrap();
-    let report: Value = serde_json::from_str(&read("report.json")).unwrap();
+    let (error, written) = artifacts.write(Pipeline::Ci, &needs(&json!({"binaries": "skipped"})));
+    assert_eq!(error.as_deref(), Some("failures in the report: 1"));
+    let report = &written.report;
     assert_eq!(report["schema_version"], 1);
     assert_eq!(report["status"], "fail");
     assert_eq!(report["run"]["url"], "https://github.com/o/r/actions/runs/7");
     assert_eq!(report["run"]["event"], Value::Null);
-    assert!(read("summary.md").starts_with("# CI report\n\n**Failed**: failures: 1"));
-    assert!(serde_json::from_str::<Snapshot>(&read("perf-snapshot.json")).is_ok());
+    let head = "# CI report\n\n**Failed**: failures: 1";
+    assert!(written.summary.starts_with(head));
+    assert_eq!(written.snapshot.records.len(), 1);
+}
+
+/// Neither the jobs nor the artifacts have to be readable for a report.
+#[test]
+fn a_run_that_can_not_be_read_has_a_report_that_says_so() {
+    let first = |written: &Written| {
+        let message = written.report["findings"][0]["message"].as_str().unwrap();
+        message.to_owned()
+    };
+    let (error, written) = Artifacts::new().write(Pipeline::Ci, "{");
+    assert_eq!(error.as_deref(), Some("failures in the report: 1"));
+    let message = first(&written);
+    assert!(
+        message.starts_with("the results of the needed jobs are malformed: "),
+        "{message}"
+    );
+
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("artifacts");
+    fs::write(&file, "").unwrap();
+    let (report, _) = build(Pipeline::Ci, a_run(), &file, "{}", None);
+    let findings = listed(&report);
+    assert_eq!(findings[0].0, Status::Fail);
+    assert!(findings[0].1.starts_with("the artifacts can't be read: "), "{findings:?}");
 }

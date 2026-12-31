@@ -12,11 +12,13 @@ runs:
       id: cache
       with:
         path: ${{ runner.temp }}/xtask
-        key: xtask-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/vlie-xtask/**', '!crates/vlie-xtask/tests/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml') }}
+        key: xtask-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/vlie-xtask/**', '!crates/vlie-xtask/tests/**', 'tools/test-fixtures/release-smoke/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml') }}
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        "$GITHUB_ACTION_PATH/../../../tools/attempt.sh" "Rust toolchain" rustup toolchain install
+        root="$GITHUB_ACTION_PATH/../../.."
+        "$root/tools/attempt.sh" "Rust toolchain" rustup toolchain install
+        "$root/tools/attempt.sh" "Rust packages" cargo fetch --locked
         cargo build --locked -p vlie-xtask --bin xtask --target-dir "$RUNNER_TEMP/xtask-build"
         mkdir -p "$RUNNER_TEMP/xtask"
         suffix=

@@ -352,7 +352,8 @@ pub(super) struct FigureReport {
     pub(super) input: String,
     pub(super) name: String,
     pub(super) unit: Unit,
-    /// Whether a miss fails the run.
+    /// Whether every miss fails the run. One without a value or of a limit of
+    /// zero does in any record.
     pub(super) gated: bool,
     /// The least of the runs, or the most of a count. Null when the
     /// measurement failed.

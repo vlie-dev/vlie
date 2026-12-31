@@ -1,6 +1,6 @@
 # Publishes the verified distribution: a draft, the installers tried against it,
 # then the release. `release.yml` calls it on a signed version tag only.
-name: Release publication
+name: "Release part: Publish"
 
 on:
   workflow_call:
@@ -115,6 +115,8 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           chmod +x "$RUNNER_TEMP/xtask-musl/xtask"
+          tools/attempt.sh "Alpine image" \
+            docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
           "$VLIE_XTASK" installer-smoke \
             --container alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
             --container-xtask "$RUNNER_TEMP/xtask-musl/xtask" "$VERSION"
@@ -236,6 +238,10 @@ jobs:
           mise exec node -- npm run -s check-package -- --with-server
           mise exec node -- npm run -s settings -- --check
           mise exec node -- npm pack --pack-destination "$RUNNER_TEMP"
+      - uses: ./.github/actions/setup-editor
+        with:
+          editor: vim
+          cache: false
       - name: Test the package in Vim against the released server
         run: |
           set -euo pipefail
@@ -243,10 +249,7 @@ jobs:
           (cd "$RUNNER_TEMP/server-archives" && sha256sum --check "$archive.sha256")
           mkdir "$RUNNER_TEMP/server"
           tar -xzf "$RUNNER_TEMP/server-archives/$archive" -C "$RUNNER_TEMP/server" vlie vlied
-          if ! command -v vim >/dev/null; then
-            sudo tools/attempt.sh "apt package lists" apt-get update
-            sudo tools/attempt.sh "Vim" apt-get install --yes vim-nox
-          fi
+          vim --version | sed -n 1,2p
           VLIE_COC_USE_BUNDLE=1 mise exec node -- \
             editors/vim/test/run.sh "$RUNNER_TEMP/server/vlie" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"
       - name: Publish to npm and check the registry

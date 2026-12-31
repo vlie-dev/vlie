@@ -45,13 +45,13 @@ fn folded(text: &str) -> String {
         .collect()
 }
 
-fn assert_refused(output: &Output, message: &str) {
+pub(super) fn assert_refused(output: &Output, message: &str) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "accepted, expected: {message}");
     assert!(folded(&stderr).contains(&folded(message)), "{stderr}");
 }
 
-fn assert_installed(fixture: &InstallerFixture, output: &Output, version: &str) -> Result<()> {
+pub(super) fn assert_installed(fixture: &InstallerFixture, output: &Output, version: &str) -> Result<()> {
     assert!(
         output.status.success(),
         "{}",
@@ -67,13 +67,13 @@ fn assert_installed(fixture: &InstallerFixture, output: &Output, version: &str) 
     Ok(())
 }
 
-fn requests(fixture: &InstallerFixture) -> Result<String> {
+pub(super) fn requests(fixture: &InstallerFixture) -> Result<String> {
     Ok(fs::read_to_string(&fixture.log)?)
 }
 
-type Make = fn() -> Result<Option<InstallerFixture>>;
+pub(super) type Make = fn() -> Result<Option<InstallerFixture>>;
 
-fn shell() -> Result<Option<InstallerFixture>> {
+pub(super) fn shell() -> Result<Option<InstallerFixture>> {
     InstallerFixture::new_shell().map(Some)
 }
 

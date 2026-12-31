@@ -3,7 +3,7 @@
 # operations and the end-to-end scenarios on macOS and Windows, and the release
 # build on the architectures that no other job runs on. The required CI runs on
 # x64 Linux only.
-name: Platform tests
+name: "Test: Platforms"
 
 on:
   workflow_call:
@@ -14,7 +14,7 @@ permissions:
 
 # A called run gets a group of its own, so it can't wait for its caller.
 concurrency:
-  group: platforms-${{ github.workflow == 'Platform tests' && github.ref || github.run_id }}
+  group: "platforms-${{ github.workflow == 'Test: Platforms' && github.ref || github.run_id }}"
   cancel-in-progress: false
 
 defaults:
@@ -186,6 +186,7 @@ jobs:
         with:
           platform: ${{ matrix.platform }}
           target: ${{ matrix.target }}
+      - uses: ./.github/actions/setup-xtask
       - run: cargo build --locked --release -p vlie -p vlied
       - name: Collect the binaries
         run: |
@@ -195,7 +196,7 @@ jobs:
           cp "target/release/vlie$suffix" "target/release/vlied$suffix" binaries/
           echo "BINARY=binaries/vlie$suffix" >> "$GITHUB_ENV"
       - name: Smoke test
-        run: cargo --locked xtask release-smoke "$BINARY"
+        run: '"$VLIE_XTASK" release-smoke "$BINARY"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binaries-${{ matrix.platform }}

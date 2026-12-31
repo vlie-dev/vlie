@@ -180,10 +180,10 @@ under `--label` (default `delta`). It gates nothing.
 
 ### Reference workspace memory gate
 
-The `memory` job of `.github/workflows/build-and-test.yml` runs
-`mise run bench:memory` on Ubuntu 24.04, when the caller sets the input
-`memory`, as the nightly run does. It measures the `release` build of
-`vlie` that the run's `binaries.yml` made. The driver generates 500
+The `memory` job of `.github/workflows/memory.yml` runs
+`mise run bench:memory` on Ubuntu 24.04. The nightly run calls the
+workflow, and it can be started by hand. The job measures the `release`
+build of `vlie` that `binaries.yml` made. The driver generates 500
 packages of 50 pairs of Java and Kotlin sources. Every file has a method
 body, and each Kotlin file calls the Java method in its pair. The server
 and batch check each get a fresh directory, workspace store, and user
@@ -211,7 +211,7 @@ The separate batch budget applies to the kernel-reported peak RSS in a
 fresh `vlie check --all --no-sync --jobs 2 --project <dir>` process that
 analyzes all 50,000 sources. The Markdown report on standard output goes
 to the CI job summary. An unavailable measurement, failed workload, or
-reading at or above its limit fails the required check.
+reading at or above its limit fails the job.
 
 The driver also writes a record of kind `memory` to
 `target/bench/<revision>-<label>.json` (`--label`, default `memory`),
@@ -888,11 +888,12 @@ is, so such a record compares only with one that names the same machine.
   enables every configurable diagnostic, in generated files too, before
   the initial analysis (the report names the mode and the default label
   gains `-all-diagnostics`) and `--check` exits non-zero naming each
-  project, file and figure over the budget (see SPC-0840). Enforces
-  single-profile consistency (`REQ-9463`) by running the `vlie` binary
-  from `probe::own_profile`, refusing to run if that binary is absent.
-  Writes `target/bench/<revision>-<label>.json` with the known corpus
-  project language (`java`, `kotlin`, or `mixed`) and the budget beside
+  project, file and figure that is over the budget or wasn't measured
+  (see SPC-0840). Enforces single-profile consistency (`REQ-9463`) by
+  running the `vlie` binary from `probe::own_profile`, refusing to run
+  if that binary is absent. Writes
+  `target/bench/<revision>-<label>.json` with the known corpus project
+  language (`java`, `kotlin`, or `mixed`) and the budget beside
   `body:file`, gated under `--check`. `bench check`, `bench daemon`,
   `bench flow`, `bench infer`, and `bench lsp` also record the known
   corpus project language.
@@ -1106,10 +1107,11 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   with no such file gets no semantic-tokens rows. Each of `--positions`
   rounds sends full, `full/delta` and 100-line range requests cold and
   then warm, timed to the last byte: a cold request is the first after a
-  one-space edit, sent once the document's diagnostics have arrived. The
-  p95 of cold full is judged against the 30 ms latency budget, bound
-  included (`REQ-1380`), and that of the warm, unchanged delta against 5
-  ms (`REQ-1381`). Each cold full request also gets a
+  one-space edit, sent once the document's diagnostics have arrived. A
+  diagnostic pull that the server cancels for a newer revision is sent
+  again. The p95 of cold full is judged against the 30 ms latency
+  budget, bound included (`REQ-1380`), and that of the warm, unchanged
+  delta against 5 ms (`REQ-1381`). Each cold full request also gets a
   `semanticTokens/full, computation` sample, the time the server logs
   for computing that answer (`SPC-0320`), matched by result id; the
   session runs with `VLIE_LOG=warn,vlie_lsp::semantic=debug`. Its p95 is
@@ -1156,13 +1158,14 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   figures they relate are compared. Flags a timing or memory figure as a
   regression iff
   `change.min > base.min * (1.0 + max(base.spread, change.spread, 0.05))`
-  (`REQ-3918`). Compares `phase:*` figures only when both records used
+  (`REQ-3918`). A base of zero has no percentage, and its difference is
+  `n/a`. Compares `phase:*` figures only when both records used
   `--jobs 1` (`REQ-3917`), prints a table of changed `Unit::Count`
-  figures (including non-zero counters present in `base` that are absent
-  from `change`, reported with a change value of `0`), and prints the
-  exact `cargo flamegraph --profile dist` command for each regressed
-  project (`REQ-7413`). Records under `target/bench/` are never
-  committed.
+  figures, each the highest of all runs (including non-zero counters
+  present in `base` that are absent from `change`, reported with a
+  change value of `0`), and prints the exact
+  `cargo flamegraph --profile dist` command for each regressed project
+  (`REQ-7413`). Records under `target/bench/` are never committed.
 
 ### Nightly LSP budget gate
 
@@ -1208,9 +1211,11 @@ reading historical measurements from other runners. Gate records have
 kind `lsp-gate` and hold each threshold beside its figure, the RSS
 growth as `soak RSS growth` in percent and an allowance of zero errors
 for each method with a budget. A session that fails leaves its budgeted
-latency figures without samples and records no semantic-token figure,
-which a record also lacks when no file is eligible. `bench compare`
-rejects gate records that don't compare, instead of warning.
+latency and soak figures without samples and records no semantic-token
+figure, which a record also lacks when no file is eligible. A soak that
+stops early leaves the growth and the completion windows that it didn't
+finish without samples. `bench compare` rejects gate records that don't
+compare, instead of warning.
 
 The `references` job runs `mise run bench:references --gate` on 64-file
 Java and Kotlin projects and a 2,000-file mixed project, each with an
@@ -1255,8 +1260,9 @@ by hand.
 artifacts of a run, one folder for each, and the results of its jobs.
 They write `report.json`, `summary.md` and `perf-snapshot.json`, add
 `summary.md` to the summary page of the run, and exit non-zero when the
-report has a failure. `summary.md` is rendered from the report alone.
-Both JSON files have `schema_version: 1`.
+report has a failure. The three files are written before that, whatever
+failed in the run. `summary.md` is rendered from the report alone. Both
+JSON files have `schema_version: 1`.
 
 `report.json` names the pipeline (`ci`, `nightly`, `prepare` or
 `release`), its `status` (`pass`, `warn` or `fail`), the `run` (commit,
@@ -1277,16 +1283,18 @@ whose change is watched without one: `total` and `peak_rss` of
 value, unit, number of runs, spread, limit, headroom and status, and its
 change against the previous snapshot. The value is the minimum of the
 runs, or the maximum of a count. The headroom is the part of the limit
-that is left; a limit of zero has none.
+that is left; a limit of zero has none. `summary.md` shows a limit that
+a value has to be under with a `<`.
 
 | Severity | Condition                                                                                                                                         |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Failure  | A gated record misses a budget, or exceeds a limit of zero                                                                                        |
-| Failure  | A budgeted figure of a gated record has no value, an input is invalid, or a record measured nothing                                               |
+| Failure  | A gated record misses a budget, or any record exceeds a limit of zero                                                                             |
+| Failure  | A budgeted figure has no value, whether its record is gated or not, an input is invalid, or a record measured nothing                             |
 | Failure  | An artifact with figures, or `build-info.json`, is missing although the run needs its job                                                         |
 | Failure  | A file of an artifact doesn't parse, or a binary or an expected record isn't in its artifact                                                      |
+| Failure  | The results of the jobs or the folder of the artifacts can't be read                                                                              |
 | Failure  | A job failed or was cancelled, a corpus project crashed or reported an error outside its baseline, or a first use failed                          |
-| Warning  | A record that isn't gated misses a budget                                                                                                         |
+| Warning  | A record that isn't gated misses a budget other than zero                                                                                         |
 | Warning  | Less than 20 % of a budget is left                                                                                                                |
 | Warning  | A time or an amount of memory rose by more than the noise and by more than 10 % (`REQ-3919`)                                                      |
 | Warning  | A budgeted figure of the previous snapshot is absent                                                                                              |
@@ -1299,11 +1307,17 @@ compare when their runner class, machine, build profile, worker count
 and stub cache are equal, and without a runner class also their CPU
 model. The report says why a record isn't compared, and it names a
 change of the CPU model within a runner class. First-use timings don't
-name their machine, so they are judged against their budget only.
+name their machine, so they are judged against their budget only, and
+the report has no note about it. A first use that failed is one failure,
+and its time isn't judged.
 
 `perf-snapshot.json` holds the same figures by record, each with its
-value, spread and limit, and the conditions of the record. It is written
-when the run has a figure. A missing previous snapshot gives a report
+value, spread and limit, and the conditions of the record. Every run
+writes it. It lacks the figures of a measurement that failed, was
+cancelled or timed out, and `records` is empty when the run has no
+figure. A figure or a record that only one of two snapshots has is no
+failure by itself. A budgeted figure without a value fails the run that
+lacks it, not the next one. A missing previous snapshot gives a report
 without changes, one of another version is a warning, and one that
 doesn't parse is a failure.
 

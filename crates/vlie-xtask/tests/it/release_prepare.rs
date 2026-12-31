@@ -285,7 +285,8 @@ fn tag_without_successful_preparation_stops_release_before_any_build() -> Result
 case "$*" in
   *git/ref/tags/v0.0.5-pre-alpha)
     echo "{\"object\": {\"type\": \"${TAG_TYPE:-tag}\", \"sha\": \"tagsha123\"}}" ;;
-  *git/tags/tagsha123) echo "{\"verification\": {\"verified\": ${TAG_VERIFIED:-true}}}" ;;
+  *git/tags/tagsha123)
+    echo "{\"tag\": \"${SIGNED_TAG:-v0.0.5-pre-alpha}\", \"object\": {\"type\": \"${SIGNED_TYPE:-commit}\", \"sha\": \"${SIGNED_COMMIT:-$(git rev-parse HEAD)}\"}, \"verification\": {\"verified\": ${TAG_VERIFIED:-true}}}" ;;
   *branch=main*) exit 1 ;;
   *actions/workflows/release-prepare.yml/runs*)
     if [ -n "${GH_API_FAIL:-}" ]; then
@@ -382,6 +383,9 @@ esac
     for (env, message) in [
         (("TAG_TYPE", "commit"), "must be an annotated, signed tag"),
         (("TAG_VERIFIED", "false"), "has no verified signature"),
+        (("SIGNED_TAG", "v0.0.4"), "signed as tag 'v0.0.4'"),
+        (("SIGNED_TYPE", "tag"), "of type 'tag'"),
+        (("SIGNED_COMMIT", "deadbeef"), "the tag of commit 'deadbeef'"),
         (("GITHUB_REF_NAME", "v0.0.6"), "doesn't name the workspace version"),
     ] {
         let (out, outputs) = check_tag("push", &passing.to_string(), &[env])?;

@@ -1,4 +1,4 @@
-name: Dependabot pull requests
+name: "Maintenance: Dependabot"
 
 on:
   workflow_run:

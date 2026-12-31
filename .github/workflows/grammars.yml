@@ -1,6 +1,6 @@
 # Runs the grammars' checks through the `mise run` tasks a contributor runs in
 # grammars/ (REQ-9988).
-name: Grammars
+name: "Check: Grammars"
 
 on:
   workflow_call:
@@ -12,7 +12,7 @@ permissions:
 # A run by hand replaces an older one of the same branch. A run that another
 # workflow calls has a group of its own.
 concurrency:
-  group: grammars-${{ github.workflow == 'Grammars' && github.ref || github.run_id }}
+  group: "grammars-${{ github.workflow == 'Check: Grammars' && github.ref || github.run_id }}"
   cancel-in-progress: true
 
 jobs:

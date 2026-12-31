@@ -1,5 +1,5 @@
 # Checks the Sublime Text package (editors/sublime). `editors.yml` calls it.
-name: Sublime Text
+name: "Editor: Sublime Text"
 
 on:
   workflow_call:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   checks:
-    name: Sublime Text checks
+    name: Checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -24,7 +24,7 @@ jobs:
 
   # Not written yet: #2246.
   java:
-    name: Sublime Text end-to-end (Java)
+    name: End to end (Java)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -33,7 +33,7 @@ jobs:
 
   # Not written yet: #2246.
   kotlin:
-    name: Sublime Text end-to-end (Kotlin)
+    name: End to end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -42,7 +42,7 @@ jobs:
 
   # Not written yet: #2246.
   mixed:
-    name: Sublime Text end-to-end (Mixed)
+    name: End to end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

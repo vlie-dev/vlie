@@ -1,7 +1,7 @@
 # Builds, trains, signs, and smoke-tests every final release binary pair.
 # `release.yml` calls it, and `release-package.yml` packages the uploaded pairs.
 # The jobs that sign compile nothing, and no other job reads a signing secret.
-name: Release build
+name: "Release part: Build"
 
 on:
   workflow_call:
@@ -24,7 +24,7 @@ env:
 
 jobs:
   build:
-    name: Binaries (${{ matrix.platform }})
+    name: Compile (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     # The Intel Mac builds the engine twice in about three hours: fat LTO needs
     # more memory than the runner has, so it swaps.
@@ -276,7 +276,7 @@ jobs:
   # architecture, where both executables must start afterwards, because
   # `codesign` rewrites them (REQ-9962).
   sign-macos:
-    name: Sign macOS binaries (${{ matrix.platform }})
+    name: Sign macOS (${{ matrix.platform }})
     needs: [build]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -329,7 +329,7 @@ jobs:
   # token. The `release-signing` environment gives the federated credential a
   # stable subject (`repo:<owner>/<repo>:environment:release-signing`).
   sign-windows:
-    name: Sign Windows binaries
+    name: Sign Windows
     needs: [build]
     runs-on: windows-2025
     timeout-minutes: 20
@@ -426,7 +426,7 @@ jobs:
   # Both signed executables must start on their own architecture (REQ-9962).
   # Linux packages the same bytes after these checks.
   check-windows:
-    name: Check Windows binaries (${{ matrix.platform }})
+    name: Check Windows (${{ matrix.platform }})
     needs: [sign-windows]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15

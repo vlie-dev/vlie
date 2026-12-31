@@ -4,12 +4,14 @@
 //! `cargo xtask nightly`: the steps of the nightly workflow that no other
 //! workflow has.
 //!
-//! A night in which every part passed becomes the pre-release
-//! `nightly-YYYYMMDD`: `package` makes its files, `publish` uploads them, and
-//! `prune` deletes older builds.
+//! A night becomes the pre-release `nightly-YYYYMMDD` when `decide` finds that
+//! no part failed that has to pass: `package` makes its files, `publish` uploads
+//! them, and `prune` deletes older builds.
 
+mod decide;
 mod gate;
 mod package;
+mod parts;
 mod prune;
 mod publish;
 mod track;
@@ -34,6 +36,8 @@ pub(crate) struct NightlyArgs {
 enum NightlyCommand {
     /// Decide whether tonight's commit needs a run.
     Gate(gate::GateArgs),
+    /// Decide whether the build of the night is published.
+    Decide(decide::DecideArgs),
     /// Package the release builds of the night with their checksums.
     Package(package::PackageArgs),
     /// Publish the packages as the pre-release `nightly-<date>`.
@@ -49,6 +53,7 @@ enum NightlyCommand {
 pub(crate) fn run(args: NightlyArgs) -> Result<ExitCode> {
     match args.command {
         NightlyCommand::Gate(args) => gate::run(&args)?,
+        NightlyCommand::Decide(args) => decide::run(&args)?,
         NightlyCommand::Package(args) => package::run(&args)?,
         NightlyCommand::Publish(args) => publish::run(&args)?,
         NightlyCommand::Prune(args) => prune::run(&args)?,

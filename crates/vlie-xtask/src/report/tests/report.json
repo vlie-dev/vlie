@@ -6,7 +6,12 @@
       "status": "read"
     },
     {
-      "name": "cache-use-ci",
+      "name": "cache-use-debug",
+      "section": "cache",
+      "status": "read"
+    },
+    {
+      "name": "cache-use-repository",
       "section": "cache",
       "status": "read"
     },

@@ -26,13 +26,17 @@ use crate::lsp_client::{Client, InFlight, Response};
 use vlie_common::SyntaxKind;
 use vlie_parser::{ParseMode, SyntaxNode, parse_kotlin};
 
+fn completion_figure(window: usize) -> String {
+    format!("soak completion p95 window {window}")
+}
+
 fn memory_figure(window: usize) -> String {
     format!("soak RSS window {window}")
 }
 
 /// How far the soak's last RSS window is above its first, in percent. The
 /// figure has no sample when a window is missing.
-pub(super) fn growth_figure(figures: &[Figure]) -> Figure {
+fn growth_figure(figures: &[Figure]) -> Figure {
     let windows: Option<Vec<f64>> = (1..=EDITS / WINDOW)
         .map(|window| {
             let name = memory_figure(window);
@@ -50,6 +54,21 @@ pub(super) fn growth_figure(figures: &[Figure]) -> Figure {
         growth.into_iter().collect(),
     )
     .with_budget(Budget::MemoryGrowth.bound())
+}
+
+/// Complete the `figures` of a soak with the budgeted ones: the growth of its
+/// memory, and a figure without a sample for each window that it didn't finish,
+/// so a reader of the record sees what is missing.
+pub(super) fn complete_soak(figures: &mut Vec<Figure>) {
+    for window in 1..=EDITS / WINDOW {
+        let name = completion_figure(window);
+        if !figures.iter().any(|figure| figure.name == name) {
+            figures.push(
+                Figure::new(name, Unit::Seconds, Vec::new()).with_budget(Budget::Typing.bound()),
+            );
+        }
+    }
+    figures.push(growth_figure(figures));
 }
 
 /// Run the shared editing schedule on a validated Java or Kotlin member select.
@@ -229,7 +248,7 @@ fn soak_edits(
         if samples.len() == WINDOW / COMPLETION_EVERY {
             figures.push(
                 Figure::new(
-                    format!("soak completion p95 window {}", window + 1),
+                    completion_figure(window + 1),
                     Unit::Seconds,
                     vec![percentile(samples, 0.95)],
                 )
@@ -364,7 +383,7 @@ fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> 
             }
         }
         for window in 1..=EDITS / WINDOW {
-            let name = format!("soak completion p95 window {window}");
+            let name = completion_figure(window);
             let measured = project.figure(&name).and_then(Figure::stats).map(|s| s.max);
             latency(&name, measured, Budget::Typing.bound(), false);
         }

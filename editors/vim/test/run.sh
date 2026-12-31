@@ -59,9 +59,16 @@ export VLIE_FIXTURE="$scratch/my project"
 for mode in check lsp; do
   echo "ALE: $mode"
   status=0
+  # A Vim that writes no result must not pass with that of the last mode.
+  rm -f "$result"
   VLIE_BIN="$vlie" VLIE_VIM_ALE="$cache/ale-4.0.0" VLIE_ALE_MODE="$mode" VLIE_VIM_RESULT="$result" \
     "$vim" -Nu "$root/test/vimrc" -es -S "$root/test/ale.vim" </dev/null || status=$?
-  cat "$result"
+  if [ -f "$result" ]; then
+    cat "$result"
+  else
+    echo "no result: vim exited with $status" >&2
+    [ "$status" -ne 0 ] || status=1
+  fi
   [ "$status" -eq 0 ] || exit "$status"
 done
 

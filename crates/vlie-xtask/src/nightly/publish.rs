@@ -8,6 +8,7 @@
 //! does nothing, and another commit fails.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,6 +17,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde_json::Value;
 
+use super::parts::{self, Failures};
 use super::{BUILD_INFO, is_nightly};
 use crate::actions;
 use crate::github::GitHub;
@@ -32,6 +34,14 @@ pub(crate) struct PublishArgs {
     /// attested.
     #[arg(long, env = "GITHUB_REF")]
     reference: String,
+    /// The parts that failed without stopping the publication, as
+    /// `nightly decide` names them.
+    #[arg(long, env = "FAILED", default_value = "")]
+    failed: String,
+    #[arg(long, env = "GITHUB_SERVER_URL")]
+    server: String,
+    #[arg(long, env = "GITHUB_RUN_ID")]
+    run: u64,
 }
 
 pub(crate) fn run(args: &PublishArgs) -> Result<()> {
@@ -40,6 +50,7 @@ pub(crate) fn run(args: &PublishArgs) -> Result<()> {
         "a nightly build is published from main, not from {}",
         args.reference
     );
+    let failed = parts::from_line(&args.failed)?;
     let info = args.directory.join(BUILD_INFO);
     let info: Value = serde_json::from_slice(
         &fs::read(&info).with_context(|| format!("reading {}", info.display()))?,
@@ -62,6 +73,12 @@ pub(crate) fn run(args: &PublishArgs) -> Result<()> {
         let id = draft["id"].as_u64().context("the id of a release")?;
         github.delete(&format!("releases/{id}"))?;
     }
+    let url = format!(
+        "{}/{}/actions/runs/{}",
+        args.server,
+        github.repository(),
+        args.run
+    );
     // `gh` uploads to a draft, and publishes it when every asset is there.
     let status = Command::new("gh")
         .args(["release", "create", &tag])
@@ -70,7 +87,7 @@ pub(crate) fn run(args: &PublishArgs) -> Result<()> {
         .args(["--target", &args.commit])
         .arg("--prerelease")
         .args(["--title", &title(&tag)])
-        .args(["--notes", &notes(&tag, &args.commit)])
+        .args(["--notes", &notes(&tag, &args.commit, &failed, &url)])
         .status()
         .context("running gh")?;
     ensure!(status.success(), "gh release create failed: {status}");
@@ -139,12 +156,31 @@ fn title(tag: &str) -> String {
     format!("Nightly {}-{}-{}", &date[..4], &date[4..6], &date[6..])
 }
 
-fn notes(tag: &str, commit: &str) -> String {
-    format!(
-        "A build of `main` at {commit}, which passed the nightly run. The binaries are neither \
-         signed nor notarized, and only the newest nightly builds are kept.\n\n\
-         Install it with `--version {tag}`, or the newest one with `--channel nightly`."
-    )
+/// The text of the release. It names each part that failed, and nothing that a
+/// part printed.
+fn notes(tag: &str, commit: &str, failed: &Failures, url: &str) -> String {
+    let mut text = format!("A build of `main` at {commit}. ");
+    if failed.is_empty() {
+        let _ = writeln!(text, "[The nightly run]({url}) passed.");
+    } else {
+        let _ = writeln!(
+            text,
+            "The tests of [the nightly run]({url}) passed, and these parts of it didn't:\n"
+        );
+        for (name, failure) in failed {
+            let _ = writeln!(text, "- `{name}`: {}", failure.name());
+        }
+        text.push_str(
+            "\nThey compare Vlie with the compilers and measure its performance. The summary of the \
+             run names each finding.\n",
+        );
+    }
+    let _ = write!(
+        text,
+        "\nThe binaries are neither signed nor notarized, and only the newest nightly builds are \
+         kept.\n\nInstall it with `--version {tag}`, or the newest one with `--channel nightly`."
+    );
+    text
 }
 
 #[cfg(test)]
@@ -184,6 +220,18 @@ mod tests {
         }
         let other = json!({"build_id": "nightly+20261231.g0123456789ab", "commit": "0123456789ab"});
         assert!(tag(&other, COMMIT).is_err());
+    }
+
+    #[test]
+    fn the_text_names_what_failed() {
+        let url = "https://example.org/1";
+        let text = notes(TAG, COMMIT, &Failures::new(), url);
+        assert!(text.contains("[The nightly run](https://example.org/1) passed."), "{text}");
+        assert!(!text.contains("didn't"), "{text}");
+        let failed = parts::from_line("corpora=failed memory=cancelled").unwrap();
+        let text = notes(TAG, COMMIT, &failed, url);
+        assert!(text.contains("\n\n- `corpora`: failed\n- `memory`: cancelled\n\n"), "{text}");
+        assert!(text.contains("--version nightly-20261231"), "{text}");
     }
 
     #[test]

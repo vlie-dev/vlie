@@ -6,7 +6,9 @@
 #![cfg(unix)]
 
 mod channels;
+mod environment;
 mod smoke;
+mod workflows;
 
 use std::collections::BTreeMap;
 use std::env;
@@ -101,8 +103,13 @@ exec /bin/mv "$@"
             &wrapper,
             r#"
 function Invoke-RestMethod {
-    param($Uri)
+    param($Uri, $Headers, $MaximumRedirection)
     Add-Content -LiteralPath $env:LOG -Value $Uri
+    if ($Headers) {
+        $follows = if ($MaximumRedirection -eq 0) { 'no redirect' } else { 'redirects' }
+        Add-Content -LiteralPath $env:LOG -Value "sent $($Headers.Authorization) to $Uri, following $follows"
+        if ($env:TOKEN_STATUS -and $env:TOKEN_STATUS -ne '200') { throw "status $env:TOKEN_STATUS" }
+    }
     Get-Content -LiteralPath $env:FEED -Raw | ConvertFrom-Json
 }
 function Invoke-WebRequest {
@@ -181,14 +188,40 @@ function Move-Item {
             flavor,
         };
         fixture.publish("1.2.3")?;
+        // The status that GitHub answers a call with a token with is
+        // `TOKEN_STATUS`. A redirect has a body, and `-f` accepts it.
         fixture.stub(
             "curl",
             r#"
-echo "$2" >> "$LOG"
-case "$2" in
-    *api.github.com*) cp "$FEED" "$4" ;;
-    *) cp "$ASSETS/${2##*/}" "$4" ;;
+url="" out="" sent="" format="" follows="no redirect"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -o) out=$2; shift 2 ;;
+        -w) format=$2; shift 2 ;;
+        --config)
+            while IFS= read -r line; do sent="$sent${line#header = }"; done
+            shift 2 ;;
+        --no-location) follows="no redirect"; shift ;;
+        --location* | -[!-]*L*) follows=redirects; shift ;;
+        -*) shift ;;
+        *) url=$1; shift ;;
+    esac
+done
+echo "$url" >> "$LOG"
+if [ -n "$sent" ]; then
+    sent=${sent#\"Authorization: }
+    echo "sent ${sent%\"} to $url, following $follows" >> "$LOG"
+    case "${TOKEN_STATUS:-200}" in
+        200) ;;
+        3*) echo '{"message":"Moved Permanently"}' > "$out"; printf %s "$TOKEN_STATUS"; exit 0 ;;
+        *) printf %s "$TOKEN_STATUS"; exit 22 ;;
+    esac
+fi
+case "$url" in
+    *api.github.com*) cp "$FEED" "$out" ;;
+    *) cp "$ASSETS/${url##*/}" "$out" ;;
 esac
+if [ -n "$format" ]; then printf 200; fi
 "#,
         )?;
         fixture.stub(
@@ -244,6 +277,12 @@ esac
     }
 
     fn install(&self, args: &[&str]) -> Result<Output> {
+        let mut cmd = self.installer()?;
+        Ok(cmd.arg("--dir").arg(&self.destination).args(args).output()?)
+    }
+
+    /// The installer in the fixture's environment, with no argument yet.
+    fn installer(&self) -> Result<Command> {
         let mut cmd = match &self.flavor {
             Flavor::Shell => {
                 let mut c = Command::new("sh");
@@ -256,13 +295,8 @@ esac
                 c
             }
         };
-        Ok(cmd
-            .arg("--dir")
-            .arg(&self.destination)
-            .args(args)
-            .env_clear()
-            .envs(&self.env)
-            .output()?)
+        cmd.env_clear().envs(&self.env);
+        Ok(cmd)
     }
 }
 

@@ -1,5 +1,5 @@
 # Checks the Neovim client (editors/neovim). `editors.yml` calls it.
-name: Neovim
+name: "Editor: Neovim"
 
 on:
   workflow_call:
@@ -21,7 +21,7 @@ jobs:
   # in the stable release, both pinned in editors/neovim/mise.toml. The nightly
   # build changes on its own, so only the nightly run asks for it.
   checks:
-    name: Neovim checks (${{ matrix.neovim }})
+    name: Checks (${{ matrix.neovim }})
     strategy:
       fail-fast: false
       matrix:
@@ -75,7 +75,7 @@ jobs:
           mise run //neovim:ci
 
   end-to-end:
-    name: Neovim end-to-end (${{ matrix.project }}, ${{ matrix.system }})
+    name: End to end (${{ matrix.project }}, ${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
@@ -126,7 +126,7 @@ jobs:
 
   # Not written yet: #2248.
   kotlin:
-    name: Neovim end-to-end (Kotlin)
+    name: End to end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -135,7 +135,7 @@ jobs:
 
   # Not written yet: #2248.
   mixed:
-    name: Neovim end-to-end (Mixed)
+    name: End to end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

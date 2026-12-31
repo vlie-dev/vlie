@@ -301,7 +301,9 @@ crates or fixtures is kept by hand.
   every job and checks every edit. A pull request gets the changed
   crates and the crates that name one of them in their manifest, except
   those whose tests start a build tool, with `vlie` and `vlied`
-  together. It gets the gold fixtures that `cargo xtask verify --fast`
+  together. A change to `Cargo.lock` or to the root manifest selects
+  every crate, because any of them can use what it moved. The pull
+  request gets the gold fixtures that `cargo xtask verify --fast`
   selects, with `VLIE_GOLD_EDITS=stated`. A crate or fixture that isn't
   selected is in no job.
 - **Exact build** — `cargo xtask ci exact-build`
@@ -342,13 +344,16 @@ crates or fixtures is kept by hand.
   name. A key holds the lock files and `tests/oracle/reference.toml`, so
   a cache lasts until a pin moves. The `prepare` job looks each of them
   up, and fills the ones that are missing with
-  `cargo xtask ci prepare-env`. `.github/actions/setup-test-environment`
-  restores in a test job only the layers its tests read, and sets the
-  variables that name them.
+  `cargo xtask ci prepare-env`. It leaves out `gold` when the run has no
+  gold fixture, no `layers` job and no crate that names `gold`.
+  `.github/actions/setup-test-environment` restores in a test job only
+  the layers its tests read, and sets the variables that name them.
 - **Tools of a crate** — a crate names what else its tests start, as
   `test-tools` under `[package.metadata.vlie]` in its manifest, and only
-  its job installs that. `jdk` names the `jdk` layer: a crate whose
-  tests look for a JDK without it fails the tests of `vlie-xtask`.
+  its job installs that. `jdk` and `gold` name the layers of the test
+  environment: a crate whose tests look for a JDK, or load a fixture
+  through the gold harness, without `jdk` fails the tests of
+  `vlie-xtask`. `vlie-gold` alone names `gold`.
   `tests/toolchains/sync/mise.toml` pins the oldest supported Gradle and
   the JDK it runs on. `vlie-project` alone names `android`, whose
   fixture Bazel builds ahead of the tests.

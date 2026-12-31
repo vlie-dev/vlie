@@ -460,8 +460,11 @@ run = "{{vars.xtask}} ci prepare-hikaricp"
 description = "Prepare the project that the determinism check reads"
 
 [tasks."ci:fuzz-toolchain"]
-run = "rustup toolchain install {{vars.fuzz_toolchain}} --profile minimal"
-description = "Install the nightly Rust of the fuzz targets"
+run = [
+  "tools/attempt.sh 'Nightly Rust' rustup toolchain install {{vars.fuzz_toolchain}} --profile minimal",
+  "echo 'FUZZ_TOOLCHAIN={{vars.fuzz_toolchain}}' >> \"${GITHUB_ENV:-/dev/stdout}\"",
+]
+description = "Install the nightly Rust of the fuzz targets, and name it in FUZZ_TOOLCHAIN"
 
 [tasks."ci:fuzz-manifest"]
 run = "mkdir -p fuzz/corpus/extension_manifest && rustup run {{vars.fuzz_toolchain}} cargo fuzz run extension_manifest --no-default-features fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30"
@@ -487,6 +490,10 @@ description = "Write report.json and summary.md of a CI run"
 [tasks."nightly:gate"]
 run = "{{vars.xtask}} nightly gate"
 description = "Decide whether tonight's commit needs a run"
+
+[tasks."nightly:decide"]
+run = "{{vars.xtask}} nightly decide"
+description = "Decide whether the build of the night is published"
 
 [tasks."nightly:package"]
 run = "{{vars.xtask}} nightly package"

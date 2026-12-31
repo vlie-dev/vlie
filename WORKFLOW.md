@@ -92,33 +92,38 @@ runs the full CI and everything the merge queue doesn't: the editors on
 Linux, macOS, and Windows, the grammars, local IPC and the daemon on the
 other systems, the latency budgets, the corpora, the compiler oracle,
 and an hour of fuzzing for each target. The dependency policy runs every
-night, because advisories appear without new commits. The **Summary**
-job lists each part's result.
+night, because advisories appear without new commits. The **Report** job
+lists each part's result.
 
-When every part passed on `main`, the run publishes its release builds
-as the pre-release `nightly-YYYYMMDD` and keeps the newest seven. A run
-that fails opens the issue labeled `nightly-failure`, or comments on it,
-and the next run that passes closes it.
+On `main`, the run then publishes its release builds as the pre-release
+`nightly-YYYYMMDD` and keeps the newest seven. A failure of `corpora`,
+`oracle`, `lsp-budgets`, `kotlin-probes`, `first-use` or `memory`, or a
+missed budget, doesn't stop it: the text of the pre-release names what
+failed. Every other part has to pass.
+`crates/vlie-xtask/src/nightly/parts.rs` holds the list. A run in which
+any part fails is red. It opens the issue labeled `nightly-failure`, or
+comments on it, and the next run that passes closes it.
 
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
 
-| Workflow             | What it checks                                      |
-| -------------------- | --------------------------------------------------- |
-| `build-and-test.yml` | The tests and the memory budgets                    |
-| `code-checks.yml`    | Clippy, API docs, EditorConfig, MSRV, and fuzzing   |
-| `corpora.yml`        | Every corpus, one language after another            |
-| `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus   |
-| `policies.yml`       | Contribution, static checks, and dependencies       |
-| `fuzz.yml`           | An hour of fuzzing for each target in `fuzz/`       |
-| `editors.yml`        | Every editor integration, or the ones you name      |
-| `first-use.yml`      | First-use diagnostic latency and clean installation |
-| `grammars.yml`       | The grammars and editing rules                      |
-| `guide.yml`          | The user guide's links and verified commands        |
-| `kotlin-probes.yml`  | `bench check` and `bench edit` on Kotlin probes     |
-| `lsp-budgets.yml`    | Language server and reparse latency, editing memory |
-| `oracle.yml`         | Agreement with the compilers' own diagnostic tests  |
-| `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios     |
+| Workflow             | Name on GitHub                 | What it checks                                       |
+| -------------------- | ------------------------------ | ---------------------------------------------------- |
+| `build-and-test.yml` | Test: Crates and gold fixtures | The tests of the crates and the gold fixtures        |
+| `code-checks.yml`    | Check: Code                    | Clippy, API docs, EditorConfig, MSRV, and fuzzing    |
+| `corpora.yml`        | Test: All corpora              | Every corpus, one language after another             |
+| `corpus.yml`         | Test: One corpus               | `vlie check` on the Java, Kotlin, or mixed corpus    |
+| `editors.yml`        | Editor: All                    | Every editor integration, or the ones you name       |
+| `first-use.yml`      | Performance: First use         | First-use diagnostic latency and clean installation  |
+| `fuzz.yml`           | Test: Fuzzing                  | An hour of fuzzing for each target in `fuzz/`        |
+| `grammars.yml`       | Check: Grammars                | The grammars and editing rules                       |
+| `guide.yml`          | Check: User guide              | The user guide's links and verified commands         |
+| `kotlin-probes.yml`  | Performance: Kotlin probes     | `bench check` and `bench edit` on Kotlin probes      |
+| `lsp-budgets.yml`    | Performance: Language server   | Language server and reparse latency, editing memory  |
+| `memory.yml`         | Performance: Memory            | The memory budgets of the server and the batch check |
+| `oracle.yml`         | Test: Compiler oracle          | Agreement with the compilers' own diagnostic tests   |
+| `platforms.yml`      | Test: Platforms                | Local IPC, the daemon, and end-to-end scenarios      |
+| `policies.yml`       | Check: Policies                | Contribution, static checks, and dependencies        |
 
 A job that runs `vlie`, a corpus, the oracle or a benchmark takes the
 program from `binaries.yml` instead of building it: the debug build in
@@ -135,9 +140,9 @@ latency gate to `lsp-budgets.yml` or another nightly part, not to
 Add a check that needs a schedule to `nightly.yml`, as a workflow with
 `workflow_call` and `workflow_dispatch` and no schedule of its own.
 `editors.yml` calls one workflow per editor, `editor-<name>.yml`. Each
-has a **Checks** job, and an end-to-end job for Java, Kotlin, and mixed
-projects. A job that isn't written yet is a skipped placeholder that
-names its issue.
+has a **Checks** job, and an **End to end** job for Java, Kotlin, and
+mixed projects. A job that isn't written yet is a skipped placeholder
+that names its issue.
 
 CI tests Neovim's oldest supported release and its stable one, both
 pinned in `editors/neovim/mise.toml`. Only the nightly run tests
@@ -171,15 +176,25 @@ local action to these rules:
   `mise.toml` and with the checksum in the `mise.lock` beside it. After
   a change to a pin, run `mise lock` for all six systems.
 - `tools/attempt.sh` runs each download, and `tools/download.sh` fetches
-  a file with a pinned SHA-256.
+  a file with a pinned SHA-256. A release installs a system package from
+  such a file, through `tools/install-packages.sh`, and never by its
+  name.
 - Each job has a time limit, each Cargo command `--locked`, and each
   action the commit of its release.
 - Each upload has `overwrite: true` and says how many days it is kept: 1
   for what the same run reads, 7 for the parts of a release, 14 for
   reports, and 90 for the records of a release.
-- Only `main` saves caches. A new family of cache keys needs a quota in
+- Only `main` saves caches, except the two that later jobs of the same
+  run read. A new family of cache keys needs a quota in
   `crates/vlie-xtask/src/ci/caches.rs`.
 - A workflow that can be started by hand limits its concurrent runs.
+- The name of a workflow starts with its group, such as `Test: ` or
+  `Performance: `, because GitHub sorts the list by name. `CI` and
+  `Nightly` have no group, and the two steps of a release are
+  `Release 1` and `Release 2`.
+- Each job has a name. GitHub shows a job of a called workflow behind
+  its caller, as in `Tests / Gold layers`, so it doesn't repeat the
+  caller's name. The required check is the job named `CI`.
 
 ## Commits and pull requests
 

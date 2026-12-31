@@ -12,7 +12,7 @@
 #
 # A job that fails uploads the crashing, hanging or out-of-memory input. Every
 # `[[bin]]` in `fuzz/Cargo.toml` has a matrix entry.
-name: Fuzzing
+name: "Test: Fuzzing"
 
 on:
   workflow_call:
@@ -23,13 +23,11 @@ permissions:
 
 # A called run gets a group of its own, so it can't wait for its caller.
 concurrency:
-  group: fuzz-${{ github.workflow == 'Fuzzing' && github.ref || github.run_id }}
+  group: "fuzz-${{ github.workflow == 'Test: Fuzzing' && github.ref || github.run_id }}"
   cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
-  # The `fuzz_toolchain` of `mise.toml`.
-  FUZZ_TOOLCHAIN: nightly-2026-12-23
 
 jobs:
   fuzz:
@@ -66,7 +64,8 @@ jobs:
           tools: rust cargo:cargo-fuzz
           limit: "300"
       - uses: ./.github/actions/setup-xtask
-      - run: tools/attempt.sh "Nightly Rust" rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+      # It names the toolchain in FUZZ_TOOLCHAIN for the steps after it.
+      - run: mise run ci:fuzz-toolchain
       # Real inputs for libFuzzer to mutate, read beside the corpus (REQ-9892).
       - name: Collect seed inputs
         run: mise run ci:fuzz-seeds

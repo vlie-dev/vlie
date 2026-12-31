@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::de::DeserializeOwned;
 
+use super::expected::{self, Expected};
 use super::inputs::{
     Budget, BuildInfoFile, CacheFile, Conditions, CorpusProject, CorpusRun, Figure, NeededJob,
     OracleRun, PgoTimes, Project, Record, Unit,
@@ -27,122 +28,8 @@ use super::schema::{
 const FIRST_USE_LIMIT: f64 = 60.0;
 const FIRST_USE_PROJECTS: [&str; 3] = ["maven", "gradle", "android"];
 
-/// An artifact that a pipeline has, unless the run didn't need its job.
-struct Expected {
-    section: Section,
-    artifact: &'static str,
-    job: &'static str,
-    /// The kinds of benchmark records it holds.
-    kinds: &'static [&'static str],
-    /// What its absence is: a missing figure fails the run.
-    severity: Status,
-}
-
-const fn records(
-    section: Section,
-    artifact: &'static str,
-    job: &'static str,
-    kinds: &'static [&'static str],
-) -> Expected {
-    Expected {
-        section,
-        artifact,
-        job,
-        kinds,
-        severity: Status::Fail,
-    }
-}
-
-const fn details(section: Section, artifact: &'static str, job: &'static str) -> Expected {
-    Expected {
-        section,
-        artifact,
-        job,
-        kinds: &[],
-        severity: Status::Warn,
-    }
-}
-
-const CI: &[Expected] = &[details(Section::Binaries, "debug-binaries", "binaries")];
-
-const NIGHTLY: &[Expected] = &[
-    details(Section::Binaries, "release-binaries-Linux", "binaries"),
-    details(Section::Binaries, "release-binaries-macOS", "binaries"),
-    details(Section::Binaries, "release-binaries-Windows", "binaries"),
-    details(Section::Corpus, "corpus-report-java", "corpora"),
-    details(Section::Corpus, "corpus-report-kotlin", "corpora"),
-    details(Section::Corpus, "corpus-report-mixed", "corpora"),
-    records(
-        Section::LspBudgets,
-        "lsp-ubuntu-24.04-hikaricp",
-        "lsp-budgets",
-        &["lsp-gate"],
-    ),
-    records(
-        Section::LspBudgets,
-        "lsp-ubuntu-24.04-kittinunf-result",
-        "lsp-budgets",
-        &["lsp-gate"],
-    ),
-    records(
-        Section::LspBudgets,
-        "lsp-ubuntu-24.04-keystroke",
-        "lsp-budgets",
-        &["keystroke"],
-    ),
-    records(
-        Section::References,
-        "lsp-ubuntu-24.04-references",
-        "lsp-budgets",
-        &["references"],
-    ),
-    records(
-        Section::KotlinProbes,
-        "kotlin-probes-ubuntu-24.04-hamkrest",
-        "kotlin-probes",
-        &["check", "edit"],
-    ),
-    records(
-        Section::KotlinProbes,
-        "kotlin-probes-ubuntu-24.04-ktlint",
-        "kotlin-probes",
-        &["check", "edit"],
-    ),
-    records(
-        Section::KotlinProbes,
-        "kotlin-probes-ubuntu-24.04-retrofit",
-        "kotlin-probes",
-        &["check", "edit"],
-    ),
-    records(
-        Section::Memory,
-        "memory-budgets",
-        "build-and-test",
-        &["memory"],
-    ),
-    records(Section::FirstUse, "first-use-timings", "first-use", &[]),
-];
-
 /// The suites of the compiler oracle, each in one or more shards.
 const ORACLE_SUITES: [&str; 3] = ["javac", "kotlin", "mixed"];
-
-const PREPARE: &[Expected] = &[
-    details(Section::Binaries, "binary-linux-x64-glibc", "build"),
-    details(Section::Binaries, "binary-linux-arm64-glibc", "build"),
-    details(Section::Binaries, "binary-linux-x64-musl", "build"),
-    details(Section::Binaries, "binary-linux-arm64-musl", "build"),
-    details(Section::Binaries, "binary-darwin-x64", "build"),
-    details(Section::Binaries, "binary-darwin-arm64", "build"),
-    details(Section::Binaries, "binary-win32-x64", "build"),
-    details(Section::Binaries, "binary-win32-arm64", "build"),
-];
-
-/// What a release has besides the binaries.
-const RELEASE: &[Expected] = &[
-    details(Section::Signing, "verification-darwin-x64", "verify"),
-    details(Section::Signing, "verification-darwin-arm64", "verify"),
-    records(Section::FirstUse, "first-use-timings", "verify", &[]),
-];
 
 /// Everything that the artifacts and the jobs say.
 #[derive(Default)]
@@ -159,11 +46,12 @@ pub(super) struct Gathered {
 }
 
 /// Reads the artifacts in `directory` of a run of `pipeline` with these `jobs`.
+/// What can't be read is a finding, so that there is a report of every run.
 pub(super) fn gather(
     pipeline: Pipeline,
     directory: &Path,
     jobs: &BTreeMap<String, NeededJob>,
-) -> Result<Gathered> {
+) -> Gathered {
     let gate = jobs.get("gate").and_then(|gate| gate.outputs.get("run"));
     let mut gathered = Gathered {
         idle: pipeline == Pipeline::Nightly && gate.is_some_and(|run| run == "false"),
@@ -172,20 +60,19 @@ pub(super) fn gather(
     gathered.read_jobs(pipeline, jobs);
     let mut verifications = BTreeMap::new();
     let mut found = BTreeSet::new();
-    for (name, folder) in entries(directory)? {
+    let folders = entries(directory).unwrap_or_else(|error| {
+        let message = format!("the artifacts can't be read: {error:#}");
+        gathered.findings.push(Finding::fail(Section::Jobs, message));
+        BTreeMap::new()
+    });
+    for (name, folder) in folders {
         if folder.is_dir() {
-            gathered.read_artifact(pipeline, &name, &folder, &mut verifications)?;
+            gathered.read_artifact(pipeline, &name, &folder, &mut verifications);
             found.insert(name);
         }
     }
     gathered.check_signing(pipeline, &verifications);
-    let expected: &[&[Expected]] = match pipeline {
-        Pipeline::Ci => &[CI],
-        Pipeline::Nightly => &[NIGHTLY],
-        Pipeline::Prepare => &[PREPARE],
-        Pipeline::Release => &[PREPARE, RELEASE],
-    };
-    for expected in expected.iter().copied().flatten() {
+    for expected in expected::artifacts(pipeline) {
         if found.contains(expected.artifact) {
             gathered.check_kinds(expected);
         } else {
@@ -213,7 +100,7 @@ pub(super) fn gather(
             }
         }
     }
-    Ok(gathered)
+    gathered
 }
 
 impl Gathered {
@@ -244,11 +131,11 @@ impl Gathered {
         name: &str,
         folder: &Path,
         verifications: &mut BTreeMap<String, String>,
-    ) -> Result<()> {
+    ) {
         // The distribution has the build's identity as its name.
         let build_info = folder.join("build-info.json");
         if build_info.is_file() {
-            let files = vec![build_info];
+            let files = Ok(vec![build_info]);
             self.read(name, Section::BuildInfo, files, Self::add_build_info);
         }
         if let Some(platform) = name.strip_prefix("binary-") {
@@ -257,39 +144,42 @@ impl Gathered {
             } else {
                 "debug"
             };
-            self.read_binaries(name, folder, platform, profile)?;
+            self.read_binaries(name, folder, platform, profile);
         } else if let Some(system) = name.strip_prefix("release-binaries-") {
-            self.read_binaries(name, folder, system, "release")?;
+            self.read_binaries(name, folder, system, "release");
         } else if name == "debug-binaries" {
-            self.read_binaries(name, folder, "Linux", "debug")?;
+            self.read_binaries(name, folder, "Linux", "debug");
         } else if let Some(language) = name.strip_prefix("corpus-report-") {
-            let files = vec![folder.join("report.json")];
+            let files = Ok(vec![folder.join("report.json")]);
             self.read(name, Section::Corpus, files, |this, _, run| {
                 this.add_corpus(language, run);
                 Ok(())
             });
         } else if name.starts_with("oracle-") && name != "oracle-binaries" {
-            let mut files = json_files(folder)?;
-            files.retain(|file| stem(file).starts_with("report-"));
+            let mut files = json_files(folder);
+            if let Ok(files) = &mut files {
+                files.retain(|file| stem(file).starts_with("report-"));
+            }
             self.read(name, Section::Oracle, files, Self::add_oracle);
         } else if let Some(section) = benchmark_section(name) {
-            let files = json_files(folder)?;
-            self.read(name, section, files, |this, _, record| {
+            self.read(name, section, json_files(folder), |this, _, record| {
                 this.add_record(name, section, record);
                 Ok(())
             });
         } else if name == "first-use-timings" {
-            let files = vec![folder.join("first-use.json")];
+            let files = Ok(vec![folder.join("first-use.json")]);
             self.read(name, Section::FirstUse, files, |this, _, trials| {
                 this.add_first_use(trials);
                 Ok(())
             });
         } else if name == "pgo-compare" {
-            let files = json_files(folder)?;
+            let files = json_files(folder);
             self.read(name, Section::PgoCompare, files, Self::add_pgo);
-        } else if name.starts_with("cache-use") {
-            let files = json_files(folder)?;
-            self.read(name, Section::Cache, files, Self::add_cache);
+        } else if let Some(job) = name.strip_prefix("cache-use-") {
+            self.read(name, Section::Cache, json_files(folder), |this, _, usage| {
+                this.add_cache(job, usage);
+                Ok(())
+            });
         } else if let Some(platform) = name.strip_prefix("verification-") {
             let file = folder.join(format!("{platform}.txt"));
             let text = fs::read_to_string(&file)
@@ -299,7 +189,6 @@ impl Gathered {
             });
             self.record(name, Section::Signing, text);
         }
-        Ok(())
     }
 
     /// Reads each of the JSON `files` of an artifact with `add`.
@@ -307,14 +196,20 @@ impl Gathered {
         &mut self,
         artifact: &str,
         section: Section,
-        files: Vec<PathBuf>,
+        files: Result<Vec<PathBuf>>,
         mut add: impl FnMut(&mut Self, &str, T) -> Result<()>,
     ) {
-        if files.is_empty() {
-            let error = anyhow::anyhow!("it holds no JSON file that the report reads");
-            self.record(artifact, section, Err(error));
-            return;
-        }
+        let files = files.and_then(|files| {
+            anyhow::ensure!(
+                !files.is_empty(),
+                "it holds no JSON file that the report reads"
+            );
+            Ok(files)
+        });
+        let files = match files {
+            Ok(files) => files,
+            Err(error) => return self.record(artifact, section, Err(error)),
+        };
         let mut result = Ok(());
         for file in files {
             let read = read_json(&file).and_then(|value| add(self, stem(&file), value));
@@ -437,26 +332,23 @@ impl Gathered {
         folder: &Path,
         platform: &str,
         profile: &'static str,
-    ) -> Result<()> {
+    ) {
         let mut result = Ok(());
         for name in ["vlie", "vlied"] {
             let files = [folder.join(name), folder.join(format!("{name}.exe"))];
-            if let Some(file) = files.iter().find(|file| file.is_file()) {
-                let metadata = file
-                    .metadata()
-                    .with_context(|| format!("reading {}", file.display()))?;
+            let mut found = files.iter().filter_map(|file| file.metadata().ok());
+            if let Some(file) = found.find(fs::Metadata::is_file) {
                 self.binaries.push(Binary {
                     platform: platform.to_owned(),
                     profile,
                     name,
-                    bytes: metadata.len(),
+                    bytes: file.len(),
                 });
             } else {
                 result = Err(anyhow::anyhow!("it lacks `{name}`"));
             }
         }
         self.record(artifact, Section::Binaries, result);
-        Ok(())
     }
 
     fn add_corpus(&mut self, language: &str, run: CorpusRun) {
@@ -572,13 +464,14 @@ impl Gathered {
         self.measured.push(Measured {
             artifact: artifact.to_owned(),
             section,
+            is_compared: true,
             record,
         });
     }
 
     /// The trials, and their budget as a record of the kind `first-use`. The
     /// trials don't say what machine they ran on, so no comparison uses them
-    /// (`REQ-3920`).
+    /// (`REQ-3920`). A trial that failed is a finding, and no budget judges it.
     fn add_first_use(&mut self, trials: Vec<Trial>) {
         for project in FIRST_USE_PROJECTS {
             for cache in ["cold", "cached"] {
@@ -592,9 +485,9 @@ impl Gathered {
                 self.findings.push(Finding::fail(Section::FirstUse, message));
             }
         }
-        let projects = trials
+        let projects: Vec<Project> = trials
             .iter()
-            .filter(|trial| trial.cache == "cached")
+            .filter(|trial| trial.cache == "cached" && trial.error.is_none())
             .map(|trial| Project {
                 name: format!("{} ({})", trial.project, trial.cache),
                 language: None,
@@ -610,17 +503,20 @@ impl Gathered {
                 }],
             })
             .collect();
-        self.measured.push(Measured {
-            artifact: "first-use-timings".to_owned(),
-            section: Section::FirstUse,
-            record: Record {
-                kind: "first-use".to_owned(),
-                label: "first-use".to_owned(),
-                gated: true,
-                conditions: Conditions::default(),
-                projects,
-            },
-        });
+        if !projects.is_empty() {
+            self.measured.push(Measured {
+                artifact: "first-use-timings".to_owned(),
+                section: Section::FirstUse,
+                is_compared: false,
+                record: Record {
+                    kind: "first-use".to_owned(),
+                    label: "first-use".to_owned(),
+                    gated: true,
+                    conditions: Conditions::default(),
+                    projects,
+                },
+            });
+        }
         self.sections.first_use = trials;
     }
 
@@ -645,11 +541,12 @@ impl Gathered {
         Ok(())
     }
 
-    fn add_cache(&mut self, file: &str, usage: CacheFile) -> Result<()> {
+    /// Adds what the artifact `cache-use-<job>` says.
+    fn add_cache(&mut self, job: &str, usage: CacheFile) {
         let cache = self.cache.get_or_insert_default();
         match usage {
             CacheFile::Compiler { stats, cache_size } => cache.compiler.push(CompilerCache {
-                name: file.to_owned(),
+                name: job.to_owned(),
                 hits: stats.cache_hits.counts.values().sum(),
                 misses: stats.cache_misses.counts.values().sum(),
                 bytes: cache_size,
@@ -664,7 +561,6 @@ impl Gathered {
                 });
             }
         }
-        Ok(())
     }
 
     fn add_build_info(&mut self, _file: &str, info: BuildInfoFile) -> Result<()> {

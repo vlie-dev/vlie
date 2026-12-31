@@ -1,6 +1,6 @@
 # Checks the Emacs client (editors/emacs). `editors.yml` calls it. The client
 # runs against a stand-in for the server, so the job needs no `vlie`.
-name: Emacs
+name: "Editor: Emacs"
 
 on:
   workflow_call:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   checks:
-    name: Emacs checks
+    name: Checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -45,7 +45,7 @@ jobs:
 
   # Not written yet: #2244.
   java:
-    name: Emacs end-to-end (Java)
+    name: End to end (Java)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -54,7 +54,7 @@ jobs:
 
   # Not written yet: #2244.
   kotlin:
-    name: Emacs end-to-end (Kotlin)
+    name: End to end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -63,7 +63,7 @@ jobs:
 
   # Not written yet: #2244.
   mixed:
-    name: Emacs end-to-end (Mixed)
+    name: End to end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

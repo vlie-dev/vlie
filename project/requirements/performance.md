@@ -1622,7 +1622,7 @@ files changed and time of both.
 - revised: 2026-12-28
 - verification: evaluation
 - tests: [crates/vlie-xtask/src/release/first_use/tests.rs,
-  crates/vlie-xtask/src/report/tests.rs,
+  crates/vlie-xtask/src/report/tests/release.rs,
   crates/vlie-xtask/tests/it/release_first_use.rs,
   .github/workflows/first-use.yml, .github/workflows/release-verify.yml]
 

@@ -60,6 +60,34 @@ struct Row {
     regression: bool,
 }
 
+impl Row {
+    /// How far the change's minimum is from the base's. A base of zero has no
+    /// percentage.
+    fn difference(&self) -> String {
+        let (base, change) = (self.base.min, self.change.min);
+        if base > 0.0 {
+            format!("{:+.1}%", 100.0 * (change - base) / base)
+        } else {
+            "n/a".to_string()
+        }
+    }
+
+    fn render(&self) -> String {
+        format!(
+            "| {} | {} | {} ({:.1}%) | {} ({:.1}%) | {} | {:.1}% | {} |",
+            self.project,
+            self.figure,
+            format_value(self.unit, self.base.min),
+            100.0 * self.base.spread(),
+            format_value(self.unit, self.change.min),
+            100.0 * self.change.spread(),
+            self.difference(),
+            100.0 * threshold(&self.base, &self.change),
+            if self.regression { "regression" } else { "" }
+        )
+    }
+}
+
 /// Compare every timing and memory figure the two records share.
 fn compare(base: &Record, change: &Record) -> Vec<Row> {
     let phases_comparable = base.conditions.jobs == "1" && change.conditions.jobs == "1";
@@ -94,6 +122,12 @@ fn compare(base: &Record, change: &Record) -> Vec<Row> {
     rows
 }
 
+/// The highest count of all runs, and zero for a counter that a record lacks:
+/// a run names only the counters it raised.
+fn highest_count(figure: Option<&Figure>) -> f64 {
+    figure.and_then(Figure::measured).unwrap_or(0.0)
+}
+
 /// Counted work that differs between the two records, as
 /// `(project, counter, base, change)`.
 fn changed_counts(base: &Record, change: &Record) -> Vec<(String, String, f64, f64)> {
@@ -103,11 +137,8 @@ fn changed_counts(base: &Record, change: &Record) -> Vec<(String, String, f64, f
             continue;
         };
         for figure in project.figures.iter().filter(|f| f.unit == Unit::Count) {
-            let after = figure.samples.first().copied().unwrap_or(0.0);
-            let before = base_project
-                .figure(&figure.name)
-                .and_then(|f| f.samples.first().copied())
-                .unwrap_or(0.0);
+            let after = highest_count(Some(figure));
+            let before = highest_count(base_project.figure(&figure.name));
             if after != before {
                 out.push((project.name.clone(), figure.name.clone(), before, after));
             }
@@ -120,7 +151,7 @@ fn changed_counts(base: &Record, change: &Record) -> Vec<(String, String, f64, f
             if project.figure(&figure.name).is_some() {
                 continue;
             }
-            let before = figure.samples.first().copied().unwrap_or(0.0);
+            let before = highest_count(Some(figure));
             if before != 0.0 {
                 out.push((project.name.clone(), figure.name.clone(), before, 0.0));
             }
@@ -206,23 +237,7 @@ pub(crate) fn run(args: &CompareArgs) -> Result<()> {
          | --- | --- | --- | --- | --- | --- | --- |"
     );
     for row in &rows {
-        let difference = if row.base.min > 0.0 {
-            100.0 * (row.change.min - row.base.min) / row.base.min
-        } else {
-            0.0
-        };
-        println!(
-            "| {} | {} | {} ({:.1}%) | {} ({:.1}%) | {:+.1}% | {:.1}% | {} |",
-            row.project,
-            row.figure,
-            format_value(row.unit, row.base.min),
-            100.0 * row.base.spread(),
-            format_value(row.unit, row.change.min),
-            100.0 * row.change.spread(),
-            difference,
-            100.0 * threshold(&row.base, &row.change),
-            if row.regression { "regression" } else { "" }
-        );
+        println!("{}", row.render());
     }
 
     let counts = changed_counts(&base, &change);
@@ -424,6 +439,36 @@ mod tests {
                 .map(|r| r.figure.as_str())
                 .collect::<Vec<_>>(),
             ["phase:inference"]
+        );
+    }
+
+    /// An error in a later run counts as much as one in the first.
+    #[test]
+    fn changed_counts_reads_every_run() {
+        let errors = |samples: &[f64]| {
+            record("1", vec![Figure::new("errors", Unit::Count, samples.to_vec())])
+        };
+        let changed = |before, after| vec![("vavr".into(), "errors".into(), before, after)];
+        let (clean, failed) = (errors(&[0.0, 0.0, 0.0]), errors(&[0.0, 0.0, 2.0]));
+        assert_eq!(changed_counts(&clean, &failed), changed(0.0, 2.0));
+        assert_eq!(changed_counts(&failed, &clean), changed(2.0, 0.0));
+        assert_eq!(changed_counts(&failed, &record("1", vec![])), changed(2.0, 0.0));
+        assert!(changed_counts(&failed, &failed).is_empty());
+    }
+
+    #[test]
+    fn a_base_of_zero_has_no_percentage() {
+        let of = |samples: &[f64]| {
+            record("1", vec![Figure::new("wait", Unit::Seconds, samples.to_vec())])
+        };
+        let row = |base: &[f64]| compare(&of(base), &of(&[0.5])).remove(0).render();
+        assert_eq!(
+            row(&[0.0]),
+            "| vavr | wait | 0.000s (0.0%) | 0.500s (0.0%) | n/a | 5.0% | regression |"
+        );
+        assert_eq!(
+            row(&[1.0]),
+            "| vavr | wait | 1.000s (0.0%) | 0.500s (0.0%) | -50.0% | 5.0% |  |"
         );
     }
 

@@ -4,9 +4,12 @@
 # can be started by hand.
 #
 # `binaries.yml` builds every program once, and the parts behind it download
-# them. When every part passed on `main`, the release builds are packaged and
-# published as the pre-release `nightly-YYYYMMDD`. While the run fails, one issue
-# is open.
+# them. On `main`, the release builds are packaged and published as the
+# pre-release `nightly-YYYYMMDD`, unless a part failed that has to pass. The
+# comparisons with the compilers and the performance measurements may fail, and
+# the text of the release names them. `mise run nightly:decide` holds the list
+# (`crates/vlie-xtask/src/nightly/parts.rs`). While the run fails, one issue is
+# open.
 name: Nightly
 
 on:
@@ -25,7 +28,7 @@ concurrency:
 
 jobs:
   gate:
-    name: Detect new commits
+    name: Look for new commits
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -74,7 +77,7 @@ jobs:
 
   # `tools` adds the programs of the benchmarks, the corpora and the oracle.
   binaries:
-    name: Binaries
+    name: Build
     needs: [gate]
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/binaries.yml
@@ -85,16 +88,15 @@ jobs:
 
   # A system whose build fails doesn't stop the parts that don't need it.
   build-and-test:
-    name: Build and test
+    name: Tests
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/build-and-test.yml
     with:
       full: true
-      memory: true
 
   editors:
-    name: Editor integrations
+    name: Editors
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/editors.yml
@@ -116,25 +118,31 @@ jobs:
     uses: ./.github/workflows/guide.yml
 
   platforms:
-    name: Platform tests
+    name: Platforms
     needs: [gate]
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/platforms.yml
 
   lsp-budgets:
-    name: Language server budgets
+    name: "Performance: language server"
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/lsp-budgets.yml
 
+  memory:
+    name: "Performance: memory"
+    needs: [gate, binaries]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/memory.yml
+
   kotlin-probes:
-    name: Kotlin probe benchmarks
+    name: "Performance: Kotlin probes"
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/kotlin-probes.yml
 
   first-use:
-    name: First-use benchmark
+    name: "Performance: first use"
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/first-use.yml
@@ -142,7 +150,7 @@ jobs:
   # The long parts run one after another, so they leave runners for the merge
   # queue.
   corpora:
-    name: Corpus checks
+    name: Corpora
     needs: [gate, build-and-test]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/corpora.yml
@@ -155,7 +163,7 @@ jobs:
 
   # Fails when a part did, or when a figure breaks its budget.
   report:
-    name: Summary
+    name: Report
     needs:
       - gate
       - policies
@@ -168,6 +176,7 @@ jobs:
       - guide
       - platforms
       - lsp-budgets
+      - memory
       - kotlin-probes
       - first-use
       - corpora
@@ -217,13 +226,52 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # The channel. Only a night in which every part passed gets here. The archives
-  # have the names of a release's, and the pair in each is the release build that
-  # the parts tested, without profile training or a signature.
+  # The channel. The jobs behind this one read its output and not the result of
+  # the run, which stays red when a part failed that may.
+  decide:
+    name: "Nightly build: decide"
+    needs:
+      - gate
+      - policies
+      - code-checks
+      - fuzz
+      - binaries
+      - build-and-test
+      - editors
+      - grammars
+      - guide
+      - platforms
+      - lsp-budgets
+      - memory
+      - kotlin-probes
+      - first-use
+      - corpora
+      - oracle
+      - report
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.gate.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      publish: ${{ steps.decide.outputs.publish }}
+      failed: ${{ steps.decide.outputs.failed }}
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-mise
+      - uses: ./.github/actions/setup-xtask
+      - id: decide
+        run: mise run nightly:decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+
+  # The archives have the names of a release's, and the pair in each is the
+  # release build that the parts tested, without profile training or a
+  # signature. The report always writes the figures, also when it fails; those of
+  # a failed measurement are missing from them.
   package-nightly:
-    name: Package the nightly build
-    needs: [gate, report]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.gate.outputs.run == 'true' && needs.report.result == 'success' }}
+    name: "Nightly build: package"
+    needs: [decide]
+    if: ${{ !cancelled() && needs.decide.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -262,7 +310,7 @@ jobs:
   # the job can't move to a workflow that this one calls. It runs before the
   # publication, so no published build lacks an attestation.
   attest-nightly:
-    name: Attest the nightly build
+    name: "Nightly build: attest"
     needs: [package-nightly]
     if: ${{ !cancelled() && needs.package-nightly.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -283,8 +331,8 @@ jobs:
   # The one job that can write to the repository. It compiles nothing: `xtask`
   # is the one that `binaries.yml` built, and only two steps get the token.
   publish-nightly:
-    name: Publish the nightly build
-    needs: [attest-nightly]
+    name: "Nightly build: publish"
+    needs: [decide, attest-nightly]
     if: ${{ !cancelled() && needs.attest-nightly.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -308,6 +356,7 @@ jobs:
       - name: Publish
         run: tools/attempt.sh "Nightly release" mise run nightly:publish dist
         env:
+          FAILED: ${{ needs.decide.outputs.failed }}
           GH_TOKEN: ${{ github.token }}
           ATTEMPT_LIMIT: 600
       - name: Delete older nightly builds
@@ -329,11 +378,13 @@ jobs:
       - guide
       - platforms
       - lsp-budgets
+      - memory
       - kotlin-probes
       - first-use
       - corpora
       - oracle
       - report
+      - decide
       - package-nightly
       - attest-nightly
       - publish-nightly

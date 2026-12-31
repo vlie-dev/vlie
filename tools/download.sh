@@ -20,7 +20,10 @@ fi
 fetch() {
   local expected=$1 file=$2 actual url
   shift 2
+  expected=$(printf '%s' "$expected" | tr 'A-F' 'a-f')
   local seconds=$((${ATTEMPT_LIMIT:-170} / $#))
+  # curl takes 0 for no limit.
+  if [ "$seconds" -lt 1 ]; then seconds=1; fi
   for url in "$@"; do
     curl --fail --silent --show-error --location --connect-timeout 20 \
       --max-time "$seconds" --output "$file.part" "$url" || continue

@@ -257,7 +257,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                 language: probe::language_for(&name),
                 invalid_reason: None,
                 name: project,
-                figures: figures(&runs, language),
+                figures: figures(&runs, language, args.gate),
             });
         }
         if projects.len() == before {
@@ -478,7 +478,6 @@ fn session(
         if let Err(error) = result {
             failures.push(format!("soak: {error:#}"));
         }
-        figures.push(gate::growth_figure(&figures));
         let reads = sampler.stop();
         use super::servers::sampler::{peak, resident_after};
         for (name, at) in [
@@ -607,7 +606,8 @@ fn seconds(end: Instant, start: Instant) -> f64 {
 /// `language` file. A budgeted figure is there even when no run measured it,
 /// so a reader of the record sees that it's missing. Only the semantic-tokens
 /// rows are left out then, because a project may have no file to ask for them.
-fn figures(runs: &[Run], language: &str) -> Vec<Figure> {
+/// The soak has its figures in the record of a `gate` alone, which runs it.
+fn figures(runs: &[Run], language: &str, gate: bool) -> Vec<Figure> {
     let mut figures = vec![
         Figure::new(
             "cold start: syntax answer",
@@ -705,6 +705,9 @@ fn figures(runs: &[Run], language: &str) -> Vec<Figure> {
                 figures.push(figure.clone());
             }
         }
+    }
+    if gate {
+        gate::complete_soak(&mut figures);
     }
     figures
 }

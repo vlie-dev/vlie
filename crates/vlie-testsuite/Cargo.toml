@@ -8,6 +8,9 @@ repository.workspace = true
 description = "Theme-organized gold test suite for the Vlie platform — full-pipeline diagnostics and structure"
 publish.workspace = true
 
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
 [lints]
 workspace = true
 

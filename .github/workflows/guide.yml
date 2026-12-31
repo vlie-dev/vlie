@@ -1,7 +1,7 @@
 # Builds the user guide, fails on a broken internal link and runs the guide's
 # verified commands against the `vlie` this commit builds. `ci.yml` and
 # `nightly.yml` call it; `release-publish.yml` publishes the site.
-name: User guide
+name: "Check: User guide"
 
 on:
   workflow_call:
@@ -24,14 +24,14 @@ permissions:
 # A run by hand replaces an older one of the same branch. A run that another
 # workflow calls has a group of its own.
 concurrency:
-  group: guide-${{ github.workflow == 'User guide' && github.ref || github.run_id }}
+  group: "guide-${{ github.workflow == 'Check: User guide' && github.ref || github.run_id }}"
   cancel-in-progress: true
 
 jobs:
   # Only for a run by hand: `ci.yml` and `nightly.yml` build them for the whole
   # run.
   binaries:
-    name: Binaries
+    name: Build
     if: inputs.standalone
     uses: ./.github/workflows/binaries.yml
     with:

@@ -3,9 +3,11 @@
 
 //! The figures of a run against their budgets and against the previous snapshot.
 //!
-//! A gated record's missed budget, a violation of a limit of zero, and a
-//! budgeted figure without a value fail the run. A miss of a record that isn't
-//! gated, little headroom, and a rise past the noise are warnings.
+//! A gated record's missed budget fails the run. A violation of a limit of zero
+//! and a budgeted figure without a value fail it whether the record is gated or
+//! not: a count has no noise, and a benchmark names a budget only for what it
+//! measures. Another miss of a record that isn't gated, little headroom, and a
+//! rise past the noise are warnings.
 
 use std::collections::BTreeSet;
 
@@ -56,6 +58,9 @@ pub(super) struct SnapshotFigure {
 pub(super) struct Measured {
     pub(super) artifact: String,
     pub(super) section: Section,
+    /// Whether the record says what it was measured under, so that a record of
+    /// another run can compare with it.
+    pub(super) is_compared: bool,
     pub(super) record: Record,
 }
 
@@ -104,8 +109,12 @@ pub(super) fn judge(
     };
     let mut findings = Vec::new();
     for Measured {
-        section, record, ..
-    } in measured {
+        section,
+        is_compared,
+        record,
+        ..
+    } in measured
+    {
         if record.projects.is_empty() {
             let message = format!("{} measured nothing", record.label);
             findings.push(Finding::fail(*section, message));
@@ -123,7 +132,7 @@ pub(super) fn judge(
             if watched.is_empty() {
                 continue;
             }
-            let base = previous.and_then(|previous| {
+            let base = previous.filter(|_| *is_compared).and_then(|previous| {
                 let (base, note) = find_base(previous, record, project);
                 performance.notes.extend(note);
                 base
@@ -249,7 +258,8 @@ fn report_figure(
     let drifted = change
         .as_ref()
         .is_some_and(|change| change.regression && change.delta_percent > DRIFT * 100.0);
-    let status = if !met && record.gated {
+    let is_strict = record.gated || is_zero(figure.budget.map(|budget| budget.limit));
+    let status = if !met && (value.is_none() || is_strict) {
         Status::Fail
     } else if !met || drifted || is_tight(headroom_percent) {
         Status::Warn
@@ -273,6 +283,11 @@ fn report_figure(
         change,
         status,
     }
+}
+
+/// Whether the limit allows nothing, such as no failed request.
+fn is_zero(limit: Option<f64>) -> bool {
+    limit.is_some_and(|limit| limit == 0.0)
 }
 
 fn is_tight(headroom_percent: Option<f64>) -> bool {
@@ -300,25 +315,21 @@ fn compare(old: &SnapshotFigure, new: Stats) -> Option<Change> {
 fn find_problems(figure: &FigureReport, base: Option<&Base<'_>>) -> Vec<Finding> {
     let subject = format!("{}, {}", figure.input, figure.name);
     let show = |value: f64| show_value(figure.unit, value);
-    let severity = if figure.gated {
-        Status::Fail
-    } else {
-        Status::Warn
-    };
     let mut problems = Vec::new();
     match (figure.value, figure.limit) {
         (None, Some(_)) => {
             let message = format!("{subject}: the budgeted figure is missing");
-            problems.push(Finding::new(severity, figure.section, message));
+            problems.push(Finding::fail(figure.section, message));
         }
-        (Some(value), Some(limit)) if !figure.met => {
-            let message = if limit == 0.0 {
+        (Some(value), Some(_)) if !figure.met => {
+            let message = if is_zero(figure.limit) {
                 format!("{subject}: {}, and the limit is zero", show(value))
             } else {
-                let limit = show(limit);
+                let limit = show_limit(figure).unwrap_or_default();
                 format!("{subject}: {} misses the budget of {limit}", show(value))
             };
-            problems.push(Finding::new(severity, figure.section, message));
+            // The status of a missed budget is how severe the miss is.
+            problems.push(Finding::new(figure.status, figure.section, message));
         }
         (Some(value), Some(limit)) if is_tight(figure.headroom_percent) => {
             let headroom = figure.headroom_percent.unwrap_or_default();
@@ -352,10 +363,11 @@ fn find_problems(figure: &FigureReport, base: Option<&Base<'_>>) -> Vec<Finding>
 }
 
 /// The budgeted figures of `previous` that this run no longer has, among the
-/// kinds of records that it does have.
+/// kinds of records that it has and compares.
 fn find_vanished(previous: &Snapshot, measured: &[Measured]) -> Option<Finding> {
     let kinds: BTreeSet<&str> = measured
         .iter()
+        .filter(|measured| measured.is_compared)
         .map(|measured| measured.record.kind.as_str())
         .collect();
     let figures: BTreeSet<(&str, &str, &str)> = measured
@@ -397,9 +409,10 @@ fn find_vanished(previous: &Snapshot, measured: &[Measured]) -> Option<Finding> 
     })
 }
 
-/// The snapshot of the records, or `None` without a figure to compare.
-pub(super) fn snapshot(pipeline: Pipeline, run: &Run, measured: &[Measured]) -> Option<Snapshot> {
-    let records: Vec<SnapshotRecord> = measured
+/// The snapshot of the figures that have a value. A run without one has a
+/// snapshot without records, so whoever needs the file finds it.
+pub(super) fn snapshot(pipeline: Pipeline, run: &Run, measured: &[Measured]) -> Snapshot {
+    let records = measured
         .iter()
         .map(|Measured { record, .. }| SnapshotRecord {
             kind: record.kind.clone(),
@@ -418,12 +431,12 @@ pub(super) fn snapshot(pipeline: Pipeline, run: &Run, measured: &[Measured]) -> 
         })
         .filter(|record| !record.figures.is_empty())
         .collect();
-    (!records.is_empty()).then(|| Snapshot {
+    Snapshot {
         schema_version: SCHEMA_VERSION,
         pipeline,
         run: run.clone(),
         records,
-    })
+    }
 }
 
 fn snapshot_figure(kind: &str, project: &Project, figure: &Figure) -> Option<SnapshotFigure> {
@@ -438,6 +451,17 @@ fn snapshot_figure(kind: &str, project: &Project, figure: &Figure) -> Option<Sna
         value: stats.judged(figure.unit),
         spread: stats.spread(),
         limit: figure.budget.map(|budget| budget.limit),
+    })
+}
+
+/// The limit of a figure for a reader, with a `<` when a value has to be under
+/// it.
+pub(super) fn show_limit(figure: &FigureReport) -> Option<String> {
+    let limit = show_value(figure.unit, figure.limit?);
+    Some(if figure.limit_inclusive == Some(false) {
+        format!("< {limit}")
+    } else {
+        limit
     })
 }
 
