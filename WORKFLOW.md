@@ -30,16 +30,18 @@ requirement test links.
 Work on a branch based on `main`. Keep each change reviewable and run
 the verification tiers locally:
 
-| Command                | When                        | Scope                                                                                                                      |
-| ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `mise run verify-fast` | During implementation       | Changed crates, the gold fixtures the change is likeliest to break, and relevant meta checks                               |
-| `mise run verify`      | Before committing           | Formatting, codegen, workspace Clippy, reverse dependencies, and relevant gold, dependency and Markdown checks             |
-| `mise run verify-push` | Before pushing and queueing | Workspace suite, full gold and edit trials, rustdoc, doctests, build, and applicable dependency, grammar and editor checks |
+| Command                | When                        | Scope                                                                                                                                |
+| ---------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `mise run verify-fast` | During implementation       | Changed crates and the crates that read a changed file, the gold fixtures the change is likeliest to break, and relevant meta checks |
+| `mise run verify`      | Before committing           | Formatting, codegen, workspace Clippy, the tests of every affected crate, and relevant gold, dependency and Markdown checks          |
+| `mise run verify-push` | Before pushing and queueing | Workspace suite, full gold and edit trials, rustdoc, doctests, build, and applicable dependency, grammar and editor checks           |
 
 Use one Cargo test invocation per worktree. The verifier coordinates
-concurrent builds across worktrees. Run `mise run worktree-seed` before
-the first build in a new parallel worktree when you have a compatible
-local build tree to copy.
+concurrent builds across worktrees. Run `mise run worktree-seed --force`
+before the first build in a new parallel worktree when you have a
+compatible local build tree to copy. `--force` replaces the worktree's
+`target/debug`, which building `xtask` for the command has created. The
+command refuses while a build runs in either worktree.
 
 Pull requests get formatting, codegen, workflow lint, Markdown, SPDX
 header, Python-file policy, and contribution checks.
@@ -53,9 +55,10 @@ also get Clippy, the API documentation, the tests of the changed crates
 and of the crates that depend on them directly, and the gold fixtures
 that `cargo xtask verify --fast` picks for the change. A change to a
 workflow or a tool gets the tests of `vlie-xtask`, which hold those to
-their rules. A changed manifest, grammar or editor gets the dependency,
-grammar or editor checks. The merge queue and the nightly run get every
-test.
+their rules, and a change to a file of an editor client, the guide, or
+the grammars that a Rust test reads gets the tests of that crate. A
+changed manifest, grammar or editor gets the dependency, grammar or
+editor checks. The merge queue and the nightly run get every test.
 
 A crate whose tests start a tool, such as Gradle or `kotlinc`, gets a
 test job of its own, or several if its manifest splits its tests

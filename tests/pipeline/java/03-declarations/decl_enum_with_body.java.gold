@@ -359,6 +359,44 @@ SOURCE_FILE
       R_BRACE "}"
   NEWLINE "\n"
 
+## HIR (Planet.Planet)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "mass" @Some(CstPtr { range: 190..201, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "radius" @Some(CstPtr { range: 202..216, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 190..201, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 202..216, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 219..245, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 245..275, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(9)) @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::This() @Some(CstPtr { range: 219..232, kind: THIS_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::FieldAccess(Idx::<Expr<'_>>(0), "mass") @Some(CstPtr { range: 219..237, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["mass"] }) @Some(CstPtr { range: 239..244, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Assign(Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 219..244, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::This() @Some(CstPtr { range: 245..258, kind: THIS_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::FieldAccess(Idx::<Expr<'_>>(4), "radius") @Some(CstPtr { range: 245..265, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Path(Path { segments: ["radius"] }) @Some(CstPtr { range: 267..274, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Assign(Idx::<Expr<'_>>(5), Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 245..274, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2), Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 217..281, kind: BLOCK })
+    Idx::<Expr<'_>>(9) = Expr::Call(method: "super", args: [], type_args: []) @None
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(8))
+}
+
+## Scopes (Planet.Planet)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
 ## HIR (Planet.surfaceGravity)
 Body {
   params: []

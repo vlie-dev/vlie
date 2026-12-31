@@ -126,6 +126,47 @@ mod tests {
         assert!(baseline.suppress(Path::new("src\\B.kt"), "E", "bad"));
     }
 
+    /// A repository ships its baseline, so whatever the file holds is read or
+    /// refused, and what was read answers for every path.
+    #[test]
+    fn a_damaged_baseline_is_read_or_refused() {
+        // A linear congruential generator, seeded so that a failure repeats.
+        let mut state = 3221_u64;
+        let mut random = |below: usize| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(state >> 33).unwrap() % below
+        };
+        let root = tempfile::tempdir().unwrap();
+        let text = concat!(
+            r#"{"file": "src/A.java", "code": "J06004", "message": "Workspace '/old' (1)"}"#,
+            "\n",
+            r#"{"file": "/a/../b.kt", "code": "J33061", "message": "Workspace root '/é' has"}"#,
+            "\n",
+            r#"{"file": "B.kt", "text_source": "overlay"}"#,
+            "\n",
+        );
+        let pieces = [
+            "", "\"", "'", "{", "}", "(", "null", "\n", "\\", "..", "\\ud800",
+        ];
+        for _ in 0..3000 {
+            let mut bytes = text.as_bytes().to_vec();
+            for _ in 0..=random(3) {
+                let from = random(bytes.len() + 1);
+                let to = bytes.len().min(from + random(12));
+                bytes.splice(from..to, pieces[random(pieces.len())].bytes());
+            }
+            if let Ok(mut baseline) =
+                parse_baseline(bytes.as_slice(), root.path(), Path::new("baseline.jsonl"))
+            {
+                for file in ["src/A.java", "/b.kt", "..", ""] {
+                    baseline.suppress(Path::new(file), "J33061", "Workspace root '/é' has");
+                }
+            }
+        }
+    }
+
     #[test]
     fn baseline_ignores_only_volatile_report_context() {
         let root = tempfile::tempdir().unwrap();

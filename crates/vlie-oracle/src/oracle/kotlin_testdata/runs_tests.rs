@@ -49,27 +49,6 @@ echo '{"file":"a.kt","severity":"error","code":"K08001","range":{"start":{"line"
     assert_eq!(found.diagnostics.len(), 1);
 }
 
-#[test]
-fn a_printed_path_names_a_staged_file_by_whole_components_only() {
-    let file = |name: &str, path: &str| (name.to_string(), PathBuf::from(path), Language::Kotlin);
-    let files = [file("a", "/w/src/m0/a.kt"), file("ba", "/w/src/m0/ba.kt")];
-    let found = |printed: &str| find_staged_file(files.iter(), printed).map(|f| f.0.as_str());
-    assert_eq!(found("/w/src/m0/a.kt"), Some("a"));
-    assert_eq!(found("src/m0/ba.kt"), Some("ba"));
-    assert_eq!(found("./a.kt"), Some("a"));
-    assert_eq!(found("a.kt"), Some("a"));
-    assert_eq!(found("c.kt"), None);
-    assert_eq!(found("m0"), None);
-    assert_eq!(found(""), None);
-
-    let twins = [file("x", "/w/x/a.kt"), file("y", "/w/y/a.kt")];
-    assert_eq!(find_staged_file(twins.iter(), "a.kt"), None);
-    assert_eq!(
-        find_staged_file(twins.iter(), "y/a.kt").map(|f| f.0.as_str()),
-        Some("y")
-    );
-}
-
 /// Staged one-file bundles with stand-in `kotlinc` and `vlie` tools that
 /// exit as scripted.
 #[cfg(unix)]
@@ -318,6 +297,29 @@ fn failed_runs_enter_no_figure_beside_the_valid_comparisons() {
     assert_eq!(report.unmapped_keys.get("TYPE_MISMATCH"), Some(&1));
     assert_eq!(report.unmapped_keys.len(), 1);
     assert!(report.vlie_only.is_empty());
+}
+
+/// `vlie check` exits 1 for an error it prints, and prints a line a
+/// diagnostic: an exit without the error, or a line cut short, lost one.
+#[cfg(unix)]
+#[test]
+fn a_vlie_run_that_lost_a_diagnostic_holds_no_verdict() {
+    let mut s = Scripted::new();
+    s.bundle("silent", &["a.kt"], &kotlinc_says("", 0), "exit 1");
+    s.bundle(
+        "cut",
+        &["a.kt"],
+        &kotlinc_says("", 0),
+        r#"echo '{"file":"a.kt","severity":"err'; exit 0"#,
+    );
+    let report = s.compare();
+    let failed: Vec<_> = report
+        .failed_runs
+        .iter()
+        .map(|f| (f.bundle.as_str(), f.tool))
+        .collect();
+    assert_eq!(failed, [("silent", "vlie"), ("cut", "vlie")]);
+    assert!(report.files.is_empty());
 }
 
 #[cfg(unix)]

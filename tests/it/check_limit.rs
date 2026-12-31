@@ -220,6 +220,79 @@ fn no_limit_changes_the_exit_code() {
     );
 }
 
+/// The counts line of `--count-severities`, if `output`'s stderr has one.
+fn counts(output: &Output) -> Option<String> {
+    String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .find(|line| line.starts_with("Found "))
+        .map(str::to_owned)
+}
+
+/// REQ-7033: `--count-severities` counts what `--min-severity` and `--limit`
+/// leave out, and lists and exits as a run without it does.
+#[test]
+fn the_counts_by_severity_precede_the_floor_and_the_limit() {
+    for (errors, code) in [(2, 1), (0, 0)] {
+        let dir = small_project(errors);
+        let floor = ["--format", "json", "--min-severity", "error"];
+        let plain = check(&dir, &floor);
+        assert_eq!(counts(&plain), None);
+        for more in [&[][..], &["--limit", "1"], &["--quiet"]] {
+            let args = [&floor[..], &["--count-severities"], more].concat();
+            let counted = check(&dir, &args);
+            assert_eq!(counted.status.code(), Some(code), "{counted:?}");
+            let expected = format!(
+                "Found {errors} error(s), 2 warning(s), 0 information and 0 hint(s) before \
+                 --min-severity and --limit."
+            );
+            assert_eq!(counts(&counted), Some(expected), "{args:?}");
+            let listed = json_lines(&counted);
+            let all = json_lines(&plain);
+            let kept = if more.contains(&"--limit") { 1 } else { errors };
+            assert_eq!(listed, all[..kept.min(all.len())], "{args:?}");
+        }
+    }
+}
+
+/// REQ-7033: `-Werror`'s error stands for warnings that the floor leaves out,
+/// so it is counted and not listed, as in a run that never saw the warnings.
+#[test]
+fn a_werror_that_only_the_count_saw_is_not_listed() {
+    let dir = silent_workspace();
+    let write = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("create folder");
+        std::fs::write(path, text).expect("write source");
+    };
+    write(
+        "src/A.java",
+        "import java.util.List;\nclass A { List l; }\n",
+    );
+    write(
+        ".vlie/project.json",
+        r#"{"version": 2, "modules": [{"id": ":app", "path": ".", "dependencies": [],
+            "compiler": {"java_compiler_args": ["-Werror", "-Xlint:rawtypes"]},
+            "source_roots": [{"path": "src", "kind": "source", "language": "java"}]}]}"#,
+    );
+    let codes = |args: &[&str]| -> Vec<Value> {
+        let all = json_lines(&check(&dir, args));
+        all.into_iter()
+            .filter(|d| d["severity"] == "error")
+            .map(|d| d["code"].clone())
+            .collect()
+    };
+    let json = ["--format", "json"];
+    assert_eq!(codes(&json), ["J33002"]);
+    let floor = [&json[..], &["--min-severity", "error"]].concat();
+    assert!(codes(&floor).is_empty());
+    let counted = [&floor[..], &["--count-severities"]].concat();
+    assert!(codes(&counted).is_empty());
+    let output = check(&dir, &counted);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let line = counts(&output).expect("the counts");
+    assert!(line.starts_with("Found 1 error(s), 1 warning(s)"), "{line}");
+}
+
 /// REQ-0727, REQ-9801: a diagnostic a cut keeps carries all its fixes.
 #[test]
 fn a_cut_keeps_the_fixes_of_what_it_keeps() {

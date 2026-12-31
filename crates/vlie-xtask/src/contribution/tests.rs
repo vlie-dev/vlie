@@ -7,7 +7,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use super::dependabot::{SupportedFiles, message, scope};
-use super::{check_message, check_signoffs};
+use super::{annotation, check_message, check_signoffs, described};
 use crate::workspace::workspace_root;
 
 /// What the repository's own `.github/dependabot.yml` allows.
@@ -31,6 +31,16 @@ fn closing_and_partial_changes() {
     assert_eq!(
         check("Closes #2\nRefs: #1"),
         ["List each closed issue in the Refs trailer as well."]
+    );
+}
+
+/// GitHub ends a workflow command at a line break and reads `%` as an escape.
+#[test]
+fn an_error_reaches_the_annotation_whole() {
+    let error = anyhow::anyhow!("100% refused\r\nby policy").context("running gh");
+    assert_eq!(
+        annotation(&described(&error)),
+        "::error::running gh: 100%25 refused%0D%0Aby policy"
     );
 }
 

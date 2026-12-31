@@ -188,9 +188,11 @@ mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
   fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30
 ```
 
-CI fuzzes every target in `fuzz/` for an hour each night. To reproduce a
-crash artifact (`fuzz-crash-<target>`), pass the downloaded file to the
-target (add `--no-default-features` for `extension_manifest`):
+CI fuzzes every target in `fuzz/` for an hour each night, on a thread
+with the stack that analysis has (`VLIE_STACK_SIZE` sets another size).
+To reproduce a crash artifact (`fuzz-crash-<target>`), pass the
+downloaded file to the target (add `--no-default-features` for
+`extension_manifest`):
 
 ```sh
 mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \

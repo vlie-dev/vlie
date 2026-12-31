@@ -28,11 +28,13 @@ pub(crate) mod version;
 mod vsix;
 mod zip_archive;
 
-use anyhow::{Context, Result, ensure};
-use clap::{Args, Subcommand};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, ensure};
+use clap::{Args, Subcommand};
+use url::Url;
 
 use crate::report;
 
@@ -141,7 +143,8 @@ fn output(root: &Path, program: &str, args: &[&str]) -> Result<String> {
     let output = Command::new(program)
         .args(args)
         .current_dir(root)
-        .output()?;
+        .output()
+        .with_context(|| format!("starting {program}"))?;
     ensure!(
         output.status.success(),
         "{program} {args:?}: {}",
@@ -182,19 +185,31 @@ pub(crate) fn wait_until(child: &mut Child, deadline: Instant) -> Result<ExitSta
     }
 }
 
-/// Recursively copy `src` directory into `dst` (creating `dst`).
-pub(crate) fn copy_dir_all(src: &Path, dst: &Path) -> Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let target = dst.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir_all(&entry.path(), &target)?;
-        } else {
-            std::fs::copy(entry.path(), target)?;
-        }
+/// `text` with each line ended by a single `\n`, as every host reads it.
+pub(crate) fn universal_newlines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// A builder of temporary directories that only the user can open. The daemon
+/// refuses its directory below one that others can change, and `tempfile`
+/// leaves the mode to the umask.
+fn private_directory(prefix: &str) -> tempfile::Builder<'_, 'static> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(prefix);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
-    Ok(())
+    builder
+}
+
+/// The `file:` URI of an absolute path.
+fn file_uri(path: &Path) -> Result<String> {
+    Url::from_file_path(path)
+        .map(String::from)
+        .map_err(|()| anyhow!("cannot turn {} into a file URI", path.display()))
 }
 
 /// Signal an isolated Linux process group before reaping its leader.

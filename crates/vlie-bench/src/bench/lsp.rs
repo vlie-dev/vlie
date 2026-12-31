@@ -51,7 +51,7 @@ mod tokens;
 
 use sample::{FAILED_LOOKUPS, PRIVATE_REFERENCES, Sampled};
 pub(crate) use sources::measured_file;
-use sources::{Gaps, measured_file_up_to};
+use sources::{Gaps, LARGEST_DOCUMENT_LINES, largest_up_to, source_files};
 
 /// The budget of a count of failures: none.
 const NO_ERRORS: Bound = Bound::at_most(0.0);
@@ -144,24 +144,25 @@ const COLD_START_BUDGET: Bound = Budget::ColdStart.bound();
 /// answer that needs the new tree (ADR-0431).
 pub(crate) const KEYSTROKE_BUDGET: Bound = Budget::Keystroke.bound();
 
-pub(crate) fn run(args: LspArgs) -> Result<()> {
-    ensure!(args.runs > 0, "--runs must be at least 1");
-    ensure!(args.positions > 0, "--positions must be at least 1");
-    if args.gate && args.runs != 1 {
-        bail!("the gate requires --runs 1");
-    }
-    let root = probe::workspace_root()?;
-    let (binary, profile) = if args.gate {
-        (root.join("target/release/vlie").canonicalize()?, "release")
-    } else {
-        probe::benchmark_binary(&root)?
-    };
-    let corpus = args
-        .corpus
-        .clone()
-        .unwrap_or_else(|| root.join("tests/.cache/check-corpus"));
-    let mut targets: Vec<(String, PathBuf)> = match &args.project {
-        Some(name) => vec![(name.clone(), corpus.join(name))],
+/// A project to measure.
+struct Target {
+    name: String,
+    dir: PathBuf,
+    /// Whether the command names it. A probe that isn't there is left out, and
+    /// a project asked for by name fails the run.
+    named: bool,
+}
+
+/// The projects `args` asks for, under `corpus` when it names no directory.
+///
+/// # Errors
+///
+/// Returns `Err` when a project the command names isn't there, before anything
+/// is measured. The gate records it as a failure of the run instead.
+fn targets(args: &LspArgs, corpus: &Path) -> Result<Vec<Target>> {
+    let target = |name: String, dir: PathBuf, named: bool| Target { name, dir, named };
+    let mut targets: Vec<Target> = match &args.project {
+        Some(name) => vec![target(name.clone(), corpus.join(name), true)],
         None if !args.dir.is_empty() => args
             .dir
             .iter()
@@ -170,22 +171,55 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                     || dir.display().to_string(),
                     |n| n.to_string_lossy().into_owned(),
                 );
-                (name, dir.clone())
+                target(name, dir.clone(), true)
             })
             .collect(),
         None => probe::PROBES
             .iter()
-            .map(|p| (p.name.to_string(), corpus.join(p.name)))
+            .map(|p| target(p.name.to_string(), corpus.join(p.name), false))
             .collect(),
     };
     if let Some(workspace) = &args.workspace {
-        targets.push(("large-workspace".to_string(), workspace.clone()));
+        targets.push(target(
+            "large-workspace".to_string(),
+            workspace.clone(),
+            true,
+        ));
     }
+    if !args.gate
+        && let Some(missing) = targets.iter().find(|t| t.named && !t.dir.is_dir())
+    {
+        bail!(
+            "no project {} to measure: {} isn't a directory",
+            missing.name,
+            missing.dir.display()
+        );
+    }
+    Ok(targets)
+}
+
+pub(crate) fn run(args: LspArgs) -> Result<()> {
+    ensure!(args.runs > 0, "--runs must be at least 1");
+    ensure!(args.positions > 0, "--positions must be at least 1");
+    if args.gate && args.runs != 1 {
+        bail!("the gate requires --runs 1");
+    }
+    let root = probe::workspace_root()?;
+    let corpus = args
+        .corpus
+        .clone()
+        .unwrap_or_else(|| root.join("tests/.cache/check-corpus"));
+    let targets = targets(&args, &corpus)?;
+    let (binary, profile) = if args.gate {
+        (probe::release_binary(&root)?, "release")
+    } else {
+        probe::benchmark_binary(&root)?
+    };
     let conditions = Conditions::current(profile, None, false);
     let mut jdk = None;
     let mut projects = Vec::new();
     let mut gaps = Gaps::default();
-    for (name, dir) in targets {
+    for Target { name, dir, named } in targets {
         let before = projects.len();
         if !dir.is_dir() {
             gaps.failures.push(format!("missing project {name}"));
@@ -199,17 +233,22 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
         }
         for language in ["java", "kt"] {
             let project = format!("{name} ({language})");
-            let file = measured_file(&dir, language);
-            let Some(file) = gaps.selected(&project, args.gate, file)?.flatten() else {
+            // Read once: a large project's sources take longer to read than
+            // to choose from.
+            let sources = source_files(&dir, language);
+            let Some(sources) = gaps.selected(&project, args.gate, sources)? else {
+                continue;
+            };
+            let Some(file) = largest_up_to(&sources, LARGEST_DOCUMENT_LINES) else {
                 continue;
             };
             eprintln!(
                 "measuring {name} ({} runs, {})...",
                 args.runs,
-                file.strip_prefix(&dir).unwrap_or(&file).display()
+                file.strip_prefix(&dir).unwrap_or(file).display()
             );
             let sites = if language == "java" {
-                java_sites(&mut jdk, &dir, &file, &args).unwrap_or_else(|error| {
+                java_sites(&mut jdk, &dir, file, &args).unwrap_or_else(|error| {
                     eprintln!("  no private-references figure for {name}: {error:#}");
                     JavaSites::default()
                 })
@@ -219,9 +258,12 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                 );
                 JavaSites::default()
             };
-            let tokens_file = tokens::tokens_file(&dir, language);
-            let tokens_file = gaps.tokens_file(&project, args.gate, tokens_file)?;
-            match &tokens_file {
+            let documents = Documents {
+                measured: file,
+                short: largest_up_to(&sources, SHORT_DOCUMENT_LINES),
+                tokens: gaps.tokens_file(&project, &sources),
+            };
+            match documents.tokens {
                 Some(file) => eprintln!(
                     "  semantic tokens on {}",
                     file.strip_prefix(&dir).unwrap_or(file).display()
@@ -230,15 +272,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
             }
             let mut runs = Vec::new();
             for _ in 0..args.runs {
-                match session(
-                    &binary,
-                    &dir,
-                    &file,
-                    tokens_file.as_deref(),
-                    args.positions,
-                    &sites,
-                    args.gate,
-                ) {
+                match session(&binary, &dir, &documents, args.positions, &sites, args.gate) {
                     Ok(run) => {
                         gaps.failures.extend(
                             run.failures
@@ -261,6 +295,13 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
             });
         }
         if projects.len() == before {
+            if named && !args.gate {
+                bail!(
+                    "no Java or Kotlin file of up to {LARGEST_DOCUMENT_LINES} lines \
+                     in {name} at {}",
+                    dir.display()
+                );
+            }
             gaps.failures.push(format!("no source file in {name}"));
         }
     }
@@ -335,17 +376,28 @@ struct Run {
     failures: Vec<String>,
 }
 
-/// One whole session on `file` of the project at `dir`, asking for references
-/// to a private symbol at each of `private`.
+/// The files of one language a session opens.
+struct Documents<'a> {
+    /// The file every request but the ones below is measured on.
+    measured: &'a Path,
+    /// The file formatting is measured on, when the measured one is longer
+    /// than [`SHORT_DOCUMENT_LINES`].
+    short: Option<&'a Path>,
+    /// The file semantic tokens are measured on.
+    tokens: Option<&'a Path>,
+}
+
+/// One whole session on the `documents` of the project at `dir`, asking for
+/// references to a private symbol at each of the private `sites`.
 fn session(
     binary: &Path,
     dir: &Path,
-    file: &Path,
-    tokens_file: Option<&Path>,
+    documents: &Documents<'_>,
     positions: usize,
     sites: &JavaSites,
     gate: bool,
 ) -> Result<Run> {
+    let file = documents.measured;
     let text = std::fs::read_to_string(file)?;
     let uri = file_uri(file);
     let mut command = Command::new(binary);
@@ -406,12 +458,7 @@ fn session(
         bail!("cold syntax request failed");
     }
     let cold_start = seconds(folding.first, started);
-    let indexed = client.wait_notification(Duration::from_secs(1800), |m| {
-        m["method"] == "$/logTrace"
-            && m["params"]["message"]
-                .as_str()
-                .is_some_and(|s| s.starts_with("indexed"))
-    })?;
+    let indexed = client.wait_notification(Duration::from_secs(1800), indexed_event)?;
     let index = seconds(indexed.first, started);
     // Keep already received notifications: small workspaces may finish
     // collection before the diagnostic request returns.
@@ -433,14 +480,10 @@ fn session(
     let short_file = if text.lines().count() <= SHORT_DOCUMENT_LINES {
         None
     } else {
-        measured_file_up_to(
-            dir,
-            if language == "kotlin" { "kt" } else { "java" },
-            SHORT_DOCUMENT_LINES,
-        )?
+        documents.short
     };
-    let short_uri = short_file.as_ref().map(|file| file_uri(file));
-    if let Some((file, secondary_uri)) = short_file.as_ref().zip(short_uri.as_ref()) {
+    let short_uri = short_file.map(file_uri);
+    if let Some((file, secondary_uri)) = short_file.zip(short_uri.as_ref()) {
         client.open(secondary_uri, language, &std::fs::read_to_string(file)?)?;
         readiness(&mut client, secondary_uri, REQUEST_TIMEOUT)
             .context("short benchmark document did not become ready")?;
@@ -462,7 +505,7 @@ fn session(
     if let Some(secondary_uri) = short_uri {
         client.close(&secondary_uri)?;
     }
-    let tokens = match tokens_file {
+    let tokens = match documents.tokens {
         Some(file) => tokens::sample(&mut client, file, &uri, positions)?,
         None => Vec::new(),
     };
@@ -732,6 +775,14 @@ pub(super) fn file_uri(path: &Path) -> String {
     let text = canonical.to_string_lossy();
     let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
     vlie_lsp::uri::from_path(Path::new(text)).0
+}
+
+/// Whether a notification is the server's report that the workspace is indexed.
+pub(super) fn indexed_event(event: &Value) -> bool {
+    event["method"] == "$/logTrace"
+        && event["params"]["message"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("indexed "))
 }
 
 /// The result an editor with no settings gives the server's request: one

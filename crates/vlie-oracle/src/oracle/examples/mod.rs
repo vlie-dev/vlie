@@ -29,12 +29,14 @@
 //! `-XD` option reaches both javac and Vlie's project, as a build passes it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 use vlie_project::sync::capture::CaptureKit;
 use vlie_project::sync::{
     CompilerConfig, DependencyConfig, JavaModulePlacement, ModuleConfig, ModuleDepConfig,
@@ -44,8 +46,10 @@ use walkdir::WalkDir;
 
 mod pair;
 
-use super::parse::{ToolDiagnostic, parse_vlie_line};
-use super::{KeyMap, check_command};
+use super::KeyMap;
+use super::check::{abnormal_exit, check_command, check_diagnostics, first_line};
+use super::parse::{Level, ToolDiagnostic};
+use super::report::FailedRun;
 use pair::{ExampleReport, Verdict, pair, tally_report};
 
 /// The subdirectories javac's example driver gives a role beyond holding a
@@ -212,27 +216,45 @@ impl Example {
     }
 }
 
-/// Reads every example under `dir`, in name order.
-fn read_examples(dir: &Path) -> Result<Vec<Example>> {
-    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
-        .with_context(|| format!("reading {}", dir.display()))?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_dir() || p.extension().is_some_and(|x| x == "java"))
-        .collect();
+/// The entries of the directory `dir`, in name order.
+fn entries(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut entries = fs::read_dir(dir)
+        .and_then(|entries| {
+            entries
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect::<std::io::Result<Vec<_>>>()
+        })
+        .with_context(|| format!("reading {}", dir.display()))?;
     entries.sort();
+    Ok(entries)
+}
+
+/// The last component of `path`, as text.
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Reads every example under `dir`, in name order. A directory with no Java
+/// file is no example.
+fn read_examples(dir: &Path) -> Result<Vec<Example>> {
+    let entries = entries(dir)?
+        .into_iter()
+        .filter(|p| p.is_dir() || p.extension().is_some_and(|x| x == "java"));
     let mut examples = Vec::new();
     for entry in entries {
         let (root, files) = if entry.is_dir() {
-            let files: Vec<PathBuf> = WalkDir::new(&entry)
-                .sort_by_file_name()
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|e| e.file_type().is_file())
-                .map(|e| e.into_path())
-                .filter(|p| p.extension().is_some_and(|x| x == "java"))
-                .filter_map(|p| p.strip_prefix(&entry).ok().map(Path::to_path_buf))
-                .collect();
+            let mut files = Vec::new();
+            for file in WalkDir::new(&entry).sort_by_file_name() {
+                let file = file.with_context(|| format!("reading {}", entry.display()))?;
+                if file.file_type().is_file()
+                    && file.path().extension().is_some_and(|x| x == "java")
+                    && let Ok(relative) = file.path().strip_prefix(&entry)
+                {
+                    files.push(relative.to_path_buf());
+                }
+            }
             (entry.clone(), files)
         } else {
             let name = entry.file_name().map(PathBuf::from).unwrap_or_default();
@@ -242,10 +264,7 @@ fn read_examples(dir: &Path) -> Result<Vec<Example>> {
             continue;
         }
         let mut example = Example {
-            name: entry
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            name: file_name(&entry),
             root,
             sources: Vec::new(),
             declaring: Vec::new(),
@@ -351,9 +370,9 @@ struct Tools<'a> {
     /// as the driver does and prints each diagnostic with its file's full path.
     helper: &'a Path,
     /// The capture plugin an example with processors compiles with once
-    /// more, as `vlie sync` compiles a build (ADR-0592); `None` when the JDK
-    /// couldn't build it.
-    capture: Option<CaptureKit>,
+    /// more, as `vlie sync` compiles a build (ADR-0592), or why the JDK
+    /// couldn't build it, which fails each such example.
+    capture: Result<CaptureKit, String>,
 }
 
 /// Runs the comparison over the examples in `dir` and writes the report to
@@ -367,11 +386,11 @@ pub(crate) fn run(
     work: &Path,
     out: &Path,
 ) -> Result<()> {
-    if work.exists() {
-        fs::remove_dir_all(work).with_context(|| format!("clearing {}", work.display()))?;
-    }
-    fs::create_dir_all(work)?;
+    let _lock = super::clear_work(work)?;
     let examples = read_examples(dir)?;
+    if examples.is_empty() {
+        bail!("no example in {}", dir.display());
+    }
     let tools = Tools {
         jdk,
         javac: crate::jdk::javac(jdk),
@@ -382,8 +401,7 @@ pub(crate) fn run(
         java: jdk.join("bin").join("java"),
         helper,
         capture: CaptureKit::prepare(jdk, &SyncOptions::new(work.to_path_buf()))
-            .inspect_err(|error| eprintln!("examples run without the capture: {error}"))
-            .ok(),
+            .map_err(|error| format!("preparing the capture plugin: {error}")),
     };
 
     let mut skipped = BTreeMap::new();
@@ -398,19 +416,19 @@ pub(crate) fn run(
         })
         .collect();
 
-    let results: Vec<Result<ExampleReport>> = runnable
+    let outcomes: Vec<Result<ExampleReport, Vec<FailedRun>>> = runnable
         .par_iter()
         .map(|example| compare_example(example, &tools, work))
-        .collect();
-    let mut collected = Vec::with_capacity(results.len());
-    for result in results {
-        collected.push(result?);
+        .collect::<Result<_>>()?;
+    let mut compared = Vec::with_capacity(outcomes.len());
+    let mut failed_runs = Vec::new();
+    for outcome in outcomes {
+        match outcome {
+            Ok(report) => compared.push(report),
+            Err(failed) => failed_runs.extend(failed),
+        }
     }
-    let report = tally_report(version, examples.len(), skipped, collected);
-
-    if let Some(parent) = out.parent() {
-        fs::create_dir_all(parent)?;
-    }
+    let report = tally_report(version, examples.len(), skipped, failed_runs, compared);
     super::report::write_json_report(out, &report)?;
 
     let mut totals: BTreeMap<Verdict, usize> = BTreeMap::new();
@@ -432,13 +450,14 @@ pub(crate) fn run(
         .filter(|r| r.setup_failure.is_some())
         .count();
     println!(
-        "oracle: {} example(s), {} run, {} skipped, {} with a failed setup step; javac {}",
+        "oracle: {} example(s), {} compared, {} skipped, {} with a failed setup step; javac {}; kotlinc not run",
         report.examples,
         report.results.len(),
         report.skipped.len(),
         setup_failures,
         report.javac
     );
+    super::report::print_failed_runs(&report.failed_runs);
     for verdict in [
         Verdict::Match,
         Verdict::Misplaced,
@@ -467,6 +486,12 @@ pub(crate) fn run(
         "unjudged: {} diagnostic(s) on files javac stopped before reading",
         report.unjudged.values().sum::<usize>()
     );
+    println!(
+        "outside every figure: {} Vlie diagnostic(s) with no compiler counterpart, {} naming a file outside the example, {} javac diagnostic(s) with a key outside the comparison",
+        report.no_counterpart.values().sum::<usize>(),
+        report.unplaced.values().sum::<usize>(),
+        report.outside_comparison.values().sum::<usize>()
+    );
     let type_results = report
         .results
         .iter()
@@ -490,19 +515,23 @@ pub(crate) fn run(
         println!("skipped: {name} ({reason})");
     }
     println!("report: {}", out.display());
+    if report.results.is_empty() && !report.failed_runs.is_empty() {
+        bail!("no example's runs gave a verdict, so nothing was compared");
+    }
     Ok(())
 }
+
+/// The options that keep javac from cutting its list of diagnostics, which
+/// would leave Vlie's later ones unpaired.
+const EVERY_DIAGNOSTIC: [&str; 4] = ["-Xmaxerrs", "1000000", "-Xmaxwarns", "1000000"];
 
 /// javac with the flags every run of the oracle passes, run from `dir`.
 fn javac_command(javac: &Path, dir: &Path) -> Command {
     let mut command = Command::new(javac);
-    command.current_dir(dir).args([
-        "-XDrawDiagnostics",
-        "-Xmaxerrs",
-        "1000",
-        "-Xmaxwarns",
-        "1000",
-    ]);
+    command
+        .current_dir(dir)
+        .arg("-XDrawDiagnostics")
+        .args(EVERY_DIAGNOSTIC);
     command
 }
 
@@ -559,10 +588,8 @@ fn record_failure(step: &str, output: &Output, build: &mut Build) {
     if !output.status.success() {
         let text = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
-        build
-            .failure
-            .get_or_insert_with(String::new)
-            .push_str(&format!("{step}: {text}\n"));
+        let failure = build.failure.get_or_insert_default();
+        writeln!(failure, "{step}: {text}").ok();
     }
 }
 
@@ -601,9 +628,7 @@ fn prepare(
                 &mut build,
             )?;
             build.module_path.push(target.clone());
-            for module in fs::read_dir(&target)?.filter_map(Result::ok) {
-                build.dependencies.push(module.path());
-            }
+            build.dependencies.extend(entries(&target)?);
         } else {
             // Each first-level directory is an automatic module, a jar named
             // after it.
@@ -743,27 +768,25 @@ fn prepare(
             .push(roles.join(dir).to_string_lossy().into_owned());
         build.files = staged(files);
         build.files.extend(own(&example.declaring));
-        for module in fs::read_dir(roles.join(dir))?.filter_map(Result::ok) {
-            if module.path().is_dir() {
-                let name = module.file_name().to_string_lossy().into_owned();
+        for module in entries(&roles.join(dir))? {
+            if module.is_dir() {
+                let name = file_name(&module);
                 let placement = JavaModulePlacement::SourcePath { name: name.clone() };
-                build
-                    .source_modules
-                    .push((name, module.path(), Some(placement)));
+                build.source_modules.push((name, module, Some(placement)));
             }
         }
     }
     if let Some((dir, files)) = example.roles.get("patchmodule") {
-        for module in fs::read_dir(roles.join(dir))?.filter_map(Result::ok) {
-            let name = module.file_name().to_string_lossy().into_owned();
+        for module in entries(&roles.join(dir))? {
+            let name = file_name(&module);
             build.javac_args.push("--patch-module".to_string());
             build
                 .javac_args
-                .push(format!("{name}={}", module.path().to_string_lossy()));
+                .push(format!("{name}={}", module.to_string_lossy()));
             // The `--patch-module` argument places the module's files, as
             // it does javac's (ADR-0547), and javac compiles them with the
             // example's own files, in one compilation (ADR-0545).
-            build.patch_roots.push(module.path());
+            build.patch_roots.push(module);
         }
         build.files = staged(files);
         build.files.extend(own(&example.declaring));
@@ -771,8 +794,13 @@ fn prepare(
     Ok(build)
 }
 
-/// Compiles one example with javac and Vlie and pairs their lines.
-fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<ExampleReport> {
+/// Compiles one example with javac and Vlie and pairs their lines, or gives
+/// each run that left no verdict (REQ-9701).
+fn compare_example(
+    example: &Example,
+    tools: &Tools<'_>,
+    work: &Path,
+) -> Result<Result<ExampleReport, Vec<FailedRun>>> {
     let options = parse_options(
         &example
             .options
@@ -824,6 +852,7 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
     let classes = out.join("classes");
     fs::create_dir_all(&classes)?;
     let mut javac_args: Vec<std::ffi::OsString> = vec!["-Xlint:all".into()];
+    javac_args.extend(EVERY_DIAGNOSTIC.map(Into::into));
     let processors = example.roles.contains_key("processors");
     if !processors {
         javac_args.push("-proc:none".into());
@@ -842,13 +871,23 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
     javac_args.push(super::diagnostics_form(&options.javac).into());
     javac_args.extend(build.javac_args.iter().map(Into::into));
     javac_args.extend(options.javac.iter().map(Into::into));
-    if processors && let Some(kit) = &tools.capture {
+    let mut failed = Vec::new();
+    let failure = |tool, reason| FailedRun {
+        bundle: example.name.clone(),
+        tool,
+        reason,
+    };
+    if processors {
         let mut args = javac_args.clone();
         args.push("-d".into());
         args.push(out.join("captured-classes").into());
         args.extend(build.files.iter().map(Into::into));
         fs::create_dir_all(out.join("captured-classes"))?;
-        capture(kit, &project, &config, &args)?;
+        let captured = match &tools.capture {
+            Ok(kit) => capture(kit, &project, &config, &args).map_err(|e| format!("{e:#}")),
+            Err(reason) => Err(reason.clone()),
+        };
+        failed.extend(captured.err().map(|reason| failure("javac", reason)));
     }
     let mut command = Command::new(&tools.java);
     for export in crate::verdict::EXPORTS {
@@ -864,7 +903,8 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
         .args(&build.files)
         .output()
         .with_context(|| format!("running {}", tools.java.display()))?;
-    let (compiler, parsed) = parse_helper(&String::from_utf8_lossy(&verdict.stdout), &staged_files);
+    let verdict = read_verdict(&verdict, &staged_files)
+        .map_err(|reason| failed.push(failure("javac", format!("{reason:#}"))));
 
     let type_output = project.join("oracle-types.json");
     let mut check = check_command(tools.vlie);
@@ -879,14 +919,16 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
         .env("VLIE_NO_DAEMON", "1")
         .output()
         .with_context(|| format!("running {}", tools.vlie.display()))?;
+    let reported = check_diagnostics(&checked)
+        .map_err(|reason| failed.push(failure("vlie", format!("{reason:#}"))));
+    let (Ok((compiler, judged)), Ok(reported), true) = (verdict, reported, failed.is_empty())
+    else {
+        return Ok(Err(failed));
+    };
+
     let canonical_project = project.canonicalize().unwrap_or(project.clone());
     let relative = |file: &str| -> Option<String> {
-        let path = PathBuf::from(file);
-        let path = if path.is_absolute() {
-            path
-        } else {
-            project.join(path)
-        };
+        let path = project.join(file);
         let path = path.canonicalize().unwrap_or(path);
         Some(
             path.strip_prefix(&canonical_project)
@@ -895,27 +937,29 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
                 .replace('\\', "/"),
         )
     };
-    let ours: Vec<ToolDiagnostic> = String::from_utf8_lossy(&checked.stdout)
-        .lines()
-        .filter_map(parse_vlie_line)
-        .filter_map(|mut d| {
-            d.file = relative(&d.file)?;
-            d.related.retain_mut(|r| match relative(&r.file) {
+    let mut unplaced = Vec::new();
+    let mut ours = Vec::new();
+    for mut diagnostic in reported {
+        let Some(file) = relative(&diagnostic.file) else {
+            unplaced.push(diagnostic.key);
+            continue;
+        };
+        diagnostic.file = file;
+        diagnostic
+            .related
+            .retain_mut(|related| match relative(&related.file) {
                 Some(file) => {
-                    r.file = file;
+                    related.file = file;
                     true
                 }
                 None => false,
             });
-            Some(d)
-        })
-        .collect();
+        ours.push(diagnostic);
+    }
 
-    // javac that parsed no file stopped at its options and judged no file
-    // (ADR-0590).
-    let judged_files = parsed != Some(0);
-    let mut report = pair(example, &compiler, &ours, &tools.key_map, judged_files);
+    let mut report = pair(example, &compiler, &ours, &tools.key_map, judged);
     report.setup_failure = build.failure;
+    report.unplaced = unplaced;
     // Attribute with the identical compiler options, classpath and working
     // directory. The helper keeps type capture independent of diagnostics.
     let mut type_args = javac_args;
@@ -956,8 +1000,8 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
             .collect();
         let comparisons = super::report::compare_file_types(
             &names.into_iter().collect::<Vec<_>>(),
-            &compiler_types,
-            &vlie_types,
+            compiler_types,
+            vlie_types,
         );
         Ok((comparisons, captured.notes))
     })();
@@ -968,43 +1012,67 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
         }
         Err(error) => report.type_capture_error = Some(format!("{error:#}")),
     }
-    if !verdict.status.success() && compiler.is_empty() {
-        report
-            .setup_failure
-            .get_or_insert_with(String::new)
-            .push_str(&format!(
-                "helper: {}\n",
-                String::from_utf8_lossy(&verdict.stderr).trim()
-            ));
+    Ok(Ok(report))
+}
+
+/// The diagnostics of the verdict helper's run, and whether javac judged the
+/// example's files.
+///
+/// # Errors
+///
+/// The run holds no verdict when the helper failed or
+/// [`crate::verdict::helper_failure`] finds none in what it printed.
+fn read_verdict(
+    output: &Output,
+    staged: &[(String, PathBuf)],
+) -> Result<(Vec<ToolDiagnostic>, bool)> {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if let Some(exit) = abnormal_exit(output.status, &[0]) {
+        bail!("the verdict helper {exit}{}", first_line(&stderr));
     }
-    Ok(report)
+    if let Some(reason) = crate::verdict::helper_failure(&stdout, &stderr) {
+        bail!(reason);
+    }
+    parse_helper(&stdout, staged)
 }
 
 /// The verdict helper's diagnostics, each naming its staged file by the name
-/// the report uses. One that names no file, such as an option's warning, has
-/// no position, so it gets an empty file name and line 0, which a
+/// the report uses, and whether javac judged the files, rather than stopping
+/// at its options (ADR-0590). One that names no file, such as an option's
+/// warning, has no position, so it gets an empty file name and line 0, which a
 /// compilation-level Vlie diagnostic pairs with (REQ-9998).
-fn parse_helper(text: &str, staged: &[(String, PathBuf)]) -> (Vec<ToolDiagnostic>, Option<u32>) {
+fn parse_helper(text: &str, staged: &[(String, PathBuf)]) -> Result<(Vec<ToolDiagnostic>, bool)> {
+    let mut files: FxHashMap<PathBuf, usize> = FxHashMap::default();
+    for (index, (_, path)) in staged.iter().enumerate() {
+        if let Ok(canonical) = path.canonicalize() {
+            files.insert(canonical, index);
+        }
+        files.insert(path.clone(), index);
+    }
+    // Each file's text, read when its first diagnostic needs a column.
+    let mut sources: FxHashMap<usize, Option<String>> = FxHashMap::default();
     let mut diagnostics = Vec::new();
-    let mut parsed = None;
+    let mut judged = None;
     for line in text.lines() {
         let cells: Vec<&str> = line.split('\t').collect();
         let [source, row, column, kind, key, fragment, symbol] = cells[..] else {
-            continue;
+            // An annotation processor prints to the same stream.
+            if cells.len() == 1 {
+                continue;
+            }
+            bail!("unexpected line {line:?} of the verdict helper");
         };
         if key == "vlie.verdict.parsed" {
-            parsed = fragment.parse().ok();
+            judged = Some(fragment != "0");
             continue;
         }
         let level = match kind {
-            "ERROR" => super::parse::Level::Error,
-            "WARNING" | "MANDATORY_WARNING" => super::parse::Level::Warning,
+            "ERROR" => Level::Error,
+            "WARNING" | "MANDATORY_WARNING" => Level::Warning,
             _ => continue,
         };
-        let file = staged.iter().find(|(_, path)| {
-            let canonical = path.canonicalize().unwrap_or(path.clone());
-            Path::new(source) == path.as_path() || Path::new(source) == canonical
-        });
+        let file = files.get(Path::new(source)).copied();
         let row: u32 = if file.is_some() {
             row.parse().unwrap_or(0)
         } else {
@@ -1014,16 +1082,20 @@ fn parse_helper(text: &str, staged: &[(String, PathBuf)]) -> (Vec<ToolDiagnostic
         // All pairing paths consume UTF-16 columns, including related
         // locations and other keys on the same line.
         let column = file
-            .and_then(|(_, path)| fs::read_to_string(path).ok())
-            .and_then(|source| {
-                let line = source.lines().nth(row.checked_sub(1)? as usize)?;
+            .and_then(|index| {
+                let text = sources.entry(index).or_insert_with(|| {
+                    let bytes = fs::read(&staged[index].1).ok()?;
+                    Some(String::from_utf8_lossy(&bytes).into_owned())
+                });
+                let line = text.as_ref()?.lines().nth(row.checked_sub(1)? as usize)?;
                 let offset = vlie_common::javac_column_offset(line, column as usize);
                 u32::try_from(line[..offset].encode_utf16().count() + 1).ok()
             })
             .unwrap_or(column);
         let present = |s: &str| (s != "-").then(|| s.to_string());
         let mut diagnostic = ToolDiagnostic::new(
-            file.map(|(name, _)| name.clone()).unwrap_or_default(),
+            file.map(|index| staged[index].0.clone())
+                .unwrap_or_default(),
             row,
             column,
             key.to_string(),
@@ -1033,7 +1105,8 @@ fn parse_helper(text: &str, staged: &[(String, PathBuf)]) -> (Vec<ToolDiagnostic
         diagnostic.kind = present(symbol).map(|k| k.trim_start_matches("kindname.").to_string());
         diagnostics.push(diagnostic);
     }
-    (diagnostics, parsed)
+    let judged = judged.context("the verdict helper doesn't say whether javac judged the files")?;
+    Ok((diagnostics, judged))
 }
 
 fn join_paths(paths: &[PathBuf]) -> Result<std::ffi::OsString> {
@@ -1269,17 +1342,6 @@ mod tests {
     /// as a compiler argument and an option lint; only a file manager's
     /// simulated failure is skipped.
     #[test]
-    fn a_header_line_needs_no_space_after_its_slashes() {
-        let mut read = example("A", &[], &[], &[]);
-        read_header(
-            "//key: compiler.warn.preview.feature.use\n//options: -Xlint:preview -XDforcePreview\n",
-            &mut read,
-        );
-        assert_eq!(read.options, ["-Xlint:preview", "-XDforcePreview"]);
-        assert!(read.keys.contains("preview.feature.use"));
-    }
-
-    #[test]
     fn an_example_with_a_hidden_option_runs() {
         let forced = example(
             "PreviewFilename",
@@ -1310,15 +1372,16 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn scripted_example(source: &str, java: &str, vlie: &str) -> ExampleReport {
-        use std::os::unix::fs::PermissionsExt;
-
+    fn scripted_example(
+        source: &str,
+        java: &str,
+        vlie: &str,
+    ) -> Result<ExampleReport, Vec<FailedRun>> {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let tool = |name: &str, body: &str| {
             let path = root.join(name);
-            fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            vlie_test_support::write_executable(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
             path
         };
         fs::write(root.join("A.java"), source).unwrap();
@@ -1335,35 +1398,29 @@ mod tests {
             jdk_major: "25".into(),
             java: tool("java", java),
             helper: &root.join("JavacVerdict.java"),
-            capture: None,
+            capture: Err("no capture plugin".to_string()),
         };
         compare_example(&example, &tools, &root.join("work")).unwrap()
     }
 
+    /// Each run without a verdict fails the example under its own tool's name.
     #[cfg(unix)]
     #[test]
-    fn failed_helper_is_reported_when_vlie_succeeds() {
-        let report = scripted_example(
-            "class A {}\n",
-            "echo 'verdict startup failed' >&2; exit 1",
-            "exit 0",
-        );
-        assert_eq!(
-            report.setup_failure.as_deref(),
-            Some("helper: verdict startup failed\n")
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn failed_vlie_is_not_reported_as_helper_failure() {
-        let report = scripted_example(
-            "class A {}\n",
-            "printf '%s\\t0\\t0\\tNOTE\\tvlie.verdict.parsed\\t1\\t-\\n' -",
-            "echo 'vlie check failed' >&2; exit 1",
-        );
-        assert_eq!(report.setup_failure, None);
-        assert!(report.type_capture_error.is_some());
+    fn a_failed_run_is_named_by_its_own_tool() {
+        let judged = "printf '%s\\t0\\t0\\tNOTE\\tvlie.verdict.parsed\\t1\\t-\\n' -";
+        let crash = "echo 'startup failed' >&2; exit 1";
+        for (java, vlie, tools) in [
+            (crash, "exit 0", &["javac"][..]),
+            (judged, crash, &["vlie"]),
+            (crash, crash, &["javac", "vlie"]),
+        ] {
+            let failed = scripted_example("class A {}\n", java, vlie).unwrap_err();
+            let named: Vec<&str> = failed.iter().map(|run| run.tool).collect();
+            assert_eq!(named, tools);
+            for run in failed {
+                assert!(run.reason.contains("startup failed"), "{}", run.reason);
+            }
+        }
     }
 
     #[cfg(unix)]
@@ -1380,7 +1437,8 @@ mod tests {
 done
 printf '%s\t0\t0\tNOTE\tvlie.verdict.parsed\t1\t-\n' -"#,
             r#"printf '%s\n' '[{"range":{"file":"src/A.java","start":{"line":1,"column":19},"end":{"line":1,"column":20}},"role":"expression","type":{"kind":"primitive","name":"int","nullability":"not_null"}}]' > "$VLIE_ORACLE_TYPE_RECORDS""#,
-        );
+        )
+        .unwrap();
         assert!(
             report.type_capture_error.is_none(),
             "{:?}",
@@ -1403,7 +1461,8 @@ printf '%s\t3\t16\tERROR\tcompiler.err.already.defined\t-\t-\n' "$PWD/A.java"
 printf '%s\t0\t0\tNOTE\tvlie.verdict.parsed\t1\t-\n' -"#,
             r#"printf '%s\n' '{"file":"src/A.java","severity":"error","code":"J05014","range":{"start":{"line":1,"character":8},"end":{"line":1,"character":9}}}' '{"file":"src/A.java","severity":"error","code":"J05014","range":{"start":{"line":2,"character":8},"end":{"line":2,"character":9}}}'
 exit 1"#,
-        );
+        )
+        .unwrap();
         let verdicts: Vec<Verdict> = report.lines.iter().map(|line| line.verdict).collect();
         assert_eq!(verdicts, [Verdict::Match, Verdict::Match]);
     }
@@ -1415,10 +1474,10 @@ exit 1"#,
         fs::write(&path, "/*😀*/\tint y;\nf(\"😀😀\", y\n\tf(\"😀😀\", y\n").unwrap();
         let staged = [("A.java".to_string(), path.clone())];
         let text = format!(
-            "{0}\t1\t13\tERROR\tcompiler.err.already.defined\t-\t-\n{0}\t2\t11\tERROR\tcompiler.err.already.defined\t-\t-\n{0}\t3\t19\tERROR\tcompiler.err.already.defined\t-\t-\n",
+            "{0}\t1\t13\tERROR\tcompiler.err.already.defined\t-\t-\n{0}\t2\t11\tERROR\tcompiler.err.already.defined\t-\t-\n{0}\t3\t19\tERROR\tcompiler.err.already.defined\t-\t-\n-\t0\t0\tNOTE\tvlie.verdict.parsed\t1\t-\n",
             path.display()
         );
-        let (compiler, _) = parse_helper(&text, &staged);
+        let (compiler, _) = parse_helper(&text, &staged).unwrap();
         let columns: Vec<u32> = compiler.iter().map(|d| d.column).collect();
         assert_eq!(columns, [12, 11, 12]);
         let report = pair(
@@ -1437,13 +1496,7 @@ exit 1"#,
     }
 
     fn diagnostic(line: u32, column: u32, key: &str, end: Option<(u32, u32)>) -> ToolDiagnostic {
-        let mut d = ToolDiagnostic::new(
-            "A.java".into(),
-            line,
-            column,
-            key.into(),
-            super::super::parse::Level::Error,
-        );
+        let mut d = ToolDiagnostic::new("A.java".into(), line, column, key.into(), Level::Error);
         d.span = end.map(|end| super::super::parse::Span {
             end,
             reported: None,
@@ -1489,8 +1542,8 @@ exit 1"#,
                     -\t-1\t-1\tWARNING\tcompiler.warn.option.obsolete.source\t-\t-\n\
                     /s/src/A.java\t4\t1\tNOTE\tcompiler.note.unchecked.filename\t-\t-\n\
                     -\t0\t0\tNOTE\tvlie.verdict.parsed\t1\t-\n";
-        let (diagnostics, parsed) = parse_helper(text, &staged);
-        assert_eq!(parsed, Some(1));
+        let (diagnostics, judged) = parse_helper(text, &staged).unwrap();
+        assert!(judged);
         assert_eq!(diagnostics.len(), 2);
         assert_eq!(diagnostics[0].file, "src/A.java");
         assert_eq!(diagnostics[0].key, "compiler.err.dc.bad.entity");

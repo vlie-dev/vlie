@@ -7,7 +7,8 @@
 //!
 //! The report answers what someone fixing the corpus asks first: which
 //! projects need attention, in what order, why, and where to look. It writes
-//! `report.json`, every requested project's artifact in one run; `report.md`,
+//! `report.json`, every requested project's artifact in one run and the names
+//! of those that have none; `report.md`,
 //! a page that ranks the projects worst first and links each added error to
 //! its line at the project's pinned commit; and `summary.md`, the same page cut
 //! to a byte limit for a CI run's summary, which holds at most 1 MiB.
@@ -19,6 +20,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use serde::Serialize;
 use walkdir::WalkDir;
 
 use super::artifact::{LISTED_ENTRIES, ProjectArtifact, RunArtifact, SyncStatus};
@@ -54,10 +56,11 @@ pub struct ReportArgs {
 /// How much a project needs attention, worst first.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Status {
-    /// The project's job left no artifact: its download or sync failed, or
-    /// the job timed out or was cancelled.
+    /// The project's job left no measurement: it failed before its check, or
+    /// it timed out or was cancelled.
     NoResult,
-    /// `vlie check` panicked, was killed or exited with neither 0 nor 1.
+    /// `vlie check` panicked, was killed or exited with neither 0 nor 1, or
+    /// the project couldn't be downloaded, checked or compared.
     Crashed,
     /// It reported an error its baseline doesn't name.
     Regressed,
@@ -65,8 +68,8 @@ enum Status {
     NoBaseline,
     /// Checked without a model, so with no classpath.
     Unsynced,
-    /// Synced, but some nested builds failed, so their modules lack
-    /// dependencies.
+    /// Synced, but some nested build failed or some compilation is
+    /// incomplete, so its modules lack dependencies or sources.
     PartialSync,
     /// No error added, but its baseline was recorded in another or an unknown
     /// environment, so what it fixed is not compared (`REQ-3761`).
@@ -88,7 +91,7 @@ impl Status {
             Self::Regressed
         } else if project.sync == SyncStatus::Unsynced {
             Self::Unsynced
-        } else if !project.failed_builds.is_empty() || !project.unresolved_builds.is_empty() {
+        } else if project.partly_synced() {
             Self::PartialSync
         } else if project.baseline_stale.is_some() {
             Self::StaleBaseline
@@ -118,6 +121,16 @@ impl Status {
     }
 }
 
+/// What `report.json` holds.
+#[derive(Serialize)]
+struct MergedRun<'a> {
+    #[serde(flatten)]
+    run: &'a RunArtifact,
+    /// The expected projects that left no measurement, which `run` can't tell
+    /// from projects that nobody asked for.
+    without_result: Vec<&'a str>,
+}
+
 /// One expected project and what its run produced.
 struct Row<'a> {
     project: &'a Project,
@@ -132,9 +145,8 @@ pub fn run(args: &ReportArgs) -> Result<ExitCode> {
     let expected = expected_projects(&args.projects)?;
     let runs = read_runs(&args.artifacts)?;
     let mut merged = merge(&runs);
-    merged
-        .projects
-        .retain(|p| expected.iter().any(|e| e.name == p.name));
+    let names: BTreeSet<&str> = expected.iter().map(|project| project.name).collect();
+    merged.projects.retain(|p| names.contains(p.name.as_str()));
     let rows = rows(&expected, &merged.projects);
     let commits = commits(&merged.projects);
 
@@ -145,7 +157,15 @@ pub fn run(args: &ReportArgs) -> Result<ExitCode> {
         std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
         Ok(path)
     };
-    let json = write("report.json", serde_json::to_string_pretty(&merged)? + "\n")?;
+    let report = MergedRun {
+        run: &merged,
+        without_result: rows
+            .iter()
+            .filter(|row| row.status == Status::NoResult)
+            .map(|row| row.project.name)
+            .collect(),
+    };
+    let json = write("report.json", serde_json::to_string_pretty(&report)? + "\n")?;
     let run_url = args.run_url.as_deref();
     write("report.md", render(&commits, &rows, run_url, usize::MAX))?;
     write(
@@ -155,14 +175,12 @@ pub fn run(args: &ReportArgs) -> Result<ExitCode> {
     println!("{}", summary_line(&rows));
     println!("Wrote the report beside {}", json.display());
 
-    Ok(ExitCode::from(
-        u8::try_from(exit_status(&rows)).unwrap_or(1),
-    ))
+    Ok(ExitCode::from(exit_status(&rows)))
 }
 
 /// 2 when a project crashed or left no result, 1 when one regressed or has
 /// errors and no baseline, 0 otherwise.
-fn exit_status(rows: &[Row<'_>]) -> i32 {
+fn exit_status(rows: &[Row<'_>]) -> u8 {
     match rows.iter().map(|row| row.status).min() {
         Some(Status::NoResult | Status::Crashed) => 2,
         Some(Status::Regressed | Status::NoBaseline) => 1,
@@ -192,9 +210,18 @@ fn expected_projects(names: &[String]) -> Result<Vec<&'static Project>> {
 
 /// Every run artifact under `dir`, except the `latest.json` files. A file
 /// that doesn't parse as a run is skipped with a warning, so one stray file
-/// doesn't cost the whole report.
+/// doesn't cost the whole report, and so is a missing `dir`, which is what a
+/// run whose every job failed early leaves. A project without a run is
+/// reported as one without a result.
 fn read_runs(dir: &Path) -> Result<Vec<RunArtifact>> {
     let mut runs = Vec::new();
+    if !dir.exists() {
+        eprintln!(
+            "{} doesn't exist, so no project has a result",
+            dir.display()
+        );
+        return Ok(runs);
+    }
     for entry in WalkDir::new(dir).sort_by_file_name() {
         let entry = entry.with_context(|| format!("reading {}", dir.display()))?;
         let path = entry.path();
@@ -203,9 +230,8 @@ fn read_runs(dir: &Path) -> Result<Vec<RunArtifact>> {
         if !is_run {
             continue;
         }
-        let raw =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        match serde_json::from_str::<RunArtifact>(&raw) {
+        let raw = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        match serde_json::from_slice::<RunArtifact>(&raw) {
             Ok(run) => runs.push(run),
             Err(e) => eprintln!("skipped {}: not a run artifact: {e}", path.display()),
         }
@@ -213,13 +239,14 @@ fn read_runs(dir: &Path) -> Result<Vec<RunArtifact>> {
     Ok(runs)
 }
 
-/// One run holding each project's latest measurement across `runs`. Its
+/// One run holding each project's latest measurement across `runs`, which a
+/// determinism check isn't: it compares nothing with the baseline. Its
 /// commit is the one most of its projects were measured at, and its
 /// duration is the runs' summed wall time, the machine time the run took.
 fn merge(runs: &[RunArtifact]) -> RunArtifact {
     let mut latest: BTreeMap<&str, (u64, &ProjectArtifact)> = BTreeMap::new();
     for run in runs {
-        for project in &run.projects {
+        for project in run.projects.iter().filter(|p| !p.determinism) {
             let newer = latest
                 .get(project.name.as_str())
                 .is_none_or(|(started, _)| run.started_unix >= *started);
@@ -340,6 +367,11 @@ fn render(
     let added: usize = artifacts.iter().map(|a| a.added).sum();
     let fixed: usize = artifacts.iter().map(|a| a.fixed).sum();
     let baseline: usize = artifacts.iter().map(|a| a.baseline).sum();
+    let warnings: usize = artifacts
+        .iter()
+        .filter_map(|a| a.severities)
+        .map(|s| s.warning)
+        .sum();
     let codes: BTreeSet<&str> = artifacts
         .iter()
         .flat_map(|a| a.by_code.keys().map(String::as_str))
@@ -347,7 +379,7 @@ fn render(
     let _ = writeln!(
         md,
         "Errors: {counted} counted against {baseline} in the baselines, {added} added, {fixed} \
-         fixed, across {} distinct code(s).\n",
+         fixed, across {} distinct code(s). Warnings, which are only counted: {warnings}.\n",
         codes.len()
     );
     if let Some(url) = run_url {
@@ -413,17 +445,22 @@ fn render(
 fn table(md: &mut String, rows: &[&Row<'_>]) {
     let _ = writeln!(
         md,
-        "| Project | Status | Errors (baseline) | Added | Fixed | Sync | Check time | Peak memory |"
+        "| Project | Status | Errors (baseline) | Added | Fixed | Warnings | Information | Hints | \
+         Sync | Check time | Peak memory |"
     );
-    let _ = writeln!(md, "| --- | --- | ---: | ---: | ---: | --- | ---: | ---: |");
+    let _ = writeln!(
+        md,
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: |"
+    );
     for row in rows {
         let name = row.project.name;
         let Some(a) = row.artifact else {
-            let _ = writeln!(md, "| {name} | {} | | | | | | |", row.status.label());
+            let _ = writeln!(md, "| {name} | {} | | | | | | | | | |", row.status.label());
             continue;
         };
         let sync = match (a.sync, a.failed_builds.len(), a.unresolved_builds.len()) {
             (SyncStatus::Unsynced, ..) => "none".to_string(),
+            (SyncStatus::Synced, 0, 0) if a.model_incomplete => "incomplete".to_string(),
             (SyncStatus::Synced, 0, 0) => "synced".to_string(),
             (SyncStatus::Synced, 0, n) => format!("{n} build(s) with unresolved dependencies"),
             (SyncStatus::Synced, n, 0) => format!("{n} build(s) failed"),
@@ -431,18 +468,23 @@ fn table(md: &mut String, rows: &[&Row<'_>]) {
                 format!("{n} build(s) failed, {m} with unresolved dependencies")
             }
         };
-        let baseline = if a.has_baseline {
-            a.baseline.to_string()
+        // A crash counted nothing, and a zero would read as no errors.
+        let counts = if a.crashed {
+            "| |".to_string()
+        } else if a.has_baseline {
+            format!("{} ({}) | {} | {}", a.counted, a.baseline, a.added, a.fixed)
         } else {
-            "none".to_string()
+            format!("{} (none) | {} | {}", a.counted, a.added, a.fixed)
         };
+        // Only counted: no baseline has them, and they never fail a project.
+        let others = a.severities.map_or_else(
+            || "| |".to_string(),
+            |s| format!("{} | {} | {}", s.warning, s.information, s.hint),
+        );
         let _ = writeln!(
             md,
-            "| {name} | {} | {} ({baseline}) | {} | {} | {sync} | {:.0} s | {} |",
+            "| {name} | {} | {counts} | {others} | {sync} | {:.0} s | {} |",
             row.status.label(),
-            a.counted,
-            a.added,
-            a.fixed,
             a.duration_secs,
             memory(a.peak_rss_bytes).unwrap_or_default(),
         );
@@ -468,8 +510,8 @@ fn details(md: &mut String, row: &Row<'_>) {
     let Some(a) = row.artifact else {
         let _ = writeln!(
             md,
-            "The project's job wrote no artifact: its download or sync failed, or the job timed \
-             out or was cancelled. Read its job log.\n"
+            "The project's job wrote no artifact: it failed before the check, or it timed out or \
+             was cancelled. Read its job log.\n"
         );
         return;
     };
@@ -499,6 +541,13 @@ fn details(md: &mut String, row: &Row<'_>) {
             }
         };
         let _ = writeln!(md, "{effect}:\n\n{}\n", fence(error));
+    }
+    if a.model_incomplete && a.failed_builds.is_empty() && a.unresolved_builds.is_empty() {
+        let _ = writeln!(
+            md,
+            "The project's model is incomplete: some compilation lacks part of its classpath or \
+             its generated sources.\n"
+        );
     }
     if !a.failed_builds.is_empty() {
         let _ = writeln!(

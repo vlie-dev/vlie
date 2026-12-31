@@ -1,8 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::super::graph::tests::sample_graph;
+use std::path::PathBuf;
+
+use anyhow::Context as _;
+
+use super::super::graph::tests::{package, sample_graph};
 use super::*;
+use crate::workspace::workspace_root;
 
 #[test]
 fn maps_parser_edit_to_syntax_themes_without_full_diagnostics() {
@@ -141,14 +146,14 @@ fn a_lock_file_edit_tests_everything_except_in_the_fast_tier() {
     assert!(!fast.run_layers);
 
     let mut scope = ChangeScope::classify(&graph, files(), true);
-    scope.widen_for_dependencies(&graph);
+    scope.widen(&graph);
     assert!(scope.run_all_crates);
     assert!(scope.run_all_diagnostics);
     assert!(scope.run_layers);
     assert_eq!(scope.affected_crates, graph.all_packages);
 
     let mut other = ChangeScope::classify(&graph, vec!["src/main.rs".to_owned()], true);
-    other.widen_for_dependencies(&graph);
+    other.widen(&graph);
     assert!(!other.run_all_crates);
 }
 
@@ -278,7 +283,7 @@ fn a_tool_or_a_workflow_runs_the_xtask_tests() {
         "tools/verify-windows-release.ps1",
         "install.sh",
         "mise.toml",
-        "editors/helix/mise.lock",
+        "editors/emacs/mise.lock",
         "tests/toolchains/gold/mise.toml",
     ] {
         let scope = classify(&[path]);
@@ -287,7 +292,7 @@ fn a_tool_or_a_workflow_runs_the_xtask_tests() {
         assert_eq!(scope.changed_crates, expected, "{path}");
         assert_eq!(scope.affected_crates, expected, "{path}");
     }
-    for path in ["guide/src/SUMMARY.md", "crates/vlie-lsp/src/server.rs"] {
+    for path in ["guide/src/index.md", "crates/vlie-lsp/src/server.rs"] {
         assert!(!classify(&[path]).run_tooling, "{path}");
     }
 }
@@ -364,4 +369,313 @@ fn without_git_every_check_runs() {
     assert!(scope.run_rust && scope.run_tooling && scope.run_deny);
     assert!(scope.run_grammars && scope.run_guide && scope.run_all_crates);
     assert_eq!(scope.editors.len(), Editor::ALL.len());
+}
+
+/// Files that the Rust sources name and no test reads from the checkout: a
+/// test writes one of its own under the name, or only compares the path.
+const NAMED_NOT_READ: [&str; 5] = [
+    "CHANGELOG.md",
+    "README.md",
+    "editors/sublime/plugin.py",
+    "editors/sublime/test/test_client.py",
+    "grammars/NOTICE",
+];
+
+/// The files of the repository that a string literal in its Rust sources
+/// names, among those that are no part of the workspace. The sources that sort
+/// paths are left out: they name what they don't read.
+fn named_by_rust_sources(root: &Path) -> Result<BTreeSet<String>> {
+    let pattern = r#""(?:\.\./)*((?:editors|guide|grammars|\.github)/[^"\s\\{}]+|[A-Z_]+\.md)""#;
+    let literal = regex::Regex::new(pattern)?;
+    let mut pending: Vec<PathBuf> = ["build.rs", "crates", "src", "tests/it"]
+        .iter()
+        .map(|start| root.join(start))
+        .collect();
+    let sorting = ["verify", "ci/select.rs", "contribution"]
+        .map(|path| root.join("crates/vlie-xtask/src").join(path));
+    let mut named = BTreeSet::new();
+    while let Some(path) = pending.pop() {
+        if sorting.contains(&path) {
+            continue;
+        }
+        if path.is_dir() {
+            for entry in std::fs::read_dir(&path)? {
+                pending.push(entry?.path());
+            }
+        } else if path.extension().is_some_and(|kind| kind == "rs") {
+            let source = std::fs::read_to_string(&path)?;
+            for found in literal.captures_iter(&source) {
+                if root.join(&found[1]).is_file() {
+                    named.insert(found[1].to_owned());
+                }
+            }
+        }
+    }
+    Ok(named)
+}
+
+/// A change of only these paths runs no Rust check, in the merge queue either,
+/// so [`test_readers`] has to name the tests that read one.
+#[test]
+fn a_change_to_a_file_the_rust_tests_read_runs_them() -> Result<()> {
+    let root = workspace_root()?;
+    let mut files = named_by_rust_sources(&root)?;
+    for file in NAMED_NOT_READ {
+        assert!(files.remove(file), "no Rust source names {file}");
+        assert!(!classify(&[file]).run_tooling, "{file}");
+    }
+
+    // Paths that the tests put together: the legend test's below `editors/`,
+    // and those that the guide and Zed checks build from a directory's name.
+    let legend = root.join("crates/vlie-service/tests/it/editor_legend.rs");
+    let legend = std::fs::read_to_string(legend)?;
+    let client_file = regex::Regex::new(r#"(?:read|json)\("([^"]+)"\)|format!\("(zed/[^"]+)"\)"#)?;
+    for found in client_file.captures_iter(&legend) {
+        let file = found.get(1).or_else(|| found.get(2)).context("a path")?;
+        for language in ["java", "kotlin"] {
+            let file = file.as_str().replace("{language}", language);
+            let file = format!("editors/{file}");
+            assert!(test_readers(&file).contains(&"vlie-service"), "{file}");
+            files.insert(file);
+        }
+    }
+    for entry in std::fs::read_dir(root.join("editors"))? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            let client = entry.file_name().to_string_lossy().into_owned();
+            files.insert(format!("editors/{client}/README.md"));
+            files.insert(format!("guide/src/editors/{client}.md"));
+        }
+    }
+    for entry in std::fs::read_dir(root.join("editors/zed/languages"))? {
+        let language = entry?.file_name().to_string_lossy().into_owned();
+        files.insert(format!("editors/zed/languages/{language}/tasks.json"));
+    }
+    assert!(files.len() > 40, "{files:?}");
+
+    let skipped: Vec<_> = files
+        .iter()
+        .filter(|file| !classify(&[file]).run_tooling)
+        .collect();
+    assert!(skipped.is_empty(), "{skipped:#?}");
+    for file in &files {
+        assert!(root.join(file).is_file(), "{file}");
+    }
+    for unread in ["guide/src/index.md", "editors/vscode/src/extension.ts"] {
+        assert!(root.join(unread).is_file(), "{unread}");
+        assert!(!classify(&[unread]).run_tooling, "{unread}");
+    }
+    Ok(())
+}
+
+/// A repository whose crates read files that Cargo doesn't know of.
+fn reading_repository() -> (tempfile::TempDir, WorkspaceGraph) {
+    let root = tempfile::tempdir().expect("a scratch directory");
+    for (path, text) in [
+        (
+            "crates/vlie-starlark/src/lib.rs",
+            r#"const A: &str = include_str!("../../../extensions/lombok/lombok.star");"#,
+        ),
+        (
+            "crates/vlie-formatter/tests/it/formatting.rs",
+            r#"const A: &str = include_str!("../../../vlie-service/tests/sweep/Shapes.java");"#,
+        ),
+        (
+            "crates/vlie-lsp/src/library.rs",
+            r#"fn a() { env!("CARGO_MANIFEST_DIR").join("../vlie-stubs/tests/fixtures") }"#,
+        ),
+        (
+            "crates/vlie-config/src/lib.rs",
+            r#"fn a(name: &str) { root.join(format!("samples/acceptance/{name}.java")) }"#,
+        ),
+        (
+            "crates/vlie-workspace/src/lib.rs",
+            r#"fn a() { (concat!(env!("DIR"), "/../../wit/a.wit"), "README.md") }"#,
+        ),
+        (
+            "crates/vlie-xtask/tests/it/notices.rs",
+            r#"fn a() { (root.join("about.toml"), root.join("assets").join("logo.svg")) }"#,
+        ),
+        (
+            "tests/it/cli.rs",
+            r#"const A: &str = include_str!("../fixtures/p/Use.kt");"#,
+        ),
+    ] {
+        let path = root.path().join(path);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
+        std::fs::write(path, text).expect("a source file");
+    }
+    let graph = WorkspaceGraph::new(vec![
+        package("vlie", &[]),
+        package("vlie-config", &[]),
+        package("vlie-formatter", &["vlie-config"]),
+        package("vlie-lsp", &["vlie-starlark"]),
+        package("vlie-service", &["vlie-lsp"]),
+        package("vlie-starlark", &[]),
+        package("vlie-stubs", &[]),
+        package("vlie-workspace", &[]),
+        package("vlie-xtask", &[]),
+    ]);
+    let graph = graph.with_inputs(root.path()).expect("the sources");
+    (root, graph)
+}
+
+/// The crates whose tests a change to `path` alone runs.
+fn tested(graph: &WorkspaceGraph, tier: Tier, path: &str) -> Vec<String> {
+    let mut scope = ChangeScope::classify(graph, vec![path.to_owned()], true);
+    if tier != Tier::Fast {
+        scope.widen(graph);
+    }
+    scope.test_crates(tier).into_iter().collect()
+}
+
+/// A crate's own tests, not only its dependents, read another crate's files
+/// and files no crate owns.
+#[test]
+fn a_change_tests_the_crates_whose_sources_name_the_file() {
+    let (_root, graph) = reading_repository();
+    for (path, fast, commit) in [
+        (
+            "extensions/lombok/lombok.star",
+            vec!["vlie-starlark"],
+            vec!["vlie-lsp", "vlie-service", "vlie-starlark"],
+        ),
+        (
+            "crates/vlie-service/tests/sweep/Shapes.java",
+            vec!["vlie-formatter", "vlie-service"],
+            vec!["vlie-formatter", "vlie-service"],
+        ),
+        // A directory is named: the commit tier runs its readers too. Test
+        // data goes into no build, so what depends on them stays the same.
+        (
+            "crates/vlie-stubs/tests/fixtures/iface/I.class",
+            vec!["vlie-stubs"],
+            vec!["vlie-lsp", "vlie-stubs"],
+        ),
+        // What goes into a build changes the crates that depend on it.
+        (
+            "samples/acceptance/Main.java",
+            vec![],
+            vec!["vlie-config", "vlie-formatter"],
+        ),
+        ("wit/a.wit", vec!["vlie-workspace"], vec!["vlie-workspace"]),
+        // Only a check of the repository means its root by a bare name.
+        ("about.toml", vec![], vec!["vlie-xtask"]),
+        ("assets/icons/a.svg", vec![], vec!["vlie-xtask"]),
+        ("README.md", vec![], vec![]),
+    ] {
+        assert_eq!(tested(&graph, Tier::Fast, path), fast, "{path}");
+        assert_eq!(tested(&graph, Tier::Commit, path), commit, "{path}");
+    }
+}
+
+/// A crate that renders golds can change any of them when a file it is built
+/// from does, and none when test data of another crate does.
+#[test]
+fn a_directory_a_gold_crate_is_built_from_runs_every_gold() {
+    let (_root, mut graph) = reading_repository();
+    graph.gold_crates = ["vlie-config", "vlie-lsp"].map(str::to_owned).into();
+    for (path, golds) in [
+        ("samples/acceptance/Main.java", true),
+        ("crates/vlie-stubs/tests/fixtures/iface/I.class", false),
+        ("assets/icons/a.svg", false),
+    ] {
+        let mut scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
+        scope.changed_crates.clear();
+        scope.run_all_diagnostics = false;
+        scope.run_layers = false;
+        scope.widen(&graph);
+        assert_eq!(scope.run_all_diagnostics, golds, "{path}");
+        assert_eq!(scope.run_layers, golds, "{path}");
+    }
+}
+
+/// Files of this repository that only tests of another crate read.
+#[test]
+fn the_readers_of_the_checkouts_own_files_are_tested() -> Result<()> {
+    let root = workspace_root()?;
+    let graph = WorkspaceGraph::load(&root)?.with_inputs(&root)?;
+    for (path, reader) in [
+        ("build.rs", "vlie"),
+        ("extensions/lombok/lombok.star", "vlie-starlark"),
+        ("install.sh", "vlie-xtask"),
+        (
+            "tests/layers/types/kotlin/ImplicitPropertyTypes.kt",
+            "vlie-service",
+        ),
+        ("tools/vlie-capture/VlieCapture.java", "vlie-project"),
+        ("editors/emacs/vlie.el", "vlie-service"),
+    ] {
+        assert!(root.join(path).is_file(), "{path}");
+        let tested = tested(&graph, Tier::Commit, path);
+        assert!(
+            tested.iter().any(|krate| krate == reader),
+            "{path}: {tested:?}"
+        );
+    }
+    assert!(graph.testsuite_tests.iter().any(|test| test == "meta"));
+    Ok(())
+}
+
+#[test]
+fn the_root_packages_files_test_it_and_the_engine() {
+    let (_root, graph) = reading_repository();
+    for path in [
+        "build.rs",
+        "src/cli.rs",
+        "tests/it/cli.rs",
+        "tests/fixtures/p/Use.kt",
+    ] {
+        assert_eq!(
+            tested(&graph, Tier::Fast, path),
+            ["vlie", "vlied"],
+            "{path}"
+        );
+    }
+}
+
+/// The gold runners and the rest of the suite have steps of their own, so a
+/// crate they link has to select those.
+#[test]
+fn the_commit_tier_runs_the_suite_over_every_crate_it_links() {
+    // Only a test of `vlie-gold` uses `vlie-test-support`, and so no gold.
+    let mut gold = package("vlie-gold", &["vlie-stubs"]);
+    gold.dependencies.push("vlie-test-support".to_owned());
+    let graph = WorkspaceGraph::new(vec![
+        package("vlie-store", &[]),
+        package("vlie-stubs", &["vlie-store"]),
+        gold,
+        package("vlie-service", &[]),
+        package(TESTSUITE, &["vlie-gold", "vlie-service"]),
+        package("vlie-ipc", &[]),
+        package("vlie-test-support", &[]),
+    ]);
+    for (krate, suite, gold) in [
+        ("vlie-store", true, true),
+        ("vlie-stubs", true, true),
+        ("vlie-service", true, false),
+        ("vlie-test-support", true, false),
+        ("vlie-ipc", false, false),
+    ] {
+        let path = format!("crates/{krate}/src/lib.rs");
+        let mut scope = ChangeScope::classify(&graph, vec![path], true);
+        scope.widen(&graph);
+        assert_eq!(scope.run_meta_testsuite, suite, "{krate}");
+        assert_eq!(scope.run_layers, gold, "{krate}");
+        assert_eq!(scope.run_all_diagnostics, gold, "{krate}");
+    }
+}
+
+#[test]
+fn a_change_to_generated_code_checks_it() {
+    for path in [
+        "crates/vlie-parser/src/grammar/java.ungram",
+        // One that no target names yet.
+        "crates/vlie-parser/src/grammar/groovy.ungram",
+        "crates/vlie-parser/src/ast/kotlin/generated.rs",
+        "crates/vlie-common/src/syntax_kind/mod.rs",
+        "crates/vlie-xtask/src/codegen/emit.rs",
+    ] {
+        assert!(classify(&[path]).run_codegen, "{path}");
+    }
 }

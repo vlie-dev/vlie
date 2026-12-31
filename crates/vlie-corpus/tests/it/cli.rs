@@ -344,3 +344,30 @@ fn detached_child_records_error_at_entry_point() {
     assert!(stderr.contains("no corpus project"), "{stderr}");
     assert_eq!(stderr.lines().last(), Some("check-corpus exit: 1"));
 }
+
+/// A project of another language than the one asked for exists, and the error
+/// says which corpus holds it.
+#[test]
+fn check_corpus_names_the_language_of_a_project_the_filter_left_out() {
+    let output = Command::new(vlie_corpus_bin())
+        .args(["check-corpus", "--list", "--project", "guava"])
+        .args(["--language", "kotlin"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("guava is a java project"), "{stderr}");
+}
+
+/// A determinism check writes no baseline, so asking for both is a usage
+/// error and not an update that silently never happened.
+#[test]
+fn check_corpus_refuses_an_update_with_a_determinism_check() {
+    let output = Command::new(vlie_corpus_bin())
+        .args(["check-corpus", "--project", "no-such-project"])
+        .args(["--update-baseline", "--verify-determinism"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+}

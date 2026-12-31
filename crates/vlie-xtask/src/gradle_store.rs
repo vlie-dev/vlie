@@ -20,7 +20,11 @@ const CONFIG_RS_PATH: &str = "crates/vlie-project/src/sync/config.rs";
 
 /// Versioned cache subdirectories inside `caches/<gradle-version>/` that are
 /// path-independent and reused across separate `GRADLE_USER_HOME` directories.
-const REUSABLE_VERSIONED_CACHES: &[&str] = &["groovy-dsl", "generated-gradle-jars", "kotlin-dsl"];
+const REUSABLE_VERSIONED_CACHES: &[&str] =
+    &[COMPILED_SCRIPTS, "generated-gradle-jars", "kotlin-dsl"];
+
+/// The cache that holds the compiled init script.
+const COMPILED_SCRIPTS: &str = "groovy-dsl";
 
 /// Marker file written at the root of a prepared Gradle test store so later
 /// runs can safely replace an existing store without touching unrelated paths.
@@ -149,15 +153,11 @@ fn parse_project_config_version(path: &Path) -> Result<u32> {
 /// `NativeLibraryLocator` reads their `true` flag to reuse unpacked native
 /// libraries instead of extracting them again. Lock files and `gc.properties`
 /// are stripped only under `caches/`.
+///
+/// Fails, and writes nothing, when Gradle compiled no script, because a store
+/// without the compiled init script saves the tests nothing.
 fn extract_reusable_store(raw_home: &Path, dest: &Path) -> Result<()> {
-    fs::create_dir_all(dest)?;
-    fs::write(dest.join(STORE_MARKER), b"vlie-gradle-test-store\n")?;
-
-    let native_src = raw_home.join("native");
-    if native_src.is_dir() {
-        copy_tree(&native_src, &dest.join("native"), false)?;
-    }
-
+    let mut caches = Vec::new();
     let caches_src = raw_home.join("caches");
     if caches_src.is_dir() {
         for entry in fs::read_dir(&caches_src)? {
@@ -165,15 +165,30 @@ fn extract_reusable_store(raw_home: &Path, dest: &Path) -> Result<()> {
             if !entry.file_type()?.is_dir() {
                 continue;
             }
-            let version_dir = entry.path();
-            for subdir in REUSABLE_VERSIONED_CACHES {
-                let src = version_dir.join(subdir);
+            for &subdir in REUSABLE_VERSIONED_CACHES {
+                let src = entry.path().join(subdir);
                 if src.is_dir() {
                     let dst = dest.join("caches").join(entry.file_name()).join(subdir);
-                    copy_tree(&src, &dst, true)?;
+                    caches.push((subdir, src, dst));
                 }
             }
         }
+    }
+    if !caches
+        .iter()
+        .any(|(subdir, ..)| *subdir == COMPILED_SCRIPTS)
+    {
+        bail!("Gradle left no compiled init script (caches/<version>/{COMPILED_SCRIPTS})");
+    }
+
+    fs::create_dir_all(dest)?;
+    fs::write(dest.join(STORE_MARKER), b"vlie-gradle-test-store\n")?;
+    let native_src = raw_home.join("native");
+    if native_src.is_dir() {
+        copy_tree(&native_src, &dest.join("native"), false)?;
+    }
+    for (_, src, dst) in caches {
+        copy_tree(&src, &dst, true)?;
     }
     Ok(())
 }
@@ -195,9 +210,12 @@ fn copy_tree(src: &Path, dst: &Path, strip_cache_metadata: bool) -> Result<()> {
             let name = entry.file_name();
             if file_type.is_dir() {
                 stack.push((entry.path(), dst_dir.join(name)));
-            } else if file_type.is_file()
-                && (!strip_cache_metadata || !should_skip_cache_file(&name))
-            {
+            } else if !file_type.is_file() {
+                bail!(
+                    "{} is neither a file nor a directory, and the store would lack it",
+                    entry.path().display()
+                );
+            } else if !strip_cache_metadata || !should_skip_cache_file(&name) {
                 fs::copy(entry.path(), dst_dir.join(name))?;
             }
         }
@@ -340,6 +358,31 @@ mod tests {
 
         // Restore write permissions so tempfile cleanup succeeds cleanly.
         make_tree_writable(&out).expect("writable");
+    }
+
+    #[test]
+    fn a_gradle_run_that_compiled_no_init_script_gives_no_store() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let raw = dir.path().join("raw");
+        let out = dir.path().join("store");
+        fs::create_dir_all(raw.join("native/0.2.8")).expect("mkdir");
+        fs::create_dir_all(raw.join("caches/9.9.3/fileHashes")).expect("mkdir");
+        let error = extract_reusable_store(&raw, &out).expect_err("nothing to reuse");
+        assert!(error.to_string().contains("groovy-dsl"), "{error}");
+        assert!(!out.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_entry_the_copy_would_leave_out_is_an_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let native = dir.path().join("raw/native/0.2.8");
+        fs::create_dir_all(&native).expect("mkdir");
+        fs::write(native.join("libgradle.so"), b"so").expect("write");
+        std::os::unix::fs::symlink("libgradle.so", native.join("link.so")).expect("link");
+        let error = copy_tree(&dir.path().join("raw"), &dir.path().join("out"), false)
+            .expect_err("a store without the entry must not pass as complete");
+        assert!(error.to_string().contains("link.so"), "{error}");
     }
 
     #[test]

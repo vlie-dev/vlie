@@ -21,6 +21,9 @@ use crate::verify::graph::WorkspaceGraph;
 use crate::verify::scope::{ChangeScope, Editor};
 use crate::workspace::workspace_root;
 
+/// The name of the job of `ci.yml` that the merge queue requires.
+const REQUIRED_JOB: &str = "CI";
+
 #[derive(Args)]
 pub(crate) struct SelectArgs {
     /// The event that started the run.
@@ -227,24 +230,46 @@ fn git(root: &Path, arguments: &[&str]) -> Result<String> {
 
 /// The page of the merge queue's run that passed `commit`, if GitHub can tell.
 fn queue_run(commit: &str) -> Option<String> {
-    let endpoint = format!(
-        "actions/workflows/ci.yml/runs?event=merge_group&status=success&head_sha={commit}&per_page=10"
-    );
-    let runs = GitHub::from_env().and_then(|github| github.get(&endpoint));
-    match runs {
-        Ok(runs) => passed_run(&runs, commit),
-        Err(error) => {
-            println!("::warning::the merge queue run is unknown: {error:#}");
-            None
-        }
-    }
+    let found = GitHub::from_env().and_then(|github| {
+        let endpoint = format!(
+            "actions/workflows/ci.yml/runs?event=merge_group&head_sha={commit}&per_page=100"
+        );
+        let runs = github.list(&endpoint, Some("workflow_runs"))?;
+        passed_run(&runs, commit, |id| {
+            github.list(
+                &format!("actions/runs/{id}/jobs?per_page=100"),
+                Some("jobs"),
+            )
+        })
+    });
+    found.unwrap_or_else(|error| {
+        println!("::warning::the merge queue run is unknown: {error:#}");
+        None
+    })
 }
 
-fn passed_run(runs: &Value, commit: &str) -> Option<String> {
-    let run = runs["workflow_runs"].as_array()?.iter().find(|run| {
-        run["head_sha"] == commit && run["event"] == "merge_group" && run["conclusion"] == "success"
-    })?;
-    Some(run["html_url"].as_str()?.to_owned())
+/// The page of the run of the queue whose required job passed `commit`. The
+/// queue merges when that job does, while the run's report is still being
+/// written, so the run itself has no conclusion yet.
+fn passed_run(
+    runs: &[Value],
+    commit: &str,
+    jobs: impl Fn(u64) -> Result<Vec<Value>>,
+) -> Result<Option<String>> {
+    for run in runs {
+        if run["head_sha"] != commit || run["event"] != "merge_group" {
+            continue;
+        }
+        let id = run["id"].as_u64().context("a run without an ID")?;
+        let passed = jobs(id)?
+            .iter()
+            .any(|job| job["name"] == REQUIRED_JOB && job["conclusion"] == "success");
+        if passed {
+            let page = run["html_url"].as_str().context("a run without a page")?;
+            return Ok(Some(page.to_owned()));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -357,23 +382,47 @@ mod tests {
 
     #[test]
     fn only_a_passed_run_of_the_queue_verifies_a_push() {
-        let run = |event: &str, conclusion: &str, commit: &str| {
-            json!({"workflow_runs": [{
-                "event": event, "conclusion": conclusion, "head_sha": commit, "html_url": "page",
-            }]})
+        let passed = |event: &str, commit: &str, job: &str, conclusion: Value| {
+            let run = json!({"id": 7, "event": event, "head_sha": commit, "html_url": "page"});
+            passed_run(&[run], "a", |id| {
+                assert_eq!(id, 7);
+                Ok(vec![
+                    json!({"name": "Report", "conclusion": null}),
+                    json!({"name": job, "conclusion": conclusion}),
+                ])
+            })
+            .expect("a complete answer")
         };
+        // The report of the run is still being written.
         assert_eq!(
-            passed_run(&run("merge_group", "success", "a"), "a").as_deref(),
+            passed("merge_group", "a", "CI", json!("success")).as_deref(),
             Some("page")
         );
-        for runs in [
-            run("merge_group", "failure", "a"),
-            run("pull_request", "success", "a"),
-            run("merge_group", "success", "b"),
-            json!({"workflow_runs": []}),
-            json!({}),
+        for (event, commit, job, conclusion) in [
+            ("merge_group", "a", "CI", json!("failure")),
+            ("merge_group", "a", "CI", json!(null)),
+            ("merge_group", "a", "Policies", json!("success")),
+            ("pull_request", "a", "CI", json!("success")),
+            ("merge_group", "b", "CI", json!("success")),
         ] {
-            assert_eq!(passed_run(&runs, "a"), None);
+            assert_eq!(passed(event, commit, job, conclusion), None);
         }
+        let none = passed_run(&[], "a", |_| panic!("no run to ask about"));
+        assert_eq!(none.expect("an answer"), None);
+    }
+
+    /// The queue's run is recognized by the name that `ci.yml` gives the job.
+    #[test]
+    fn the_required_job_is_named_as_in_the_workflow() {
+        let root = workspace_root().expect("the workspace");
+        let workflow = std::fs::read_to_string(root.join(".github/workflows/ci.yml"))
+            .expect("the CI workflow");
+        let workflow: Value = oneyaml::from_str(&workflow).expect("a workflow");
+        // The run of a text edit has another name, and checks nothing.
+        let name = workflow["jobs"]["ci"]["name"].as_str().expect("a name");
+        assert!(
+            name.ends_with(&format!("|| '{REQUIRED_JOB}' }}}}")),
+            "{name}"
+        );
     }
 }

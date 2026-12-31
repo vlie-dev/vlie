@@ -78,24 +78,30 @@ fn package_archive(
     fs::write(root.join("NOTICE"), "upstream attribution\n")?;
 
     let metadata = json!({
-        "workspace_members": [],
-        "packages": [{
-            "id": "fixture",
-            "name": "fixture",
-            "version": "1.0.0",
-            "source": "registry+https://github.com/rust-lang/crates.io-index",
-            "manifest_path": root.join("Cargo.toml").to_string_lossy(),
-        }]
+        "workspace_members": ["vlie", "vlied"],
+        "packages": [
+            {"id": "vlie", "name": "vlie", "version": "1.2.3"},
+            {"id": "vlied", "name": "vlied", "version": "1.2.3"},
+            {
+                "id": "fixture",
+                "name": "fixture",
+                "version": "1.0.0",
+                "source": "registry+https://github.com/rust-lang/crates.io-index",
+                "manifest_path": root.join("Cargo.toml").to_string_lossy(),
+            },
+        ]
     });
     let sbom_metadata = json!({
         "packages": [
             {"id": "vlie", "name": "vlie", "version": "1.2.3", "source": Value::Null},
             {"id": "vlied", "name": "vlied", "version": "1.2.3", "source": Value::Null},
+            {"id": "fixture", "name": "fixture", "version": "1.0.0", "source": Value::Null},
         ],
         "resolve": {
             "nodes": [
                 {"id": "vlie", "deps": []},
-                {"id": "vlied", "deps": []},
+                {"id": "vlied", "deps": [{"pkg": "fixture", "dep_kinds": [{"kind": null}]}]},
+                {"id": "fixture", "deps": []},
             ]
         }
     });
@@ -116,7 +122,7 @@ case "$1" in
     else
       printf '%s\n' "$CARGO_METADATA_FIXTURE"
     fi ;;
-  tree) printf '%s\n' 'fixture v1.0.0' ;;
+  tree) printf '%s\n' 'vlied v1.2.3 (/w)' 'vlie v1.2.3 (/w)' 'fixture v1.0.0' ;;
   *) exit 2 ;;
 esac
 "#,
@@ -154,7 +160,7 @@ esac
         .iter()
         .filter_map(|c| c["name"].as_str())
         .collect();
-    assert_eq!(comp_names, ["vlie", "vlied"]);
+    assert_eq!(comp_names, ["fixture", "vlie", "vlied"]);
 
     let archive_name = files
         .iter()
@@ -224,6 +230,9 @@ fn release_archive_tar_has_executable_binaries_and_license_at_root() -> Result<(
     for name in ["vlie", "vlied"] {
         assert_eq!(pkg.entries[name], name.as_bytes());
         assert_eq!(pkg.modes[name], (0o755, 0, 0));
+    }
+    for name in ["LICENSE", "THIRD-PARTY-NOTICES.txt"] {
+        assert_eq!(pkg.modes[name], (0o644, 0, 0));
     }
     Ok(())
 }

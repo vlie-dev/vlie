@@ -73,13 +73,13 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | **Live**                                                                                                                                                                                                                  |
-| Owning crates | `vlie-gold`, `vlie-testsuite`, `vlie-common` (`fixture.rs`), `vlie-salsa` (`TestDb`), `vlie-oracle` (`verdict.rs`), `vlie-xtask`, `vlie-infer` (`project_gold_tests`), layer crates (`layer_*.rs`), `vlie-fuzz` (`fuzz/`) |
+| Field         | Value                                                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | **Live**                                                                                                                                                |
+| Owning crates | `vlie-gold`, `vlie-testsuite`, `vlie-common` (`fixture.rs`), `vlie-salsa` (`TestDb`), `vlie-oracle` (`verdict.rs`), `vlie-xtask`, `vlie-fuzz` (`fuzz/`) |
 
 The core harness — `GoldWriter`, inline annotations, `//!` fixture
-headers, incremental `edit::` verification, per-layer test targets, Java
+headers, incremental `edit::` verification, layer trees, Java
 release-pinned javac recorded-verdict capture and staleness checks, Java
 condition/counterpart coverage tests, CI job separation, pinned
 `$KOTLIN_STDLIB` in CI, reader property tests, and fuzz targets — is
@@ -117,7 +117,10 @@ helpers in `vlie-gold` (`REQ-8942`, `REQ-8084`). The diagnostics,
 pipeline, and layer runners compare the verbatim sidecar text before
 delegating ordinary mismatches to `expect_test`. This preserves CRLF
 inside fixture source and detects a line-ending-only difference that
-`expect_test` would normalize (`REQ-9406`).
+`expect_test` would normalize (`REQ-9406`). Only a gold that holds the
+rendered text to the byte passes: a missing, empty or truncated one, one
+with text after its last section and one that isn't UTF-8 all fail, and
+a missing or unreadable gold is named as that.
 
 | Suite                        | Fixture root                          | Sidecar                  | Runner                                       |
 | ---------------------------- | ------------------------------------- | ------------------------ | -------------------------------------------- |
@@ -149,13 +152,14 @@ All eight layer trees (`lexer`, `cst`, `items`, `hir`, `resolve`,
 binary in `vlie-testsuite` (`cargo test --workspace --test layers`,
 filtering by `<dump>::`). The trials share discovery and platform
 indexes while each fixture keeps its own database. The trial of a
-`.java` fixture under `tests/diagnostics/java/` in the `diagnostics`
-binary also checks that the Java reachability walk and the control-flow
-graph agree (SPC-0620), on the database that holds the fixture's
-analysis. Always spell gold commands with `--workspace` so every target
-shares the unified workspace feature set without compiling a second
-dependency tree. Use `VLIE_GOLD_EDITS=full|sample|stated|none` (default
-`full`) to scope `edit::` trials during local iteration.
+diagnostics fixture in the `diagnostics` binary also checks that the
+control-flow stages agree and, for a `.java` one, that the JLS 14.22
+reachability walk agrees with the control-flow graph (SPC-0620), on the
+database that holds the fixture's analysis. Always spell gold commands
+with `--workspace` so every target shares the unified workspace feature
+set without compiling a second dependency tree. Use
+`VLIE_GOLD_EDITS=full|sample|stated|none` (default `full`) to scope
+`edit::` trials during local iteration.
 
 `cargo xtask verify --fast`, like the CI of a pull request, runs a part
 of the diagnostics and pipeline trials and names it in the file
@@ -166,7 +170,10 @@ name, the themes of the changed modules, and, when a crate that all
 diagnostics rest on changed, a fixed sample of every theme and all of
 `tests/pipeline/`. Paths in `VLIE_VERIFY_GOLD_EXTRA`, one on each line,
 run too, so a fixture that failed in CI is checked before the next
-attempt. The merge queue runs every trial.
+attempt. A name in the file that is no fixture fails the run, which
+names it, and so does a file that lists none. `cargo xtask` lists only
+fixtures that exist, so a deleted one is never named. The merge queue
+runs every trial.
 
 `crates/vlie-testsuite/tests/diagnostics.rs` is a custom `libtest_mimic`
 harness (`harness = false`) that walks `tests/diagnostics/` and
@@ -258,8 +265,9 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   `confined_discovery.rs` in `vlie-project`); the test that sets the
   memory purge hook (`scheduler.rs` in `vlie-common`); and the test with
   the server's global allocator (`scale.rs` in `vlie-service`). The
-  local verifier runs the `meta`, `counts`, `disabled_checks`, and
-  `folder_diagnostics` binaries together in its applicable meta step.
+  local verifier runs every test binary of the suite besides the two
+  runners together in its meta step, which applies whenever a changed
+  crate or file affects the suite.
 - **Configuration root of a test process:** Every test executable links
   `vlie-test-support`, which the C runtime calls before `main`. It makes
   an empty directory that only the user can open, points
@@ -334,7 +342,9 @@ crates or fixtures is kept by hand.
   cached, and a limit of 2 GiB. Only `main` saves the cache, and every
   run restores the one of the toolchain and the commit, or the newest of
   the toolchain. A push to `main` that the merge queue has verified, and
-  that changes Rust, fills the cache and runs no test. The summary of
+  that changes Rust, fills the cache and runs no test. The queue has
+  verified a commit when the required job `CI` of its run passed: the
+  report of that run may still be missing or have failed. The summary of
   the job shows the hits, the misses and the calls that can't be cached.
   Linux x64 links with `rust-lld`, the toolchain's default.
 - **Archives** — each crate with a job has a nextest archive of its own,
@@ -425,7 +435,10 @@ and `## VisibleNames (Type)` are appended. The `VisibleNames` sections
 list the names visible at the `test` method's root scope less those
 declared in a class file or modeled as a Kotlin builtin (types, and
 members of such types), because which library declarations a file sees
-depends on the JDK and Kotlin standard library the machine has.
+depends on the JDK and Kotlin standard library the machine has. For the
+same reason `## FileImportMap` and `## Resolution` show the index of a
+member in its owner only for an owner declared in source, and
+`<classpath>` for any other.
 
 `check_pipeline_fixture` computes `vlie_analysis::all_diagnostics`
 before calling `.infer` so Salsa cycle-head evaluation matches
@@ -444,16 +457,16 @@ crate-local loader or database setup (`REQ-9407`, `REQ-9418`,
 `REQ-9421`). Sidecars are named `<Name>.<lang>.<dump>.gold` and hold
 `## Source` followed by that layer's dump alone:
 
-| Layer      | Exercised crate | Trial prefix (`<dump>::`) | Dump suffix (`<dump>`) | Rendered content                                                                                                                                                                                            |
-| ---------- | --------------- | ------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lexer`    | `vlie-parser`   | `lexer::`                 | `lexer`                | Token stream per embedded file and lexical diagnostics when present                                                                                                                                         |
-| `cst`      | `vlie-parser`   | `cst::`                   | `cst`                  | Full-parse green/red CST per embedded file by default                                                                                                                                                       |
-| `items`    | `vlie-def`      | `items::`                 | `items`                | `ItemTree` debug dump per embedded file                                                                                                                                                                     |
-| `items`    | `vlie-hir`      | `hir::`                   | `hir`                  | Lowered `## HIR` and `## Scopes` of the primary file                                                                                                                                                        |
-| `resolve`  | `vlie-resolve`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, `VisibleNames`, and (for Kotlin files declaring typealiases) `TypeAliases` with bounded DAG rendering                                                                        |
-| `types`    | `vlie-infer`    | `types::`                 | `types`                | Inferred expression types per function                                                                                                                                                                      |
-| `flow`     | `vlie-cfg`      | `flow::`                  | `flow`                 | Control-flow graph per function, as `Cfg::display` prints it: a Java graph from `vlie_cfg::cfg`, a Kotlin one from the Kotlin builder the flow diagnostics run (`FlowBody::graph`), its dead edges included |
-| `semantic` | `vlie-analysis` | `semantic::`              | `semantic`             | `semantic_diagnostics` output, then per file the `file_references` uses and any `source_class_notes`                                                                                                        |
+| Layer      | Exercised crate | Trial prefix (`<dump>::`) | Dump suffix (`<dump>`) | Rendered content                                                                                                                                                                                        |
+| ---------- | --------------- | ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lexer`    | `vlie-parser`   | `lexer::`                 | `lexer`                | Token stream per embedded file and lexical diagnostics when present                                                                                                                                     |
+| `cst`      | `vlie-parser`   | `cst::`                   | `cst`                  | Full-parse green/red CST per embedded file by default                                                                                                                                                   |
+| `items`    | `vlie-def`      | `items::`                 | `items`                | `ItemTree` debug dump per embedded file                                                                                                                                                                 |
+| `items`    | `vlie-hir`      | `hir::`                   | `hir`                  | Lowered `## HIR` and `## Scopes` of the primary file                                                                                                                                                    |
+| `resolve`  | `vlie-resolve`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, `VisibleNames`, and (for Kotlin files declaring typealiases) `TypeAliases` with bounded DAG rendering                                                                    |
+| `types`    | `vlie-infer`    | `types::`                 | `types`                | Inferred expression types per function                                                                                                                                                                  |
+| `flow`     | `vlie-cfg`      | `flow::`                  | `flow`                 | Per function: edges before types are known (`## Skeleton`), edges the types leave or add (`## Typed flow`), and `vlie_cfg::body_flow_graph` as `Cfg::display` prints it, dead edges included (`## CFG`) |
+| `semantic` | `vlie-analysis` | `semantic::`              | `semantic`             | `semantic_diagnostics` output, then per file the `file_references` uses and any `source_class_notes`                                                                                                    |
 
 Lexer dumps check losslessness and nonempty tokens before rendering. The
 diagnostic section records each lexical diagnostic's code, kind, and
@@ -493,10 +506,15 @@ untouched. The header parser, verdict capture, the verdict hash and
 encoding detection split each line with
 `vlie_common::fixture_header_line`, which trims the key and value, so
 spacing around them does not change what a line means. Unknown keys,
-malformed values, duplicate single-valued keys, or combining `release:`
-with `source:` fail the fixture. Gold regeneration (`UPDATE_EXPECT=1`)
+keys without a value, malformed values, duplicate single-valued keys,
+combining `release:` with `source:`, or a javac `verdict:` whose version
+is no version fail the fixture. Gold regeneration (`UPDATE_EXPECT=1`)
 rewrites only `.gold` sidecars and never edits fixture files
-(`REQ-9405`).
+(`REQ-9405`). It leaves the gold of a diagnostics, pipeline or
+types-layer fixture as it is when one of the fixture's own checks fails
+(`vlie_gold::layer::finish_gold_check`), and the failure says so. An
+expectation, a verdict or a type record is therefore corrected before
+its fixture's gold is regenerated.
 
 | Header key             | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -819,11 +837,15 @@ therefore still fails a recorded fixture.
 
 The named `type_records_full_comparison` trial emits one JSONL report
 row per required fixture, containing the compared and equal site counts,
-the exact differences, and any capture or analysis error. Its optional
-`VLIE_TYPES_MANIFEST` selects an explicit set of source fixtures for a
-renewal check. `VLIE_TYPES_STRICT=1` also fails the trial for a missing,
-stale, invalid or changed tracked observation, using the same snapshot
-agreement check as each individual gold fixture.
+the exact differences, and any capture or analysis error. With
+`VLIE_TYPES_UPDATE_GOLD_HEADER` set, it also copies a renewed
+`//! verdict:` line into the `## Source` of each existing gold and moves
+the byte offsets of a type dump with it. It refuses a gold that differs
+from its fixture in anything else. Its optional `VLIE_TYPES_MANIFEST`
+selects an explicit set of source fixtures for a renewal check.
+`VLIE_TYPES_STRICT=1` also fails the trial for a missing, stale, invalid
+or changed tracked observation, using the same snapshot agreement check
+as each individual gold fixture.
 
 `vlie_gold::compare_with_verdict` (`crates/vlie-gold/src/agreement.rs`)
 compares a recorded verdict with Vlie's diagnostics, each placed in the
@@ -864,7 +886,10 @@ The rules read the syntax tree, the lowered body and the reported
 diagnostics, never a fixture's name. Each withheld error is listed as
 `<key>@<line>:<column> <requirement>` under
 `## Withheld from the javac verdict` in the gold file, so a change that
-withholds another one shows in the gold's diff.
+withholds another one shows in the gold's diff. A requirement withholds
+an error without a position, or one in a Java file that Vlie analyzes.
+An error recorded in another file, such as one under `sourcepath/`, is
+never withheld.
 
 A diagnostic lies on the line its range starts on and on the line of the
 position it records as javac's. It answers the recorded errors of one of
@@ -904,7 +929,11 @@ embedded file comes from its extension (`.java` or `.kt`, defaulting to
 the fixture language). Every fixture loads into a fresh `TestDb`
 (`REQ-9437`), with earlier source files registered as workspace context
 and the last compiled source file designated as primary (`REQ-3607`,
-`REQ-7914`).
+`REQ-7914`). A fixture that embeds two files of one name, or whose files
+of one build module state different dependencies, fails, because the
+verdict command and the harness would compile it differently. A
+dependency on a build module that no file of the fixture belongs to
+fails too, because its edge would be lost without a word.
 
 `GoldWriter::try_new` and `cargo xtask verdict` interpret embedded paths
 consistently:
@@ -915,7 +944,7 @@ consistently:
 | `modulepath/<jar>/...`            | Compiled in `requires` dependency order (`vlie_common::module_path_jars`) into `<jar>.jar` files under the temp dir, cached by their content and the JDK that builds them, and placed on module path (`REQ-6784`, `REQ-9990`).                                                                                                      |
 | `classpath/<jar>/...`             | Compiled into cached `<jar>.jar` files and placed on the unnamed-module classpath only. A `.class` or `.kotlin_module` entry holds its hex-encoded bytes, and `META-INF/MANIFEST.MF` is the JAR manifest. A multi-release JAR is read at `release:`, or without it at the release of the javac its verdict records (27 by default). |
 | `classpath/<name>.jar`            | A JAR spelled as hex-encoded bytes, written unchanged and placed on the unnamed-module classpath. It holds what compiling sources can't produce, such as an entry whose data can't be decompressed. Content that isn't hexadecimal pairs fails the fixture.                                                                         |
-| `classfiles/<path>.class`         | Hex-encoded raw `.class` bytes materialized into a content-hashed directory on the classpath. A directory an earlier run left is checked file by file and each missing or differing class file is written again.                                                                                                                    |
+| `classfiles/<path>.class`         | Hex-encoded raw `.class` bytes materialized into a content-hashed directory on the classpath. A directory an earlier run left is checked file by file and each missing or differing class file is written again. Content that isn't hexadecimal pairs fails the fixture.                                                            |
 | `classfiles/<path>.kotlin_module` | Hex-encoded bytes of a Kotlin module file in the same directory, through which kotlinc finds a library's top-level declarations.                                                                                                                                                                                                    |
 | `patchmodule/<module>/...`        | Passed via `--patch-module <module>=patchmodule/<module>` and recorded as `ModulePlacement::Patch`.                                                                                                                                                                                                                                 |
 | `sourcepath/...`                  | Passed via `-sourcepath` in `verdict` and recorded in `SourcePaths` after compiled files in `GoldWriter`; never analyzed as primary (`REQ-9989`). A module whose `module-options:` name `-sourcepath sourcepath/<dir>` reads that directory in its place.                                                                           |
@@ -937,7 +966,7 @@ consistently:
   `decode_fixture` decodes bytes using the last `-encoding` in
   `//! options:` via `vlie_vfs::SourceEncoding` and attaches undecodable
   byte ranges via `GoldWriter::set_undecodable`. Any fixture containing
-  non-UTF-8 or undecodable bytes must be a single-file fixture with no
+  non-UTF-8 or undecodable bytes must be a single unmarked file with no
   `// ===== after edit` section (because markers and edits are text and
   undecodable offsets index the whole fixture); `cargo xtask verdict`
   writes and compiles raw body bytes directly, and `fixture_source_hash`
@@ -964,7 +993,8 @@ The edit sequence covers:
    `// ===== after edit =====` (primary file) or
    `// ===== after edit: <name> =====` (named embedded file), whose
    before-and-after diagnostics are also rendered in the fixture's
-   `.gold` file (`REQ-9445`).
+   `.gold` file (`REQ-9445`). A marker with any other text fails the
+   fixture.
 2. Inserting a leading newline at the top of the primary file.
 3. In multi-file fixtures, inserting a leading newline at the top of the
    first file.
@@ -990,8 +1020,10 @@ The edit sequence covers:
   runner reports missing kinds, unknown kinds, and missing reasons by
   code. Named `near-miss`, `unknown`, and `configured` conditions
   require an explicit `//! tests:` header in a fixture. Tables without
-  the Kind column retain condition-target coverage (REQ-3435). No fixed
-  fixture count per code applies.
+  the Kind column retain condition-target coverage (REQ-3435), and a
+  dash in their Condition cell lists no condition. A row without a
+  quoted code, or without a quoted condition in such a table, fails the
+  check. No fixed fixture count per code applies.
 - **Crate testing inventory
   (`crates/vlie-testsuite/tests/it/crate_testing_docs.rs`):** Parses the
   `# Testing` table
@@ -1037,6 +1069,17 @@ The edit sequence covers:
 - Class-file reader panic-freedom property tests over arbitrary and
   mutated bytes
   (`crates/vlie-stubs/tests/it/class_reader_properties.rs`).
+- Seeded property tests that damaged input is read or refused without a
+  panic: Kotlin library metadata and archives
+  (`crates/vlie-stubs/tests/it/kotlin_reader_properties.rs`), runtime
+  images (`crates/vlie-stubs/tests/it/jimage.rs`), the configuration,
+  EditorConfig files and the project model
+  (`crates/vlie-project/tests/it/readers.rs`), baselines
+  (`crates/vlie-workspace/src/baseline.rs`), WebAssembly components
+  (`crates/vlie-wasm/src/tests.rs`), daemon messages
+  (`crates/vlie-ipc/src/wire.rs`), MCP lines
+  (`crates/vlie-mcp/tests/it/conformance.rs`), and source encodings
+  (`crates/vlie-vfs/src/encoding.rs`).
 - Exhaustive single-character edit incremental-reparse equivalence tests
   on fixed Java and Kotlin files in `Full` and `Diet` modes
   (`crates/vlie-parser/src/parser/reparse.rs`).
@@ -1055,9 +1098,17 @@ The edit sequence covers:
   Kotlin.
 - **Fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace crate
   `vlie-fuzz` with `libfuzzer-sys` targets for `java_parser`,
-  `kotlin_parser`, `class_reader`, `full_pipeline` (`REQ-9892`), and
-  `extension_manifest`. A developer can run each with
-  `cargo fuzz run <target>` on a nightly toolchain.
+  `kotlin_parser`, `class_reader`, `kotlin_library` (module files,
+  built-ins resources, klib fragments, and multiplatform structure
+  documents), `archive_reader`, `starlark_source`, `project_files`
+  (`.vlie.toml`, `.editorconfig`, and `.vlie/project.json`),
+  `full_pipeline` (`REQ-9892`), and `extension_manifest`. Every target
+  but `extension_manifest` reads its input on a thread with the stack
+  that analysis has. The parser targets parse each input in `Full` and
+  `Diet` mode, as a compilation unit and a module declaration or as a
+  Kotlin file and a script. `full_pipeline` reads its input as a Java
+  file, a Kotlin file, a script, or a module declaration. A developer
+  can run each with `cargo fuzz run <target>` on a nightly toolchain.
 - **Nightly fuzzing (`.github/workflows/fuzz.yml`, `REQ-8935`):**
   `nightly.yml` calls the workflow when `main` has new commits, and it
   can be started by hand. It never runs on a pull request or in the
@@ -1069,26 +1120,28 @@ The edit sequence covers:
   targets. A single allocation is limited to 2,048 MB for every target.
   Fuzzing and corpus minimization run under the same limits. For every
   job, `mise run ci:fuzz-seeds` also collects seed inputs from the
-  checkout: the Java or Kotlin files under `tests/diagnostics/` for the
-  parsers, both with the language selector byte for `full_pipeline`, the
-  classes of the `vlie-stubs` test jars for `class_reader`, and
-  `fuzz/seeds/extension_manifest/`. The target starts from the
-  checked-in seeds and from the corpus of the nights before. After the
-  run, `mise run ci:fuzz-cmin` minimizes the corpus with
-  `cargo fuzz cmin`, also when the run found a failure, and a run on
-  `main` saves the result in a cache. `ci retire-caches` keeps the
-  newest corpus of each target. A failed minimization fails the job and
-  saves nothing, so the next night starts from the corpus before. A
-  crash, hang, or out-of-memory input fails the job and is uploaded as
-  the `fuzz-crash-<target>` artifact.
+  checkout: the Java or Kotlin files and scripts under
+  `tests/diagnostics/` for the parsers, all of them with the selector
+  byte for `full_pipeline`, the `vlie-stubs` test archives for
+  `archive_reader`, their classes for `class_reader` and their Kotlin
+  metadata for `kotlin_library`, the bundled plugins for
+  `starlark_source`, `fuzz/seeds/project_files/`, and
+  `fuzz/seeds/extension_manifest/`. A target without a seed fails its
+  job. The target starts from the checked-in seeds and from the corpus
+  of the nights before. After the run, `mise run ci:fuzz-cmin` minimizes
+  the corpus with `cargo fuzz cmin`, also when the run found a failure,
+  and a run on `main` saves the result in a cache. `ci retire-caches`
+  keeps the newest corpus of each target. A failed minimization fails
+  the job and saves nothing, so the next night starts from the corpus
+  before. A crash, hang, or out-of-memory input fails the job and is
+  uploaded as the `fuzz-crash-<target>` artifact.
   `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
   and seed inputs for every target in `fuzz/Cargo.toml`, runs the seed
   and minimization commands with a stub `cargo fuzz`, checks the time
-  limits and the artifact uploads, holds the toolchain pins of
-  `mise.toml` and `fuzz.yml` together, and checks that no workflow but
-  `fuzz.yml` and `nightly.yml` fuzzes. A change to a workflow or to
-  `fuzz/Cargo.toml` selects the `vlie-xtask` tests in
-  `cargo xtask verify`.
+  limits and the artifact uploads, requires that `mise.toml` alone pins
+  the toolchain, and checks that no workflow but `fuzz.yml` and
+  `nightly.yml` fuzzes. A change to a workflow or to `fuzz/Cargo.toml`
+  selects the `vlie-xtask` tests in `cargo xtask verify`.
 - **Extension manifest fuzzing (`SPC-0330`):** The `extension_manifest`
   target calls `Manifest::parse` with arbitrary UTF-8 and checks that a
   typed refusal renders a nonempty message. It also checks that adding

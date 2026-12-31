@@ -265,7 +265,8 @@ on 2026-11-07 is a rise no change can be blamed for.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-bench/src/lsp_client.rs]
+- tests: [crates/vlie-bench/src/lsp_client/framing.rs,
+  crates/vlie-bench/src/lsp_client.rs]
 
 A server-comparison latency sample MUST start when the request's first
 byte is written to the server's input and stop when the response's first
@@ -501,6 +502,9 @@ that gave up first.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-bench/src/bench/servers/scenarios/edits.rs,
+  crates/vlie-bench/src/bench/servers/scenarios/requests/mod.rs,
+  crates/vlie-bench/src/lsp_client.rs]
 
 When a request times out, the server crashes or the server answers with
 an error, the server comparison MUST record the outcome as counted in
@@ -1051,7 +1055,8 @@ in it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-bench/src/lsp_client.rs]
+- tests: [crates/vlie-bench/src/lsp_client/process.rs,
+  crates/vlie-bench/src/lsp_client.rs]
 
 When a compared server speaks the protocol over a socket rather than
 standard input and output, a server comparison MUST time it at the
@@ -1230,13 +1235,13 @@ those dynamically registered features as not offered.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [crates/vlie-bench/src/bench/servers/judge.rs,
-  crates/vlie-bench/src/bench/servers/scenarios/completion.rs,
-  crates/vlie-bench/src/facts/check.rs]
+  crates/vlie-bench/src/facts/check/tests.rs,
+  crates/vlie-bench/src/bench/servers/scenarios/completion.rs]
 
 A server comparison MUST accept an `isIncomplete` completion list that
 omits the expected label only in a multi-step scenario that re-queries
@@ -1377,12 +1382,12 @@ values outside the active debug stop.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-bench/src/bench/servers/scenarios/completion.rs,
-  crates/vlie-bench/src/facts/positions.rs]
+- tests: [crates/vlie-bench/src/facts/positions/tests.rs,
+  crates/vlie-bench/src/bench/servers/scenarios/completion.rs]
 
 A server comparison MUST fail a completion scenario check only for
 defects in the specific capability that scenario measures.
@@ -1397,12 +1402,12 @@ ranking behavior.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-bench/src/facts/oracle_tests.rs,
-  crates/vlie-bench/src/facts/positions.rs]
+- tests: [crates/vlie-bench/src/facts/positions/tests.rs,
+  crates/vlie-bench/src/facts/oracle_tests.rs]
 
 A server comparison MUST request linked editing ranges
 (`textDocument/linkedEditingRange`) at Java statement labels and the
@@ -1421,7 +1426,9 @@ where no linked ranges are required.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-bench/src/bench/servers/scenarios/completion.rs]
+- tests:
+  [crates/vlie-bench/src/bench/servers/scenarios/requests/symbols.rs,
+  crates/vlie-bench/src/bench/servers/scenarios/completion.rs]
 
 A server comparison MUST record an explicit outcome for every sample
 site a scenario selects, including a `no site` outcome whenever no
@@ -1445,10 +1452,10 @@ repeated runs, never as their mean., high)
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-bench/src/bench/check.rs,
-  crates/vlie-bench/src/bench/edit.rs,
+  crates/vlie-bench/src/bench/edit/tests.rs,
   crates/vlie-bench/src/bench/probe.rs]
 
 A cold benchmark measurement MUST clear the stub cache under

@@ -11,10 +11,12 @@ mod tests;
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
+
+use crate::workspace::git;
 
 const COPYRIGHT_HOLDER: &str = "Vlie Development Team";
 
@@ -202,23 +204,6 @@ fn staged_paths(root: &Path) -> Result<BTreeSet<Vec<u8>>> {
         })
         .map(|[_, path]| path.to_vec())
         .collect())
-}
-
-fn git<I, S>(cwd: &Path, args: I) -> Result<Vec<u8>>
-where
-    I: IntoIterator<Item = S>,
-    S: AsRef<OsStr>,
-{
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .stderr(std::process::Stdio::inherit())
-        .output()
-        .context("running git")?;
-    if !output.status.success() {
-        bail!("git failed: {}", output.status);
-    }
-    Ok(output.stdout)
 }
 
 #[cfg(unix)]

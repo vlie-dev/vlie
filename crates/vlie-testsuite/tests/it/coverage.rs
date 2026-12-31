@@ -34,54 +34,60 @@ struct Row {
     reason: String,
 }
 
-fn parse_conditions(text: &str) -> Vec<Row> {
+/// The rows of the `### Conditions` tables in `text`: the tables under that
+/// heading whose first column is `Code`.
+///
+/// A table without a `Kind` column may state in a row whose condition is a
+/// dash why a kind can't apply, which lists no condition.
+///
+/// # Errors
+///
+/// Fails, naming the row, when its code or, without a `Kind` column, its
+/// condition isn't quoted, because the condition would be left unchecked.
+fn parse_conditions(text: &str) -> Result<Vec<Row>, String> {
     let mut rows = Vec::new();
     let mut in_conditions = false;
-    let mut typed = false;
+    // Whether the table around the line has a `Kind` column, once its header
+    // says that it lists conditions.
+    let mut table: Option<bool> = None;
     for line in text.lines() {
         if line.starts_with('#') {
             in_conditions = line.trim() == "### Conditions";
-            typed = false;
-            continue;
         }
-        if !in_conditions {
+        if !in_conditions || !line.starts_with('|') {
+            table = None;
             continue;
         }
         let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-        if cells.get(1) == Some(&"Code") {
-            typed = cells.get(3) == Some(&"Kind");
+        let cell = |index: usize| cells.get(index).copied().unwrap_or_default();
+        if cell(1) == "Code" {
+            table = Some(cell(3) == "Kind");
+            continue;
         }
-        let Some(code) = cells.get(1).and_then(|cell| backticked(cell)) else {
+        let Some(typed) = table else { continue };
+        if line.trim_matches(['|', '-', ':', ' ']).is_empty() {
             continue;
-        };
-        let condition = cells.get(2).copied().unwrap_or_default();
-        let condition = if typed {
-            // Markdown table formatting can widen the unquoted exemption
-            // dash to the column width. Quoted condition names are literal.
-            let (name, exempt) = match backticked(condition) {
-                Some(name) => (name, name == "-"),
-                None => (
-                    condition,
-                    !condition.is_empty() && condition.bytes().all(|byte| byte == b'-'),
-                ),
-            };
-            (!exempt).then(|| name.to_owned())
-        } else if let Some(name) = backticked(condition) {
-            Some(name.to_owned())
-        } else {
-            continue;
+        }
+        let code = backticked(cell(1)).ok_or_else(|| format!("no quoted code in `{line}`"))?;
+        // Markdown table formatting can widen the unquoted exemption dash to
+        // the column width. Quoted condition names are literal.
+        let unquoted_dash = !cell(2).is_empty() && cell(2).bytes().all(|byte| byte == b'-');
+        let condition = match backticked(cell(2)) {
+            Some(name) if typed && name == "-" => None,
+            Some(name) => Some(name),
+            None if unquoted_dash && typed => None,
+            None if unquoted_dash => continue,
+            None if typed => Some(cell(2)),
+            None => return Err(format!("no quoted condition in `{line}`")),
         };
         rows.push(Row {
             code: code.to_owned(),
-            condition,
-            kind: typed.then(|| {
-                let cell = cells.get(3).copied().unwrap_or_default();
-                backticked(cell).unwrap_or(cell).to_owned()
-            }),
-            reason: cells.get(4).copied().unwrap_or_default().to_owned(),
+            condition: condition.map(str::to_owned),
+            kind: typed.then(|| backticked(cell(3)).unwrap_or(cell(3)).to_owned()),
+            reason: cell(4).to_owned(),
         });
     }
-    rows
+    Ok(rows)
 }
 
 /// Every condition the theme specifications list, with its source.
@@ -90,7 +96,7 @@ fn listed_conditions(root: &Path) -> Vec<(PathBuf, Row)> {
     let specs = root.join("project/specs");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&specs)
         .expect("reading project/specs")
-        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .map(|entry| entry.expect("reading a project/specs entry").path())
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
@@ -102,6 +108,7 @@ fn listed_conditions(root: &Path) -> Vec<(PathBuf, Row)> {
         let text = std::fs::read_to_string(&path).expect("reading a theme specification");
         listed.extend(
             parse_conditions(&text)
+                .unwrap_or_else(|problem| panic!("{}: {problem}", path.display()))
                 .into_iter()
                 .map(|row| (path.clone(), row)),
         );
@@ -164,17 +171,17 @@ fn targeted_conditions(root: &Path) -> (BTreeMap<Condition, Vec<PathBuf>>, BTree
     for fixture in collect_fixtures(&root.join("tests/diagnostics")) {
         let source = vlie_gold::read_fixture(&fixture).expect("reading a fixture");
         let mut named: Vec<Condition> = Vec::new();
-        if let Ok(expectations) = parse_annotations(&source) {
-            named.extend(
-                expectations
-                    .into_iter()
-                    .filter_map(|e| e.condition.map(|condition| (e.code, condition))),
-            );
-        }
-        if let Ok(header) = FixtureHeader::parse(&source) {
-            headers.extend(header.tests.iter().cloned());
-            named.extend(header.tests);
-        }
+        let expectations = parse_annotations(&source)
+            .unwrap_or_else(|error| panic!("{}: {error}", fixture.display()));
+        named.extend(
+            expectations
+                .into_iter()
+                .filter_map(|e| e.condition.map(|condition| (e.code, condition))),
+        );
+        let header = FixtureHeader::parse(&source)
+            .unwrap_or_else(|error| panic!("{}: {error}", fixture.display()));
+        headers.extend(header.tests.iter().cloned());
+        named.extend(header.tests);
         let relative = fixture.strip_prefix(root).unwrap_or(&fixture).to_path_buf();
         for condition in named {
             targeted
@@ -245,6 +252,10 @@ fn coverage_problems(
 fn every_listed_condition_has_a_fixture() {
     let root = workspace_root();
     let listed = listed_conditions(root);
+    assert!(
+        !listed.is_empty(),
+        "no theme specification lists a condition"
+    );
     let (targeted, headers) = targeted_conditions(root);
     let problems = coverage_problems(&listed, &targeted, &headers);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
@@ -267,6 +278,7 @@ fn typed_conditions_require_owed_kinds_and_reasons() {
 | `K01066` | `-` | binary | — |
 ";
     let listed: Vec<_> = parse_conditions(text)
+        .expect("well-formed tables")
         .into_iter()
         .map(|row| (PathBuf::from("theme.md"), row))
         .collect();
@@ -323,6 +335,7 @@ fn header_conditions_require_header_targets_and_legacy_tables_remain_valid() {
 | `J00001` | `legacy` | an illegal character |
 ";
     let listed: Vec<_> = parse_conditions(text)
+        .expect("well-formed tables")
         .into_iter()
         .map(|row| (PathBuf::from("theme.md"), row))
         .collect();
@@ -360,6 +373,7 @@ fn complete_typed_list_accepts_named_and_exempt_conditions() {
 | `J00001` | `continues` | `recovery` | subsequent code is analyzed |
 ";
     let listed: Vec<_> = parse_conditions(text)
+        .expect("well-formed tables")
         .into_iter()
         .map(|row| (PathBuf::from("theme.md"), row))
         .collect();
@@ -371,4 +385,34 @@ fn complete_typed_list_accepts_named_and_exempt_conditions() {
     let headers = BTreeSet::from([("J00001".to_owned(), "valid".to_owned())]);
     let problems = coverage_problems(&listed, &targeted, &headers);
     assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn a_row_without_a_quoted_code_or_condition_is_reported() {
+    let table = |row: &str| {
+        format!(
+            "### Conditions\n| Code | Condition | What the fixture shows |\n|:--|:--|:--|\n{row}\n"
+        )
+    };
+    for row in [
+        "| J00001 | `trigger` | an unquoted code |",
+        "| `J00001` | trigger | an unquoted condition |",
+        "| `J00001` | | no condition |",
+    ] {
+        let problem = parse_conditions(&table(row)).err();
+        assert!(
+            problem.as_ref().is_some_and(|p| p.contains(row)),
+            "{row}: {problem:?}"
+        );
+    }
+    // A dash records an inapplicable kind, and a table with other columns
+    // under the heading lists no condition.
+    let listed = parse_conditions(
+        "### Conditions\n| Code | Condition | What the fixture shows |\n\
+         | `J00001` | `trigger` | fires |\n| `J00001` | - | unknown: no name is read |\n\n\
+         | Condition | Codes | Verdict |\n| Suppressed | `J00001` | not applicable |\n",
+    )
+    .expect("well-formed tables");
+    let conditions: Vec<_> = listed.iter().map(|row| row.condition.as_deref()).collect();
+    assert_eq!(conditions, [Some("trigger")]);
 }

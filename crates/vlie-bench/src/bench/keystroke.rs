@@ -124,7 +124,7 @@ fn supported_language(path: &Path) -> Option<Language> {
     }
 }
 
-fn language_for_path(file: &Path) -> Result<Language> {
+pub(super) fn language_for_path(file: &Path) -> Result<Language> {
     supported_language(file)
         .with_context(|| format!("{} is not a .java, .kt or .kts file", file.display()))
 }
@@ -138,7 +138,7 @@ fn validate_input_len(byte_len: usize) -> Result<()> {
     Ok(())
 }
 
-fn name_of(file: &Path) -> String {
+pub(super) fn name_of(file: &Path) -> String {
     file.file_name().map_or_else(
         || file.display().to_string(),
         |n| n.to_string_lossy().into_owned(),

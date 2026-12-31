@@ -3,7 +3,6 @@
 
 use std::panic::{UnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, Result};
@@ -13,14 +12,16 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use self::hir::check_hir;
 use self::javac::{JavacManifest, JavacOutcome, JavacVerdicts, VlieVerdict};
 use self::report::{
-    Allowlist, CorpusReport, DiagnosticRecord, FilePanic, ProjectReport, ReportTotals, UnitReport,
-    language_label, print_report, write_json_report,
+    AllowEntry, Allowlist, CorpusReport, DiagnosticRecord, FilePanic, ProjectReport, READ_ERROR,
+    ReportTotals, UnitReport, language_label, render_report, write_json_report,
 };
 use self::structural::panic_to_string;
 use self::unit::{CheckedUnit, check_unit};
 use super::check_common::{
     CACHE_BASE, CorpusProject, SourceUnit, collect_files, extract_project, resolve_scan_dir,
 };
+use super::download::ensure_at_pins;
+use super::upstream_sources;
 
 mod failures;
 mod hir;
@@ -56,21 +57,20 @@ fn check_in(
     allowlist: &Allowlist,
     javac: &JavacVerdicts,
 ) -> Result<()> {
+    // First, so that a run that stops at any later point, even by an abort,
+    // leaves no earlier report that `corpus compare` would take for this one's.
+    remove_earlier_report(json_out)?;
     let (cache_base, scan_dir) = check_paths(cache_base, path)?;
+    if let Some(warning) = unpinned_warning(&cache_base, &scan_dir)? {
+        eprintln!("warning: {warning}");
+    }
 
     // Only the whole-cache scan substitutes language roots. An explicit
     // directory outside those roots can contain both source languages.
     let paths = if scan_dir.metadata()?.is_file() {
         vec![scan_dir.clone()]
     } else if scan_dir == cache_base {
-        let mut paths = Vec::new();
-        for (root, ext) in [("kotlin", "kt"), ("java", "java")] {
-            let dir = cache_base.join(root);
-            if dir.try_exists()? {
-                paths.extend(collect_files(&dir, &[ext])?);
-            }
-        }
-        paths
+        whole_cache_files(&cache_base, javac)?
     } else if scan_dir.starts_with(cache_base.join("kotlin")) {
         collect_files(&scan_dir, &["kt"])?
     } else if scan_dir.starts_with(cache_base.join("java")) {
@@ -102,15 +102,14 @@ fn check_in(
         .context("failed to build rayon thread pool")?;
 
     let total = paths.len();
-    let done = Arc::new(AtomicUsize::new(0));
-    let done2 = Arc::clone(&done);
+    let done = AtomicUsize::new(0);
     let mut projects: Vec<ProjectReport> = pool.install(|| {
         paths
             .par_iter()
             .map(|p| {
                 let project = extract_project(p, &cache_base);
                 let result = check_project(project, allowlist, javac, Some(failures_dir));
-                let n = done2.fetch_add(1, Ordering::Relaxed) + 1;
+                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
                 if n.is_multiple_of(100) || n == total {
                     eprintln!("  [{n}/{total}]");
                 }
@@ -135,17 +134,78 @@ fn check_in(
         projects,
     };
 
-    print_report(&report);
+    print!("{}", render_report(&report)?);
     write_json_report(json_out, &report)?;
 
-    ensure_no_failures(&report.totals)
+    ensure_no_failures(&report.totals)?;
+    ensure_units_checked(&report)
+}
+
+/// The files of a scan of the whole cache, which must hold every pinned
+/// source: a language or a source that is missing, or left from another pin,
+/// is an error and not a smaller corpus.
+fn whole_cache_files(cache_base: &Path, javac: &JavacVerdicts) -> Result<Vec<PathBuf>> {
+    for lang in ["kotlin", "java"] {
+        ensure_at_pins(&cache_base.join(lang), lang, &upstream_sources(lang)?)?;
+    }
+    let mut paths = collect_files(&cache_base.join("java"), &["java"])?;
+    if let Some(warning) = javac.coverage_warning(paths.len()) {
+        eprintln!("warning: {warning}");
+    }
+    paths.extend(collect_files(&cache_base.join("kotlin"), &["kt"])?);
+    Ok(paths)
+}
+
+/// What to tell the user when a scan below a language root reads files that
+/// may be of another revision than the `javac` manifest and the allowlist.
+fn unpinned_warning(cache_base: &Path, scan_dir: &Path) -> Result<Option<String>> {
+    for lang in ["kotlin", "java"] {
+        let cache = cache_base.join(lang);
+        if scan_dir.starts_with(&cache) {
+            let current = ensure_at_pins(&cache, lang, &upstream_sources(lang)?);
+            return Ok(current.err().map(|error| format!("{error:#}")));
+        }
+    }
+    Ok(None)
+}
+
+fn remove_earlier_report(path: &Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("failed to remove {}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Fails when every file of the scan was skipped, because a run that checked
+/// nothing has found nothing out.
+fn ensure_units_checked(report: &CorpusReport) -> Result<()> {
+    if report.totals.units > report.totals.units_skipped {
+        return Ok(());
+    }
+    let skipped = report
+        .projects
+        .iter()
+        .find_map(|project| Some((&project.path, project.skipped_reason.as_ref()?)));
+    match skipped {
+        Some((path, reason)) => anyhow::bail!(
+            "corpus check checked nothing: all {} file(s) were skipped, {path} as {reason}",
+            report.projects.len()
+        ),
+        None => anyhow::bail!("corpus check checked nothing: no file holds a unit"),
+    }
 }
 
 fn check_paths(cache: &Path, path: Option<&Path>) -> Result<(PathBuf, PathBuf)> {
     let scan = resolve_scan_dir(cache, path);
-    let scan = scan
-        .canonicalize()
-        .with_context(|| format!("failed to resolve corpus path {}", scan.display()))?;
+    let scan = scan.canonicalize().with_context(|| {
+        format!(
+            "failed to resolve corpus path {}; `cargo xtask corpus download` fetches the \
+                 corpora",
+            scan.display()
+        )
+    })?;
     // An external scan only requires the scanned path to exist.
     let cache = if cache.try_exists()? {
         cache
@@ -203,7 +263,7 @@ fn accumulate_totals(totals: &mut ReportTotals, project: &ProjectReport) {
         if project
             .skipped_reason
             .as_deref()
-            .is_some_and(|r| r.starts_with("read error:"))
+            .is_some_and(|r| r.starts_with(READ_ERROR))
         {
             totals.read_errors += 1;
         }
@@ -306,21 +366,18 @@ fn check_project(
     }
 
     // Attach HIR failure messages to unit reports.
-    for (func_label, msg) in &hir.hir_unexpected_missing_failures {
-        // func_label is "{unit_name}/{label}", where label has no '/' while unit_name may.
-        if let Some((unit_name, _)) = func_label.rsplit_once('/')
-            && let Some(r) = unit_reports.iter_mut().find(|u| u.name == unit_name)
-        {
-            r.structural_failures
-                .push(format!("hir_unexpected_missing: {msg}"));
-        }
-    }
-    for (func_label, msg) in &hir.hir_arena_violation_failures {
-        if let Some((unit_name, _)) = func_label.rsplit_once('/')
-            && let Some(r) = unit_reports.iter_mut().find(|u| u.name == unit_name)
-        {
-            r.structural_failures
-                .push(format!("hir_arena_violation: {msg}"));
+    for (kind, failures) in [
+        (
+            "hir_unexpected_missing",
+            &hir.hir_unexpected_missing_failures,
+        ),
+        ("hir_arena_violation", &hir.hir_arena_violation_failures),
+    ] {
+        for (unit_name, message) in failures {
+            if let Some(report) = unit_reports.iter_mut().find(|u| u.name == *unit_name) {
+                let failure = format!("{kind}: {message}");
+                report.structural_failures.push(failure);
+            }
         }
     }
 
@@ -372,7 +429,9 @@ fn compare_with_javac(
         },
     )?;
     if comparison.outcome == JavacOutcome::AllowlistedFalsePositive {
-        comparison.allowlist_entry = allowlist.matching_entry(&project.path, Some(&unit.name));
+        comparison.allowlist_entry = allowlist
+            .find_entry(&project.path, Some(&unit.name))
+            .map(AllowEntry::describe);
     }
     Some(comparison)
 }
@@ -393,6 +452,22 @@ fn isolate_unit(
         stage: "unit",
         reason: panic_to_string(&*payload),
     })
+}
+
+/// Print any invalid `VLIE_STACK_SIZE` fallback warning to `stderr` at most
+/// once per process, because `vlie-corpus` installs no `tracing` subscriber
+/// (`REQ-9954`).
+fn emit_stack_size_warning_once(stderr: &mut dyn std::io::Write) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        write_stack_size_warning(vlie_common::depth::stack_size_warning(), stderr);
+    });
+}
+
+fn write_stack_size_warning(warning: Option<&str>, stderr: &mut dyn std::io::Write) {
+    if let Some(warning) = warning {
+        let _ = writeln!(stderr, "{warning}");
+    }
 }
 
 #[cfg(test)]
@@ -655,6 +730,68 @@ mod tests {
         }
     }
 
+    /// Runs a check of `path` in the cache at `cache`, reporting to `json_out`.
+    fn run_check(cache: &Path, path: Option<&Path>, json_out: &Path) -> Result<()> {
+        check_in(
+            cache,
+            path,
+            json_out,
+            &cache.join("failures"),
+            &Allowlist::default(),
+            &JavacVerdicts::default(),
+        )
+    }
+
+    #[test]
+    fn a_whole_scan_refuses_a_cache_that_misses_a_source() {
+        let cache = tempfile::tempdir().unwrap();
+        std::fs::create_dir(cache.path().join("java")).unwrap();
+        std::fs::write(cache.path().join("java/A.java"), "class A {}").unwrap();
+        let report = cache.path().join("report.json");
+        let err = run_check(cache.path(), None, &report).unwrap_err();
+        assert!(format!("{err:#}").contains("corpus download"), "{err:#}");
+        let absent = run_check(&cache.path().join("absent"), None, &report).unwrap_err();
+        assert!(
+            format!("{absent:#}").contains("corpus download"),
+            "{absent:#}"
+        );
+
+        // A scan of one directory needs only that directory, and says that
+        // the files may not be the pinned ones.
+        let java = cache.path().join("java");
+        let warning = unpinned_warning(cache.path(), &java).unwrap().unwrap();
+        assert!(warning.contains("corpus download java"), "{warning}");
+        assert_eq!(unpinned_warning(cache.path(), cache.path()).unwrap(), None);
+        run_check(cache.path(), Some(Path::new("java")), &report).unwrap();
+    }
+
+    #[test]
+    fn a_scan_that_checks_no_unit_fails() {
+        let cache = tempfile::tempdir().unwrap();
+        let dir = cache.path().join("kotlin");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("a.kts"), "println(1)").unwrap();
+        std::fs::write(dir.join("b.kt"), "// FILE: b.kts\nprintln(1)\n").unwrap();
+        for (path, reason) in [
+            ("kotlin/a.kts", "unsupported file extension"),
+            ("kotlin/b.kt", "kts-only-bundle"),
+        ] {
+            let report = cache.path().join("report.json");
+            let err = run_check(cache.path(), Some(Path::new(path)), &report).unwrap_err();
+            assert!(err.to_string().contains(reason), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_run_that_stops_early_leaves_no_earlier_report() {
+        let cache = tempfile::tempdir().unwrap();
+        std::fs::create_dir(cache.path().join("java")).unwrap();
+        let report = cache.path().join("report.json");
+        std::fs::write(&report, "earlier").unwrap();
+        assert!(run_check(cache.path(), Some(Path::new("java")), &report).is_err());
+        assert!(!report.exists());
+    }
+
     fn write_java(dir: &tempfile::TempDir, source: &str) -> CorpusProject {
         let file = dir.path().join("java/A.java");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -823,22 +960,6 @@ mod tests {
         accumulate_totals(&mut totals, &project_report(vec![unit]));
         assert_eq!(totals.diagnostics_suppressed, 4);
         assert_eq!(totals.diagnostics, 0);
-    }
-}
-
-/// Print any invalid `VLIE_STACK_SIZE` fallback warning to `stderr` at most
-/// once per process, because `vlie-corpus` installs no `tracing` subscriber
-/// (`REQ-9954`).
-fn emit_stack_size_warning_once(stderr: &mut dyn std::io::Write) {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        write_stack_size_warning(vlie_common::depth::stack_size_warning(), stderr);
-    });
-}
-
-fn write_stack_size_warning(warning: Option<&str>, stderr: &mut dyn std::io::Write) {
-    if let Some(warning) = warning {
-        let _ = writeln!(stderr, "{warning}");
     }
 }
 

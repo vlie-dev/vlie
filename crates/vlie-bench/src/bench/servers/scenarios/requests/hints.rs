@@ -8,13 +8,14 @@
 
 use std::path::{Path, PathBuf};
 
+use anyhow::Result;
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 
 use crate::bench::record::Unit;
 use crate::bench::servers::Plan;
 use crate::bench::servers::catalog::{self, Spec};
-use crate::bench::servers::judge;
+use crate::bench::servers::judge::{self, failed};
 use crate::bench::servers::outcome::Outcome;
 use crate::bench::servers::session::Session;
 use crate::facts::check;
@@ -24,7 +25,8 @@ use crate::facts::schema::Pos;
 
 use super::text::lsp_range;
 use super::{
-    Doc, document, not_offered, offered, offers_option, to_last_byte, unsent, whole_document,
+    Doc, document, not_offered, nothing_to_resolve, offered, offers_option, to_last_byte,
+    whole_document,
 };
 
 /// The lines on each side of a local's use that L5 asks inline values for.
@@ -205,14 +207,21 @@ fn run_listing(
         }
         offers
     });
-    let mut docs: Vec<Doc> = judging
+    let mut docs: Vec<Result<Doc>> = judging
         .files
         .iter()
-        .filter_map(|f| Doc::open(session, f).ok())
+        .map(|f| Doc::open(session, f))
         .collect();
     let mut resolved_any = false;
     for round in 0..plan.rounds {
         for doc in &mut docs {
+            let doc = match doc {
+                Ok(doc) => doc,
+                Err(e) => {
+                    session.record(spec, &judging.figure(spec), round, failed(e));
+                    continue;
+                }
+            };
             let item = list_once(session, spec, listing, judging, doc, round, &pick);
             if let (Some(resolve), Some(item)) = (resolve, item) {
                 let response = session.request(listing.resolve_method, item);
@@ -223,13 +232,9 @@ fn run_listing(
         }
     }
     if let (Some(resolve), false) = (resolve, resolved_any) {
-        not_offered(
-            session,
-            resolve,
-            &format!("{}, no item to resolve", resolve.title),
-        );
+        nothing_to_resolve(session, resolve, "no item to resolve");
     }
-    for doc in &mut docs {
+    for doc in docs.iter_mut().flatten() {
         doc.restore(session);
     }
 }
@@ -290,11 +295,12 @@ fn inline_values(session: &mut Session<'_>, plan: &Plan) {
             let (first, end) = inline_value_lines(site.position);
             let names = facts.inline_value_names(site, first..end);
             let mut count = None;
-            let outcome = match (
-                session.open(&site.file),
-                std::fs::read_to_string(&site.file),
-            ) {
-                (Ok(uri), Ok(text)) => {
+            let opened = session.open(&site.file).and_then(|uri| {
+                let text = std::fs::read_to_string(&site.file)?;
+                Ok((uri, text))
+            });
+            let outcome = match opened {
+                Ok((uri, text)) => {
                     let stop_end = line_length(&text, site.position.line());
                     let params = inline_value_params(&uri, site.position, stop_end);
                     let response = session.request("textDocument/inlineValue", params);
@@ -304,7 +310,7 @@ fn inline_values(session: &mut Session<'_>, plan: &Plan) {
                         found.passed
                     })
                 }
-                _ => unsent(),
+                Err(e) => failed(&e),
             };
             session.record(spec, spec.title, round, outcome);
             if let (Outcome::Passed, Some(count)) = (outcome.0, count) {
@@ -344,6 +350,26 @@ fn inline_value_params(uri: &str, at: Pos, stop_end: u32) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bench::servers::session::tests::Fixture;
+
+    /// REQ-3944: a server that crashed gave no item to resolve because it
+    /// crashed, not because it offers none.
+    #[test]
+    fn a_dead_server_s_resolves_are_crashes() {
+        let fixture = Fixture::new(&[("A.java", "class A {}\n")], &[]);
+        let resolves = json!({"resolveProvider": true});
+        let mut session = fixture
+            .dead_session(json!({"inlayHintProvider": resolves, "codeLensProvider": resolves}));
+        let plan = Plan {
+            rounds: 1,
+            positions: 1,
+            ..Plan::default()
+        };
+        run(&mut session, &plan);
+        for id in ["L1", "L2", "L3", "L4"] {
+            assert_eq!(session.outcomes(id), [Outcome::Crashed], "{id}");
+        }
+    }
 
     /// REQ-4006: the request asks about five lines on each side, stopped on
     /// the site's line alone, as a debugger stopped there sends it.

@@ -226,7 +226,7 @@ on_demand:
 ## Resolution
 value -> Local
 System -> Type
-System.out -> Member(#1)
+System.out -> Member(#<classpath>)
 s -> Local
 
 ## VisibleNames (Value)

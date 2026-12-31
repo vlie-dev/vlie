@@ -303,9 +303,9 @@ impl CompilerInputs {
         };
         for (key, value) in header.iter().filter_map(|l| fixture_header_line(l)) {
             match key {
-                "release" => inputs.release = inputs.release.or_else(|| value.parse().ok()),
-                "source" => inputs.source = inputs.source.or_else(|| value.parse().ok()),
-                "preview" => inputs.preview |= value == "true",
+                "release" => set_level(&mut inputs.release, key, value)?,
+                "source" => set_level(&mut inputs.source, key, value)?,
+                "preview" => set_flag(&mut inputs.preview, key, value, "true")?,
                 "xlint" => inputs.xlint.extend(list(value)),
                 "options" => {
                     for word in value.split_whitespace() {
@@ -353,13 +353,38 @@ impl CompilerInputs {
                         bail!("`kotlin-module-name:` needs one nonempty name");
                     }
                 }
-                "class-output" => inputs.no_class_output |= value == "none",
-                "module-source-path" => inputs.no_module_source_path |= value == "none",
+                "class-output" => set_flag(&mut inputs.no_class_output, key, value, "none")?,
+                "module-source-path" => {
+                    set_flag(&mut inputs.no_module_source_path, key, value, "none")?;
+                }
                 _ => {}
             }
         }
         Ok(inputs)
     }
+}
+
+/// Reads the one Java level that header line `key` of a fixture states.
+fn set_level(level: &mut Option<u8>, key: &str, value: &str) -> Result<()> {
+    let stated = value
+        .parse()
+        .with_context(|| format!("`{key}:` needs a Java level, not {value:?}"))?;
+    if level.replace(stated).is_some() {
+        bail!("`{key}:` needs one level");
+    }
+    Ok(())
+}
+
+/// Turns on the `flag` that header line `key` states with `on`, its one
+/// value, which a header states once.
+fn set_flag(flag: &mut bool, key: &str, value: &str, on: &str) -> Result<()> {
+    if value != on {
+        bail!("`{key}:` takes `{on}` alone, not {value:?}");
+    }
+    if std::mem::replace(flag, true) {
+        bail!("`{key}:` is given more than once");
+    }
+    Ok(())
 }
 
 /// Compiles one fixture and returns its text with the new verdict line.
@@ -985,6 +1010,42 @@ fn record_types(fixture: &Path, mut snapshot: TypeSnapshot, dry_run: bool) -> Re
     Ok(())
 }
 
+/// Why what the verdict helper printed holds no verdict, or `None` when it
+/// holds one.
+///
+/// javac's compiler interface answers an exception of its own as it answers a
+/// rejected compilation: it returns `false`, prints the trace on stderr and
+/// adds no error to its diagnostics. So a run that judged no file, or printed
+/// a trace through javac, is a verdict only when an error explains it. The
+/// helper ends its list with whether javac judged the files, so a list without
+/// that line was cut.
+pub(crate) fn helper_failure(stdout: &str, stderr: &str) -> Option<String> {
+    let mut judged = None;
+    let mut rejected = false;
+    for line in stdout.lines() {
+        let mut cells = line.split('\t').skip(3);
+        match (cells.next(), cells.next(), cells.next()) {
+            (Some("NOTE"), Some("vlie.verdict.parsed"), files) => judged = files,
+            (Some("ERROR"), Some(_), _) => rejected = true,
+            _ => {}
+        }
+    }
+    let Some(judged) = judged else {
+        return Some("the verdict helper's output ends before its last line".to_string());
+    };
+    let trace = stderr
+        .lines()
+        .any(|line| line.starts_with("\tat com.sun.tools.javac."));
+    if rejected || (judged != "0" && !trace) {
+        return None;
+    }
+    let reason = stderr.lines().map(str::trim).find(|line| !line.is_empty());
+    Some(format!(
+        "javac ended without a verdict: {}",
+        reason.unwrap_or("it judged no file and reported no error")
+    ))
+}
+
 /// Attribute the same Java sources and compiler options that the oracle gave
 /// javac, without generating classes or perturbing its diagnostic verdict.
 pub(crate) fn capture_javac_types(
@@ -1507,6 +1568,11 @@ impl Javac<'_> {
                 String::from_utf8_lossy(&output.stderr).trim()
             );
         }
+        let diagnostics = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if let Some(reason) = helper_failure(&diagnostics, &stderr) {
+            bail!(reason);
+        }
         let captured = capture_javac_types_at(
             self.tool.java,
             self.tool.helper,
@@ -1516,7 +1582,7 @@ impl Javac<'_> {
         )?;
         types.extend(captured.rows);
         Ok(JavacRun {
-            diagnostics: String::from_utf8_lossy(&output.stdout).into_owned(),
+            diagnostics,
             types,
             capture_notes: captured.notes,
             kotlin_capture_notes: Vec::new(),
@@ -1566,7 +1632,9 @@ fn find_java(given: Option<&Path>) -> Result<PathBuf> {
         return Ok(path.to_path_buf());
     }
     if let Some(home) = std::env::var_os("JAVA_HOME") {
-        let java = Path::new(&home).join("bin/java");
+        let java = Path::new(&home)
+            .join("bin")
+            .join(format!("java{}", std::env::consts::EXE_SUFFIX));
         if java.is_file() {
             return Ok(java);
         }
@@ -1581,8 +1649,10 @@ fn java_version(java: &Path) -> Result<String> {
         .output()
         .with_context(|| format!("running {} -version — is a JDK installed?", java.display()))?;
     let text = String::from_utf8_lossy(&output.stderr);
-    text.split('"')
-        .nth(1)
+    // The launcher first prints the options `JAVA_TOOL_OPTIONS` gives it, which
+    // may hold quotes of their own.
+    text.split_once("version \"")
+        .and_then(|(_, rest)| rest.split('"').next())
         .map(str::to_string)
         .with_context(|| format!("no version in {:?}", text.trim()))
 }
@@ -1937,6 +2007,30 @@ mod tests {
         assert_eq!(read(|k, v| format!("//! {k}: {v}\n")), expected);
         assert_eq!(read(|k, v| format!("//!{k}:{v}\n")), expected);
         assert_eq!(read(|k, v| format!("//!  {k} :  {v}\n")), expected);
+    }
+
+    /// The gold harness refuses each of these headers, so a verdict recorded
+    /// with a default in place of one would judge another program.
+    #[test]
+    fn a_line_the_gold_harness_refuses_selects_no_compiler_inputs() {
+        for lines in [
+            &["//! release: 1.8"][..],
+            &["//! release:"],
+            &["//! source: eight"],
+            &["//! preview: false"],
+            &["//! release: 17", "//! release: 21"],
+            &["//! preview: true", "//! preview: true"],
+            &["//! class-output: out"],
+            &["//! class-output: none", "//! class-output: none"],
+            &["//! module-source-path: src"],
+            &[
+                "//! module-source-path: none",
+                "//! module-source-path: none",
+            ],
+        ] {
+            let header: Vec<String> = lines.iter().map(|l| format!("{l}\n")).collect();
+            assert!(CompilerInputs::read(&header).is_err(), "{lines:?}");
+        }
     }
 
     #[test]

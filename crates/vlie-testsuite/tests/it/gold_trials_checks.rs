@@ -11,7 +11,7 @@ use vlie_common::Language;
 use vlie_gold::GoldWriter;
 use vlie_gold::layer::{Selection, collect_fixtures, trial_name, workspace_root};
 
-use crate::gold_trials::{Check, EditMode, GoldTrial, gold_trials};
+use crate::gold_trials::{Check, EditMode, EditedFixtures, GoldTrial, gold_trials};
 
 /// Every Java fixture of the diagnostics tree, by its trial name.
 fn java_fixtures() -> Vec<String> {
@@ -87,4 +87,55 @@ fn a_malformed_fixture_header_leaves_nothing_to_check() {
     .err()
     .expect("a malformed header must fail the fixture instead of passing it");
     assert!(error.to_string().contains("unknown-header-key"), "{error}");
+}
+
+/// `text` as UTF-16, little-endian, with its byte order mark.
+fn utf16(text: &str) -> Vec<u8> {
+    std::iter::once(0xfeff)
+        .chain(text.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+#[test]
+fn an_edit_stated_in_any_encoding_is_chosen() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let header = "//! options: -encoding UTF-16\n";
+    let edit = "// ===== after edit =====\nclass B {}\n";
+    let stated = dir.path().join("Stated.java");
+    std::fs::write(&stated, utf16(&format!("{header}class A {{}}\n{edit}"))).expect("written");
+    let plain = dir.path().join("Plain.java");
+    std::fs::write(&plain, utf16(&format!("{header}class A {{}}\n"))).expect("written");
+
+    let mut fixtures = EditedFixtures::new(EditMode::Stated);
+    assert!(fixtures.include(&stated, 1));
+    assert!(!fixtures.include(&plain, 2));
+
+    // The sample takes the first fixture of its theme and each stated edit.
+    let mut sampled = EditedFixtures::new(EditMode::Sample);
+    assert!(sampled.include(&plain, 1));
+    assert!(!sampled.include(&plain, 2));
+    assert!(sampled.include(&stated, 3));
+}
+
+#[test]
+#[should_panic(expected = "Missing.java")]
+fn an_unreadable_fixture_fails_the_choice_of_edits() {
+    let dir = tempfile::tempdir().expect("a directory");
+    EditedFixtures::new(EditMode::Stated).include(&dir.path().join("Missing.java"), 1);
+}
+
+#[test]
+#[should_panic(expected = "the selection holds no fixture")]
+fn a_selection_that_holds_no_fixture_is_refused() {
+    gold_trials(EditMode::None, &std::iter::empty().collect());
+}
+
+/// A listed fixture that was renamed would otherwise go untested unseen.
+#[test]
+#[should_panic(expected = "tests/diagnostics/java/00-lexical/NoSuchFixture.java")]
+fn a_listed_name_that_is_no_fixture_is_refused_beside_one_that_is() {
+    let known = java_fixtures().swap_remove(0);
+    let unknown = "tests/diagnostics/java/00-lexical/NoSuchFixture.java".to_owned();
+    gold_trials(EditMode::None, &[known, unknown].into_iter().collect());
 }

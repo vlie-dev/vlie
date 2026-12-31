@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::os::unix::fs::PermissionsExt;
+
 use super::*;
 
 #[test]
@@ -38,6 +40,11 @@ fn first_use_report_retains_every_trial_after_a_slow_sync() -> Result<()> {
         report: scratch.path().join("report.json"),
     };
     let measure = |input: &Trial<'_>, report: &mut Value| {
+        // The daemon refuses a directory below one that others can change.
+        for private in [input.base, input.base.parent().unwrap()] {
+            let mode = fs::metadata(private)?.permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "{}", private.display());
+        }
         report["first_syntax_s"] = json!(5);
         report["sync_end_s"] = json!(10);
         report["first_correct_semantic_s"] = json!(11);
@@ -192,7 +199,7 @@ fn first_use_incomplete_sync_reports_server_reason() -> Result<()> {
     let app = project.join("src/main/java/example/App.java");
     fs::create_dir_all(app.parent().context("app parent")?)?;
     fs::write(&app, "package example;\nclass App {}\n")?;
-    let root_uri = uri(&project)?;
+    let root_uri = file_uri(&project)?;
     let reason =
         "module :: 1 unresolved or skipped dependency: Android SDK android-36 unavailable (main)";
     let warning = json!({
@@ -275,7 +282,7 @@ fn first_use_incomplete_sync_reads_failed_builds_from_project_model() -> Result<
         })
         .to_string(),
     )?;
-    let root_uri = uri(&project)?;
+    let root_uri = file_uri(&project)?;
     let init_reply = json!({"jsonrpc": "2.0", "id": 1, "result": {}});
     let status = json!({
         "jsonrpc": "2.0",
@@ -335,7 +342,7 @@ fn first_use_failed_sync_reports_show_message_request_reason() -> Result<()> {
     let app = project.join("src/main/java/example/App.java");
     fs::create_dir_all(app.parent().context("app parent")?)?;
     fs::write(&app, "package example;\nclass App {}\n")?;
-    let root_uri = uri(&project)?;
+    let root_uri = file_uri(&project)?;
     let init_reply = json!({"jsonrpc": "2.0", "id": 1, "result": {}});
     let unrelated_warning = json!({
         "jsonrpc": "2.0",

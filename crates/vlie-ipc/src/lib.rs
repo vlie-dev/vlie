@@ -32,6 +32,7 @@
 //! | A protocol mismatch is surfaced as a refusal by both peers. | error path that no source file can reach | — | `tests::protocol_refusal_reaches_both_peers` |
 //! | A silent peer times out without delaying a second handshake. | concurrency or cancellation | — | `tests::silent_client_does_not_delay_a_second_handshake` |
 //! | A client times out when a server fails to answer Hello. | concurrency or cancellation | — | `tests::client_times_out_without_a_handshake_reply` |
+//! | Any bytes decode to messages or to an error. | error path that no source file can reach | REQ-0769 | `wire::tests::any_bytes_are_messages_or_an_error` |
 
 #[cfg(test)]
 use vlie_test_support as _;

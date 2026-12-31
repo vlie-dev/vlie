@@ -2,7 +2,7 @@
 id: SPC-0620
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-2700,
@@ -701,11 +701,11 @@ typed stage or is marked dead and that new edges are permitted by typed
 invocation bounds and exceptional exits. It also checks the materialized
 CFG: required lambda completion, reachable dead-value operations, and
 exhaustive match dispatch. The Java JLS completion projection is checked
-against the same diagnostic graph, excluding unmatched catch edges, loop
-tests and updates, bodies with parse errors, and files with misplaced
-jumps. Findings are sorted and reported with the fixture's other
-failures. The typed structural checks also run for recovered bodies;
-recovery can prevent a meaningful final-stage comparison.
+against the same diagnostic graph, excluding `catch` bodies, loop tests
+and updates, bodies with parse errors, and files with misplaced jumps.
+Findings are sorted and reported with the fixture's other failures. The
+typed structural checks also run for recovered bodies; recovery can
+prevent a meaningful final-stage comparison.
 
 **Unconditional (even when the body contains `Expr::Missing`,
 `REQ-2722`)**:

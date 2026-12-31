@@ -151,7 +151,7 @@ fn code_and_condition(text: &str) -> Result<(String, Option<String>), String> {
     let code = words
         .next()
         .ok_or_else(|| "an annotation names no diagnostic code".to_string())?;
-    if !DiagnosticKind::ALL.iter().any(|kind| kind.code() == code) {
+    if DiagnosticKind::from_code(code).is_none() {
         return Err(format!("no diagnostic has the code {code:?}"));
     }
     let condition = words.next().map(str::to_string);
@@ -172,23 +172,23 @@ fn code_and_condition(text: &str) -> Result<(String, Option<String>), String> {
 
 /// Where a fixture's expectations and Vlie's diagnostics disagree.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Mismatch {
+struct Mismatch {
     /// Expectations no reported diagnostic satisfies.
-    pub missing: Vec<Expectation>,
+    missing: Vec<Expectation>,
     /// Reported diagnostics, as code and start, no expectation states.
-    pub unstated: Vec<(String, LineCol)>,
+    unstated: Vec<(String, LineCol)>,
 }
 
 impl Mismatch {
     /// Whether the two sides agree.
-    pub fn is_empty(&self) -> bool {
+    fn is_empty(&self) -> bool {
         self.missing.is_empty() && self.unstated.is_empty()
     }
 }
 
 /// Pairs each reported diagnostic with an expectation of its code on its line,
 /// preferring one that names its column, and returns what is left on each side.
-pub fn match_expectations(expected: &[Expectation], reported: &[(String, LineCol)]) -> Mismatch {
+fn match_expectations(expected: &[Expectation], reported: &[(String, LineCol)]) -> Mismatch {
     let mut used = vec![false; expected.len()];
     let mut unstated = Vec::new();
     for (code, start) in reported {
@@ -237,8 +237,8 @@ pub struct StatedEdit {
 ///
 /// # Errors
 ///
-/// Returns an error when an edit marker is missing its closing `=====` or
-/// uses `: ` with an empty file name.
+/// Returns an error when an edit marker is missing its closing `=====`, holds
+/// text that no `:` introduces, or uses `:` with an empty file name.
 pub fn split_edits(source: &str) -> Result<(&str, Vec<StatedEdit>), String> {
     let Some(start) = source
         .match_indices(AFTER_EDIT)
@@ -250,18 +250,16 @@ pub fn split_edits(source: &str) -> Result<(&str, Vec<StatedEdit>), String> {
     let mut edits: Vec<StatedEdit> = Vec::new();
     for line in source[start..].split_inclusive('\n') {
         if let Some(rest) = line.trim_end().strip_prefix(AFTER_EDIT) {
-            let rest = rest
-                .strip_suffix("=====")
-                .ok_or_else(|| format!("malformed edit marker {line:?}"))?;
-            let file = match rest.trim().strip_prefix(':') {
-                Some(name) => {
-                    let name = name.trim();
-                    if name.is_empty() {
-                        return Err(format!("edit marker names no file: {line:?}"));
-                    }
-                    Some(name.to_string())
+            let malformed = || format!("malformed edit marker {line:?}");
+            let rest = rest.strip_suffix("=====").ok_or_else(malformed)?.trim();
+            let file = if rest.is_empty() {
+                None
+            } else {
+                let name = rest.strip_prefix(':').ok_or_else(malformed)?.trim();
+                if name.is_empty() {
+                    return Err(format!("edit marker names no file: {line:?}"));
                 }
-                None => None,
+                Some(name.to_string())
             };
             edits.push(StatedEdit {
                 file,
@@ -276,7 +274,7 @@ pub fn split_edits(source: &str) -> Result<(&str, Vec<StatedEdit>), String> {
 
 /// Names each stated diagnostic Vlie didn't report and each reported one the
 /// fixture doesn't state.
-pub fn expectation_mismatch(mismatch: &Mismatch) -> String {
+fn expectation_mismatch(mismatch: &Mismatch) -> String {
     use std::fmt::Write as _;
 
     let mut message = String::from("diagnostics differ from the fixture's expectations");
@@ -460,6 +458,15 @@ mod tests {
         let missing_close = "class A {}\n// ===== after edit\nclass B {}\n";
         assert!(
             split_edits(missing_close)
+                .unwrap_err()
+                .contains("malformed edit marker")
+        );
+
+        // Without its colon the name would be dropped and the edit applied to
+        // the analyzed file.
+        let no_colon = "class A {}\n// ===== after edit B.java =====\nclass B {}\n";
+        assert!(
+            split_edits(no_colon)
                 .unwrap_err()
                 .contains("malformed edit marker")
         );

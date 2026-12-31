@@ -42,15 +42,29 @@ pub(crate) fn run(args: &CheckContributionArgs) -> Result<ExitCode> {
     let event = std::fs::read_to_string(&path).with_context(|| format!("reading {path}"))?;
     let event: Value = serde_json::from_str(&event).with_context(|| format!("parsing {path}"))?;
     let problems =
-        event_problems(&event, args.normalize_dependabot).unwrap_or_else(|e| vec![e.to_string()]);
+        event_problems(&event, args.normalize_dependabot).unwrap_or_else(|e| vec![described(&e)]);
     for problem in &problems {
-        eprintln!("::error::{problem}");
+        eprintln!("{}", annotation(problem));
     }
     Ok(if problems.is_empty() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// What failed and why.
+fn described(error: &anyhow::Error) -> String {
+    format!("{error:#}")
+}
+
+/// The workflow command that shows `problem` on the pull request.
+fn annotation(problem: &str) -> String {
+    let escaped = problem
+        .replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A");
+    format!("::error::{escaped}")
 }
 
 fn variable(name: &str) -> Result<String> {

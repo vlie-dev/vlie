@@ -133,7 +133,7 @@ pub(super) fn read_build_settings(
     let read = |path: &Path| -> Result<make::Variables> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        Ok(make::read(&text, os.make_name()))
+        Ok(make::read(&text, os.name()))
     };
     if files == SHARED_MAKE_FILE {
         let variables = read(&tree.join(files))?;
@@ -158,7 +158,7 @@ pub(super) fn read_build_settings(
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
             Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
         };
-        let variables = make::read(&text, os.make_name());
+        let variables = make::read(&text, os.name());
         unit.build = BuildSettings::new(&unit.name, &variables, "", "JAVAC_FLAGS");
     }
     Ok(())

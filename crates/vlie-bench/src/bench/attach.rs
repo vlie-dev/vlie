@@ -8,14 +8,15 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Instant;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use clap::Args;
 
+use super::isolated_daemon::IsolatedDaemon;
 use super::probe;
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+use super::worktree_pair::commit_with_worktree;
 
 /// Budget for attaching a 10,000-file sibling with 10 modified files.
 const BUDGET_SECS: f64 = 0.200;
@@ -93,9 +94,13 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
     let first_changed = target.join(&changed[0]);
     let base_sample = base.join(&changed[0]);
 
-    let daemon_dir = run_directory()?;
+    let daemon = IsolatedDaemon::new(binary)?;
     let run_vlie = |extra: &[&str]| -> Result<std::process::Output> {
-        Ok(vlie_command(binary, daemon_dir.path(), extra).output()?)
+        daemon
+            .command()
+            .args(extra)
+            .output()
+            .with_context(|| format!("running {}", binary.display()))
     };
 
     // Warm the base worktree in the daemon.
@@ -161,11 +166,15 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
             .as_array()
             .and_then(|arr| arr.iter().find(|s| s["root"] == target_canon))
             .context("sibling session missing from daemon list")?;
-        last_shared = entry["shared_entries"].as_u64().unwrap_or(0);
-        last_delta = entry["delta_files"].as_u64().unwrap_or(0);
+        last_shared = entry["shared_entries"]
+            .as_u64()
+            .context("the daemon doesn't state the sibling's shared entries")?;
+        last_delta = entry["delta_files"]
+            .as_u64()
+            .context("the daemon didn't attach the sibling to its base")?;
     }
 
-    let _ = run_vlie(&["daemon", "stop"]);
+    daemon.stop()?;
 
     let mut sorted = samples.clone();
     sorted.sort_by(f64::total_cmp);
@@ -204,43 +213,11 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
     })
 }
 
-fn vlie_command(binary: &Path, daemon_dir: &Path, extra: &[&str]) -> Command {
-    let mut command = Command::new(binary);
-    command
-        .env_remove("VLIE_NO_DAEMON")
-        .env_remove("VLIE_DAEMON_ADDRESS")
-        .env_remove("VLIE_DAEMON_ADDR")
-        .env_remove("VLIE_PHASES")
-        .env_remove("VLIE_MEMORY")
-        .env_remove("VLIE_ALLOC_STATS")
-        .env_remove("VLIE_TIMINGS")
-        .env("VLIE_DAEMON_DIR", daemon_dir)
-        .env("VLIE_DAEMON_IDLE_SECS", "600")
-        .env("VLIE_STORE", "0")
-        .args(extra);
-    command
-}
-
 fn daemon_rss(run_vlie: &dyn Fn(&[&str]) -> Result<std::process::Output>) -> Result<Option<u64>> {
     let output = run_vlie(&["daemon", "status", "--format", "json"])?;
     ensure!(output.status.success(), "daemon status failed");
     let status: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     Ok(status["rss_bytes"].as_u64())
-}
-
-fn run_directory() -> Result<tempfile::TempDir> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        Ok(tempfile::Builder::new()
-            .prefix("vlie-attach")
-            .permissions(std::fs::Permissions::from_mode(0o700))
-            .tempdir_in(Path::new("/tmp").canonicalize()?)?)
-    }
-    #[cfg(windows)]
-    {
-        Ok(tempfile::tempdir()?)
-    }
 }
 
 fn generate(base: &Path, target: &Path, files: usize, changes: usize) -> Result<Vec<PathBuf>> {
@@ -260,11 +237,7 @@ fn generate(base: &Path, target: &Path, files: usize, changes: usize) -> Result<
         base.join("pom.xml"),
         "<project><modelVersion>4.0.0</modelVersion><groupId>bench</groupId><artifactId>app</artifactId><version>1.0</version></project>\n",
     )?;
-    git(base, &["init", "-q"])?;
-    git(base, &["add", "-A"])?;
-    git(base, &["commit", "-qm", "base"])?;
-    let target_name = target.to_str().context("UTF-8 temporary directory")?;
-    git(base, &["worktree", "add", "-q", "--detach", target_name])?;
+    commit_with_worktree(base, target)?;
     let step = (files / changes).max(1);
     let mut changed: Vec<PathBuf> = (0..changes)
         .map(|idx| {
@@ -282,53 +255,4 @@ fn generate(base: &Path, target: &Path, files: usize, changes: usize) -> Result<
         .collect::<std::io::Result<Vec<_>>>()?;
     changed.sort();
     Ok(changed)
-}
-
-fn git(dir: &Path, args: &[&str]) -> Result<()> {
-    let status = Command::new("git")
-        .current_dir(dir)
-        .args([
-            "-c",
-            "user.name=bench",
-            "-c",
-            "user.email=bench@example.com",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "core.hooksPath=/dev/null",
-        ])
-        .args(args)
-        .status()
-        .context("starting git")?;
-    if !status.success() {
-        bail!("git {args:?} failed: {status}");
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::ffi::OsStr;
-
-    #[test]
-    fn vlie_command_isolates_daemon_environment() {
-        let daemon_dir = Path::new("/tmp/vlie-attach-test");
-        let command = vlie_command(
-            Path::new("/usr/bin/vlie"),
-            daemon_dir,
-            &["daemon", "status"],
-        );
-        let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
-        for removed in ["VLIE_NO_DAEMON", "VLIE_DAEMON_ADDRESS", "VLIE_DAEMON_ADDR"] {
-            assert!(
-                envs.contains(&(OsStr::new(removed), None)),
-                "expected {removed} to be removed: {envs:?}"
-            );
-        }
-        assert!(
-            envs.contains(&(OsStr::new("VLIE_DAEMON_DIR"), Some(daemon_dir.as_os_str()))),
-            "expected VLIE_DAEMON_DIR to be set: {envs:?}"
-        );
-    }
 }

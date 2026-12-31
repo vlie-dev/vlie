@@ -5,13 +5,13 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use vlie_service::SymbolKind;
 
+use super::isolated_daemon::IsolatedDaemon;
 use super::probe;
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
@@ -106,9 +106,7 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
     let (binary, profile) = probe::benchmark_binary(&root)?;
     let conditions = Conditions::current(profile, None, false);
     println!("{}", conditions.describe());
-    // Use one isolated endpoint. Its idle timeout also reclaims the process
-    // shortly after the final measured call, including on an error path.
-    let daemon = run_directory()?;
+    let daemon = IsolatedDaemon::new(&binary)?;
     let mut records = Vec::new();
     let mut all_faster = true;
     for project in &projects {
@@ -140,14 +138,14 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
             ("rename", query("rename")),
             ("symbols", query("symbols")),
         ] {
-            let (answer, _) = call(&binary, daemon.path(), &command, false, false)?;
+            let (answer, _) = call(&daemon, &command, false, false)?;
             let mut cold = Vec::new();
             let mut warm = Vec::new();
             for _ in 0..args.runs {
-                let (cold_answer, elapsed) = call(&binary, daemon.path(), &command, true, false)?;
+                let (cold_answer, elapsed) = call(&daemon, &command, true, false)?;
                 ensure!(cold_answer == answer, "cold {name} answer changed");
                 cold.push(elapsed);
-                let (warm_answer, elapsed) = call(&binary, daemon.path(), &command, false, true)?;
+                let (warm_answer, elapsed) = call(&daemon, &command, false, true)?;
                 ensure!(warm_answer == answer, "warm {name} answer changed");
                 warm.push(elapsed);
             }
@@ -181,6 +179,7 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
         projects: records,
     };
     println!("saved {}", record.save(&root)?.display());
+    daemon.stop()?;
     ensure!(
         all_faster,
         "at least one warm operation did not beat its cold counterpart"
@@ -188,42 +187,13 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
     Ok(())
 }
 
-/// The Unix transport limits socket path length and validates every ancestor.
-/// Use the same short, private runtime directory as the daemon integration tests.
-fn run_directory() -> Result<tempfile::TempDir> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        Ok(tempfile::Builder::new()
-            .prefix("vlie-bench")
-            .permissions(std::fs::Permissions::from_mode(0o700))
-            .tempdir_in(Path::new("/tmp").canonicalize()?)?)
-    }
-    #[cfg(windows)]
-    {
-        Ok(tempfile::tempdir()?)
-    }
-}
-
 fn call(
-    binary: &Path,
-    daemon: &Path,
+    daemon: &IsolatedDaemon,
     args: &[OsString],
     cold: bool,
     expect_warm: bool,
 ) -> Result<((Vec<u8>, i32), f64)> {
-    let mut command = Command::new(binary);
-    command
-        .env_remove("VLIE_NO_DAEMON")
-        .env_remove("VLIE_DAEMON_ADDRESS")
-        .env_remove("VLIE_DAEMON_ADDR")
-        .env_remove("VLIE_PHASES")
-        .env_remove("VLIE_MEMORY")
-        .env_remove("VLIE_ALLOC_STATS")
-        .env_remove("VLIE_TIMINGS")
-        .env("VLIE_DAEMON_DIR", daemon)
-        .env("VLIE_DAEMON_IDLE_SECS", "600")
-        .env("VLIE_STORE", "0");
+    let mut command = daemon.command();
     if cold {
         command.arg("--no-daemon");
     }

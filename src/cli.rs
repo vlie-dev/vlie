@@ -823,6 +823,14 @@ pub struct CheckArgs {
     #[arg(long, value_enum)]
     pub min_severity: Option<SeverityFloor>,
 
+    /// Print how many diagnostics each severity has, before `--min-severity`
+    /// and `--limit` apply. The checks below the floor run too, to be counted.
+    #[arg(
+        long,
+        conflicts_with_all = ["watch", "fix", "dump_cst", "list_groups", "agent_hook"]
+    )]
+    pub count_severities: bool,
+
     /// Print at most N diagnostics, the most severe first to be kept; 0
     /// prints all. Defaults to 50, and to all for sarif, github and gitlab.
     #[arg(long, value_name = "N")]

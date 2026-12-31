@@ -16,20 +16,22 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
+use std::fmt::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::{fs, io::Write};
-use vlie_common::inferred_types::TypeRecord;
 
 use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
 use serde::Serialize;
+use vlie_common::inferred_types::TypeRecord;
 use vlie_project::{ClasspathItem, CompilationConfig, FailedBuild, ModuleConfig, ProjectConfig};
 
-use super::check_command;
+use super::check::{check_command, check_diagnostics};
+use super::javac::{FullPathJavac, Printed, failure, key_of, level_of, write_argfile};
 use super::keymap::KeyMap;
-use super::parse::{ToolDiagnostic, parse_javac_line, parse_vlie_line};
-use super::report::{self, Report};
+use super::parse::{Level, ToolDiagnostic};
+use super::report::{self, FailedRun, KeyCounts, Report, Unplaced, count};
 
 /// The javac keys of a diagnostic that says the comparison couldn't see what
 /// the project's build sees: a class, package or module it lacks, or a source
@@ -231,8 +233,8 @@ pub(crate) fn plan(
     let graph = Graph::new(config, project);
     let out_dir = |module: &str, compilation: &str| {
         classes
-            .join(module.trim_start_matches(':').replace([':', '/'], "_"))
-            .join(compilation)
+            .join(file_name_of(module))
+            .join(file_name_of(&format!(":{compilation}")))
     };
     let mut runs = Vec::new();
     // The compilations a run compiles, each before any run that reads its
@@ -244,16 +246,7 @@ pub(crate) fn plan(
         if sources.is_empty() {
             continue;
         }
-        let compiler = module.compiler.as_ref();
-        let level = compilation
-            .java_release
-            .map(|r| (r, true))
-            .or(compilation.java_source.map(|s| (s, false)))
-            .or(compiler.and_then(|c| c.java_release).map(|r| (r, true)))
-            .or(compiler
-                .and_then(|c| c.java_source.or(c.java_target))
-                .map(|s| (s, false)))
-            .map(|(v, release)| (u32::from(v), release));
+        let level = java_level(module, compilation);
         let requested_level = level.map(|(v, _)| v).filter(|&v| levels.clamp(v) != v);
         let level = level.map(|(v, release)| (levels.clamp(v), release));
         let modular = sources.iter().any(|s| is_descriptor(s));
@@ -363,6 +356,39 @@ pub(crate) fn plan(
     runs
 }
 
+/// The directory or file name of a build module or run called `name`, which no
+/// other one shares: a character a path can't hold is written as its code. The
+/// `:` a module id starts with is left out.
+fn file_name_of(name: &str) -> String {
+    let (mut file, rest) = match name.strip_prefix(':') {
+        Some(rest) if !rest.is_empty() => (String::new(), rest),
+        _ => ("%-".to_string(), name),
+    };
+    for c in rest.chars() {
+        if matches!(c, '%' | ':' | '/' | '\\') {
+            write!(file, "%{:02X}", u32::from(c)).ok();
+        } else {
+            file.push(c);
+        }
+    }
+    file
+}
+
+/// The Java level the model names for `compilation`, its own before its
+/// module's, and whether the build passes it as `--release`.
+fn java_level(module: &ModuleConfig, compilation: &CompilationConfig) -> Option<(u32, bool)> {
+    let compiler = module.compiler.as_ref();
+    compilation
+        .java_release
+        .map(|r| (r, true))
+        .or(compilation.java_source.map(|s| (s, false)))
+        .or(compiler.and_then(|c| c.java_release).map(|r| (r, true)))
+        .or(compiler
+            .and_then(|c| c.java_source.or(c.java_target))
+            .map(|s| (s, false)))
+        .map(|(level, release)| (u32::from(level), release))
+}
+
 /// Whether the reference javac refuses `compilation` outright, so only its
 /// toolchain's javac compiles it: preview features at a level below the
 /// reference's own, with a toolchain of that older release.
@@ -376,16 +402,10 @@ fn refused_by_reference(
         .as_deref()
         .map(Path::new)
         .and_then(vlie_common::jdk_feature_version);
-    let compiler = module.compiler.as_ref();
     let args = compiler_args(module, compilation);
-    let level = compilation
-        .java_release
-        .or(compilation.java_source)
-        .or(compiler.and_then(|c| c.java_release.or(c.java_source)))
-        .map(u32::from);
     toolchain.is_some_and(|t| t != levels.max)
         && args.iter().any(|a| a == "--enable-preview")
-        && level.is_some_and(|l| l < levels.max)
+        && java_level(module, compilation).is_some_and(|(level, _)| level < levels.max)
 }
 
 /// The arguments the build passes javac for `compilation`: its own where
@@ -419,6 +439,8 @@ type Node = (usize, usize);
 /// against.
 struct Graph<'a> {
     modules: Vec<&'a ModuleConfig>,
+    /// The index of each module, by its id.
+    index: FxHashMap<&'a str, usize>,
     compilations: Vec<Vec<CompilationConfig>>,
     /// The compilations each node reads directly: its module's `depends_on`,
     /// and each module dependency whose scope the compilation takes, at the
@@ -446,7 +468,7 @@ impl<'a> Graph<'a> {
                 })
             })
             .collect();
-        let index: FxHashMap<&str, usize> = modules
+        let index: FxHashMap<&'a str, usize> = modules
             .iter()
             .enumerate()
             .map(|(i, m)| (m.id.as_str(), i))
@@ -505,6 +527,7 @@ impl<'a> Graph<'a> {
         }
         Graph {
             modules,
+            index,
             compilations,
             edges,
             outputs,
@@ -520,7 +543,7 @@ impl<'a> Graph<'a> {
 
     /// The compilation `name` of module `id`, if the model has it.
     fn find(&self, id: &str, name: &str) -> Option<Node> {
-        let m = self.modules.iter().position(|m| m.id == id)?;
+        let m = *self.index.get(id)?;
         let c = self.compilations[m].iter().position(|c| c.name == name)?;
         Some((m, c))
     }
@@ -977,122 +1000,116 @@ fn source_requires(text: &str) -> Vec<String> {
 }
 
 /// What one javac run printed, read.
+#[derive(Default)]
 struct JavacOutput {
-    /// Its diagnostics, each naming its file by its full path.
+    /// Its diagnostics on the run's sources, each naming its file by its full
+    /// path.
     diagnostics: Vec<ToolDiagnostic>,
     /// Inferred source types attributed by the same compilation.
     types: Vec<TypeRecord>,
     /// Its diagnostics that name no file.
     unattributed: Vec<String>,
-    /// Its `error:` lines when javac exited before compiling, with `CMDERR`,
-    /// `SYSERR` or `ABNORMAL` (`Main.Result` 2 to 4), so the run measured
-    /// nothing; a run that compiled exits 0 or 1.
+    /// The level and key of each diagnostic that names a class file or a
+    /// source the run doesn't compile.
+    elsewhere: Vec<(Level, String)>,
+    /// Why the run holds no verdict, a line a reason ([`failure`]).
     failure: Option<Vec<String>>,
 }
 
-/// The launcher that runs javac's own command line and prints each raw
-/// diagnostic with its file's full path (ADR-0576).
-const FULL_PATH_JAVAC: &str = include_str!("FullPathJavac.java");
-
-/// The `jdk.compiler` packages [`FULL_PATH_JAVAC`] reads.
-const FULL_PATH_JAVAC_EXPORTS: &[&str] = &[
-    "com.sun.tools.javac.api",
-    "com.sun.tools.javac.file",
-    "com.sun.tools.javac.main",
-    "com.sun.tools.javac.util",
-];
-
-/// The command that runs `javac`'s JDK through [`FULL_PATH_JAVAC`], which it
-/// compiles into `scratch` once.
-fn full_path_javac(javac: &Path, scratch: &Path) -> Result<Command> {
-    let exports: Vec<String> = FULL_PATH_JAVAC_EXPORTS
-        .iter()
-        .flat_map(|package| {
-            [
-                "--add-exports".to_string(),
-                format!("jdk.compiler/{package}=ALL-UNNAMED"),
-            ]
-        })
-        .collect();
-    // One build per JDK, because a toolchain's older `java` can't load the
-    // launcher a newer javac compiled (REQ-7063).
-    let classes = scratch.join("full-path-javac").join(
-        javac
-            .display()
-            .to_string()
-            .replace(|c: char| !c.is_ascii_alphanumeric(), "_"),
-    );
-    if !classes.join("FullPathJavac.class").is_file() {
-        fs::create_dir_all(&classes)?;
-        let source = classes.join("FullPathJavac.java");
-        fs::write(&source, FULL_PATH_JAVAC)
-            .with_context(|| format!("writing {}", source.display()))?;
-        let output = Command::new(javac)
-            .args(&exports)
-            .arg("-d")
-            .arg(&classes)
-            .arg(&source)
-            .output()
-            .with_context(|| format!("running {}", javac.display()))?;
-        if !output.status.success() {
-            bail!(
-                "compiling {}: {}",
-                source.display(),
-                String::from_utf8_lossy(&output.stderr)
-            );
+impl JavacOutput {
+    /// Reads what a run of `sources` that ended with `code` printed.
+    fn read(code: Option<i32>, text: &str, sources: &[PathBuf]) -> Self {
+        let sources: BTreeSet<&Path> = sources.iter().map(PathBuf::as_path).collect();
+        let printed = Printed::read(text);
+        let mut elsewhere = printed.of_class_files;
+        let mut diagnostics = printed.placed;
+        diagnostics.retain(|d| {
+            let of_run = sources.contains(Path::new(&d.file));
+            if !of_run {
+                elsewhere.push((d.level, d.key.clone()));
+            }
+            of_run
+        });
+        Self {
+            diagnostics,
+            types: Vec::new(),
+            unattributed: printed.unattributed,
+            elsewhere,
+            failure: failure(code, text),
         }
     }
-    let java = javac.with_file_name(format!("java{}", std::env::consts::EXE_SUFFIX));
-    let mut command = Command::new(java);
-    command
-        .args(&exports)
-        .arg("-cp")
-        .arg(&classes)
-        .arg("FullPathJavac");
-    Ok(command)
+}
+
+/// The compilers of the comparison's runs.
+struct Javacs {
+    /// The launcher of each JDK's javac that ran, by the javac.
+    launchers: FxHashMap<PathBuf, FullPathJavac>,
+    /// Where the launchers are compiled.
+    dir: tempfile::TempDir,
+}
+
+impl Javacs {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            launchers: FxHashMap::default(),
+            dir: tempfile::tempdir().context("creating the launchers' directory")?,
+        })
+    }
+
+    /// The command that runs `javac`, whose launcher is built once.
+    fn command(&mut self, javac: &Path) -> Result<Command> {
+        if let Some(launcher) = self.launchers.get(javac) {
+            return Ok(launcher.command());
+        }
+        let classes = self.dir.path().join(self.launchers.len().to_string());
+        let launcher = FullPathJavac::build(javac, classes)?;
+        let command = launcher.command();
+        self.launchers.insert(javac.to_path_buf(), launcher);
+        Ok(command)
+    }
+}
+
+/// The directories one comparison of a project writes in.
+struct Dirs<'a> {
+    /// Files that are deleted when the comparison ends.
+    scratch: &'a Path,
+    /// javac's whole output, a file a run.
+    logs: &'a Path,
 }
 
 /// The diagnostics javac reports for `run`, each naming its file by the full
 /// path javac read it from (REQ-9949). javac's whole output is kept as
-/// `<run>.log` under `logs`, because the report keeps only keys and a setup
-/// line is read by the symbol javac names.
+/// `<run>.log` in the log directory, because the report keeps only keys and a
+/// setup line is read by the symbol javac names.
 fn run_javac(
+    javacs: &mut Javacs,
     javac: &Path,
     run: &Run,
     setting: Setting,
     platform: &Platform,
-    scratch: &Path,
-    logs: &Path,
+    dirs: &Dirs<'_>,
 ) -> Result<JavacOutput> {
     fs::create_dir_all(&run.out).with_context(|| format!("creating {}", run.out.display()))?;
-    let argfile = scratch.join(format!("{}.files", run.name.replace([':', '/'], "_")));
-    let mut f =
-        fs::File::create(&argfile).with_context(|| format!("writing {}", argfile.display()))?;
-    for source in &run.sources {
-        writeln!(
-            f,
-            "\"{}\"",
-            source.display().to_string().replace('\\', "\\\\")
-        )?;
-    }
-    drop(f);
-    let output = full_path_javac(javac, scratch)?
-        .args(javac_args(run, setting, platform, &argfile))
+    let file_name = file_name_of(&run.name);
+    let argfile = dirs.scratch.join(format!("{file_name}.files"));
+    write_argfile(&argfile, &run.sources)?;
+    let mut args = javac_args(run, setting, platform, &argfile);
+    let output = javacs
+        .command(javac)?
+        .args(&args)
         .output()
         .with_context(|| format!("running {}", javac.display()))?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
-    fs::create_dir_all(logs)?;
-    let log = logs.join(format!("{}.log", run.name.replace([':', '/'], "_")));
-    let mut failure = failure(output.status.code(), &text);
-    let mut logged = text.clone();
+    let mut read = JavacOutput::read(output.status.code(), &text, &run.sources);
+    let mut logged = text;
     // javac swallows an exception it throws after reporting an error and
     // exits with `ABNORMAL` (`Main.compile`), unless `-XDdev` is set; the
     // run again with it names the exception, which the log and the failure
     // keep (REQ-9809).
     if output.status.code() == Some(4) {
         let again = Command::new(javac)
-            .args(javac_args(run, setting, platform, &argfile))
+            .args(&args)
             .arg("-XDdev")
             .output()
             .with_context(|| format!("running {}", javac.display()))?;
@@ -1108,15 +1125,16 @@ fn run_javac(
         let exception = trace
             .lines()
             .find(|l| l.starts_with("java.") || l.starts_with("com.sun."));
-        if let (Some(lines), Some(exception)) = (failure.as_mut(), exception) {
+        if let (Some(lines), Some(exception)) = (read.failure.as_mut(), exception) {
             lines.push(exception.trim().to_string());
         }
         logged.push_str("\n--- the same run with -XDdev ---\n");
         logged.push_str(&trace);
     }
+    fs::create_dir_all(dirs.logs)?;
+    let log = dirs.logs.join(format!("{file_name}.log"));
     fs::write(&log, &logged).with_context(|| format!("writing {}", log.display()))?;
-    let types = if failure.is_none() {
-        let mut args = javac_args(run, setting, platform, &argfile);
+    if read.failure.is_none() {
         args.pop(); // The capture helper receives source operands separately.
         let options: Vec<_> = args.into_iter().map(OsString::from).collect();
         let files: Vec<_> = run
@@ -1124,38 +1142,12 @@ fn run_javac(
             .iter()
             .map(|path| (path.clone(), path.display().to_string()))
             .collect();
-        super::type_records::java(javac, &options, &files)?
-    } else {
-        Vec::new()
-    };
-    Ok(JavacOutput {
-        types,
-        diagnostics: attribute(&text, &run.sources),
-        unattributed: unattributed(&text),
-        failure,
-    })
-}
-
-/// The `error:` lines of a javac run that exited without compiling, or
-/// `None` when it compiled. javac reports a bad command line, such as a
-/// release it doesn't support, as plain `error: …` text even under
-/// `-XDrawDiagnostics`, which no diagnostic parser reads.
-fn failure(code: Option<i32>, text: &str) -> Option<Vec<String>> {
-    if matches!(code, Some(0 | 1)) {
-        return None;
+        match super::type_records::java(javac, &options, &files) {
+            Ok(types) => read.types = types,
+            Err(error) => read.failure = Some(vec![format!("{error:#}")]),
+        }
     }
-    let mut lines: Vec<String> = text
-        .lines()
-        .filter(|l| l.starts_with("error:") || l.starts_with("- compiler.err."))
-        .map(str::to_string)
-        .collect();
-    if lines.is_empty() {
-        lines.push(match code {
-            Some(code) => format!("javac exited with {code}"),
-            None => "javac was killed by a signal".to_string(),
-        });
-    }
-    Some(lines)
+    Ok(read)
 }
 
 /// The file name a build module's position-less diagnostics share, javac's
@@ -1165,13 +1157,6 @@ fn module_line_file(module: &str) -> String {
     format!("<module {module}>")
 }
 
-/// The position-less diagnostics of a run that compiled, as lines of its
-/// build module at line 0 (REQ-7066): each diagnostic javac printed with no
-/// file, and `warnings.and.werror` where the build passes `-Werror`, which
-/// the run leaves out. javac's `JavaCompiler.errorCount` reports that error
-/// once a run with `-Werror` ends with a warning and no error, and the run's
-/// own warnings are the ones `-Werror` would count, because the option
-/// changes no other diagnostic.
 /// What the build's annotation processors reported through javac, from the
 /// `.vlie/captured.json` the sync wrote: the runs here leave the build's
 /// processors off, Lombok's excepted (ADR-0616), so only the build's own
@@ -1191,8 +1176,8 @@ fn captured_processor_diagnostics(project: &Path, files: &BTreeSet<String>) -> V
             .filter(|d| d.processor.is_some() || d.key.contains(".proc."))
         {
             let level = match d.kind.as_str() {
-                "ERROR" => super::parse::Level::Error,
-                "WARNING" | "MANDATORY_WARNING" => super::parse::Level::Warning,
+                "ERROR" => Level::Error,
+                "WARNING" | "MANDATORY_WARNING" => Level::Warning,
                 _ => continue,
             };
             let file = match (&d.file, &compilation.module) {
@@ -1212,70 +1197,47 @@ fn captured_processor_diagnostics(project: &Path, files: &BTreeSet<String>) -> V
     out
 }
 
+/// The position-less diagnostics of a run that compiled, as lines of its
+/// build module at line 0 (REQ-7066): each diagnostic javac printed with no
+/// file, and `warnings.and.werror` where the build passes `-Werror`, which
+/// the run leaves out. javac's `JavaCompiler.errorCount` reports that error
+/// once a run with `-Werror` ends with a warning and no error, and the run's
+/// own warnings are the ones `-Werror` would count, those of a class file
+/// included, because the option changes no other diagnostic.
 fn position_less(run: &Run, output: &JavacOutput) -> Vec<ToolDiagnostic> {
     if output.failure.is_some() {
         return Vec::new();
     }
-    let file = module_line_file(&run.module);
+    let line =
+        |key: String, level| ToolDiagnostic::new(module_line_file(&run.module), 0, 0, key, level);
     let mut lines: Vec<ToolDiagnostic> = output
         .unattributed
         .iter()
-        .map(|text| {
-            let key = text.split(':').next().unwrap_or(text).trim();
-            let level = if key.starts_with("compiler.err.") {
-                super::parse::Level::Error
-            } else {
-                super::parse::Level::Warning
-            };
-            ToolDiagnostic::new(file.clone(), 0, 0, key.to_string(), level)
-        })
+        .filter_map(|text| Some(line(key_of(text), level_of(text)?)))
         .collect();
-    let errors = output
+    let mut levels = output
         .diagnostics
         .iter()
         .chain(&lines)
-        .any(|d| d.level == super::parse::Level::Error);
-    let warnings = output
-        .diagnostics
-        .iter()
-        .chain(&lines)
-        .any(|d| d.level == super::parse::Level::Warning);
-    if run.werror && warnings && !errors {
-        lines.push(ToolDiagnostic::new(
-            file,
-            0,
-            0,
+        .map(|d| d.level)
+        .chain(output.elsewhere.iter().map(|(level, _)| *level))
+        .peekable();
+    let warned_only = levels.peek().is_some() && levels.all(|level| level == Level::Warning);
+    if run.werror && warned_only {
+        lines.push(line(
             "compiler.err.warnings.and.werror".to_string(),
-            super::parse::Level::Error,
+            Level::Error,
         ));
     }
     lines
 }
 
-/// javac's diagnostics that name no file, `- compiler.err.module.not.found:
-/// x` among them, which say the run lacks something the build gives it.
-fn unattributed(text: &str) -> Vec<String> {
-    text.lines()
-        .filter_map(|line| line.strip_prefix("- "))
-        .filter(|rest| rest.starts_with("compiler.err.") || rest.starts_with("compiler.warn."))
-        .map(str::to_string)
-        .collect()
-}
-
-/// The diagnostics in javac's `text` that name one of the run's `sources` by
-/// its full path.
-fn attribute(text: &str, sources: &[PathBuf]) -> Vec<ToolDiagnostic> {
-    let sources: BTreeSet<&Path> = sources.iter().map(PathBuf::as_path).collect();
-    text.lines()
-        .filter_map(parse_javac_line)
-        .filter(|d| sources.contains(Path::new(&d.file)))
-        .collect()
-}
-
 /// `vlie check`'s diagnostics on `project` at `setting`, each naming its file
-/// by its full path.
+/// by its full path. Vlie reads the platform of the reference JDK `jdk` for a
+/// compilation whose model names none, as the javac runs do.
 fn run_vlie(
     vlie: &Path,
+    jdk: &Path,
     project: &Path,
     setting: Setting,
     scratch: &Path,
@@ -1285,32 +1247,29 @@ fn run_vlie(
     super::type_records::configure_vlie(&mut command, &type_output)?;
     if setting == Setting::All {
         let config = scratch.join("all-lints.vlie.toml");
-        fs::write(&config, super::all_lints_toml())?;
+        fs::write(&config, super::all_lints_toml())
+            .with_context(|| format!("writing {}", config.display()))?;
         command.arg("--config").arg(&config);
     }
     let output = command
         .arg("--project")
         .arg(project)
+        .env("JAVA_HOME", jdk)
         .env("VLIE_NO_DAEMON", "1")
         .output()
         .with_context(|| format!("running {}", vlie.display()))?;
-    let diagnostics = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(parse_vlie_line)
-        .map(|mut d| {
-            let absolute = |file: &mut String| {
-                let path = PathBuf::from(&*file);
-                if !path.is_absolute() {
-                    *file = project.join(path).display().to_string();
-                }
-            };
-            absolute(&mut d.file);
-            for related in &mut d.related {
-                absolute(&mut related.file);
-            }
-            d
-        })
-        .collect();
+    let mut diagnostics = check_diagnostics(&output)?;
+    let absolute = |file: &mut String| {
+        if !Path::new(file).is_absolute() {
+            *file = project.join(&*file).display().to_string();
+        }
+    };
+    for diagnostic in &mut diagnostics {
+        absolute(&mut diagnostic.file);
+        for related in &mut diagnostic.related {
+            absolute(&mut related.file);
+        }
+    }
     let types = super::type_records::read_vlie(&type_output)?;
     Ok((diagnostics, types))
 }
@@ -1326,9 +1285,9 @@ pub(crate) struct ProjectReport {
     /// which no line can pair with. Their errors count as setup
     /// (REQ-9791).
     pub(crate) unattributed: BTreeMap<String, Vec<String>>,
-    /// The runs javac exited from before compiling, by run, with its
-    /// `error:` lines. Their files are compared with nothing from javac, so
-    /// the report says the comparison failed there (REQ-9809).
+    /// The runs that left no verdict, by run, with the reasons, such as
+    /// javac's `error:` lines where it exited before compiling. Their files
+    /// and their modules' lines enter no figure (REQ-9809).
     pub(crate) failed_runs: BTreeMap<String, Vec<String>>,
     /// The runs whose model level javac doesn't accept, by run, with the
     /// level the model names and the one the run compiled at (REQ-9808).
@@ -1428,8 +1387,25 @@ pub(crate) fn split_setup(report: &Report) -> Split {
     split
 }
 
+/// What every comparison of the invocation shares.
+struct Tools<'a> {
+    jdk: &'a Path,
+    /// The reference JDK's javac.
+    javac: PathBuf,
+    version: &'a str,
+    levels: Levels,
+    vlie: &'a Path,
+    key_map: KeyMap,
+}
+
 /// Compare every project in `projects` at both settings and write each
 /// report under `out`.
+///
+/// # Errors
+///
+/// A Vlie run without a verdict ends the comparison, because it covers the
+/// whole project, and so does a project none of whose javac runs gives one,
+/// once its reports are written.
 pub(crate) fn run(
     projects: &[PathBuf],
     jdk: &Path,
@@ -1437,192 +1413,323 @@ pub(crate) fn run(
     vlie: &Path,
     out: &Path,
 ) -> Result<()> {
-    let javac = crate::jdk::javac(jdk);
-    let levels = Levels::of_version(version)
-        .with_context(|| format!("reading a Java feature version from {version:?}"))?;
-    let key_map = KeyMap::from_descriptors();
-    for project in projects {
-        let project = fs::canonicalize(project)
-            .with_context(|| format!("no project at {}", project.display()))?;
-        let config = vlie_project::load_project_config(&project)?.with_context(|| {
+    let tools = Tools {
+        jdk,
+        javac: crate::jdk::javac(jdk),
+        version,
+        levels: Levels::of_version(version)
+            .with_context(|| format!("reading a Java feature version from {version:?}"))?,
+        vlie,
+        key_map: KeyMap::from_descriptors(),
+    };
+    let mut javacs = Javacs::new()?;
+    let mut unjudged = Vec::new();
+    for (name, project) in named_projects(projects)? {
+        let (name, project) = (name.as_str(), project.as_path());
+        let config = vlie_project::load_project_config(project)?.with_context(|| {
             format!(
                 "{} has no .vlie/project.json; run `vlie sync` in it first",
                 project.display()
             )
         })?;
-        let name = project
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "project".into());
+        print_failed_builds(name, &config.failed_builds);
         for setting in [Setting::Default, Setting::All] {
-            let dir = out.join(&name).join(setting.name());
-            if dir.exists() {
-                fs::remove_dir_all(&dir).with_context(|| format!("clearing {}", dir.display()))?;
+            let dir = out.join(name).join(setting.name());
+            let compared =
+                compare_project(&tools, &mut javacs, (name, project), &config, setting, &dir)
+                    .with_context(|| format!("comparing {name} [{}]", setting.name()))?;
+            if !compared {
+                unjudged.push(format!("{name} [{}]", setting.name()));
             }
-            let scratch = dir.join("scratch");
-            fs::create_dir_all(&scratch)?;
-            let runs = plan(&config, &project, &dir.join("classes"), levels);
-            if runs.is_empty() {
-                bail!("{} names no Java source to compile", project.display());
-            }
-            let mut compiler = Vec::new();
-            let mut compiler_types = Vec::new();
-            let mut unattributed: BTreeMap<String, Vec<String>> = BTreeMap::new();
-            let mut failed_runs: BTreeMap<String, Vec<String>> = BTreeMap::new();
-            let mut moved_levels: BTreeMap<String, (u32, u32)> = BTreeMap::new();
-            let mut platforms: BTreeMap<String, String> = BTreeMap::new();
-            let mut files: BTreeSet<String> = BTreeSet::new();
-            for run in &runs {
-                files.extend(run.sources.iter().map(|s| s.display().to_string()));
-                let platform = run.platform(jdk, levels);
-                let run_javac_path = match &platform {
-                    Platform::Javac(home) => crate::jdk::javac(home),
-                    _ => javac.clone(),
-                };
-                match &platform {
-                    Platform::Own => {}
-                    Platform::System(home) => {
-                        platforms.insert(run.name.clone(), format!("--system {}", home.display()));
-                    }
-                    Platform::Javac(home) => {
-                        platforms.insert(run.name.clone(), format!("javac of {}", home.display()));
-                    }
-                }
-                let output = run_javac(
-                    &run_javac_path,
-                    run,
-                    setting,
-                    &platform,
-                    &scratch,
-                    &dir.join("javac"),
-                )?;
-                compiler.extend(position_less(run, &output));
-                compiler.extend(output.diagnostics);
-                compiler_types.extend(output.types);
-                if !output.unattributed.is_empty() {
-                    unattributed.insert(run.name.clone(), output.unattributed);
-                }
-                if let Some(failure) = output.failure {
-                    failed_runs.insert(run.name.clone(), failure);
-                }
-                if let (Some(requested), Some((level, _))) = (run.requested_level, run.level)
-                    && !matches!(platform, Platform::Javac(_))
-                {
-                    moved_levels.insert(run.name.clone(), (requested, level));
-                }
-            }
-            compiler.extend(captured_processor_diagnostics(&project, &files));
-            for failed in &config.failed_builds {
-                let path = &failed.path;
-                if failed.unresolved_only {
-                    for line in failed.error.lines() {
-                        eprintln!(
-                            "{name}: the build in {path} left dependencies unresolved: {line}"
-                        );
-                    }
-                } else {
-                    let error = failed.error.lines().next().unwrap_or("");
-                    eprintln!(
-                        "{name}: the build in {path} failed upstream, so its files compare with nothing: {error}"
-                    );
-                }
-            }
-            for (run, lines) in &failed_runs {
-                eprintln!(
-                    "{name} [{}]: javac didn't compile {run}: {}",
-                    setting.name(),
-                    lines.join("; ")
-                );
-            }
-            let (vlie_diagnostics, vlie_types) = run_vlie(vlie, &project, setting, &scratch)?;
-            let vlie_diagnostics: Vec<ToolDiagnostic> = vlie_diagnostics
-                .into_iter()
-                .filter_map(|mut d| {
-                    if d.line == 0 {
-                        // A compilation-level diagnostic, printed against
-                        // its module's build descriptor with the module
-                        // it names (REQ-7066). Several modules may share a
-                        // descriptor, as spring-framework's, whose build
-                        // files Gradle names after their projects, all
-                        // fall back to `.vlie/project.json`; only the
-                        // default compilation's needs the descriptor.
-                        let module = match d.module.as_deref() {
-                            Some(module) if module != "default" => module.to_string(),
-                            _ => descriptor_module(&config, &project, &d.file)?,
-                        };
-                        d.file = module_line_file(&module);
-                        return Some(d);
-                    }
-                    files.contains(&d.file).then_some(d)
-                })
-                .collect();
-            let mut versions = BTreeMap::new();
-            versions.insert("javac".to_string(), version.to_string());
-            let files: Vec<String> = files.into_iter().collect();
-            let mut report =
-                report::compare(&files, &compiler, &vlie_diagnostics, &key_map, versions);
-            report.inferred_types =
-                report::compare_file_types(&files, &compiler_types, &vlie_types);
-            let split = split_setup(&report);
-            let lombok_runs: Vec<String> = runs
-                .iter()
-                .filter(|r| r.lombok.is_some())
-                .map(|r| r.name.clone())
-                .collect();
-            let lombok_files: BTreeSet<String> = runs
-                .iter()
-                .filter(|r| r.lombok.is_some())
-                .flat_map(|r| &r.sources)
-                .filter(|s| fs::read_to_string(s).is_ok_and(|text| uses_lombok(&text)))
-                .map(|s| s.display().to_string())
-                .collect();
-            let lombok_vlie_only_lines = report
-                .lines
-                .iter()
-                .filter(|l| l.position == "vlie_only" && lombok_files.contains(&l.file))
-                .count();
-            let s = &report.summary;
-            println!(
-                "{name} [{}]: {} file(s), {} javac run(s), {} failed; paired {} ({} match), javac only {}, setup {} (+{} cascade, {} without a file), Vlie only {} ({} in Lombok files)",
-                setting.name(),
-                files.len(),
-                runs.len(),
-                failed_runs.len(),
-                s.position_paired,
-                s.code_match,
-                split.javac_only_lines,
-                split.setup_lines,
-                split.setup_cascade_lines,
-                unattributed
-                    .values()
-                    .flatten()
-                    .filter(|d| d.starts_with("compiler.err."))
-                    .count(),
-                s.position_vlie_only,
-                lombok_vlie_only_lines,
-            );
-            let (failed_builds, unresolved_builds) = split_builds(&config.failed_builds);
-            let result = ProjectReport {
-                project: name.clone(),
-                setting: setting.name(),
-                split,
-                unattributed,
-                failed_runs,
-                moved_levels,
-                platforms,
-                failed_builds,
-                unresolved_builds,
-                lombok_runs,
-                lombok_vlie_only_lines,
-                report,
-            };
-            let path = dir.join("report.json");
-            report::write_json_report(&path, &result)?;
-            fs::remove_dir_all(&scratch).ok();
         }
     }
     println!("reports: {}", out.display());
+    if !unjudged.is_empty() {
+        bail!(
+            "no javac run gave a verdict, so nothing was compared: {}",
+            unjudged.join(", ")
+        );
+    }
     Ok(())
+}
+
+/// Each project with the name of its directory, which names its reports.
+fn named_projects(projects: &[PathBuf]) -> Result<BTreeMap<String, PathBuf>> {
+    let mut named = BTreeMap::new();
+    for project in projects {
+        let project = fs::canonicalize(project)
+            .with_context(|| format!("no project at {}", project.display()))?;
+        let name = project
+            .file_name()
+            .map_or_else(|| "project".into(), |n| n.to_string_lossy().into_owned());
+        if let Some(other) = named.insert(name.clone(), project.clone())
+            && other != project
+        {
+            bail!(
+                "{} and {} are both called `{name}`, which names their reports; compare them \
+                 with an --out each",
+                other.display(),
+                project.display()
+            );
+        }
+    }
+    Ok(named)
+}
+
+fn print_failed_builds(name: &str, builds: &[FailedBuild]) {
+    for failed in builds {
+        let path = &failed.path;
+        if failed.unresolved_only {
+            for line in failed.error.lines() {
+                eprintln!("{name}: the build in {path} left dependencies unresolved: {line}");
+            }
+        } else {
+            let error = failed.error.lines().next().unwrap_or("");
+            eprintln!(
+                "{name}: the build in {path} failed upstream, so its files compare with nothing: {error}"
+            );
+        }
+    }
+}
+
+/// What javac's runs of one project at one setting gave.
+#[derive(Default)]
+struct Compiled {
+    diagnostics: Vec<ToolDiagnostic>,
+    types: Vec<TypeRecord>,
+    unattributed: BTreeMap<String, Vec<String>>,
+    failed_runs: BTreeMap<String, Vec<String>>,
+    moved_levels: BTreeMap<String, (u32, u32)>,
+    platforms: BTreeMap<String, String>,
+    /// The keys of the diagnostics that name a file no run compiles.
+    unplaced: KeyCounts,
+    /// Every file a run judged.
+    files: BTreeSet<String>,
+    /// Every file of a run without a verdict, whatever other run holds it.
+    failed_files: BTreeSet<String>,
+    /// What the position-less lines of those runs' modules are named.
+    failed_modules: BTreeSet<String>,
+}
+
+/// Runs javac for each of `runs`, in their order.
+fn compile(
+    tools: &Tools<'_>,
+    javacs: &mut Javacs,
+    runs: &[Run],
+    setting: Setting,
+    dirs: &Dirs<'_>,
+) -> Result<Compiled> {
+    let mut compiled = Compiled::default();
+    for run in runs {
+        let platform = run.platform(tools.jdk, tools.levels);
+        let mut javac = tools.javac.clone();
+        match &platform {
+            Platform::Own => {}
+            Platform::System(home) => {
+                let system = format!("--system {}", home.display());
+                compiled.platforms.insert(run.name.clone(), system);
+            }
+            Platform::Javac(home) => {
+                javac = crate::jdk::javac(home);
+                let own = format!("javac of {}", home.display());
+                compiled.platforms.insert(run.name.clone(), own);
+            }
+        }
+        if let (Some(requested), Some((level, _))) = (run.requested_level, run.level)
+            && !matches!(platform, Platform::Javac(_))
+        {
+            compiled
+                .moved_levels
+                .insert(run.name.clone(), (requested, level));
+        }
+        let output = run_javac(javacs, &javac, run, setting, &platform, dirs)?;
+        let sources = run.sources.iter().map(|s| s.display().to_string());
+        if !output.unattributed.is_empty() {
+            compiled
+                .unattributed
+                .insert(run.name.clone(), output.unattributed.clone());
+        }
+        if let Some(failure) = output.failure {
+            compiled.failed_runs.insert(run.name.clone(), failure);
+            compiled.failed_files.extend(sources);
+            compiled
+                .failed_modules
+                .insert(module_line_file(&run.module));
+            continue;
+        }
+        compiled.files.extend(sources);
+        compiled.diagnostics.extend(position_less(run, &output));
+        compiled.diagnostics.extend(output.diagnostics);
+        compiled.types.extend(output.types);
+        for (_, key) in output.elsewhere {
+            count(&mut compiled.unplaced, key);
+        }
+    }
+    let Compiled {
+        files,
+        failed_files,
+        ..
+    } = &mut compiled;
+    files.retain(|file| !failed_files.contains(file));
+    Ok(compiled)
+}
+
+/// Compares one project at `setting` and writes its report into `dir`.
+/// Returns whether any run gave a verdict to compare.
+fn compare_project(
+    tools: &Tools<'_>,
+    javacs: &mut Javacs,
+    (name, project): (&str, &Path),
+    config: &ProjectConfig,
+    setting: Setting,
+    dir: &Path,
+) -> Result<bool> {
+    if dir.exists() {
+        fs::remove_dir_all(dir).with_context(|| format!("clearing {}", dir.display()))?;
+    }
+    let scratch = dir.join("scratch");
+    fs::create_dir_all(&scratch)?;
+    let runs = plan(config, project, &dir.join("classes"), tools.levels);
+    if runs.is_empty() {
+        bail!("{} names no Java source to compile", project.display());
+    }
+    let dirs = Dirs {
+        scratch: &scratch,
+        logs: &dir.join("javac"),
+    };
+    let mut compiled = compile(tools, javacs, &runs, setting, &dirs)?;
+    for (run, lines) in &compiled.failed_runs {
+        eprintln!(
+            "{name} [{}]: javac didn't compile {run}: {}",
+            setting.name(),
+            lines.join("; ")
+        );
+    }
+    let files = &compiled.files;
+    compiled
+        .diagnostics
+        .extend(captured_processor_diagnostics(project, files));
+    // A line of a module, or of a file no failed run holds.
+    let judged = |d: &ToolDiagnostic| {
+        if d.line == 0 {
+            !compiled.failed_modules.contains(&d.file)
+        } else {
+            files.contains(&d.file)
+        }
+    };
+    compiled.diagnostics.retain(judged);
+
+    let (reported, vlie_types) = run_vlie(tools.vlie, tools.jdk, project, setting, &scratch)?;
+    let mut vlie_diagnostics = Vec::new();
+    let mut unplaced = KeyCounts::new();
+    for mut d in reported {
+        if d.line == 0 {
+            // A compilation-level diagnostic, printed against its module's
+            // build descriptor with the module it names (REQ-7066). Several
+            // modules may share a descriptor, as spring-framework's, whose
+            // build files Gradle names after their projects, all fall back to
+            // `.vlie/project.json`; only the default compilation's needs the
+            // descriptor.
+            let module = match d.module.take() {
+                Some(module) if module != "default" => Some(module),
+                _ => descriptor_module(config, project, &d.file),
+            };
+            let Some(module) = module else {
+                count(&mut unplaced, d.key);
+                continue;
+            };
+            d.file = module_line_file(&module);
+        }
+        if judged(&d) {
+            vlie_diagnostics.push(d);
+        } else if d.line != 0 && !compiled.failed_files.contains(&d.file) {
+            count(&mut unplaced, d.key);
+        }
+    }
+
+    let versions = BTreeMap::from([
+        ("javac".to_string(), tools.version.to_string()),
+        ("kotlinc".to_string(), "not run".to_string()),
+    ]);
+    let files: Vec<String> = compiled.files.into_iter().collect();
+    let mut report = report::compare(
+        &files,
+        &compiled.diagnostics,
+        &vlie_diagnostics,
+        &tools.key_map,
+        versions,
+    );
+    report.inferred_types = report::compare_file_types(&files, compiled.types, vlie_types);
+    report.unplaced = Unplaced {
+        compiler: compiled.unplaced,
+        vlie: unplaced,
+    };
+    report.failed_runs = compiled
+        .failed_runs
+        .iter()
+        .map(|(run, lines)| FailedRun {
+            bundle: run.clone(),
+            tool: "javac",
+            reason: lines.join("; "),
+        })
+        .collect();
+    let lombok_runs: Vec<&Run> = runs.iter().filter(|r| r.lombok.is_some()).collect();
+    let lombok_files: BTreeSet<String> = lombok_runs
+        .iter()
+        .flat_map(|r| &r.sources)
+        .filter(|s| fs::read_to_string(s).is_ok_and(|text| uses_lombok(&text)))
+        .map(|s| s.display().to_string())
+        .collect();
+    let lombok_vlie_only_lines = report
+        .lines
+        .iter()
+        .filter(|l| l.position == "vlie_only" && lombok_files.contains(&l.file))
+        .count();
+    let (failed_builds, unresolved_builds) = split_builds(&config.failed_builds);
+    let result = ProjectReport {
+        project: name.to_string(),
+        setting: setting.name(),
+        split: split_setup(&report),
+        unattributed: compiled.unattributed,
+        failed_runs: compiled.failed_runs,
+        moved_levels: compiled.moved_levels,
+        platforms: compiled.platforms,
+        failed_builds,
+        unresolved_builds,
+        lombok_runs: lombok_runs.iter().map(|r| r.name.clone()).collect(),
+        lombok_vlie_only_lines,
+        report,
+    };
+    print_project(&result, files.len(), runs.len());
+    report::write_json_report(&dir.join("report.json"), &result)?;
+    fs::remove_dir_all(&scratch).ok();
+    Ok(!files.is_empty())
+}
+
+/// Prints the figures of one project's comparison over `files` files and
+/// `runs` javac runs.
+fn print_project(result: &ProjectReport, files: usize, runs: usize) {
+    let s = &result.report.summary;
+    let without_a_file = result
+        .unattributed
+        .values()
+        .flatten()
+        .filter(|d| d.starts_with("compiler.err."))
+        .count();
+    println!(
+        "{} [{}]: {files} file(s), {runs} javac run(s), {} failed; paired {} ({} match), javac only {}, setup {} (+{} cascade, {without_a_file} without a file), Vlie only {} ({} in Lombok files); outside every figure: {}",
+        result.project,
+        result.setting,
+        result.failed_runs.len(),
+        s.position_paired,
+        s.code_match,
+        result.split.javac_only_lines,
+        result.split.setup_lines,
+        result.split.setup_cascade_lines,
+        s.position_vlie_only,
+        result.lombok_vlie_only_lines,
+        report::left_out(&result.report.unplaced, &result.report.outside_comparison),
+    );
 }
 
 /// The errors of the builds that failed and of those that only left
@@ -1663,6 +1770,33 @@ mod tests {
         serde_json::from_str(json).unwrap()
     }
 
+    /// Two module ids that differ only in a separator write their classes
+    /// apart, so neither reads the other's.
+    #[test]
+    fn module_ids_that_spell_alike_have_their_own_outputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let module = |id: &str, root: &str| {
+            touch(&p.join(root).join("A.java"));
+            format!(
+                r#"{{"id": "{id}",
+                 "source_roots": [{{"path": "{root}", "kind": "source", "language": "java"}}],
+                 "compilations": [{{"name": "main", "source_roots": ["{root}"], "scopes": ["compile"]}}]}}"#
+            )
+        };
+        let config = project(&format!(
+            r#"{{"version": 2, "modules": [{}, {}, {}]}}"#,
+            module(":a:b", "x"),
+            module(":a_b", "y"),
+            module(":a/b", "z")
+        ));
+
+        let runs = plan(&config, p, &p.join("classes"), JAVAC_25);
+
+        let outs: BTreeSet<&Path> = runs.iter().map(|r| r.out.as_path()).collect();
+        assert_eq!(outs.len(), 3, "{outs:?}");
+    }
+
     /// REQ-9808: a level javac 25 rejects compiles at the nearest one it
     /// accepts, and the run records the level the model named.
     #[test]
@@ -1696,33 +1830,6 @@ mod tests {
         );
         assert_eq!(Levels::of_version("25.0.5"), Some(JAVAC_25));
         assert_eq!(Levels::of_version("27"), Some(Levels { min: 8, max: 27 }));
-    }
-
-    /// REQ-9809: a run javac exits from before compiling reports its
-    /// `error:` lines; one that compiled, with or without errors, reports none.
-    #[test]
-    fn a_run_javac_did_not_start_is_a_failure() {
-        let usage = "error: release version 26 not supported\nUsage: javac <options> <source files>\nuse --help for a list of possible options\n";
-        assert_eq!(
-            failure(Some(2), usage),
-            Some(vec!["error: release version 26 not supported".to_string()])
-        );
-        let removed = "- compiler.warn.source.no.bootclasspath: 7\n- compiler.err.option.removed.source: 7, 8\n";
-        assert_eq!(
-            failure(Some(2), removed),
-            Some(vec![
-                "- compiler.err.option.removed.source: 7, 8".to_string()
-            ])
-        );
-        assert_eq!(
-            failure(Some(4), ""),
-            Some(vec!["javac exited with 4".to_string()])
-        );
-        assert_eq!(
-            failure(Some(1), "A.java:1:1: compiler.err.x\n1 error\n"),
-            None
-        );
-        assert_eq!(failure(Some(0), ""), None);
     }
 
     fn touch(path: &Path) {
@@ -1893,13 +2000,22 @@ mod tests {
     #[test]
     fn javac_diagnostics_go_to_the_file_they_name() {
         let sources = [PathBuf::from("/p/x/A.java"), PathBuf::from("/p/y/A.java")];
-        let found = attribute(
+        let found = JavacOutput::read(
+            Some(1),
             "/p/y/A.java:3:5: compiler.err.cant.resolve.location: kindname.class, X, , , null\n\
              A.java:4:1: compiler.warn.raw.class.use: java.util.List, java.util.List<E>\n",
             &sources,
         );
-        let files: Vec<(&str, u32)> = found.iter().map(|d| (d.file.as_str(), d.line)).collect();
+        let files: Vec<(&str, u32)> = found
+            .diagnostics
+            .iter()
+            .map(|d| (d.file.as_str(), d.line))
+            .collect();
         assert_eq!(files, [("/p/y/A.java", 3)]);
+        assert_eq!(
+            found.elsewhere,
+            [(Level::Warning, "compiler.warn.raw.class.use".to_string())]
+        );
     }
 
     /// REQ-9949: `FullPathJavac` gives the full path of the file a
@@ -1907,7 +2023,10 @@ mod tests {
     /// name. Runs only where the pinned JDK is installed.
     #[test]
     fn full_path_javac_names_full_paths() {
-        let Some(home) = dirs_jdk() else {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let version = crate::jdk::pinned_version(&root).unwrap();
+        let Some(home) = crate::jdk::installed_jdk(None, &version) else {
+            assert!(std::env::var_os("CI").is_none(), "CI requires pinned javac");
             return;
         };
         let javac = crate::jdk::javac(&home);
@@ -1917,8 +2036,9 @@ mod tests {
         fs::create_dir_all(y.parent().unwrap()).unwrap();
         fs::write(&x, "package x;\nclass A { java.util.List l; }\n").unwrap();
         fs::write(&y, "package y;\n\nclass A { int i = \"s\"; }\n").unwrap();
-        let output = full_path_javac(&javac, tmp.path())
+        let output = FullPathJavac::build(&javac, tmp.path().join("launcher"))
             .unwrap()
+            .command()
             .args(["-XDrawDiagnostics", "-Xlint:all", "-d"])
             .arg(tmp.path().join("out"))
             .arg(&x)
@@ -1926,8 +2046,9 @@ mod tests {
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&output.stderr).into_owned();
-        let found = attribute(&text, &[x.clone(), y.clone()]);
+        let found = JavacOutput::read(output.status.code(), &text, &[x.clone(), y.clone()]);
         let lines: Vec<(PathBuf, u32, String)> = found
+            .diagnostics
             .into_iter()
             .map(|d| (PathBuf::from(d.file), d.line, d.key))
             .collect();
@@ -1938,16 +2059,6 @@ mod tests {
                 (y, 3, "compiler.err.prob.found.req".to_string()),
             ]
         );
-    }
-
-    /// The pinned JDK in `~/.cache/vlie/jdk`, where the oracle downloads it,
-    /// when it is there.
-    fn dirs_jdk() -> Option<PathBuf> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let version = crate::jdk::pinned_version(&root).ok()?;
-        let home = std::env::var_os("HOME")?;
-        let jdk = PathBuf::from(home).join(".cache/vlie/jdk").join(version);
-        crate::jdk::javac(&jdk).is_file().then_some(jdk)
     }
 
     /// REQ-9791: a javac-only line whose keys are all setup keys counts as
@@ -2188,6 +2299,17 @@ mod tests {
     /// by its dependents as the build left its classes.
     #[test]
     fn a_preview_compilation_is_read_as_the_build_left_it() {
+        // Where the model names the level: the compilation, or its module as
+        // a target alone.
+        for (of_compilation, of_module) in [
+            (r#""java_release": 21,"#, ""),
+            ("", r#""compiler": {"java_target": 21},"#),
+        ] {
+            reads_the_built_classes(of_compilation, of_module);
+        }
+    }
+
+    fn reads_the_built_classes(of_compilation: &str, of_module: &str) {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path();
         let jdk21 = fake_jdk(p, "21.0.13");
@@ -2196,9 +2318,9 @@ mod tests {
         fs::create_dir_all(p.join("native/build/classes/java/main")).unwrap();
         let config = project(&format!(
             r#"{{"version": 2, "modules": [
-              {{"id": ":native", "source_roots": [{{"path": "native/src/main/java", "kind": "source", "language": "java"}}],
+              {{"id": ":native", {of_module} "source_roots": [{{"path": "native/src/main/java", "kind": "source", "language": "java"}}],
                 "compilations": [{{"name": "main", "source_roots": ["native/src/main/java"], "scopes": ["compile"],
-                  "java_release": 21, "java_compiler_args": ["--enable-preview"], "java_home": "{home}",
+                  {of_compilation} "java_compiler_args": ["--enable-preview"], "java_home": "{home}",
                   "java_output": "{out}"}}]}},
               {{"id": ":server", "source_roots": [{{"path": "server/src/main/java", "kind": "source", "language": "java"}}],
                 "module_deps": [{{"id": ":native", "scope": "compile"}}],
@@ -2513,10 +2635,8 @@ mod tests {
             werror,
         };
         let output = |text: &str| JavacOutput {
-            types: Vec::new(),
-            diagnostics: text.lines().filter_map(parse_javac_line).collect(),
-            unattributed: unattributed(text),
             failure: None,
+            ..JavacOutput::read(Some(0), text, &["A.java".into()])
         };
         let warned = output(
             "- compiler.warn.source.no.bootclasspath: 8\nA.java:1:1: compiler.warn.raw.class.use: x\n",
@@ -2588,16 +2708,6 @@ mod tests {
         assert_eq!(
             form(&["-Xdiags:verbose", "-Xdiags:compact"]),
             "-Xdiags:compact"
-        );
-    }
-
-    /// REQ-9791: a javac diagnostic naming no file is kept, by its text.
-    #[test]
-    fn diagnostics_without_a_file_are_kept() {
-        let text = "- compiler.err.module.not.found: org.opentest4j\nA.java:1:1: compiler.err.x\n1 error\n";
-        assert_eq!(
-            unattributed(text),
-            ["compiler.err.module.not.found: org.opentest4j"]
         );
     }
 }

@@ -11,9 +11,11 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use crate::sources::any_rust_files;
+
 /// Non-Rust fixture/baseline directories under root `tests/` that belong to no
 /// Cargo Rust target.
-pub(super) const ROOT_TEST_FIXTURE_DIRS: &[&str] = &[
+const ROOT_TEST_FIXTURE_DIRS: &[&str] = &[
     "counting",
     "diagnostics",
     "layers",
@@ -22,51 +24,36 @@ pub(super) const ROOT_TEST_FIXTURE_DIRS: &[&str] = &[
     "projects",
 ];
 
-/// Every `.rs` file under `dir`, skipping `target`, hidden `.`-prefixed cache
-/// directories (such as `tests/.cache`), and any directory named in `skip`.
-pub(super) fn collect_rust_files(dir: &Path, skip: &[&str], out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if name == "target" || name.starts_with('.') || skip.contains(&name) {
-                continue;
-            }
-            collect_rust_files(&path, &[], out);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 /// Every Rust source file belonging to the root package or any workspace
-/// member crate (`build.rs`, `src/`, `tests/`, `benches/`, `examples/`).
+/// member crate (`build.rs`, `src/`, `tests/`, `benches/`, `examples/`),
+/// without `target` and hidden `.`-prefixed cache directories (such as
+/// `tests/.cache`) and [`ROOT_TEST_FIXTURE_DIRS`].
+///
+/// # Panics
+///
+/// Panics when a directory can't be read.
 pub(super) fn workspace_rust_files(root: &Path, member_dirs: &[String]) -> Vec<PathBuf> {
-    let mut package_roots = vec![root.to_path_buf()];
-    for member in member_dirs {
-        package_roots.push(root.join(member));
-    }
-
+    let root_tests = root.join("tests");
+    let skip = |dir: &Path| {
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        name == "target"
+            || name.starts_with('.')
+            || (dir.parent() == Some(root_tests.as_path())
+                && ROOT_TEST_FIXTURE_DIRS.contains(&&*name))
+    };
+    let members = member_dirs.iter().map(|member| root.join(member));
     let mut files = Vec::new();
-    for (is_root, pkg_dir) in package_roots.into_iter().enumerate() {
-        let build_rs = pkg_dir.join("build.rs");
+    for package in std::iter::once(root.to_path_buf()).chain(members) {
+        let build_rs = package.join("build.rs");
         if build_rs.is_file() {
             files.push(build_rs);
         }
-        for subdir in ["src", "benches", "examples"] {
-            collect_rust_files(&pkg_dir.join(subdir), &[], &mut files);
+        for subdir in ["src", "benches", "examples", "tests"] {
+            let dir = package.join(subdir);
+            if dir.is_dir() {
+                files.extend(any_rust_files(&dir, skip));
+            }
         }
-        let test_skip = if is_root == 0 {
-            ROOT_TEST_FIXTURE_DIRS
-        } else {
-            &[][..]
-        };
-        collect_rust_files(&pkg_dir.join("tests"), test_skip, &mut files);
     }
     files
 }
@@ -130,16 +117,19 @@ fn skip_char_or_lifetime(bytes: &[u8], i: usize) -> usize {
         }
         return i + 1;
     }
-    if let Ok(rest) = std::str::from_utf8(&bytes[i + 1..]) {
-        let mut chars = rest.chars();
-        if let (Some(ch), Some('\'')) = (chars.next(), chars.next())
-            && ch != '\''
-            && ch != '\n'
-        {
-            return i + 1 + ch.len_utf8() + 1;
-        }
+    // The literal's character, by its first byte: the source is UTF-8, so the
+    // rest of the file needs no decoding.
+    let width = match bytes.get(i + 1) {
+        None | Some(b'\'' | b'\n') => return i + 1,
+        Some(0..=0x7f) => 1,
+        Some(..0xe0) => 2,
+        Some(..0xf0) => 3,
+        Some(_) => 4,
+    };
+    match bytes.get(i + 1 + width) {
+        Some(b'\'') => i + 1 + width + 1,
+        _ => i + 1,
     }
-    i + 1
 }
 
 /// Skip a nested `/* ... */` block comment starting at `bytes[i..i + 2] == b"/*"`.

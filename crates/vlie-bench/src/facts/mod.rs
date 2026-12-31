@@ -17,10 +17,12 @@ pub(crate) mod schema;
 #[cfg(test)]
 mod oracle_tests;
 
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 
 use self::schema::{
     Block, Call, Comment, Decl, Diag, Fact, FileFact, Import, Label, Lit, Ref, ScopeFact, Select,
@@ -35,11 +37,26 @@ fn oracle_program() -> PathBuf {
 /// The javac packages the oracle reaches past the public API for.
 const ORACLE_EXPORTS: &[&str] = &["jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED"];
 
-/// Every fact javac derived for one project revision.
+/// Every fact javac derived for one project revision, and where the project
+/// is. The facts are shared, so a copy of the project costs its path alone.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Facts {
     /// The project directory the facts' relative paths resolve against.
     root: PathBuf,
+    facts: Arc<FactSet>,
+}
+
+impl Deref for Facts {
+    type Target = FactSet;
+
+    fn deref(&self) -> &FactSet {
+        &self.facts
+    }
+}
+
+/// The facts of a facts file, by kind.
+#[derive(Debug, PartialEq)]
+pub(crate) struct FactSet {
     files: Vec<FileFact>,
     decls: Vec<Decl>,
     blocks: Vec<Block>,
@@ -60,8 +77,7 @@ pub(crate) struct Facts {
 impl Facts {
     /// Parses a facts file's text; its relative paths resolve against `root`.
     pub(crate) fn parse(root: &Path, text: &str) -> Result<Facts> {
-        let mut facts = Facts {
-            root: root.to_path_buf(),
+        let mut facts = FactSet {
             files: Vec::new(),
             decls: Vec::new(),
             blocks: Vec::new(),
@@ -113,7 +129,10 @@ impl Facts {
             }
         }
         facts.summary = summary.context("the facts file has no summary line; was it cut short?")?;
-        Ok(facts)
+        Ok(Facts {
+            root: root.to_path_buf(),
+            facts: Arc::new(facts),
+        })
     }
 
     /// Reads a facts file.
@@ -138,8 +157,36 @@ impl Facts {
     pub(crate) fn rebased(&self, root: &Path) -> Facts {
         Facts {
             root: root.to_path_buf(),
-            ..self.clone()
+            facts: Arc::clone(&self.facts),
         }
+    }
+
+    /// Fails when the facts aren't the ones their summary counts: a file cut
+    /// short or damaged since it was written.
+    fn check_counts(&self) -> Result<()> {
+        for (kind, found) in [
+            ("file", self.files.len()),
+            ("decl", self.decls.len()),
+            ("block", self.blocks.len()),
+            ("comment", self.comments.len()),
+            ("ref", self.refs.len()),
+            ("select", self.selects.len()),
+            ("scope", self.scopes.len()),
+            ("super", self.supers.len()),
+            ("call", self.calls.len()),
+            ("import", self.imports.len()),
+            ("lit", self.lits.len()),
+            ("tag", self.tags.len()),
+            ("label", self.labels.len()),
+            ("diag", self.diags.len()),
+        ] {
+            let counted = self.summary.counts.get(kind).copied().unwrap_or(0);
+            ensure!(
+                found as u64 == counted,
+                "the facts file holds {found} `{kind}` facts and its summary counts {counted}"
+            );
+        }
+        Ok(())
     }
 
     /// A facts-relative path as an absolute one.
@@ -207,7 +254,9 @@ impl Facts {
 /// from `~/.cache/vlie/bench/facts/<project>-<hash>.jsonl` when the sources,
 /// the classpath and the JDK are unchanged since they were derived.
 ///
-/// Fails, naming the project, when javac reports more than `max_unresolved`
+/// Fails, naming the project, when javac compiled no file or the scan of one
+/// stopped, because a category without its facts has no site and reports
+/// nothing wrong, and when javac reports more than `max_unresolved`
 /// unresolved-symbol errors, because facts from a broken classpath would grade
 /// every server against wrong answers.
 pub(crate) fn derive(project: &Path, jdk_home: &Path, max_unresolved: usize) -> Result<Facts> {
@@ -233,11 +282,28 @@ fn derive_into(
     let version = java_version(&java)?;
     let key = cache::key(project, &config, &version, &oracle_program())?;
     let path = dir.join(format!("{name}-{key:032x}.jsonl"));
-    if !path.is_file() {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        run_oracle(&java, project, &path, max_unresolved)?;
+    let facts = match cached(project, &path) {
+        Some(facts) => facts,
+        None => {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+            run_oracle(&java, project, &path, max_unresolved)?;
+            let facts = Facts::load(project, &path)?;
+            facts.check_counts()?;
+            facts
+        }
+    };
+    ensure!(
+        !facts.files.is_empty(),
+        "project {name}: javac compiled no Java source; \
+         check that `vlie sync` saw every source root"
+    );
+    if let Some(stopped) = facts.summary.counts.get("scan_failures") {
+        bail!(
+            "project {name}: the scan of {stopped} file(s) stopped, which leaves their \
+             facts out; {} prints each file and why",
+            oracle_program().display()
+        );
     }
-    let facts = Facts::load(project, &path)?;
     if facts.summary.unresolved > max_unresolved as u64 {
         bail!(
             "project {name}: javac reports {} unresolved-symbol errors, \
@@ -246,6 +312,25 @@ fn derive_into(
         );
     }
     Ok(facts)
+}
+
+/// The facts cached at `path`, or `None` when there are none or the file is
+/// damaged, which the oracle then replaces.
+fn cached(project: &Path, path: &Path) -> Option<Facts> {
+    if !path.is_file() {
+        return None;
+    }
+    let read = Facts::load(project, path).and_then(|facts| {
+        facts.check_counts()?;
+        Ok(facts)
+    });
+    match read {
+        Ok(facts) => Some(facts),
+        Err(error) => {
+            eprintln!("deriving the facts at {} again: {error:#}", path.display());
+            None
+        }
+    }
 }
 
 /// The project's directory name, which names its facts file.
@@ -338,6 +423,88 @@ mod tests {
         let error = derive(&project, Path::new("/no/jdk"), 0).unwrap_err();
         assert!(error.to_string().contains("project unsynced"), "{error}");
         assert!(error.to_string().contains("vlie sync"), "{error}");
+    }
+
+    /// The JDK whose `java` copies the project's `oracle-output.jsonl` in
+    /// place of running the oracle, and adds a line to its `oracle-runs`. It's
+    /// a shell script, so the tests that use it run on Unix.
+    #[cfg(unix)]
+    fn stub_jdk() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stub-jdk")
+    }
+
+    /// A synced project without sources, whose stub oracle writes `output`.
+    #[cfg(unix)]
+    fn stub_project(output: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".vlie")).unwrap();
+        std::fs::write(
+            dir.path().join(".vlie/project.json"),
+            r#"{"version": 2, "modules": []}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("oracle-output.jsonl"), output).unwrap();
+        dir
+    }
+
+    /// How often the stub oracle ran for `project`.
+    #[cfg(unix)]
+    fn runs(project: &Path) -> usize {
+        std::fs::read_to_string(project.join("oracle-runs")).map_or(0, |text| text.lines().count())
+    }
+
+    #[cfg(unix)]
+    const ONE_FILE: &str = r#"{"k":"file","file":"A.java","module":":app","compilation":"main","lines":1,"chars":10}
+{"k":"summary","project":"p","jdk":"25","files":1,"compilations":1,"file":1,"errors":0,"unresolved":0,"max_unresolved":0}
+"#;
+
+    #[cfg(unix)]
+    #[test]
+    fn cached_facts_are_read_again_and_damaged_ones_are_derived_again() {
+        let project = stub_project(ONE_FILE);
+        let cache = tempfile::tempdir().unwrap();
+        let derive = || derive_into(project.path(), &stub_jdk(), 0, cache.path());
+        let first = derive().unwrap();
+        assert_eq!(derive().unwrap(), first);
+        assert_eq!(runs(project.path()), 1);
+        let file = std::fs::read_dir(cache.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let summary = ONE_FILE.lines().last().unwrap();
+        for damaged in ["{\"k\":\"fi", "", summary] {
+            std::fs::write(&file, damaged).unwrap();
+            assert_eq!(derive().unwrap(), first, "{damaged:?}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), ONE_FILE);
+        }
+        assert_eq!(runs(project.path()), 4);
+    }
+
+    /// With no compiled file every category has no site, and a comparison
+    /// would report nothing wrong.
+    #[cfg(unix)]
+    #[test]
+    fn a_project_javac_compiles_no_file_of_is_rejected() {
+        let project = stub_project(
+            r#"{"k":"summary","project":"p","jdk":"25","files":0,"errors":0,"unresolved":0,"max_unresolved":0}"#,
+        );
+        let cache = tempfile::tempdir().unwrap();
+        let error = derive_into(project.path(), &stub_jdk(), 0, cache.path()).unwrap_err();
+        assert!(error.to_string().contains("no Java source"), "{error}");
+    }
+
+    /// A file whose scan stopped leaves its later facts out, so its answers
+    /// would be judged against a part of them.
+    #[cfg(unix)]
+    #[test]
+    fn facts_with_a_stopped_scan_are_rejected() {
+        let output = ONE_FILE.replace(r#""file":1"#, r#""file":1,"scan_failures":1"#);
+        let project = stub_project(&output);
+        let cache = tempfile::tempdir().unwrap();
+        let error = derive_into(project.path(), &stub_jdk(), 0, cache.path()).unwrap_err();
+        assert!(error.to_string().contains("the scan of 1 file"), "{error}");
     }
 
     #[test]

@@ -21,33 +21,69 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::DiagnosticRecord;
+use super::artifact::SeverityCounts;
 use super::environment::Environment;
 
 /// Bump when the harness changes what a run *means* — a different severity
 /// floor, a different set of counted diagnostics, a different relativization,
-/// or additional diagnostic details.
+/// or another field of [`CachedRun`].
 /// Without this, a semantics change would silently serve results computed under
 /// the old rules.
-const SALT: &str = "v5";
+const SALT: &str = "v7";
 
 const CACHE_DIR: &str = "tests/.cache/check-corpus/.results";
 
-/// One project's cached check.
+/// What one project's check measured. Only a check that ran to its end is
+/// stored.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct CachedRun {
     pub(crate) exit_code: i32,
+    /// The source lines the engine reported analyzing.
     pub(crate) lines: u64,
+    /// The errors.
     pub(crate) diagnostics: Vec<DiagnosticRecord>,
+    /// How many diagnostics of each severity the check found. A result without
+    /// them doesn't load, so its project is checked again.
+    pub(crate) severities: SeverityCounts,
+    /// How long the measured check took. A hit keeps it, because the next
+    /// run's schedule reads each project's last duration.
+    pub(crate) duration_secs: f64,
+    /// The measured check's peak resident set, or 0 when unknown. A hit keeps
+    /// it, because it bounds how many projects the next run checks at once.
+    pub(crate) peak_rss_bytes: u64,
 }
 
-/// The cache key for one project, or `None` if any input could not be read.
+/// A digest of the content of `binary` and of the engine beside it, or `None`
+/// when either can't be read. One run checks every project with the same two
+/// files, so it computes this once.
+pub(crate) fn binaries_digest(binary: &Path) -> Option<String> {
+    // Content, not mtime: a rebuild that changes nothing should still hit. The
+    // analysis is the engine's, which `vlie` looks for beside the file a link
+    // leads to on Unix.
+    let client = if cfg!(unix) {
+        std::fs::canonicalize(binary).ok()?
+    } else {
+        binary.to_owned()
+    };
+    let engine = client.with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX));
+    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
+    for file in [client, engine] {
+        let bytes = std::fs::read(file).ok()?;
+        hasher.update(&(bytes.len() as u64).to_le_bytes());
+        hasher.update(&bytes);
+    }
+    Some(format!("{:032x}", hasher.digest128()))
+}
+
+/// The cache key for one project checked with the binaries [`binaries_digest`]
+/// names, or `None` if any input could not be read.
 ///
 /// A missing input yields no key rather than a partial one: a cache that cannot
 /// see one of its inputs must miss, never guess. The measuring environment is
 /// such an input: another machine or JDK resolves another classpath, so an
 /// unknown environment never reuses a result (`REQ-3761`).
 pub(crate) fn key(
-    binary: &Path,
+    binaries: &str,
     project_dir: &Path,
     baseline: &Path,
     name: &str,
@@ -59,17 +95,7 @@ pub(crate) fn key(
     name.hash(&mut hasher);
     environment?.digest().hash(&mut hasher);
 
-    // The binaries' content, not their mtime: a rebuild that changes nothing
-    // should still hit. The analysis is the engine's, which `vlie` looks for
-    // beside the file a link leads to on Unix.
-    let client = if cfg!(unix) {
-        std::fs::canonicalize(binary).ok()?
-    } else {
-        binary.to_owned()
-    };
-    let engine = client.with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX));
-    std::fs::read(&client).ok()?.hash(&mut hasher);
-    std::fs::read(engine).ok()?.hash(&mut hasher);
+    binaries.hash(&mut hasher);
     // The baseline decides what counts, so it is part of the answer.
     std::fs::read(baseline)
         .unwrap_or_default()
@@ -78,7 +104,7 @@ pub(crate) fn key(
     // identity is the ref the download recorded — hashing 30,000 files on
     // every run would cost more than the check it is meant to skip.
     std::fs::read_to_string(project_dir.join(super::download::REVISION_FILE))
-        .unwrap_or_default()
+        .ok()?
         .hash(&mut hasher);
     // Sync state and catalog build properties can change the classpath or
     // generated sources even when the model has the same byte length.
@@ -126,7 +152,67 @@ mod tests {
         std::fs::write(engine_beside(&binary), "engine").unwrap();
         let baseline = dir.path().join("baseline.json");
         std::fs::write(&baseline, "{}").unwrap();
+        std::fs::write(
+            dir.path().join(super::super::download::REVISION_FILE),
+            "a\n",
+        )
+        .unwrap();
         (dir, binary, baseline)
+    }
+
+    /// REQ-7033: a stored result gives the counts by severity back, and one
+    /// without them is no result.
+    #[test]
+    fn a_result_without_counts_by_severity_is_not_reused() {
+        let root = tempfile::tempdir().unwrap();
+        let severities = SeverityCounts {
+            error: 1,
+            warning: 40,
+            information: 0,
+            hint: 2,
+        };
+        let run = CachedRun {
+            exit_code: 0,
+            lines: 9,
+            diagnostics: Vec::new(),
+            severities,
+            duration_secs: 1.0,
+            peak_rss_bytes: 0,
+        };
+        store(root.path(), "k", &run).unwrap();
+        let loaded = load(root.path(), "k").unwrap();
+        assert_eq!(loaded.severities, severities);
+
+        let mut older = serde_json::to_value(&run).unwrap();
+        older.as_object_mut().unwrap().remove("severities");
+        std::fs::write(path(root.path(), "k"), older.to_string()).unwrap();
+        assert!(load(root.path(), "k").is_none());
+    }
+
+    /// The key of the project in `dir` checked with `binary`.
+    fn key(
+        binary: &Path,
+        dir: &Path,
+        baseline: &Path,
+        name: &str,
+        environment: Option<&Environment>,
+    ) -> Option<String> {
+        super::key(&binaries_digest(binary)?, dir, baseline, name, environment)
+    }
+
+    /// A project whose revision is unknown has no identity, so it misses.
+    #[test]
+    fn the_key_follows_the_revision_and_misses_without_it() {
+        let (dir, binary, baseline) = inputs();
+        let a = env("m1", "jdk21");
+        let key = || key(&binary, dir.path(), &baseline, "p", Some(&a));
+        let before = key();
+        assert!(before.is_some());
+        let revision = dir.path().join(super::super::download::REVISION_FILE);
+        std::fs::write(&revision, "b\n").unwrap();
+        assert_ne!(key(), before);
+        std::fs::remove_file(revision).unwrap();
+        assert_eq!(key(), None);
     }
 
     fn engine_beside(binary: &Path) -> PathBuf {
@@ -200,7 +286,7 @@ mod tests {
     #[test]
     fn the_key_ignores_the_cache_root() {
         let (one, binary, baseline) = inputs();
-        let two = tempfile::tempdir().unwrap();
+        let (two, ..) = inputs();
         let a = env("m1", "jdk21");
         assert_eq!(
             key(&binary, one.path(), &baseline, "p", Some(&a)),

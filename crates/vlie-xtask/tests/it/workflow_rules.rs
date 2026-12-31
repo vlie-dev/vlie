@@ -589,7 +589,7 @@ fn downloads_are_pinned_and_limited() -> Result<()> {
 }
 
 /// `include_str!` builds a file from outside the crate into `xtask`, so the
-/// cached one is stale when the file changes.
+/// cached one is stale when the file changes. The unit tests are no part of it.
 #[test]
 fn the_cached_xtask_is_keyed_by_every_file_it_is_built_from() -> Result<()> {
     let root = repo_root()?;
@@ -598,6 +598,9 @@ fn the_cached_xtask_is_keyed_by_every_file_it_is_built_from() -> Result<()> {
     let mut pending = vec![root.join("crates/vlie-xtask/src")];
     let mut outside = Vec::new();
     while let Some(path) = pending.pop() {
+        if path.file_stem().is_some_and(|name| name == "tests") {
+            continue;
+        }
         if path.is_dir() {
             for entry in fs::read_dir(&path)? {
                 pending.push(entry?.path());
@@ -658,6 +661,39 @@ fn a_script_is_read_command_by_command() -> Result<()> {
         "tools/install-bolt.sh",
     ] {
         assert!(scripts.iter().any(|script| script.path == path), "{path}");
+    }
+    Ok(())
+}
+
+/// REQ-9701: a project that the corpus doesn't list, such as a misspelled one,
+/// is an error, and not a comparison that found nothing.
+#[cfg(unix)]
+#[test]
+fn a_comparison_of_an_unknown_corpus_project_fails() -> Result<()> {
+    let tasks: toml::Table = toml::from_str(&fs::read_to_string(repo_root()?.join("mise.toml"))?)?;
+    let script = tasks["tasks"]["corpus-oracle"]["run"]
+        .as_array()
+        .and_then(|commands| commands.last()?.as_str())
+        .context("the comparison of corpus-oracle")?;
+    let dir = tempfile::tempdir()?;
+    let programs = dir.path().join("target/release");
+    fs::create_dir_all(&programs)?;
+    vlie_test_support::write_executable(
+        programs.join("vlie-corpus"),
+        "#!/bin/sh\nif [ -n \"$LISTED\" ]; then echo \"$LISTED\"; else exit 1; fi\n",
+    )?;
+    vlie_test_support::write_executable(
+        programs.join("vlie-oracle"),
+        "#!/bin/sh\n[ \"$3\" = good ]\n",
+    )?;
+    for (listed, code) in [("good", 0), ("bad good", 1), ("", 1)] {
+        let status = std::process::Command::new("sh")
+            .args(["-c", script])
+            .current_dir(dir.path())
+            .env("LISTED", listed)
+            .env("usage_project", "a")
+            .status()?;
+        assert_eq!(status.code(), Some(code), "{listed:?}");
     }
     Ok(())
 }

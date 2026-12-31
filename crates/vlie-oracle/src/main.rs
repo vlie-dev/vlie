@@ -6,7 +6,8 @@
 //!
 //! It drives the `vlie` binary as a user does and links only `vlie-common`, for
 //! the descriptor table, `vlie-project`, for the project file it writes and
-//! reads, and `vlie-stubs`, for the module each archive is.
+//! reads, `vlie-salsa`, for the javac options a build passes, and `vlie-stubs`,
+//! for the module each archive is.
 //! Run it through `cargo xtask oracle`, which forwards its arguments here
 //! (ADR-0408).
 

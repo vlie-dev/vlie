@@ -513,9 +513,30 @@ fn a_record_component_renames_from_its_header_and_from_a_use() {
     let (file, id) = db.add_file_at("src/Pt.java", text, Language::Java);
     db.seal_workspace();
     let expected: Vec<TextSize> = (0..5).map(|n| at(text, "x", n)).collect();
-    for site in [at(text, "x", 0), at(text, "x()", 0)] {
+    // The compact constructor reads `x` as its parameter (JLS 8.10.4.2),
+    // which is the component all the same.
+    for site in [at(text, "x", 0), at(text, "x = x", 0), at(text, "x()", 0)] {
         let edit = rename(db.db(), file, site, "y").unwrap();
         assert_eq!(starts(&edit, id), expected, "{:?}", texts(&edit, id, text));
+    }
+}
+
+/// JLS 8.10.4.2: a compact constructor's body reads a component as its
+/// parameter, and every other body as the record's field. Both name the
+/// component, in a record a method declares too.
+#[test]
+fn a_compact_constructor_names_the_component_its_parameter_is() {
+    for text in [
+        "record Pt(int x) { Pt { x = 1; } int get() { return x; } }",
+        "class A { void f() { record Pt(int x) { Pt { x = 1; } int get() { return x; } } } }",
+    ] {
+        let mut db = TestDb::new();
+        let (file, _) = db.add_java(text);
+        db.seal_workspace();
+        let symbols = |site| named_symbols_at(db.db(), file, at(text, site, 0));
+        let read = symbols("x; }");
+        assert!(matches!(read[..], [DefKind::Field(_)]), "{text}");
+        assert!(symbols("x = 1") == read, "{text}");
     }
 }
 

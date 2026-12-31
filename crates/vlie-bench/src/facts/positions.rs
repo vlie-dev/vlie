@@ -238,11 +238,6 @@ fn signature_name(call: &super::schema::Call) -> String {
     owner.rsplit(['.', '$']).next().unwrap_or(owner).to_string()
 }
 
-/// Whether `outer` holds all of `inner`.
-fn encloses(outer: Span, inner: Span) -> bool {
-    (outer.0, outer.1) <= (inner.0, inner.1) && (inner.2, inner.3) <= (outer.2, outer.3)
-}
-
 /// The position rule, as the comparison's record states it.
 pub(crate) fn rule_description() -> &'static str {
     "Each category's sites are sorted by the file's path relative to the project, \
@@ -263,9 +258,42 @@ pub(super) fn spread(n: usize, count: usize) -> Vec<usize> {
     }
 }
 
-/// A candidate before the rule orders it: the relative file, the position and
-/// the expected answer.
-pub(super) type Candidate = (String, Pos, Expected);
+/// A candidate before the rule orders it.
+pub(super) struct Candidate<'a> {
+    /// The path relative to the project.
+    pub(super) file: &'a str,
+    pub(super) at: Pos,
+    pub(super) answer: Answer<'a>,
+}
+
+/// What a candidate expects. A symbol's answer holds every occurrence of it,
+/// so building one for each candidate would cost each symbol's uses squared:
+/// the rule takes its sites first, and only theirs are built.
+pub(super) enum Answer<'a> {
+    /// The answer itself.
+    Known(Expected),
+    /// The symbol a reference names, and its declaration in the project.
+    Reference(&'a Ref, Option<&'a Decl>),
+    /// The symbol a declaration names.
+    Declaration(&'a Decl),
+    /// The names the candidate's file declares.
+    Outline,
+}
+
+/// The references to each project symbol, by its file and symbol.
+pub(super) type RefIndex<'a> = FxHashMap<(&'a str, &'a str), Vec<&'a Ref>>;
+
+/// The candidates the position rule takes for `count`, in its order.
+pub(super) fn taken(mut candidates: Vec<Candidate<'_>>, count: usize) -> Vec<Candidate<'_>> {
+    candidates.sort_by_key(|c| (c.file, c.at));
+    candidates.dedup_by_key(|c| (c.file, c.at));
+    let mut indices = spread(candidates.len(), count).into_iter().peekable();
+    candidates
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, candidate)| indices.next_if_eq(&i).map(|_| candidate))
+        .collect()
+}
 
 impl Facts {
     /// The sites of `category` the position rule takes for `count`.
@@ -275,33 +303,65 @@ impl Facts {
 
     /// Member selects inside a recorded executable block for a typing soak.
     pub(crate) fn soak_member_sites(&self, count: usize) -> Vec<Site> {
+        let mut executable: FxHashMap<&str, Vec<Span>> = FxHashMap::default();
+        for block in self.blocks.iter().filter(|b| b.kind != "type") {
+            executable.entry(&block.file).or_default().push(block.range);
+        }
         let mut candidates = self.candidates(Category::MemberSelect);
-        candidates.retain(|(file, pos, _)| {
-            self.blocks.iter().any(|block| {
-                block.file == *file
-                    && block.kind != "type"
-                    && block.range.start().0 < pos.0
-                    && *pos < block.range.end()
+        candidates.retain(|c| {
+            executable.get(c.file).is_some_and(|blocks| {
+                blocks
+                    .iter()
+                    .any(|block| block.start().0 < c.at.0 && c.at < block.end())
             })
         });
         self.sites(candidates, count)
     }
 
     /// The sites the position rule takes from `candidates` for `count`.
-    pub(super) fn sites(&self, mut candidates: Vec<Candidate>, count: usize) -> Vec<Site> {
-        candidates.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
-        candidates.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
-        spread(candidates.len(), count)
+    fn sites(&self, candidates: Vec<Candidate<'_>>, count: usize) -> Vec<Site> {
+        let taken = taken(candidates, count);
+        let refs = if taken.iter().any(|c| c.answer.declaration().is_some()) {
+            self.ref_index()
+        } else {
+            RefIndex::default()
+        };
+        taken
             .into_iter()
-            .map(|i| {
-                let (file, position, expected) = candidates[i].clone();
-                Site {
-                    file: self.absolute(&file),
-                    position,
-                    expected,
-                }
-            })
+            .map(|candidate| self.site(candidate, |decl| self.occurrences(decl, &refs)))
             .collect()
+    }
+
+    /// The site of `candidate`, whose symbol, when the project declares it,
+    /// has the `occurrences` of its declaration.
+    pub(super) fn site(
+        &self,
+        candidate: Candidate<'_>,
+        occurrences: impl Fn(&Decl) -> Vec<Location>,
+    ) -> Site {
+        let expected = match candidate.answer {
+            Answer::Known(expected) => expected,
+            Answer::Reference(r, decl) => Expected::Target(Target {
+                name: r.name.clone(),
+                location: decl.map(|d| self.location(&d.file, d.name_range)),
+                class_name: r.class_name.clone(),
+                type_text: r.type_text.clone(),
+                occurrences: decl.map(occurrences).unwrap_or_default(),
+            }),
+            Answer::Declaration(d) => Expected::Target(Target {
+                name: d.name.clone(),
+                location: Some(self.location(&d.file, d.name_range)),
+                class_name: None,
+                type_text: d.type_text.clone(),
+                occurrences: occurrences(d),
+            }),
+            Answer::Outline => Expected::Symbols(self.declared_names(candidate.file)),
+        };
+        Site {
+            file: self.absolute(candidate.file),
+            position: candidate.at,
+            expected,
+        }
     }
 
     /// The largest file of at most `max_lines` lines, expecting its names (A2, A3, H1).
@@ -344,26 +404,33 @@ impl Facts {
     /// class's member, isn't one, because no outline lists the inside of a
     /// body.
     fn declared_names(&self, file: &str) -> Vec<String> {
-        let in_file: Vec<_> = self
+        let mut in_file: Vec<_> = self
             .decls
             .iter()
             .filter(|d| d.file == file && !LOCAL_KINDS.contains(&d.kind.as_str()))
             .filter(|d| d.kind != "type_param")
             .collect();
-        let bodies: Vec<Span> = in_file
+        let mut bodies: Vec<Span> = in_file
             .iter()
             .filter(|d| ["method", "constructor", "field"].contains(&d.kind.as_str()))
             .map(|d| d.range)
             .collect();
-        let names: BTreeSet<&str> = in_file
-            .iter()
-            .filter(|d| {
-                !bodies
-                    .iter()
-                    .any(|b| *b != d.range && encloses(*b, d.range))
-            })
-            .map(|d| d.name.as_str())
-            .collect();
+        bodies.sort_unstable();
+        in_file.sort_by_key(|d| d.range);
+        // Ranges nest, so a declaration is inside a body when one that starts
+        // before it ends at or after its end. Fields declared together all
+        // start at their shared type, and none is inside another.
+        let mut bodies = bodies.into_iter().peekable();
+        let mut covered = Pos(0, 0);
+        let mut names = BTreeSet::new();
+        for d in in_file {
+            while let Some(body) = bodies.next_if(|b| b.start() < d.range.start()) {
+                covered = covered.max(body.end());
+            }
+            if covered < d.range.end() {
+                names.insert(d.name.as_str());
+            }
+        }
         names.into_iter().map(str::to_string).collect()
     }
 
@@ -383,8 +450,8 @@ impl Facts {
     }
 
     /// The references to each project symbol, keyed as [`Self::decl_index`].
-    pub(super) fn ref_index(&self) -> FxHashMap<(&str, &str), Vec<&Ref>> {
-        let mut index: FxHashMap<(&str, &str), Vec<&Ref>> = FxHashMap::default();
+    pub(super) fn ref_index(&self) -> RefIndex<'_> {
+        let mut index = RefIndex::default();
         for r in &self.refs {
             if let Some(file) = &r.target_file {
                 index
@@ -397,11 +464,7 @@ impl Facts {
     }
 
     /// The declaration and the references of a project symbol, in path order.
-    pub(super) fn occurrences(
-        &self,
-        decl: &Decl,
-        refs: &FxHashMap<(&str, &str), Vec<&Ref>>,
-    ) -> Vec<Location> {
+    pub(super) fn occurrences(&self, decl: &Decl, refs: &RefIndex<'_>) -> Vec<Location> {
         let mut out = vec![self.location(&decl.file, decl.name_range)];
         if let Some(found) = refs.get(&(decl.file.as_str(), decl.sym.as_str())) {
             out.extend(found.iter().map(|r| self.location(&r.file, r.range)));
@@ -411,52 +474,52 @@ impl Facts {
         out
     }
 
-    /// A reference's expected answer, or `None` when its declaration is
-    /// missing from the facts, as for a member javac generates.
-    fn ref_target(
-        &self,
-        r: &Ref,
-        decls: &FxHashMap<(&str, &str), &Decl>,
-        refs: &FxHashMap<(&str, &str), Vec<&Ref>>,
-    ) -> Option<Target> {
-        let decl = match &r.target_file {
-            Some(file) => Some(*decls.get(&(file.as_str(), r.sym.as_str()))?),
-            None => None,
-        };
-        Some(Target {
-            name: r.name.clone(),
-            location: decl.map(|d| self.location(&d.file, d.name_range)),
-            class_name: r.class_name.clone(),
-            type_text: r.type_text.clone(),
-            occurrences: decl.map(|d| self.occurrences(d, refs)).unwrap_or_default(),
-        })
-    }
-
-    /// The candidates for references that `keep` admits, with their targets.
-    fn ref_candidates(&self, keep: impl Fn(&Ref, Option<&Decl>) -> bool) -> Vec<Candidate> {
+    /// The candidates for references that `keep` admits. A reference whose
+    /// declaration is missing from the facts, as a member javac generates, is
+    /// none.
+    fn ref_candidates(&self, keep: impl Fn(&Ref, Option<&Decl>) -> bool) -> Vec<Candidate<'_>> {
         let decls = self.decl_index();
-        let refs = self.ref_index();
         self.refs
             .iter()
-            .filter(|r| {
-                let decl = r
-                    .target_file
-                    .as_ref()
-                    .and_then(|f| decls.get(&(f.as_str(), r.sym.as_str())).copied());
-                keep(r, decl)
-            })
             .filter_map(|r| {
-                let target = self.ref_target(r, &decls, &refs)?;
-                Some((r.file.clone(), r.range.start(), Expected::Target(target)))
+                let decl = match &r.target_file {
+                    Some(file) => Some(*decls.get(&(file.as_str(), r.sym.as_str()))?),
+                    None => None,
+                };
+                keep(r, decl).then(|| Candidate {
+                    file: &r.file,
+                    at: r.range.start(),
+                    answer: Answer::Reference(r, decl),
+                })
             })
             .collect()
     }
 
-    pub(super) fn candidates(&self, category: Category) -> Vec<Candidate> {
-        let label = |file: &str, pos: Pos, name: &str| {
-            (file.to_string(), pos, Expected::Label(name.to_string()))
-        };
-        let selects = |keep: &dyn Fn(&super::schema::Select) -> bool| -> Vec<Candidate> {
+    /// The candidates for declarations that `keep` admits, each at its name.
+    fn decl_candidates(&self, keep: impl Fn(&Decl) -> bool) -> Vec<Candidate<'_>> {
+        self.decls
+            .iter()
+            .filter(|d| keep(d))
+            .map(|d| Candidate {
+                file: &d.file,
+                at: d.name_range.start(),
+                answer: Answer::Declaration(d),
+            })
+            .collect()
+    }
+
+    pub(super) fn candidates(&self, category: Category) -> Vec<Candidate<'_>> {
+        fn known(file: &str, at: Pos, expected: Expected) -> Candidate<'_> {
+            Candidate {
+                file,
+                at,
+                answer: Answer::Known(expected),
+            }
+        }
+        fn label<'a>(file: &'a str, at: Pos, name: &str) -> Candidate<'a> {
+            known(file, at, Expected::Label(name.to_string()))
+        }
+        let selects = |keep: &dyn Fn(&super::schema::Select) -> bool| -> Vec<Candidate<'_>> {
             self.selects
                 .iter()
                 .filter(|s| keep(s))
@@ -489,7 +552,7 @@ impl Facts {
                 .iter()
                 .map(|s| {
                     let keywords = vec!["if".to_string(), "return".to_string()];
-                    (s.file.clone(), s.pos, Expected::Labels(keywords))
+                    known(&s.file, s.pos, Expected::Labels(keywords))
                 })
                 .collect(),
             Category::ConstructorCall => self
@@ -513,7 +576,7 @@ impl Facts {
                 .lits
                 .iter()
                 .filter(|l| l.range.0 == l.range.2 && l.range.3 >= l.range.1 + 2)
-                .map(|l| (l.file.clone(), l.range.start().shifted(1), Expected::Empty))
+                .map(|l| known(&l.file, l.range.start().shifted(1), Expected::Empty))
                 .collect(),
             Category::LineComment => self.comment_sites(|kind| kind == "line"),
             Category::BlockComment => self.comment_sites(|kind| kind == "block"),
@@ -540,7 +603,7 @@ impl Facts {
                         name: signature_name(c),
                         active_parameter: 0,
                     };
-                    Some((c.file.clone(), c.paren?, expected))
+                    Some(known(&c.file, c.paren?, expected))
                 })
                 .collect(),
             Category::SecondArgument => self
@@ -552,7 +615,7 @@ impl Facts {
                         name: signature_name(c),
                         active_parameter: 1,
                     };
-                    (c.file.clone(), c.args[1], expected)
+                    known(&c.file, c.args[1], expected)
                 })
                 .collect(),
             Category::CallSite => {
@@ -586,38 +649,10 @@ impl Facts {
             Category::PublicMember => self.ref_candidates(|r, d| {
                 r.target_kind == "method" && d.is_some_and(|d| d.access == "public")
             }),
-            Category::DeclarationName => {
-                let refs = self.ref_index();
-                self.decls
-                    .iter()
-                    .filter(|d| {
-                        TYPE_KINDS.contains(&d.kind.as_str())
-                            || d.kind == "method"
-                            || d.kind == "field"
-                    })
-                    .map(|d| {
-                        (
-                            d.file.clone(),
-                            d.name_range.start(),
-                            self.decl_target(d, &refs),
-                        )
-                    })
-                    .collect()
-            }
-            Category::TopLevelType => {
-                let refs = self.ref_index();
-                self.decls
-                    .iter()
-                    .filter(|d| d.top)
-                    .map(|d| {
-                        (
-                            d.file.clone(),
-                            d.name_range.start(),
-                            self.decl_target(d, &refs),
-                        )
-                    })
-                    .collect()
-            }
+            Category::DeclarationName => self.decl_candidates(|d| {
+                TYPE_KINDS.contains(&d.kind.as_str()) || d.kind == "method" || d.kind == "field"
+            }),
+            Category::TopLevelType => self.decl_candidates(|d| d.top),
             Category::InterfaceWithImplementors => self.implementors(),
             Category::MethodWithCallers => self.callers(false),
             Category::SignatureEdit => self.callers(true),
@@ -634,21 +669,17 @@ impl Facts {
                         .filter(|t| *t != "java.lang.Object")
                         .cloned()
                         .collect();
-                    (!named.is_empty()).then(|| {
-                        (
-                            s.file.clone(),
-                            s.name_range.start(),
-                            Expected::Supertypes(named),
-                        )
-                    })
+                    (!named.is_empty())
+                        .then(|| known(&s.file, s.name_range.start(), Expected::Supertypes(named)))
                 })
                 .collect(),
             Category::SourceFile => self
                 .files
                 .iter()
-                .map(|f| {
-                    let names = Expected::Symbols(self.declared_names(&f.file));
-                    (f.file.clone(), Pos(0, 0), names)
+                .map(|f| Candidate {
+                    file: &f.file,
+                    at: Pos(0, 0),
+                    answer: Answer::Outline,
                 })
                 .collect(),
             Category::ImportedType => self.imported_types(),
@@ -685,15 +716,16 @@ impl Facts {
             })
             .collect()
     }
+}
 
-    fn decl_target(&self, d: &Decl, refs: &FxHashMap<(&str, &str), Vec<&Ref>>) -> Expected {
-        Expected::Target(Target {
-            name: d.name.clone(),
-            location: Some(self.location(&d.file, d.name_range)),
-            class_name: None,
-            type_text: d.type_text.clone(),
-            occurrences: self.occurrences(d, refs),
-        })
+impl<'a> Answer<'a> {
+    /// The project's declaration of the symbol the candidate names.
+    pub(super) fn declaration(&self) -> Option<&'a Decl> {
+        match *self {
+            Answer::Reference(_, decl) => decl,
+            Answer::Declaration(decl) => Some(decl),
+            Answer::Known(_) | Answer::Outline => None,
+        }
     }
 }
 

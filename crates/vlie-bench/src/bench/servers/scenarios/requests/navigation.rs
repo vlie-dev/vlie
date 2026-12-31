@@ -11,14 +11,14 @@ use serde_json::{Value, json};
 
 use crate::bench::servers::Plan;
 use crate::bench::servers::catalog::{self, Spec};
-use crate::bench::servers::judge::{self, satisfies};
+use crate::bench::servers::judge::{self, failed, satisfies};
 use crate::bench::servers::outcome::Outcome;
 use crate::bench::servers::session::Session;
 use crate::facts::check;
 use crate::facts::positions::{Category, Expected, Site};
 
 use super::text::{first_uri, offset, uri_kind, uri_names_class};
-use super::{at, file_text, judge_since, not_offered, offered, per_site, to_last_byte, unsent};
+use super::{at, file_text, judge_since, not_offered, offered, per_site, to_last_byte};
 
 pub(super) fn run(session: &mut Session<'_>, plan: &Plan) {
     definition(session, plan);
@@ -72,9 +72,12 @@ fn outside_definition(session: &mut Session<'_>, plan: &Plan, id: &str, category
                 Expected::Target(t) => t.class_name.clone().unwrap_or_default(),
                 _ => String::new(),
             };
-            let Ok(uri) = session.open(&site.file) else {
-                session.record(spec, spec.title, round, unsent());
-                continue;
+            let uri = match session.open(&site.file) {
+                Ok(uri) => uri,
+                Err(e) => {
+                    session.record(spec, spec.title, round, failed(&e));
+                    continue;
+                }
             };
             let response = session.request("textDocument/definition", at(&uri, site));
             let kind = response
@@ -216,7 +219,7 @@ fn references_at(
                         satisfies("textDocument/references", &site.expected, a)
                     })
                 }
-                Err(_) => unsent(),
+                Err(e) => failed(&e),
             };
             session.record(spec, figure, round, outcome);
         }
@@ -356,12 +359,13 @@ fn hierarchy_at(
     prepare: &str,
     follow: &str,
 ) -> (Outcome, Option<f64>) {
-    let Ok(uri) = session.open(&site.file) else {
-        return unsent();
+    let uri = match session.open(&site.file) {
+        Ok(uri) => uri,
+        Err(e) => return failed(&e),
     };
     let prepared = match session.request(prepare, at(&uri, site)) {
         Ok(response) => response,
-        Err(e) => return (judge::failure(&e), None),
+        Err(e) => return failed(&e),
     };
     let item = match &prepared.result {
         Err(_) => return (Outcome::Error, None),

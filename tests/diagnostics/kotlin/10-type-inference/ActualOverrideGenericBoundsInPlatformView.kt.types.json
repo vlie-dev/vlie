@@ -1,7 +1,7 @@
 {
 "schema":2,
 "compilers":{"kotlinc":"2.5.0"},
-"source_hash":"3550cbfc3ed5875d",
+"source_hash":"29ab63bdea0229ee",
 "files":["delegate/DelegateActual.kt"],
 "records":[
 ["4:43-49","e",":bottom"],

@@ -119,7 +119,7 @@ mod tests {
             ),
             (
                 format!("//! test-modules: :t\n{MAIN}{}", TEST.replace(":a", ":c")),
-                "complete build-module graph",
+                "\":c\", which no file belongs to",
             ),
             (
                 format!(

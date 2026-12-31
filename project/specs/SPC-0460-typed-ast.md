@@ -2,7 +2,7 @@
 id: SPC-0460
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-31
 states:
   [
     REQ-9462,
@@ -125,7 +125,9 @@ pub enum Item {
   generates output from `java.ungram` and `kotlin.ungram` and pipes it
   through `rustfmt --edition 2024`, keeping generated files fmt-clean so
   repeated runs produce byte-identical output and exact byte comparison
-  for drift detection stays meaningful.
+  for drift detection stays meaningful. `rustfmt` runs in the workspace
+  root, so its toolchain and configuration never depend on the directory
+  codegen starts in.
 - **Drift check (`REQ-9462`)**: `cargo xtask codegen --check` and the
   `vlie-xtask` test `generated_ast_is_up_to_date` compare fresh codegen
   output against the committed files without writing and fail, naming
@@ -303,7 +305,7 @@ Hoisting shared accessors lets polymorphic consumers navigate common
 children via trait bounds without matching every concrete node kind, and
 shared inline-alternation branches surface as traits too (`HasExpr`,
 `HasNameRef`, `HasNameRefs`). Conflict resolution and exclusion rules
-(`crates/vlie-xtask/src/codegen/emit.rs:110-143`):
+(`crates/vlie-xtask/src/codegen/emit.rs`):
 
 - Positional `AccKind::Nth(_)` accessors are never lifted into `Has*`
   traits and remain inherent per-struct methods.

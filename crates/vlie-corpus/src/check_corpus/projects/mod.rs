@@ -205,6 +205,28 @@ mod tests {
         assert_eq!(all().count(), JAVA_PROJECTS + 2 * PROJECTS_PER_CATEGORY);
     }
 
+    /// REQ-7075: each long-term support release from Java 8 on is a project of
+    /// its own, modeled at its own feature version.
+    #[test]
+    fn every_long_term_support_jdk_is_a_project() {
+        let trees: Vec<(&str, u8)> = all()
+            .filter_map(|p| match p.model {
+                Model::OpenJdk { feature } => Some((p.name, feature)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            trees,
+            [
+                ("openjdk-8", 8),
+                ("openjdk-11", 11),
+                ("openjdk-17", 17),
+                ("openjdk-21", 21),
+                ("openjdk-25", 25),
+            ]
+        );
+    }
+
     /// REQ-3751: every declared build property needs a name and a reason.
     #[test]
     fn build_properties_have_names_and_reasons() {

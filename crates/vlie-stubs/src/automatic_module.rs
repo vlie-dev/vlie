@@ -17,9 +17,9 @@
 //! 3. The filename-derived name the JDK itself computes as a last resort.
 
 use smol_str::SmolStr;
-use std::io::Read;
 use std::path::Path;
 
+use crate::jar::{MAX_ENTRY_BYTES, read_entry};
 use crate::jdk_modules::{ModuleDescriptor, module_descriptor_from_class_bytes};
 
 type Archive = zip::ZipArchive<crate::jar::JarBytes>;
@@ -128,10 +128,8 @@ pub fn automatic_module_name(jar_path: &Path) -> Option<SmolStr> {
 /// highest `META-INF/versions/N/module-info.class` present. `None` when the
 /// JAR carries no module descriptor at all (a real automatic-module JAR).
 fn real_module_descriptor(archive: &mut Archive) -> Option<ModuleDescriptor> {
-    if let Ok(mut entry) = archive.by_name("module-info.class") {
-        let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).ok()?;
-        drop(entry);
+    if let Ok(entry) = archive.by_name("module-info.class") {
+        let bytes = read_entry(entry, MAX_ENTRY_BYTES).ok()?;
         if let Some(descriptor) = module_descriptor_from_class_bytes(&bytes) {
             return Some(descriptor);
         }
@@ -154,14 +152,12 @@ fn real_module_descriptor(archive: &mut Archive) -> Option<ModuleDescriptor> {
     versions.sort_unstable_by(|a, b| b.cmp(a));
     for version in versions {
         let entry_name = format!("META-INF/versions/{version}/module-info.class");
-        let Ok(mut entry) = archive.by_name(&entry_name) else {
+        let Ok(entry) = archive.by_name(&entry_name) else {
             continue;
         };
-        let mut bytes = Vec::new();
-        if entry.read_to_end(&mut bytes).is_err() {
+        let Ok(bytes) = read_entry(entry, MAX_ENTRY_BYTES) else {
             continue;
-        }
-        drop(entry);
+        };
         if let Some(descriptor) = module_descriptor_from_class_bytes(&bytes) {
             return Some(descriptor);
         }

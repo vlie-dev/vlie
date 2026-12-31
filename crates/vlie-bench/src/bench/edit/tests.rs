@@ -13,7 +13,7 @@ fn kotlin_probe_selects_and_edits_a_block_function() {
     let file = src.join("A.kt");
     let source = "fun expression() = 1\nfun `a name`() { return }\n";
     std::fs::write(&file, source).unwrap();
-    let chosen = representative_file(project.path()).unwrap();
+    let chosen = representative_file(project.path()).unwrap().unwrap();
     assert_eq!(chosen, file.canonicalize().unwrap());
     assert_eq!(
         edit(&chosen, source, EditKind::Body).unwrap(),
@@ -24,6 +24,24 @@ fn kotlin_probe_selects_and_edits_a_block_function() {
             .unwrap()
             .contains("`a nameVlieBench`()")
     );
+}
+
+/// A source that can't be read fails the choice, and one that isn't UTF-8 has
+/// no body to edit.
+#[test]
+fn an_unreadable_source_fails_the_choice_of_the_file_to_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("A.java");
+    std::fs::write(&file, SOURCE).unwrap();
+    let binary = dir.path().join("B.java");
+    std::fs::write(&binary, [0xff; 64]).unwrap();
+    let chosen = |paths: &[&Path]| median_with_a_body(paths.iter().copied());
+
+    assert_eq!(chosen(&[&file, &binary]).unwrap(), Some(file.clone()));
+    assert_eq!(chosen(&[&binary]).unwrap(), None);
+    let missing = dir.path().join("C.java");
+    let error = chosen(&[&file, &missing]).unwrap_err();
+    assert!(error.to_string().contains("C.java"), "{error:#}");
 }
 
 #[test]
@@ -96,7 +114,7 @@ fn representative_file_selects_only_loaded_workspace_files() {
     std::fs::create_dir_all(project.path().join(".vlie")).unwrap();
     std::fs::write(project.path().join(".vlie/project.json"), model.to_string()).unwrap();
 
-    let chosen = representative_file(project.path()).unwrap();
+    let chosen = representative_file(project.path()).unwrap().unwrap();
     assert_eq!(chosen, app.canonicalize().unwrap());
 
     // Opening the analysis session afterwards must find the exact discovered

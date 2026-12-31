@@ -135,12 +135,15 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 function Save-Asset([string]$Asset) {
     if ($assets) {
         Copy-Item -LiteralPath (Join-Path $assets $Asset) -Destination (Join-Path $stage $Asset)
-    } elseif (($env:GH_TOKEN -or $env:GITHUB_TOKEN) -and (Get-Command gh -ErrorAction SilentlyContinue)) {
-        & gh release download $tag --repo $repository --pattern $Asset --dir $stage
-        if ($LASTEXITCODE -ne 0) { throw "Cannot download $Asset of $tag" }
-    } else {
-        Invoke-WebRequest "https://github.com/$repository/releases/download/$tag/$Asset" -OutFile (Join-Path $stage $Asset)
+        return
     }
+    # Only `gh` can read a draft. When it fails, as with a token that GitHub
+    # refuses, the public address still has the files of a published release.
+    if (($env:GH_TOKEN -or $env:GITHUB_TOKEN) -and (Get-Command gh -ErrorAction SilentlyContinue)) {
+        try { & gh release download $tag --repo $repository --pattern $Asset --dir $stage } catch { $global:LASTEXITCODE = 1 }
+        if ($LASTEXITCODE -eq 0) { return }
+    }
+    Invoke-WebRequest "https://github.com/$repository/releases/download/$tag/$Asset" -OutFile (Join-Path $stage $Asset)
 }
 try {
     Save-Asset 'SHA256SUMS'

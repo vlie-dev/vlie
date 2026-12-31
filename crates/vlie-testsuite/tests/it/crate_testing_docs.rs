@@ -33,21 +33,26 @@ use vlie_gold::layer::workspace_root;
 const REQUIRED: &[&str] = &[
     "vlie",
     "vlie-analysis",
+    "vlie-common",
     "vlie-config",
     "vlie-def",
     "vlie-ext-abi",
     "vlie-formatter",
+    "vlie-gold",
     "vlie-infer",
     "vlie-ipc",
     "vlie-lsp",
     "vlie-mcp",
     "vlie-parser",
     "vlie-project",
+    "vlie-resolve",
     "vlie-salsa",
     "vlie-script",
     "vlie-service",
     "vlie-store",
     "vlie-stubs",
+    "vlie-test-support",
+    "vlie-testsuite",
     "vlie-types",
     "vlie-wasm",
     "vlie-workspace",
@@ -361,15 +366,12 @@ pub fn f() {}
 ";
 
     /// A scratch crate on disk, removed on drop.
-    struct Scratch(PathBuf);
+    struct Scratch(tempfile::TempDir);
 
     impl Scratch {
-        fn new(label: &str, lexer: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "vlie-crate-testing-docs-{}-{label}",
-                std::process::id()
-            ));
-            let _ = std::fs::remove_dir_all(&dir);
+        fn new(lexer: &str) -> Self {
+            let scratch = tempfile::tempdir().expect("a directory");
+            let dir = scratch.path();
             std::fs::create_dir_all(dir.join("src")).expect("creating src");
             std::fs::create_dir_all(dir.join("tests/it")).expect("creating tests/it");
             std::fs::write(dir.join("Cargo.toml"), "").expect("writing manifest");
@@ -377,13 +379,11 @@ pub fn f() {}
             std::fs::write(dir.join("src/lexer.rs"), lexer).expect("writing lexer.rs");
             std::fs::write(dir.join("tests/it/cases.rs"), "#[test]\nfn agrees() {}\n")
                 .expect("writing cases.rs");
-            Self(dir)
+            Self(scratch)
         }
-    }
 
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+        fn path(&self) -> &Path {
+            self.0.path()
         }
     }
 
@@ -457,18 +457,15 @@ pub fn f() {}
 
     #[test]
     fn a_matching_inventory_passes() {
-        let scratch = Scratch::new("matching", LEXER);
-        let problems = check_crate("vlie", &scratch.0, workspace_root(), true);
+        let scratch = Scratch::new(LEXER);
+        let problems = check_crate("vlie", scratch.path(), workspace_root(), true);
         assert!(problems.is_empty(), "{problems:?}");
     }
 
     #[test]
     fn a_renamed_test_fails_naming_the_row() {
-        let scratch = Scratch::new(
-            "renamed",
-            &LEXER.replace("keeps_every_token", "keeps_tokens"),
-        );
-        let problems = check_crate("scratch", &scratch.0, workspace_root(), true);
+        let scratch = Scratch::new(&LEXER.replace("keeps_every_token", "keeps_tokens"));
+        let problems = check_crate("scratch", scratch.path(), workspace_root(), true);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
             problems[0].contains("A token is never dropped")
@@ -479,11 +476,11 @@ pub fn f() {}
 
     #[test]
     fn a_missing_gold_tree_fails() {
-        let scratch = Scratch::new("gold", LEXER);
+        let scratch = Scratch::new(LEXER);
         assert!(
             check_test_cell(
-                &scratch.0,
-                &scratch.0.join("src/lib.rs"),
+                scratch.path(),
+                &scratch.path().join("src/lib.rs"),
                 workspace_root(),
                 "tests/layers/cst/"
             )
@@ -491,8 +488,8 @@ pub fn f() {}
         );
         assert!(
             check_test_cell(
-                &scratch.0,
-                &scratch.0.join("src/lib.rs"),
+                scratch.path(),
+                &scratch.path().join("src/lib.rs"),
                 workspace_root(),
                 "tests/layers/no-such-tree/"
             )
@@ -502,8 +499,8 @@ pub fn f() {}
 
     #[test]
     fn module_paths_resolve_through_files_and_inline_modules() {
-        let scratch = Scratch::new("modules", LEXER);
-        let src = scratch.0.join("src");
+        let scratch = Scratch::new(LEXER);
+        let src = scratch.path().join("src");
         let lib = src.join("lib.rs");
         std::fs::create_dir_all(src.join("server")).expect("creating server/");
         std::fs::create_dir_all(src.join("nested")).expect("creating nested/");
@@ -512,7 +509,7 @@ pub fn f() {}
         std::fs::write(src.join("server/tests.rs"), test).expect("server/tests.rs");
         std::fs::write(src.join("nested/mod.rs"), "mod tests {\n}\n").expect("nested/mod.rs");
         std::fs::write(src.join("tests.rs"), test).expect("tests.rs");
-        let check = |path: &str| check_test_cell(&scratch.0, &lib, workspace_root(), path);
+        let check = |path: &str| check_test_cell(scratch.path(), &lib, workspace_root(), path);
         assert!(
             check("server::tests::works").is_ok(),
             "out-of-line tests.rs"
@@ -556,11 +553,11 @@ pub fn f() {}
 
     #[test]
     fn only_gold_trees_count_as_gold_directories() {
-        let scratch = Scratch::new("goldroots", LEXER);
-        let lib = scratch.0.join("src/lib.rs");
+        let scratch = Scratch::new(LEXER);
+        let lib = scratch.path().join("src/lib.rs");
         for path in ["src/", "crates/", "tests/", "tests/layers/"] {
             assert!(
-                check_test_cell(&scratch.0, &lib, workspace_root(), path).is_err(),
+                check_test_cell(scratch.path(), &lib, workspace_root(), path).is_err(),
                 "{path}"
             );
         }
@@ -574,22 +571,23 @@ pub fn f() {}
                 .expect("the section exists")
                 .is_err()
         );
-        let scratch = Scratch::new("unreadable", LEXER);
-        std::fs::write(scratch.0.join("src/lib.rs"), [0xff, 0xfe]).expect("writing lib.rs");
+        let scratch = Scratch::new(LEXER);
+        std::fs::write(scratch.path().join("src/lib.rs"), [0xff, 0xfe]).expect("writing lib.rs");
         assert_eq!(
-            check_crate("scratch", &scratch.0, workspace_root(), false).len(),
+            check_crate("scratch", scratch.path(), workspace_root(), false).len(),
             1
         );
     }
 
     #[test]
     fn a_required_crate_without_a_section_fails() {
-        let scratch = Scratch::new("required", LEXER);
-        std::fs::write(scratch.0.join("src/lib.rs"), "//! A crate.\n").expect("writing lib.rs");
+        let scratch = Scratch::new(LEXER);
+        std::fs::write(scratch.path().join("src/lib.rs"), "//! A crate.\n")
+            .expect("writing lib.rs");
         assert_eq!(
-            check_crate("scratch", &scratch.0, workspace_root(), true).len(),
+            check_crate("scratch", scratch.path(), workspace_root(), true).len(),
             1
         );
-        assert!(check_crate("scratch", &scratch.0, workspace_root(), false).is_empty());
+        assert!(check_crate("scratch", scratch.path(), workspace_root(), false).is_empty());
     }
 }

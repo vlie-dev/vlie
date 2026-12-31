@@ -56,7 +56,7 @@ states:
 
 | Property             | Value                                                                                                                                                                         |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** — Java file, project, and javac-examples modes and Kotlin `testData` mode are implemented                                                           |
+| Implementation state | **Implemented** — the file, project, javac-examples and Kotlin `testData` modes                                                                                               |
 | Owning crate         | `vlie-oracle` (`crates/vlie-oracle/src/oracle/*`, `crates/vlie-oracle/src/jdk.rs`), invoked via `vlie-oracle oracle` or `cargo xtask oracle`                                  |
 | Shared helpers       | `crates/vlie-common/src/kotlin_testdata.rs`, `crates/vlie-common/src/verdict.rs`, `tools/javac-verdict/JavacVerdict.java`, `crates/vlie-oracle/src/oracle/FullPathJavac.java` |
 
@@ -83,7 +83,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/layers.rs`.
+by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -94,7 +94,12 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 current working directory before starting (falling back to
 `target/release/vlie`, then `target/debug/vlie`), because each
 `vlie check` invocation runs with its generated project directory as
-working directory. It exits `0` when it writes a report.
+working directory. It exits `0` when it writes a report with at least
+one comparison that both tools completed, or with nothing but invalid
+comparisons or skipped examples. It exits with an error when the inputs
+hold no source, test, or example to compare, and when every comparison
+ended without a verdict; the report that names the failed runs is
+written first.
 
 ```bash
 cargo xtask oracle path/to/file-or-dir
@@ -119,11 +124,15 @@ are accepted only with `--kotlin-testdata`, and `--java` is rejected
 with it. Every generated `.vlie/project.json` states the current project
 model version and `module_edges_complete: true`.
 
+A run of the file, `--kotlin-testdata`, or `--javac-examples` mode holds
+an exclusive lock on `<staging directory>.lock` from before it clears
+the staging directory until it ends, so a second run of the mode waits.
+
 ```mermaid
 flowchart LR
  Inputs["Inputs (files, testData, synced project, or javac examples)"] --> Stage["Stage project / plan compilations"]
  Stage --> Compiler["Reference compiler (javac / kotlinc)"]
- Stage --> Vlie["vlie check --all --format json --min-severity warning --limit 0 --project <dir>"]
+ Stage --> Vlie["vlie check --all --no-sync --format json --min-severity warning --limit 0 --project <dir>"]
  Compiler --> Parse["Parse errors and warnings (1-based line/col)"]
  Vlie --> Parse
  Descriptors["vlie_common::DiagnosticKind::ALL"] --> KeyMap["Runtime KeyMap (bare, fragment, kind)"]
@@ -153,11 +162,31 @@ looks parsed diagnostics up in.
   0-based line and column coordinates are converted to 1-based
   coordinates, with line `0` reserved for compilation-level diagnostics
   (`REQ-9998`).
+- **Runs without a verdict (`REQ-9701`).** The report lists each in
+  `failed_runs` with its bundle (test, example, file, module, or project
+  compilation), tool, and reason, the run prints them, and the files
+  they cover enter no figure, whatever the other tool reports there.
+  Every mode reads a `vlie check` run by `oracle::check`: it holds a
+  verdict only when it exits `0` or `1`, each line it prints is a
+  diagnostic or a record of a file's text source or of the workspace
+  extensions skipped because they aren't trusted, and an exit of `1`
+  comes with an error diagnostic. A `javac` command line holds one only
+  when it exits `0`, or `1` with a `compiler.err.*` diagnostic, and a
+  `kotlinc` command line only when it exits `0`, or `1` with an error on
+  a source file it was given.
+- **What the figures leave out.** `unplaced` counts, by key, the
+  compiler's and Vlie's diagnostics that name no compared file, such as
+  javac's of a class file or an option, and `outside_comparison` the
+  compiler diagnostics whose key `CompilerKeyMap::outside_comparison`
+  names. The console summary prints each total.
+- **Printed paths.** `oracle::staged` gives a diagnostic the staged file
+  its path names, read against the directory the tool ran in, or else
+  the one staged file that ends in the path's whole components. A path
+  that two staged files share names neither.
 - **Property-labeled summary (`REQ-9700`).** `Report` records `versions`
   (`REQ-9704`), `summary`, `files`, `lines`, `unmapped_keys`,
-  `vlie_only`, and `failed_runs` (the tool runs that left no valid
-  verdict, outside every count). Every summary count names the property
-  it measures:
+  `outside_comparison`, `unplaced`, `vlie_only`, and `failed_runs`.
+  Every summary count names the property it measures:
 - **Acceptance (`REQ-9701`, `REQ-9705`):** per file, `agree`,
   `false_positive` (compiler accepts, Vlie emits an error), or
   `false_negative` (compiler emits an error, Vlie accepts), alongside
@@ -193,10 +222,11 @@ looks parsed diagnostics up in.
   because javac expands tabs up to 8 columns. Compiler location
   diagnostics not spanned by any Vlie related location stay
   `compiler_only` (location keys are never skipped), and synthetic
-  paired entries affect line pairing only, never file acceptance. In
-  `--project` mode, `relatedInformation` file paths are normalized to
-  absolute project paths alongside primary diagnostic paths before
-  calling `report::compare`.
+  paired entries affect line pairing only, never file acceptance.
+  `relatedInformation` file paths are normalized as primary diagnostic
+  paths are before `report::compare`: to report names in the file and
+  `--kotlin-testdata` modes, and to absolute project paths in
+  `--project` mode.
 - **Runtime `KeyMap` (`REQ-9429`, `REQ-9724`, `SPC-0230`).** Strictly
   derived at runtime from `vlie_common::DiagnosticKind::ALL` with no
   hand-maintained key-map file so it cannot drift from descriptors:
@@ -233,40 +263,50 @@ looks parsed diagnostics up in.
 
 ### Default and `--isolate` file mode
 
-In the default mode (`crates/vlie-oracle/src/oracle/mod.rs`), inputs are
-copied into `target/oracle/run`. Without `--isolate`, all files share
-one generated `.vlie/project.json` (with one module per input path) and
-share compiler batches: Java files are grouped into batches of distinct
-file base names (because plain `javac -XDrawDiagnostics` prints base
-names only) and compiled with
-`-XDrawDiagnostics -Xlint:all -proc:none -Xmaxerrs 1000000 -Xmaxwarns 1000000`;
-Kotlin files run in one `kotlinc -Xrender-internal-diagnostic-names`
-batch.
+In the default mode (`crates/vlie-oracle/src/oracle/files.rs`), inputs
+are copied byte for byte into `target/oracle/run`. A module is the files
+of one input path at one Kotlin language version. Without `--isolate`,
+all modules share one generated `.vlie/project.json`, with no edge
+between them. With `--isolate`, each file gets its own generated project
+under `target/oracle/run/projects/p<N>`, so sibling inputs cannot leak
+declarations across tests.
 
-With `--isolate`, each file gets its own generated project under
-`target/oracle/run/projects/p<N>` and its own compiler run so sibling
-inputs cannot leak declarations across tests.
+The compilers see the same modules. For each one:
+
+- `kotlinc -Xrender-internal-diagnostic-names` compiles the Kotlin files
+  beside the module's Java files, at the module's language version, when
+  the module holds a Kotlin file. Its diagnostics of a Java file count
+  as `unplaced`, because javac judges those files.
+- `javac`, through `FullPathJavac.java`, then compiles the Java files
+  with
+  `-XDrawDiagnostics -Xlint:all -proc:none -XDshould-stop.ifError=FLOW -Xdiags:compact -Xmaxerrs 1000000 -Xmaxwarns 1000000`,
+  so it reports flow errors beside attribution errors and gives method
+  resolution errors in the form Vlie does. Its class path holds the
+  classes `kotlinc` wrote and that compiler's standard library, or in a
+  module without Kotlin files nothing but its own output directory.
+- When `kotlinc` rejects the module, it writes no classes, so the Java
+  files hold no javac verdict and their run counts as failed. With
+  `--isolate` each file compiles alone.
 
 Each generated project receives a `.vlie.toml` (`all_lints_toml`) passed
 via `--config` that enables every configurable javac lint category
 (leaving `-`-prefixed opt-in categories like `-Xdoclint` or `-XD*` off),
 preventing any enclosing `.vlie.toml` from altering results
-(`REQ-9722`). Whenever Kotlin files are staged, the oracle resolves
-`kotlinc` on `PATH` through symlinks, adds
-`<kotlinc-home>/lib/kotlin-stdlib.jar` to every module's classpath, and
-sets `KOTLIN_STDLIB` for `vlie check` so both tools analyze against the
-same standard library (`REQ-9723`). Compiler batches and `vlie check`
-projects run in parallel with Rayon (`--jobs 1` per `vlie check` when
-multiple projects run concurrently).
+(`REQ-9722`). `vlie check` runs with `JAVA_HOME` set to the reference
+JDK. A module with Kotlin files has the `kotlin-stdlib.jar` of the
+`kotlinc` that compiles it on its classpath, and `KOTLIN_STDLIB` names
+such a jar, so both tools analyze against the same standard library
+(`REQ-9723`). Modules compile, and `vlie check` projects run, in
+parallel with Rayon (`--jobs 1` per `vlie check` when multiple projects
+run concurrently).
 
 Selected crate tests that include `vlie-oracle` also select `vlie` and
 `vlied`, so the end-to-end compiler-verdict test has both binaries built
 before its execution timeout starts.
 
-The report names the Kotlin compiler version from the selected
-installation's `build.txt`, with `kotlinc -version` as the fallback when
-the metadata is unavailable (REQ-9704). A comparison with no Kotlin
-inputs records `not run`.
+The report names the version of every Kotlin compiler that ran, from its
+installation's `build.txt` (REQ-9704). A compiler that didn't run is
+recorded as `not run`, in every mode that writes `versions`.
 
 ### Kotlin compiler test data (`--kotlin-testdata`)
 
@@ -298,7 +338,12 @@ section and directive drift:
   `.vlie/project.json` (`CompilerConfig`).
 - Filters bundles by `--suite <all|kotlin|mixed>` (`all` default,
   `kotlin` for pure-Kotlin bundles, `mixed` for bundles containing both
-  `.kt` and `.java` files).
+  `.kt` and `.java` files). The report's `skipped` counts the tests no
+  tool runs by the reason (another platform than the JVM, no Kotlin
+  file, outside the suite), and the run prints each count.
+- Names a test by its path under its input. With several inputs, the
+  name starts with the input's file name, after the input's position
+  when two inputs share a file name.
 - Isolates each test bundle into
   `target/oracle/kotlin-testdata/projects/t<N>` with
   `module_edges_complete: true`, `kotlin-stdlib.jar` on every module's
@@ -341,21 +386,13 @@ section and directive drift:
   present), `-Xfriend-paths=` carries prior `friends` outputs only, and
   `-Xjava-source-roots=` exposes the source roots of prior Java-only
   dependency units.
-- Decides each run's verdict in `kotlin_testdata/runs.rs`. A `kotlinc`
-  run is a verdict only when it exits `0`, or exits `1` after printing
-  an error diagnostic on a staged source file; a printed path names a
-  staged file only when it matches the file's path by whole components
-  and no other staged file of the compilation unit (for `vlie check`,
-  the match is over the whole bundle). A signal, any other exit status
-  (such as `2` for an internal compiler error), an error exit with no
-  source error, or a run that can't start or be read is a failed run. A
-  `vlie check` run is a verdict only when it exits `0` or `1`; any other
-  exit status, a signal, or a run that can't start is a failed run.
-- Leaves a bundle with a failed run out of every figure: its files stay
-  out of the acceptance denominator and the diagnostics of both tools on
-  it enter no count. The report lists each failed run in `failed_runs`
-  with its bundle, the tool (`kotlinc` or `vlie`), and the reason, and
-  the run prints them.
+- Decides each run's verdict in `kotlin_testdata/runs.rs`, for the whole
+  bundle: a bundle one of whose compilation units has a `kotlinc` run
+  without a verdict, or whose `vlie check` has none, is a failed run. A
+  signal, any other exit status (such as `2` for an internal compiler
+  error), an error exit with no source error, and a run that can't start
+  or be read are such runs. Its files stay out of the acceptance
+  denominator, and the diagnostics of both tools on it enter no count.
 - Compares diagnostics reported on `.kt` files of the valid comparisons
   through `report::compare`, leaving the repository untouched.
 
@@ -446,15 +483,24 @@ keeps compiler diagnostics cleanly separated from build output:
   `oracle::parse::parse_javac_line` splits on `": compiler."` and parses
   `(line, column)` from the right (`rsplitn(3, ':')`) so full paths
   containing `:` (such as Windows drive letters) remain intact. Full
-  output is saved under `javac/<run>.log`. Any run exiting outside
-  `0`/`1` (`CMDERR`, `SYSERR`, `ABNORMAL`) is recorded in `failed_runs`
-  (extracting plain `error:` and `- compiler.err.` lines, falling back
-  to exit code or signal, and printing the `failed` run count in the
-  console summary), because those exits print plain `error:` text even
-  under `-XDrawDiagnostics` and compile nothing — which would otherwise
-  read as zero compiler diagnostics and turn every Vlie finding into a
-  false Vlie-only line; exit code `4` (`ABNORMAL`) re-runs with `-XDdev`
-  to capture the compiler exception trace.
+  output is saved under `javac/<run>.log`. A log, class directory, or
+  argument file is named after its module id or run without the leading
+  `:`, with each `:`, `/`, `\`, and `%` percent-encoded, so two modules
+  never share one. Any run exiting outside `0`/`1` (`CMDERR`, `SYSERR`,
+  `ABNORMAL`), or exiting `1` without an error diagnostic, is recorded
+  in `failed_runs` (extracting plain `error:` and `- compiler.err.`
+  lines, falling back to the exit code, signal, or first line printed,
+  and printing the `failed` run count in the console summary), because
+  those exits print plain `error:` text even under `-XDrawDiagnostics`
+  and compile nothing. The files of such a run, and the position-less
+  lines of its module, enter no figure on either side; exit code `4`
+  (`ABNORMAL`) re-runs with `-XDdev` to capture the compiler exception
+  trace.
+- **Failed comparisons.** A `vlie check` run without a verdict covers
+  the whole project, so it ends the comparison with an error. So does a
+  project none of whose javac runs holds a verdict, once its reports are
+  written. Two projects whose directories share a name are refused
+  before any compiler runs, because the name is their reports'.
 - **Lombok and captured processor diagnostics (`REQ-7069`).** Runs
   default to `-proc:none`. Relative entries on a compilation's
   `-processorpath` are resolved against the module directory (matching
@@ -489,14 +535,15 @@ keeps compiler diagnostics cleanly separated from build output:
   for `default`). Because `-Werror` is omitted from javac runs so
   downstream classes are still emitted, a compilation whose build passes
   `-Werror` synthesizes `compiler.err.warnings.and.werror` at line 0
-  when the run has warnings and no errors; synthesizing it (rather than
-  running a second `javac` pass with `-Werror`) is exact because
-  `javac`'s `JavaCompiler.errorCount` adds that error solely when
-  `-Werror` is set with warnings > 0 and errors == 0 and changes no
-  other diagnostic. Upstream `failed_builds` from `.vlie/project.json`
-  are printed and copied into `ProjectReport::failed_builds`. A build
-  that synced with dependencies unresolved is recorded apart, in the
-  report's `unresolved_builds`, not in `failed_builds`.
+  when the run has warnings, those of a class file included, and no
+  errors; synthesizing it (rather than running a second `javac` pass
+  with `-Werror`) is exact because `javac`'s `JavaCompiler.errorCount`
+  adds that error solely when `-Werror` is set with warnings > 0 and
+  errors == 0 and changes no other diagnostic. Upstream `failed_builds`
+  from `.vlie/project.json` are printed and copied into
+  `ProjectReport::failed_builds`. A build that synced with dependencies
+  unresolved is recorded apart, in the report's `unresolved_builds`, not
+  in `failed_builds`.
 - **Two lint settings (`REQ-9792`, `REQ-3769`).** Each project runs
   twice: at `default` (passing the build's `-Xlint*`, `-Xdoclint*`, and
   `-nowarn` flags to javac against Vlie's default config) and at `all`
@@ -532,15 +579,31 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
 - **Verdict helper execution.** Compiles each example through
   `tools/javac-verdict/JavacVerdict.java` with `-Xlint:all`, explicit
   `diagnostics_form` (`REQ-3767`), `-proc:none` (unless `processors` is
-  present), and the example's options (uncapping
-  `-Xmaxerrs`/`-Xmaxwarns`). `JavacVerdict.java` passes
-  `--should-stop=ifError=FLOW` unless overridden, passes bare non-option
-  operands as `classes`, translates doclint `proc.messager` messages
-  back to `dc.*` keys from the JDK resource bundles, falls back to
-  `com.sun.tools.javac.Main` when option validation throws, and emits a
-  trailing `vlie.verdict.parsed` note indicating whether javac judged
-  source files (`REQ-6929`). A nonzero helper exit with no compiler
-  diagnostics records the helper's stderr in `setup_failure`.
+  present), `-Xmaxerrs 1000000 -Xmaxwarns 1000000`, and the example's
+  options without their own `-Xmaxerrs`/`-Xmaxwarns`.
+  `JavacVerdict.java` passes `--should-stop=ifError=FLOW` unless
+  overridden, passes bare non-option operands as `classes`, translates
+  doclint `proc.messager` messages back to `dc.*` keys from the JDK
+  resource bundles, falls back to `com.sun.tools.javac.Main` when option
+  validation throws, and emits a trailing `vlie.verdict.parsed` note
+  indicating whether javac judged source files (`REQ-6929`).
+  `setup_failure` holds the output of a step before the comparison that
+  javac failed, such as compiling a processor.
+- **Failed runs (`REQ-9701`).** An example enters no figure and no
+  result, and `failed_runs` names it with its tool and reason, when the
+  helper fails, its output ends before the trailing note or holds a
+  malformed line, javac ended without a verdict, the capture of an
+  example with processors fails, or `vlie check` has no verdict. javac
+  ended without a verdict when it judged no file, or printed a stack
+  trace through `com.sun.tools.javac`, and reported no error: its
+  compiler interface returns `false` for an exception of its own and
+  adds no diagnostic. Recording a fixture's verdict reads the helper by
+  the same rule and fails the fixture.
+- **Diagnostics apart.** `no_counterpart` lists Vlie's diagnostics whose
+  code declares no compiler counterpart, `unplaced` those that name a
+  file outside the example, and `outside_comparison` javac's whose key
+  `CompilerKeyMap::outside_comparison` names. None pairs with a line,
+  each is counted by key, and the run prints the totals.
 - **Per-diagnostic verdicts (`REQ-9797`, `REQ-9798`, `REQ-9998`,
   `REQ-9747`).** Pairs each javac error/warning with Vlie's diagnostics
   (using `Span::marks`, `reportedAt`, and `Related::marks`) into
@@ -590,14 +653,15 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
   second key when it marks the first (`REQ-9797`); a related location
   matches a distinct javac location key when its primary diagnostic
   matches another key (`REQ-9798`); line-0 position-less javac
-  diagnostics match a mapped Vlie code anywhere in the example
-  (`REQ-9998`). Vlie diagnostics on files that javac never parsed
-  (`vlie.verdict.parsed == 0`) are separated into `unjudged` rather than
-  `vlie_only` (`REQ-6929`), because when `javac` aborts at option
-  validation it gives no verdict on source files and counting Vlie's
-  file-level findings as `vlie_only` would misreport real findings as
-  false positives. Results are tallied per key and written to the report
-  path.
+  diagnostics match a mapped Vlie code anywhere in the example, and
+  answer no other code, so a Vlie position-less diagnostic of an
+  unrelated code stays Vlie-only (`REQ-9998`). Vlie diagnostics on files
+  that javac never parsed (`vlie.verdict.parsed == 0`) are separated
+  into `unjudged` rather than `vlie_only` (`REQ-6929`), because when
+  `javac` aborts at option validation it gives no verdict on source
+  files and counting Vlie's file-level findings as `vlie_only` would
+  misreport real findings as false positives. Results are tallied per
+  key and written to the report path.
 
 ### Reference JDK, caching, network, and CI
 
@@ -619,8 +683,9 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
   downloads the Temurin archive, verifies its SHA-256 checksum against
   the API response, unpacks it (`.zip` on Windows, `.tar.gz` elsewhere)
   into a staging directory, and atomically renames the JDK home into
-  `~/.cache/vlie/jdk/<version>`. The oracle performs no other network
-  requests.
+  `~/.cache/vlie/jdk/<version>`. The only other network request of the
+  oracle downloads a missing reference `kotlinc` from its release page,
+  with the published SHA-256 checksum verified.
 - **Developer tasks and CI.** `mise.toml` defines `corpus-oracle`,
   `oracle-javac-examples`, and `oracle-kotlin-testdata` (invoking
   `vlie-oracle` directly to avoid nested `cargo run` overhead, while
@@ -643,15 +708,16 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
 
 ## Failure paths
 
-- Missing `kotlinc` on `PATH` (or missing
-  `<kotlinc-home>/lib/kotlin-stdlib.jar` after resolving symlinks, such
-  as through a version-manager shim) fails immediately naming the
-  missing path.
+- `kotlinc::reference_kotlinc` takes the first compiler of the wanted
+  version among `KOTLIN_HOME`, `PATH` (through symlinks), and the cache,
+  and downloads the release into the cache when none matches. A compiler
+  without `<kotlinc-home>/lib/kotlin-stdlib.jar` fails the run, naming
+  the missing path.
 - Missing `vlie` binary (neither `--vlie` nor
   `target/{release,debug}/vlie`) fails with build instructions; an
   invalid `--vlie` path fails naming the path.
-- Compiler diagnostics naming files outside the staged input set are
-  dropped rather than misattributed.
+- Diagnostics naming files outside the staged input set are counted in
+  `unplaced` rather than misattributed.
 - Two known reference-compiler behaviors remain javac's own rather than
   Vlie defects:
 - Below release 9, javac emits `has.been.deprecated` on imports of

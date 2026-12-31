@@ -114,7 +114,9 @@ pub fn declared_bodies<'db>(
 
 /// The file offset of the declaration that anchors `func`'s source sites.
 /// A Kotlin property value can also read its constructor parameters, so
-/// its containing class anchors it. A getter can point at the property
+/// its containing class anchors it, and a compact constructor's parameters
+/// are its record's components (JLS 8.10.4.2), so the record anchors its
+/// constructors. A getter can point at the property
 /// name, so the property declaration anchors it. Scripts start at zero.
 /// A missing declaration has no source positions and uses zero.
 pub fn body_base_offset(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> rowan::TextSize {
@@ -147,6 +149,11 @@ fn body_base(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<rowan::Te
             if let Some(member) = func.class_member(db, tree) {
                 match member {
                     MemberItem::Property(_) => class?.ast_id,
+                    MemberItem::Constructor(_)
+                        if class.is_some_and(|c| c.kind == vlie_def::ClassKind::Record) =>
+                    {
+                        class?.ast_id
+                    }
                     _ => crate::lower::member_ast_id(member)?.0,
                 }
             } else if loc.nesting.is_empty() {
@@ -189,7 +196,18 @@ fn inner_anchor_start(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> Option<
             .as_ref(),
     };
     let ptr = match step.member {
-        InnerMember::Method(index) => &methods.get(index as usize)?.cst_ptr,
+        InnerMember::Method(index) => {
+            let method = &methods.get(index as usize)?.cst_ptr;
+            match class_site() {
+                Some(record)
+                    if record.kind() == SyntaxKind::RECORD_DECL
+                        && method.kind() == SyntaxKind::CONSTRUCTOR_DECL =>
+                {
+                    record
+                }
+                _ => method,
+            }
+        }
         InnerMember::Field(index) => &bodies.fields.get(index as usize)?.cst_ptr,
         InnerMember::Initializer(index) => bodies.initializers.get(index as usize)?,
         InnerMember::Accessor { property, .. } => {

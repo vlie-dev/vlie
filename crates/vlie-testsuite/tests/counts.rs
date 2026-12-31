@@ -24,15 +24,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use vlie_common::Language;
+use vlie_gold::layer::workspace_root;
 use vlie_salsa::TestDb;
-
-/// The workspace root (`CARGO_MANIFEST_DIR` is `crates/vlie-testsuite`).
-fn workspace_root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .expect("workspace root not found")
-}
 
 /// Every `.java` and `.kt` file under `dir`, sorted, so the files are interned
 /// in the same order on every machine.

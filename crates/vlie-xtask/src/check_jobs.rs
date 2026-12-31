@@ -16,11 +16,14 @@
 //! the smallest pool that can interleave at all.
 
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+
+use crate::workspace::workspace_root;
 
 /// Worker counts compared against each other.
 ///
@@ -33,7 +36,7 @@ use clap::Args;
 const JOB_COUNTS: [&str; 4] = ["1", "1", "2", "0"];
 
 #[derive(Args)]
-pub struct CheckJobsArgs {
+pub(crate) struct CheckJobsArgs {
     /// Only check one project, by name (e.g. `vavr`).
     #[arg(long)]
     project: Option<String>,
@@ -42,7 +45,7 @@ pub struct CheckJobsArgs {
     binary: Option<PathBuf>,
 }
 
-pub fn run(args: CheckJobsArgs) -> Result<()> {
+pub(crate) fn run(args: CheckJobsArgs) -> Result<()> {
     let root = workspace_root()?;
     let binary = match args.binary {
         Some(path) if path.is_absolute() => path,
@@ -60,7 +63,7 @@ pub fn run(args: CheckJobsArgs) -> Result<()> {
     let projects = discover_projects(&corpus, args.project.as_deref())?;
     if projects.is_empty() {
         bail!(
-            "no corpus projects under {} — run `mise run corpus-download` first",
+            "no corpus projects under {} — run `mise run corpus-prepare` first",
             corpus.display()
         );
     }
@@ -74,7 +77,6 @@ pub fn run(args: CheckJobsArgs) -> Result<()> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         print!("checking {name} at jobs {} ... ", JOB_COUNTS.join(", "));
-        use std::io::Write as _;
         let _ = std::io::stdout().flush();
 
         let mut baseline: Option<Run> = None;
@@ -253,10 +255,6 @@ fn discover_projects(corpus: &Path, only: Option<&str>) -> Result<Vec<PathBuf>> 
     // Deterministic order, so a failure names the same project on a re-run.
     projects.sort();
     Ok(projects)
-}
-
-fn workspace_root() -> Result<PathBuf> {
-    crate::workspace::workspace_root()
 }
 
 #[cfg(test)]

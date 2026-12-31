@@ -7,12 +7,13 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
+use anyhow::Result;
 use serde_json::{Value, json};
 
 use crate::bench::record::Unit;
 use crate::bench::servers::Plan;
 use crate::bench::servers::catalog::Spec;
-use crate::bench::servers::judge;
+use crate::bench::servers::judge::{self, failed};
 use crate::bench::servers::outcome::Outcome;
 use crate::bench::servers::session::Session;
 use crate::facts::check;
@@ -159,8 +160,12 @@ fn links(session: &mut Session<'_>, plan: &Plan) {
     let files = session.facts.link_files(plan.positions);
     let counts = RefCell::new(Vec::new());
     for expectation in &files {
-        let Ok(text) = std::fs::read_to_string(&expectation.file) else {
-            continue;
+        let text = match std::fs::read_to_string(&expectation.file) {
+            Ok(text) => text,
+            Err(e) => {
+                session.record(spec, spec.title, 0, failed(&e.into()));
+                continue;
+            }
         };
         per_document(
             session,
@@ -207,15 +212,17 @@ fn full_tokens(session: &mut Session<'_>, plan: &Plan, file: Option<&std::path::
     );
 }
 
-/// The data and result id of a full semantic-tokens request for `doc`.
-fn full_now(session: &mut Session<'_>, doc: &Doc) -> Option<(Vec<u64>, Option<String>)> {
-    let answer = session
-        .request(FULL, document(&doc.uri))
-        .ok()?
-        .result
-        .ok()?;
-    let id = answer["resultId"].as_str().map(str::to_string);
-    Some((token_data(&answer)?, id))
+/// A full answer's data and the result id a delta starts from.
+type Full = (Vec<u64>, Option<String>);
+
+/// The data and result id of a full semantic-tokens request for `doc`, or
+/// `None` when the server answers with anything else.
+fn full_now(session: &mut Session<'_>, doc: &Doc) -> Result<Option<Full>> {
+    let response = session.request(FULL, document(&doc.uri))?;
+    Ok(response.result.ok().and_then(|answer| {
+        let id = answer["resultId"].as_str().map(str::to_string);
+        Some((token_data(&answer)?, id))
+    }))
 }
 
 /// K6: an edit, then the delta from the previous result, timed from the
@@ -229,10 +236,14 @@ fn delta_tokens(session: &mut Session<'_>, plan: &Plan, file: Option<&std::path:
         not_offered(session, spec, spec.title);
         return;
     }
-    let Ok(mut doc) = Doc::open(session, file) else {
-        return;
+    let opened = Doc::open(session, file).and_then(|doc| Ok((full_now(session, &doc)?, doc)));
+    let (mut previous, mut doc) = match opened {
+        Ok(opened) => opened,
+        Err(e) => {
+            session.record(spec, spec.title, 0, failed(&e));
+            return;
+        }
     };
-    let mut previous = full_now(session, &doc);
     for round in 0..plan.rounds {
         for _ in 0..plan.positions {
             let outcome = delta_once(session, &mut doc, &mut previous);
@@ -245,30 +256,40 @@ fn delta_tokens(session: &mut Session<'_>, plan: &Plan, file: Option<&std::path:
 fn delta_once(
     session: &mut Session<'_>,
     doc: &mut Doc,
-    previous: &mut Option<(Vec<u64>, Option<String>)>,
+    previous: &mut Option<Full>,
 ) -> (Outcome, Option<f64>) {
-    let Some((data, Some(id))) = previous.clone() else {
-        *previous = full_now(session, doc);
-        return (Outcome::Failed, None);
+    let Some((data, Some(id))) = previous.take() else {
+        return match full_now(session, doc) {
+            Ok(full) => {
+                *previous = full;
+                (Outcome::Failed, None)
+            }
+            Err(e) => failed(&e),
+        };
     };
-    let Ok(edited) = doc.bump(session) else {
-        return super::unsent();
+    let edited = match doc.bump(session) {
+        Ok(edited) => edited,
+        Err(e) => return failed(&e),
     };
     if session.repeats(DELTA, &doc.uri) {
+        *previous = Some((data, Some(id)));
         return (Outcome::Cached, None);
     }
     let params = json!({"textDocument": {"uri": doc.uri}, "previousResultId": id});
     let response = session.request(DELTA, params);
-    let fresh = full_now(session, doc);
-    let expected = fresh.as_ref().map(|f| f.0.clone());
-    *previous = fresh;
-    judge_since(edited, response, |a| {
+    let fresh = match full_now(session, doc) {
+        Ok(fresh) => fresh,
+        Err(e) => return failed(&e),
+    };
+    let outcome = judge_since(edited, response, |a| {
         let next = match a.get("edits").and_then(Value::as_array) {
             Some(edits) => apply_token_delta(&data, edits),
             None => token_data(a),
         };
-        next.is_some() && next == expected
-    })
+        next.is_some_and(|next| fresh.as_ref().is_some_and(|(data, _)| *data == next))
+    });
+    *previous = fresh;
+    outcome
 }
 
 /// K7: semantic tokens for 100-line windows spread over the largest file;
@@ -282,10 +303,15 @@ fn range_tokens(session: &mut Session<'_>, plan: &Plan, file: Option<&std::path:
         not_offered(session, spec, spec.title);
         return;
     }
-    let Ok(mut doc) = Doc::open(session, file) else {
-        return;
+    let opened = Doc::open(session, file).and_then(|doc| Ok((full_now(session, &doc)?, doc)));
+    let (full, mut doc) = match opened {
+        Ok(opened) => opened,
+        Err(e) => {
+            session.record(spec, spec.title, 0, failed(&e));
+            return;
+        }
     };
-    let full = full_now(session, &doc).and_then(|(d, _)| decode_tokens(&d));
+    let full = full.and_then(|(data, _)| decode_tokens(&data));
     let lines = doc.text.lines().count() as u32;
     let starts: Vec<u32> = (0..lines.saturating_sub(RANGE_LINES).max(1)).collect();
     let starts = super::evenly(&starts, plan.positions);

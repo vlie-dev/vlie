@@ -17,18 +17,18 @@ mod navigation;
 mod refactoring;
 mod symbols;
 mod syntax;
-mod text;
+pub(super) mod text;
 
 use std::path::Path;
 use std::time::Instant;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 
 use self::text::lsp_position;
 use super::super::Plan;
 use super::super::catalog::{self, Spec};
-use super::super::judge;
+use super::super::judge::{self, failed};
 use super::super::outcome::Outcome;
 use super::super::session::{Session, seconds};
 use crate::facts::positions::Site;
@@ -75,6 +75,16 @@ fn not_offered(session: &mut Session<'_>, spec: &Spec, figure: &str) {
     session.record(spec, figure, 0, (Outcome::NotOffered, None));
 }
 
+/// Record that `spec` was given nothing to resolve: `not offered`, under a
+/// figure that says `why`, or what became of the server when it is gone,
+/// because a server that crashed gave nothing for that reason (REQ-3944).
+fn nothing_to_resolve(session: &mut Session<'_>, spec: &Spec, why: &str) {
+    match session.gone() {
+        Some(outcome) => session.record(spec, spec.title, 0, (outcome, None)),
+        None => not_offered(session, spec, &format!("{}, {why}", spec.title)),
+    }
+}
+
 /// Whether `spec` is timed to the response's last byte, as a list result is.
 fn to_last_byte(spec: &Spec) -> bool {
     spec.stop == "response last byte"
@@ -103,8 +113,8 @@ fn judge_since(
     (outcome, took.and(last).map(|l| seconds(l, since)))
 }
 
-/// The outcome of a send that failed before any response, such as a file
-/// that couldn't be opened.
+/// The outcome of a site whose expected answer isn't of the kind the scenario
+/// asks for, so there is nothing to send.
 fn unsent() -> (Outcome, Option<f64>) {
     (Outcome::Error, None)
 }
@@ -140,7 +150,7 @@ fn per_site_with(
                     let response = session.request(method, params(&uri, site));
                     judge::judge(response, to_last_byte(spec), |a| check(site, a))
                 }
-                Err(_) => unsent(),
+                Err(e) => failed(&e),
             };
             session.record(spec, figure, round, outcome);
         }
@@ -155,8 +165,8 @@ fn whole_document(
     method: &str,
     params: Value,
 ) -> Option<Result<Response>> {
-    if doc.bump(session).is_err() {
-        return Some(Err(anyhow::anyhow!("the edit before {method} failed")));
+    if let Err(e) = doc.bump(session) {
+        return Some(Err(e));
     }
     if session.repeats(method, &doc.uri) {
         let _ = session.request(method, params);
@@ -176,23 +186,25 @@ fn per_document(
     (method, params): (&str, impl Fn(&Doc) -> Value),
     check: impl Fn(&Value) -> bool,
 ) {
-    let mut docs: Vec<Doc> = files
-        .iter()
-        .filter_map(|f| Doc::open(session, f).ok())
-        .collect();
+    let mut docs: Vec<Result<Doc>> = files.iter().map(|f| Doc::open(session, f)).collect();
     for round in 0..plan.rounds {
         for doc in &mut docs {
             for _ in 0..per_file {
-                let params = params(doc);
-                let outcome = match whole_document(session, doc, method, params) {
-                    Some(response) => judge::judge(response, to_last_byte(spec), &check),
-                    None => (Outcome::Cached, None),
+                let outcome = match doc {
+                    Ok(doc) => {
+                        let params = params(doc);
+                        match whole_document(session, doc, method, params) {
+                            Some(response) => judge::judge(response, to_last_byte(spec), &check),
+                            None => (Outcome::Cached, None),
+                        }
+                    }
+                    Err(e) => failed(e),
                 };
                 session.record(spec, figure, round, outcome);
             }
         }
     }
-    for doc in &mut docs {
+    for doc in docs.iter_mut().flatten() {
         doc.restore(session);
     }
 }
@@ -210,7 +222,8 @@ impl Doc {
     /// Open `path`, or send its text on disk again when it is open already,
     /// so the server's text and the scenario's agree.
     fn open(session: &mut Session<'_>, path: &Path) -> Result<Doc> {
-        let original = std::fs::read_to_string(path)?;
+        let original =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         let opened = session
             .client
             .version(&super::super::session::file_uri(path));
@@ -284,6 +297,35 @@ fn file_text(site: &Site) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bench::servers::session::tests::Fixture;
+
+    fn plan() -> Plan {
+        Plan {
+            rounds: 1,
+            positions: 2,
+            ..Plan::default()
+        }
+    }
+
+    /// A server that is gone crashed, whatever the scenario did first: no
+    /// file drops out and no sample counts as the server's error (REQ-3944).
+    #[test]
+    fn every_scenario_of_a_dead_server_records_a_crash() {
+        let decl = json!({"k": "decl", "file": "A.java", "kind": "class", "name": "A",
+            "owner": "p", "sym": "p.A", "name_range": [0, 6, 0, 7], "range": [0, 0, 2, 1],
+            "access": "public", "static": false, "top": true});
+        let fixture = Fixture::new(&[("A.java", "class A {\n\n}\n")], &[decl]);
+        let capabilities = json!({"documentSymbolProvider": true, "workspaceSymbolProvider": true,
+            "documentFormattingProvider": true, "foldingRangeProvider": true,
+            "inlayHintProvider": true});
+        let mut session = fixture.dead_session(capabilities);
+        for group in ['H', 'J', 'K', 'L'] {
+            run(group, &mut session, &plan());
+        }
+        for id in ["H1", "H2", "H3", "H6", "J1", "J4", "K1", "L1"] {
+            assert_eq!(session.outcomes(id), [Outcome::Crashed], "{id}");
+        }
+    }
 
     #[test]
     fn evenly_takes_the_first_the_last_and_spaced_items() {

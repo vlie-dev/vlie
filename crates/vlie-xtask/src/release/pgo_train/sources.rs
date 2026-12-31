@@ -14,10 +14,9 @@ use std::time::Instant;
 use anyhow::{Context, Result, anyhow, bail};
 use regex::Regex;
 use serde_json::{Value, json};
-use url::Url;
 
 use super::TIMEOUT;
-use crate::release::wait_until;
+use crate::release::{universal_newlines, wait_until};
 
 const IGNORED_KEYWORDS: &[&str] = &["return", "while", "switch", "catch", "super"];
 
@@ -35,11 +34,6 @@ impl Position {
     pub(super) fn to_json(self) -> Value {
         json!({ "line": self.line, "character": self.character })
     }
-}
-
-/// Normalize CRLF and lone CR line endings to LF, matching Python's universal newlines.
-fn normalize_newlines(raw: &str) -> String {
-    raw.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 /// A source file a scenario works on, chosen the same way on each run.
@@ -189,12 +183,14 @@ pub(super) fn sources(root: &Path) -> Result<Vec<Source>> {
             let Ok(raw) = fs::read_to_string(root.join(name)) else {
                 continue;
             };
-            let text = normalize_newlines(&raw);
+            let text = universal_newlines(&raw);
             let newlines = text.bytes().filter(|&b| b == b'\n').count();
             ranked.push((newlines.abs_diff(400), name, text));
+            // Only the two nearest so far keep their text.
+            ranked.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+            ranked.truncate(2);
         }
-        ranked.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
-        for (_, name, text) in ranked.into_iter().take(2) {
+        for (_, name, text) in ranked {
             chosen.push(Source::new(root, name.to_owned(), text));
         }
     }
@@ -221,13 +217,6 @@ pub(super) fn first_per_language(files: &[Source]) -> Vec<&Source> {
         }
     }
     chosen.into_iter().map(|(_, s)| s).collect()
-}
-
-/// Convert an absolute filesystem path into a `file://` URI string.
-pub(super) fn file_uri(path: &Path) -> Result<String> {
-    Url::from_file_path(path)
-        .map(Url::into)
-        .map_err(|()| anyhow!("cannot turn {} into a file URI", path.display()))
 }
 
 #[cfg(test)]
@@ -283,14 +272,14 @@ class A {
         let lf = "class A {\n    void run() {\n        alpha();\n    }\n}\n";
         let crlf = lf.replace('\n', "\r\n");
         let cr = lf.replace('\n', "\r");
-        assert_eq!(normalize_newlines(lf), lf);
-        assert_eq!(normalize_newlines(&crlf), lf);
-        assert_eq!(normalize_newlines(&cr), lf);
+        assert_eq!(universal_newlines(lf), lf);
+        assert_eq!(universal_newlines(&crlf), lf);
+        assert_eq!(universal_newlines(&cr), lf);
 
         let root = Path::new("/root");
-        let from_lf = Source::new(root, "src/A.java".to_owned(), normalize_newlines(lf));
-        let from_crlf = Source::new(root, "src/A.java".to_owned(), normalize_newlines(&crlf));
-        let from_cr = Source::new(root, "src/A.java".to_owned(), normalize_newlines(&cr));
+        let from_lf = Source::new(root, "src/A.java".to_owned(), universal_newlines(lf));
+        let from_crlf = Source::new(root, "src/A.java".to_owned(), universal_newlines(&crlf));
+        let from_cr = Source::new(root, "src/A.java".to_owned(), universal_newlines(&cr));
         assert_eq!(from_lf.lines, from_crlf.lines);
         assert_eq!(from_lf.lines, from_cr.lines);
         assert_eq!(from_lf.words(4), from_crlf.words(4));

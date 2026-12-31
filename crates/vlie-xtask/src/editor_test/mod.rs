@@ -144,9 +144,6 @@ impl Cases {
     }
 
     pub(crate) fn case(&mut self, name: &str, body: impl FnOnce() -> Result<Outcome>) {
-        if self.failfast && self.failed > 0 {
-            return;
-        }
         if !self.selectors.is_empty() {
             let mut selected = false;
             for (selector, matched) in self.selectors.iter().zip(&mut self.matched) {
@@ -159,6 +156,9 @@ impl Cases {
                 return;
             }
         }
+        if self.failfast && self.failed > 0 {
+            return;
+        }
         match body() {
             Ok(Outcome::Passed) if !self.quiet => println!("ok {name}"),
             Ok(Outcome::Passed) => {}
@@ -170,14 +170,18 @@ impl Cases {
         }
     }
 
-    pub(crate) fn finish(self) -> ExitCode {
-        let unknown: Vec<&String> = self
-            .selectors
+    /// The selectors that named no case.
+    fn unknown(&self) -> Vec<&String> {
+        self.selectors
             .iter()
             .zip(&self.matched)
             .filter(|(_, matched)| !**matched)
             .map(|(selector, _)| selector)
-            .collect();
+            .collect()
+    }
+
+    pub(crate) fn finish(self) -> ExitCode {
+        let unknown = self.unknown();
         if !unknown.is_empty() {
             eprintln!("error: no such case: {unknown:?}");
             return ExitCode::FAILURE;
@@ -231,7 +235,7 @@ fn find_in(name: &str, path: &std::ffi::OsStr, pathext: &str) -> Option<PathBuf>
     })
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(crate) fn is_executable(path: &Path) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };
@@ -287,10 +291,16 @@ pub(crate) fn run_within(
         if started.elapsed() >= limit {
             child.kill().ok();
             child.wait().ok();
+            let written = format!(
+                "{}{}",
+                read_all(stdout.as_mut())?,
+                read_all(stderr.as_mut())?
+            );
             bail!(
-                "{:?} didn't finish in {} seconds",
+                "{:?} didn't finish in {} seconds\n{}",
                 command.get_program(),
-                limit.as_secs()
+                limit.as_secs(),
+                written.trim_end()
             );
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -430,6 +440,27 @@ mod tests {
         }
         assert_eq!(ran, 1);
         assert_eq!(cases.finish(), ExitCode::FAILURE);
+    }
+
+    #[test]
+    fn a_selected_case_behind_a_failure_is_not_reported_as_unknown() {
+        let mut args = selection(&["test_a", "test_b", "test_c"]);
+        args.failfast = true;
+        let mut cases = Cases::new(&args);
+        cases.case("A.test_a", || bail!("broken"));
+        cases.case("A.test_b", || Ok(Outcome::Passed));
+        assert_eq!(cases.unknown(), ["test_c"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_killed_process_shows_what_it_had_written() {
+        let mut stuck = Command::new("sh");
+        stuck.args(["-c", "echo reached the sync; exec sleep 30"]);
+        let error = run_within(&mut stuck, Duration::from_secs(1), true)
+            .err()
+            .expect("a process past its limit fails");
+        assert!(error.to_string().contains("reached the sync"), "{error}");
     }
 
     #[cfg(unix)]

@@ -209,8 +209,6 @@ pub(super) struct Binary {
 #[derive(Debug, Default, Serialize)]
 pub(super) struct CacheUse {
     pub(super) compiler: Vec<CompilerCache>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) repository: Option<RepositoryCache>,
 }
 
 /// What the compiler cache saved one job.
@@ -220,13 +218,6 @@ pub(super) struct CompilerCache {
     pub(super) hits: u64,
     pub(super) misses: u64,
     pub(super) bytes: Option<u64>,
-}
-
-/// All caches of the repository together.
-#[derive(Debug, Serialize)]
-pub(super) struct RepositoryCache {
-    pub(super) caches: u64,
-    pub(super) bytes: u64,
 }
 
 /// What the parts of the run found. A part that gave nothing is absent.
@@ -275,6 +266,8 @@ pub(super) struct Corpus {
     pub(super) regressed: Vec<String>,
     pub(super) without_baseline: Vec<String>,
     pub(super) unsynced: Vec<String>,
+    /// The projects whose job left no measurement. No figure has them.
+    pub(super) without_result: Vec<String>,
 }
 
 /// One shard of a comparison with a compiler.

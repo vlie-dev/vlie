@@ -50,7 +50,7 @@ impl Conditions {
     /// The conditions of a run measured now, in this checkout.
     pub(crate) fn current(profile: &str, jobs: Option<usize>, cold: bool) -> Self {
         Self {
-            revision: revision(),
+            revision: revision(Path::new(env!("CARGO_MANIFEST_DIR"))),
             profile: profile.to_string(),
             machine: machine(),
             runner_class: std::env::var(RUNNER_CLASS)
@@ -319,10 +319,12 @@ impl Stats {
     }
 }
 
-/// The commit this checkout is at, marked `-dirty` when the tree has
-/// uncommitted changes, so a figure taken on a working tree says so.
-fn revision() -> String {
+/// The commit the checkout of `dir` is at, marked `-dirty` when the tree has
+/// uncommitted changes, so a figure taken on a working tree says so. It's this
+/// checkout's whatever directory the benchmark runs from.
+fn revision(dir: &Path) -> String {
     let head = Command::new("git")
+        .current_dir(dir)
         .args(["rev-parse", "--short=12", "HEAD"])
         .output()
         .ok()
@@ -330,6 +332,7 @@ fn revision() -> String {
         .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
         .unwrap_or_else(|| "unknown".to_string());
     let dirty = Command::new("git")
+        .current_dir(dir)
         .args(["status", "--porcelain", "--untracked-files=no"])
         .output()
         .ok()
@@ -533,6 +536,15 @@ mod tests {
         assert!(count(vec![0.0, 0.0]).meets_budget());
         assert!(!count(vec![0.0, 1.0]).meets_budget());
         assert!(Figure::new("none", Unit::Count, vec![]).meets_budget());
+    }
+
+    /// The revision is that of the directory asked for, not of the one the
+    /// benchmark runs from, which can be another project's checkout.
+    #[test]
+    fn a_revision_is_that_of_the_checkout_asked_for() {
+        let outside = tempfile::tempdir().unwrap();
+        assert_eq!(revision(outside.path()), "unknown");
+        assert_ne!(revision(Path::new(env!("CARGO_MANIFEST_DIR"))), "unknown");
     }
 
     #[test]

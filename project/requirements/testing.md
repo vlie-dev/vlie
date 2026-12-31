@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: testing
-revised: 2026-12-30
+revised: 2026-12-31
 ---
 
 # Testing requirements
@@ -333,6 +333,7 @@ crate.
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/projects.rs]
 
 The test suite MUST include multi-file gold projects covering Java and
 Kotlin interop, inherited members, cross-file imports, and mixed
@@ -395,6 +396,7 @@ it should fire.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
 When Vlie's diagnostics on a fixture differ from the codes and positions
 the fixture states, the diagnostics harness MUST fail that fixture,
@@ -410,6 +412,7 @@ stated position.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-gold/src/layer.rs]
 
 Gold regeneration MUST NOT write a fixture's stated expectations or its
 recorded verdict.
@@ -423,7 +426,8 @@ command, so a regenerated gold that contradicts either has to fail.
 - status: approved
 - revised: 2026-12-29
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/gold_sidecars.rs]
+- tests: [crates/vlie-gold/src/layer.rs,
+  crates/vlie-testsuite/tests/it/gold_sidecars.rs]
 
 A diagnostics gold file MUST record only the fixture's source, its
 diagnostics with line and column ranges, and the source after applying
@@ -453,6 +457,7 @@ to one layer's output rewrites only that layer's golds.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
 The gold harness MUST fail every fixture with a diagnostic whose range
 starts on whitespace or a comment.
@@ -1026,9 +1031,10 @@ invariants fail on inputs nobody thought of.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-xtask/tests/it/fuzz_workflow.rs]
+- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
+  crates/vlie-xtask/tests/it/fuzz_workflow.rs]
 
 The lexers, the parsers and the class-file reader MUST each have a fuzz
 target that a developer can run locally, with every crash it finds kept
@@ -1059,6 +1065,7 @@ judge too coarsely to fail a pull request.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
 After an edit to any diagnostics fixture, the diagnostics Vlie reports
 from the database it analyzed before the edit MUST equal the diagnostics
@@ -1074,6 +1081,7 @@ analyzed once can't catch it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
 A diagnostics fixture MUST be able to state its text after an edit, with
 the gold showing the diagnostics before the edit and after it.
@@ -1166,7 +1174,7 @@ builds.
 
 - class: non-functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-31
 - verification: static
 - tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
   crates/vlie-testsuite/tests/layers.rs,

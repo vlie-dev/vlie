@@ -35,7 +35,8 @@ use regex::Regex;
 
 mod support;
 
-use crate::release::{copy_dir_all, wait_until};
+use crate::editor_test::{copy_tree, is_executable};
+use crate::release::wait_until;
 use crate::workspace::workspace_root;
 
 /// The scratch projects every page runs in, under `guide/projects/`, each with
@@ -120,7 +121,7 @@ fn run_guide(root: &Path, binary: &Path, projects: &[(&str, &str)], required: bo
     let prepare = |name: &str, project: &str| -> Result<_> {
         let run = scratch.path().join(name);
         let dir = run.join("project");
-        copy_dir_all(&root.join("guide/projects").join(project), &dir)?;
+        copy_tree(&root.join("guide/projects").join(project), &dir)?;
         let mut variables = environment(&run, scratch.path(), &path)?;
         variables.push(("VLIE_SOURCE", root.as_os_str().to_owned()));
         Ok((dir, variables))
@@ -227,18 +228,6 @@ fn checked_binary(binary: &Path) -> Result<PathBuf> {
         );
     }
     Ok(binary)
-}
-
-#[cfg(unix)]
-fn is_executable(file: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-
-    fs::metadata(file).is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn is_executable(file: &Path) -> bool {
-    file.is_file()
 }
 
 fn exe_name(name: &str) -> String {

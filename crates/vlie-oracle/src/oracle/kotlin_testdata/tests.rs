@@ -36,7 +36,7 @@ fn suite_filter_separates_pure_kotlin_from_mixed_tests() {
     .unwrap();
 
     let stdlib = fake_stdlib(dir.path());
-    let (all, skipped_all, _) = stage_tests(
+    let all = stage_tests(
         std::slice::from_ref(&src),
         KotlinSuite::All,
         Shard::ALL,
@@ -44,10 +44,13 @@ fn suite_filter_separates_pure_kotlin_from_mixed_tests() {
         &stdlib,
     )
     .unwrap();
-    assert_eq!(all.len(), 2);
-    assert_eq!(skipped_all, 1);
+    assert_eq!(all.tests.len(), 2);
+    assert_eq!(
+        all.skipped,
+        BTreeMap::from([("for another platform than the JVM", 1)])
+    );
 
-    let (kotlin, skipped_kt, _) = stage_tests(
+    let kotlin = stage_tests(
         std::slice::from_ref(&src),
         KotlinSuite::Kotlin,
         Shard::ALL,
@@ -55,11 +58,17 @@ fn suite_filter_separates_pure_kotlin_from_mixed_tests() {
         &stdlib,
     )
     .unwrap();
-    assert_eq!(kotlin.len(), 1);
-    assert_eq!(skipped_kt, 2);
-    assert!(!kotlin[0].bundle.is_mixed());
+    assert_eq!(kotlin.tests.len(), 1);
+    assert_eq!(
+        kotlin.skipped,
+        BTreeMap::from([
+            ("for another platform than the JVM", 1),
+            ("outside the suite", 1)
+        ])
+    );
+    assert!(!kotlin.tests[0].bundle.is_mixed());
 
-    let (mixed, skipped_mx, _) = stage_tests(
+    let mixed = stage_tests(
         &[src],
         KotlinSuite::Mixed,
         Shard::ALL,
@@ -67,9 +76,40 @@ fn suite_filter_separates_pure_kotlin_from_mixed_tests() {
         &stdlib,
     )
     .unwrap();
-    assert_eq!(mixed.len(), 1);
-    assert_eq!(skipped_mx, 2);
-    assert!(mixed[0].bundle.is_mixed());
+    assert_eq!(mixed.tests.len(), 1);
+    assert_eq!(
+        mixed.skipped,
+        BTreeMap::from([
+            ("for another platform than the JVM", 1),
+            ("outside the suite", 1)
+        ])
+    );
+    assert!(mixed.tests[0].bundle.is_mixed());
+}
+
+/// A file's name in the report is its own, so no two tests add to one
+/// file's figures.
+#[test]
+fn inputs_of_one_name_keep_their_tests_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let inputs = ["x/tests", "y/tests"].map(|input| {
+        let input = dir.path().join(input);
+        fs::create_dir_all(&input).unwrap();
+        fs::write(input.join("a.kt"), "fun f() {}\n").unwrap();
+        input
+    });
+
+    let staged = stage_tests(
+        &inputs,
+        KotlinSuite::All,
+        Shard::ALL,
+        &dir.path().join("w"),
+        &fake_stdlib(dir.path()),
+    )
+    .unwrap();
+
+    assert_eq!(staged.tests.len(), 2);
+    assert_ne!(staged.tests[0].name, staged.tests[1].name);
 }
 
 /// The shards of one suite run every matching test exactly once between
@@ -92,7 +132,7 @@ fn shards_partition_the_matching_tests() {
     let mut seen = Vec::new();
     for k in 1..=3 {
         let shard: Shard = format!("{k}/3").parse().unwrap();
-        let (tests, skipped, _) = stage_tests(
+        let staged = stage_tests(
             std::slice::from_ref(&src),
             KotlinSuite::All,
             shard,
@@ -100,8 +140,13 @@ fn shards_partition_the_matching_tests() {
             &stdlib,
         )
         .unwrap();
-        assert_eq!(skipped, 1, "shard {shard}");
-        seen.extend(tests.into_iter().map(|t| t.modules[0].files[0].0.clone()));
+        assert_eq!(staged.skipped.values().sum::<usize>(), 1, "shard {shard}");
+        seen.extend(
+            staged
+                .tests
+                .into_iter()
+                .map(|t| t.modules[0].files[0].0.clone()),
+        );
     }
     seen.sort();
     let expected: Vec<String> = (0..7).map(|i| format!("t{i}.kt")).collect();
@@ -136,6 +181,7 @@ fun use(l: Lib) = l
         "multi.kt",
         bundle,
         &fake_stdlib(dir.path()),
+        "",
     )
     .unwrap();
     let config = vlie_project::load_project_config(&staged.project_dir)
@@ -174,6 +220,7 @@ actual class Foo
         "kmp.kt",
         bundle,
         &fake_stdlib(dir.path()),
+        "",
     )
     .unwrap();
 
@@ -239,7 +286,7 @@ fn staged_friend_bundle_records_friend_compilations_and_skips_non_jvm_kmp() {
     )
     .unwrap();
 
-    let (staged, skipped, _) = stage_tests(
+    let staged = stage_tests(
         &[src],
         KotlinSuite::All,
         Shard::ALL,
@@ -247,10 +294,10 @@ fn staged_friend_bundle_records_friend_compilations_and_skips_non_jvm_kmp() {
         &fake_stdlib(dir.path()),
     )
     .unwrap();
-    assert_eq!(staged.len(), 1);
-    assert_eq!(skipped, 1);
+    assert_eq!(staged.tests.len(), 1);
+    assert_eq!(staged.skipped.values().sum::<usize>(), 1);
 
-    let config = vlie_project::load_project_config(&staged[0].project_dir)
+    let config = vlie_project::load_project_config(&staged.tests[0].project_dir)
         .unwrap()
         .unwrap();
     assert_eq!(config.modules.len(), 1);

@@ -52,6 +52,9 @@
 //! | Invalid sync settings given by the caller name no file | configuration, project-model or command-line parsing | REQ-3302 | `sync::options::tests::invalid_settings_given_by_the_caller_name_no_file` |
 //! | A rejected value stays reachable through the error source chain | configuration, project-model or command-line parsing | REQ-3302 | `config::tests::a_rejected_value_keeps_its_source_chain` |
 //! | Two Gradle tests seeded from one read-only store keep isolated writable homes and see neither each other's state nor the user's | concurrency or cancellation | — | `sync::gradle::invocation_tests::two_gradle_tests_do_not_see_each_others_state` |
+//! | A damaged configuration is read or refused without a panic. | configuration, project-model or command-line parsing | — | `tests/it/readers.rs::a_damaged_configuration_is_read_or_refused` |
+//! | A damaged EditorConfig file never stops the lookup. | configuration, project-model or command-line parsing | — | `tests/it/readers.rs::a_damaged_editorconfig_never_stops_the_lookup` |
+//! | A damaged project model is read or refused without a panic. | configuration, project-model or command-line parsing | — | `tests/it/readers.rs::a_damaged_project_model_is_read_or_refused` |
 
 #[cfg(test)]
 use vlie_test_support as _;

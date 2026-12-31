@@ -15,14 +15,28 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 use vlie_common::inferred_types::{TypeComparison, TypeRecord, compare_types};
 
 use super::keymap::{KeyMap, ToolCodes};
 use super::parse::{Level, ToolDiagnostic};
 
-/// Stream the complete report, including both sets of inferred type records.
+/// How many diagnostics have each key.
+pub(crate) type KeyCounts = BTreeMap<String, usize>;
+
+/// Counts one more diagnostic of `key`.
+pub(crate) fn count(counts: &mut KeyCounts, key: String) {
+    *counts.entry(key).or_default() += 1;
+}
+
+/// Stream the complete report, including both sets of inferred type records,
+/// to `path`, whose directory it creates.
 pub(super) fn write_json_report(path: &Path, report: &impl Serialize) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating {}", parent.display()))?;
+    }
     let file =
         std::fs::File::create(path).with_context(|| format!("creating {}", path.display()))?;
     let mut output = BufWriter::new(file);
@@ -142,11 +156,19 @@ pub(crate) struct Summary {
 /// enters no figure (REQ-9701).
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct FailedRun {
-    /// The test bundle the run covered.
+    /// The test, example, file or module the run covered.
     pub(crate) bundle: String,
-    /// `kotlinc` or `vlie`.
+    /// `javac`, `kotlinc` or `vlie`.
     pub(crate) tool: &'static str,
     pub(crate) reason: String,
+}
+
+/// The diagnostics no line of the comparison holds, by the tool that gave
+/// them: each names no compared file, so nothing can pair with it.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct Unplaced {
+    pub(crate) compiler: KeyCounts,
+    pub(crate) vlie: KeyCounts,
 }
 
 /// The whole report for one oracle run.
@@ -161,7 +183,12 @@ pub(crate) struct Report {
     pub(crate) inferred_types: Vec<FileTypeComparison>,
     /// Compiler keys no descriptor names, with how many times each appeared,
     /// so the next counterpart to record is the most frequent one.
-    pub(crate) unmapped_keys: BTreeMap<String, usize>,
+    pub(crate) unmapped_keys: KeyCounts,
+    /// The compiler diagnostics whose key is outside the comparison for a
+    /// recorded reason (`KeyMap::outside_comparison`), which enter no figure.
+    pub(crate) outside_comparison: KeyCounts,
+    /// The diagnostics that name no compared file, which enter no figure.
+    pub(crate) unplaced: Unplaced,
     /// Vlie diagnostics with no compiler counterpart, outside every figure.
     pub(crate) vlie_only: Vec<VlieOnlyDiagnostic>,
     /// Every tool run that left no valid verdict. The figures above count
@@ -171,6 +198,9 @@ pub(crate) struct Report {
     /// need are unavailable, outside every figure.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) invalid_comparisons: Vec<String>,
+    /// How many of the inputs no tool ran on, by the reason.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) skipped: BTreeMap<&'static str, usize>,
 }
 
 /// Compares the diagnostics of both tools over the given files.
@@ -187,14 +217,28 @@ pub(crate) fn compare(
 ) -> Report {
     let (vlie_only, vlie): (Vec<&ToolDiagnostic>, Vec<&ToolDiagnostic>) =
         vlie.iter().partition(|d| key_map.is_vlie_only(&d.key));
-    let compiler: Vec<&ToolDiagnostic> = compiler
+    let (compiler, outside): (Vec<&ToolDiagnostic>, Vec<&ToolDiagnostic>) = compiler
         .iter()
-        .filter(|d| KeyMap::outside_comparison(&d.key).is_none())
-        .collect();
+        .partition(|d| KeyMap::outside_comparison(&d.key).is_none());
+    let mut outside_comparison = KeyCounts::new();
+    for diagnostic in outside {
+        count(&mut outside_comparison, diagnostic.key.clone());
+    }
     let located = related_answers(&compiler, &vlie, key_map);
 
-    let compiler_lines = by_line(&compiler);
-    let vlie_lines = by_line(&vlie.iter().copied().chain(&located).collect::<Vec<_>>());
+    let mut lines: BTreeMap<(&str, u32), OnLine> = BTreeMap::new();
+    for diagnostic in &compiler {
+        let here = lines
+            .entry((&diagnostic.file, diagnostic.line))
+            .or_default();
+        push_reported(&mut here.compiler, diagnostic);
+    }
+    for diagnostic in vlie.iter().copied().chain(&located) {
+        let here = lines
+            .entry((&diagnostic.file, diagnostic.line))
+            .or_default();
+        push_reported(&mut here.vlie, diagnostic);
+    }
     let compiler_rejects = files_with_errors(&compiler);
     let vlie_rejects = files_with_errors(&vlie);
 
@@ -224,32 +268,28 @@ pub(crate) fn compare(
         });
     }
 
-    let mut unmapped_keys: BTreeMap<String, usize> = BTreeMap::new();
+    let mut unmapped_keys = KeyCounts::new();
     for diagnostic in &compiler {
         if key_map.codes_of(diagnostic).is_none() {
-            *unmapped_keys.entry(diagnostic.key.clone()).or_default() += 1;
+            count(&mut unmapped_keys, diagnostic.key.clone());
         }
     }
 
-    let all_lines: BTreeSet<&(String, u32)> =
-        compiler_lines.keys().chain(vlie_lines.keys()).collect();
     let mut line_verdicts = Vec::new();
-    for key in all_lines {
-        let compiler_here = compiler_lines.get(key).cloned().unwrap_or_default();
-        let vlie_here = vlie_lines.get(key).cloned().unwrap_or_default();
+    for ((file, line), here) in lines {
         let mut verdict = LineVerdict {
-            file: key.0.clone(),
-            line: key.1,
-            compiler: compiler_here.clone(),
-            vlie: vlie_here.clone(),
+            file: file.to_string(),
+            line,
+            compiler: here.compiler,
+            vlie: here.vlie,
             position: "vlie_only",
             code: None,
             level: None,
             candidates: Vec::new(),
         };
-        match (compiler_here.is_empty(), vlie_here.is_empty()) {
+        match (verdict.compiler.is_empty(), verdict.vlie.is_empty()) {
             (false, false) => {
-                let codes = classify_codes(&compiler_here, &vlie_here, key_map);
+                let codes = classify_codes(&verdict.compiler, &verdict.vlie, key_map);
                 verdict.position = "paired";
                 verdict.code = Some(codes.verdict);
                 verdict.level = Some(LevelVerdict::compare(codes.levels.0, codes.levels.1));
@@ -297,10 +337,71 @@ pub(crate) fn compare(
         lines: line_verdicts,
         inferred_types: Vec::new(),
         unmapped_keys,
+        outside_comparison,
+        unplaced: Unplaced::default(),
         vlie_only,
         failed_runs: Vec::new(),
         invalid_comparisons: Vec::new(),
+        skipped: BTreeMap::new(),
     }
+}
+
+/// Prints the figures of `report`, and what they leave out.
+pub(super) fn print_summary(report: &Report) {
+    let s = &report.summary;
+    print_failed_runs(&report.failed_runs);
+    println!(
+        "acceptance: {} agree, {} false positive, {} false negative ({} file(s) the compiler accepts form the false-positive measure)",
+        s.acceptance_agree,
+        s.acceptance_false_positive,
+        s.acceptance_false_negative,
+        s.files_compiler_accepts
+    );
+    println!(
+        "position: {} paired, {} compiler only, {} Vlie only",
+        s.position_paired, s.position_compiler_only, s.position_vlie_only
+    );
+    println!(
+        "code: {} match, {} differ, {} unmapped ({} distinct compiler key(s) no descriptor names)",
+        s.code_match,
+        s.code_differ,
+        s.code_unmapped,
+        report.unmapped_keys.len()
+    );
+    println!(
+        "level: {} agree, {} false positive (compiler warns, Vlie errs), {} false negative (compiler errs, Vlie warns)",
+        s.level_agree, s.level_false_positive, s.level_false_negative
+    );
+    println!(
+        "vlie-only: {} diagnostic(s) with no compiler counterpart, outside every figure",
+        report.vlie_only.len()
+    );
+    println!(
+        "outside every figure: {}",
+        left_out(&report.unplaced, &report.outside_comparison)
+    );
+}
+
+/// Names every run that left no verdict.
+pub(super) fn print_failed_runs(failed_runs: &[FailedRun]) {
+    println!(
+        "failed runs: {} run(s) left out of every figure for lacking a valid tool verdict",
+        failed_runs.len()
+    );
+    for run in failed_runs {
+        println!("  {} ({}): {}", run.bundle, run.tool, run.reason);
+    }
+}
+
+/// How many diagnostics the figures leave out, by why.
+pub(super) fn left_out(unplaced: &Unplaced, outside_comparison: &KeyCounts) -> String {
+    let total = |counts: &KeyCounts| counts.values().sum::<usize>();
+    format!(
+        "{} compiler and {} Vlie diagnostic(s) naming no compared file, {} with a key outside the comparison",
+        total(&unplaced.compiler),
+        total(&unplaced.vlie),
+        total(outside_comparison)
+    )
 }
 
 /// The result of comparing source-attributed types within one file.
@@ -319,16 +420,18 @@ pub(crate) struct FileTypeComparison {
 /// Even a file with no type records on either side gets a comparison row.
 pub(crate) fn compare_file_types(
     files: &[String],
-    compiler: &[TypeRecord],
-    vlie: &[TypeRecord],
+    compiler: Vec<TypeRecord>,
+    vlie: Vec<TypeRecord>,
 ) -> Vec<FileTypeComparison> {
-    let by_file = |records: &[TypeRecord]| {
-        let mut grouped: BTreeMap<String, Vec<TypeRecord>> = BTreeMap::new();
+    let by_file = |records: Vec<TypeRecord>| {
+        let mut grouped: FxHashMap<String, Vec<TypeRecord>> = FxHashMap::default();
         for record in records {
-            grouped
-                .entry(record.range.file.clone())
-                .or_default()
-                .push(record.clone());
+            match grouped.get_mut(&record.range.file) {
+                Some(of_file) => of_file.push(record),
+                None => {
+                    grouped.insert(record.range.file.clone(), vec![record]);
+                }
+            }
         }
         grouped
     };
@@ -383,54 +486,60 @@ fn related_answers(
             .codes_of(c)
             .is_some_and(|codes| codes.iter().any(|k| k == code))
     };
+    let related: Vec<&&ToolDiagnostic> = vlie.iter().filter(|o| !o.related.is_empty()).collect();
+    if related.is_empty() {
+        return Vec::new();
+    }
+    let mut of_file: FxHashMap<&str, Vec<&ToolDiagnostic>> = FxHashMap::default();
+    for c in compiler {
+        of_file.entry(&c.file).or_default().push(c);
+    }
+    let in_file = |file: &str| of_file.get(file).into_iter().flatten().copied();
     let mut answers = Vec::new();
-    for o in vlie.iter().filter(|o| !o.related.is_empty()) {
-        let own: Vec<&&ToolDiagnostic> = compiler
-            .iter()
-            .filter(|c| c.file == o.file && c.line == o.line && claims(c, &o.key))
+    for o in related {
+        let own: Vec<&ToolDiagnostic> = in_file(&o.file)
+            .filter(|c| c.line == o.line && claims(c, &o.key))
             .collect();
-        for c in compiler.iter() {
+        let mut files: Vec<&str> = o.related.iter().map(|r| r.file.as_str()).collect();
+        files.sort_unstable();
+        files.dedup();
+        for c in files.into_iter().flat_map(in_file) {
             let answered = claims(c, &o.key)
                 && o.related
                     .iter()
                     .any(|r| r.file == c.file && (r.start.0..=r.end.0).contains(&c.line))
                 && own.iter().any(|p| p.key != c.key);
             if answered {
-                answers.push(ToolDiagnostic {
-                    file: c.file.clone(),
-                    line: c.line,
-                    column: c.column,
-                    key: o.key.clone(),
-                    level: o.level,
-                    fragment: None,
-                    kind: None,
-                    span: None,
-                    related: Vec::new(),
-                    module: None,
-                });
+                answers.push(ToolDiagnostic::new(
+                    c.file.clone(),
+                    c.line,
+                    c.column,
+                    o.key.clone(),
+                    o.level,
+                ));
             }
         }
     }
     answers
 }
 
-fn by_line(diagnostics: &[&ToolDiagnostic]) -> BTreeMap<(String, u32), Vec<Reported>> {
-    let mut lines: BTreeMap<(String, u32), Vec<Reported>> = BTreeMap::new();
-    for diagnostic in diagnostics {
-        let reported = Reported {
-            key: diagnostic.key.clone(),
-            level: diagnostic.level,
-            fragment: diagnostic.fragment.clone(),
-            kind: diagnostic.kind.clone(),
-        };
-        let here = lines
-            .entry((diagnostic.file.clone(), diagnostic.line))
-            .or_default();
-        if !here.contains(&reported) {
-            here.push(reported);
-        }
+/// The distinct diagnostics each side reports on one line.
+#[derive(Default)]
+struct OnLine {
+    compiler: Vec<Reported>,
+    vlie: Vec<Reported>,
+}
+
+fn push_reported(here: &mut Vec<Reported>, diagnostic: &ToolDiagnostic) {
+    let reported = Reported {
+        key: diagnostic.key.clone(),
+        level: diagnostic.level,
+        fragment: diagnostic.fragment.clone(),
+        kind: diagnostic.kind.clone(),
+    };
+    if !here.contains(&reported) {
+        here.push(reported);
     }
-    lines
 }
 
 /// The code verdict of one paired line.
@@ -540,7 +649,8 @@ mod tests {
             record("A.java", 2, "int"),
             record("B.java", 1, "int"),
         ];
-        let report = compare_file_types(&files(&["A.java", "B.java", "C.java"]), &compiler, &vlie);
+        let names = files(&["A.java", "B.java", "C.java"]);
+        let report = compare_file_types(&names, compiler.into(), vlie.into());
         assert_eq!(
             (
                 report[0].comparison.compared,
@@ -685,6 +795,26 @@ mod tests {
 
         assert!(report.lines.is_empty());
         assert!(report.unmapped_keys.is_empty());
+    }
+
+    /// A key left out is named and counted, so the figures say what they
+    /// don't cover.
+    #[test]
+    fn a_key_outside_the_comparison_is_counted() {
+        let compiler = [error("A.java", 0, "compiler.warn.incubating.modules")];
+        let report = compare(
+            &files(&["A.java"]),
+            &compiler,
+            &[],
+            &key_map(),
+            BTreeMap::new(),
+        );
+
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(
+            json["outside_comparison"],
+            serde_json::json!({"compiler.warn.incubating.modules": 1})
+        );
     }
 
     #[test]

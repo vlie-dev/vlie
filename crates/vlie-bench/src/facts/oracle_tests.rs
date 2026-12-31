@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Runs the real oracle on `tests/fixtures/facts-project`. With no JDK 21 or
-//! newer in `JAVA_HOME` or on `PATH`, each test prints why and returns early, so
-//! a machine without a JDK still runs the rest of the suite.
+//! newer in `JAVA_HOME` or on `PATH`, each test logs a warning and returns
+//! early, so a machine without a JDK still runs the rest of the suite. In CI it
+//! fails instead, so the oracle is never left untested there.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

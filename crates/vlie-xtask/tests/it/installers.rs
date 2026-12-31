@@ -232,7 +232,7 @@ echo "$*" >> "$LOG"
 case "$1" in
     --version) echo "gh version ${GH_VERSION:-2.108.0}" ;;
     auth) test "${GH_UNAUTHENTICATED:-}" != yes ;;
-    release) cp "$ASSETS/$7" "$9/$7" ;;
+    release) test "${GH_REFUSED:-}" != yes && cp "$ASSETS/$7" "$9/$7" ;;
     attestation) test "${FAIL_ATTESTATION:-}" != yes ;;
     *) exit 1 ;;
 esac

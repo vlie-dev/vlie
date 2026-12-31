@@ -8,6 +8,11 @@ edition = "2024"
 # `.github/workflows/fuzz.yml` runs every target below for an hour at night,
 # so a new one needs a matrix entry there. Each also runs on a developer's
 # machine: `cargo +nightly fuzz run <target>`.
+#
+# `Cargo.lock` holds the versions of the root `Cargo.lock`, so the targets run
+# the code that ships. To refresh it, copy the root one over it and run
+# `cargo metadata --manifest-path fuzz/Cargo.toml`, which drops what the
+# targets don't use and adds what only they do.
 [workspace]
 members = ["."]
 
@@ -20,8 +25,10 @@ compiler-targets = [
     "dep:vlie-analysis",
     "dep:vlie-common",
     "dep:vlie-parser",
+    "dep:vlie-project",
     "dep:vlie-salsa",
     "dep:vlie-stubs",
+    "dep:zip",
 ]
 
 [dependencies]
@@ -29,9 +36,16 @@ libfuzzer-sys = "0.4"
 vlie-analysis = { path = "../crates/vlie-analysis", optional = true }
 vlie-common = { path = "../crates/vlie-common", optional = true }
 vlie-parser = { path = "../crates/vlie-parser", optional = true }
+vlie-project = { path = "../crates/vlie-project", optional = true }
 vlie-salsa = { path = "../crates/vlie-salsa", optional = true }
 vlie-starlark = { path = "../crates/vlie-starlark" }
 vlie-stubs = { path = "../crates/vlie-stubs", optional = true }
+# `vlie_stubs::read_klib` takes an archive of this version.
+zip = { version = "9", default-features = false, optional = true }
+
+[lib]
+test = false
+doctest = false
 
 [[bin]]
 name = "java_parser"
@@ -52,6 +66,38 @@ bench = false
 [[bin]]
 name = "class_reader"
 path = "fuzz_targets/class_reader.rs"
+required-features = ["compiler-targets"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kotlin_library"
+path = "fuzz_targets/kotlin_library.rs"
+required-features = ["compiler-targets"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archive_reader"
+path = "fuzz_targets/archive_reader.rs"
+required-features = ["compiler-targets"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "starlark_source"
+path = "fuzz_targets/starlark_source.rs"
+required-features = ["compiler-targets"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "project_files"
+path = "fuzz_targets/project_files.rs"
 required-features = ["compiler-targets"]
 test = false
 doc = false

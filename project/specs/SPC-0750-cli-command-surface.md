@@ -134,7 +134,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/layers.rs`.
+by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -588,6 +588,7 @@ with exit `2`.
 | `--base <REF>`              |       | none       | Analyze a trusted repository's Git `<REF>` through a read-only overlay without a worktree (`SPC-0140`, `REQ-6223`). Checks the whole working set at `<REF>` unless narrowed by `[PATHS...]` or `--file`. Refuses refs whose build or configuration files differ from the working tree (naming the differing files) and exits `2` on Git, trust, or refusal errors. Conflicts with `--watch`, `--disk`, `--dump-cst`, `--changed-since`, `--staged`, and `--fix`. |
 | `--baseline <FILE>`         |       | none       | Suppress one occurrence per recorded `(file, code, message)` in a JSON-lines report, using project-relative paths and file/position order (`REQ-3221`, `SPC-0760`). Overrides `[lint].baseline` in `.vlie.toml` (`SPC-0770`). Read the report relative to the invocation directory. Unreadable or malformed reports exit `2`. Conflicts with `--dump-cst`.                                                                                                       |
 | `--min-severity <SEVERITY>` |       | none       | Drop diagnostics below `error`, `warning`, `information`, or `hint` before formatting; stages also skip checks below this floor (`REQ-3211`).                                                                                                                                                                                                                                                                                                                    |
+| `--count-severities`        |       | off        | Print on stderr how many diagnostics each severity has, before `--min-severity` and `--limit` apply (`REQ-7033`). The checks below the floor run too. Conflicts with `--watch`, `--fix`, `--dump-cst`, and `--list-groups`.                                                                                                                                                                                                                                      |
 | `--limit <N>`               |       | per format | Print at most `N` diagnostics, the most severe first to be kept; `0` prints all. Without it, `text`, `compact`, `json`, and `agent` stop at 50 and `sarif`, `github`, and `gitlab` are whole (`SPC-0760`, `REQ-0727`).                                                                                                                                                                                                                                           |
 | `--fail-on <SEVERITY>`      |       | `error`    | Exit `1` when any reported diagnostic is at or above `error`, `warning`, `information`, or `hint` (`REQ-3224`). Rejected with `--watch`, which never exits on a threshold.                                                                                                                                                                                                                                                                                       |
 | `--strict`                  |       | off        | Verify CST and HIR structural invariants, reporting violations on stderr with exit `2`.                                                                                                                                                                                                                                                                                                                                                                          |
@@ -741,6 +742,14 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   downstream filtering by gating both at stage execution
   (`DiagnosticsConfig::runs` / `vlie_salsa::check_enabled`) and before
   formatting (`vlie_service::diagnostics::reported_severity`).
+- **Counting below the floor:** a check that doesn't run has nothing to
+  count, so `--count-severities` analyzes without the floor, which then
+  drops diagnostics after the count (`vlied::output::severity`). A
+  baseline suppresses its occurrences first. The report and the exit
+  code are those of a run without the option. So `J33002`, `-Werror`'s
+  error, is counted but not listed when the floor leaves out the
+  warnings it stands for. One line goes to stderr, `--quiet` included:
+  `Found 3 error(s), 40 warning(s), 0 information and 2 hint(s) before --min-severity and --limit.`
 
 #### Batch check execution (`run_check_scoped` in `crates/vlied/src/check.rs`)
 

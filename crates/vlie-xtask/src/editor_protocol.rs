@@ -18,6 +18,9 @@ use regex::{Captures, Regex};
 
 use ranges::{LSP, RANGES, SERVICE, ranges_of};
 
+use crate::release::universal_newlines;
+use crate::workspace::workspace_root;
+
 static VERSION: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"pub const EDITOR_PROTOCOL: u32 = (\d+);"));
 static CUSTOM: LazyLock<Regex> =
@@ -28,6 +31,18 @@ static COMMENT_LINE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?m)^\s*//[^\n
 static SPACE_OR_STRING: LazyLock<Regex> = LazyLock::new(|| pattern(r#"\s+|"(?:\\.|[^"\\])*""#));
 static DECLARATION: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"^pub(?:\([^)]*\))? (?:struct|enum) "));
+
+/// A comment, or a string or character literal. A `'` that starts a lifetime
+/// has no other one a character later. Raw strings have up to three `#`.
+static NO_CODE: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(concat!(
+        r"(?s)//[^\n]*|/\*.*?\*/",
+        r####"|r"[^"]*"|r#".*?"#|r##".*?"##|r###".*?"###"####,
+        r#"|"(?:\\.|[^"\\])*"|'(?:\\[^\n][^'\n]*|[^\\'\n])'"#,
+    ))
+});
+static INLINE_MODULE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"^(?:pub(?:\([^)]*\))? )?mod \w+ \{"));
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a constant pattern compiles")
@@ -53,9 +68,9 @@ enum Surface {
 }
 
 pub(crate) fn run(args: &CheckEditorProtocolArgs) -> Result<ExitCode> {
-    let root = Path::new(".");
-    let current = files_now(root)?;
-    let base = files_at(root, &args.base)?;
+    let root = workspace_root()?;
+    let current = files_now(&root)?;
+    let base = files_at(&root, &args.base)?;
     Ok(match check(&base, &current) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -83,9 +98,38 @@ fn unversioned(source: &str) -> String {
     normalize(&VERSION.replace_all(source, ""))
 }
 
-/// The code before the test module.
-fn production(source: &str) -> &str {
-    source.split("\n#[cfg(test)]").next().unwrap_or(source)
+/// The code outside the items that only tests compile. An inline test module
+/// ends its file.
+fn production(source: &str) -> String {
+    let code = NO_CODE.replace_all(source, |found: &Captures| {
+        let blank = |c| if c == '\n' { c } else { ' ' };
+        found[0].chars().map(blank).collect::<String>()
+    });
+    let mut kept = String::with_capacity(source.len());
+    let mut lines = source.split_inclusive('\n').zip(code.split_inclusive('\n'));
+    while let Some((line, code)) = lines.next() {
+        if code.trim_end() != "#[cfg(test)]" {
+            kept.push_str(line);
+            continue;
+        }
+        let mut open = 0_i32;
+        let mut braced = false;
+        for (_, line) in lines.by_ref() {
+            if INLINE_MODULE.is_match(line) {
+                return kept;
+            }
+            for c in line.chars() {
+                open += i32::from(c == '{') - i32::from(c == '}');
+                braced |= c == '{';
+            }
+            let line = line.trim_end();
+            let complete = line.ends_with(';') || (braced && line.ends_with('}'));
+            if line.starts_with('}') || (open == 0 && complete) {
+                break;
+            }
+        }
+    }
+    kept
 }
 
 /// Whether `path` holds only a test module, whose methods no client sees:
@@ -104,7 +148,7 @@ fn range(source: &str, start: &str, end: &str) -> Option<String> {
     if DECLARATION.is_match(start) {
         // The declaration's adjacent derives and serde attributes describe
         // its wire shape as much as the fields do.
-        index = source[..index].rfind("\n\n").map_or(1, |at| at + 2);
+        index = source[..index].rfind("\n\n").map_or(0, |at| at + 2);
     }
     Some(unversioned(&source[index..stop]))
 }
@@ -113,7 +157,7 @@ fn surface(files: &Sources) -> BTreeMap<String, Surface> {
     let mut result = BTreeMap::new();
     let mut methods = Vec::new();
     for (path, source) in files.iter().filter(|(path, _)| !test_module(path)) {
-        let source = production(source);
+        let source = &production(source);
         methods.extend(
             METHOD
                 .captures_iter(source)
@@ -179,10 +223,6 @@ fn check(base: &Sources, current: &Sources) -> Result<()> {
     Ok(())
 }
 
-fn universal_newlines(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
-}
-
 /// The LSP sources and the listed service sources of the worktree at `root`.
 fn files_now(root: &Path) -> Result<Sources> {
     let mut paths: Vec<String> = RANGES
@@ -192,14 +232,12 @@ fn files_now(root: &Path) -> Result<Sources> {
         .collect();
     let mut directories = vec![LSP.trim_end_matches('/').to_owned()];
     while let Some(directory) = directories.pop() {
-        let Ok(entries) = std::fs::read_dir(root.join(&directory)) else {
-            continue;
-        };
-        for entry in entries {
-            let entry = entry.with_context(|| format!("listing {directory}"))?;
+        let listing = || format!("listing {directory}");
+        for entry in std::fs::read_dir(root.join(&directory)).with_context(listing)? {
+            let entry = entry.with_context(listing)?;
             let name = entry.file_name().to_string_lossy().into_owned();
             let path = format!("{directory}/{name}");
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            if entry.file_type()?.is_dir() {
                 directories.push(path);
             } else if path.ends_with(".rs") {
                 paths.push(path);

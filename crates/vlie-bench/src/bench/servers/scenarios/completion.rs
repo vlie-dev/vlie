@@ -19,7 +19,7 @@ use super::super::Plan;
 use super::super::catalog::{self, Spec};
 use super::super::judge;
 use super::super::outcome::Outcome;
-use super::super::session::{Session, seconds};
+use super::super::session::Session;
 use crate::bench::record::Unit;
 use crate::facts::check;
 use crate::facts::positions::{Category, Expected, Site};
@@ -108,8 +108,7 @@ fn e1_member(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
             let Expected::Label(name) = &site.expected else {
                 return;
             };
-            let outcome =
-                complete_judged(session, site, false, |a| check::completion_covers(a, name));
+            let outcome = complete_judged(session, site, |a| check::completion_covers(a, name));
             session.record(spec, spec.title, round, outcome);
         },
     );
@@ -132,14 +131,14 @@ fn e2_typed_prefix(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) 
             let mut buffer = match Buffer::open(session, &site.file) {
                 Ok(buffer) => buffer,
                 Err(e) => {
-                    session.record(spec, TYPED_FIGURES[0], round, (judge::failure(&e), None));
+                    session.record(spec, TYPED_FIGURES[0], round, judge::failed(&e));
                     return;
                 }
             };
             let at = site.position;
             let removed = buffer.edit(session, at, at.shifted(utf16_len(name)), "");
             if let Err(e) = removed {
-                session.record(spec, TYPED_FIGURES[0], round, (judge::failure(&e), None));
+                session.record(spec, TYPED_FIGURES[0], round, judge::failed(&e));
                 return;
             }
             // The list a person sees on reaching the empty prefix decides whether
@@ -158,7 +157,7 @@ fn e2_typed_prefix(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) 
                 let sent = match buffer.edit(session, insert_at, insert_at, &key) {
                     Ok(sent) => sent,
                     Err(e) => {
-                        session.record(spec, figure, round, (judge::failure(&e), None));
+                        session.record(spec, figure, round, judge::failed(&e));
                         break;
                     }
                 };
@@ -171,7 +170,7 @@ fn e2_typed_prefix(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) 
                 if let Ok(r) = &response {
                     incomplete = is_incomplete(&r.result);
                 }
-                let outcome = judge_from(response, sent, |a| check::completion_has(a, name));
+                let outcome = judge::judge_from(response, sent, |a| check::completion_has(a, name));
                 session.record(spec, figure, round, outcome);
             }
             let cursor = at.shifted(utf16_len(&prefix(name, typed)));
@@ -183,7 +182,7 @@ fn e2_typed_prefix(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) 
 
 /// E3: completion just after the `.` of `Type.`, expecting the static member.
 fn e3_static_member(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
-    complete_at_sites(session, plan, spec, Category::StaticSelect, false);
+    complete_at_sites(session, plan, spec, Category::StaticSelect);
 }
 
 /// E4: completion at a statement start with an empty prefix, and with the
@@ -197,7 +196,7 @@ fn e4_unqualified(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
         plan,
         Category::UnqualifiedName,
         |session, site, round| {
-            let outcome = complete_once(session, site, false);
+            let outcome = complete_once(session, site);
             session.record(spec, EMPTY, round, outcome);
             let Expected::Label(name) = &site.expected else {
                 return;
@@ -241,7 +240,7 @@ fn e5_not_imported(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) 
 
 /// E6: completion at the class name after `new`.
 fn e6_constructor(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
-    complete_at_sites(session, plan, spec, Category::ConstructorCall, false);
+    complete_at_sites(session, plan, spec, Category::ConstructorCall);
 }
 
 /// E7: completion on a blank line of its own at a statement start, expecting
@@ -271,34 +270,34 @@ fn e7_statement_start(session: &mut Session<'_>, plan: &Plan, spec: &'static Spe
 
 /// E8: completion at an annotation's name after `@`.
 fn e8_annotation(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
-    complete_at_sites(session, plan, spec, Category::AnnotationName, false);
+    complete_at_sites(session, plan, spec, Category::AnnotationName);
 }
 
 /// E9: completion just after the `@` of a documentation block tag.
 fn e9_javadoc_tag(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
-    complete_at_sites(session, plan, spec, Category::JavadocTag, false);
+    complete_at_sites(session, plan, spec, Category::JavadocTag);
 }
 
 /// E10: completion after `x.` where `x` is an implicitly typed lambda
 /// parameter.
 fn e10_lambda_parameter(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
-    complete_at_sites(session, plan, spec, Category::LambdaParameterSelect, false);
+    complete_at_sites(session, plan, spec, Category::LambdaParameterSelect);
 }
 
 /// E11: completion after a call returning a parameterized type.
 fn e11_generic_chain(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
-    complete_at_sites(session, plan, spec, Category::GenericChain, false);
+    complete_at_sites(session, plan, spec, Category::GenericChain);
 }
 
 /// E12: completion just after the `::` of a method reference.
 fn e12_method_reference(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
-    complete_at_sites(session, plan, spec, Category::MethodReference, false);
+    complete_at_sites(session, plan, spec, Category::MethodReference);
 }
 
 /// E13: completion before a class body's closing brace, expecting a method
 /// the class can override.
 fn e13_override(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
-    complete_at_sites(session, plan, spec, Category::OverrideSite, false);
+    complete_at_sites(session, plan, spec, Category::OverrideSite);
 }
 
 /// E14: completion inside a string literal, inside a line comment, and inside
@@ -321,7 +320,7 @@ fn e14_no_completion(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec
         ),
     ] {
         each_site(session, plan, category, |session, site, round| {
-            let outcome = complete_once(session, site, false);
+            let outcome = complete_once(session, site);
             session.record(spec, figure, round, outcome);
         });
     }
@@ -384,7 +383,7 @@ fn e15_resolve(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) {
 fn resolve_member(session: &mut Session<'_>, site: &Site, name: &str) -> (Outcome, Option<f64>) {
     let mut buffer = match Buffer::open(session, &site.file) {
         Ok(buffer) => buffer,
-        Err(e) => return (judge::failure(&e), None),
+        Err(e) => return judge::failed(&e),
     };
     let at = site.position;
     let end = at.shifted(utf16_len(name));
@@ -395,7 +394,7 @@ fn resolve_member(session: &mut Session<'_>, site: &Site, name: &str) -> (Outcom
         return (Outcome::Error, None);
     }
     if let Err(e) = buffer.edit(session, at, end, "") {
-        return (judge::failure(&e), None);
+        return judge::failed(&e);
     }
     let mut typed = 0;
     let mut failure = None;
@@ -460,7 +459,7 @@ fn e16_largest_list(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec)
                         judge::satisfies(COMPLETION, &site.expected, a)
                     })
                 }
-                Err(e) => (judge::failure(&e), None),
+                Err(e) => judge::failed(&e),
             };
             session.record(spec, spec.title, round, outcome);
             if let (Outcome::Passed, Some(count)) = (outcome.0, count) {
@@ -504,7 +503,7 @@ fn e17_broken_code(session: &mut Session<'_>, plan: &Plan, spec: &'static Spec) 
             let outcome = match outcome {
                 Ok(Some(outcome)) => outcome,
                 Ok(None) => (Outcome::NoSite, None),
-                Err(e) => (judge::failure(&e), None),
+                Err(e) => judge::failed(&e),
             };
             session.record(spec, spec.title, round, outcome);
         },
@@ -589,21 +588,16 @@ fn complete_at_sites(
     plan: &Plan,
     spec: &'static Spec,
     category: Category,
-    to_last_byte: bool,
 ) {
     each_site(session, plan, category, |session, site, round| {
-        let outcome = complete_once(session, site, to_last_byte);
+        let outcome = complete_once(session, site);
         session.record(spec, spec.title, round, outcome);
     });
 }
 
 /// One completion at `site`, judged against its expectation.
-fn complete_once(
-    session: &mut Session<'_>,
-    site: &Site,
-    to_last_byte: bool,
-) -> (Outcome, Option<f64>) {
-    complete_judged(session, site, to_last_byte, |a| {
+fn complete_once(session: &mut Session<'_>, site: &Site) -> (Outcome, Option<f64>) {
+    complete_judged(session, site, |a| {
         judge::satisfies(COMPLETION, &site.expected, a)
     })
 }
@@ -612,19 +606,18 @@ fn complete_once(
 fn complete_judged(
     session: &mut Session<'_>,
     site: &Site,
-    to_last_byte: bool,
     passes: impl FnOnce(&Value) -> bool,
 ) -> (Outcome, Option<f64>) {
     let buffer = match Buffer::open(session, &site.file) {
         Ok(buffer) => buffer,
-        Err(e) => return (judge::failure(&e), None),
+        Err(e) => return judge::failed(&e),
     };
     let context = buffer.completion_context(session, site.position, false);
     let response = session.request(
         COMPLETION,
         completion_params(&buffer.uri, site.position, context),
     );
-    judge::judge(response, to_last_byte, passes)
+    judge::judge(response, false, passes)
 }
 
 /// Signature help at every site of `category`, with the trigger character
@@ -653,7 +646,7 @@ fn signature_help_at_sites(
                     judge::satisfies(SIGNATURE_HELP, &site.expected, a)
                 })
             }
-            Err(e) => (judge::failure(&e), None),
+            Err(e) => judge::failed(&e),
         };
         session.record(spec, spec.title, round, outcome);
     });
@@ -675,7 +668,7 @@ fn hover_at_sites(
                 let response = session.request(HOVER, params);
                 judge::judge(response, false, |a| check(a, &site.expected))
             }
-            Err(e) => (judge::failure(&e), None),
+            Err(e) => judge::failed(&e),
         };
         session.record(spec, spec.title, round, outcome);
     });
@@ -691,13 +684,13 @@ fn with_line_inserted(
 ) -> (Outcome, Option<f64>) {
     let mut buffer = match Buffer::open(session, &site.file) {
         Ok(buffer) => buffer,
-        Err(e) => return (judge::failure(&e), None),
+        Err(e) => return judge::failed(&e),
     };
     let at = site.position;
     let indent = buffer.indent_before(at);
     let inserted = format!("{line}\n{indent}");
     if let Err(e) = buffer.edit(session, at, at, &inserted) {
-        return (judge::failure(&e), None);
+        return judge::failed(&e);
     }
     let outcome = body(session, &buffer);
     let end = Pos(at.line() + 1, utf16_len(&indent));
@@ -725,7 +718,7 @@ fn with_import_removed(
         .map_or("", |(package, _)| package);
     let mut buffer = match Buffer::open(session, &site.file) {
         Ok(buffer) => buffer,
-        Err(e) => return Some((judge::failure(&e), None)),
+        Err(e) => return Some(judge::failed(&e)),
     };
     let import = buffer.line(line)?;
     if !(import.trim_start().starts_with("import ") && import.trim_end().ends_with(';')) {
@@ -733,7 +726,7 @@ fn with_import_removed(
     }
     let import = format!("{import}\n");
     if let Err(e) = buffer.edit(session, Pos(line, 0), Pos(line + 1, 0), "") {
-        return Some((judge::failure(&e), None));
+        return Some(judge::failed(&e));
     }
     let cursor = Pos(used.range.2 - 1, used.range.3);
     let outcome = body(session, &buffer, &target.name, cursor, package);
@@ -753,7 +746,7 @@ fn resolve_item(
 ) -> (Outcome, Option<f64>) {
     let list = match list {
         Ok(list) => list,
-        Err(e) => return (judge::failure(&e), None),
+        Err(e) => return judge::failed(&e),
     };
     let Ok(answer) = &list.result else {
         return (Outcome::Error, None);
@@ -765,18 +758,6 @@ fn resolve_item(
     judge::judge(response, false, |resolved| {
         resolved.is_object() && check(resolved, &item)
     })
-}
-
-/// The outcome of `response` under `check`, timed from `start` to the
-/// response's first byte.
-fn judge_from(
-    response: Result<crate::lsp_client::Response>,
-    start: Instant,
-    check: impl FnOnce(&Value) -> bool,
-) -> (Outcome, Option<f64>) {
-    let first = response.as_ref().ok().map(|r| r.first);
-    let (outcome, took) = judge::judge(response, false, check);
-    (outcome, took.and(first.map(|first| seconds(first, start))))
 }
 
 /// An open document as the scenario last sent it, so an edit can be sent as

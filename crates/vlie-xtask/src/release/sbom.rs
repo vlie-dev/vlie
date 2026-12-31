@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
     fs,
     path::{Path, PathBuf},
 };
@@ -57,14 +58,6 @@ pub(crate) struct SbomArgs {
 
 #[derive(Subcommand)]
 enum Inventory {
-    Server {
-        #[arg(long)]
-        target: String,
-        #[arg(long)]
-        version: String,
-        #[arg(long)]
-        out: PathBuf,
-    },
     Vsix {
         #[arg(long)]
         server_sbom: PathBuf,
@@ -82,11 +75,6 @@ enum Inventory {
 pub(crate) fn run(args: SbomArgs) -> Result<()> {
     let root = crate::workspace::workspace_root()?;
     match args.command {
-        Inventory::Server {
-            target,
-            version,
-            out,
-        } => write_server(&root, &target, &version, &out),
         Inventory::Vsix {
             server_sbom,
             package_lock,
@@ -269,6 +257,28 @@ fn server(
             }
         }
     }
+    if let Some(linked) = linked {
+        let found = seen
+            .iter()
+            .map(|id| {
+                let p = packages.get(id).context("missing package")?;
+                Ok((str_field(p, "name")?, str_field(p, "version")?))
+            })
+            .collect::<Result<BTreeSet<_>>>()?;
+        let listed: BTreeSet<_> = linked
+            .iter()
+            .map(|(name, version)| (name.as_str(), version.as_str()))
+            .collect();
+        let apart: Vec<_> = found
+            .symmetric_difference(&listed)
+            .map(|(name, version)| format!("{name} {version}"))
+            .collect();
+        ensure!(
+            apart.is_empty(),
+            "cargo tree and cargo metadata disagree on the linked crates: {}",
+            apart.join(", ")
+        );
+    }
     let mut refs = BTreeMap::new();
     let mut components = Vec::new();
     for id in &seen {
@@ -309,32 +319,36 @@ fn server(
     document("vlie", version, components, dependencies)
 }
 
+/// Adds the checksum of each crate outside the workspace from `Cargo.lock`.
 fn lock_checksums(bom: &mut Value, lock: &str) -> Result<()> {
     let lock: toml::Value = toml::from_str(lock)?;
-    let entries = bom["components"]
-        .as_array_mut()
-        .context("missing components")?;
+    let mut checksums = BTreeMap::new();
     for pkg in lock
         .get("package")
         .and_then(toml::Value::as_array)
         .into_iter()
         .flatten()
     {
-        let Some(checksum) = pkg.get("checksum").and_then(toml::Value::as_str) else {
-            continue;
-        };
-        let name = pkg
-            .get("name")
-            .and_then(toml::Value::as_str)
-            .context("missing package name")?;
-        let version = pkg
-            .get("version")
-            .and_then(toml::Value::as_str)
-            .context("missing package version")?;
-        let reference = purl("cargo", name, version);
-        for entry in entries.iter_mut().filter(|e| e["bom-ref"] == reference) {
-            entry["hashes"] = json!([{"alg":"SHA-256","content":checksum}]);
+        let field = |key: &str| pkg.get(key).and_then(toml::Value::as_str);
+        if let Some(checksum) = field("checksum") {
+            let name = field("name").context("missing package name")?;
+            let version = field("version").context("missing package version")?;
+            checksums.insert((name, version), checksum);
         }
+    }
+    for entry in bom["components"]
+        .as_array_mut()
+        .context("missing components")?
+    {
+        // Only a workspace crate has properties, and no checksum.
+        if entry.get("properties").is_some() {
+            continue;
+        }
+        let key = (str_field(entry, "name")?, str_field(entry, "version")?);
+        let checksum = *checksums
+            .get(&key)
+            .with_context(|| format!("Cargo.lock has no checksum for {}", entry["bom-ref"]))?;
+        entry["hashes"] = json!([{"alg":"SHA-256","content":checksum}]);
     }
     serial(bom)
 }
@@ -342,6 +356,11 @@ fn lock_checksums(bom: &mut Value, lock: &str) -> Result<()> {
 fn vsix(server: &Value, lock: &Value, version: &str, platform: &str) -> Result<Value> {
     let subject = format!("vlie-vscode-{platform}");
     let server_ref = str_field(&server["metadata"]["component"], "bom-ref")?;
+    let server_version = str_field(&server["metadata"]["component"], "version")?;
+    ensure!(
+        server_version == version,
+        "the server inventory describes version {server_version}, not {version}"
+    );
     let mut components =
         vec![json!({"type":"application","bom-ref":server_ref,"name":"vlie","version":version})];
     components.extend(array(&server["components"])?.iter().cloned());
@@ -364,17 +383,15 @@ fn vsix(server: &Value, lock: &Value, version: &str, platform: &str) -> Result<V
             str_field(pkg, "version")?,
             pkg["license"].as_str(),
         );
-        if let Some(encoded) = pkg["integrity"]
+        let encoded = pkg["integrity"]
             .as_str()
             .and_then(|s| s.strip_prefix("sha512-"))
-        {
-            use std::fmt::Write as _;
-            let mut hex = String::new();
-            for byte in STANDARD.decode(encoded)? {
-                write!(hex, "{byte:02x}")?;
-            }
-            entry["hashes"] = json!([{"alg":"SHA-512","content":hex}]);
+            .with_context(|| format!("the npm lockfile has no SHA-512 digest for {name}"))?;
+        let mut hex = String::new();
+        for byte in STANDARD.decode(encoded)? {
+            write!(hex, "{byte:02x}")?;
         }
+        entry["hashes"] = json!([{"alg":"SHA-512","content":hex}]);
         refs.push(str_field(&entry, "bom-ref")?.to_owned());
         components.push(entry);
     }

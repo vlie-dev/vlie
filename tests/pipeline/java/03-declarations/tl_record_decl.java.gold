@@ -54,6 +54,18 @@ SOURCE_FILE
       R_BRACE "}"
   NEWLINE "\n"
 
+## HIR (Point.Point)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Point.Point)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
 ## HIR (Point.x)
 Body {
   params: []

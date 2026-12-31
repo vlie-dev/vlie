@@ -64,7 +64,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/layers.rs`.
+by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -134,14 +134,14 @@ A release runs in two stages with the signed tag between them:
 - one milestone is named `v<version>`, and it is closed with zero open
   issues.
 
-`release:check-tools` reads each `setup-mise` step of the release
-workflows and of `first-use.yml`, with the runner of each matrix row,
-and requires that `mise.lock` has a download with a checksum for that
-platform. It leaves out the steps of an optimization pass that is off,
-so the JDKs, Maven and Gradle of the training count only in a manual run
-with `pgo` or `bolt`. So a tool that its publisher doesn't build for one
-of the platforms stops the preparation and not the release build after
-the tag.
+`release:check-tools` reads each `setup-mise` and `setup-editor` step of
+the release workflows and of `first-use.yml`, with the runner of each
+matrix row, and requires that `mise.lock` has a download with a checksum
+for that platform. It leaves out the steps of an optimization pass that
+is off, so the JDKs, Maven and Gradle of the training count only in a
+manual run with `pgo` or `bolt`. So a tool that its publisher doesn't
+build for one of the platforms stops the preparation and not the release
+build after the tag.
 
 Every matrix job uses `fail-fast: false` and every artifact upload sets
 `overwrite: true`, so a failed job in either stage can be re-run without
@@ -214,29 +214,25 @@ stage runs after every result, so a tag or a candidate that a check
 rejects has a report too. Without an `xtask` it fails with that reason.
 
 - **Version convention:** `cargo xtask release-version` validates the
-  release version, derives its numeric part and stage, and classifies
-  suffixed versions as pre-releases. `release-prepare.yml` checks that
-  all editor and grammar manifests and `Cargo.lock` agree with the
-  workspace version, that no existing version tag uses the same numeric
-  version (including an already-tagged identical version), that the
-  changelog section exists, that the `v<version>` milestone is closed
-  with zero open issues, and that CI passed with its Rust jobs on that
-  exact `main` commit. `release.yml` checks that the pushed tag is
-  signed, that the signed object names this tag and this commit, that
-  the tag matches `v<version>`, and that `release-prepare.yml` passed on
-  that exact commit. The VS Code package manifest uses the numeric part
-  in `version` and the full version in `vlieVersion`. The description,
+  release version, derives its numeric part, and classifies suffixed
+  versions as pre-releases. `release-prepare.yml` checks that all editor
+  and grammar manifests and `Cargo.lock` agree with the workspace
+  version, that no existing version tag uses the same numeric version
+  (including an already-tagged identical version), that the changelog
+  section exists, that the `v<version>` milestone is closed with zero
+  open issues, and that CI passed with its Rust jobs on that exact
+  `main` commit. `release.yml` checks that the pushed tag is signed,
+  that the signed object names this tag and this commit, that the tag
+  matches `v<version>`, and that `release-prepare.yml` passed on that
+  exact commit. The VS Code package manifest uses the numeric part in
+  `version` and the full version in `vlieVersion`. The description,
   output log, and **Vlie: Show Version** command show the full version.
   VSIX packaging passes `--pre-release` for suffixed builds and uses the
   full version in archive lookups and asset names. The scripts run the
   `xtask` that `VLIE_XTASK` names, and otherwise `cargo --locked xtask`.
-  The command accepts a version followed by `numeric`, `prerelease`,
-  `stage`, `npm_tag`, `package`, `check-tags`, or `check-milestone`.
-  `check-tags` reads version tags from standard input and rejects any
-  tag that uses the same numeric version, including the exact same
-  version. `check-milestone` reads paginated GitHub milestones JSON from
-  standard input and requires a unique `v<version>` milestone in the
-  `closed` state with zero open issues.
+  The command accepts a version followed by `numeric` or `prerelease`. A
+  tag whose suffix is no release stage, such as `v0.0.2-rc.1`, also
+  takes its numeric version.
 
 - **Archive matrix:** Both `release-prepare.yml` (debug builds) and
   `release-build.yml` (optimized `dist` builds) compile a `vlie` and
@@ -267,16 +263,15 @@ compiled (`REQ-0967`).
 | License      | `/usr/share/doc/vlie/copyright`               | `/usr/share/licenses/vlie/LICENSE`                 |
 | Notices      | `/usr/share/doc/vlie/THIRD-PARTY-NOTICES.txt` | `/usr/share/licenses/vlie/THIRD-PARTY-NOTICES.txt` |
 
-A package records the version that
-`xtask release-version <version> package` prints: the release version,
-with a stage after `~` and its `-` written `.` (`0.0.2~pre.alpha`). The
-command fails when a binary needs a glibc newer than the floor of the
-packages and the container check (2.35, a constant in
-`crates/vlie-xtask/src/release/linux.rs`), or a shared library outside
-glibc and the GCC runtime, so the declared dependencies cover what the
-binaries load. The packages carry no package signature: `SHA256SUMS` and
-the attestations verify them. No apt or dnf repository is hosted, so a
-user upgrades by installing the newer release's package.
+A package records the release version, with a stage after `~` and its
+`-` written `.` (`0.0.2~pre.alpha`). The command fails when a binary
+needs a glibc newer than the floor of the packages and the container
+check (2.35, a constant in `crates/vlie-xtask/src/release/linux.rs`), or
+a shared library outside glibc and the GCC runtime, so the declared
+dependencies cover what the binaries load. The packages carry no package
+signature: `SHA256SUMS` and the attestations verify them. No apt or dnf
+repository is hosted, so a user upgrades by installing the newer
+release's package.
 
 In both stages, the `linux-packages` jobs of `release-acceptance.yml`,
 one on each architecture, run
@@ -285,17 +280,15 @@ checks each package against `SHA256SUMS`, and each image is pinned by
 its digest. In `debian:stable`, `ubuntu:latest` and `fedora:latest`
 containers it installs a 0.0.0 package, which it builds from the same
 archive, and upgrades to the release's package. The package database
-must then record exactly the version that
-`xtask release-version <version> package` prints and own both
-executables, `vlie version` must match the release, and `vlied` must
-start. Removing the package must leave neither executable, nor the
-directory that holds the license and notices, not even as a dangling
-link, nor a package record in any state. A package database that cannot
-be read fails the check. In `debian:11` and `almalinux:9`, whose glibc
-is older than the floor, the install must fail, name the floor as the
-unmet `libc6` or `glibc` dependency, and leave none of those files or
-records. A failure blocks tagging in the preparation and publication in
-the release.
+must then record exactly that version and own both executables,
+`vlie version` must match the release, and `vlied` must start. Removing
+the package must leave neither executable, nor the directory that holds
+the license and notices, not even as a dangling link, nor a package
+record in any state. A package database that cannot be read fails the
+check. In `debian:11` and `almalinux:9`, whose glibc is older than the
+floor, the install must fail, name the floor as the unmet `libc6` or
+`glibc` dependency, and leave none of those files or records. A failure
+blocks tagging in the preparation and publication in the release.
 
 ### Native artifact smoke test
 
@@ -321,9 +314,9 @@ deadline. Other error responses fail the probe. It requires each
 expected error, a successful `shutdown` response, and an `exit` that
 terminates the process with status 0. Either phase fails on timeout.
 Both go through the daemon (`SPC-0755`): the probe clears inherited
-opt-outs, gives the daemon a temporary directory of its own and an idle
-time of 0, and requires from the daemon's log that it ran the check and
-the session once each and has left.
+opt-outs, gives the daemon a private directory of its own and an idle
+time of 0, and requires from the daemon's log that it started, ran the
+check and the session once each, and has left.
 
 `verify-macos` and `verify-windows` run
 `mise run release:verify-archive <dir> <version> <platform>` on the
@@ -356,7 +349,11 @@ checks each project for exactly that diagnostic. The same fixtures run
 in the packaged Linux VSIX and in Neovim using the installed CLI, with
 the shared editor harness. The MCP tool list and a read-only `vlie_eval`
 caller query must identify the Java caller of the Kotlin function in
-each project.
+each project. The scenario refuses to run while `VLIE_DAEMON_ADDRESS`,
+`VLIE_DAEMON_ADDR`, `VLIE_DAEMON_ENABLED` or `VLIE_NO_DAEMON` is set. It
+gives the candidate's daemon a private directory and an idle time of 0,
+so the user's daemon never answers for the candidate and none outlives
+the scenario.
 
 Also in `release-prepare.yml`, the `verify-local-installers` matrix runs
 `xtask installer-smoke --assets dist <version>` on all six native
@@ -387,10 +384,12 @@ requires the verified draft and the native draft installer checks
 ### Release preparation
 
 `cargo xtask release-notes prepare` orders version tags by SemVer and
-requires the highest tag to be an ancestor of `HEAD`. With a tag the
-draft incorporates qualifying first-parent commits since that tag.
-Without a tag it uses the Unreleased section and starts version
-selection at `0.0.0`.
+requires the highest tag to be an ancestor of `HEAD`. A tag outside the
+release stages selects no base version, but its numeric version stays
+taken. With a tag the draft incorporates qualifying first-parent commits
+since that tag, except one whose `Refs:` line names an issue that the
+Unreleased section already names. Without a tag it uses the Unreleased
+section and starts version selection at `0.0.0`.
 
 `--next patch` increments the patch by default. `--next minor` and
 `--next major` increment their component and reset lower components to
@@ -406,12 +405,13 @@ entry by default. `--apply` requires a clean working tree, inserts the
 entry below Unreleased, and updates the versions in workspace, editor,
 and grammar manifests, the Neovim plugin's `lua/vlie/version.lua`,
 `vlie-skill-version` in every `skills/*/SKILL.md`, and their release
-lockfiles.
+lockfiles. It fails before it writes anything when the changelog already
+has a section for the version, or when one of these files holds no
+version where the command updates it.
 
-`cargo xtask release-notes notes <version>` prints the body of that
-version's changelog section and fails if the section is absent or empty.
-All three release command families run in `vlie-xtask`, which links no
-analysis crate.
+The release publishes the body of its version's changelog section, and
+fails if the section is absent or empty. The release commands run in
+`vlie-xtask`, which links no analysis crate.
 
 ### Nightly builds
 
@@ -464,8 +464,9 @@ commits publishes nothing.
 - `prune-nightly` runs `mise run nightly:prune --keep 7` after it, which
   deletes all but the newest seven builds with their tags. It runs
   whether or not the night publishes a build, so the next night deletes
-  what a failed run left. It counts and deletes only tags that are
-  `nightly-` and eight digits, so it can't delete a release.
+  what a failed run left, the draft of a stopped upload too. It counts
+  and deletes only tags that are `nightly-` and eight digits, so it
+  can't delete a release.
 
 The job `track`, the one with `issues: write`, runs
 `mise run nightly:track` after every run on `main`. A run with a failed
@@ -571,15 +572,18 @@ retried by re-running that job alone.
 job runs
 `mise run release:package-archive <platform> <version> handoff dist` on
 each `binary-<platform>` artifact. A `.tar.gz` holds `vlie` and `vlied`
-with mode `0755`, restored after artifact download. A Windows `.zip`
+with mode `0755`, restored after artifact download, and the license
+files with mode `0644`. Its entries belong to root. A Windows `.zip`
 holds `vlie.exe` and `vlied.exe` as deflated entries at the archive
 root. All archives also hold `LICENSE` and `THIRD-PARTY-NOTICES.txt` at
-the root, and the entries of a `.tar.gz` belong to root. The command
-writes `<platform>.signing` and the server SBOM beside the archive. The
-Alpine musl smoke checks run in an `alpine:3.22` image pinned by its
-digest. The `checksums` job runs `mise run release:checksums`, which
-requires exactly the eight archives, and writes their `.sha256` files
-and `SHA256SUMS`. The `bundle` job runs `mise run release:bundle`, which
+the root. An archive records a fixed time for every entry and nothing
+else of the machine that writes it, so the same files give the same
+archive. Packaging that fails leaves no part of one. The command writes
+`<platform>.signing` and the server SBOM beside the archive. The Alpine
+musl smoke checks run in an `alpine:3.22` image pinned by its digest.
+The `checksums` job runs `mise run release:checksums`, which requires
+exactly the eight archives, and writes their `.sha256` files and
+`SHA256SUMS`. The `bundle` job runs `mise run release:bundle`, which
 counts every kind of file, checks the archives again, adds the packages
 to `SHA256SUMS`, and moves the signing records into `build-info.json`.
 The SBOM lists both workspace packages and the normal dependency closure
@@ -596,11 +600,12 @@ libraries, and the notices and license texts under `grammars/`. It
 verifies that `about.toml` matches the license policy and crate
 exceptions in `deny.toml`. The CI dependency-policy job runs notice
 generation for all eight release targets. Generation fails if a linked
-dependency lacks a license entry. SPDX fallback text for licenses other
-than Apache-2.0 and BSL-1.0 requires original text or a version-specific
-supplement under `tools/third-party/server-notices/` (`REQ-0965`). The
-generator lists linked workspace crates beside the repository license
-text.
+dependency lacks a license entry, if a target has no linked crate, or if
+the dependency tree names a crate that Cargo's metadata lacks. SPDX
+fallback text for licenses other than Apache-2.0 and BSL-1.0 requires
+original text or a version-specific supplement under
+`tools/third-party/server-notices/` (`REQ-0965`). The generator lists
+linked workspace crates beside the repository license text.
 
 ### Multi-platform packaging (`npm run package`)
 
@@ -743,17 +748,19 @@ Root `Cargo.toml` sets `publish = false` and declares `rust-version` in
 
 ### SBOMs and attestations
 
-`cargo xtask release-sbom` writes CycloneDX 1.5 JSON (`REQ-0964`). The
-`server` command inventories both workspace packages, `vlie` and
-`vlied`, as roots of the distribution along with their normal
-dependencies from
+Each SBOM is CycloneDX 1.5 JSON (`REQ-0964`). `release:package-archive`
+inventories both workspace packages, `vlie` and `vlied`, as roots of the
+distribution along with their normal dependencies from
 `cargo tree --locked -p vlied -e normal --target <target>`. It takes
 each crate's license expression and `pkg:cargo` identifier from
 `cargo metadata --locked --filter-platform <target>` and its checksum
-from `Cargo.lock`. It decodes both tools' output as UTF-8. The `vsix`
-command combines that server inventory with the packages in
-`editors/vscode/package-lock.json` that are neither dev, `devOptional`,
-nor optional, each with its `integrity` digest. Each inventory has a
+from `Cargo.lock`. It decodes both tools' output as UTF-8. It fails when
+the two list different crates, or when a crate outside the workspace has
+no checksum. `cargo xtask release-sbom vsix` combines that server
+inventory with the packages in `editors/vscode/package-lock.json` that
+are neither dev, `devOptional`, nor optional, each with its `integrity`
+digest. It fails when a package has no SHA-512 digest, or when the
+server inventory describes another version. Each inventory has a
 `serialNumber` derived from its content, which the attest action
 requires; equal content gets an equal number.
 
@@ -835,10 +842,12 @@ exactly those files and the performance figures of the run's report,
 for them. No checksum file lists the figures, and no user verifies them:
 the next night compares with them when no nightly build is published.
 The command then runs the script on a fresh download of the public
-release. The release notes end with a section from
-`cargo xtask release-notes verification` that links the workflow run and
-the repository's attestations and shows the verification commands, and
-link the passing `release-prepare.yml` run as the acceptance run.
+release. After the changelog section, the release notes give the build,
+the signing status of each platform, and the passing
+`release-prepare.yml` run as the acceptance run. A section links the
+workflow run and the repository's attestations and shows the
+verification commands. The results of the checks on macOS and the signer
+of the Windows binaries follow.
 
 A recipient verifies one download with
 `gh attestation verify <asset> --repo vlie-dev/vlie --source-ref refs/tags/v<version>`
@@ -975,7 +984,9 @@ release tag, and a nightly build's from `nightly.yml` at
 an installed version with a lower one, and names the `--version` value
 that permits it. It sends `GH_TOKEN` or `GITHUB_TOKEN` to
 `api.github.com` alone, follows no redirect with it, and asks again
-without it when that call fails.
+without it when that call fails. With a token and `gh` it downloads
+through `gh`, which can also read a draft, and takes the public address
+when `gh` fails.
 
 ### Release upgrade notices
 

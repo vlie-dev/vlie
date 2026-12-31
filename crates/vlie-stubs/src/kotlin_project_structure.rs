@@ -143,7 +143,7 @@ impl ProjectStructure {
         let Ok(entry) = archive.by_name(PROJECT_STRUCTURE_ENTRY) else {
             return Ok(None);
         };
-        let bytes = crate::jar::read_metadata(entry, 16 << 20)?;
+        let bytes = crate::jar::read_entry(entry, 16 << 20)?;
         Self::parse(&bytes)
             .map(Some)
             .map_err(|e| JarReadError::ParseFailed(e.to_string()))

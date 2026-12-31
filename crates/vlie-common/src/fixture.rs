@@ -284,14 +284,14 @@ pub const JAR_MANIFEST: &str = "META-INF/MANIFEST.MF";
 /// The bytes `text` spells as hexadecimal pairs, whitespace between them
 /// ignored, or `None` when it spells none.
 fn hex_bytes(text: &str) -> Option<Vec<u8>> {
-    let digits: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    if !digits.len().is_multiple_of(2) {
-        return None;
-    }
-    digits
-        .chunks(2)
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
-        .collect()
+    let digits: Vec<u8> = text
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .map(|c| u8::try_from(c.to_digit(16)?).ok())
+        .collect::<Option<_>>()?;
+    let (pairs, rest) = digits.as_chunks::<2>();
+    rest.is_empty()
+        .then(|| pairs.iter().map(|[high, low]| (high << 4) | low).collect())
 }
 
 /// A fixture's class path JARs with their files, in JAR name order.
@@ -390,7 +390,8 @@ pub fn module_path_jars(files: &[FixtureFile]) -> Vec<(&str, Vec<&FixtureFile>)>
 /// back to `default_lang`. A `// MODULE: <id>` line directly after a file
 /// marker tags that file's build module and is not part of its content. Text
 /// before the first marker that holds only `//!` header lines and blank lines
-/// is the fixture's header, not a file, and is dropped.
+/// is the fixture's header, not a file, and is dropped. A file keeps the line
+/// endings the fixture gives it, and its last line ends in one.
 ///
 /// # Panics
 ///
@@ -423,7 +424,11 @@ pub fn split_multi_file_fixture(source: &str, default_lang: Language) -> Vec<Fix
     // True right after a file marker, the one place a module tag is read.
     let mut at_file_start = false;
 
-    for (line_index, line) in source.lines().enumerate() {
+    for (line_index, whole) in source.split_inclusive('\n').enumerate() {
+        let line = match whole.strip_suffix('\n') {
+            Some(line) => line.strip_suffix('\r').unwrap_or(line),
+            None => whole,
+        };
         if let Some(name) = line
             .strip_prefix(MARKER_PREFIX)
             .and_then(|rest| rest.strip_suffix(MARKER_SUFFIX))
@@ -477,8 +482,10 @@ pub fn split_multi_file_fixture(source: &str, default_lang: Language) -> Vec<Fix
                  (expected exactly {MODULE_MARKER_PREFIX:?} followed by a non-empty id)"
             );
         }
-        current_content.push_str(line);
-        current_content.push('\n');
+        current_content.push_str(whole);
+        if !whole.ends_with('\n') {
+            current_content.push('\n');
+        }
     }
     files.push(FixtureFile {
         name: current_name,
@@ -623,6 +630,37 @@ mod tests {
             "// ===== file: A.kt =====\n// MODULE lib\nclass A\n",
             Language::Kotlin,
         );
+    }
+
+    /// The analyzed text is the text the compiler gets, so a line ending
+    /// after a marker is the one the fixture has.
+    #[test]
+    fn a_marked_file_keeps_its_line_endings() {
+        let source = "//! expect: none\r\n// ===== file: A.java =====\r\n\
+                      // MODULE: :a -> :b\r\nclass A {\r\n}\n\
+                      // ===== file: B.java =====\nclass B {}\n\r\n";
+        let files = split_multi_file_fixture(source, Language::Java);
+        let read: Vec<(Option<&str>, &str, usize)> = files
+            .iter()
+            .map(|file| (file.name.as_deref(), file.content.as_str(), file.first_line))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (Some("A.java"), "class A {\r\n}\n", 3),
+                (Some("B.java"), "class B {}\n\r\n", 6),
+            ]
+        );
+        assert_eq!(files[0].module_id.as_deref(), Some(":a"));
+        assert_eq!(files[0].module_deps, Some(vec![":b".to_owned()]));
+    }
+
+    #[test]
+    fn hexadecimal_bytes_have_no_sign() {
+        assert_eq!(hex_bytes("0a F5\n"), Some(vec![0x0a, 0xf5]));
+        for text in ["+5", "0a+5", "-5", "0", "0g"] {
+            assert_eq!(hex_bytes(text), None, "{text:?}");
+        }
     }
 
     /// A `classpath/<name>.jar` file is a JAR of its own bytes, never a

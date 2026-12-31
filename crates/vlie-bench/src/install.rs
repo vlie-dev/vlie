@@ -58,12 +58,25 @@ struct JdkPin {
 
 /// One platform's JDK download.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct JdkPlatform {
-    #[serde(flatten)]
-    download: Download,
+    url: String,
+    sha256: Option<String>,
+    #[serde(default)]
+    strip: u32,
     /// The JDK home inside the unpacked archive: `Contents/Home` on macOS.
     #[serde(default)]
     home: String,
+}
+
+impl JdkPlatform {
+    fn download(&self) -> Download {
+        Download {
+            url: self.url.clone(),
+            sha256: self.sha256.clone(),
+            strip: self.strip,
+        }
+    }
 }
 
 /// `~/.cache/vlie/bench/install`, where every installation lives.
@@ -136,11 +149,13 @@ fn ensure_jdk_in(root: &Path, pin: &JdkPin) -> Result<PathBuf> {
             pin.platforms.keys().cloned().collect::<Vec<_>>().join(", ")
         )
     })?;
-    validate_download(JDK_DIR, &platform.download)?;
+    let download = platform.download();
+    validate_download(JDK_DIR, &download)?;
     let dir = root.join(JDK_DIR).join(dir_name(&pin.release));
     let home = dir.join(&platform.home);
-    let fingerprint = fingerprint(&platform.download, &[], &platform.home);
-    if is_installed(&dir, &fingerprint) {
+    let java = home.join("bin").join("java");
+    let fingerprint = fingerprint(&download, &[], &platform.home);
+    if is_installed(&dir, &fingerprint) && java.is_file() {
         return Ok(home);
     }
     eprintln!(
@@ -149,8 +164,8 @@ fn ensure_jdk_in(root: &Path, pin: &JdkPin) -> Result<PathBuf> {
         pin.release,
         dir.display()
     );
-    fetch_and_unpack(&platform.download, &dir, false)?;
-    if !home.join("bin").join("java").is_file() {
+    fetch_and_unpack(&download, &dir, false)?;
+    if !java.is_file() {
         let _ = fs::remove_dir_all(&dir);
         bail!("{} has no bin/java after unpacking", home.display());
     }
@@ -195,8 +210,10 @@ fn prune_in(root: &Path, descs: &[Description], jdk_release: &str) -> Result<u64
         }
     }
     pinned.insert(JDK_DIR.to_string(), vec![dir_name(jdk_release)]);
-    let Ok(entries) = fs::read_dir(root) else {
-        return Ok(0);
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", root.display())),
     };
     let mut removed = 0;
     for entry in entries {
@@ -291,18 +308,24 @@ fn fetch_and_unpack(download: &Download, dir: &Path, force_unzip: bool) -> Resul
 
 /// Download `url` to `to` with `curl`, showing its progress on stderr. A
 /// content encoding is decoded, because a description pins the digest of the
-/// file, and the Visual Studio Marketplace sends a package gzip-encoded.
+/// file, and the Visual Studio Marketplace sends a package gzip-encoded. A
+/// host that doesn't answer, or sends nothing for [`STALL_SECONDS`], fails
+/// the download; a slow one may take as long as it needs.
 fn fetch(url: &str, to: &Path) -> Result<()> {
+    fetch_within(url, to, STALL_SECONDS)
+}
+
+/// How long a download may stand still.
+const STALL_SECONDS: u32 = 60;
+
+fn fetch_within(url: &str, to: &Path, stall: u32) -> Result<()> {
     eprintln!("Downloading {url}");
+    let stall = stall.to_string();
     let status = Command::new("curl")
-        .args([
-            "-fL",
-            "--compressed",
-            "--retry",
-            "2",
-            "--progress-bar",
-            "-o",
-        ])
+        .args(["-fL", "--compressed", "--retry", "2", "--progress-bar"])
+        .args(["--connect-timeout", &stall])
+        .args(["--speed-limit", "1", "--speed-time", &stall])
+        .arg("-o")
         .arg(to)
         .arg(url)
         .stdout(Stdio::null())
@@ -535,6 +558,18 @@ mod tests {
         archive
     }
 
+    /// A host that takes the connection and says nothing would hold the run
+    /// up for ever.
+    #[test]
+    fn a_download_that_stands_still_fails() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/server.tar.gz", listener.local_addr().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let to = dir.path().join("server.tar.gz");
+        assert!(fetch_within(&url, &to, 1).is_err());
+        assert!(!to.exists());
+    }
+
     /// BUG-0960: a body the server sends gzip-encoded, as the Visual Studio
     /// Marketplace sends a package, is saved decoded.
     #[test]
@@ -646,7 +681,7 @@ mod tests {
         let pin = jdk_pin().unwrap();
         for key in ["macos-aarch64", "macos-x64", "linux-x64", "linux-aarch64"] {
             let platform = &pin.platforms[key];
-            validate_download(key, &platform.download).unwrap();
+            validate_download(key, &platform.download()).unwrap();
         }
         assert_eq!(pin.platforms["macos-aarch64"].home, "Contents/Home");
         assert!(platform_key().contains('-'));
@@ -678,11 +713,9 @@ mod tests {
             platforms: BTreeMap::from([(
                 platform_key(),
                 JdkPlatform {
-                    download: Download {
-                        url: format!("file://{}", archive.display()),
-                        sha256: Some(sha256_file(&archive).unwrap()),
-                        strip: 1,
-                    },
+                    url: format!("file://{}", archive.display()),
+                    sha256: Some(sha256_file(&archive).unwrap()),
+                    strip: 1,
                     home: String::new(),
                 },
             )]),
@@ -691,6 +724,28 @@ mod tests {
         let home = ensure_jdk_in(&root, &pin).unwrap();
         assert!(home.join("bin/java").is_file());
         assert_eq!(ensure_jdk_in(&root, &pin).unwrap(), home);
+        // A JDK whose files were removed is installed again, not returned.
+        fs::remove_file(home.join("bin/java")).unwrap();
+        assert_eq!(ensure_jdk_in(&root, &pin).unwrap(), home);
+        assert!(home.join("bin/java").is_file());
+    }
+
+    #[test]
+    fn an_unknown_key_of_a_jdk_platform_is_refused() {
+        let pin = JDK_PIN.replacen("sha256 =", "sha265 = \"\"\nsha256 =", 1);
+        assert_ne!(pin, JDK_PIN);
+        let error = toml::from_str::<JdkPin>(&pin).err().unwrap().to_string();
+        assert!(error.contains("sha265"), "{error}");
+    }
+
+    /// A cache that can't be read isn't one with nothing to remove.
+    #[test]
+    fn pruning_a_cache_that_cannot_be_read_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("install");
+        assert_eq!(prune_in(&file, &[], "jdk-25+1").unwrap(), 0);
+        fs::write(&file, "").unwrap();
+        assert!(prune_in(&file, &[], "jdk-25+1").is_err());
     }
 
     #[test]

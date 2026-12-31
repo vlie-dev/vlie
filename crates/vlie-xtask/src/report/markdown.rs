@@ -242,6 +242,7 @@ fn render_checks(out: &mut String, sections: &Sections) {
             corpus.fixed.to_string(),
             corpus.crashed.len().to_string(),
             corpus.unsynced.join(", "),
+            corpus.without_result.join(", "),
         ]
     });
     table(
@@ -258,6 +259,7 @@ fn render_checks(out: &mut String, sections: &Sections) {
             "Fixed",
             "Crashed",
             "Not synced",
+            "No result",
         ],
         corpus,
     );
@@ -410,14 +412,6 @@ fn render_cache(out: &mut String, cache: &CacheUse) {
     });
     let header = ["Job", "Hits", "Misses", "Size"];
     table(out, "Compiler cache", &header, compiler);
-    if let Some(repository) = &cache.repository {
-        let _ = writeln!(
-            out,
-            "\nThe repository has {} caches with {} in total.",
-            repository.caches,
-            megabytes(repository.bytes)
-        );
-    }
 }
 
 fn megabytes(bytes: u64) -> String {

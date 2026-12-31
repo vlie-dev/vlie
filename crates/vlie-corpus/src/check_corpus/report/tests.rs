@@ -25,6 +25,30 @@ fn a_project_without_an_artifact_has_no_result_and_ranks_first() {
     assert_eq!(exit_status(&rows), 2);
 }
 
+/// Who reads `report.json` alone also learns which project is missing.
+#[test]
+fn the_report_file_names_the_projects_without_a_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let artifacts = dir.path().join("artifacts");
+    std::fs::create_dir(&artifacts).unwrap();
+    let measured = serde_json::to_string(&run("aaa", &[("hikaricp", 0)])).unwrap();
+    std::fs::write(artifacts.join("run.json"), measured).unwrap();
+    let args = ReportArgs {
+        artifacts,
+        out: dir.path().join("out"),
+        projects: vec!["hikaricp".to_string(), "disruptor".to_string()],
+        run_url: None,
+        summary_limit: 1_000_000,
+    };
+    // A missing result is as bad as a crash.
+    assert_eq!(super::run(&args).unwrap(), ExitCode::from(2));
+    let written = std::fs::read(args.out.join("report.json")).unwrap();
+    let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
+    assert_eq!(written["without_result"], serde_json::json!(["disruptor"]));
+    assert_eq!(written["projects"][0]["name"], "hikaricp");
+    assert_eq!(written["projects"].as_array().unwrap().len(), 1);
+}
+
 /// Each status ranks in its place, and the exit code follows the worst.
 #[test]
 fn statuses_rank_the_worst_first() {
@@ -344,6 +368,32 @@ fn fences_and_spans_outlast_the_backticks_inside() {
     assert_eq!(code("`edge"), "`` `edge ``");
 }
 
+/// REQ-7033: the summary gives each project's diagnostics of every severity,
+/// and the warnings don't change its status.
+#[test]
+fn the_summary_counts_every_severity() {
+    let mut measured = run("aaa", &[("hikaricp", 0), ("jimfs", 0)]).projects;
+    measured[0].severities = Some(crate::check_corpus::artifact::SeverityCounts {
+        error: 0,
+        warning: 41,
+        information: 3,
+        hint: 2,
+    });
+    let rows = rows(&[project("hikaricp"), project("jimfs")], &measured);
+    let page = render(&[("aaa", 2)], &rows, None, usize::MAX);
+    assert!(
+        page.contains("| hikaricp | clean | 0 (0) | 0 | 0 | 41 | 3 | 2 | synced |"),
+        "{page}"
+    );
+    // An artifact written before the counts existed.
+    assert!(
+        page.contains("| jimfs | clean | 0 (0) | 0 | 0 | | | | synced |"),
+        "{page}"
+    );
+    assert!(page.contains("Warnings, which are only counted: 41."));
+    assert_eq!(exit_status(&rows), 0);
+}
+
 /// Past the limit the page drops project details and says where they are.
 #[test]
 fn the_summary_stays_under_its_limit() {
@@ -378,5 +428,62 @@ fn an_unknown_project_name_is_refused() {
     assert_eq!(
         expected_projects(&[]).unwrap().len(),
         projects::all().count()
+    );
+}
+
+/// A determinism check compares two runs with each other and nothing with the
+/// baseline, so it is no result, and never hides a measurement.
+#[test]
+fn a_determinism_check_is_no_result() {
+    let mut check = run("bbb", &[("hikaricp", 0), ("jimfs", 0)]);
+    check.started_unix = 2;
+    for project in &mut check.projects {
+        project.determinism = true;
+    }
+    let measured = run("aaa", &[("jimfs", 4)]);
+    let merged = merge(&[measured, check]);
+    let rows = rows(&[project("hikaricp"), project("jimfs")], &merged.projects);
+    assert_eq!(
+        statuses(&rows),
+        [("hikaricp", Status::NoResult), ("jimfs", Status::Clean)]
+    );
+    assert_eq!(merged.projects[0].counted, 4);
+}
+
+/// REQ-7030: a model with an incomplete compilation is partly synced in the
+/// report too, with no failed build to name.
+#[test]
+fn an_incomplete_model_is_partly_synced() {
+    let mut measured = run("aaa", &[("hikaricp", 0)]).projects;
+    measured[0].model_incomplete = true;
+    let rows = rows(&[project("hikaricp")], &measured);
+    assert_eq!(statuses(&rows), [("hikaricp", Status::PartialSync)]);
+    let page = render(&[("aaa", 1)], &rows, None, usize::MAX);
+    assert!(!page.contains("| synced |"), "{page}");
+}
+
+/// A file that isn't UTF-8 is skipped like any other that isn't a run, and a
+/// run that left no artifact directory has every project without a result.
+#[test]
+fn an_unreadable_artifact_or_directory_leaves_its_projects_without_a_result() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("aaa.json"), [0xff, 0xfe, 0x00]).unwrap();
+    std::fs::write(dir.path().join("bbb.json"), "").unwrap();
+    assert!(read_runs(dir.path()).unwrap().is_empty());
+    assert!(read_runs(&dir.path().join("absent")).unwrap().is_empty());
+}
+
+/// A crash counted nothing, so its row holds no zero that would read as a
+/// project without errors.
+#[test]
+fn a_crashed_project_has_no_counts() {
+    let mut measured = run("aaa", &[("hikaricp", 0)]).projects;
+    measured[0].crashed = true;
+    let rows = rows(&[project("hikaricp")], &measured);
+    let mut md = String::new();
+    table(&mut md, &rows.iter().collect::<Vec<_>>());
+    assert!(
+        md.contains("| hikaricp | crashed | | | | | | | synced |"),
+        "{md}"
     );
 }

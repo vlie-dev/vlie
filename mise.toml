@@ -392,7 +392,7 @@ description = "Regenerate check-corpus baselines from the current vlie check out
 usage = 'arg "[project]" help="One check-corpus project by name; every Java corpus project, smallest first, when omitted"'
 run = [
   "cargo build --locked --release -p vlie -p vlied -p vlie-oracle -p vlie-corpus",
-  'status=0; for dir in $(target/release/vlie-corpus check-corpus --list --language java ${usage_project:+--project "$usage_project"}); do target/release/vlie-oracle oracle --project "$dir" || status=1; done; exit $status',
+  'dirs=$(target/release/vlie-corpus check-corpus --list --language java ${usage_project:+--project "$usage_project"}) || exit 1; status=0; for dir in $dirs; do target/release/vlie-oracle oracle --project "$dir" || status=1; done; exit $status',
 ]
 description = "Compare javac 27 with vlie check on each synced Java check-corpus project, one at a time, writing target/oracle/project/<name>/"
 

@@ -24,6 +24,16 @@ pub enum SignatureError {
     InvalidSignature(String),
 }
 
+/// The deepest that a type may nest in the arguments of others, and the most
+/// types that may enclose one. Only a class file's 65,535 bytes for a string
+/// bound it otherwise, while a stub's types are read, stored and dropped by
+/// recursion, some of it on a thread with the default 2 MiB stack.
+const MAX_NESTING: usize = 128;
+
+fn too_deep() -> SignatureError {
+    SignatureError::InvalidSignature(format!("types nest more than {MAX_NESTING} deep"))
+}
+
 /// A parsed `ClassSignature`: type parameters, superclass and interfaces.
 type ClassSignature = (Vec<TypeParam>, Option<TypeRef>, Vec<TypeRef>);
 
@@ -59,12 +69,12 @@ pub fn parse_class_signature(sig: &str) -> Result<ClassSignature, SignatureError
             if chars.peek() == Some(&':') {
                 chars.next();
                 if !matches!(chars.peek(), Some(&':') | Some(&'>') | None) {
-                    bounds.push(parse_type_signature(&mut chars)?);
+                    bounds.push(parse_type_signature(&mut chars, 0)?);
                 }
                 // InterfaceBound*: each introduced by a further ':'.
                 while chars.peek() == Some(&':') {
                     chars.next();
-                    bounds.push(parse_type_signature(&mut chars)?);
+                    bounds.push(parse_type_signature(&mut chars, 0)?);
                 }
             }
             type_params.push(TypeParam {
@@ -78,14 +88,14 @@ pub fn parse_class_signature(sig: &str) -> Result<ClassSignature, SignatureError
     }
 
     let superclass = if chars.peek().is_some() {
-        Some(parse_type_signature(&mut chars)?)
+        Some(parse_type_signature(&mut chars, 0)?)
     } else {
         None
     };
 
     let mut interfaces = Vec::new();
     while chars.peek().is_some() {
-        interfaces.push(parse_type_signature(&mut chars)?);
+        interfaces.push(parse_type_signature(&mut chars, 0)?);
     }
 
     Ok((type_params, superclass, interfaces))
@@ -136,11 +146,11 @@ pub fn parse_method_signature(sig: &str) -> Result<MethodSignature, SignatureErr
             if chars.peek() == Some(&':') {
                 chars.next();
                 if !matches!(chars.peek(), Some(&':') | Some(&'>') | None) {
-                    bounds.push(parse_type_signature(&mut chars)?);
+                    bounds.push(parse_type_signature(&mut chars, 0)?);
                 }
                 while chars.peek() == Some(&':') {
                     chars.next();
-                    bounds.push(parse_type_signature(&mut chars)?);
+                    bounds.push(parse_type_signature(&mut chars, 0)?);
                 }
             }
             type_params.push(TypeParam {
@@ -163,7 +173,7 @@ pub fn parse_method_signature(sig: &str) -> Result<MethodSignature, SignatureErr
 
     let mut param_types = Vec::new();
     while chars.peek() != Some(&')') && chars.peek().is_some() {
-        param_types.push(parse_type_signature(&mut chars)?);
+        param_types.push(parse_type_signature(&mut chars, 0)?);
     }
 
     if chars.peek() == Some(&')') {
@@ -175,16 +185,16 @@ pub fn parse_method_signature(sig: &str) -> Result<MethodSignature, SignatureErr
     // (an extra unconditional `chars.next()` here previously ate the return
     // type's own leading discriminant character, e.g. the `T` of a type-
     // variable return like `TE;`, before `parse_type_signature` ever saw it).
-    let return_type = chars
-        .peek()
-        .is_some()
-        .then(|| parse_type_signature(&mut chars).unwrap_or(TypeRef::simple("void")));
+    let return_type = match chars.peek() {
+        Some(_) => Some(parse_type_signature(&mut chars, 0)?),
+        None => None,
+    };
 
     let mut throws = Vec::new();
     while chars.peek().is_some() {
         if chars.peek() == Some(&'^') {
             chars.next();
-            let t = parse_type_signature(&mut chars)?;
+            let t = parse_type_signature(&mut chars, 0)?;
             throws.push(t);
         } else {
             break;
@@ -196,7 +206,7 @@ pub fn parse_method_signature(sig: &str) -> Result<MethodSignature, SignatureErr
 
 pub fn parse_field_signature(sig: &str) -> Result<TypeRef, SignatureError> {
     let mut chars = sig.chars().peekable();
-    parse_type_signature(&mut chars)
+    parse_type_signature(&mut chars, 0)
 }
 
 /// One segment of a class type signature's name, up to its type arguments, a
@@ -214,9 +224,11 @@ fn read_class_segment(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> S
 }
 
 /// `TypeArguments := '<' TypeArgument+ '>'`, each a type signature or a
-/// wildcard (`*` unbounded, `+`/`-` bounded); empty when none follow.
+/// wildcard (`*` unbounded, `+`/`-` bounded); empty when none follow. They
+/// belong to a type `depth` types deep.
 fn parse_type_arguments(
     chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    depth: usize,
 ) -> Result<Vec<TypeArg>, SignatureError> {
     let mut args = Vec::new();
     if chars.peek() != Some(&'<') {
@@ -231,15 +243,15 @@ fn parse_type_arguments(
             }
             Some(&'+') => {
                 chars.next();
-                let bound = parse_type_signature(chars)?;
+                let bound = parse_type_signature(chars, depth + 1)?;
                 args.push(TypeArg::Wildcard { bound: Some(bound) });
             }
             Some(&'-') => {
                 chars.next();
-                let bound = parse_type_signature(chars)?;
+                let bound = parse_type_signature(chars, depth + 1)?;
                 args.push(TypeArg::SuperWildcard { bound });
             }
-            _ => args.push(TypeArg::Type(parse_type_signature(chars)?)),
+            _ => args.push(TypeArg::Type(parse_type_signature(chars, depth + 1)?)),
         }
     }
     if chars.peek() == Some(&'>') {
@@ -248,9 +260,14 @@ fn parse_type_arguments(
     Ok(args)
 }
 
+/// Reads a type `depth` types deep in its signature.
 fn parse_type_signature(
     chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    depth: usize,
 ) -> Result<TypeRef, SignatureError> {
+    if depth > MAX_NESTING {
+        return Err(too_deep());
+    }
     let c = chars.next().ok_or(SignatureError::UnexpectedEnd)?;
 
     match c {
@@ -270,8 +287,10 @@ fn parse_type_signature(
             // `p.Outer$Inner` with its own arguments, and the type before
             // the `.` is its enclosing type (ADR-0405).
             let mut class_name = read_class_segment(chars);
-            let mut args = parse_type_arguments(chars)?;
+            let mut args = parse_type_arguments(chars, depth)?;
             let mut outer: Option<TypeRef> = None;
+            // The enclosing types, each of which holds the one before it.
+            let mut enclosing_types = 0;
             loop {
                 match chars.next() {
                     Some(';') => break,
@@ -287,7 +306,11 @@ fn parse_type_signature(
                         };
                         class_name.push('$');
                         class_name.push_str(&read_class_segment(chars));
-                        args = parse_type_arguments(chars)?;
+                        enclosing_types += 1;
+                        if enclosing_types > MAX_NESTING {
+                            return Err(too_deep());
+                        }
+                        args = parse_type_arguments(chars, depth + enclosing_types)?;
                     }
                     Some(_) => return Err(SignatureError::ExpectedChar(';')),
                     None => return Err(SignatureError::UnexpectedEnd),
@@ -304,9 +327,11 @@ fn parse_type_signature(
             let mut dims = 1u8;
             while chars.peek() == Some(&'[') {
                 chars.next();
-                dims += 1;
+                dims = dims.checked_add(1).ok_or_else(|| {
+                    SignatureError::InvalidSignature("an array has over 255 dimensions".into())
+                })?;
             }
-            let inner = parse_type_signature(chars)?;
+            let inner = parse_type_signature(chars, depth + 1)?;
             Ok(TypeRef::array(inner, dims))
         }
         // TypeVariableSignature: `T` Identifier `;`, a reference to a
@@ -318,11 +343,11 @@ fn parse_type_signature(
         }
         '*' => Ok(TypeRef::simple("java.lang.Object")),
         '+' => {
-            let inner = parse_type_signature(chars)?;
+            let inner = parse_type_signature(chars, depth + 1)?;
             Ok(TypeRef::simple(inner.display_name()))
         }
         '-' => {
-            let inner = parse_type_signature(chars)?;
+            let inner = parse_type_signature(chars, depth + 1)?;
             Ok(TypeRef::simple(inner.display_name()))
         }
         _ => Err(SignatureError::UnknownTypeChar(c)),
@@ -343,7 +368,7 @@ mod tests {
         let mut chars = "Lp/Outer<Ljava/lang/String;>.Inner<Ljava/lang/Integer;>;I"
             .chars()
             .peekable();
-        let parsed = parse_type_signature(&mut chars).unwrap();
+        let parsed = parse_type_signature(&mut chars, 0).unwrap();
         assert_eq!(
             parsed,
             TypeRef::inner(
@@ -382,21 +407,55 @@ mod tests {
 
     #[test]
     fn parse_void_signature_returns_void() {
-        let result = parse_type_signature(&mut "V".chars().peekable());
+        let result = parse_field_signature("V");
         assert!(result.is_ok());
     }
 
     #[test]
     fn parse_object_signature_returns_class_ref() {
-        let result = parse_type_signature(&mut "Ljava/lang/Object;".chars().peekable());
+        let result = parse_field_signature("Ljava/lang/Object;");
         assert!(result.is_ok());
         assert_eq!(result.unwrap().display_name(), "java.lang.Object");
     }
 
     #[test]
     fn parse_array_signature_returns_array_type() {
-        let result = parse_type_signature(&mut "[[ILjava/lang/String;".chars().peekable());
+        let result = parse_field_signature("[[ILjava/lang/String;");
         assert!(result.is_ok());
+    }
+
+    /// JVM Spec 4.3.2: an array type has at most 255 dimensions.
+    #[test]
+    fn an_array_signature_has_at_most_255_dimensions() {
+        let deepest = format!("{}I", "[".repeat(255));
+        assert_eq!(
+            parse_field_signature(&deepest).unwrap(),
+            TypeRef::array(TypeRef::simple("int"), 255)
+        );
+        assert!(parse_field_signature(&format!("[{deepest}")).is_err());
+        // A malformed return type makes the whole signature so, and the method
+        // keeps the types of its descriptor instead of returning `void`.
+        assert!(parse_method_signature(&format!("()[{deepest}")).is_err());
+    }
+
+    /// The class file bounds a signature's length alone, and the types it
+    /// spells are read, stored and dropped by recursion on threads with small
+    /// stacks, so one nested deeper than any compiler writes is malformed.
+    #[test]
+    fn a_deeply_nested_signature_is_malformed() {
+        let nested = |depth| format!("{}LA;{}", "LA<".repeat(depth), ">;".repeat(depth));
+        assert!(parse_field_signature(&nested(100)).is_ok());
+        for signature in [
+            nested(13_000),
+            format!("{}LA;", "+".repeat(65_000)),
+            format!("LA<TT;>{};", ".B<TT;>".repeat(9_000)),
+        ] {
+            assert!(
+                parse_field_signature(&signature).is_err(),
+                "{}",
+                &signature[..20]
+            );
+        }
     }
 
     #[test]
@@ -408,8 +467,7 @@ mod tests {
         // `<T> T unwrap(Class<T> iface)`) lost its own `T`, so nothing was
         // left to bind the call's actual type argument against, and the
         // resolved return type fell back to `Object`.
-        let result =
-            parse_type_signature(&mut "Ljava/lang/Class<TT;>;".chars().peekable()).unwrap();
+        let result = parse_field_signature("Ljava/lang/Class<TT;>;").unwrap();
         match result {
             TypeRef::Generic { base, args, .. } => {
                 assert_eq!(base, "java.lang.Class");
@@ -422,7 +480,7 @@ mod tests {
 
     #[test]
     fn parse_class_signature_with_wildcard_argument() {
-        let result = parse_type_signature(&mut "Ljava/util/List<*>;".chars().peekable()).unwrap();
+        let result = parse_field_signature("Ljava/util/List<*>;").unwrap();
         match result {
             TypeRef::Generic { args, .. } => {
                 assert_eq!(args.len(), 1);
@@ -440,10 +498,8 @@ mod tests {
         // (vlie-def) is responsible for splitting it into a proper nested
         // reference so it resolves to the same `TypeId` a dotted source
         // reference to the same class would.
-        let result = parse_type_signature(
-            &mut "Ljava/util/Enumeration<Lio/prometheus/client/Collector$MetricFamilySamples;>;"
-                .chars()
-                .peekable(),
+        let result = parse_field_signature(
+            "Ljava/util/Enumeration<Lio/prometheus/client/Collector$MetricFamilySamples;>;",
         )
         .unwrap();
         match result {

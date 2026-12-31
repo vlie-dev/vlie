@@ -6,17 +6,21 @@
 //! REQ-3969).
 //!
 //! A server that imports a build runs Maven or Gradle in child processes,
-//! so the tree is walked from the server's own process on every sample,
-//! and a child that exits takes its memory out of the next sample.
+//! so the tree is walked from the server's own process on every sample. A
+//! process counts once, whatever its threads, and stays in the tree when
+//! its parent exits before it. One that exits takes its memory out of the
+//! next sample, and the processor time it used stays in the total.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, RefreshKind, System};
+
+use crate::lsp_client::{Tree, refresh};
 
 /// How often the sampler reads the process tree.
 const INTERVAL: Duration = Duration::from_millis(100);
@@ -25,10 +29,11 @@ const INTERVAL: Duration = Duration::from_millis(100);
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(crate) struct Sample {
     pub at: Instant,
-    /// Resident memory of every process in the tree, in bytes.
+    /// The resident memory of each process in the tree, summed, in bytes.
+    /// Memory two of them share counts in both.
     pub resident: u64,
     /// User and system processor time the tree has used, in milliseconds,
-    /// counting only processes alive at this reading.
+    /// with that of each process that has exited since as it was last read.
     pub cpu_ms: u64,
 }
 
@@ -48,11 +53,11 @@ impl Sampler {
             let samples = Arc::clone(&samples);
             let stop = Arc::clone(&stop);
             std::thread::spawn(move || {
-                let Ok(mut system) = System::new_with_specifics(RefreshKind::nothing()) else {
+                let Some(mut reader) = Reader::new(root) else {
                     return;
                 };
                 while !stop.load(Ordering::Relaxed) {
-                    if let Some(sample) = read(&mut system, Pid::from_u32(root)) {
+                    if let Some(sample) = reader.read() {
                         samples.lock().push(sample);
                     }
                     std::thread::sleep(INTERVAL);
@@ -68,7 +73,13 @@ impl Sampler {
 
     /// Every sample taken so far.
     pub(crate) fn samples(&self) -> Vec<Sample> {
-        self.samples.lock().clone()
+        self.with_samples(<[Sample]>::to_vec)
+    }
+
+    /// What `read` makes of the samples taken so far, without a copy of
+    /// them. The sampler waits while it runs.
+    pub(crate) fn with_samples<T>(&self, read: impl FnOnce(&[Sample]) -> T) -> T {
+        read(&self.samples.lock())
     }
 
     /// Stop sampling and return every sample.
@@ -87,39 +98,63 @@ impl Drop for Sampler {
     }
 }
 
-/// Read the tree under `root` once, or `None` when `root` is gone.
-fn read(system: &mut System, root: Pid) -> Option<Sample> {
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_memory().with_cpu(),
-    );
-    let processes = system.processes();
-    processes.get(&root)?;
-    let mut children: BTreeMap<Pid, Vec<Pid>> = BTreeMap::new();
-    for (pid, process) in processes {
-        if let Some(parent) = process.parent() {
-            children.entry(parent).or_default().push(*pid);
-        }
+/// Reads one process tree, remembering what it saw of it.
+struct Reader {
+    system: System,
+    root: Pid,
+    /// The tree, from the first reading on.
+    tree: Option<Tree>,
+    /// The processor time of every process seen in the tree, by its number
+    /// and start time, in milliseconds.
+    cpu: BTreeMap<(Pid, u64), u64>,
+}
+
+impl Reader {
+    /// A reader of the tree under `root`, or `None` on a platform whose
+    /// processes can't be read.
+    fn new(root: u32) -> Option<Self> {
+        Some(Self {
+            system: System::new_with_specifics(RefreshKind::nothing()).ok()?,
+            root: Pid::from_u32(root),
+            tree: None,
+            cpu: BTreeMap::new(),
+        })
     }
-    let mut tree = BTreeSet::new();
-    let mut queue = vec![root];
-    while let Some(pid) = queue.pop() {
-        if tree.insert(pid) {
-            queue.extend(children.get(&pid).into_iter().flatten().copied());
+
+    /// Read the tree once, or return `None` when its root has exited, also
+    /// when nobody has waited for it yet.
+    fn read(&mut self) -> Option<Sample> {
+        let running = refresh(
+            &mut self.system,
+            ProcessRefreshKind::nothing().with_memory().with_cpu(),
+        );
+        let root = self.system.process(self.root)?;
+        if matches!(root.status(), ProcessStatus::Zombie | ProcessStatus::Dead) {
+            return None;
         }
+        let start = root.start_time();
+        let tree = self.tree.get_or_insert_with(|| Tree::new(self.root, start));
+        // Another process has the root's number now.
+        if !tree.members().any(|m| m == (self.root, start)) {
+            return None;
+        }
+        tree.grow(&running);
+        let mut resident = 0;
+        for (pid, start) in tree.members() {
+            if let Some(process) = self.system.process(pid)
+                && process.start_time() == start
+            {
+                resident += process.memory();
+                self.cpu
+                    .insert((pid, start), process.accumulated_cpu_time());
+            }
+        }
+        Some(Sample {
+            at: Instant::now(),
+            resident,
+            cpu_ms: self.cpu.values().sum(),
+        })
     }
-    let (resident, cpu_ms) = tree
-        .iter()
-        .filter_map(|pid| processes.get(pid))
-        .fold((0, 0), |(memory, cpu), p| {
-            (memory + p.memory(), cpu + p.accumulated_cpu_time())
-        });
-    Some(Sample {
-        at: Instant::now(),
-        resident,
-        cpu_ms,
-    })
 }
 
 /// The highest resident memory among `samples`.
@@ -127,13 +162,15 @@ pub(crate) fn peak(samples: &[Sample]) -> Option<u64> {
     samples.iter().map(|s| s.resident).max()
 }
 
+/// The last sample at or before `at`; the samples are in the order they were
+/// taken.
+fn last_at(samples: &[Sample], at: Instant) -> Option<&Sample> {
+    samples[..samples.partition_point(|s| s.at <= at)].last()
+}
+
 /// The resident memory of the last sample at or before `at`.
 pub(crate) fn resident_at(samples: &[Sample], at: Instant) -> Option<u64> {
-    samples
-        .iter()
-        .take_while(|s| s.at <= at)
-        .last()
-        .map(|s| s.resident)
+    last_at(samples, at).map(|s| s.resident)
 }
 
 /// The resident memory of the first sample at or after `at`: a milestone
@@ -141,14 +178,15 @@ pub(crate) fn resident_at(samples: &[Sample], at: Instant) -> Option<u64> {
 /// process had loaded, so the reading before it would be of a process that
 /// has barely started.
 pub(crate) fn resident_after(samples: &[Sample], at: Instant) -> Option<u64> {
-    samples.iter().find(|s| s.at >= at).map(|s| s.resident)
+    let from = samples.partition_point(|s| s.at < at);
+    samples.get(from).map(|s| s.resident)
 }
 
 /// The processor time the tree used between `from` and `to`, in seconds,
 /// from the samples nearest each end.
 pub(crate) fn cpu_between(samples: &[Sample], from: Instant, to: Instant) -> Option<f64> {
-    let start = samples.iter().take_while(|s| s.at <= from).last()?;
-    let end = samples.iter().take_while(|s| s.at <= to).last()?;
+    let start = last_at(samples, from)?;
+    let end = last_at(samples, to)?;
     Some(end.cpu_ms.saturating_sub(start.cpu_ms) as f64 / 1000.0)
 }
 
@@ -156,12 +194,14 @@ pub(crate) fn cpu_between(samples: &[Sample], from: Instant, to: Instant) -> Opt
 /// stays within 2% for 5 s, or the last value 60 s after `from`
 /// (REQ-3968).
 pub(crate) fn settled_after(samples: &[Sample], from: Instant) -> Option<u64> {
-    stable_after(samples, from).or_else(|| {
-        samples
-            .iter()
-            .rfind(|s| s.at >= from && s.at <= from + SETTLE_LIMIT)
-            .map(|s| s.resident)
-    })
+    stable_after(samples, from).or_else(|| settling(samples, from).last().map(|s| s.resident))
+}
+
+/// The samples from `from` on, up to [`SETTLE_LIMIT`] after it.
+fn settling(samples: &[Sample], from: Instant) -> &[Sample] {
+    let start = samples.partition_point(|s| s.at < from);
+    let end = samples.partition_point(|s| s.at <= from + SETTLE_LIMIT);
+    &samples[start..end]
 }
 
 /// How long memory may take to settle before its last value is taken.
@@ -171,28 +211,20 @@ pub(crate) const SETTLE_LIMIT: Duration = Duration::from_secs(60);
 /// within [`SETTLE_LIMIT`], or `None` when none has yet.
 pub(crate) fn stable_after(samples: &[Sample], from: Instant) -> Option<u64> {
     const WINDOW: Duration = Duration::from_secs(5);
-    let after: Vec<&Sample> = samples
-        .iter()
-        .filter(|s| s.at >= from && s.at <= from + SETTLE_LIMIT)
-        .collect();
-    for (i, start) in after.iter().enumerate() {
-        let window: Vec<&&Sample> = after[i..]
-            .iter()
-            .take_while(|s| s.at <= start.at + WINDOW)
-            .collect();
-        let spans_window = window.last().is_some_and(|s| s.at >= start.at + WINDOW);
-        let stable = window.iter().all(|s| {
-            let (lo, hi) = (
-                s.resident.min(start.resident),
-                s.resident.max(start.resident),
-            );
-            lo > 0 && (hi - lo) as f64 / lo as f64 <= 0.02
-        });
-        if spans_window && stable {
-            return Some(start.resident);
-        }
-    }
-    None
+    let after = settling(samples, from);
+    let within = |s: &Sample, start: &Sample| {
+        let lo = s.resident.min(start.resident);
+        let hi = s.resident.max(start.resident);
+        lo > 0 && (hi - lo) as f64 / lo as f64 <= 0.02
+    };
+    let settled = after.iter().enumerate().find(|(i, start)| {
+        // No sample is exactly at the window's end, so the first one past
+        // it says that the memory held for the whole window.
+        let end = start.at + WINDOW;
+        let held = after[*i..].iter().take_while(|s| within(s, start));
+        held.last().is_some_and(|s| s.at >= end)
+    });
+    settled.map(|(_, start)| start.resident)
 }
 
 #[cfg(test)]
@@ -226,23 +258,115 @@ mod tests {
         assert!(samples.iter().all(|s| s.resident > 0));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_child_process_counts_in_the_tree() {
         let mut child = std::process::Command::new("sleep")
             .arg("5")
             .spawn()
             .unwrap();
-        let mut system = System::new_with_specifics(RefreshKind::nothing()).unwrap();
-        let alone = read(&mut system, Pid::from_u32(child.id()))
-            .unwrap()
-            .resident;
-        let tree = read(&mut system, Pid::from_u32(std::process::id()))
-            .unwrap()
-            .resident;
+        let resident = |root| Reader::new(root).unwrap().read().unwrap().resident;
+        let alone = resident(child.id());
+        let tree = resident(std::process::id());
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(alone > 0);
         assert!(tree > alone);
+    }
+
+    /// The kernel lists each thread beside the processes, with the memory
+    /// of the whole process, so a reading that takes a thread for a child
+    /// counts that memory once per thread. The child is this test again.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_threads_of_a_process_add_nothing_to_its_memory() {
+        use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+        use std::process::{Command, Stdio};
+
+        const CHILD: &str = "VLIE_BENCH_SAMPLER_THREADS";
+        const THREADS: usize = 16;
+        if std::env::var_os(CHILD).is_some() {
+            for _ in 0..THREADS {
+                std::thread::spawn(std::thread::park);
+            }
+            writeln!(std::io::stdout(), "\nthreads started").unwrap();
+            // The parent closes the input when it has its reading.
+            let _ = std::io::stdin().read(&mut [0]);
+            return;
+        }
+        let name = std::thread::current().name().unwrap().to_string();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env(CHILD, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let started = BufReader::new(child.stdout.take().unwrap())
+            .lines()
+            .map_while(Result::ok)
+            .any(|line| line == "threads started");
+        assert!(started, "the child ended before it started its threads");
+        let sampled = Reader::new(child.id()).unwrap().read().unwrap().resident;
+        let status = std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap();
+        let field = |name: &str| -> u64 {
+            let line = status.lines().find_map(|l| l.strip_prefix(name)).unwrap();
+            line.split_whitespace().next().unwrap().parse().unwrap()
+        };
+        drop(child.stdin.take());
+        child.wait().unwrap();
+        assert!(field("Threads:") > THREADS as u64, "{status}");
+        let resident = field("VmRSS:") * 1024;
+        assert!(
+            sampled < 2 * resident,
+            "sampled {sampled} bytes of a process that holds {resident}"
+        );
+    }
+
+    /// A crashed server that nobody waited for is still listed, with no
+    /// memory, which isn't a reading of a server that gave its memory back.
+    #[cfg(unix)]
+    #[test]
+    fn a_root_that_exited_has_no_reading() {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let mut reader = Reader::new(child.id()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut reading = reader.read();
+        while reading.is_some() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            reading = reader.read();
+        }
+        child.wait().unwrap();
+        assert_eq!(reading, None);
+    }
+
+    /// A build tool that has exited used its processor time all the same, so
+    /// the total never falls below what was read.
+    #[cfg(unix)]
+    #[test]
+    fn the_time_a_child_used_stays_after_it_exits() {
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "while :; do :; done"])
+            .spawn()
+            .unwrap();
+        let mut reader = Reader::new(std::process::id()).unwrap();
+        let used = |reader: &Reader| -> u64 {
+            let of_child = |(pid, _): &(Pid, u64)| pid.as_u32() == child.id();
+            reader
+                .cpu
+                .iter()
+                .filter(|(k, _)| of_child(k))
+                .map(|(_, ms)| *ms)
+                .sum()
+        };
+        while used(&reader) < 200 {
+            reader.read().unwrap();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let while_running = reader.read().unwrap().cpu_ms;
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(reader.read().unwrap().cpu_ms >= while_running);
     }
 
     #[test]
@@ -262,6 +386,27 @@ mod tests {
         assert_eq!(settled_after(&samples, start), Some(200));
         assert_eq!(peak(&samples), Some(500));
         assert_eq!(resident_at(&samples, start + INTERVAL * 3), Some(500));
+    }
+
+    /// A reading takes time of its own, so no sample is exactly five seconds
+    /// after another, and memory that doesn't change has settled all the
+    /// same.
+    #[test]
+    fn memory_settles_whatever_the_time_between_two_samples() {
+        let start = Instant::now();
+        let every = Duration::from_millis(103);
+        let samples = |count: u32| -> Vec<Sample> {
+            let at = |i| start + every * i;
+            let sample = |i| Sample {
+                at: at(i),
+                resident: 200,
+                cpu_ms: 0,
+            };
+            (0..count).map(sample).collect()
+        };
+        // The 49th sample after the first is the first one past 5 s.
+        assert_eq!(stable_after(&samples(49), start), None);
+        assert_eq!(stable_after(&samples(50), start), Some(200));
     }
 
     #[test]

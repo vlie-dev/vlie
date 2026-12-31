@@ -322,12 +322,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn sessions_panics_with_stderr_when_command_exits_non_zero() {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let dir = tempfile::tempdir().unwrap();
         let stub = dir.path().join("vlie-stub");
-        std::fs::write(&stub, "#!/bin/sh\necho 'boom on stderr' >&2\nexit 2\n").unwrap();
-        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        vlie_test_support::write_executable(
+            &stub,
+            "#!/bin/sh\necho 'boom on stderr' >&2\nexit 2\n",
+        )
+        .unwrap();
         let workspace = EndToEnd::new(&stub, &[]);
         let panic = std::panic::catch_unwind(|| workspace.sessions())
             .expect_err("failing daemon list must panic");

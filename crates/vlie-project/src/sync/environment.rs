@@ -623,15 +623,12 @@ mod tests {
     /// A fake login shell running `profile` before the command it is given.
     #[cfg(unix)]
     fn shell(dir: &Path, profile: &str) -> SyncEnvironment {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let shell = dir.join("shell");
-        std::fs::write(
+        vlie_test_support::write_executable(
             &shell,
             format!("#!/bin/sh\n{profile}\nexec /bin/sh -c \"$3\"\n"),
         )
         .unwrap();
-        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
         environment(&[
             ("SHELL", shell.to_str().unwrap()),
             ("PATH", "/usr/bin:/bin"),

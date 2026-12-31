@@ -4,7 +4,9 @@
 //! `cargo xtask nightly prune`: delete all but the newest nightly builds.
 //!
 //! The builds count, not their age, so a quiet week leaves as many to go back
-//! to as a busy one. Nothing but a tag `nightly-YYYYMMDD` is ever deleted.
+//! to as a busy one. A draft is what a stopped upload left: nobody can install
+//! it, and the next night has another tag, so it goes too. Nothing but a tag
+//! `nightly-YYYYMMDD` is ever deleted.
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
@@ -24,9 +26,10 @@ pub(crate) struct PruneArgs {
     dry_run: bool,
 }
 
-/// What to delete: releases by id with their tags, and the tags.
+/// What to delete: drafts and releases by id with their tags, and the tags.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Outdated<'a> {
+    drafts: Vec<(u64, &'a str)>,
     releases: Vec<(u64, &'a str)>,
     tags: Vec<&'a str>,
 }
@@ -38,7 +41,7 @@ pub(crate) fn run(args: &PruneArgs) -> Result<()> {
     let outdated = outdated(&releases, &refs, args.keep.into())?;
     // A release goes before its tag. A run that stops between the two leaves a
     // tag without a release, which the next run deletes.
-    for (id, tag) in &outdated.releases {
+    for (id, tag) in outdated.drafts.iter().chain(&outdated.releases) {
         println!("deleting the release {tag}");
         ensure!(is_nightly(tag), "{tag} is not a nightly build");
         if !args.dry_run {
@@ -53,29 +56,35 @@ pub(crate) fn run(args: &PruneArgs) -> Result<()> {
         }
     }
     actions::summary(&format!(
-        "Nightly builds: the newest {} stay, and {} went.",
+        "Nightly builds: the newest {} stay, and {} and {} unfinished ones went.",
         args.keep,
-        outdated.releases.len()
+        outdated.releases.len(),
+        outdated.drafts.len()
     ))
 }
 
 fn outdated<'a>(releases: &'a [Value], refs: &'a [Value], keep: usize) -> Result<Outdated<'a>> {
-    // A draft is not a build that someone could install, so it doesn't count.
-    let mut nightly = Vec::new();
-    for release in releases.iter().filter(|release| release["draft"] == false) {
+    let (mut drafts, mut nightly) = (Vec::new(), Vec::new());
+    for release in releases {
         let tag = release["tag_name"]
             .as_str()
             .context("the tag of a release")?;
         if is_nightly(tag) {
-            nightly.push((release["id"].as_u64().context("the id of a release")?, tag));
+            let is_draft = release["draft"].as_bool().context("a release's state")?;
+            let builds = if is_draft { &mut drafts } else { &mut nightly };
+            builds.push((release["id"].as_u64().context("the id of a release")?, tag));
         }
     }
     // The date in the tag sorts as text. The newest comes first.
     nightly.sort_by(|a, b| b.1.cmp(a.1));
     let Some(&(_, oldest)) = nightly.get(keep - 1) else {
-        return Ok(Outdated::default());
+        return Ok(Outdated {
+            drafts,
+            ..Outdated::default()
+        });
     };
     Ok(Outdated {
+        drafts,
         releases: nightly.split_off(keep),
         tags: refs
             .iter()
@@ -175,15 +184,28 @@ mod tests {
         assert_eq!(outdated.tags, ["nightly-20261228"]);
     }
 
+    /// The draft of a stable release is somebody's work, and stays.
     #[test]
-    fn a_draft_does_not_count() {
-        let mut draft = release(3, "nightly-20270101");
-        draft["draft"] = json!(true);
+    fn the_draft_of_a_stopped_upload_goes_and_does_not_count() {
+        let draft = |id: u64, tag: &str| {
+            let mut draft = release(id, tag);
+            draft["draft"] = json!(true);
+            draft
+        };
         let releases = [
-            draft,
+            draft(3, "nightly-20270101"),
+            draft(4, "v1.0.0"),
             release(1, "nightly-20261230"),
             release(2, "nightly-20261231"),
         ];
-        assert_eq!(outdated(&releases, &[], 2).unwrap(), Outdated::default());
+        for keep in [2, 7] {
+            assert_eq!(
+                outdated(&releases, &[], keep).unwrap(),
+                Outdated {
+                    drafts: vec![(3, "nightly-20270101")],
+                    ..Outdated::default()
+                }
+            );
+        }
     }
 }

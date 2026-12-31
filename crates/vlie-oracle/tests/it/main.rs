@@ -8,3 +8,6 @@ use vlie_test_support as _;
 
 mod kotlin_testdata;
 mod out_flag;
+#[cfg(unix)]
+mod stand_in;
+mod verdicts;

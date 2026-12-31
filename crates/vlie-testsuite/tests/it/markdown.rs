@@ -42,6 +42,26 @@ fn starts_list_item(content: &str) -> bool {
         || (after_number.len() < content.len() && after_number.starts_with(". "))
 }
 
+/// The Java codes, `J` and five digits, that `text` names as whole words, each
+/// with its byte offset, in order.
+pub(crate) fn java_codes(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.match_indices('J').filter_map(|(at, _)| {
+        let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        let code = text.get(at..at + 6)?;
+        let whole = !text[..at].ends_with(word) && !text[at + 6..].starts_with(word);
+        (whole && code[1..].bytes().all(|b| b.is_ascii_digit())).then_some((at, code))
+    })
+}
+
+#[test]
+fn a_code_is_read_as_a_whole_word() {
+    let text = "J05014 fires, as `J01001`; J123456, XJ05014, J05014_a and J0501é don't.";
+    assert_eq!(
+        java_codes(text).collect::<Vec<_>>(),
+        [(0, "J05014"), (18, "J01001")]
+    );
+}
+
 #[test]
 fn unwrapped_joins_prose_and_keeps_every_other_line() {
     let text = "\

@@ -52,6 +52,15 @@ struct CminArgs {
     rss_limit_mb: u32,
 }
 
+/// What the names of the entries end in that `kotlin_library` reads, in the
+/// order of the byte that selects each.
+const LIBRARY_ENTRIES: [&str; 4] = [
+    ".kotlin_module",
+    ".kotlin_builtins",
+    ".knm",
+    "structure-metadata.json",
+];
+
 pub(crate) fn run(args: &FuzzArgs) -> Result<()> {
     let root = workspace_root()?;
     match &args.command {
@@ -78,21 +87,45 @@ fn collect(root: &Path, target: &str) -> Result<()> {
 fn seeds(root: &Path, target: &str) -> Result<Vec<Vec<u8>>> {
     match target {
         "java_parser" => sources(root, "java", None),
-        "kotlin_parser" => sources(root, "kt", None),
-        // The first byte of an input picks the language: an even one is Java,
-        // and an odd one is Kotlin.
+        "kotlin_parser" => {
+            let mut seeds = sources(root, "kt", None)?;
+            seeds.extend(sources(root, "kts", None)?);
+            Ok(seeds)
+        }
+        // The first byte of an input picks what the rest is read as, here and
+        // in the targets below that give one.
         "full_pipeline" => {
-            let mut seeds = sources(root, "java", Some(0))?;
-            seeds.extend(sources(root, "kt", Some(1))?);
+            let mut seeds = Vec::new();
+            for (selector, extension) in (0..).zip(["java", "kt", "kts"]) {
+                seeds.extend(sources(root, extension, Some(selector))?);
+            }
             Ok(seeds)
         }
         "class_reader" => {
             let mut seeds = Vec::new();
-            for jar in files(&root.join("crates/vlie-stubs/tests/fixtures"))? {
+            for jar in archives(root)? {
                 if has_extension(&jar, "jar") {
-                    read_classes(&jar, &mut seeds)
-                        .with_context(|| format!("reading {}", jar.display()))?;
+                    seeds.extend(entries(&jar, ".class", None)?);
                 }
+            }
+            Ok(seeds)
+        }
+        "kotlin_library" => {
+            let mut seeds = Vec::new();
+            for archive in archives(root)? {
+                for (selector, suffix) in (0..).zip(LIBRARY_ENTRIES) {
+                    seeds.extend(entries(&archive, suffix, Some(selector))?);
+                }
+            }
+            Ok(seeds)
+        }
+        "archive_reader" => archives(root)?.iter().map(|path| read(path)).collect(),
+        "starlark_source" => of_extension(&root.join("extensions"), "star", None),
+        "project_files" => {
+            let mut seeds = Vec::new();
+            for (selector, extension) in (0..).zip(["toml", "editorconfig", "json"]) {
+                let folder = root.join("fuzz/seeds/project_files");
+                seeds.extend(of_extension(&folder, extension, Some(selector))?);
             }
             Ok(seeds)
         }
@@ -106,7 +139,12 @@ fn seeds(root: &Path, target: &str) -> Result<Vec<Vec<u8>>> {
 
 /// The gold test sources of one language, each after the byte `selector`.
 fn sources(root: &Path, extension: &str, selector: Option<u8>) -> Result<Vec<Vec<u8>>> {
-    files(&root.join("tests/diagnostics"))?
+    of_extension(&root.join("tests/diagnostics"), extension, selector)
+}
+
+/// The files below `directory` with one extension, each after `selector`.
+fn of_extension(directory: &Path, extension: &str, selector: Option<u8>) -> Result<Vec<Vec<u8>>> {
+    files(directory)?
         .iter()
         .filter(|path| has_extension(path, extension))
         .map(|path| {
@@ -117,17 +155,29 @@ fn sources(root: &Path, extension: &str, selector: Option<u8>) -> Result<Vec<Vec
         .collect()
 }
 
-fn read_classes(jar: &Path, classes: &mut Vec<Vec<u8>>) -> Result<()> {
-    let mut archive = ZipArchive::new(File::open(jar)?)?;
-    for index in 0..archive.len() {
-        let mut entry = archive.by_index(index)?;
-        if entry.name()?.ends_with(".class") {
-            let mut class = Vec::new();
-            entry.read_to_end(&mut class)?;
-            classes.push(class);
+/// The libraries that the tests of the stub reader open.
+fn archives(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut archives = files(&root.join("crates/vlie-stubs/tests/fixtures"))?;
+    archives.retain(|path| has_extension(path, "jar") || has_extension(path, "klib"));
+    Ok(archives)
+}
+
+/// The entries of `archive` whose name ends in `suffix`, each after `selector`.
+fn entries(archive: &Path, suffix: &str, selector: Option<u8>) -> Result<Vec<Vec<u8>>> {
+    let read = || -> Result<Vec<Vec<u8>>> {
+        let mut found = Vec::new();
+        let mut zip = ZipArchive::new(File::open(archive)?)?;
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index)?;
+            if entry.name()?.ends_with(suffix) {
+                let mut seed = Vec::from_iter(selector);
+                entry.read_to_end(&mut seed)?;
+                found.push(seed);
+            }
         }
-    }
-    Ok(())
+        Ok(found)
+    };
+    read().with_context(|| format!("reading {}", archive.display()))
 }
 
 fn has_extension(path: &Path, extension: &str) -> bool {
@@ -218,6 +268,10 @@ mod tests {
             "java_parser",
             "kotlin_parser",
             "class_reader",
+            "kotlin_library",
+            "archive_reader",
+            "starlark_source",
+            "project_files",
             "full_pipeline",
             "extension_manifest",
         ] {

@@ -25,7 +25,9 @@ mod report;
 mod stats;
 mod sync;
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -38,7 +40,7 @@ use vlie_corpus::projects;
 
 pub use report::{ReportArgs, run as run_report};
 
-use check::{build_vlie_binary, check_one};
+use check::{build_vlie_binary, check_project, unmeasured_report};
 
 /// Arguments for `cargo xtask check-corpus`.
 #[derive(Args)]
@@ -58,7 +60,7 @@ pub struct CheckCorpusArgs {
     ///
     /// Under concurrency this stops being paranoia: it is the check that
     /// catches an ordering bug before it reaches a baseline.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "update_baseline")]
     pub verify_determinism: bool,
     /// Ignore the result cache and re-check everything.
     #[arg(long)]
@@ -123,6 +125,134 @@ pub struct CheckCorpusArgs {
 /// finish in 38 minutes.
 fn engine_jobs(cores: usize, concurrent_projects: usize) -> usize {
     (cores / concurrent_projects.max(1)).max(1)
+}
+
+/// Why no project matches the arguments.
+fn nothing_selected(args: &CheckCorpusArgs) -> String {
+    let named = args
+        .project
+        .as_deref()
+        .and_then(|name| projects::all().find(|p| p.name == name));
+    match (&args.project, named) {
+        (_, Some(project)) => format!(
+            "{} is a {} project, so --language leaves it out",
+            project.name,
+            language_name(project.language)
+        ),
+        (Some(name), None) => format!(
+            "no corpus project named {name:?} (known: {})",
+            projects::all()
+                .map(|p| p.name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        (None, None) => "no corpus project has that language".to_owned(),
+    }
+}
+
+/// `language` as `--language` spells it.
+fn language_name(language: projects::Language) -> &'static str {
+    match language {
+        projects::Language::Java => "java",
+        projects::Language::Kotlin => "kotlin",
+        projects::Language::Mixed => "mixed",
+    }
+}
+
+/// What the serial preparation left of the selected projects.
+struct Prepared {
+    /// The projects checked out at their pins, with their directories.
+    projects: Vec<(&'static projects::Project, PathBuf)>,
+    /// The projects whose download failed, with the reason.
+    undownloaded: Vec<(&'static projects::Project, anyhow::Error)>,
+    /// Every project left without a model, those two kinds together, in the
+    /// order given.
+    unmodeled: Vec<&'static str>,
+    /// Why a project's sync failed, whether or not an earlier model stays.
+    sync_errors: BTreeMap<&'static str, String>,
+    /// How long each project took to prepare.
+    times: BTreeMap<&'static str, PreparationTime>,
+}
+
+/// The wall time of one project's preparation, in seconds.
+#[derive(Copy, Clone, Default)]
+struct PreparationTime {
+    download: f64,
+    sync: f64,
+}
+
+/// Records in each project's artifact how long its preparation took.
+fn record_preparation(
+    projects: &mut [artifact::ProjectArtifact],
+    times: &BTreeMap<&'static str, PreparationTime>,
+) {
+    for project in projects {
+        if let Some(time) = times.get(project.name.as_str()) {
+            project.download_secs = time.download;
+            project.sync_secs = time.sync;
+        }
+    }
+}
+
+/// Downloads each of `selected` with `download` and models it.
+///
+/// Downloading and syncing mutate shared state (the cache directory, and
+/// Maven's/Gradle's own caches) and are not safe to run concurrently. They
+/// are also cheap once a project is present, so they stay sequential and only
+/// the checks fan out. A failure is that project's own: the others are still
+/// prepared, and a run of hours doesn't end on one unreachable repository.
+fn prepare(
+    selected: &[&'static projects::Project],
+    resync: bool,
+    download: impl Fn(&projects::Project) -> Result<PathBuf>,
+) -> Prepared {
+    let mut prepared = Prepared {
+        projects: Vec::with_capacity(selected.len()),
+        undownloaded: Vec::new(),
+        unmodeled: Vec::new(),
+        sync_errors: BTreeMap::new(),
+        times: BTreeMap::new(),
+    };
+    for &project in selected {
+        let started = std::time::Instant::now();
+        let downloaded = download(project);
+        let time = prepared.times.entry(project.name).or_default();
+        time.download = started.elapsed().as_secs_f64();
+        let dir = match downloaded {
+            Ok(dir) => dir,
+            Err(error) => {
+                eprintln!("Warning: {} wasn't downloaded: {error:#}", project.name);
+                prepared.unmodeled.push(project.name);
+                prepared
+                    .undownloaded
+                    .push((project, error.context("the project wasn't downloaded")));
+                continue;
+            }
+        };
+        let started = std::time::Instant::now();
+        let modeled = match project.model {
+            projects::Model::Sync | projects::Model::SyncExcluding(_) => {
+                sync::ensure_synced(project, &dir, resync).map_err(|e| e.to_string())
+            }
+            projects::Model::OpenJdk { feature } => openjdk::ensure_model(&dir, feature)
+                .map(|()| None)
+                .map_err(|e| format!("{e:#}")),
+        };
+        time.sync = started.elapsed().as_secs_f64();
+        match modeled {
+            Ok(None) => {}
+            // The last model stays in use, so the project isn't model-less.
+            Ok(Some(stale)) => {
+                prepared.sync_errors.insert(project.name, stale);
+            }
+            Err(error) => {
+                prepared.unmodeled.push(project.name);
+                prepared.sync_errors.insert(project.name, error);
+            }
+        }
+        prepared.projects.push((project, dir));
+    }
+    prepared
 }
 
 /// One error from `vlie check --format json`. Locations are 1-based; the
@@ -210,14 +340,7 @@ fn progress_line(done: usize, total: usize, name: &str, in_flight: usize, elapse
 pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     let selected = select(args.project.as_deref(), args.language);
     if selected.is_empty() {
-        bail!(
-            "no corpus project named {:?} (known: {})",
-            args.project,
-            projects::all()
-                .map(|p| p.name)
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
+        bail!("{}", nothing_selected(args));
     }
 
     let root = workspace_root();
@@ -233,43 +356,23 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
         return Ok(0);
     }
 
-    // Downloading and syncing mutate shared state (the cache directory, and
-    // Maven's/Gradle's own caches) and are not safe to run concurrently. They
-    // are also cheap once a project is present, so they stay sequential and only
-    // the checks fan out.
-    let mut prepared = Vec::with_capacity(selected.len());
-    let mut unsynced = Vec::new();
-    let mut sync_errors = std::collections::BTreeMap::new();
-    for project in &selected {
-        let dir = download::ensure_downloaded(&root, project)?;
-        let modeled = match project.model {
-            projects::Model::Sync | projects::Model::SyncExcluding(_) => {
-                sync::ensure_synced(project, &dir, args.resync).map_err(|e| e.to_string())
-            }
-            projects::Model::OpenJdk { feature } => openjdk::ensure_model(&dir, feature)
-                .map(|()| None)
-                .map_err(|e| format!("{e:#}")),
-        };
-        match modeled {
-            Ok(None) => {}
-            // The last model stays in use, so the project isn't model-less.
-            Ok(Some(stale)) => {
-                sync_errors.insert(project.name, stale);
-            }
-            Err(error) => {
-                unsynced.push(project.name);
-                sync_errors.insert(project.name, error);
-            }
-        }
-        prepared.push((*project, dir));
-    }
+    let Prepared {
+        projects: mut prepared,
+        undownloaded,
+        unmodeled,
+        sync_errors,
+        times,
+    } = prepare(&selected, args.resync, |project| {
+        download::ensure_downloaded(&root, project)
+    });
     if args.prepare {
-        if !unsynced.is_empty() {
+        if !unmodeled.is_empty() {
             bail!(
                 "{} project(s) have no model and would be checked without a classpath: {}; \
-                 rerun with --resync after fixing the build the sync reported",
-                unsynced.len(),
-                unsynced.join(", ")
+                 rerun after fixing what each one's warning above names, with --resync if that \
+                 is its build",
+                unmodeled.len(),
+                unmodeled.join(", ")
             );
         }
         println!(
@@ -303,6 +406,10 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     if let Some(requested) = args.jobs.filter(|&n| n > cores) {
         eprintln!("Clamping --jobs {requested} to {cores} available cores");
     }
+    // Every project reads the same two binaries, so they are hashed once.
+    let binaries = (!args.no_cache && !args.verify_determinism && !args.record_types)
+        .then(|| cache::binaries_digest(&binary))
+        .flatten();
     let total = prepared.len();
     let concurrent = jobs.min(total).max(1);
     let workers = engine_jobs(cores, concurrent);
@@ -317,7 +424,7 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
         .build()
         .context("building the harness thread pool")?;
 
-    let reports: Vec<Result<ProjectReport>> = pool.install(|| {
+    let reports: Vec<ProjectReport> = pool.install(|| {
         use rayon::prelude::*;
         prepared
             .par_iter()
@@ -328,9 +435,10 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
                     sync_error,
                     environment,
                     baseline: &baseline,
+                    binaries: binaries.as_deref(),
                 };
                 let active = InFlight::start(&in_flight);
-                let report = check_one(&binary, project, dir, &root, args, workers, &prepared);
+                let report = check_project(&binary, project, dir, &root, args, workers, &prepared);
                 drop(active);
                 // Progress on stderr, so a long run still says what it is doing
                 // even though the reports themselves are held back for ordering.
@@ -353,16 +461,22 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     // Reports are emitted in *declaration* order, not the order LPT ran them
     // in: scheduling decides what is computed first, never what is reported
     // first, so two runs of one commit produce identical logs.
-    let mut by_project: Vec<(&projects::Project, ProjectReport)> = Vec::new();
-    for ((project, _), report) in prepared.iter().zip(reports) {
-        by_project.push((project, report?));
-    }
+    let mut by_project: Vec<(&projects::Project, ProjectReport)> = prepared
+        .iter()
+        .map(|(project, _)| *project)
+        .zip(reports)
+        .collect();
+    by_project.extend(undownloaded.iter().map(|(project, error)| {
+        let dir = download::cache_dir(&root, project);
+        let report = unmeasured_report(project, &dir, None, environment, error);
+        (*project, report)
+    }));
     let commit = artifact::current_commit(&root);
     let RenderedRun {
         stdout,
         stderr,
         status,
-        artifacts,
+        mut artifacts,
     } = render_reports(
         by_project,
         &ReportContext {
@@ -381,10 +495,11 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     );
     print!("{stdout}");
     eprint!("{stderr}");
+    record_preparation(&mut artifacts, &times);
     let run = artifact::RunArtifact {
         commit,
         started_unix: artifact::now_unix(),
-        harness_jobs: jobs,
+        harness_jobs: concurrent,
         duration_secs: started.elapsed().as_secs_f64(),
         observed_codes: artifact::observed_codes(&artifacts),
         projects: artifacts,
@@ -433,11 +548,11 @@ fn render_reports(
     mut reports: Vec<(&projects::Project, ProjectReport)>,
     context: &ReportContext<'_>,
 ) -> RenderedRun {
-    reports.sort_by_key(|(project, _)| {
-        projects::all()
-            .position(|p| p.name == project.name)
-            .unwrap_or(usize::MAX)
-    });
+    let position: BTreeMap<&str, usize> = projects::all()
+        .enumerate()
+        .map(|(i, p)| (p.name, i))
+        .collect();
+    reports.sort_by_key(|(project, _)| position.get(project.name).copied());
     let mut artifacts = Vec::with_capacity(reports.len());
     for (_, report) in &mut reports {
         report.artifact.commit = context.commit.to_owned();
@@ -501,7 +616,7 @@ fn detach() -> Result<()> {
     let errors = handle.try_clone()?;
 
     let child = Command::new(std::env::current_exe()?)
-        .args(detached_args(std::env::args().skip(1)))
+        .args(detached_args(std::env::args_os().skip(1)))
         .stdout(handle)
         .stderr(errors)
         .spawn()
@@ -513,10 +628,10 @@ fn detach() -> Result<()> {
     Ok(())
 }
 
-fn detached_args(args: impl IntoIterator<Item = String>) -> Vec<String> {
+fn detached_args(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
     args.into_iter()
         .filter(|arg| arg != "--detach")
-        .chain(std::iter::once("--detached-child".to_owned()))
+        .chain(std::iter::once("--detached-child".into()))
         .collect()
 }
 
@@ -1091,9 +1206,79 @@ mod tests {
         assert!(!out.contains("0 fixed entries"));
     }
 
+    /// REQ-7051: every project left without a model is named, one whose
+    /// download failed included, and that failure ends no other project.
+    #[test]
+    fn a_failed_download_leaves_the_other_projects_prepared() {
+        let selected: Vec<_> = projects::all()
+            .filter(|p| matches!(p.model, projects::Model::Sync))
+            .take(2)
+            .collect();
+        // A checkout with no build file, which no sync can model.
+        let checkout = tempfile::tempdir().unwrap();
+        let prepared = prepare(&selected, false, |project| {
+            if project.name == selected[0].name {
+                bail!("unreachable host");
+            }
+            Ok(checkout.path().to_path_buf())
+        });
+        assert_eq!(prepared.unmodeled, [selected[0].name, selected[1].name]);
+        assert_eq!(prepared.projects.len(), 1);
+        assert_eq!(prepared.projects[0].0.name, selected[1].name);
+
+        // Without a checkout the project is a failure and not a clean result.
+        let (project, error) = &prepared.undownloaded[0];
+        let absent = checkout.path().join("absent");
+        let report = unmeasured_report(project, &absent, None, None, error);
+        assert_eq!(exit_status(std::slice::from_ref(&report.artifact)), 2);
+        assert!(
+            report
+                .artifact
+                .panic
+                .is_some_and(|why| why.contains("unreachable host"))
+        );
+    }
+
+    /// REQ-7033: the time of a download and of a sync are apart from the
+    /// check's, also for a project that then wasn't checked.
+    #[test]
+    fn a_projects_artifact_has_the_time_of_its_download_and_its_sync() {
+        let project = projects::all()
+            .find(|p| matches!(p.model, projects::Model::Sync))
+            .unwrap();
+        // A checkout with no build file, which no sync can model.
+        let checkout = tempfile::tempdir().unwrap();
+        let slow = std::time::Duration::from_millis(20);
+        let prepared = prepare(&[project], false, |_| {
+            std::thread::sleep(slow);
+            Ok(checkout.path().to_path_buf())
+        });
+        let mut run = artifact::tests::run("a", &[(project.name, 0), ("another", 0)]);
+        record_preparation(&mut run.projects, &prepared.times);
+        let [measured, other] = &run.projects[..] else {
+            panic!("two projects");
+        };
+        assert!(measured.download_secs >= slow.as_secs_f64());
+        assert!(measured.sync_secs > 0.0);
+        assert!(other.download_secs == 0.0 && other.sync_secs == 0.0);
+    }
+
+    /// An argument that isn't UTF-8, such as a `--vlie` path, reaches the
+    /// detached child as it was given.
+    #[cfg(unix)]
+    #[test]
+    fn a_detached_child_keeps_an_argument_that_is_not_utf8() {
+        use std::os::unix::ffi::OsStringExt as _;
+        let path = OsString::from_vec(vec![b'/', 0xff]);
+        assert_eq!(
+            detached_args([path.clone(), "--detach".into()]),
+            [path, "--detached-child".into()]
+        );
+    }
+
     #[test]
     fn detached_child_arguments_replace_detach() {
-        let args = ["check-corpus", "--detach", "--project", "guava"].map(str::to_owned);
+        let args = ["check-corpus", "--detach", "--project", "guava"].map(OsString::from);
         assert_eq!(
             detached_args(args),
             ["check-corpus", "--project", "guava", "--detached-child"]

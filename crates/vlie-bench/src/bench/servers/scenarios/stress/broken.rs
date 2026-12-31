@@ -9,19 +9,18 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use super::{Doc, at_position, diagnostics_after, position_of};
 use crate::bench::servers::Plan;
 use crate::bench::servers::catalog::{self, Spec};
-use crate::bench::servers::judge::{failure, satisfies};
+use crate::bench::servers::judge::{failed, judge_from, satisfies};
 use crate::bench::servers::outcome::Outcome;
 use crate::bench::servers::session::{REQUEST_TIMEOUT, Session, seconds};
 use crate::facts::check;
 use crate::facts::positions::{Category, Expected, Site};
-use crate::lsp_client::Response;
 
 /// How long P waits for a server to report a break in a copy. A server that
 /// never does would idle a run for the 60 s a request may take at every
@@ -277,38 +276,43 @@ fn copy_path(file: &Path, kind: Break) -> PathBuf {
 
 fn broken_copy(session: &mut Session<'_>, spec: &Spec, case: &Case, kind: Break, round: usize) {
     let figures = ["symbols", "completion", "diagnostics"].map(|f| format!("{f}, {}", kind.name()));
+    let all = |session: &mut Session<'_>, sample: (Outcome, Option<f64>)| {
+        for figure in &figures {
+            session.record(spec, figure, round, sample);
+        }
+    };
     let member = super::offset(&case.text, case.member.position);
     let Some((text, line)) = broken(&case.text, kind, member) else {
-        return;
+        return all(session, (Outcome::NoSite, None));
     };
     let path = copy_path(&case.file, kind);
     let (doc, opened) = match Doc::open_unsaved(session, &path, &text) {
         Ok(opened) => opened,
-        Err(e) => {
-            for figure in &figures {
-                session.record(spec, figure, round, (failure(&e), None));
-            }
-            return;
-        }
+        Err(e) => return all(session, failed(&e)),
     };
-    let symbols = session.client.send_request(
-        "textDocument/documentSymbol",
-        json!({"textDocument": {"uri": doc.uri}}),
-    );
-    let completion = session.client.send_request(
-        "textDocument/completion",
-        at_position(&doc.uri, case.member.position),
-    );
-    let symbols = wait(session, symbols).map(|r| {
-        since_open(&r, opened, |a| {
-            satisfies("textDocument/documentSymbol", &case.symbols, a)
-        })
+    // Both are on their way before either answer is waited for, and neither
+    // to a server that doesn't offer it (REQ-3945).
+    let symbols = session.offers("documentSymbolProvider").then(|| {
+        session.client.send_request(
+            "textDocument/documentSymbol",
+            json!({"textDocument": {"uri": doc.uri}}),
+        )
     });
-    let completion = wait(session, completion).map(|r| {
-        since_open(&r, opened, |a| {
-            satisfies("textDocument/completion", &case.member.expected, a)
-        })
+    let completion = session.offers("completionProvider").then(|| {
+        session.client.send_request(
+            "textDocument/completion",
+            at_position(&doc.uri, case.member.position),
+        )
     });
+    let mut wait = |sent: Option<anyhow::Result<i64>>, method: &str, expected: &Expected| {
+        let Some(sent) = sent else {
+            return (Outcome::NotOffered, None);
+        };
+        let response = sent.and_then(|id| session.client.wait_response(id, REQUEST_TIMEOUT));
+        judge_from(response, opened, |a| satisfies(method, expected, a))
+    };
+    let symbols = wait(symbols, "textDocument/documentSymbol", &case.symbols);
+    let completion = wait(completion, "textDocument/completion", &case.member.expected);
     // The first answer that carries the expected error, not the first with
     // any: a server may report the copy's other errors, such as a public
     // type that doesn't match its file name, before it reports the break.
@@ -323,42 +327,9 @@ fn broken_copy(session: &mut Session<'_>, spec: &Spec, case: &Case, kind: Break,
         };
     let _ = session.client.close(&doc.uri);
     let [symbols_figure, completion_figure, diagnostics_figure] = &figures;
-    session.record(
-        spec,
-        symbols_figure,
-        round,
-        symbols.unwrap_or_else(|o| (o, None)),
-    );
-    session.record(
-        spec,
-        completion_figure,
-        round,
-        completion.unwrap_or_else(|o| (o, None)),
-    );
+    session.record(spec, symbols_figure, round, symbols);
+    session.record(spec, completion_figure, round, completion);
     session.record(spec, diagnostics_figure, round, diagnostics);
-}
-
-/// The response to a request sent with `sent`, or its failure's outcome.
-fn wait(session: &mut Session<'_>, sent: anyhow::Result<i64>) -> Result<Response, Outcome> {
-    let id = sent.map_err(|e| failure(&e))?;
-    session
-        .client
-        .wait_response(id, REQUEST_TIMEOUT)
-        .map_err(|e| failure(&e))
-}
-
-/// The outcome of `response` under `check`, timed from `opened` to its
-/// first byte when it passes.
-fn since_open(
-    response: &Response,
-    opened: Instant,
-    check: impl FnOnce(&Value) -> bool,
-) -> (Outcome, Option<f64>) {
-    match &response.result {
-        Err(_) => (Outcome::Error, None),
-        Ok(answer) if check(answer) => (Outcome::Passed, Some(seconds(response.first, opened))),
-        Ok(_) => (Outcome::Failed, None),
-    }
 }
 
 #[cfg(test)]
@@ -378,6 +349,37 @@ mod tests {
         \x20       s.length();\n\
         \x20   }\n\
         }\n";
+
+    /// REQ-3945: each figure is read from a request the server offers.
+    #[test]
+    fn a_request_a_server_does_not_offer_is_not_sent_for_a_broken_copy() {
+        use crate::bench::servers::session::tests::Fixture;
+        let fixture = Fixture::new(&[("A.java", SOURCE)], &[]);
+        let offered = json!({"diagnosticProvider": {}});
+        let mut session = fixture.session(offered, |request| {
+            let asked = request["method"] == "textDocument/diagnostic";
+            let error = |line: u32| {
+                json!({"severity": 1, "range": {
+                "start": {"line": line, "character": 0}, "end": {"line": line, "character": 1}}})
+            };
+            asked.then(|| Ok(json!({"items": [error(6), error(9)]})))
+        });
+        let case = Case {
+            file: fixture.dir.path().join("A.java"),
+            text: SOURCE.to_string(),
+            symbols: Expected::Symbols(vec!["A".to_string()]),
+            member: Site {
+                file: fixture.dir.path().join("A.java"),
+                position: position_of(SOURCE, member()),
+                expected: Expected::Label("length".to_string()),
+            },
+        };
+        let spec = catalog::find("P1").unwrap();
+        broken_copy(&mut session, spec, &case, Break::Semicolon, 0);
+        let mut outcomes = session.outcomes("P1");
+        outcomes.sort();
+        assert_eq!(outcomes, [Outcome::Passed, Outcome::NotOffered]);
+    }
 
     fn member() -> usize {
         SOURCE.find("length").unwrap()

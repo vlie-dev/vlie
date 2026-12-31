@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "java_release": 27,
-  "files": 20824,
+  "files": 23376,
   "sources": [
     {
       "repo": "openjdk/jdk",

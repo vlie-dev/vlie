@@ -122,7 +122,7 @@ pub(crate) fn select_from<'a>(
             let found = s.dir.is_dir();
             if !found {
                 eprintln!(
-                    "skipping {} — not downloaded ({}). Run `mise run corpus-download`.",
+                    "skipping {} — not downloaded ({}). Run `mise run corpus-prepare`.",
                     s.name,
                     s.dir.display()
                 );
@@ -131,9 +131,20 @@ pub(crate) fn select_from<'a>(
         })
         .collect();
     if present.is_empty() {
-        bail!("no corpus project to measure; download them with `mise run corpus-download`");
+        bail!("no corpus project to measure; download them with `mise run corpus-prepare`");
     }
     Ok(present)
+}
+
+/// The `release` build of `vlie`, which the nightly gates measure.
+pub(crate) fn release_binary(root: &Path) -> Result<PathBuf> {
+    let binary = root.join("target/release/vlie");
+    binary.canonicalize().with_context(|| {
+        format!(
+            "no vlie binary at {}; build it with cargo build --release -p vlie -p vlied",
+            binary.display()
+        )
+    })
 }
 
 /// The `vlie` binary to measure and its profile: the `dist` build, or
@@ -206,14 +217,34 @@ fn clear_dir(dir: &Path) -> Result<()> {
 }
 
 /// The stub cache's size on disk, in bytes (REQ-3914).
-pub(crate) fn stub_cache_bytes() -> u64 {
-    walkdir::WalkDir::new(stub_cache_dir())
-        .into_iter()
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_file())
-        .filter_map(|entry| entry.metadata().ok())
-        .map(|meta| meta.len())
-        .sum()
+pub(crate) fn stub_cache_bytes() -> Result<u64> {
+    dir_bytes(&stub_cache_dir())
+}
+
+/// The size of the files under `dir`, zero when it's absent.
+fn dir_bytes(dir: &Path) -> Result<u64> {
+    let mut bytes = 0;
+    for entry in walkdir::WalkDir::new(dir) {
+        let measured = entry.and_then(|entry| {
+            if entry.file_type().is_file() {
+                entry.metadata().map(|meta| meta.len())
+            } else {
+                Ok(0)
+            }
+        });
+        match measured {
+            Ok(size) => bytes += size,
+            Err(error)
+                if error.depth() == 0
+                    && error
+                        .io_error()
+                        .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) => {}
+            Err(error) => {
+                return Err(error).with_context(|| format!("sizing {}", dir.display()));
+            }
+        }
+    }
+    Ok(bytes)
 }
 
 /// The text after `marker` in `line`.
@@ -308,6 +339,21 @@ mod tests {
         std::fs::create_dir(&cache).unwrap();
         assert!(clear_dir(&cache).is_ok());
         assert!(!cache.exists());
+    }
+
+    /// A cache that can't be read isn't an empty one.
+    #[test]
+    fn a_directory_s_size_is_its_files_and_an_unreadable_one_fails() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = temp.path().join("stubs");
+        assert_eq!(dir_bytes(&cache).unwrap(), 0);
+        std::fs::create_dir_all(cache.join("nested")).unwrap();
+        std::fs::write(cache.join("a"), "12345").unwrap();
+        std::fs::write(cache.join("nested/b"), "678").unwrap();
+        assert_eq!(dir_bytes(&cache).unwrap(), 8);
+        // Windows reports a path through a file as one that doesn't exist.
+        #[cfg(unix)]
+        assert!(dir_bytes(&cache.join("a/nested")).is_err());
     }
 
     #[test]

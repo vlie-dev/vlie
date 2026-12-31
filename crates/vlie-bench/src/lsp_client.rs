@@ -10,22 +10,34 @@
 //! parsed, and the writer stamps the instant it writes a message's first
 //! byte (REQ-3930, REQ-3932). So a figure measures the server's bytes, not
 //! the harness's parsing.
+//!
+//! No call waits without a limit: a server that answers nothing ends a wait
+//! at its timeout, one that reads nothing ends a send at [`WRITE_LIMIT`],
+//! and one that exits or breaks the framing ends both at once.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::Child;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
+mod framing;
 mod in_flight;
+mod outbox;
 mod process;
+mod tree;
 
 pub(crate) use in_flight::InFlight;
+use outbox::Outbox;
+use process::Server;
+pub(crate) use tree::{Tree, refresh};
+
+/// How long a server may leave a message unread before the send fails.
+const WRITE_LIMIT: Duration = Duration::from_secs(60);
 
 /// One message from the server, with the instants its first and last byte
 /// arrived.
@@ -67,6 +79,9 @@ pub(crate) enum WaitError {
     Timeout,
     /// The server closed its output, so it exited or crashed.
     Exited,
+    /// The server sent a header that doesn't say where its message ends, so
+    /// nothing after it can be read.
+    Malformed,
 }
 
 impl fmt::Display for WaitError {
@@ -74,6 +89,7 @@ impl fmt::Display for WaitError {
         match self {
             WaitError::Timeout => f.write_str("the server didn't answer in time"),
             WaitError::Exited => f.write_str("the server exited"),
+            WaitError::Malformed => f.write_str("the server broke the message framing"),
         }
     }
 }
@@ -85,8 +101,10 @@ pub(crate) type Responder = Box<dyn FnMut(&Value) -> Value + Send>;
 
 /// A client of one server.
 pub(crate) struct Client {
-    writer: Box<dyn Write + Send>,
-    incoming: Receiver<Message>,
+    outbox: Outbox,
+    incoming: Receiver<std::result::Result<Message, WaitError>>,
+    /// Why no message arrives any more, once none does.
+    ended: Option<WaitError>,
     /// The instant each request still unanswered was written.
     pending: BTreeMap<i64, Instant>,
     /// Responses that arrived while the client waited for something else.
@@ -98,7 +116,7 @@ pub(crate) struct Client {
     next_id: i64,
     /// The version of each open document, by URI.
     versions: BTreeMap<String, i32>,
-    child: Option<Child>,
+    server: Option<Server>,
     /// Where every message sent and received is written, one JSON line each,
     /// when a run traces its traffic.
     trace: Option<std::io::BufWriter<std::fs::File>>,
@@ -127,18 +145,17 @@ impl Client {
         writer: impl Write + Send + 'static,
         responder: Responder,
     ) -> Self {
-        let (send, incoming) = channel();
-        std::thread::spawn(move || read_messages(reader, |message| send.send(message).is_ok()));
         Self {
-            writer: Box::new(writer),
-            incoming,
+            outbox: Outbox::new(writer),
+            incoming: framing::messages(reader),
+            ended: None,
             pending: BTreeMap::new(),
             responses: BTreeMap::new(),
             notifications: Vec::new(),
             responder,
             next_id: 1,
             versions: BTreeMap::new(),
-            child: None,
+            server: None,
             trace: None,
         }
     }
@@ -146,11 +163,12 @@ impl Client {
     /// Write one framed message and return the instant its first byte went
     /// out.
     fn send(&mut self, message: &Value) -> Result<Instant> {
-        let body = message.to_string();
-        let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
-        let at = Instant::now();
-        self.writer.write_all(frame.as_bytes())?;
-        self.writer.flush()?;
+        // A server whose output has ended reads nothing either.
+        if let Some(ended) = self.ended {
+            return Err(ended.into());
+        }
+        self.outbox.queue(message);
+        let at = self.outbox.flush(WRITE_LIMIT)?;
         self.traced("out", message);
         Ok(at)
     }
@@ -176,11 +194,17 @@ impl Client {
     /// The answer to request `id`, within `timeout`.
     pub(crate) fn wait_response(&mut self, id: i64, timeout: Duration) -> Result<Response> {
         let deadline = Instant::now() + timeout;
-        let message = loop {
-            if let Some(message) = self.responses.remove(&id) {
-                break message;
-            }
+        while !self.responses.contains_key(&id) {
             self.pump(deadline)?;
+        }
+        self.answer(id)?
+            .context("a response the client has already returned")
+    }
+
+    /// The answer to request `id` when it has been filed.
+    fn answer(&mut self, id: i64) -> Result<Option<Response>> {
+        let Some(message) = self.responses.remove(&id) else {
+            return Ok(None);
         };
         let sent = self
             .pending
@@ -190,12 +214,12 @@ impl Client {
             Some(error) => Err(error.clone()),
             None => Ok(message.value.get("result").cloned().unwrap_or(Value::Null)),
         };
-        Ok(Response {
+        Ok(Some(Response {
             result,
             sent,
             first: message.first,
             last: message.last,
-        })
+        }))
     }
 
     /// Send a request and wait for its answer.
@@ -233,9 +257,7 @@ impl Client {
     /// Every notification and server request kept so far, after filing what
     /// has arrived, without removing any.
     pub(crate) fn notifications(&mut self) -> &[Message] {
-        while let Ok(message) = self.incoming.try_recv() {
-            self.dispatch(message);
-        }
+        self.file_arrived();
         &self.notifications
     }
 
@@ -247,7 +269,13 @@ impl Client {
 
     /// The process id of the server this client started, if it started one.
     pub(crate) fn pid(&self) -> Option<u32> {
-        self.child.as_ref().map(Child::id)
+        self.server.as_ref().map(Server::id)
+    }
+
+    /// The instant before the server's process was spawned, if this client
+    /// started one.
+    pub(crate) fn started(&self) -> Option<Instant> {
+        self.server.as_ref().map(Server::started)
     }
 
     /// The version the client last sent for `uri`.
@@ -269,32 +297,58 @@ impl Client {
         )
     }
 
+    /// Why the server sends nothing any more, once it doesn't.
+    pub(crate) fn ended(&mut self) -> Option<WaitError> {
+        self.file_arrived()
+    }
+
     /// Whether the server's process has exited.
     pub(crate) fn exited(&mut self) -> bool {
-        self.child
+        self.server
             .as_mut()
-            .is_some_and(|c| c.try_wait().ok().flatten().is_some())
+            .is_some_and(|server| server.status().ok().flatten().is_some())
     }
 
     /// Forget the notifications that arrived so far, so a later wait matches
     /// only one that arrives after this call.
     pub(crate) fn clear_notifications(&mut self) {
-        while let Ok(message) = self.incoming.try_recv() {
-            self.dispatch(message);
-        }
+        self.file_arrived();
         self.notifications.clear();
     }
 
+    /// File every message that has arrived, without waiting, and return why
+    /// no more will when none will.
+    fn file_arrived(&mut self) -> Option<WaitError> {
+        while self.ended.is_none() {
+            match self.incoming.try_recv() {
+                Ok(message) => self.file(message),
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => self.ended = Some(WaitError::Exited),
+            }
+        }
+        self.ended
+    }
+
     /// Receive one message before `deadline` and file it.
-    fn pump(&mut self, deadline: Instant) -> Result<()> {
+    fn pump(&mut self, deadline: Instant) -> std::result::Result<(), WaitError> {
+        if let Some(ended) = self.ended {
+            return Err(ended);
+        }
         let left = deadline.saturating_duration_since(Instant::now());
-        let message = match self.incoming.recv_timeout(left) {
-            Ok(message) => message,
-            Err(RecvTimeoutError::Timeout) => return Err(WaitError::Timeout.into()),
-            Err(RecvTimeoutError::Disconnected) => return Err(WaitError::Exited.into()),
-        };
-        self.dispatch(message);
-        Ok(())
+        match self.incoming.recv_timeout(left) {
+            Ok(message) => self.file(message),
+            Err(RecvTimeoutError::Timeout) => return Err(WaitError::Timeout),
+            Err(RecvTimeoutError::Disconnected) => self.ended = Some(WaitError::Exited),
+        }
+        self.ended.map_or(Ok(()), Err)
+    }
+
+    /// File what the reader delivered: a message, or why there is no other.
+    fn file(&mut self, arrived: std::result::Result<Message, WaitError>) {
+        match arrived {
+            Ok(message) => self.dispatch(message),
+            Err(error) => self.ended = Some(error),
+        }
     }
 
     /// File a message: answer a server request, keep a response by id, and
@@ -311,9 +365,10 @@ impl Client {
                     let result = (self.responder)(&message.value);
                     let reply =
                         json!({"jsonrpc": "2.0", "id": message.value["id"], "result": result});
-                    // A server that stopped reading fails its next request,
-                    // which reports the failure.
-                    let _ = self.send(&reply);
+                    // Not waited for: a server that stopped reading fails
+                    // its next request, which reports the failure.
+                    self.outbox.queue(&reply);
+                    self.traced("out", &reply);
                 }
                 self.notifications.push(message);
             }
@@ -344,85 +399,11 @@ impl Client {
     }
 }
 
-/// Read `reader` until it ends, handing each framed message to `deliver`
-/// until `deliver` returns false.
-fn read_messages(mut reader: impl Read, mut deliver: impl FnMut(Message) -> bool) {
-    let mut framer = Framer::default();
-    let mut buffer = vec![0; 64 * 1024];
-    loop {
-        let read = match reader.read(&mut buffer) {
-            Ok(0) | Err(_) => return,
-            Ok(read) => read,
-        };
-        let at = Instant::now();
-        for (body, first, last) in framer.feed(&buffer[..read], at) {
-            // A body that isn't JSON is a server defect a benchmark can't
-            // time; it's dropped, and the wait for its answer times out.
-            let Ok(value) = serde_json::from_slice(&body) else {
-                continue;
-            };
-            if !deliver(Message { value, first, last }) {
-                return;
-            }
-        }
-    }
-}
-
-/// Splits a byte stream into LSP frames, remembering the instant of the read
-/// that delivered each frame's first byte.
-#[derive(Default)]
-struct Framer {
-    buffer: Vec<u8>,
-    first: Option<Instant>,
-}
-
-impl Framer {
-    /// Add one read's bytes, stamped `at`, and return every frame they
-    /// complete as its body with its first and last instant.
-    fn feed(&mut self, chunk: &[u8], at: Instant) -> Vec<(Vec<u8>, Instant, Instant)> {
-        if chunk.is_empty() {
-            return Vec::new();
-        }
-        if self.buffer.is_empty() {
-            self.first = Some(at);
-        }
-        self.buffer.extend_from_slice(chunk);
-        let mut frames = Vec::new();
-        while let Some((header_end, length)) = frame_header(&self.buffer) {
-            let end = header_end + length;
-            if self.buffer.len() < end {
-                break;
-            }
-            let body = self.buffer[header_end..end].to_vec();
-            self.buffer.drain(..end);
-            frames.push((body, self.first.unwrap_or(at), at));
-            // What is left arrived in this read, so the next frame's first
-            // byte arrived now.
-            self.first = (!self.buffer.is_empty()).then_some(at);
-        }
-        frames
-    }
-}
-
-/// The end of a complete header block at the start of `buffer` and the
-/// body length it declares.
-fn frame_header(buffer: &[u8]) -> Option<(usize, usize)> {
-    let end = buffer.windows(4).position(|w| w == b"\r\n\r\n")? + 4;
-    let headers = std::str::from_utf8(&buffer[..end]).ok()?;
-    let length = headers.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.trim()
-            .eq_ignore_ascii_case("content-length")
-            .then(|| value.trim().parse::<usize>().ok())?
-    })?;
-    Some((end, length))
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use std::io::{BufRead, BufReader};
     use std::net::{TcpListener, TcpStream};
-    use std::sync::mpsc::Sender;
+    use std::sync::mpsc::{Sender, channel};
 
     use super::*;
 
@@ -470,36 +451,6 @@ pub(crate) mod tests {
             Box::new(|_| Value::Null),
         );
         (client, server_end)
-    }
-
-    #[test]
-    fn a_frame_split_across_reads_takes_its_first_and_last_read_instants() {
-        let mut framer = Framer::default();
-        let bytes = frame(&json!({"id": 1, "result": "x"}));
-        let start = Instant::now();
-        let later = start + Duration::from_millis(30);
-        assert!(framer.feed(&bytes[..5], start).is_empty());
-        let frames = framer.feed(&bytes[5..], later);
-        assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0].1, start);
-        assert_eq!(frames[0].2, later);
-    }
-
-    #[test]
-    fn two_frames_in_one_read_both_take_that_reads_instant() {
-        let mut framer = Framer::default();
-        let mut bytes = frame(&json!({"id": 1}));
-        bytes.extend(frame(&json!({"id": 2})));
-        let at = Instant::now();
-        let frames = framer.feed(&bytes, at);
-        assert_eq!(frames.len(), 2);
-        assert!(frames.iter().all(|f| f.1 == at && f.2 == at));
-    }
-
-    #[test]
-    fn a_header_name_matches_in_any_case() {
-        assert_eq!(frame_header(b"content-length: 2\r\n\r\n{}"), Some((21, 2)));
-        assert_eq!(frame_header(b"Content-Length: 2\r\n"), None);
     }
 
     /// The fake server stamps the instant it writes each response's first
@@ -686,6 +637,116 @@ pub(crate) mod tests {
         let reply = server_thread.join().unwrap();
         assert_eq!(reply["id"], 7);
         assert_eq!(reply["result"], json!([2]));
+    }
+
+    /// The bytes of a server that breaks the framing end the wait with that
+    /// reason, while the server still holds its output open.
+    fn wait_after(bytes: &'static [u8]) -> String {
+        let (mut client, mut server) = connected();
+        server.write_all(bytes).unwrap();
+        let error = client
+            .wait_notification(Duration::from_millis(500), |_| true)
+            .unwrap_err();
+        drop(server);
+        error.to_string()
+    }
+
+    const BROKEN_FRAMING: &str = "the server broke the message framing";
+
+    #[test]
+    fn a_header_block_without_a_usable_length_ends_the_wait() {
+        for bytes in [
+            &b"Content-Type: application/json\r\n\r\n{}"[..],
+            b"Content-Length: two\r\n\r\n{}",
+            b"Content-Length: -2\r\n\r\n{}",
+        ] {
+            assert_eq!(wait_after(bytes), BROKEN_FRAMING);
+        }
+    }
+
+    #[test]
+    fn two_lengths_that_disagree_end_the_wait() {
+        let bytes = b"Content-Length: 2\r\nContent-Length: 40\r\n\r\n{}";
+        assert_eq!(wait_after(bytes), BROKEN_FRAMING);
+    }
+
+    #[test]
+    fn a_length_no_message_has_ends_the_wait() {
+        let bytes = b"Content-Length: 18446744073709551615\r\n\r\n{}";
+        assert_eq!(wait_after(bytes), BROKEN_FRAMING);
+    }
+
+    #[test]
+    fn output_that_never_ends_a_header_block_ends_the_wait() {
+        static NOISE: [u8; 64 * 1024] = [b'x'; 64 * 1024];
+        assert_eq!(wait_after(&NOISE), BROKEN_FRAMING);
+    }
+
+    /// The reader is back for the next bytes before it parses the answer it
+    /// has, so the time to parse a large answer isn't in the first byte of
+    /// the message behind it (REQ-3930).
+    #[test]
+    fn a_large_answer_is_not_parsed_before_the_next_read() {
+        struct Chunks {
+            chunks: std::vec::IntoIter<Vec<u8>>,
+            calls: Sender<Instant>,
+        }
+
+        impl Read for Chunks {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let _ = self.calls.send(Instant::now());
+                let Some(chunk) = self.chunks.next() else {
+                    return Ok(0);
+                };
+                buf[..chunk.len()].copy_from_slice(&chunk);
+                Ok(chunk.len())
+            }
+        }
+
+        let numbers: Vec<u32> = (0..1_000_000).collect();
+        let bytes = frame(&json!({"id": 1, "result": numbers}));
+        let started = Instant::now();
+        let parsed: Value =
+            serde_json::from_slice(&bytes[bytes.iter().position(|b| *b == b'{').unwrap()..])
+                .unwrap();
+        let parsing = started.elapsed();
+        assert_eq!(parsed["id"], 1);
+        let chunks: Vec<Vec<u8>> = bytes.chunks(32 * 1024).map(<[u8]>::to_vec).collect();
+        let (calls, called) = channel();
+        let reader = Chunks {
+            chunks: chunks.into_iter(),
+            calls,
+        };
+        let mut client = Client::over(reader, std::io::sink(), Box::new(|_| Value::Null));
+        client.pending.insert(1, started);
+        client.wait_response(1, Duration::from_secs(60)).unwrap();
+        // The last call finds the end of the output; the one before it
+        // returned the last bytes of the answer.
+        let calls: Vec<Instant> = called.iter().collect();
+        let gap = calls[calls.len() - 1] - calls[calls.len() - 2];
+        assert!(
+            gap < parsing / 2,
+            "the reader was away for {gap:?}; parsing the answer takes {parsing:?}"
+        );
+    }
+
+    #[test]
+    fn a_message_to_a_closed_server_reports_exited() {
+        struct Closed;
+
+        impl Write for Closed {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let (_open, output) = connected_streams();
+        let mut client = Client::over(output, Closed, Box::new(|_| Value::Null));
+        let error = client.notify("initialized", json!({})).unwrap_err();
+        assert_eq!(error.downcast_ref::<WaitError>(), Some(&WaitError::Exited));
     }
 
     #[test]

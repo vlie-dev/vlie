@@ -14,6 +14,7 @@ mod gitlab;
 pub mod limit;
 pub mod path_translation;
 mod sarif;
+pub mod severity;
 
 use std::borrow::Cow;
 use std::fmt::Write as _;

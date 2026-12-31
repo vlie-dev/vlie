@@ -4,13 +4,14 @@
 //! Reviewed changelog notes and release preparation.
 
 mod skill;
-use super::{output, version};
+use super::{output, universal_newlines, version};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand, ValueEnum};
 use regex::Regex;
 use semver::{Prerelease, Version};
 use serde_json::Value;
 use std::{
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -35,14 +36,6 @@ pub(crate) struct NotesArgs {
 #[derive(Subcommand)]
 enum NotesCommand {
     Prepare(Prepare),
-    Notes {
-        version: String,
-    },
-    Verification {
-        tag: String,
-        repo: String,
-        run_url: String,
-    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -73,15 +66,6 @@ pub(crate) fn run(args: NotesArgs) -> Result<()> {
     let root = crate::workspace::workspace_root()?;
     match args.command {
         NotesCommand::Prepare(args) => prepare(&root, &args),
-        NotesCommand::Notes { version: text } => {
-            version::parse(&text)?;
-            println!("{}", notes(&read_text(&root.join("CHANGELOG.md"))?, &text)?);
-            Ok(())
-        }
-        NotesCommand::Verification { tag, repo, run_url } => {
-            println!("{}", verification(&tag, &repo, &run_url));
-            Ok(())
-        }
     }
 }
 
@@ -109,7 +93,8 @@ pub(super) fn verification(tag: &str, repo: &str, run_url: &str) -> String {
     )
 }
 
-fn select(base: &Version, args: &Prepare) -> Result<Version> {
+/// The version `args` asks for after `base`, unless a tag of `tagged` has it.
+fn select(base: &Version, tagged: &[Version], args: &Prepare) -> Result<Version> {
     let v = if let Some(text) = &args.version {
         version::parse(text)?
     } else {
@@ -138,6 +123,7 @@ fn select(base: &Version, args: &Prepare) -> Result<Version> {
         }
         v
     };
+    version::check_reuse(&v, tagged)?;
     ensure!(
         version::numbers(&v) > version::numbers(base),
         "Release version {v} must be greater than {base}"
@@ -174,6 +160,10 @@ fn draft(log: &str, existing: &str) -> Result<String> {
     let trailing = Regex::new(r" \(#\d+\)$")?;
     let headings =
         Regex::new(r"(?m)^### (Breaking|Added|Changed|Deprecated|Removed|Fixed|Security)\s*$")?;
+    let listed: BTreeSet<&str> = reference
+        .find_iter(existing)
+        .map(|found| found.as_str())
+        .collect();
     let mut entries: [Vec<String>; 7] = Default::default();
     for record in log.split('\x1e') {
         let (subject, body) = record
@@ -201,7 +191,7 @@ fn draft(log: &str, existing: &str) -> Result<String> {
                 }
             }
         }
-        if refs.iter().any(|r| existing.contains(r)) {
+        if refs.iter().any(|r| listed.contains(r)) {
             continue;
         }
         let desc = trailing.replace(&m[3], "");
@@ -258,12 +248,9 @@ fn insert_section(
 }
 
 fn prepare(root: &Path, args: &Prepare) -> Result<()> {
-    let releases: Vec<_> = version::tags(&output(root, "git", &["tag", "--list", "v*"])?).collect();
-    if let Some(v) = &args.version {
-        version::check_reuse(&version::parse(v)?, &releases)?;
-    }
-    let latest = releases.iter().max();
-    let v = select(latest.unwrap_or(&Version::new(0, 0, 0)), args)?;
+    let tagged = version::tagged(&output(root, "git", &["tag", "--list", "v*"])?);
+    let latest = tagged.iter().filter(|v| version::is_release(v)).max();
+    let v = select(latest.unwrap_or(&Version::new(0, 0, 0)), &tagged, args)?;
     let log = if let Some(latest) = latest {
         let tag = format!("v{latest}");
         output(root, "git", &["merge-base", "--is-ancestor", &tag, "HEAD"])?;
@@ -286,8 +273,11 @@ fn prepare(root: &Path, args: &Prepare) -> Result<()> {
         .context("CHANGELOG.md has no Unreleased heading")?;
     let (current, history) = rest.split_once("\n## ").map_or((rest, ""), |(a, b)| (a, b));
     ensure!(
-        !Regex::new(&format!(r"(?m)^## \[{}\]", regex::escape(&v.to_string())))?
-            .is_match(&original),
+        !Regex::new(&format!(
+            r"(?m)^## \[?{}\]?(?:\s|$)",
+            regex::escape(&v.to_string())
+        ))?
+        .is_match(&original),
         "CHANGELOG.md already has a section for {v}"
     );
     let proposed = if latest.is_some() {
@@ -340,16 +330,26 @@ fn prepare(root: &Path, args: &Prepare) -> Result<()> {
 
 // Match text-file reads with universal newline handling on every host.
 fn read_text(path: &Path) -> Result<String> {
-    Ok(fs::read_to_string(path)
-        .with_context(|| format!("reading {}", path.display()))?
-        .replace("\r\n", "\n")
-        .replace('\r', "\n"))
+    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(universal_newlines(&text))
 }
 
-fn replace(text: &str, pattern: &str, replacement: &str, count: usize) -> Result<String> {
-    Ok(Regex::new(pattern)?
-        .replacen(text, count, replacement)
-        .into_owned())
+/// The `text` of the file `name` with the first `count` matches of `pattern`
+/// replaced. Fewer would leave the file at another version.
+fn replace(
+    name: &str,
+    text: &str,
+    pattern: &str,
+    replacement: &str,
+    count: usize,
+) -> Result<String> {
+    let pattern = Regex::new(pattern)?;
+    let found = pattern.find_iter(text).take(count).count();
+    ensure!(
+        found == count,
+        "{name} has {found} of the {count} versions to update"
+    );
+    Ok(pattern.replacen(text, count, replacement).into_owned())
 }
 
 /// The manifest whose numeric `version` stands beside the full `vlieVersion`.
@@ -377,27 +377,34 @@ fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
         } else {
             v.to_string()
         };
-        ensure!(
-            !name.ends_with("package-lock.json") || data["packages"][""]["version"].is_string(),
-            "{name} declares no version of its root package"
-        );
-        let count = if data["packages"][""]["version"].as_str() == Some(old) {
-            2
-        } else {
-            1
-        };
         let mut text = replace(
+            name,
             &text,
             &format!(r#"("version": "){}(")"#, regex::escape(old)),
             &format!("${{1}}{value}${{2}}"),
-            count,
+            1,
         )?;
+        // A lock file repeats the version for its root package.
+        if name.ends_with("package-lock.json") {
+            ensure!(
+                data["packages"][""]["version"].is_string(),
+                "{name} declares no version of its root package"
+            );
+            text = replace(
+                name,
+                &text,
+                r#"("packages": \{\s*"": \{[^{}]*?"version": ")[^"]+(")"#,
+                &format!("${{1}}{value}${{2}}"),
+                1,
+            )?;
+        }
         if name == EXTENSION {
             ensure!(
                 data["vlieVersion"].is_string(),
                 "{name} declares no vlieVersion"
             );
             text = replace(
+                name,
                 &text,
                 r#"("vlieVersion": ")[^"]+(")"#,
                 &format!("${{1}}{v}${{2}}"),
@@ -410,8 +417,10 @@ fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
                 .split(" Vlie version ")
                 .next()
                 .unwrap_or_default();
+            let old = serde_json::to_string(description)?;
+            ensure!(text.contains(&old), "{name} escapes its description");
             text = text.replacen(
-                &serde_json::to_string(description)?,
+                &old,
                 &serde_json::to_string(&format!("{base} Vlie version {v}."))?,
                 1,
             );
@@ -439,14 +448,8 @@ fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
     ] {
         let path = root.join(name);
         let text = read_text(&path)?;
-        ensure!(
-            Regex::new(pattern)?.is_match(&text),
-            "{name} declares no version"
-        );
-        updated.push((
-            path,
-            replace(&text, pattern, &format!("${{1}}{v}${{2}}"), 1)?,
-        ));
+        let text = replace(name, &text, pattern, &format!("${{1}}{v}${{2}}"), 1)?;
+        updated.push((path, text));
     }
     let mut skills = Vec::new();
     for entry in fs::read_dir(root.join("skills")).context("No skills/*/SKILL.md files found")? {

@@ -7,12 +7,30 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Map, Value, json};
 
-use super::sources::{Source, file_uri, first_per_language};
+use super::sources::{Source, first_per_language};
 use super::{Scenario, TIMEOUT, TrainError, Trainer};
+use crate::release::file_uri;
 use crate::release::server::{Framing, JsonRpcServer};
+
+/// LSP `RequestFailed`. To a rename it is an answer, which took the server's
+/// work; to anything else it says that there is none, as before indexing ends.
+const REQUEST_FAILED: i64 = -32803;
+
+/// Sends a request that trains the engine. It fails on an error reply, which
+/// trains nothing, except the refusal of a target that can't be renamed.
+pub(super) fn ask(server: &mut JsonRpcServer, method: &str, params: &Value) -> Result<()> {
+    let reply = server.request(method, params)?;
+    let refused = matches!(method, "textDocument/prepareRename" | "textDocument/rename")
+        && reply["error"]["code"].as_i64() == Some(REQUEST_FAILED);
+    ensure!(
+        reply.get("result").is_some() || refused,
+        "{method}: {reply}"
+    );
+    Ok(())
+}
 
 fn mcp_meta() -> Value {
     json!({
@@ -225,7 +243,7 @@ impl Trainer {
                 json!({ "textDocument": { "uri": uri } }),
             )?;
         }
-        server.request("shutdown", &Value::Null)?;
+        ask(&mut server, "shutdown", &Value::Null)?;
         server.notify("exit", Value::Null)?;
         server.finish()?;
         self.collect()
@@ -243,16 +261,19 @@ impl Trainer {
             "semanticTokens/full",
             "codeLens",
         ] {
-            server.request(
+            ask(
+                server,
                 &format!("textDocument/{method}"),
                 &json!({ "textDocument": document }),
             )?;
         }
-        server.request(
+        ask(
+            server,
             "textDocument/inlayHint",
             &json!({ "textDocument": document, "range": whole }),
         )?;
-        server.request(
+        ask(
+            server,
             "textDocument/formatting",
             &json!({
                 "textDocument": document,
@@ -271,9 +292,10 @@ impl Trainer {
                 "signatureHelp",
                 "prepareRename",
             ] {
-                server.request(&format!("textDocument/{method}"), &at)?;
+                ask(server, &format!("textDocument/{method}"), &at)?;
             }
-            server.request(
+            ask(
+                server,
                 "textDocument/references",
                 &json!({
                     "textDocument": document,
@@ -281,7 +303,8 @@ impl Trainer {
                     "context": { "includeDeclaration": true }
                 }),
             )?;
-            server.request(
+            ask(
+                server,
                 "textDocument/codeAction",
                 &json!({
                     "textDocument": document,
@@ -289,8 +312,9 @@ impl Trainer {
                     "context": { "diagnostics": [] }
                 }),
             )?;
-            server.request("workspace/symbol", &json!({ "query": word }))?;
-            server.request(
+            ask(server, "workspace/symbol", &json!({ "query": word }))?;
+            ask(
+                server,
                 "textDocument/rename",
                 &json!({
                     "textDocument": document,
@@ -323,7 +347,8 @@ impl Trainer {
                         }]
                     }),
                 )?;
-                server.request(
+                ask(
+                    server,
                     "textDocument/completion",
                     &json!({
                         "textDocument": document,
@@ -331,7 +356,8 @@ impl Trainer {
                     }),
                 )?;
             }
-            server.request(
+            ask(
+                server,
                 "textDocument/diagnostic",
                 &json!({ "textDocument": document }),
             )?;
@@ -349,7 +375,8 @@ impl Trainer {
                     }]
                 }),
             )?;
-            server.request(
+            ask(
+                server,
                 "textDocument/diagnostic",
                 &json!({ "textDocument": document }),
             )?;
@@ -380,7 +407,7 @@ impl Trainer {
 
         let scripts_dir = self.repo_root.join("tools/pgo-scripts");
         let meta = mcp_meta();
-        let mut evaluate = |name: &str, needed: bool, values: &[(&str, Value)]| -> Result<bool> {
+        let mut evaluate = |name: &str, needed: bool, values: &[(&str, Value)]| -> Result<()> {
             let script_path = scripts_dir.join(format!("{name}.star"));
             let script = fs::read_to_string(&script_path)
                 .with_context(|| format!("reading {}", script_path.display()))?;
@@ -409,18 +436,16 @@ impl Trainer {
                     "_meta": meta,
                 }),
             )?;
-            let answered = reply.get("result").is_some_and(|result| {
-                !result
-                    .get("isError")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-            });
-            if needed && !answered {
+            let result = reply.get("result");
+            let failed = result.is_none_or(|result| result["isError"] == true);
+            // A script that ran and failed is an answer where none is needed;
+            // a call the server didn't take is not.
+            if failed && (needed || result.is_none()) {
                 let rendered = serde_json::to_string(&reply)?;
                 let truncated: String = rendered.chars().take(2000).collect();
                 bail!("{name}.star: {truncated}");
             }
-            Ok(answered)
+            Ok(())
         };
 
         evaluate("overview", true, &[])?;

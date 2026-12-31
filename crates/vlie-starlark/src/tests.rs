@@ -1216,6 +1216,120 @@ fn an_entry_file_with_a_deep_expression_is_refused_before_parsing() {
     assert!(Extension::from_files(MANIFEST, &source).is_ok());
 }
 
+/// Runs `work` on the smallest stack a thread that loads extensions has,
+/// which is `vlie_common::depth::MIN_STACK_MIB`.
+fn on_the_smallest_analysis_stack(work: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(work)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// REQ-8813: a chain of lambdas, of `elif` branches or of continued lines
+/// nests as deep as brackets do, so it is refused before it is parsed.
+#[test]
+fn nesting_without_brackets_is_refused_before_parsing() {
+    let sources = [
+        format!("X = {}0\n", "lambda: ".repeat(100_000)),
+        format!("X = {}0\n", "lambda a, b = 1: ".repeat(50_000)),
+        format!("X = {}1\n", "1 + \\\n".repeat(150_000)),
+        format!("X = {}1\r\n", "1 + \\\r\n".repeat(120_000)),
+        format!(
+            "def f():\n if 1:\n  pass\n{}",
+            " elif 1:\n  pass\n".repeat(60_000)
+        ),
+    ];
+    for source in sources {
+        assert!(
+            matches!(
+                crate::sandbox::parse("deep.star", &source),
+                Err(LoadError::TooDeep)
+            ),
+            "{}",
+            &source[..40]
+        );
+    }
+}
+
+/// REQ-8813: the parser reads the expressions of an f-string before it finds
+/// that the dialect has none, so an f-string is refused before it is parsed.
+#[test]
+fn an_f_string_is_refused_before_parsing() {
+    for (prefix, quote) in [("f", "\""), ("fr", "'"), ("f", "\"\"\"")] {
+        let source = format!("Y = 1\nX = {prefix}{quote}{{{}", "[".repeat(500_000));
+        let Err(LoadError::Starlark(message)) = crate::sandbox::parse("f.star", &source) else {
+            panic!("{prefix}{quote} was read");
+        };
+        assert!(message.contains("f.star:2"), "{message}");
+        assert!(message.contains("f-string"), "{message}");
+    }
+    // An `f` that ends a longer name or precedes no quote starts none.
+    let source = "def f(x):\n    return \"a\" if \"f\" else x\nX = f (\"f\")\n";
+    assert!(crate::sandbox::parse("name.star", source).is_ok());
+}
+
+/// REQ-8813: a string that continues past a Windows line end closes where the
+/// parser closes it, so it hides nothing of what follows.
+#[test]
+fn a_continued_string_hides_no_nesting() {
+    for quote in ["\"", "'", "\"\"\""] {
+        let source = format!("X = {quote}\\\r\n{quote} + {}", "[".repeat(500_000));
+        assert!(
+            matches!(
+                crate::sandbox::parse("hidden.star", &source),
+                Err(LoadError::TooDeep)
+            ),
+            "{quote}"
+        );
+    }
+}
+
+/// REQ-8813: a source nested just under the limit loads without running out
+/// of stack, whichever construct nests it.
+#[test]
+fn a_source_at_the_nesting_limit_loads() {
+    let depth = crate::engine::MAX_EXPRESSION_DEPTH - 10;
+    let blocks: String = (1..depth)
+        .map(|level| format!("{}if 1:\n", " ".repeat(level)))
+        .collect();
+    let sources = [
+        format!("X = {}0\n", "lambda: ".repeat(depth / 2)),
+        format!("X = {}{}\n", "[".repeat(depth), "]".repeat(depth)),
+        format!("X = {}1\n", "-".repeat(depth)),
+        format!("X = {}1\n", "1 + \\\n".repeat(depth / 2)),
+        format!(
+            "def f():\n if 1:\n  pass\n{}X = f()\n",
+            " elif 1:\n  pass\n".repeat(depth)
+        ),
+        format!("def f():\n{blocks}{}pass\nX = f()\n", " ".repeat(depth)),
+    ];
+    on_the_smallest_analysis_stack(move || {
+        for source in sources {
+            let loaded = crate::RuleModule::load("limit.star", &source);
+            assert!(loaded.is_ok(), "{:?}: {}", loaded.err(), &source[..20]);
+        }
+    });
+}
+
+/// A long file of shallow statements isn't deep, whatever they hold.
+#[test]
+fn a_long_file_of_shallow_statements_is_not_deep() {
+    let functions: String = (0..1000)
+        .map(|n| {
+            format!(
+                "def f{n}(x, key = lambda a, b: a):\n    # elif\n    if x == {n}:\n        \
+                 return {{\"a\": lambda x: x, \"b\": lambda: [x, lambda y: y]}}\n\n    \
+                 elif x:\n        return x[1:2]\n    else:\n        return 1 + \\\n            2\n"
+            )
+        })
+        .collect();
+    let items = vec!["lambda x: x"; 2000].join(", ");
+    let source = format!("{functions}X = [{items}]\n");
+    assert!(crate::sandbox::parse("long.star", &source).is_ok());
+}
+
 const REVIEWED_SYMBOLS: &[&str] = &[
     "False",
     "None",

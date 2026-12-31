@@ -5,10 +5,10 @@
 //! (`SPC-0750`, `SPC-0760`, `SPC-0370`, `SPC-0755`, `REQ-0732`, `REQ-0733`).
 
 use std::fs;
-use std::net::TcpListener;
 use std::path::Path;
 
 use crate::daemon::Home;
+use crate::daemon::address::unused_address;
 
 fn write_file(path: &Path, content: &str) {
     if let Some(parent) = path.parent() {
@@ -713,10 +713,7 @@ fn fix_works_through_daemon_and_confined_path_map_attachment() {
     let daemon_home = Home::new();
     let token_file = daemon_home.runtime().path().join("token");
     fs::write(&token_file, "fix-test-token\n").expect("write token file");
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind free port");
-    let port = listener.local_addr().expect("local addr").port();
-    drop(listener);
-    let address = format!("tcp://127.0.0.1:{port}");
+    let address = unused_address();
 
     let started = daemon_home
         .vlie()

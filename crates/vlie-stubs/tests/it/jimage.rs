@@ -7,8 +7,12 @@
 
 use std::path::PathBuf;
 
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 use vlie_common::testing::lacks;
 use vlie_stubs::{JdkSource, list_jdk_entries, read_jdk_class};
+
+use crate::mutation::{apply, edits};
 
 const HASH_MULTIPLIER: i32 = 0x0100_0193;
 
@@ -312,6 +316,33 @@ fn a_compressed_resource_fails_its_read() {
         read_jdk_class(&source, "/java.base/java/lang/Object.class").unwrap(),
         OBJECT
     );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        rng_seed: RngSeed::Fixed(9470),
+        ..ProptestConfig::default()
+    })]
+
+    /// The tables of an image hold offsets into one another, so a corrupted
+    /// one lists and reads what still holds or fails, and never panics.
+    #[test]
+    fn a_damaged_image_reads_or_fails(
+        minor in 0u16..2,
+        big_endian in any::<bool>(),
+        edits in edits(),
+    ) {
+        let bytes = apply(&image(1, minor, big_endian, &platform_resources()), &edits);
+        let (_dir, source) = write_image(&bytes);
+        if let Ok(entries) = list_jdk_entries(&source) {
+            for (_, path) in entries {
+                let _ = read_jdk_class(&source, &path);
+            }
+        }
+        for resource in platform_resources() {
+            let _ = read_jdk_class(&source, resource.name);
+        }
+    }
 }
 
 /// The installed JDK 27's image, whose home `VLIE_TEST_JDK_27` names.

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::bench::servers::Plan;
 use crate::bench::servers::catalog::Spec;
-use crate::bench::servers::judge;
+use crate::bench::servers::judge::{self, failed};
 use crate::bench::servers::outcome::Outcome;
 use crate::bench::servers::session::{Session, provider_options};
 use crate::facts::check;
@@ -19,7 +19,7 @@ use crate::facts::schema::Pos;
 use crate::lsp_client::Message;
 
 use super::text::{apply_edits, lsp_position, lsp_range, offset};
-use super::{Doc, file_text, not_offered, offered, to_last_byte, unsent};
+use super::{Doc, file_text, not_offered, offered, to_last_byte};
 
 /// The formatting options every request sends.
 fn options() -> Value {
@@ -52,7 +52,8 @@ fn send(
 }
 
 /// Apply `answer`'s edits to `doc` through `didChange` and send `method`
-/// again with `params`, passing when it returns no edits.
+/// again with `params`, passing when the first answer changed the text and
+/// the second has no edits.
 fn second_pass_is_empty(
     session: &mut Session<'_>,
     doc: &mut Doc,
@@ -63,7 +64,7 @@ fn second_pass_is_empty(
     let Some(formatted) = apply_edits(&doc.text, &edits(answer)) else {
         return false;
     };
-    if doc.replace(session, formatted).is_err() {
+    if formatted == doc.text || doc.replace(session, formatted).is_err() {
         return false;
     }
     match send(session, doc, method, params) {
@@ -105,16 +106,25 @@ fn nearest_lines(sites: Vec<Site>, lines: usize) -> Option<PathBuf> {
         .map(|(_, f)| f)
 }
 
-/// Format `file`, timing the first answer, then pass when formatting its
-/// result again returns no edits; the original text is put back.
+/// Format `file` with a statement's indentation planted wrong, so there is
+/// something to format whatever its style, timing the first answer. Passes
+/// when that answer changes the text and formatting its result again returns
+/// no edits; the original text is put back.
 fn format_twice(
     session: &mut Session<'_>,
     spec: &Spec,
     file: &std::path::Path,
 ) -> (Outcome, Option<f64>) {
-    let Ok(mut doc) = Doc::open(session, file) else {
-        return unsent();
+    let mut doc = match Doc::open(session, file) {
+        Ok(doc) => doc,
+        Err(e) => return failed(&e),
     };
+    let Some(planted) = plant(&doc.text, 0, ";") else {
+        return (Outcome::NoSite, None);
+    };
+    if let Err(e) = doc.replace(session, planted.text) {
+        return failed(&e);
+    }
     let method = "textDocument/formatting";
     let params = json!({"textDocument": {"uri": doc.uri}, "options": options()});
     let outcome = match send(session, &doc, method, params.clone()) {
@@ -128,7 +138,9 @@ fn format_twice(
 }
 
 /// J2: range formatting of one method, from its declaration's line to its
-/// closing brace's, passing when the formatted range formats to no edits.
+/// closing brace's, with one of its statements' indentation planted wrong,
+/// passing when the answer changes the text and the formatted range formats
+/// to no edits.
 fn range_formatting(session: &mut Session<'_>, plan: &Plan) {
     let Some(spec) = offered(session, "J2") else {
         return;
@@ -138,8 +150,11 @@ fn range_formatting(session: &mut Session<'_>, plan: &Plan) {
         .positions(Category::MethodWithCallers, usize::MAX)
         .into_iter()
         .filter_map(|s| {
-            let lines = method_lines(&file_text(&s)?, s.position)?;
-            Some((s, lines))
+            let text = file_text(&s)?;
+            let (first, last) = method_lines(&text, s.position)?;
+            let lines: Vec<&str> = text.split('\n').collect();
+            let planted = planting_line(&lines, first, ";")?;
+            (planted < last as usize).then_some((s, (first, last)))
         })
         .collect();
     let methods = super::evenly(&methods, plan.positions);
@@ -157,9 +172,16 @@ fn format_range(
     site: &Site,
     (first, last): (u32, u32),
 ) -> (Outcome, Option<f64>) {
-    let Ok(mut doc) = Doc::open(session, &site.file) else {
-        return unsent();
+    let mut doc = match Doc::open(session, &site.file) {
+        Ok(doc) => doc,
+        Err(e) => return failed(&e),
     };
+    let Some(planted) = plant(&doc.text, first, ";") else {
+        return (Outcome::NoSite, None);
+    };
+    if let Err(e) = doc.replace(session, planted.text) {
+        return failed(&e);
+    }
     let method = "textDocument/rangeFormatting";
     let before = json!({"textDocument": {"uri": doc.uri}, "options": options(),
         "range": lsp_range(Pos(first, 0), Pos(last + 1, 0))});
@@ -176,7 +198,7 @@ fn format_range(
         };
         let after = json!({"textDocument": {"uri": doc.uri}, "options": options(),
             "range": lsp_range(Pos(first, 0), Pos(last + 1, 0))});
-        if doc.replace(session, formatted).is_err() {
+        if formatted == doc.text || doc.replace(session, formatted).is_err() {
             return false;
         }
         session
@@ -239,9 +261,8 @@ fn on_type_formatting(session: &mut Session<'_>, plan: &Plan) {
         }
         for round in 0..plan.rounds {
             for site in &sites {
-                if let Some(outcome) = on_type_at(session, site, ch) {
-                    session.record(spec, &figure, round, outcome);
-                }
+                let outcome = on_type_at(session, site, ch);
+                session.record(spec, &figure, round, outcome);
             }
         }
     }
@@ -266,21 +287,24 @@ fn on_type_triggers(capabilities: &Value, messages: &[Message]) -> Vec<String> {
 }
 
 /// One on-type request at the first place after `site` where `ch` can be
-/// planted, or `None` when the file has no such place after it.
-fn on_type_at(session: &mut Session<'_>, site: &Site, ch: &str) -> Option<(Outcome, Option<f64>)> {
-    let Ok(mut doc) = Doc::open(session, &site.file) else {
-        return Some(unsent());
+/// planted, `no site` when the file has no such place after it.
+fn on_type_at(session: &mut Session<'_>, site: &Site, ch: &str) -> (Outcome, Option<f64>) {
+    let mut doc = match Doc::open(session, &site.file) {
+        Ok(doc) => doc,
+        Err(e) => return failed(&e),
     };
-    let planted = plant(&doc.text, site.position.line(), ch)?;
-    if doc.replace(session, planted.text.clone()).is_err() {
-        return Some(unsent());
+    let Some(planted) = plant(&doc.text, site.position.line(), ch) else {
+        return (Outcome::NoSite, None);
+    };
+    if let Err(e) = doc.replace(session, planted.text.clone()) {
+        return failed(&e);
     }
     let params = json!({"textDocument": {"uri": doc.uri}, "position": lsp_position(planted.at),
         "ch": ch, "options": options()});
     let response = session.request("textDocument/onTypeFormatting", params);
     let outcome = judge::judge(response, false, |a| planted.fixed_by(&edits(a)));
     doc.restore(session);
-    Some(outcome)
+    outcome
 }
 
 /// A deviation planted before an on-type request.
@@ -319,28 +343,33 @@ fn indent_width(indent: &str) -> usize {
     indent.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum()
 }
 
-/// The deviation for typing `ch` at the first fitting line at or after
-/// `from`: for `;` and a newline, a line ending in `;` whose statement starts
-/// on it, the line above ending in `;`, `{` or `}`; for `;`, that line given
-/// seven more spaces of indentation; for a newline, an empty line typed after
-/// it, which must take the statement's indentation; for `}`, an indented
-/// line holding only `}`, moved to column 0.
+/// The first of `lines` at or after `from` where typing `ch` can be planted:
+/// for `;` and a newline, a line ending in `;` whose statement starts on it,
+/// the line above ending in `;`, `{` or `}`; for `}`, an indented line
+/// holding only `}`.
+fn planting_line(lines: &[&str], from: u32, ch: &str) -> Option<usize> {
+    let fits = |(n, l): &(usize, &&str)| {
+        let trimmed = l.trim();
+        if ch == "}" {
+            return trimmed == "}" && l.starts_with([' ', '\t']);
+        }
+        let above = lines[..*n].iter().rev().find(|a| !a.trim().is_empty());
+        trimmed.ends_with(';')
+            && !trimmed.starts_with(['/', '*'])
+            && above.is_some_and(|a| a.trim_end().ends_with([';', '{', '}']))
+    };
+    let mut from_line = lines.iter().enumerate().skip(from as usize);
+    from_line.find(fits).map(|(n, _)| n)
+}
+
+/// The deviation for typing `ch` at the first [`planting_line`] at or after
+/// `from`: for `;`, that line given seven more spaces of indentation; for a
+/// newline, an empty line typed after it, which must take the statement's
+/// indentation; for `}`, the line moved to column 0.
 fn plant(text: &str, from: u32, ch: &str) -> Option<Planted> {
     let lines: Vec<&str> = text.split('\n').collect();
-    let (n, line) = lines
-        .iter()
-        .enumerate()
-        .skip(from as usize)
-        .find(|(n, l)| {
-            let trimmed = l.trim();
-            if ch == "}" {
-                return trimmed == "}" && l.starts_with([' ', '\t']);
-            }
-            let above = lines[..*n].iter().rev().find(|a| !a.trim().is_empty());
-            trimmed.ends_with(';')
-                && !trimmed.starts_with(['/', '*'])
-                && above.is_some_and(|a| a.trim_end().ends_with([';', '{', '}']))
-        })?;
+    let n = planting_line(&lines, from, ch)?;
+    let line = lines[n];
     let row = n as u32;
     let statement = line.trim_end();
     // What follows the statement on its line: trailing blanks, or the `\r`
@@ -401,8 +430,9 @@ fn formatted_file(session: &mut Session<'_>, plan: &Plan) {
 }
 
 fn formatted_at(session: &mut Session<'_>, spec: &Spec, site: &Site) -> (Outcome, Option<f64>) {
-    let Ok(mut doc) = Doc::open(session, &site.file) else {
-        return unsent();
+    let mut doc = match Doc::open(session, &site.file) {
+        Ok(doc) => doc,
+        Err(e) => return failed(&e),
     };
     let method = "textDocument/formatting";
     let params = json!({"textDocument": {"uri": doc.uri}, "options": options()});
@@ -413,13 +443,13 @@ fn formatted_at(session: &mut Session<'_>, spec: &Spec, site: &Site) -> (Outcome
             Ok(answer) => apply_edits(&doc.text, &edits(&answer)),
             Err(_) => return (Outcome::Error, None),
         },
-        Err(e) => return (judge::failure(&e), None),
+        Err(e) => return failed(&e),
     };
     let Some(formatted) = formatted else {
         return (Outcome::Failed, None);
     };
     let outcome = match doc.replace(session, formatted) {
-        Err(_) => unsent(),
+        Err(e) => failed(&e),
         Ok(_) => match send(session, &doc, method, params) {
             None => (Outcome::Cached, None),
             Some(response) => judge::judge(response, to_last_byte(spec), check::is_empty),
@@ -433,6 +463,7 @@ fn formatted_at(session: &mut Session<'_>, spec: &Spec, site: &Site) -> (Outcome
 mod tests {
     use super::*;
     use crate::bench::servers::session::registration;
+    use crate::bench::servers::session::tests::Fixture;
 
     /// REQ-3990: a server that registers on-type formatting after
     /// `initialized` formats on the characters the registration names.
@@ -449,6 +480,32 @@ mod tests {
             {"firstTriggerCharacter": ";"}});
         assert_eq!(on_type_triggers(&advertised, &[]), [";"]);
         assert!(on_type_triggers(&json!({}), &[]).is_empty());
+    }
+
+    /// J1 on a file the server is told isn't formatted: `answers` in turn.
+    fn formatted(answers: Vec<Value>) -> (Outcome, Option<f64>) {
+        let fixture = Fixture::new(&[("A.java", TEXT)], &[]);
+        let mut answers = answers.into_iter();
+        let mut session = fixture.session(json!({}), move |request| {
+            assert_eq!(request["method"], "textDocument/formatting");
+            answers.next().map(Ok)
+        });
+        let spec = crate::bench::servers::catalog::find("J1").unwrap();
+        format_twice(&mut session, spec, &fixture.dir.path().join("A.java"))
+    }
+
+    /// REQ-3943: a formatter that returns nothing whatever it's given leaves
+    /// the second pass empty too, and it formatted nothing.
+    #[test]
+    fn formatting_passes_only_when_it_changes_a_file_that_needs_it() {
+        for nothing in [json!([]), Value::Null] {
+            let sample = formatted(vec![nothing.clone(), nothing]);
+            assert_eq!(sample.0, Outcome::Failed);
+        }
+        let planted = plant(TEXT, 0, ";").unwrap();
+        let line = planted.line;
+        let fix = json!([{"range": lsp_range(Pos(line, 0), Pos(line, 7)), "newText": ""}]);
+        assert_eq!(formatted(vec![fix, json!([])]).0, Outcome::Passed);
     }
 
     #[test]

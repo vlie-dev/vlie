@@ -27,7 +27,14 @@ const MAIN: &str = "refs/heads/main";
 const FAMILIES: &[(&str, usize)] = &[
     // The compiler cache of the debug build holds what the ones before did.
     ("debug-sccache-v1-", 1),
-    ("xtask-v1-", 3),
+    // Each system keeps its own binary. The one of Linux, which every pull
+    // request needs, is saved before those that only run at night.
+    ("xtask-v1-Linux-ARM64-", 1),
+    ("xtask-v1-Linux-X64-", 1),
+    ("xtask-v1-Windows-ARM64-", 1),
+    ("xtask-v1-Windows-X64-", 1),
+    ("xtask-v1-macOS-ARM64-", 1),
+    ("xtask-v1-macOS-X64-", 1),
     ("test-env-v1-", 4),
     ("editor-v1-", 8),
     ("npm-v1-", 6),
@@ -40,11 +47,15 @@ const FAMILIES: &[(&str, usize)] = &[
     ("editor-e2e-maven-v1-", 1),
     // Each target keeps its own corpus. When the minimization of one fails
     // night after night, those of the others must not push its last one out.
+    ("fuzz-corpus-v1-archive_reader-", 1),
     ("fuzz-corpus-v1-class_reader-", 1),
     ("fuzz-corpus-v1-extension_manifest-", 1),
     ("fuzz-corpus-v1-full_pipeline-", 1),
     ("fuzz-corpus-v1-java_parser-", 1),
+    ("fuzz-corpus-v1-kotlin_library-", 1),
     ("fuzz-corpus-v1-kotlin_parser-", 1),
+    ("fuzz-corpus-v1-project_files-", 1),
+    ("fuzz-corpus-v1-starlark_source-", 1),
 ];
 
 #[derive(Args)]
@@ -153,10 +164,25 @@ mod tests {
             cache(1, "debug-sccache-v1-a-1", MAIN, 1),
             cache(2, "debug-sccache-v1-a-2", MAIN, 3),
             cache(3, "debug-sccache-v1-b-3", MAIN, 2),
-            cache(4, "xtask-v1-Linux-X64-a", MAIN, 1),
-            cache(5, "xtask-v1-Linux-X64-b", MAIN, 2),
+            cache(4, "test-env-v1-a", MAIN, 1),
+            cache(5, "test-env-v1-b", MAIN, 2),
         ];
         assert_eq!(ids(&caches), [1, 3]);
+    }
+
+    /// The systems that run at night save their `xtask` after Linux has.
+    #[test]
+    fn each_system_keeps_its_newest_xtask() {
+        let caches = [
+            cache(1, "xtask-v1-Linux-X64-a", MAIN, 1),
+            cache(2, "xtask-v1-Linux-X64-b", MAIN, 2),
+            cache(3, "xtask-v1-Linux-ARM64-b", MAIN, 3),
+            cache(4, "xtask-v1-macOS-ARM64-b", MAIN, 3),
+            cache(5, "xtask-v1-macOS-X64-b", MAIN, 3),
+            cache(6, "xtask-v1-Windows-ARM64-b", MAIN, 3),
+            cache(7, "xtask-v1-Windows-X64-b", MAIN, 3),
+        ];
+        assert_eq!(ids(&caches), [1]);
     }
 
     #[test]

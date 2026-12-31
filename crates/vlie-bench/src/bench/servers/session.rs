@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
 use super::catalog::Spec;
+use super::judge::failure;
 use super::outcome::{Outcome, Tally};
 use super::record::ScenarioResult;
 use super::sampler::{Sample, Sampler};
@@ -188,11 +189,15 @@ impl<'a> Session<'a> {
         capabilities: &Value,
     ) -> Result<Self> {
         let settings = desc.clone();
+        let folders = workspace_folders(&ctx.project);
         let responder = Box::new(move |request: &Value| match request["method"].as_str() {
             Some("workspace/configuration") => settings.configuration(request),
+            Some("workspace/workspaceFolders") => folders.clone(),
+            // No scenario asks for a command, so the edit isn't one it
+            // judges, and applying it would change the clone under it.
+            Some("workspace/applyEdit") => json!({"applied": false}),
             _ => Value::Null,
         });
-        let spawned = Instant::now();
         let mut client = match &desc.transport {
             Transport::Stdio => Client::spawn(desc.command(ctx), Some(stderr), responder)?,
             Transport::Socket { .. } => {
@@ -218,37 +223,20 @@ impl<'a> Session<'a> {
             let _ = std::fs::create_dir_all(dir);
             client.trace_to(&dir.join(format!("{}-{name}-{state}.jsonl", desc.id)))?;
         }
-        let sampler = client.pid().map(Sampler::start);
-        let mut session = Self {
-            client,
-            desc,
-            facts,
-            project: ctx.project.clone(),
-            spawned,
-            initialized: spawned,
-            capabilities: Value::Null,
-            state,
-            sampler,
-            results: Vec::new(),
-            last_sent: BTreeMap::new(),
-            progress: Progress::open(stderr, &desc.id),
-        };
+        let mut session = Self::over(client, desc, facts, ctx.project.clone(), state);
+        let spawned = session.spawned;
+        session.progress = Progress::open(stderr, &desc.id);
         if let Some(progress) = &mut session.progress {
             progress.write(json!({"event": "start", "state": state}));
         }
-        let root = file_uri(&ctx.project);
-        let name = ctx
-            .project
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         let initialize = session.client.request(
             "initialize",
             json!({
                 "processId": std::process::id(),
                 "clientInfo": {"name": "vlie-bench"},
-                "rootUri": root,
+                "rootUri": file_uri(&ctx.project),
                 "rootPath": ctx.project,
-                "workspaceFolders": [{"uri": root, "name": name}],
+                "workspaceFolders": workspace_folders(&ctx.project),
                 "capabilities": capabilities,
                 "initializationOptions": desc.settings.initialization_options,
                 "trace": "off",
@@ -282,23 +270,64 @@ impl<'a> Session<'a> {
         Ok(session)
     }
 
+    /// A session on the server `client` talks to, before any handshake, with
+    /// its process tree sampled where the client started it.
+    fn over(
+        client: Client,
+        desc: &'a Description,
+        facts: &'a Facts,
+        project: PathBuf,
+        state: &'static str,
+    ) -> Self {
+        let spawned = client.started().unwrap_or_else(Instant::now);
+        let sampler = client.pid().map(Sampler::start);
+        Self {
+            client,
+            desc,
+            facts,
+            project,
+            spawned,
+            initialized: spawned,
+            capabilities: Value::Null,
+            state,
+            sampler,
+            results: Vec::new(),
+            last_sent: BTreeMap::new(),
+            progress: None,
+        }
+    }
+
     /// Whether the server offers `capability`, in `initialize` or by a later
     /// registration of its request (REQ-3945).
     pub(crate) fn offers(&mut self, capability: &str) -> bool {
         !self.provider_options(capability).is_null()
     }
 
+    /// The outcome of anything asked of the server from now on, once it has
+    /// exited or can't be read any more (REQ-3944).
+    pub(crate) fn gone(&mut self) -> Option<Outcome> {
+        self.client.ended().map(|ended| failure(&ended.into()))
+    }
+
     /// Whether the server offers `capability` within `limit`. A server may
     /// register a request after `initialized`, so a request is `not offered`
-    /// only once `limit` has passed without one.
-    pub(crate) fn offers_within(&mut self, capability: &str, limit: Duration) -> bool {
+    /// only once `limit` has passed without one; a server that is gone before
+    /// that has the outcome [`Session::gone`] gives.
+    pub(crate) fn offers_within(
+        &mut self,
+        capability: &str,
+        limit: Duration,
+    ) -> Result<bool, Outcome> {
         let deadline = Instant::now() + limit;
         loop {
             if self.offers(capability) {
-                return true;
+                return Ok(true);
+            }
+            if let Some(outcome) = self.gone() {
+                return Err(outcome);
             }
             if Instant::now() >= deadline {
-                return false;
+                return Ok(false);
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -401,13 +430,31 @@ impl<'a> Session<'a> {
         self.sample(id, &figure, unit, Outcome::Passed, Some(value), None);
     }
 
-    /// Record a once-per-session figure that didn't complete.
+    /// Record a once-per-session time that didn't complete.
     pub(crate) fn record_once_failed(&mut self, id: &str, figure: &str, outcome: Outcome) {
+        self.record_once_failed_in(id, figure, Unit::Seconds, outcome);
+    }
+
+    /// Record a once-per-session figure in another unit that has no value,
+    /// under the unit its other runs are in.
+    fn record_once_failed_in(&mut self, id: &str, figure: &str, unit: Unit, outcome: Outcome) {
         let figure = format!("{figure} ({})", self.state);
         let entry = self.entry(id, &figure, None);
+        entry.unit = unit;
         entry.outcomes.add(outcome);
-        let unit = entry.unit;
         self.sample(id, &figure, unit, outcome, None, None);
+    }
+
+    /// Record a resident-memory figure: `read`, or why there is no reading.
+    /// A server that still runs and was never read is `failed`.
+    fn record_memory(&mut self, id: &str, figure: &str, read: Option<u64>) {
+        match read {
+            Some(bytes) => self.record_once_in(id, figure, Unit::Bytes, bytes as f64),
+            None => {
+                let outcome = self.gone().unwrap_or(Outcome::Failed);
+                self.record_once_failed_in(id, figure, Unit::Bytes, outcome);
+            }
+        }
     }
 
     /// Write one recorded sample to the progress file (REQ-3985).
@@ -433,12 +480,13 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// The samples the resource sampler has taken so far.
-    pub(crate) fn samples(&self) -> Vec<Sample> {
-        self.sampler
-            .as_ref()
-            .map(Sampler::samples)
-            .unwrap_or_default()
+    /// What `read` makes of the samples the resource sampler has taken so
+    /// far.
+    pub(crate) fn with_samples<T>(&self, read: impl FnOnce(&[Sample]) -> T) -> T {
+        match &self.sampler {
+            Some(sampler) => sampler.with_samples(read),
+            None => read(&[]),
+        }
     }
 
     /// Close every open document and wait for resident memory to settle,
@@ -450,63 +498,59 @@ impl<'a> Session<'a> {
         let closed = Instant::now();
         let deadline = closed + super::sampler::SETTLE_LIMIT;
         while Instant::now() < deadline
-            && super::sampler::stable_after(&self.samples(), closed).is_none()
+            && self.client.ended().is_none()
+            && self
+                .with_samples(|s| super::sampler::stable_after(s, closed))
+                .is_none()
         {
             std::thread::sleep(Duration::from_millis(500));
         }
-        match super::sampler::settled_after(&self.samples(), closed) {
-            Some(bytes) => self.record_once_in(
-                "N3",
-                "resident memory after every document closes",
-                Unit::Bytes,
-                bytes as f64,
-            ),
-            None => self.record_once_failed(
-                "N3",
-                "resident memory after every document closes",
-                Outcome::Crashed,
-            ),
-        }
+        // What a server that crashed held isn't what it settled to.
+        let settled = match self.client.ended() {
+            None => self.with_samples(|s| super::sampler::settled_after(s, closed)),
+            Some(_) => None,
+        };
+        self.record_memory("N3", "resident memory after every document closes", settled);
     }
 
     /// Shut the server down, timing `shutdown` to the process's exit (A6),
-    /// and return what the session recorded and every resource sample.
-    pub(crate) fn finish(mut self) -> (Vec<ScenarioResult>, Vec<Sample>) {
+    /// and return what the session recorded. A server that ignores the
+    /// request is ended with everything it started.
+    pub(crate) fn finish(mut self) -> Vec<ScenarioResult> {
         let samples = self.sampler.take().map(Sampler::stop).unwrap_or_default();
-        if let Some(peak) = super::sampler::peak(&samples) {
-            self.record_once_in(
-                "N1",
-                "process-tree resident memory, peak",
-                Unit::Bytes,
-                peak as f64,
-            );
-        }
-        let shutdown = self.client.send_request("shutdown", Value::Null);
-        let started = Instant::now();
-        let exited = shutdown.is_ok() && {
-            let _ = shutdown.map(|id| self.client.wait_response(id, Duration::from_secs(10)));
-            let _ = self.client.notify("exit", Value::Null);
-            let deadline = Instant::now() + Duration::from_secs(10);
-            loop {
-                if self.client.exited() {
-                    break true;
-                }
-                if Instant::now() > deadline {
-                    break false;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-        };
-        if exited {
-            self.record_once("A6", "shutdown to exit", seconds(Instant::now(), started));
-        } else {
-            self.record_once_failed("A6", "shutdown to exit", Outcome::Timeout);
+        let peak = super::sampler::peak(&samples);
+        self.record_memory("N1", "process-tree resident memory, peak", peak);
+        match self.shut_down() {
+            Ok(took) => self.record_once("A6", "shutdown to exit", took),
+            Err(outcome) => self.record_once_failed("A6", "shutdown to exit", outcome),
         }
         if let Some(progress) = &mut self.progress {
             progress.write(json!({"event": "end"}));
         }
-        self.client.finish();
-        (self.results, samples)
+        self.results
+    }
+
+    /// The seconds from `shutdown` to the exit of a server that answered it.
+    fn shut_down(&mut self) -> Result<f64, Outcome> {
+        let limit = Duration::from_secs(10);
+        let answer = self
+            .client
+            .request("shutdown", Value::Null, limit)
+            .map_err(|e| failure(&e))?;
+        if answer.result.is_err() {
+            return Err(Outcome::Error);
+        }
+        self.client
+            .notify("exit", Value::Null)
+            .map_err(|e| failure(&e))?;
+        let deadline = Instant::now() + limit;
+        while !self.client.exited() {
+            if Instant::now() > deadline {
+                return Err(Outcome::Timeout);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(seconds(Instant::now(), answer.sent))
     }
 
     /// Whether scenario `id` has recorded anything in this session.
@@ -516,7 +560,7 @@ impl<'a> Session<'a> {
 
     /// The resident memory of the server's tree at `at`.
     pub(crate) fn resident_at(&self, at: Instant) -> Option<u64> {
-        super::sampler::resident_at(&self.samples(), at)
+        self.with_samples(|s| super::sampler::resident_at(s, at))
     }
 
     /// The resident memory of the server's tree from the first sample at or
@@ -524,7 +568,7 @@ impl<'a> Session<'a> {
     pub(crate) fn resident_after(&self, at: Instant) -> Option<u64> {
         let deadline = Instant::now() + Duration::from_secs(1);
         loop {
-            if let Some(bytes) = super::sampler::resident_after(&self.samples(), at) {
+            if let Some(bytes) = self.with_samples(|s| super::sampler::resident_after(s, at)) {
                 return Some(bytes);
             }
             if Instant::now() >= deadline {
@@ -536,8 +580,17 @@ impl<'a> Session<'a> {
 
     /// The processor time the server's tree used between two instants.
     pub(crate) fn cpu_between(&self, from: Instant, to: Instant) -> Option<f64> {
-        super::sampler::cpu_between(&self.samples(), from, to)
+        self.with_samples(|s| super::sampler::cpu_between(s, from, to))
     }
+}
+
+/// The one workspace folder of a session on `project`, as `initialize` and
+/// `workspace/workspaceFolders` give it.
+fn workspace_folders(project: &Path) -> Value {
+    let name = project
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    json!([{"uri": file_uri(project), "name": name}])
 }
 
 /// The client capabilities `initialize` sends (REQ-3941), declaring the
@@ -629,8 +682,186 @@ pub(crate) fn registration(method: &str, options: Value) -> Message {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::io::{BufReader, Write as _};
+
     use super::*;
+    use crate::lsp_client::tests::{connected, frame, read_frame};
+
+    /// The project a session of a fake server works on: its files, the facts
+    /// about them and a description that waits for no notification.
+    pub(crate) struct Fixture {
+        pub dir: tempfile::TempDir,
+        pub desc: Description,
+        pub facts: Facts,
+    }
+
+    impl Fixture {
+        /// A project of `files`, each a name and its text, with the facts
+        /// lines `facts` beside a line for each file.
+        pub(crate) fn new(files: &[(&str, &str)], facts: &[Value]) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let mut lines = Vec::new();
+            for (name, text) in files {
+                std::fs::write(dir.path().join(name), text).unwrap();
+                let file = json!({"k": "file", "file": name, "module": ":app",
+                    "compilation": "main", "lines": text.lines().count(), "chars": text.len()});
+                lines.push(file.to_string());
+            }
+            lines.extend(facts.iter().map(Value::to_string));
+            let summary = json!({"k": "summary", "project": "p", "jdk": "25",
+                "files": files.len(), "errors": 0, "unresolved": 0, "max_unresolved": 0});
+            lines.push(summary.to_string());
+            let facts = Facts::parse(dir.path(), &lines.join("\n")).unwrap();
+            let mut desc = crate::servers::tests::minimal();
+            desc.readiness.clear();
+            Self { dir, desc, facts }
+        }
+
+        /// A session with a server that advertises `capabilities` and gives
+        /// each request the result or the error `answer` returns for it,
+        /// until it returns `None` and the server exits.
+        pub(crate) fn session(
+            &self,
+            capabilities: Value,
+            mut answer: impl FnMut(&Value) -> Option<Result<Value, Value>> + Send + 'static,
+        ) -> Session<'_> {
+            let (client, mut server) = connected();
+            let mut input = BufReader::new(server.try_clone().unwrap());
+            std::thread::spawn(move || {
+                while let Some(message) = read_frame(&mut input) {
+                    if message.get("id").is_none() {
+                        continue;
+                    }
+                    let mut reply = json!({"jsonrpc": "2.0", "id": message["id"]});
+                    match answer(&message) {
+                        Some(Ok(result)) => reply["result"] = result,
+                        Some(Err(error)) => reply["error"] = error,
+                        None => break,
+                    }
+                    if server.write_all(&frame(&reply)).is_err() {
+                        break;
+                    }
+                }
+                let _ = server.shutdown(std::net::Shutdown::Both);
+            });
+            let project = self.dir.path().to_path_buf();
+            let mut session = Session::over(client, &self.desc, &self.facts, project, "cold");
+            session.capabilities = capabilities;
+            session
+        }
+
+        /// A session with a server that answers its `n`th request with what
+        /// `answer` returns for `n`, and leaves it unanswered on `None`.
+        pub(crate) fn unanswered(
+            &self,
+            answer: impl Fn(usize) -> Option<Value> + Send + 'static,
+        ) -> Session<'_> {
+            let (client, mut server) = connected();
+            let mut input = BufReader::new(server.try_clone().unwrap());
+            std::thread::spawn(move || {
+                let mut asked = 0;
+                while let Some(message) = read_frame(&mut input) {
+                    if message.get("id").is_none() {
+                        continue;
+                    }
+                    asked += 1;
+                    if let Some(result) = answer(asked) {
+                        let reply = json!({"id": message["id"], "result": result});
+                        server.write_all(&frame(&reply)).unwrap();
+                    }
+                }
+            });
+            let project = self.dir.path().to_path_buf();
+            Session::over(client, &self.desc, &self.facts, project, "cold")
+        }
+
+        /// A session with a server whose first bytes aren't LSP.
+        pub(crate) fn broken_session(&self) -> Session<'_> {
+            let (client, mut server) = connected();
+            server.write_all(b"Content-Length: many\r\n\r\n").unwrap();
+            std::thread::spawn(move || {
+                let mut input = BufReader::new(server);
+                while read_frame(&mut input).is_some() {}
+            });
+            let project = self.dir.path().to_path_buf();
+            Session::over(client, &self.desc, &self.facts, project, "cold")
+        }
+
+        /// A session whose server has already exited.
+        pub(crate) fn dead_session(&self, capabilities: Value) -> Session<'_> {
+            let mut session = self.session(capabilities, |_| None);
+            let error = session.request("ping", Value::Null).unwrap_err();
+            assert_eq!(super::super::judge::failure(&error), Outcome::Crashed);
+            session
+        }
+    }
+
+    impl Session<'_> {
+        /// Every outcome recorded for scenario `id`, once each.
+        pub(crate) fn outcomes(&self, id: &str) -> Vec<Outcome> {
+            let mut outcomes: Vec<Outcome> = self
+                .results
+                .iter()
+                .filter(|r| r.id == id)
+                .flat_map(|r| r.outcomes.0.keys().copied())
+                .collect();
+            outcomes.sort();
+            outcomes.dedup();
+            outcomes
+        }
+    }
+
+    /// A6: a server that crashed before the shutdown didn't answer it late.
+    #[cfg(unix)]
+    #[test]
+    fn a_crashed_server_has_no_shutdown_time() {
+        let fixture = Fixture::new(&[], &[]);
+        let mut command = std::process::Command::new("sh");
+        command.args(["-c", "exit 3"]);
+        let client = Client::spawn(command, None, Box::new(|_| Value::Null)).unwrap();
+        let project = fixture.dir.path().to_path_buf();
+        let mut session = Session::over(client, &fixture.desc, &fixture.facts, project, "cold");
+        let ended = session.request("ping", Value::Null).unwrap_err();
+        assert_eq!(super::super::judge::failure(&ended), Outcome::Crashed);
+        let results = session.finish();
+        let shutdown = results.iter().find(|r| r.id == "A6").unwrap();
+        assert_eq!(shutdown.outcomes.count(Outcome::Crashed), 1, "{shutdown:?}");
+        assert!(shutdown.runs.iter().all(Vec::is_empty));
+    }
+
+    /// REQ-3944, REQ-3967, REQ-3968: memory a server left unread is still a
+    /// figure in bytes, which a later run's reading joins, and it says why
+    /// there is none.
+    #[test]
+    fn a_memory_figure_without_a_reading_keeps_its_unit_and_its_reason() {
+        let fixture = Fixture::new(&[], &[]);
+        for (mut session, outcome) in [
+            (fixture.dead_session(json!({})), Outcome::Crashed),
+            (fixture.broken_session(), Outcome::Error),
+        ] {
+            let ended = session.request("ping", Value::Null).unwrap_err();
+            assert_eq!(failure(&ended), outcome);
+            session.close_all_and_settle();
+            let results = session.finish();
+            for id in ["N1", "N3"] {
+                let result = results.iter().find(|r| r.id == id).unwrap();
+                assert_eq!(result.unit, Unit::Bytes, "{id}");
+                assert_eq!(result.outcomes.count(outcome), 1, "{id}: {result:?}");
+            }
+        }
+    }
+
+    /// REQ-3944: a server that still runs didn't crash, whatever the sampler
+    /// missed.
+    #[test]
+    fn an_unread_memory_figure_of_a_running_server_failed() {
+        let fixture = Fixture::new(&[], &[]);
+        let mut session = fixture.session(json!({}), |_| Some(Ok(Value::Null)));
+        session.record_memory("N3", "resident memory", None);
+        assert_eq!(session.outcomes("N3"), [Outcome::Failed]);
+        assert_eq!(session.results[0].unit, Unit::Bytes);
+    }
 
     /// REQ-3985: a session's log under `<server>-<project>/logs/` names the
     /// progress file beside it, and each line carries the server, project,

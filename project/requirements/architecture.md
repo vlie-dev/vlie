@@ -408,7 +408,7 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-bench/src/bench/edit.rs,
+- tests: [crates/vlie-bench/src/bench/edit/tests.rs,
   crates/vlie-project/src/resolve.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/gradle/generation_failure_tests.rs,

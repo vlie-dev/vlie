@@ -84,7 +84,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/layers.rs`.
+by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -241,7 +241,9 @@ reported list that runs before the formatter:
   (`REQ-0728`, `REQ-3216`). The kept diagnostics print in report order.
 - `--min-severity` and `--baseline` filter before the limit cuts. The
   exit code and the `N diagnostic(s) found.` line count every diagnostic
-  that passes the filter, listed or not (`REQ-0670`).
+  that passes the filter, listed or not (`REQ-0670`). The counts of
+  `--count-severities` precede `--min-severity` and the limit
+  (`SPC-0750`).
 - A kept diagnostic is unchanged, its JSON `fixes` included. SARIF rules
   cover the listed results.
 - When the limit cuts, one line goes to stderr, `--quiet` included

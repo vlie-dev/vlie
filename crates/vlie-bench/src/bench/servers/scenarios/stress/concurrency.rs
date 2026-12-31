@@ -12,13 +12,15 @@ use serde_json::{Value, json};
 use super::{Doc, InFlight, ONCE, at_position, diagnostics_after, offered, position_of};
 use crate::bench::servers::Plan;
 use crate::bench::servers::catalog::{self, Spec};
-use crate::bench::servers::judge::{self, failure, satisfies};
+use crate::bench::servers::judge::{self, failed, failure, satisfies};
 use crate::bench::servers::outcome::Outcome;
 use crate::bench::servers::record::ScenarioResult;
 use crate::bench::servers::session::{REQUEST_TIMEOUT, Session, seconds};
+use crate::facts::documents::Fold;
 use crate::facts::positions::{Category, Expected, Site};
 use crate::facts::schema::Pos;
 use crate::facts::{Facts, check};
+use crate::lsp_client::Response;
 use crate::servers::{Description, LaunchContext};
 
 /// How long a request runs before M1 cancels it.
@@ -36,8 +38,9 @@ const REGISTRATION_WAIT: Duration = Duration::from_secs(5);
 
 /// How long after the newest completion's answer M2 waits for an older one.
 /// A server may drop an older completion without answering it, and waiting
-/// out the 60 s a request may take for each would idle most of a run; an
-/// older answer that comes later than this is not counted as stale.
+/// out the 60 s a request may take for each would idle most of a run; the
+/// older ones share this wait, and one that comes later is not counted as
+/// stale.
 const OLDER_GRACE: Duration = Duration::from_secs(2);
 
 /// M4's pace and length: a request every 10 ms for 30 s.
@@ -55,9 +58,7 @@ pub(super) fn run(session: &mut Session<'_>, plan: &Plan) {
 }
 
 /// M1: a workspace symbol query for everything, cancelled after
-/// [`CANCEL_AFTER`], timed from the cancel to the response. A response of
-/// either kind passes; an answer that arrived before the cancel went out
-/// measured no cancellation and is counted apart.
+/// [`CANCEL_AFTER`], timed from the cancel to the response.
 fn cancellation(session: &mut Session<'_>, plan: &Plan) {
     let Some(spec) = offered(session, "M1") else {
         return;
@@ -68,27 +69,36 @@ fn cancellation(session: &mut Session<'_>, plan: &Plan) {
     }
 }
 
-fn cancel_once(session: &mut Session<'_>) -> (&'static str, (Outcome, Option<f64>)) {
+/// One cancelled request's figure and sample. A response of either kind
+/// after the cancel passes.
+fn cancel_once(session: &mut Session<'_>) -> (&'static str, Sample) {
     const FIGURE: &str = "cancel to response";
     let sent = session
         .client
         .send_request("workspace/symbol", json!({"query": ""}));
     let id = match sent {
         Ok(id) => id,
-        Err(e) => return (FIGURE, (failure(&e), None)),
+        Err(e) => return (FIGURE, failed(&e)),
     };
     std::thread::sleep(CANCEL_AFTER);
     let cancelled = match session.client.cancel(id) {
         Ok(at) => at,
-        Err(e) => return (FIGURE, (failure(&e), None)),
+        Err(e) => return (FIGURE, failed(&e)),
     };
     match session.client.wait_response(id, REQUEST_TIMEOUT) {
-        Ok(r) if r.first < cancelled => (
-            "answered before the cancel",
-            (Outcome::Passed, Some(r.latency().as_secs_f64())),
-        ),
+        Ok(r) if r.first < cancelled => ("answered before the cancel", uncancelled(&r)),
         Ok(r) => (FIGURE, (Outcome::Passed, Some(seconds(r.first, cancelled)))),
-        Err(e) => (FIGURE, (failure(&e), None)),
+        Err(e) => (FIGURE, failed(&e)),
+    }
+}
+
+/// The sample of a response that arrived before its request was cancelled,
+/// which measured no cancellation: a result is timed as any other, and an
+/// error isn't a cancelled request's.
+fn uncancelled(response: &Response) -> Sample {
+    match response.result {
+        Ok(_) => (Outcome::Passed, Some(response.latency().as_secs_f64())),
+        Err(_) => (Outcome::Error, None),
     }
 }
 
@@ -143,11 +153,11 @@ fn five_in_flight(session: &mut Session<'_>, spec: &Spec, site: &Site, label: &s
     const FIGURE: &str = "newest of five completions";
     let mut doc = match Doc::open(session, &site.file) {
         Ok(doc) => doc,
-        Err(e) => return session.record(spec, FIGURE, round, (failure(&e), None)),
+        Err(e) => return session.record(spec, FIGURE, round, failed(&e)),
     };
     let ids = match type_with_completions(session, &mut doc, site.position, label) {
         Ok(ids) => ids,
-        Err(e) => return session.record(spec, FIGURE, round, (failure(&e), None)),
+        Err(e) => return session.record(spec, FIGURE, round, failed(&e)),
     };
     let Some((&newest, older)) = ids.split_last() else {
         return;
@@ -157,8 +167,10 @@ fn five_in_flight(session: &mut Session<'_>, spec: &Spec, site: &Site, label: &s
     let newest_typed = typed(label, older.len());
     let sample = judge::judge(answer, false, |a| check::completion_has(a, label));
     session.record(spec, FIGURE, round, sample);
+    let deadline = Instant::now() + OLDER_GRACE;
     for (i, &id) in older.iter().enumerate() {
-        let Ok(r) = session.client.wait_response(id, OLDER_GRACE) else {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(r) = session.client.wait_response(id, left) else {
             continue;
         };
         let stale = r
@@ -263,7 +275,8 @@ fn type_with_completions(
 /// milestone, and judges both like any other sample (REQ-3962). It runs
 /// after the main session, never beside it, so the two processes share no
 /// file the server writes. Returns M3's results, or the outcome that kept
-/// the session from starting.
+/// the session from starting, which is `no site` for a project with no
+/// member select to complete at.
 pub(crate) fn before_indexed(
     desc: &Description,
     ctx: &LaunchContext,
@@ -281,7 +294,7 @@ pub(crate) fn before_indexed(
     let symbols_figure = format!("document symbols before indexed ({state})");
     let completion_figure = format!("completion before indexed ({state})");
     let Some((member, file)) = early_sites(facts) else {
-        return Ok(Vec::new());
+        return Err(Outcome::NoSite);
     };
     let mut early = Session::start(desc, ctx, facts, &log.with_extension("m3.log"), "warm")
         .map_err(|e| failure(&e))?;
@@ -290,8 +303,11 @@ pub(crate) fn before_indexed(
     let (symbols, completion) = early_requests(&mut early, &member, &file);
     early.record(spec, &symbols_figure, ONCE, symbols);
     early.record(spec, &completion_figure, ONCE, completion);
-    let (results, _) = early.finish();
-    Ok(results.into_iter().filter(|r| r.id == "M3").collect())
+    Ok(early
+        .finish()
+        .into_iter()
+        .filter(|r| r.id == "M3")
+        .collect())
 }
 
 /// A member-select site and the symbols of its file.
@@ -314,25 +330,28 @@ fn early_requests(early: &mut Session<'_>, member: &Site, file: &Site) -> (Sampl
     let offers_completion = early.offers_within("completionProvider", REGISTRATION_WAIT);
     let uri = match early.open(&file.file) {
         Ok(uri) => uri,
-        Err(e) => return ((failure(&e), None), (failure(&e), None)),
+        Err(e) => return (failed(&e), failed(&e)),
     };
-    let symbols = offers_symbols.then(|| {
-        early.client.send_request(
-            "textDocument/documentSymbol",
-            json!({"textDocument": {"uri": uri}}),
-        )
-    });
-    let completion = offers_completion.then(|| {
-        early.client.send_request(
-            "textDocument/completion",
-            at_position(&uri, member.position),
-        )
-    });
-    let mut wait = |sent: Option<anyhow::Result<i64>>, method: &str, expected: &Expected| match sent
-    {
-        None => (Outcome::NotOffered, None),
-        Some(Err(e)) => (failure(&e), None),
-        Some(Ok(id)) => {
+    let mut send = |offers: Result<bool, Outcome>, method, params| -> Result<i64, Outcome> {
+        if !offers? {
+            return Err(Outcome::NotOffered);
+        }
+        let sent = early.client.send_request(method, params);
+        sent.map_err(|e| failure(&e))
+    };
+    let symbols = send(
+        offers_symbols,
+        "textDocument/documentSymbol",
+        json!({"textDocument": {"uri": uri}}),
+    );
+    let completion = send(
+        offers_completion,
+        "textDocument/completion",
+        at_position(&uri, member.position),
+    );
+    let mut wait = |sent: Result<i64, Outcome>, method: &str, expected: &Expected| match sent {
+        Err(outcome) => (outcome, None),
+        Ok(id) => {
             let answer = early.client.wait_response(id, REQUEST_TIMEOUT);
             judge::judge(answer, false, |a| satisfies(method, expected, a))
         }
@@ -343,11 +362,29 @@ fn early_requests(early: &mut Session<'_>, member: &Site, file: &Site) -> (Sampl
     )
 }
 
-/// One request of M4's storm: its method, params and expected answer.
+/// One request of M4's storm: its method, params and the check its answer
+/// passes.
 struct Call {
     method: &'static str,
     params: Value,
-    expected: Expected,
+    check: StormCheck,
+}
+
+/// What an answer of M4's storm has to hold.
+enum StormCheck {
+    /// The folds of the file's blocks.
+    Folds(Vec<Fold>),
+    /// The expected answer of the site the request asks at.
+    Site(Expected),
+}
+
+impl Call {
+    fn passes(&self, answer: &Value) -> bool {
+        match &self.check {
+            StormCheck::Folds(folds) => check::folds_start(answer, folds).passed,
+            StormCheck::Site(expected) => satisfies(self.method, expected, answer),
+        }
+    }
 }
 
 /// The request classes of M4, the capability each needs and the category
@@ -387,18 +424,28 @@ fn storm_calls(session: &mut Session<'_>, spec: &Spec, count: usize) -> Vec<Call
         }
         let mut calls = Vec::new();
         for site in session.facts.positions(category, count) {
-            let Ok(uri) = session.open(&site.file) else {
-                continue;
+            let uri = match session.open(&site.file) {
+                Ok(uri) => uri,
+                Err(e) => {
+                    session.record(spec, method, ONCE, failed(&e));
+                    continue;
+                }
             };
-            let params = if category == Category::SourceFile {
-                json!({"textDocument": {"uri": uri}})
+            let (params, check) = if category == Category::SourceFile {
+                (
+                    json!({"textDocument": {"uri": uri}}),
+                    StormCheck::Folds(session.facts.folds(&site.file)),
+                )
             } else {
-                at_position(&uri, site.position)
+                (
+                    at_position(&uri, site.position),
+                    StormCheck::Site(site.expected),
+                )
             };
             calls.push(Call {
                 method,
                 params,
-                expected: site.expected,
+                check,
             });
         }
         classes.push(calls);
@@ -439,7 +486,7 @@ fn storm(session: &mut Session<'_>, plan: &Plan) {
         let call = &calls[sent % calls.len()];
         let at = sent % calls.len();
         if let Err(e) = flight.send(&mut session.client, call.method, call.params.clone(), at) {
-            session.record(spec, call.method, ONCE, (failure(&e), None));
+            session.record(spec, call.method, ONCE, failed(&e));
             break;
         }
         sent += 1;
@@ -456,9 +503,9 @@ fn record_storm(
     session: &mut Session<'_>,
     spec: &Spec,
     call: &Call,
-    answer: anyhow::Result<crate::lsp_client::Response>,
+    answer: anyhow::Result<Response>,
 ) {
-    let sample = judge::judge(answer, false, |a| satisfies(call.method, &call.expected, a));
+    let sample = judge::judge(answer, false, |a| call.passes(a));
     session.record(spec, call.method, ONCE, sample);
 }
 
@@ -486,11 +533,11 @@ fn edit_during_references(session: &mut Session<'_>, plan: &Plan) {
 fn edit_while_references_run(session: &mut Session<'_>, name: &Site, edit: &Site) -> Sample {
     let uri = match session.open(&name.file) {
         Ok(uri) => uri,
-        Err(e) => return (failure(&e), None),
+        Err(e) => return failed(&e),
     };
     let mut doc = match Doc::open(session, &edit.file) {
         Ok(doc) => doc,
-        Err(e) => return (failure(&e), None),
+        Err(e) => return failed(&e),
     };
     let mut params = at_position(&uri, name.position);
     params["context"] = json!({"includeDeclaration": true});
@@ -499,7 +546,7 @@ fn edit_while_references_run(session: &mut Session<'_>, name: &Site, edit: &Site
         .send_request("textDocument/references", params);
     let edited = match doc.edit(session, edit.position, edit.position, BROKEN_STATEMENT) {
         Ok(at) => at,
-        Err(e) => return (failure(&e), None),
+        Err(e) => return failed(&e),
     };
     let line = edit.position.0;
     let reported = diagnostics_after(session, &doc.uri, edited, REQUEST_TIMEOUT, |a| {
@@ -518,6 +565,7 @@ fn edit_while_references_run(session: &mut Session<'_>, name: &Site, edit: &Site
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bench::servers::session::tests::Fixture;
 
     #[test]
     fn an_identifier_ends_at_its_last_identifier_character() {
@@ -554,6 +602,121 @@ mod tests {
         // A server that lists every member whatever was typed shows nothing.
         let unfiltered = list(&["equals", "getName", "hashCode"]);
         assert!(!answered_older_text(&unfiltered, "ge", &unfiltered, "getN"));
+    }
+
+    /// A cancelled request may be answered with an error; one that failed on
+    /// its own before the cancel has no time.
+    #[test]
+    fn an_error_before_the_cancel_is_an_error() {
+        let now = Instant::now();
+        let response = |result| Response {
+            result,
+            sent: now,
+            first: now + Duration::from_millis(3),
+            last: now + Duration::from_millis(3),
+        };
+        assert_eq!(
+            uncancelled(&response(Err(json!({"code": -32603})))).0,
+            Outcome::Error
+        );
+        let (outcome, took) = uncancelled(&response(Ok(json!([]))));
+        assert_eq!((outcome, took), (Outcome::Passed, Some(0.003)));
+    }
+
+    /// REQ-3943: a fold that no construct of the file starts isn't an answer
+    /// to time, and the folds of its bodies are.
+    #[test]
+    fn the_storm_judges_folding_ranges_by_the_files_folds() {
+        let block = json!({"k": "block", "file": "A.java", "kind": "type",
+            "range": [0, 8, 3, 1], "head": [0, 0]});
+        let text = "class A {\n\n\n}\n";
+        let outcomes = |start: u32| {
+            let fixture = Fixture::new(&[("A.java", text)], std::slice::from_ref(&block));
+            let offered = json!({"foldingRangeProvider": true});
+            let answer = json!([{"startLine": start, "endLine": 2}]);
+            let mut session = fixture.session(offered, move |_| Some(Ok(answer.clone())));
+            let spec = catalog::find("M4").unwrap();
+            let calls = storm_calls(&mut session, spec, 1);
+            let call = calls.first().unwrap();
+            let answer = session.request(call.method, call.params.clone());
+            record_storm(&mut session, spec, call, answer);
+            session.outcomes("M4")
+        };
+        assert!(outcomes(0).contains(&Outcome::Passed));
+        assert!(!outcomes(1).contains(&Outcome::Passed));
+    }
+
+    /// The older completions a server dropped share one wait after the
+    /// newest, so four of them don't take four.
+    #[test]
+    fn the_older_completions_share_one_wait() {
+        let text = "class A {\n    int n = b.getName();\n}\n";
+        let fixture = Fixture::new(&[("A.java", text)], &[]);
+        let mut session =
+            fixture.unanswered(|n| (n == IN_FLIGHT).then(|| json!([{"label": "getName"}])));
+        let site = Site {
+            file: fixture.dir.path().join("A.java"),
+            position: Pos(1, 14),
+            expected: Expected::Label("getName".to_string()),
+        };
+        let started = Instant::now();
+        let spec = catalog::find("M2").unwrap();
+        five_in_flight(&mut session, spec, &site, "getName", 1);
+        assert_eq!(session.outcomes("M2"), [Outcome::Passed]);
+        assert!(
+            started.elapsed() < OLDER_GRACE * 2,
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    /// REQ-4012: M3 runs in a session of its own, where nothing else gives
+    /// it a row when the project has no member select to complete at.
+    #[test]
+    fn a_project_without_an_early_site_gives_m3_no_site() {
+        let fixture = Fixture::new(&[], &[]);
+        let ctx = LaunchContext {
+            install: fixture.dir.path().to_path_buf(),
+            jdk: None,
+            heap: String::new(),
+            collector: String::new(),
+            state: fixture.dir.path().to_path_buf(),
+            project: fixture.dir.path().to_path_buf(),
+            port: None,
+        };
+        let log = fixture.dir.path().join("run0-cold.log");
+        let started = before_indexed(&fixture.desc, &ctx, &fixture.facts, &log);
+        assert_eq!(started.err(), Some(Outcome::NoSite));
+    }
+
+    /// REQ-3944: a server that exits before it registers a request didn't
+    /// decline to offer it.
+    #[test]
+    fn a_crash_before_a_registration_is_a_crash_of_the_early_requests() {
+        let fixture = Fixture::new(&[("A.java", "class A {}\n")], &[]);
+        let site = |expected| Site {
+            file: fixture.dir.path().join("A.java"),
+            position: Pos(0, 0),
+            expected,
+        };
+        let member = site(Expected::Label("x".to_string()));
+        let file = site(Expected::Symbols(vec!["A".to_string()]));
+        let started = Instant::now();
+        let mut dead = fixture.dead_session(json!({}));
+        let crashed = (Outcome::Crashed, None);
+        assert_eq!(
+            early_requests(&mut dead, &member, &file),
+            (crashed, crashed)
+        );
+        let mut broken = fixture.broken_session();
+        let error = (Outcome::Error, None);
+        assert_eq!(early_requests(&mut broken, &member, &file), (error, error));
+        // Nothing registers any more, so there is nothing to wait for.
+        assert!(
+            started.elapsed() < REGISTRATION_WAIT,
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

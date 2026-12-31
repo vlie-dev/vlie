@@ -71,8 +71,8 @@ impl Tree {
 pub(super) enum EditMode {
     /// Every diagnostics fixture gets an `edit::` trial (CI and default).
     Full,
-    /// Every fixture with `// ===== after edit`, plus the first single-file and
-    /// first multi-file fixture of every theme, plus every 10th fixture.
+    /// Every 10th fixture, every fixture with `// ===== after edit`, and of the
+    /// rest the first single-file and the first multi-file one of each theme.
     Sample,
     /// Only fixtures declaring explicit `// ===== after edit` sections.
     Stated,
@@ -84,8 +84,8 @@ pub(super) enum EditMode {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Check {
     /// The diagnostics against the annotations, the verdict and the gold, and
-    /// with `reachability`, whether the two judgements of JLS 14.22 agree
-    /// over the fixture's Java files.
+    /// the agreement of the control-flow stages, with `reachability` the two
+    /// judgements of JLS 14.22 over the fixture's Java files too.
     Diagnostics { reachability: bool },
     /// The diagnostics after edits against a fresh analysis.
     Edits,
@@ -102,14 +102,21 @@ pub(super) struct GoldTrial {
 }
 
 /// The trials of the fixtures `selection` holds.
+///
+/// # Panics
+///
+/// Panics when it holds none of them or lists a name that is no fixture,
+/// because a run would otherwise pass with that fixture untested.
 pub(super) fn gold_trials(mode: EditMode, selection: &Selection) -> Vec<GoldTrial> {
     let mut trials = Vec::new();
+    let mut known = BTreeSet::new();
     let mut edited = EditedFixtures::new(mode);
     for tree in [Tree::Diagnostics, Tree::Pipeline] {
         for (idx, fixture) in tree.fixtures().into_iter().enumerate() {
             let name = trial_name(&fixture);
             // The sample of edited fixtures is the same whatever is selected.
             let edits = tree == Tree::Diagnostics && edited.include(&fixture, idx);
+            known.insert(name.clone());
             if !selection.holds(&name) {
                 continue;
             }
@@ -133,12 +140,22 @@ pub(super) fn gold_trials(mode: EditMode, selection: &Selection) -> Vec<GoldTria
             });
         }
     }
+    let unknown = selection.unknown(&known);
+    assert!(
+        unknown.is_empty(),
+        "the selection lists what is no fixture of the diagnostics and pipeline trees:\n{}",
+        unknown.join("\n")
+    );
+    assert!(
+        !trials.is_empty(),
+        "the selection holds no fixture of the diagnostics and pipeline trees: {selection:?}"
+    );
     trials
 }
 
 /// Chooses the diagnostics fixtures with an `edit::` trial, over all of them
 /// in their sorted order.
-struct EditedFixtures {
+pub(super) struct EditedFixtures {
     mode: EditMode,
     /// The themes a single-file fixture was chosen for.
     seen_single: BTreeSet<PathBuf>,
@@ -147,7 +164,7 @@ struct EditedFixtures {
 }
 
 impl EditedFixtures {
-    fn new(mode: EditMode) -> Self {
+    pub(super) fn new(mode: EditMode) -> Self {
         Self {
             mode,
             seen_single: BTreeSet::new(),
@@ -156,23 +173,25 @@ impl EditedFixtures {
     }
 
     /// Whether `fixture`, at the sorted index `idx`, gets an `edit::` trial.
-    fn include(&mut self, fixture: &Path, idx: usize) -> bool {
+    ///
+    /// # Panics
+    ///
+    /// Panics when a mode that reads the fixture can't.
+    pub(super) fn include(&mut self, fixture: &Path, idx: usize) -> bool {
         match self.mode {
             EditMode::Full => true,
             EditMode::None => false,
-            EditMode::Stated => {
-                std::fs::read(fixture).is_ok_and(|bytes| contains(&bytes, AFTER_EDIT))
-            }
+            EditMode::Stated => text_of(fixture).contains(AFTER_EDIT),
             EditMode::Sample => {
                 if idx.is_multiple_of(10) {
                     return true;
                 }
-                let bytes = std::fs::read(fixture).unwrap_or_default();
-                if contains(&bytes, AFTER_EDIT) {
+                let text = text_of(fixture);
+                if text.contains(AFTER_EDIT) {
                     return true;
                 }
                 let theme = fixture.parent().unwrap_or(fixture).to_path_buf();
-                if contains(&bytes, "// ===== file:") {
+                if text.contains("// ===== file:") {
                     self.seen_multi.insert(theme)
                 } else {
                     self.seen_single.insert(theme)
@@ -182,6 +201,8 @@ impl EditedFixtures {
     }
 }
 
-fn contains(bytes: &[u8], marker: &str) -> bool {
-    bytes.windows(marker.len()).any(|w| w == marker.as_bytes())
+/// The fixture's text in its own encoding, which its markers are written in.
+fn text_of(fixture: &Path) -> String {
+    vlie_gold::read_fixture(fixture)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", fixture.display()))
 }

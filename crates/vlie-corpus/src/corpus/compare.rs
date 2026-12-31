@@ -4,7 +4,7 @@
 //! `vlie-corpus corpus compare`: compares two `corpus-report.json` files.
 //!
 //! The candidate report passes only when no unit fails that did not fail in
-//! the baseline, no unit that failed in the baseline is missing from the
+//! the baseline, no file or unit of the baseline is missing from the
 //! candidate, and the mismatch count is lower than the baseline's. Two
 //! reports without any mismatch pass, because there is nothing to reduce
 //! (`REQ-7918`).
@@ -15,13 +15,22 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use rustc_hash::FxHashSet;
 
+use super::check::javac::JavacOutcome;
+use super::check::report::READ_ERROR;
 use super::check::{StoredProject, StoredReport};
 
-/// One unit, keyed by its project path and unit name.
+/// One unit, keyed by its project path and unit name. An empty unit name
+/// stands for the whole file.
 type UnitKey = (String, String);
 
 /// Name standing for a project's HIR violations that no unit entry carries.
 const HIR_SCOPE: &str = "<hir>";
+
+/// Name standing for a parse error on a Java file `javac` accepts.
+const JAVAC_SCOPE: &str = "<javac>";
+
+/// How many missing units the text output lists.
+const LISTED: usize = 25;
 
 /// The outcome of comparing a candidate report against a baseline.
 #[derive(Debug, PartialEq, Eq)]
@@ -30,7 +39,8 @@ pub(crate) struct Comparison {
     pub(crate) candidate_mismatches: usize,
     /// Units failing in the candidate that did not fail in the baseline, sorted.
     pub(crate) newly_failing: Vec<UnitKey>,
-    /// Units failing in the baseline that the candidate does not cover, sorted.
+    /// Units of the baseline, passing or failing, that the candidate does not
+    /// cover, sorted. A file that is missing with all its units is one entry.
     pub(crate) missing: Vec<UnitKey>,
 }
 
@@ -45,7 +55,8 @@ impl Comparison {
         }
         if !self.missing.is_empty() {
             anyhow::bail!(
-                "corpus comparison failed: {} failing baseline unit(s) are missing from the candidate",
+                "corpus comparison failed: {} file(s) or unit(s) of the baseline are missing \
+                 from the candidate; run both checks on the same files",
                 self.missing.len()
             );
         }
@@ -67,15 +78,25 @@ fn mismatches(report: &StoredReport) -> usize {
         + totals.read_errors
         + totals.hir_unexpected_missing
         + totals.hir_arena_violations
+        + report
+            .projects
+            .iter()
+            .filter(|p| is_false_positive(p))
+            .count()
+}
+
+fn is_false_positive(project: &StoredProject) -> bool {
+    let outcome = project.javac.as_ref().map(|javac| javac.outcome);
+    outcome == Some(JavacOutcome::FalsePositive)
 }
 
 /// The unit a HIR panic label names: the longest unit name equal to the label
 /// or followed by `/<function>` (unit names may themselves contain `/`).
 fn owning_unit<'a>(project: &'a StoredProject, label: &'a str) -> &'a str {
-    project
-        .units
-        .iter()
-        .map(|unit| unit.name.as_str())
+    let checked = project.units.iter().map(|unit| unit.name.as_str());
+    let panicked = project.unit_panics.iter().map(|panic| panic.unit.as_str());
+    checked
+        .chain(panicked)
         .filter(|name| {
             label == *name
                 || label
@@ -86,12 +107,13 @@ fn owning_unit<'a>(project: &'a StoredProject, label: &'a str) -> &'a str {
         .unwrap_or(label)
 }
 
-/// Every unit a report covers, and the subset of those that fail.
+/// Every file and unit a report covers, and every key that fails in it.
 fn units_of(report: &StoredReport) -> (FxHashSet<UnitKey>, FxHashSet<UnitKey>) {
     let mut covered = FxHashSet::default();
     let mut failing = FxHashSet::default();
     for project in &report.projects {
         let key = |unit: &str| (project.path.clone(), unit.to_string());
+        covered.insert(key(""));
         let mut carries_hir = false;
         for unit in &project.units {
             covered.insert(key(&unit.name));
@@ -112,15 +134,16 @@ fn units_of(report: &StoredReport) -> (FxHashSet<UnitKey>, FxHashSet<UnitKey>) {
         }
         let hir_violations = project.hir_unexpected_missing > 0 || project.hir_arena_violations > 0;
         if hir_violations && !carries_hir {
-            covered.insert(key(HIR_SCOPE));
             failing.insert(key(HIR_SCOPE));
+        }
+        if is_false_positive(project) {
+            failing.insert(key(JAVAC_SCOPE));
         }
         if project
             .skipped_reason
             .as_deref()
-            .is_some_and(|r| r.starts_with("read error:"))
+            .is_some_and(|r| r.starts_with(READ_ERROR))
         {
-            covered.insert(key(""));
             failing.insert(key(""));
         }
     }
@@ -128,10 +151,16 @@ fn units_of(report: &StoredReport) -> (FxHashSet<UnitKey>, FxHashSet<UnitKey>) {
 }
 
 pub(crate) fn compare_reports(baseline: &StoredReport, candidate: &StoredReport) -> Comparison {
-    let (_, before) = units_of(baseline);
+    let (expected, before) = units_of(baseline);
     let (covered, after) = units_of(candidate);
     let mut newly_failing: Vec<UnitKey> = after.difference(&before).cloned().collect();
-    let mut missing: Vec<UnitKey> = before.difference(&covered).cloned().collect();
+    // Every baseline unit counts, not only a failing one: a clean file that is
+    // missing was not found to be still clean.
+    let mut missing: Vec<UnitKey> = expected
+        .difference(&covered)
+        .filter(|(path, unit)| unit.is_empty() || covered.contains(&(path.clone(), String::new())))
+        .cloned()
+        .collect();
     newly_failing.sort();
     missing.sort();
     Comparison {
@@ -161,17 +190,28 @@ pub(crate) fn run(baseline: &Path, candidate: &Path) -> Result<()> {
         after as i64 - before as i64
     );
     println!("newly failing units: {}", comparison.newly_failing.len());
-    for (project, unit) in &comparison.newly_failing {
-        println!("  {project} :: {unit}");
+    for key in &comparison.newly_failing {
+        println!("  {}", describe(key));
     }
     println!(
-        "failing baseline units missing from the candidate: {}",
+        "baseline files or units missing from the candidate: {}",
         comparison.missing.len()
     );
-    for (project, unit) in &comparison.missing {
-        println!("  {project} :: {unit}");
+    for key in comparison.missing.iter().take(LISTED) {
+        println!("  {}", describe(key));
+    }
+    if comparison.missing.len() > LISTED {
+        println!("  ... and {} more", comparison.missing.len() - LISTED);
     }
     comparison.verdict()
+}
+
+fn describe((path, unit): &UnitKey) -> String {
+    if unit.is_empty() {
+        path.clone()
+    } else {
+        format!("{path} :: {unit}")
+    }
 }
 
 #[cfg(test)]
@@ -281,13 +321,81 @@ mod tests {
     }
 
     #[test]
+    fn a_passing_baseline_unit_missing_from_the_candidate_fails() {
+        let c = compare_reports(
+            &with_units(&["a"], &["b", "c"]),
+            &with_units(&[], &["a", "b"]),
+        );
+        assert_eq!(c.missing, [("java/P.java".to_string(), "c".to_string())]);
+        assert!(c.verdict().is_err());
+    }
+
+    #[test]
+    fn a_project_missing_from_two_clean_reports_fails() {
+        let both = report(
+            (0, 0),
+            &[
+                project("java/P.java", &[unit("p", false)], &[]),
+                project("java/Q.java", &[unit("q", false)], &[]),
+            ]
+            .join(","),
+        );
+        let one = report((0, 0), &project("java/P.java", &[unit("p", false)], &[]));
+        let c = compare_reports(&both, &one);
+        assert_eq!(c.missing, [("java/Q.java".to_string(), String::new())]);
+        assert!(c.verdict().is_err());
+    }
+
+    #[test]
+    fn a_repaired_project_level_failure_is_not_missing() {
+        let project = |hir: u32, skipped: &str| {
+            let units = if skipped == "null" {
+                unit("u", false)
+            } else {
+                String::new()
+            };
+            format!(
+                r#"{{"path":"k/P.kt","units":[{units}],"unit_panics":[],"hir_panics":[],"hir_unexpected_missing":{hir},"hir_arena_violations":0,"skipped_reason":{skipped}}}"#
+            )
+        };
+        let clean = report((0, 0), &project(0, "null"));
+        for broken in [project(1, "null"), project(0, r#""read error: denied""#)] {
+            let c = compare_reports(&report((0, 1), &broken), &clean);
+            assert!(c.missing.is_empty(), "{:?}", c.missing);
+            assert!(c.verdict().is_ok());
+        }
+    }
+
+    #[test]
+    fn a_new_javac_false_positive_fails_even_with_net_reduction() {
+        let with_outcome = |failing: bool, outcome: &str| {
+            let project = project("java/P.java", &[unit("a", failing)], &[]).replacen(
+                r#""skipped_reason""#,
+                &format!(r#""javac":{{"outcome":"{outcome}"}},"skipped_reason""#),
+                1,
+            );
+            report((0, usize::from(failing)), &project)
+        };
+        let c = compare_reports(
+            &with_outcome(true, "agree"),
+            &with_outcome(false, "false_positive"),
+        );
+        assert_eq!(c.candidate_mismatches, 1);
+        assert_eq!(
+            c.newly_failing,
+            [("java/P.java".to_string(), "<javac>".to_string())]
+        );
+        assert!(c.verdict().is_err());
+    }
+
+    #[test]
     fn failing_baseline_unit_missing_from_the_candidate_fails() {
         let other = report(
             (0, 0),
             &project("java/Other.java", &[unit("o", false)], &[]),
         );
         let c = compare_reports(&with_units(&["a"], &[]), &other);
-        assert_eq!(c.missing, [("java/P.java".to_string(), "a".to_string())]);
+        assert_eq!(c.missing, [("java/P.java".to_string(), String::new())]);
         assert!(c.verdict().is_err());
     }
 }

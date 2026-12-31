@@ -52,9 +52,8 @@ pub(super) fn check_unit(
         diagnostics.extend(hir_diags.iter().cloned());
     }
     let before = diagnostics.len();
-    let suppressed = |d: &DiagnosticRecord| {
-        allowlist.suppresses_diagnostics(&project.path, Some(&unit.name), Some(&d.code))
-    };
+    let entry = allowlist.find_entry(&project.path, Some(&unit.name));
+    let suppressed = |d: &DiagnosticRecord| entry.is_some_and(|e| e.suppresses(Some(&d.code)));
     let parse_errors: Vec<&DiagnosticRecord> = diagnostics
         .iter()
         .filter(|d| {
@@ -68,7 +67,7 @@ pub(super) fn check_unit(
     let diagnostics_suppressed = before - diagnostics.len();
 
     let mut structural_failures = parsed.structural_failures;
-    let listed = allowlist.suppresses_diagnostics(&project.path, Some(&unit.name), None);
+    let listed = entry.is_some_and(|e| e.suppresses(None));
     structural_failures.extend(silent_error_nodes(
         parsed.error_nodes,
         first_parse_error,
@@ -166,13 +165,12 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
         DiagnosticStage::SyntaxAnalysis,
     ));
 
-    let reconstructed = root.text().to_string();
-    let roundtrip_failure = (reconstructed != unit.source).then(|| {
-        find_first_diff(&unit.source, &reconstructed)
+    let reconstructed = (root.text() != unit.source.as_str()).then(|| root.text().to_string());
+    let roundtrip_failure = reconstructed.as_deref().map(|text| {
+        find_first_diff(&unit.source, text)
             .map(|byte| format!("first diff at byte {byte}"))
             .unwrap_or_else(|| "content differs".to_string())
     });
-    let reconstructed = roundtrip_failure.is_some().then_some(reconstructed);
 
     let structural_failures = vlie_parser::structural::validate_cst(&root);
 

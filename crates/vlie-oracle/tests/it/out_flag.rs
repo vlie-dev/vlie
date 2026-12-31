@@ -7,67 +7,23 @@
 
 #![cfg(unix)]
 
+use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-/// The `vlie-oracle` binary under test. A nextest archive names it at run
-/// time, because it runs on another machine than the one that built it.
-fn oracle_bin() -> PathBuf {
-    std::env::var_os("NEXTEST_BIN_EXE_vlie-oracle")
-        .or_else(|| std::env::var_os("CARGO_BIN_EXE_vlie-oracle"))
-        .map_or_else(|| env!("CARGO_BIN_EXE_vlie-oracle").into(), PathBuf::from)
-}
+use crate::stand_in::{StandIn, oracle_bin, workspace_root};
 
-fn workspace_root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("the crate sits two levels under the workspace root")
-}
-
-fn script(path: &Path, body: &str) {
-    let parent = path.parent().expect("a script has a directory");
-    fs::create_dir_all(parent).expect("create the script's directory");
-    fs::write(path, format!("#!/bin/sh\n{body}\n")).expect("write the script");
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
-        .expect("make the script executable");
-}
-
-/// Runs the oracle in `mode` on `input` with the stand-in tools under `dir`.
+/// Runs the oracle in `mode` on `input` with tools that report nothing.
 fn run_oracle(dir: &Path, mode: &str, input: &Path, out: &Path) {
-    let reference = fs::read_to_string(workspace_root().join("tests/oracle/reference.toml"))
-        .expect("read the javac pin");
-    let version = reference
-        .lines()
-        .find_map(|line| line.strip_prefix("version = "))
-        .expect("the pin names a version")
-        .trim_matches('"');
-    let jdk = dir.join("jdk");
-    script(&jdk.join("bin/javac"), &format!("echo 'javac {version}'"));
-    script(&jdk.join("bin/java"), "echo VLIE_TYPES_COMPLETE");
-    let vlie = dir.join("vlie");
-    script(
-        &vlie,
-        r#"if [ -n "$VLIE_ORACLE_TYPE_RECORDS" ]; then printf '[]\n' > "$VLIE_ORACLE_TYPE_RECORDS"; fi; exit 0"#,
-    );
-
-    let mut command = Command::new(oracle_bin());
-    command.arg("oracle");
-    if !mode.is_empty() {
-        command.arg(mode);
-    }
-    let output = command
-        .arg("--java")
-        .arg(&jdk)
-        .arg("--vlie")
-        .arg(&vlie)
-        .arg("--out")
-        .arg(out)
-        .arg(input)
-        .output()
-        .expect("run the oracle");
+    let tools = StandIn {
+        dir,
+        java: "printf '%s\\t0\\t0\\tNOTE\\tvlie.verdict.parsed\\t1\\t-\\n' -",
+        vlie: "exit 0",
+    };
+    let mode = (!mode.is_empty()).then_some(OsStr::new(mode));
+    let args: Vec<&OsStr> = mode.into_iter().chain([input.as_os_str()]).collect();
+    let output = tools.run(&args, out);
     assert!(
         output.status.success(),
         "{}\n{}",
@@ -144,6 +100,7 @@ fn out_names_the_report_of_a_javac_examples_comparison() {
     let dir = tempfile::tempdir().unwrap();
     let examples = dir.path().join("examples");
     fs::create_dir_all(&examples).unwrap();
+    fs::write(examples.join("A.java"), "class A {}\n").unwrap();
     let out = dir.path().join("report.json");
 
     run_oracle(dir.path(), "--javac-examples", &examples, &out);

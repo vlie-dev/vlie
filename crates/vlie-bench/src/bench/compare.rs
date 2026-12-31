@@ -25,7 +25,7 @@ use anyhow::{Result, bail};
 use clap::Args;
 
 use super::probe;
-use super::record::{Conditions, Figure, Record, Stats, Unit};
+use super::record::{Conditions, Figure, ProjectRecord, Record, Stats, Unit};
 
 #[derive(Args)]
 pub(crate) struct CompareArgs {
@@ -126,6 +126,34 @@ fn compare(base: &Record, change: &Record) -> Vec<Row> {
 /// a run names only the counters it raised.
 fn highest_count(figure: Option<&Figure>) -> f64 {
     figure.and_then(Figure::measured).unwrap_or(0.0)
+}
+
+/// The timing and memory figures only one record has, as
+/// `project: figure (record)`, or `project (record)` when it lacks the whole
+/// project.
+fn unmatched(base: &Record, change: &Record) -> Vec<String> {
+    let mut out = Vec::new();
+    for (record, other, side) in [(base, change, "base"), (change, base, "change")] {
+        for project in &record.projects {
+            let Some(counterpart) = other.projects.iter().find(|p| p.name == project.name) else {
+                out.push(format!("{} ({side})", project.name));
+                continue;
+            };
+            for figure in &project.figures {
+                let measured = |p: &ProjectRecord| p.figure(&figure.name).is_some_and(has_stats);
+                let compared = matches!(figure.unit, Unit::Seconds | Unit::Bytes);
+                if compared && has_stats(figure) && !measured(counterpart) {
+                    out.push(format!("{}: {} ({side})", project.name, figure.name));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether a figure has a run to compare.
+fn has_stats(figure: &Figure) -> bool {
+    figure.stats().is_some()
 }
 
 /// Counted work that differs between the two records, as
@@ -231,6 +259,17 @@ pub(crate) fn run(args: &CompareArgs) -> Result<()> {
     print!("{}", conditions_note(&base.conditions, &change.conditions));
 
     let rows = compare(&base, &change);
+    let unmatched = unmatched(&base, &change);
+    if rows.is_empty() {
+        bail!(
+            "the records share no timing or memory figure to compare; measured in one alone: {}",
+            if unmatched.is_empty() {
+                "none".to_string()
+            } else {
+                unmatched.join(", ")
+            }
+        );
+    }
     println!();
     println!(
         "| project | figure | base | change | difference | threshold | verdict |\n\
@@ -238,6 +277,15 @@ pub(crate) fn run(args: &CompareArgs) -> Result<()> {
     );
     for row in &rows {
         println!("{}", row.render());
+    }
+
+    if !unmatched.is_empty() {
+        println!();
+        println!("Measured in one record alone, so not compared:");
+        println!();
+        for figure in &unmatched {
+            println!("- {figure}");
+        }
     }
 
     let counts = changed_counts(&base, &change);
@@ -283,7 +331,7 @@ pub(crate) fn run(args: &CompareArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bench::record::{Conditions, ProjectRecord};
+    use crate::bench::record::Conditions;
 
     fn stats(min: f64, spread: f64) -> Stats {
         Stats {
@@ -344,6 +392,36 @@ mod tests {
                 name: "vavr".to_string(),
                 figures,
             }],
+        }
+    }
+
+    /// Two records with nothing in common can't show that nothing regressed.
+    #[test]
+    fn records_that_share_no_figure_are_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let saved = |name: &str, project: &str, figure: &str| {
+            let mut record = record(
+                "4",
+                vec![Figure::new(figure, Unit::Seconds, vec![1.0, 1.1])],
+            );
+            record.label = name.to_string();
+            record.projects[0].name = project.to_string();
+            record.save(root.path()).unwrap().display().to_string()
+        };
+        let base = saved("base", "vavr", "total");
+        let compared = |change: String| {
+            run(&CompareArgs {
+                base: base.clone(),
+                change,
+            })
+        };
+        assert!(compared(saved("same", "vavr", "total")).is_ok());
+        for change in [
+            saved("project", "pmd", "total"),
+            saved("figure", "vavr", "other"),
+        ] {
+            let error = compared(change).unwrap_err();
+            assert!(error.to_string().contains("no timing or memory"), "{error}");
         }
     }
 
@@ -478,6 +556,34 @@ mod tests {
         assert_eq!(
             row(&[1.0]),
             "| vavr | wait | 1.000s (0.0%) | 0.500s (0.0%) | -50.0% | 5.0% |  |"
+        );
+    }
+
+    #[test]
+    fn a_figure_one_record_lacks_is_named_with_its_record() {
+        let total = Figure::new("total", Unit::Seconds, vec![1.0]);
+        let mut base = record(
+            "4",
+            vec![
+                total.clone(),
+                Figure::new("peak_rss", Unit::Bytes, vec![2.0]),
+                Figure::new("files", Unit::Count, vec![3.0]),
+            ],
+        );
+        let mut pmd = base.projects[0].clone();
+        pmd.name = "pmd".to_string();
+        let change = record(
+            "4",
+            vec![total, Figure::new("memos", Unit::Bytes, vec![4.0])],
+        );
+        base.projects.push(pmd);
+        assert_eq!(
+            unmatched(&base, &change),
+            [
+                "vavr: peak_rss (base)",
+                "pmd (base)",
+                "vavr: memos (change)"
+            ]
         );
     }
 

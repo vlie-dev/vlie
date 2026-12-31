@@ -13,10 +13,12 @@
 //! fetch of the one commit costs about what its archive did.
 //!
 //! The snapshot records the commit it was checked out at in
-//! [`REVISION_FILE`], written last. A directory whose record names another
-//! commit, or none, or that isn't a checkout, is replaced: it is a different
-//! revision, a checkout that was interrupted, or an archive an earlier harness
-//! extracted, and each would compare a baseline against the wrong build.
+//! [`REVISION_FILE`], written last. A directory whose record or whose `HEAD`
+//! names another commit, or none, or that isn't a checkout, is replaced: it is
+//! a different revision, a checkout that was interrupted, or an archive an
+//! earlier harness extracted, and each would compare a baseline against the
+//! wrong build. Git names each object by its hash and verifies what it
+//! fetches, so the pinned commit is the download's checksum.
 
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -24,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::projects::{Model, Project};
+use crate::corpus::download::git;
 
 /// Git sparse-checkout patterns (`--no-cone`) for `model`, or `None` when the
 /// whole repository is checked out. A Maven or Gradle project keeps everything
@@ -69,7 +72,8 @@ enum Snapshot {
     Current,
     /// Nothing yet.
     Missing,
-    /// Another commit, or a checkout that never finished.
+    /// Another commit, or a checkout that never finished. Holds the commit
+    /// recorded or checked out, when there is one.
     Stale(Option<String>),
     /// The pinned commit, checked out with other sparse paths.
     OtherPaths,
@@ -83,7 +87,10 @@ fn snapshot(dir: &Path, commit: &str, patterns: Option<&[String]>) -> Snapshot {
     }
     match fs::read_to_string(dir.join(REVISION_FILE)) {
         Ok(text) if text.trim() == commit && dir.join(".git").is_dir() => {
-            if patterns.is_none_or(|patterns| holds_patterns(dir, patterns)) {
+            let head = head(dir);
+            if head.as_deref() != Some(commit) {
+                Snapshot::Stale(head)
+            } else if patterns.is_none_or(|patterns| holds_patterns(dir, patterns)) {
                 Snapshot::Current
             } else {
                 Snapshot::OtherPaths
@@ -93,6 +100,18 @@ fn snapshot(dir: &Path, commit: &str, patterns: Option<&[String]>) -> Snapshot {
         Ok(text) => Snapshot::Stale(Some(text.trim().to_string())),
         Err(_) => Snapshot::Stale(None),
     }
+}
+
+/// The commit checked out in `dir`, read from its own repository and never
+/// from one around it.
+fn head(dir: &Path) -> Option<String> {
+    let output = Command::new("git")
+        .args(["--git-dir", ".git", "rev-parse", "--verify", "HEAD"])
+        .current_dir(dir)
+        .output()
+        .ok()?;
+    let commit = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (output.status.success() && !commit.is_empty()).then_some(commit)
 }
 
 /// Whether the sparse checkout in `dir` is of exactly `patterns`.
@@ -162,28 +181,17 @@ fn ensure_snapshot(dir: &Path, repository: &str, commit: &str, model: Model) -> 
         git(dir, &["fetch", "--quiet", "--depth", "1", "origin", commit])?;
     }
     git(dir, &["checkout", "--quiet", "--detach", "FETCH_HEAD"])?;
+    let found = head(dir);
+    if found.as_deref() != Some(commit) {
+        bail!(
+            "{repository} gave {} for the pinned commit {commit}",
+            found.as_deref().unwrap_or("no commit")
+        );
+    }
 
     // Last, so only a finished checkout claims the commit.
     fs::write(dir.join(REVISION_FILE), format!("{commit}\n"))?;
     println!("Checked out {repository} at {commit}");
-    Ok(())
-}
-
-/// Runs `git` with `args` in `dir`, failing with its error output.
-fn git(dir: &Path, args: &[&str]) -> Result<()> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .with_context(|| format!("running git {}", args.join(" ")))?;
-    if !output.status.success() {
-        bail!(
-            "git {} failed in {}: {}",
-            args.join(" "),
-            dir.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
     Ok(())
 }
 
@@ -212,10 +220,17 @@ mod tests {
             .path()
             .join("tests/.cache/check-corpus")
             .join(project.name);
-        fs::create_dir_all(dir.join(".git")).unwrap();
-        fs::write(dir.join(REVISION_FILE), project.commit).unwrap();
+        checkout_at(&dir, project.commit);
         assert_eq!(cache_dir(root.path(), project), dir);
         assert_eq!(ensure_downloaded(root.path(), project).unwrap(), dir);
+    }
+
+    /// Makes `dir` an empty repository with `commit` checked out and recorded.
+    fn checkout_at(dir: &Path, commit: &str) {
+        fs::create_dir_all(dir).unwrap();
+        git(dir, &["init", "-q"]);
+        fs::write(dir.join(".git/HEAD"), format!("{commit}\n")).unwrap();
+        fs::write(dir.join(REVISION_FILE), format!("{commit}\n")).unwrap();
     }
 
     const COMMIT: &str = "a4d93f4f85517f90e632b795486d7102e933d7ff";
@@ -223,8 +238,7 @@ mod tests {
     #[test]
     fn a_checkout_recording_the_pinned_commit_is_current() {
         let dir = tempfile::tempdir().unwrap();
-        fs::create_dir(dir.path().join(".git")).unwrap();
-        fs::write(dir.path().join(REVISION_FILE), format!("{COMMIT}\n")).unwrap();
+        checkout_at(dir.path(), COMMIT);
         assert_eq!(snapshot(dir.path(), COMMIT, None), Snapshot::Current);
     }
 
@@ -480,5 +494,80 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("pom.xml"), "<project/>").unwrap();
         assert_eq!(snapshot(dir.path(), COMMIT, None), Snapshot::Stale(None));
+    }
+
+    /// REQ-9711: the commit a checkout holds decides, not only the record
+    /// beside it, so one that was moved to another commit is replaced.
+    #[test]
+    fn a_checkout_moved_off_its_commit_is_replaced() {
+        let (upstream, commit) = commit_repo(&["A.java"]);
+        let cache = tempfile::tempdir().unwrap();
+        let dir = cache.path().join("project");
+        let repository = format!("file://{}", upstream.path().display());
+        ensure_snapshot(&dir, &repository, &commit, Model::Sync).unwrap();
+        let identity = [
+            "-c",
+            "user.name=corpus",
+            "-c",
+            "user.email=corpus@example.org",
+            "-c",
+            "commit.gpgsign=false",
+        ];
+        let empty = ["commit", "-q", "--allow-empty", "-m", "moved"];
+        git(&dir, &[&identity[..], &empty[..]].concat());
+        assert_ne!(git(&dir, &["rev-parse", "HEAD"]), commit);
+
+        ensure_snapshot(&dir, &repository, &commit, Model::Sync).unwrap();
+        assert_eq!(git(&dir, &["rev-parse", "HEAD"]), commit);
+    }
+
+    /// The files below `dir` with their content.
+    fn contents(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        walkdir::WalkDir::new(dir)
+            .into_iter()
+            .map(Result::unwrap)
+            .filter(|entry| entry.file_type().is_file())
+            .map(|entry| (entry.path().to_owned(), fs::read(entry.path()).unwrap()))
+            .collect()
+    }
+
+    /// REQ-9711: Git points its hooks at the caller's repository through the
+    /// environment. A checkout prepared there goes into the cache and leaves
+    /// that repository alone. The test runs itself again as the child that
+    /// has the variable, so no other test sees it.
+    #[test]
+    fn a_checkout_leaves_the_repository_of_a_calling_hook_alone() {
+        const TARGET: &str = "VLIE_CORPUS_TEST_CHECKOUT";
+        if let Some(target) = std::env::var_os(TARGET) {
+            let target = target.into_string().unwrap();
+            let mut parts = target.split('\n');
+            let mut next = || parts.next().unwrap();
+            let (dir, repository, commit) = (next(), next(), next());
+            ensure_snapshot(Path::new(dir), repository, commit, Model::Sync).unwrap();
+            return;
+        }
+        let (upstream, commit) = commit_repo(&["A.java"]);
+        let (caller, _) = commit_repo(&["Caller.java"]);
+        let before = contents(caller.path());
+        let cache = tempfile::tempdir().unwrap();
+        let dir = cache.path().join("project");
+        let repository = format!("file://{}", upstream.path().display());
+
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "check_corpus::download::tests::a_checkout_leaves_the_repository_of_a_calling_hook_alone",
+            ])
+            .env(TARGET, format!("{}\n{repository}\n{commit}", dir.display()))
+            .env("GIT_DIR", caller.path().join(".git"))
+            .output()
+            .unwrap();
+
+        assert!(
+            contents(caller.path()) == before,
+            "the caller's repository changed"
+        );
+        assert!(child.status.success(), "{child:?}");
+        assert_eq!(head(&dir).as_deref(), Some(commit.as_str()));
     }
 }

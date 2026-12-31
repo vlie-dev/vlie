@@ -9,6 +9,9 @@
 //! superseded is no longer in force, so it states nothing. The test fails,
 //! naming each code, when no requirement in force names a Java code whose
 //! descriptor makes it an error by default, other than Vlie's own failures.
+//!
+//! A second test reads the front matter of every specification, which links
+//! the specification to the requirements it states.
 
 #![expect(
     clippy::unwrap_used,
@@ -20,11 +23,13 @@ use std::collections::BTreeSet;
 use vlie_common::{Counterpart, DiagnosticKind, Severity};
 use vlie_gold::layer::workspace_root;
 
+use crate::markdown::java_codes;
+
 /// Every code each requirement in force names in its body.
 ///
 /// Requirements live in grouped topic files under `project/requirements/<topic>.md`
 /// (`artifact: requirements`), where each requirement is a `## REQ-NNNN` section
-/// carrying `- status: ...` lines, or as individual `REQ-*.md` files.
+/// carrying `- status: ...` lines.
 fn codes_stated() -> BTreeSet<String> {
     let dir = workspace_root().join("project/requirements");
     let mut stated = BTreeSet::new();
@@ -39,25 +44,49 @@ fn codes_stated() -> BTreeSet<String> {
         }
         let text = std::fs::read_to_string(&path).unwrap();
         let (front, body) = split_front_matter(&text);
-        if front.lines().any(|l| l.trim() == "artifact: requirements") {
-            for section in split_requirement_sections(body) {
-                let in_force = !section
-                    .lines()
-                    .any(|l| matches!(l.trim(), "- status: withdrawn" | "- status: superseded"));
-                if in_force {
-                    stated.extend(java_codes(section));
-                }
-            }
-        } else if name.starts_with("REQ-") {
-            let in_force = !front
+        assert!(
+            front.lines().any(|l| l.trim() == "artifact: requirements"),
+            "{} isn't a requirements file",
+            path.display()
+        );
+        for section in split_requirement_sections(body) {
+            let in_force = !section
                 .lines()
-                .any(|l| matches!(l.trim(), "status: withdrawn" | "status: superseded"));
+                .any(|l| matches!(l.trim(), "- status: withdrawn" | "- status: superseded"));
             if in_force {
-                stated.extend(java_codes(body));
+                stated.extend(java_codes(section).map(|(_, code)| code.to_owned()));
             }
         }
     }
     stated
+}
+
+/// The `REQ-NNNN` numbers `text` names.
+fn requirement_ids(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .filter(|word| word.starts_with("REQ-"))
+}
+
+/// Why the specification `text` in the file `name` has no usable front matter:
+/// it names another specification, or a requirement that isn't `known`.
+fn specification_problems(name: &str, text: &str, known: &BTreeSet<String>) -> Vec<String> {
+    let (front, _) = split_front_matter(text);
+    let mut problems = Vec::new();
+    let id = name.get(..8).unwrap_or(name);
+    for line in [format!("id: {id}"), "artifact: spec".to_owned()] {
+        if !front.lines().any(|l| l == line) {
+            problems.push(format!("{name}: no `{line}` line in its front matter"));
+        }
+    }
+    if !front.lines().any(|l| l.starts_with("states:")) {
+        problems.push(format!("{name}: its front matter states no requirement"));
+    }
+    for stated in requirement_ids(front) {
+        if !known.contains(stated) {
+            problems.push(format!("{name}: states {stated}, which no file declares"));
+        }
+    }
+    problems
 }
 
 /// Splits a grouped requirements document body into individual `## REQ-...` sections.
@@ -92,25 +121,6 @@ fn split_front_matter(text: &str) -> (&str, &str) {
     }
 }
 
-/// The Java codes, `J` and five digits, that `text` names as whole words.
-fn java_codes(text: &str) -> Vec<String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::new();
-    for (i, _) in text.match_indices('J') {
-        let code = &bytes[i..];
-        if code.len() < 6 || !code[1..6].iter().all(u8::is_ascii_digit) {
-            continue;
-        }
-        let before = i.checked_sub(1).map(|b| bytes[b]);
-        let after = bytes.get(i + 6).copied();
-        let word = |c: Option<u8>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_');
-        if !word(before) && !word(after) {
-            out.push(text[i..i + 6].to_string());
-        }
-    }
-    out
-}
-
 #[test]
 fn every_java_error_code_has_a_requirement() {
     let stated = codes_stated();
@@ -131,10 +141,46 @@ fn every_java_error_code_has_a_requirement() {
     );
 }
 
+/// Each Markdown file of the directory `dir` below the workspace root, by
+/// name, with its text.
+fn markdown_files(dir: &str) -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(workspace_root().join(dir)).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "md") {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            files.push((name, std::fs::read_to_string(&path).unwrap()));
+        }
+    }
+    assert!(!files.is_empty(), "{dir} holds no Markdown file");
+    files
+}
+
 #[test]
-fn a_code_is_read_as_a_whole_word() {
-    assert_eq!(
-        java_codes("J05014 fires, as `J01001`; J123456 and XJ05014 don't."),
-        ["J05014", "J01001"]
-    );
+fn every_specification_states_its_requirements_in_its_front_matter() {
+    let known: BTreeSet<String> = markdown_files("project/requirements")
+        .iter()
+        .flat_map(|(_, text)| text.lines())
+        .filter_map(|line| line.strip_prefix("## "))
+        .flat_map(requirement_ids)
+        .map(str::to_owned)
+        .collect();
+    let problems: Vec<String> = markdown_files("project/specs")
+        .iter()
+        .flat_map(|(name, text)| specification_problems(name, text, &known))
+        .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Front matter wrapped as prose has no delimiter line, so nothing in it is
+/// read.
+#[test]
+fn front_matter_that_cannot_be_read_is_a_problem() {
+    let known = BTreeSet::from(["REQ-0001".to_owned()]);
+    let problems = |text: &str| specification_problems("SPC-0001-a.md", text, &known).len();
+    let whole = "---\nid: SPC-0001\nartifact: spec\nstates: [REQ-0001]\n---\n\n# A\n";
+    assert_eq!(problems(whole), 0);
+    assert_eq!(problems(&whole.replace("0001]", "0002]")), 1);
+    assert_eq!(problems(&whole.replace("SPC-0001", "SPC-0002")), 1);
+    assert_eq!(problems(&whole.replace('\n', " ")), 3);
 }

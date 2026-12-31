@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 
 use super::REPORT_SCHEMA_VERSION;
+use super::javac::JavacOutcome;
 
 /// The fields of a written `corpus-report.json` that report comparison reads.
 ///
@@ -35,7 +36,13 @@ pub(crate) struct StoredProject {
     pub(crate) hir_panics: Vec<StoredPanic>,
     pub(crate) hir_unexpected_missing: u32,
     pub(crate) hir_arena_violations: u32,
+    pub(crate) javac: Option<StoredJavac>,
     pub(crate) skipped_reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct StoredJavac {
+    pub(crate) outcome: JavacOutcome,
 }
 
 #[derive(Debug, Deserialize)]
@@ -52,8 +59,9 @@ pub(crate) struct StoredPanic {
 }
 
 impl StoredReport {
-    /// Parses a report, rejecting malformed JSON, missing fields, and any
-    /// `schema_version` other than the one `corpus check` writes.
+    /// Parses a report, rejecting malformed JSON, missing fields, any
+    /// `schema_version` other than the one `corpus check` writes, and a report
+    /// without a project, which `corpus check` never writes.
     pub(crate) fn parse(raw: &str) -> Result<Self> {
         let report: Self = serde_json::from_str(raw).context("malformed corpus report JSON")?;
         if report.schema_version != REPORT_SCHEMA_VERSION {
@@ -61,6 +69,9 @@ impl StoredReport {
                 "unsupported corpus report schema_version {} (expected {REPORT_SCHEMA_VERSION})",
                 report.schema_version
             );
+        }
+        if report.projects.is_empty() {
+            anyhow::bail!("the report covers no project");
         }
         Ok(report)
     }
@@ -83,6 +94,13 @@ mod tests {
         let raw = r#"{"schema_version":99,"totals":{"read_errors":0,"panics":0,"failed_units":0,"hir_unexpected_missing":0,"hir_arena_violations":0},"projects":[]}"#;
         let err = StoredReport::parse(raw).unwrap_err().to_string();
         assert!(err.contains("schema_version 99"), "{err}");
+    }
+
+    #[test]
+    fn rejects_a_report_that_covers_no_project() {
+        let raw = r#"{"schema_version":4,"totals":{"read_errors":0,"panics":0,"failed_units":0,"hir_unexpected_missing":0,"hir_arena_violations":0},"projects":[]}"#;
+        let err = StoredReport::parse(raw).unwrap_err().to_string();
+        assert!(err.contains("no project"), "{err}");
     }
 
     #[test]

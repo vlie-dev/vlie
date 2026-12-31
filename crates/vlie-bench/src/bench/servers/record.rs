@@ -15,6 +15,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::catalog;
 use super::outcome::Tally;
 use super::stats::{Distribution, Tail};
 use crate::bench::record::{Conditions, Stats, Unit};
@@ -29,7 +30,7 @@ pub(crate) struct ComparisonConditions {
     pub heap: String,
     /// The garbage collector of every JVM-hosted server.
     pub collector: String,
-    /// `dropped` or `not dropped`: the page cache before each cold run.
+    /// What the page cache held when each session started (REQ-3936).
     pub page_cache: String,
     /// The network state the timed runs started with.
     pub network: String,
@@ -51,6 +52,9 @@ pub(crate) struct ServerConditions {
     /// `self` when it imports the build at startup, `model` when it reads a
     /// model prepared before the run (REQ-3939).
     pub import: String,
+    /// What it keeps between two sessions, and so what a cold and a warm
+    /// figure of it start from (REQ-3937).
+    pub persisted_state: String,
 }
 
 /// How a scenario's figure is summarized.
@@ -109,6 +113,9 @@ pub(crate) struct ComparisonRecord {
     pub comparison: ComparisonConditions,
     pub servers: Vec<ServerConditions>,
     pub projects: Vec<ProjectResult>,
+    /// Each server or project the run was asked for and couldn't measure,
+    /// with the reason.
+    pub skipped: Vec<String>,
 }
 
 impl ComparisonRecord {
@@ -140,9 +147,12 @@ impl ComparisonRecord {
         for server in &self.servers {
             let _ = writeln!(
                 out,
-                "server {} = {} {} (imports: {})",
-                server.id, server.name, server.version, server.import
+                "server {} = {} {} (imports: {}; {})",
+                server.id, server.name, server.version, server.import, server.persisted_state
             );
+        }
+        for skipped in &self.skipped {
+            let _ = writeln!(out, "not measured: {skipped}");
         }
         for project in &self.projects {
             let _ = writeln!(out);
@@ -157,17 +167,21 @@ impl ComparisonRecord {
 
 /// One report line per scenario and server, scenarios in catalog order.
 fn project_lines(project: &ProjectResult) -> Vec<String> {
-    let mut by_scenario: BTreeMap<(String, String), Vec<(&str, &ScenarioResult)>> = BTreeMap::new();
+    let mut by_scenario: BTreeMap<_, Vec<(&str, &ScenarioResult)>> = BTreeMap::new();
     for server in &project.servers {
         for scenario in &server.scenarios {
             by_scenario
-                .entry((scenario.id.clone(), scenario.figure.clone()))
+                .entry((
+                    catalog::order(&scenario.id),
+                    scenario.id.as_str(),
+                    scenario.figure.as_str(),
+                ))
                 .or_default()
                 .push((server.server.as_str(), scenario));
         }
     }
     let mut lines = Vec::new();
-    for ((id, figure), rows) in by_scenario {
+    for ((_, id, figure), rows) in by_scenario {
         let events = rows
             .first()
             .map(|(_, s)| format!("{} -> {}", s.start, s.stop))
@@ -303,7 +317,39 @@ mod tests {
                 .contains("E1 completion after a dot (request first byte -> response first byte)")
         );
         assert!(report.contains("[build not imported]"));
+        assert!(report.contains("not measured: jdtls: no installation"));
+        assert!(report.contains("(imports: self; keeps nothing between sessions)"));
         assert!(report.contains("passed 1/2, timeout 1"));
+    }
+
+    /// `E10` sorts before `E2` as text, and the catalog lists it after.
+    #[test]
+    fn the_report_lists_scenarios_in_catalog_order() {
+        let row = |id: &str, figure: &str| ScenarioResult {
+            id: id.to_string(),
+            figure: figure.to_string(),
+            ..scenario(Kind::PerRun, vec![vec![1.0]])
+        };
+        let project = ProjectResult {
+            project: "guava".to_string(),
+            servers: vec![ServerResult {
+                server: "vlie".to_string(),
+                imported: true,
+                scenarios: vec![
+                    row("E10", "b"),
+                    row("E2", "z"),
+                    row("E2", "a"),
+                    row("A1", "c"),
+                ],
+            }],
+        };
+        let lines = project_lines(&project);
+        let titles: Vec<&str> = lines
+            .iter()
+            .filter(|l| !l.starts_with(' '))
+            .filter_map(|l| l.split(" (").next())
+            .collect();
+        assert_eq!(titles, ["A1 c", "E2 a", "E2 z", "E10 b"]);
     }
 
     fn sample_record() -> ComparisonRecord {
@@ -314,12 +360,20 @@ mod tests {
                 jdk: "Temurin 25".to_string(),
                 heap: "8g".to_string(),
                 collector: "-XX:+UseG1GC".to_string(),
-                page_cache: "not dropped".to_string(),
+                page_cache: "warmed".to_string(),
                 network: "offline".to_string(),
                 position_rule: "first, last, even".to_string(),
                 runs: 2,
             },
-            servers: Vec::new(),
+            servers: vec![ServerConditions {
+                id: "java-language-server".to_string(),
+                name: "java-language-server".to_string(),
+                version: "1".to_string(),
+                settings: Value::Null,
+                import: "self".to_string(),
+                persisted_state: "keeps nothing between sessions".to_string(),
+            }],
+            skipped: vec!["jdtls: no installation".to_string()],
             projects: vec![ProjectResult {
                 project: "guava".to_string(),
                 servers: vec![ServerResult {

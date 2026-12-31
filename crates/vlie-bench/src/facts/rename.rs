@@ -4,13 +4,11 @@
 //! What a rename expects (REQ-3998): the edit SPC-0360 requires of the
 //! server, not only the references javac bound to one symbol.
 
-use std::collections::BTreeMap;
-
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Facts;
-use super::positions::{Candidate, Category, Expected, Location, Site, TYPE_KINDS};
-use super::schema::{Decl, Ref};
+use super::positions::{Category, Location, RefIndex, Site, TYPE_KINDS, taken};
+use super::schema::Decl;
 
 /// The project's methods tied by overriding, as SPC-0360 renames them
 /// together.
@@ -19,7 +17,8 @@ struct Families<'a> {
     methods: FxHashMap<&'a str, &'a Decl>,
     /// The methods each overrides or is overridden by, in the project.
     linked: FxHashMap<&'a str, Vec<&'a str>>,
-    /// The methods that override a JDK or library method.
+    /// The methods whose family has one that overrides a JDK or library
+    /// method, which SPC-0360 refuses to rename.
     library: FxHashSet<&'a str>,
 }
 
@@ -30,6 +29,7 @@ impl<'a> Families<'a> {
             linked: FxHashMap::default(),
             library: FxHashSet::default(),
         };
+        let mut work: Vec<&str> = Vec::new();
         for d in decls.iter().filter(|d| d.kind == "method") {
             families.methods.insert(d.sym.as_str(), d);
             for o in &d.overridden {
@@ -37,16 +37,25 @@ impl<'a> Families<'a> {
                     families.linked.entry(&d.sym).or_default().push(&o.sym);
                     families.linked.entry(&o.sym).or_default().push(&d.sym);
                 } else {
-                    families.library.insert(&d.sym);
+                    work.push(&d.sym);
                 }
+            }
+        }
+        while let Some(at) = work.pop() {
+            if families.library.insert(at) {
+                work.extend(families.linked.get(at).into_iter().flatten());
             }
         }
         families
     }
 
-    /// The declarations of the family of `sym`, or `None` when one of them
-    /// overrides a library method, which SPC-0360 refuses to rename.
-    fn of(&self, sym: &'a str) -> Option<Vec<&'a Decl>> {
+    /// Whether SPC-0360 refuses to rename `decl`.
+    fn refuse(&self, decl: &Decl) -> bool {
+        decl.kind == "method" && self.library.contains(decl.sym.as_str())
+    }
+
+    /// The declarations of the family of `sym`.
+    fn of(&self, sym: &'a str) -> Vec<&'a Decl> {
         let mut seen = FxHashSet::default();
         let mut work = vec![sym];
         let mut found = Vec::new();
@@ -54,15 +63,12 @@ impl<'a> Families<'a> {
             if !seen.insert(at) {
                 continue;
             }
-            if self.library.contains(at) {
-                return None;
-            }
             if let Some(decl) = self.methods.get(at) {
                 found.push(*decl);
             }
             work.extend(self.linked.get(at).into_iter().flatten().copied());
         }
-        Some(found)
+        found
     }
 }
 
@@ -73,41 +79,26 @@ impl Facts {
     /// a library method, and a type's imports and constructors beside its
     /// references.
     pub(crate) fn rename_positions(&self, category: Category, count: usize) -> Vec<Site> {
-        let declared: BTreeMap<Location, &Decl> = self
-            .decls
-            .iter()
-            .map(|d| (self.location(&d.file, d.name_range), d))
-            .collect();
         let families = Families::new(&self.decls);
         let refs = self.ref_index();
-        let candidates: Vec<Candidate> = self
-            .candidates(category)
+        let mut candidates = self.candidates(category);
+        candidates.retain(|c| !c.answer.declaration().is_some_and(|d| families.refuse(d)));
+        taken(candidates, count)
             .into_iter()
-            .filter_map(|(file, at, expected)| {
-                let Expected::Target(mut target) = expected else {
-                    return Some((file, at, expected));
-                };
-                let decl = target.location.as_ref().and_then(|l| declared.get(l));
-                if let Some(decl) = decl {
-                    target.occurrences = self.renamed(decl, &families, &refs)?;
-                }
-                Some((file, at, Expected::Target(target)))
-            })
-            .collect();
-        self.sites(candidates, count)
+            .map(|candidate| self.site(candidate, |decl| self.renamed(decl, &families, &refs)))
+            .collect()
     }
 
-    /// Every range a rename of `decl` changes, or `None` when SPC-0360
-    /// refuses it.
+    /// Every range a rename of `decl` changes.
     fn renamed<'a>(
         &'a self,
         decl: &'a Decl,
         families: &Families<'a>,
-        refs: &FxHashMap<(&'a str, &'a str), Vec<&'a Ref>>,
-    ) -> Option<Vec<Location>> {
+        refs: &RefIndex<'a>,
+    ) -> Vec<Location> {
         let mut out = if decl.kind == "method" {
-            let family = families.of(&decl.sym)?;
-            family
+            families
+                .of(&decl.sym)
                 .iter()
                 .flat_map(|d| self.occurrences(d, refs))
                 .collect()
@@ -131,7 +122,7 @@ impl Facts {
         }
         out.sort();
         out.dedup();
-        Some(out)
+        out
     }
 }
 

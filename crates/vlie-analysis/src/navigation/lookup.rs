@@ -262,7 +262,9 @@ pub fn constructor_keyword(token: &SyntaxToken) -> bool {
         })
 }
 
-/// The local variable or parameter whose own name `token` is.
+/// The local variable or parameter whose own name `token` is. A record
+/// component is declared by its record, not by the compact constructor that
+/// takes it as a parameter.
 fn local_declared_here<'db>(
     db: &'db dyn Db,
     file: SourceFile,
@@ -279,7 +281,9 @@ fn local_declared_here<'db>(
             body.source_map
                 .binding_name_ranges_at(body_base)
                 .find(|(binding, name)| {
-                    name.contains_range(range) && names(token, &body.body.bindings[*binding].name)
+                    !body.source_map.is_record_component(*binding)
+                        && name.contains_range(range)
+                        && names(token, &body.body.bindings[*binding].name)
                 })
         {
             return Some(DefKind::Local {
@@ -290,6 +294,7 @@ fn local_declared_here<'db>(
         for (binding, ptr) in body.source_map.binding_source_entries() {
             let Some(ptr) = ptr else { continue };
             if !ptr.file_range(body_base).contains_range(range)
+                || body.source_map.is_record_component(binding)
                 || !names(token, &body.body.bindings[binding].name)
             {
                 continue;

@@ -230,6 +230,26 @@ mod tests {
         );
     }
 
+    /// REQ-9708: a committed baseline belongs to a project of the catalog and
+    /// loads, so none is left that no run compares with.
+    #[test]
+    fn every_committed_baseline_is_a_projects_and_loads() {
+        let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
+            .unwrap_or_else(|_| env!("CARGO_MANIFEST_DIR").to_owned());
+        let root = Path::new(&manifest_dir).join("../..");
+        let mut count = 0;
+        for entry in std::fs::read_dir(root.join("tests/check-corpus")).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert!(
+                super::super::projects::all().any(|p| p.name == name),
+                "{name} has a baseline and is no corpus project"
+            );
+            load_baseline(&baseline_path(&root, &name)).unwrap();
+            count += 1;
+        }
+        assert!(count > 0);
+    }
+
     #[test]
     fn baseline_path_accepts_an_explicit_root() {
         let root = tempfile::tempdir().unwrap();

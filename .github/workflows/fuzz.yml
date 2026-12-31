@@ -1,5 +1,6 @@
-# Fuzzes the lexers, the parsers, the class-file reader, the analysis pipeline
-# and the extension manifest parser, one target a job for an hour (REQ-8935).
+# Fuzzes the lexers, the parsers, the analysis pipeline and the readers of
+# class files, archives, Kotlin metadata, Starlark files, configuration files
+# and extension manifests, one target a job for an hour (REQ-8935).
 # `nightly.yml` calls it; it never runs on a pull request and blocks no merge.
 #
 # Each target starts from the checked-in seeds and from the corpus that the
@@ -42,6 +43,10 @@ jobs:
           - target: java_parser
           - target: kotlin_parser
           - target: class_reader
+          - target: kotlin_library
+          - target: archive_reader
+          - target: starlark_source
+          - target: project_files
           - target: full_pipeline
             # The sanitizer and the loaded corpus of this target take most of
             # the 2,048 MB that the others get.

@@ -38,6 +38,49 @@ fn load(host: &mut WasmHost, id: &str, wat: &str) -> Result<(), LoadError> {
     })
 }
 
+/// A repository ships the binary of a pack, so any bytes at all are admitted
+/// or refused: the inspection before the engine reads them never panics.
+#[test]
+fn a_damaged_component_is_admitted_or_refused() {
+    // A linear congruential generator, seeded so that a failure repeats.
+    let mut state = 1430_u64;
+    let mut random = |below: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 33).unwrap() % below
+    };
+    let nested = "(component $outer
+        (component $inner (component $leaf) (export \"leaf\" (component $leaf)))
+        (instance $a (instantiate $inner))
+        (alias export $a \"leaf\" (component $again))
+        (component $sibling (alias outer $outer $inner (component $up))
+            (instance (instantiate $up)))
+        (instance $b (instantiate $again)) (instance (instantiate $sibling))
+        (export \"b\" (instance $b)))";
+    for wat in [REPEAT, LOOP, GROW, CANCEL, TRAP, nested] {
+        let whole = wat::parse_str(wat).unwrap();
+        assert!(admission::check(&whole).is_ok(), "{wat}");
+        for _ in 0..2000 {
+            let mut bytes = whole.clone();
+            for _ in 0..=random(4) {
+                let at = random(bytes.len());
+                match random(4) {
+                    0 => bytes[at] = u8::try_from(random(256)).unwrap(),
+                    1 => bytes[at] = [0, 1, 0x7F, 0x80, 0xFF][random(5)],
+                    2 => bytes.truncate(at + 1),
+                    _ => {
+                        let end = bytes.len().min(at + 1 + random(32));
+                        let copy = bytes[at..end].to_vec();
+                        bytes.splice(at..at, copy);
+                    }
+                }
+            }
+            let _ = admission::check(&bytes);
+        }
+    }
+}
+
 #[test]
 fn engine_settings_are_deterministic() {
     let engine = engine().unwrap();

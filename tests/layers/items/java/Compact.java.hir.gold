@@ -5,7 +5,13 @@ record Compact(int... xs) {
 
 ## HIR (Compact.Compact)
 Body {
-  params: []
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "xs" @Some(CstPtr { range: 15..24, kind: RECORD_COMPONENT })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 15..24, kind: RECORD_COMPONENT })
+  ]
   stmts: [
     Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @None
   ]
@@ -19,7 +25,7 @@ Body {
 ## Scopes (Compact.Compact)
 Scopes {
   root: Idx::<ScopeData<'_>>(0)
-  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
   Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
 }
 

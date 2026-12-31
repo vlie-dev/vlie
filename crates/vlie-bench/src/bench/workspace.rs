@@ -17,10 +17,11 @@
 //! copies repeat each other's packages, so cross-module name resolution is
 //! less varied than in a real monorepo, which ADR-0435 accepts.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 use vlie_project::sync::{PROJECT_CONFIG_VERSION, SourceRootConfig};
 use vlie_project::{ClasspathItem, ModuleConfig, ProjectConfig};
@@ -92,13 +93,37 @@ pub(crate) fn run(args: &WorkspaceBenchArgs) -> Result<()> {
 struct Template {
     name: String,
     config: ProjectConfig,
-    files: usize,
+    /// The files under each source root of each module, in the model's order.
+    files: Vec<Vec<Vec<PathBuf>>>,
+}
+
+impl Template {
+    /// The number of files one copy of the project links.
+    fn file_count(&self) -> usize {
+        self.files.iter().flatten().map(Vec::len).sum()
+    }
 }
 
 /// Link `target` source files under `out` and write the combined project model.
+///
+/// # Errors
+///
+/// Returns `Err` when `out` already holds files: an assembly cut short leaves
+/// links there that no model describes, and its leftovers would be measured.
 fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
+    let occupied = match std::fs::read_dir(out) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(error) if error.kind() == ErrorKind::NotFound => false,
+        Err(error) => return Err(error).with_context(|| format!("reading {}", out.display())),
+    };
+    ensure!(
+        !occupied,
+        "{} holds files and no .vlie/project.json, as an interrupted assembly leaves them; \
+         remove it or pass another --out",
+        out.display()
+    );
     let templates = templates(corpus)?;
-    let per_copy: usize = templates.iter().map(|t| t.files).sum();
+    let per_copy: usize = templates.iter().map(Template::file_count).sum();
     if per_copy == 0 {
         bail!(
             "no synced corpus sources under {}; run `mise run corpus-prepare` first",
@@ -132,21 +157,26 @@ fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
     }
 
     let mut files = 0;
-    let mut copy = 0;
+    let mut round = 0;
     while files < target {
         for (template, &offset) in templates.iter().zip(&pool_offsets) {
             if files == target {
                 break;
             }
-            let prefix = format!("c{copy}/{}", template.name);
-            for module in &template.config.modules {
-                let (module, linked) =
-                    copy_module(module, &out.join(&prefix), &prefix, offset, target - files)?;
+            let prefix = format!("c{round}/{}", template.name);
+            for (module, sources) in template.config.modules.iter().zip(&template.files) {
+                let placement = Placement {
+                    dest: &out.join(&prefix),
+                    prefix: &prefix,
+                    pool_offset: offset,
+                    limit: target - files,
+                };
+                let (module, linked) = copy_module(module, sources, &placement)?;
                 files += linked;
                 combined.modules.push(module);
             }
         }
-        copy += 1;
+        round += 1;
     }
 
     vlie_project::write_project_config(out, &combined)
@@ -181,10 +211,11 @@ fn templates(corpus: &Path) -> Result<Vec<Template>> {
                 *path = dir.join(&*path).to_string_lossy().into_owned();
             }
         }
-        let mut files = 0usize;
-        for root in config.modules.iter().flat_map(|m| &m.source_roots) {
-            files += root_files(root)?.len();
-        }
+        let files = config
+            .modules
+            .iter()
+            .map(|module| module.source_roots.iter().map(root_files).collect())
+            .collect::<Result<_>>()?;
         let name = dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -199,74 +230,89 @@ fn templates(corpus: &Path) -> Result<Vec<Template>> {
     Ok(templates)
 }
 
-/// The `.java` and `.kt` files under a configured source root. An absent root
-/// (such as a Maven module's default `src/test/java` when no tests exist)
-/// contributes zero files; any other traversal error is propagated.
+/// The `.java` and `.kt` files under a configured source root, none under one
+/// that states no language. An absent root (such as a Maven module's default
+/// `src/test/java` when no tests exist) contributes zero files; any other
+/// traversal error is propagated.
 fn root_files(root: &SourceRootConfig) -> Result<Vec<PathBuf>> {
     let path = Path::new(&root.path);
     let mut files = Vec::new();
-    for _ in root.language.iter() {
-        for entry in walkdir::WalkDir::new(path).sort_by_file_name() {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error)
-                    if error.depth() == 0
-                        && error
-                            .io_error()
-                            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
-                {
-                    return Ok(Vec::new());
-                }
-                Err(error) => {
-                    return Err(error).with_context(|| format!("listing {}", path.display()));
-                }
-            };
-            if !entry.file_type().is_file()
-                || !entry
-                    .path()
-                    .extension()
-                    .is_some_and(|x| x == "java" || x == "kt")
+    if root.language.is_none() {
+        return Ok(files);
+    }
+    for entry in walkdir::WalkDir::new(path).sort_by_file_name() {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error)
+                if error.depth() == 0
+                    && error
+                        .io_error()
+                        .is_some_and(|io| io.kind() == ErrorKind::NotFound) =>
             {
-                continue;
+                return Ok(files);
             }
-            if entry
+            Err(error) => {
+                return Err(error).with_context(|| format!("listing {}", path.display()));
+            }
+        };
+        if !entry.file_type().is_file()
+            || !entry
                 .path()
-                .strip_prefix(path)
-                .is_ok_and(|relative| !root.excludes_path(relative))
-            {
-                files.push(entry.into_path());
-            }
+                .extension()
+                .is_some_and(|x| x == "java" || x == "kt")
+        {
+            continue;
+        }
+        if entry
+            .path()
+            .strip_prefix(path)
+            .is_ok_and(|relative| !root.excludes_path(relative))
+        {
+            files.push(entry.into_path());
         }
     }
     Ok(files)
 }
 
-/// `module` with its source roots linked under `dest` and its ids prefixed,
-/// and the number of files linked.
+/// Where one copy of a project goes and how its model changes.
+struct Placement<'a> {
+    /// The directory the project's modules are linked under.
+    dest: &'a Path,
+    /// What each module id is prefixed with.
+    prefix: &'a str,
+    /// Where the project's jar pool starts in the combined one.
+    pool_offset: usize,
+    /// The most files to link.
+    limit: usize,
+}
+
+/// `module` with `sources`, the files under each of its source roots, linked
+/// as `placement` says and its ids prefixed, and the number of files linked.
 fn copy_module(
     module: &ModuleConfig,
-    dest: &Path,
-    prefix: &str,
-    pool_offset: usize,
-    limit: usize,
+    sources: &[Vec<PathBuf>],
+    placement: &Placement<'_>,
 ) -> Result<(ModuleConfig, usize)> {
+    let &Placement {
+        dest,
+        prefix,
+        pool_offset,
+        limit,
+    } = placement;
     let module_dir = dest.join(sanitize(&module.id));
     let mut linked = 0;
     let mut source_roots = Vec::with_capacity(module.source_roots.len());
-    for (index, source_root) in module.source_roots.iter().enumerate() {
+    for (index, (source_root, files)) in module.source_roots.iter().zip(sources).enumerate() {
         let from = Path::new(&source_root.path);
         let to = module_dir.join(format!("r{index}"));
         let before = linked;
-        for file in root_files(source_root)?.into_iter().take(limit - linked) {
+        for file in files.iter().take(limit - linked) {
             let relative = file.strip_prefix(from)?;
             let target = to.join(relative);
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            if std::fs::hard_link(&file, &target).is_err() {
-                std::fs::copy(&file, &target)
-                    .with_context(|| format!("copying {}", file.display()))?;
-            }
+            link(file, &target)?;
             linked += 1;
         }
         if linked > before {
@@ -320,6 +366,21 @@ fn copy_module(
         })
         .collect();
     Ok((copied, linked))
+}
+
+/// Hard-link `file` to the new path `target`, or copy it where the filesystem
+/// can't link. An existing `target` may be a link to `file`, and copying over
+/// it would empty both, so it's an error.
+fn link(file: &Path, target: &Path) -> Result<()> {
+    match std::fs::hard_link(file, target) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            Err(anyhow!(error).context(format!("linking {}", target.display())))
+        }
+        Err(_) => std::fs::copy(file, target)
+            .map(drop)
+            .with_context(|| format!("copying {}", file.display())),
+    }
 }
 
 /// A module id as one path segment.
@@ -408,6 +469,35 @@ mod tests {
         }
         let session = vlied::Session::open(&out, None, Some(1), |_| {}).unwrap();
         assert_eq!(session.files().len(), 5);
+    }
+
+    /// An assembly cut short leaves links to the corpus sources and no model.
+    /// Assembling over them again must not write through those links.
+    #[test]
+    fn assembling_over_a_partial_workspace_keeps_the_corpus_sources() {
+        let temp = tempfile::tempdir().unwrap();
+        let corpus = temp.path().join("corpus");
+        let project = corpus.join("project");
+        std::fs::create_dir_all(project.join(".vlie")).unwrap();
+        std::fs::create_dir(project.join("src")).unwrap();
+        let source = project.join("src/A.java");
+        std::fs::write(&source, "class A {}").unwrap();
+        let config = serde_json::json!({
+            "version": 3,
+            "modules": [{
+                "id": "main",
+                "source_roots": [{"path": "src", "kind": "main", "language": "java"}]
+            }]
+        });
+        std::fs::write(project.join(".vlie/project.json"), config.to_string()).unwrap();
+        let out = temp.path().join("out");
+        assert_eq!(assemble(&corpus, &out, 1).unwrap(), 1);
+        std::fs::remove_file(out.join(".vlie/project.json")).unwrap();
+
+        let error = assemble(&corpus, &out, 1).unwrap_err();
+
+        assert!(error.to_string().contains("out"), "{error:#}");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "class A {}");
     }
 
     #[test]

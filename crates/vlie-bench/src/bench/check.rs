@@ -23,7 +23,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 
 use super::probe::{self, Selected};
@@ -189,7 +189,7 @@ fn measure(
             )
         })?;
         samples.push(sample);
-        stub_cache.push(probe::stub_cache_bytes() as f64);
+        stub_cache.push(probe::stub_cache_bytes()? as f64);
     }
 
     let series =
@@ -249,12 +249,17 @@ fn measure(
 }
 
 /// Pull one run's figures out of `vlie check`'s report on stderr.
-fn parse(stderr: &str) -> Option<Sample> {
+///
+/// # Errors
+///
+/// Returns `Err` when a line of the report is missing or malformed, and when
+/// the run analyzed no file, whose time measures nothing.
+fn parse(stderr: &str) -> Result<Sample> {
     let mut sample = Sample {
         peak_rss: probe::parse_peak_rss(stderr).map(|b| b as f64),
         ..Sample::default()
     };
-    let (mut total, mut analysis, mut joined) = (None, None, None);
+    let (mut size, mut total, mut analysis, mut joined) = (None, None, None, None);
     // The `VLIE_PHASES=1` record, which only a `--jobs 1` run prints.
     let mut recorded = None;
     for line in stderr.lines() {
@@ -262,13 +267,14 @@ fn parse(stderr: &str) -> Option<Sample> {
         if let Some(rest) = trimmed.strip_prefix("Analyzed ") {
             // "N file(s), M line(s), X MiB source; J classpath jar(s), Y MiB."
             let mut fields = rest.split(',');
-            sample.files = leading_number(fields.next()).unwrap_or(0.0);
-            sample.lines = leading_number(fields.next()).unwrap_or(0.0);
-            sample.jars = leading_number(rest.split(';').nth(1)).unwrap_or(0.0);
+            size = leading_number(fields.next())
+                .zip(leading_number(fields.next()))
+                .zip(leading_number(rest.split(';').nth(1)));
         }
         if trimmed.starts_with("analysis ") && trimmed.contains("stub decode") {
             sample.stub_decode = probe::after(trimmed, "stub decode ")
-                .and_then(probe::parse_secs)?
+                .and_then(probe::parse_secs)
+                .context("the stub decode time")?
                 .as_secs_f64();
             analysis = probe::after(trimmed, "file analysis ")
                 .and_then(probe::parse_secs)
@@ -285,7 +291,7 @@ fn parse(stderr: &str) -> Option<Sample> {
             };
         }
         if let Some(rest) = trimmed.strip_prefix("prefetch joined=") {
-            recorded = Some(rest.parse::<bool>().ok()?);
+            recorded = Some(rest.parse::<bool>().context("the prefetch record")?);
         }
         if let Some(rest) = trimmed.strip_prefix("Memos: ") {
             sample.memos = leading_number(Some(rest));
@@ -295,7 +301,9 @@ fn parse(stderr: &str) -> Option<Sample> {
             let (Some(name), Some(secs)) = (fields.next(), fields.next()) else {
                 continue;
             };
-            let secs = probe::parse_secs(secs)?.as_secs_f64();
+            let secs = probe::parse_secs(secs)
+                .with_context(|| format!("the time of phase {name}"))?
+                .as_secs_f64();
             let counts = fields
                 .filter_map(|field| field.split_once('='))
                 .filter_map(|(k, v)| v.parse::<f64>().ok().map(|v| (k.to_string(), v)))
@@ -307,13 +315,17 @@ fn parse(stderr: &str) -> Option<Sample> {
             });
         }
     }
-    sample.total = total?;
-    sample.prefetch_joined = joined?;
+    ((sample.files, sample.lines), sample.jars) =
+        size.context("no `Analyzed` line with the source and classpath size")?;
+    ensure!(sample.files > 0.0, "`vlie check` analyzed no file");
+    sample.total = total.context("no `Cold run` line with the total time")?;
+    sample.prefetch_joined =
+        joined.context("the `Cold run` line doesn't state whether the prefetch was joined")?;
     if recorded.is_some_and(|recorded| recorded != sample.prefetch_joined) {
-        return None;
+        bail!("the `Cold run` line and the prefetch record disagree");
     }
-    sample.file_analysis = analysis?;
-    Some(sample)
+    sample.file_analysis = analysis.context("no file analysis time")?;
+    Ok(sample)
 }
 
 fn leading_number(field: Option<&str>) -> Option<f64> {
@@ -507,6 +519,7 @@ mod tests {
     #[test]
     fn parse_reads_a_joined_prefetch() {
         let stderr = "\
+Analyzed 3 file(s), 120 line(s), 0.1 MiB source; 4 classpath jar(s), 9.0 MiB.
 Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + prefetch 0.010s + analysis 1.140s, prefetch joined before analysis. No build-system invocation.
   analysis 1.140s = stub decode 0.140s (12%) + file analysis 1.000s (120 lines/s analyzed).
 ";
@@ -527,8 +540,16 @@ Cold run 1.500s = workspace 0.100s + classpath 0.200s + shared warmup 0.050s + p
                 "the record is malformed",
                 recorded.replace("joined=true", "joined=yes"),
             ),
+            (
+                "the size of the source isn't stated",
+                stderr.replace("Analyzed 3 file(s)", "Read 3 file(s)"),
+            ),
+            (
+                "no file was analyzed",
+                stderr.replace("Analyzed 3 file(s)", "Analyzed 0 file(s)"),
+            ),
         ] {
-            assert!(parse(&report).is_none(), "{case}");
+            assert!(parse(&report).is_err(), "{case}");
         }
     }
 

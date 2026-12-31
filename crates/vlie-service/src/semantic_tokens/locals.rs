@@ -26,7 +26,11 @@ pub(super) fn declarations(
         let named_here = body
             .source_map
             .binding_name_ranges_at(vlie_hir::body_base_offset(db, body_owner))
-            .filter(|(_, range)| overlaps(within, *range));
+            // A record's component is its class's property, and the compact
+            // constructor that takes it as a parameter declares nothing.
+            .filter(|(binding, range)| {
+                overlaps(within, *range) && !body.source_map.is_record_component(*binding)
+            });
         for (binding, range) in named_here {
             let Some((kind, bits)) = class(db, body_owner, binding, root) else {
                 continue;

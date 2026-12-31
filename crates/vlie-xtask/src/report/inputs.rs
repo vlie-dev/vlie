@@ -80,6 +80,10 @@ pub(super) struct Budget {
 #[derive(Debug, Deserialize)]
 pub(super) struct CorpusRun {
     pub(super) projects: Vec<CorpusProject>,
+    /// The projects that the run was asked to check, and whose job left no
+    /// measurement.
+    #[serde(default)]
+    pub(super) without_result: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -118,6 +122,8 @@ pub(super) struct OracleRun {
     pub(super) summary: Option<BTreeMap<String, u64>>,
     #[serde(default)]
     pub(super) failed_runs: Vec<IgnoredAny>,
+    #[serde(default)]
+    pub(super) invalid_comparisons: Vec<IgnoredAny>,
     pub(super) javac: Option<String>,
     #[serde(default)]
     pub(super) examples: u64,
@@ -155,20 +161,12 @@ pub(super) struct BuildInfoFile {
     pub(super) signing: BTreeMap<String, String>,
 }
 
-/// What a job says about caches: the output of
-/// `sccache --show-stats --stats-format json`, or the answer of GitHub's
-/// `actions/cache/usage`.
+/// What a job says about its compiler cache: the output of
+/// `sccache --show-stats --stats-format json`.
 #[derive(Debug, Deserialize)]
-#[serde(untagged)]
-pub(super) enum CacheFile {
-    Compiler {
-        stats: SccacheStats,
-        cache_size: Option<u64>,
-    },
-    Repository {
-        active_caches_size_in_bytes: u64,
-        active_caches_count: u64,
-    },
+pub(super) struct CacheFile {
+    pub(super) stats: SccacheStats,
+    pub(super) cache_size: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]

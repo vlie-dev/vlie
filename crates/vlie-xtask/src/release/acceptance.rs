@@ -18,9 +18,10 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 use serde_json::{Value, json};
 
+use crate::editor_test::copy_tree;
 use crate::workspace::workspace_root;
 
-use super::{canonical_path, copy_dir_all, wait_until};
+use super::{canonical_path, private_directory, wait_until};
 
 #[cfg(test)]
 mod tests;
@@ -38,6 +39,17 @@ pub(crate) struct AcceptanceArgs {
 }
 
 pub(crate) fn run(args: &AcceptanceArgs) -> Result<()> {
+    for name in [
+        "VLIE_DAEMON_ADDRESS",
+        "VLIE_DAEMON_ADDR",
+        "VLIE_DAEMON_ENABLED",
+        "VLIE_NO_DAEMON",
+    ] {
+        ensure!(
+            env::var_os(name).is_none(),
+            "unset {name}: the scenario runs the candidate's own daemon"
+        );
+    }
     let assets = canonical_path(&args.assets)?;
     run_scenario(&assets, &args.version)
 }
@@ -320,8 +332,7 @@ where
     FM: FnMut(&Path, &Path, &BTreeMap<String, OsString>) -> Result<()>,
 {
     let here = root.join("tools/acceptance");
-    let scratch = tempfile::Builder::new()
-        .prefix("vlie-acceptance-")
+    let scratch = private_directory("vlie-acceptance-")
         .tempdir()
         .context("creating acceptance scratch directory")?;
     let home = scratch.path().join("home");
@@ -350,6 +361,16 @@ where
         "GRADLE_USER_HOME".to_owned(),
         home.join(".gradle").into_os_string(),
     );
+    // The candidate's daemon keeps apart from the user's and leaves with its
+    // last client, so none outlives the home it serves.
+    let daemon = private_directory("daemon-")
+        .tempdir_in(scratch.path())
+        .context("creating the daemon directory")?;
+    env_vars.insert(
+        "VLIE_DAEMON_DIR".to_owned(),
+        daemon.path().as_os_str().to_owned(),
+    );
+    env_vars.insert("VLIE_DAEMON_IDLE_TIMEOUT_SECS".to_owned(), "0".into());
     env_vars.insert("VLIE_E2E_FIXTURES".to_owned(), here.as_os_str().to_owned());
     // Maven's Java user.home can differ from HOME. Use one explicit repository
     // for the warm-up, CLI and both editors.
@@ -405,7 +426,7 @@ where
 
     for name in PROJECTS {
         let project = scratch.path().join(name);
-        copy_dir_all(&here.join(name), &project)?;
+        copy_tree(&here.join(name), &project)?;
         check_proj(&binary, &project, &env_vars)?;
         check_mcp_fn(&binary, &project, &env_vars)?;
     }

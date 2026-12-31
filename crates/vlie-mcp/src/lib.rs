@@ -13,6 +13,7 @@
 //! | A printed line reaches the log a client asked for and never the result. | configuration, project-model or command-line parsing | REQ-0790 | `tests/it/scripts.rs::printed_text_goes_to_the_log_the_client_asked_for` |
 //! | UTF-8 output bounds preserve complete diagnostic pairs and count omissions. | a pure data structure or algorithm | REQ-0751 | `tests/it/conformance.rs::bounded_results_keep_diagnostic_objects_and_text_in_sync` |
 //! | Transaction diff truncation preserves the status and counts. | a pure data structure or algorithm | REQ-0754 | `result::tests::transaction_result_keeps_status_under_the_byte_limit` |
+//! | Any line leaves the session serving the next request. | error path that no source file can reach | — | `tests/it/conformance.rs::any_line_leaves_the_session_serving` |
 
 #[cfg(test)]
 use vlie_test_support as _;

@@ -6,10 +6,11 @@
 //! or become dead; contract bounds add precisely the permitted invocation
 //! edges. The diagnostic graph must realize those typed exit decisions.
 //!
-//! The Java completion projection additionally follows JLS 14.22. Catches
-//! without modeled exceptional predecessors, loop tests, and `for` updates
-//! are excluded from the Java statement comparison by that rule. A malformed
-//! jump or missing HIR expression cannot establish agreement on completion.
+//! The Java completion projection additionally follows JLS 14.22. `catch`
+//! bodies, which the graph can leave without an exceptional predecessor, loop
+//! tests and `for` updates are left out of the Java statement comparison. A
+//! malformed jump or missing HIR expression cannot establish agreement on
+//! completion.
 
 use rustc_hash::FxHashSet;
 use vlie_cfg::{Cfg, CfgOp, Terminator};
@@ -388,6 +389,28 @@ fn check_match_miss<'db>(check: &BodyCheck<'_, 'db>, graph: &Cfg<'db>, failures:
         language,
         ..
     } = *check;
+    // The dispatches with a missed-label continuation, which most graphs lack.
+    let missed: Vec<_> = graph
+        .blocks
+        .iter()
+        .filter_map(|(_, block)| match &block.terminator {
+            Terminator::Switch {
+                scrutinee,
+                arms,
+                default: Some(miss),
+            } => Some((scrutinee, arms, *miss)),
+            _ => None,
+        })
+        // Javac's liveness projection can continue vacuously after a
+        // switch expression whose arms all diverge. This dataflow edge
+        // carries no runtime path selecting an unmatched label.
+        .filter(|&(_, _, miss)| {
+            language != Language::Java || !graph.blocks[miss].ops.contains(&CfgOp::Vacuous)
+        })
+        .collect();
+    if missed.is_empty() {
+        return;
+    }
     for (node, control) in skeleton.controls() {
         let Some(expr) = node.as_expr() else { continue };
         let FlowControl::Match {
@@ -406,25 +429,7 @@ fn check_match_miss<'db>(check: &BodyCheck<'_, 'db>, graph: &Cfg<'db>, failures:
             .last()
             .and_then(|arm| arm.alternatives().last())
             .map(|test| test.pattern());
-        for (_, block) in graph.blocks.iter() {
-            let Terminator::Switch {
-                scrutinee: selector,
-                arms: dispatched,
-                default: miss,
-            } = &block.terminator
-            else {
-                continue;
-            };
-            let Some(miss) = *miss else { continue };
-            if selector != scrutinee {
-                continue;
-            }
-            // Javac's liveness projection can continue vacuously after a
-            // switch expression whose arms all diverge. This dataflow edge
-            // carries no runtime path selecting an unmatched label.
-            if language == Language::Java && graph.blocks[miss].ops.contains(&CfgOp::Vacuous) {
-                continue;
-            }
+        for &(_, dispatched, _) in missed.iter().filter(|(on, ..)| *on == scrutinee) {
             // Java dispatches all label alternatives at once. Kotlin checks
             // each alternative in order; only its final test can expose a
             // failed-label continuation out of the whole match.

@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Type inference stage for the gold writer.
-//!
-//! Ported from `crates/vlie-infer/tests/common/mod.rs`.
 
 use std::fmt::Write;
 

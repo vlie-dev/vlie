@@ -15,6 +15,7 @@
 //! the whole thing got slower.
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -43,6 +44,26 @@ pub(crate) struct RunArtifact {
     pub(crate) projects: Vec<ProjectArtifact>,
     #[serde(default)]
     pub(crate) observed_codes: std::collections::BTreeSet<String>,
+}
+
+/// How many diagnostics `vlie check` found at each severity, before it left
+/// all but the errors out of its list.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SeverityCounts {
+    pub(crate) error: usize,
+    pub(crate) warning: usize,
+    pub(crate) information: usize,
+    pub(crate) hint: usize,
+}
+
+impl std::fmt::Display for SeverityCounts {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            out,
+            "{} error(s), {} warning(s), {} information, {} hint(s)",
+            self.error, self.warning, self.information, self.hint
+        )
+    }
 }
 
 /// Whether a project has a resolved project model, and therefore a classpath.
@@ -77,17 +98,29 @@ pub(crate) struct ProjectArtifact {
     pub(crate) determinism: bool,
     #[serde(default)]
     pub(crate) exclusions: Vec<ExclusionReport>,
+    /// Wall time to check the project's pinned commit out, or to find it there.
+    #[serde(default)]
+    pub(crate) download_secs: f64,
+    /// Wall time to sync the project's model, or to find a current one.
+    #[serde(default)]
+    pub(crate) sync_secs: f64,
     /// Wall time for this project's `vlie check`, excluding download and sync.
+    /// A result from the cache keeps the time of the check that measured it.
     pub(crate) duration_secs: f64,
     /// Peak resident set of the `vlie check` subprocess, in bytes; `0` when the
-    /// platform reported none.
+    /// platform reported none. A result from the cache keeps the measured one.
     pub(crate) peak_rss_bytes: u64,
     /// Whether the result was served from the content-addressed cache.
     pub(crate) cache_hit: bool,
     /// Source lines the project reported analyzing.
     pub(crate) lines: u64,
-    /// Errors counted after excluding `known_false_positives`.
+    /// Errors counted, without those under the baseline's `excluded_paths`.
     pub(crate) counted: usize,
+    /// Every diagnostic the check found, those under the baseline's
+    /// `excluded_paths` included. Only the errors have a baseline and decide
+    /// the verdict. `None` for a crash and for an older artifact.
+    #[serde(default)]
+    pub(crate) severities: Option<SeverityCounts>,
     /// Counted errors per diagnostic code.
     pub(crate) by_code: BTreeMap<String, usize>,
     /// Distinct `(file, code)` pairs.
@@ -117,9 +150,12 @@ pub(crate) struct ProjectArtifact {
     /// Errors the baseline doesn't name.
     pub(crate) added: usize,
     pub(crate) regressed: bool,
+    /// Whether the project was not measured: `vlie check` crashed, or the
+    /// project couldn't be downloaded, checked or compared.
     pub(crate) crashed: bool,
-    /// The child's stderr when it crashed, so a crash arrives with its
-    /// diagnosis attached instead of requiring a manual re-run.
+    /// What the child wrote when it crashed, or why the project couldn't be
+    /// measured, so a crash arrives with its diagnosis attached instead of
+    /// requiring a manual re-run.
     pub(crate) panic: Option<String>,
     /// Whether the project has a baseline file. Without one every error it
     /// reports needs a verdict before a baseline can record it.
@@ -152,7 +188,8 @@ pub(crate) struct ProjectArtifact {
     /// another or an unknown environment. The exact-entry gate still applies.
     #[serde(default)]
     pub(crate) baseline_stale: Option<String>,
-    /// `vlie check`'s exit code, or `None` when a signal ended it.
+    /// `vlie check`'s exit code, or `None` when a signal ended it or it gave
+    /// no usable result.
     #[serde(default)]
     pub(crate) exit_code: Option<i32>,
     /// The signal that ended `vlie check`, such as 9 when the kernel's
@@ -210,17 +247,27 @@ impl std::fmt::Display for ExclusionReport {
 }
 
 impl ProjectArtifact {
+    /// Whether `vlie check` ran to an end of its own, a crash included.
+    fn ran(&self) -> bool {
+        self.exit_code.is_some() || self.signal.is_some()
+    }
+
     pub(crate) fn measured(&self) -> bool {
         !self.crashed && !self.determinism
+    }
+
+    /// Whether the project has a model that lacks part of its build.
+    pub(crate) fn partly_synced(&self) -> bool {
+        self.sync == SyncStatus::Synced
+            && (self.model_incomplete
+                || !self.failed_builds.is_empty()
+                || !self.unresolved_builds.is_empty())
     }
 
     pub(crate) fn sync_label(&self) -> &'static str {
         if self.sync == SyncStatus::Unsynced {
             "NOT SYNCED — no classpath"
-        } else if self.model_incomplete
-            || !self.failed_builds.is_empty()
-            || !self.unresolved_builds.is_empty()
-        {
+        } else if self.partly_synced() {
             "partly synced"
         } else {
             "synced"
@@ -236,7 +283,7 @@ impl ProjectArtifact {
             (Some(9), _) => "`vlie check` was killed by SIGKILL, most likely out of memory".into(),
             (Some(signal), _) => format!("`vlie check` was killed by signal {signal}"),
             (None, Some(code)) => format!("`vlie check` exited with code {code}"),
-            (None, None) => "`vlie check` ended with no exit code".into(),
+            (None, None) => "`vlie check` gave no usable result".into(),
         }
     }
 }
@@ -262,10 +309,12 @@ impl RunArtifact {
             Some(previous) => self.merged_over(previous),
             None => self.clone(),
         };
-        std::fs::write(
-            dir.join("latest.json"),
-            serde_json::to_string_pretty(&latest)? + "\n",
-        )?;
+        // Replaced whole: an interrupted write would lose every project's last
+        // measurement, and with it the bound on concurrent projects.
+        let text = serde_json::to_string_pretty(&latest)? + "\n";
+        vlie_common::fs::write_atomic(&dir.join("latest.json"), |file| {
+            file.write_all(text.as_bytes())
+        })?;
         Ok(path)
     }
 
@@ -273,26 +322,54 @@ impl RunArtifact {
     /// `latest.json` holds each project's last measurement. Written as this
     /// run alone, a run of one project left the next run's delta report
     /// calling every other project new and its scheduler without their
-    /// durations.
+    /// durations. A project whose check never ran keeps its last measurement
+    /// too: the failure has no duration and no peak memory to replace it with.
     pub(crate) fn merged_over(&self, previous: &Self) -> Self {
         let mut merged = self.clone();
-        let checked: std::collections::BTreeSet<&str> =
-            self.projects.iter().map(|p| p.name.as_str()).collect();
+        let known: std::collections::BTreeSet<&str> =
+            previous.projects.iter().map(|p| p.name.as_str()).collect();
+        merged
+            .projects
+            .retain(|p| p.ran() || !known.contains(p.name.as_str()));
+        let checked: std::collections::BTreeSet<String> =
+            merged.projects.iter().map(|p| p.name.clone()).collect();
         merged.projects.extend(
             previous
                 .projects
                 .iter()
-                .filter(|p| !checked.contains(p.name.as_str()))
+                .filter(|p| !checked.contains(&p.name))
                 .cloned(),
         );
         merged.observed_codes = observed_codes(&merged.projects);
         merged
     }
 
-    /// Every project's last measurement, if a run was recorded.
+    /// Every project's last measurement, if a run was recorded. A record that
+    /// doesn't load counts as none, with a warning, because the run then has
+    /// no durations, no memory bound and nothing to compare with.
     pub(crate) fn previous(root: &Path) -> Option<Self> {
-        let raw = std::fs::read_to_string(root.join(ARTIFACT_DIR).join("latest.json")).ok()?;
-        let mut run: Self = serde_json::from_str(&raw).ok()?;
+        let path = root.join(ARTIFACT_DIR).join("latest.json");
+        let raw = match std::fs::read(&path) {
+            Ok(raw) => raw,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(error) => {
+                eprintln!(
+                    "Warning: ignoring the last run in {}: {error}",
+                    path.display()
+                );
+                return None;
+            }
+        };
+        let mut run: Self = match serde_json::from_slice(&raw) {
+            Ok(run) => run,
+            Err(error) => {
+                eprintln!(
+                    "Warning: ignoring the last run in {}: {error}",
+                    path.display()
+                );
+                return None;
+            }
+        };
         // An artifact written before projects recorded their commit took
         // every project in the one run it names.
         for project in &mut run.projects {
@@ -396,11 +473,14 @@ pub(crate) mod tests {
                     model_incomplete: false,
                     determinism: false,
                     exclusions: Vec::new(),
+                    download_secs: 0.0,
+                    sync_secs: 0.0,
                     duration_secs: 1.0,
                     peak_rss_bytes: 0,
                     cache_hit: false,
                     lines: 0,
                     counted: *counted,
+                    severities: None,
                     by_code: BTreeMap::new(),
                     distinct_file_code: 0,
                     distinct_codes: 0,
@@ -444,6 +524,27 @@ pub(crate) mod tests {
             names(&one.merged_over(&full)),
             [("vavr", "bbb", 4), ("guava", "aaa", 10)]
         );
+    }
+
+    /// REQ-7055: a project that couldn't be downloaded or checked keeps its
+    /// last measurement, whose peak memory bounds the next run.
+    #[test]
+    fn latest_keeps_the_measurement_of_a_project_that_was_not_measured() {
+        let measured = run("aaa", &[("guava", 10)]);
+        let mut failed = run("bbb", &[("guava", 0), ("vavr", 0)]);
+        for project in &mut failed.projects {
+            project.crashed = true;
+            project.exit_code = None;
+        }
+        assert_eq!(
+            names(&failed.merged_over(&measured)),
+            [("vavr", "bbb", 0), ("guava", "aaa", 10)]
+        );
+        // A crash did run, and what it used is the project's last measurement.
+        failed.projects[0].signal = Some(9);
+        assert_eq!(failed.merged_over(&measured).projects.len(), 2);
+        assert_eq!(failed.merged_over(&measured).projects[0].name, "guava");
+        assert!(failed.merged_over(&measured).projects[0].crashed);
     }
 
     #[test]

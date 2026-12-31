@@ -15,6 +15,7 @@ mod scenarios;
 mod session;
 mod stats;
 
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -51,23 +52,24 @@ pub(crate) struct ServersArgs {
     #[arg(long)]
     project: Option<String>,
     /// The scenario groups to run, `A` to `Q`; default all.
-    #[arg(long, value_delimiter = ',')]
+    #[arg(long, value_delimiter = ',', value_parser = group)]
     group: Vec<char>,
     /// Runs per project and server.
-    #[arg(long, default_value_t = 3)]
-    runs: usize,
+    #[arg(long, default_value = "3")]
+    runs: NonZeroUsize,
     /// Rounds of each per-request scenario in a session; the first is
     /// reported apart and kept out of the warm figure.
-    #[arg(long, default_value_t = 3)]
-    rounds: usize,
+    #[arg(long, default_value = "3")]
+    rounds: NonZeroUsize,
     /// Positions each per-request scenario asks at in one round.
-    #[arg(long, default_value_t = 20)]
-    positions: usize,
+    #[arg(long, default_value = "20")]
+    positions: NonZeroUsize,
     /// The maximum heap of every JVM-hosted server at once.
     #[arg(long, default_value = "8g")]
     heap: String,
-    /// Minutes a startup milestone may take before it counts as `timeout`.
-    #[arg(long, default_value_t = 30)]
+    /// Minutes a startup milestone may take before it counts as `timeout`,
+    /// at most a week.
+    #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..=10_080))]
     milestone_timeout: u64,
     /// The unresolved-symbol errors javac may report before a project's
     /// facts are refused.
@@ -77,15 +79,51 @@ pub(crate) struct ServersArgs {
     #[arg(long)]
     corpus: Option<PathBuf>,
     /// The name the record is saved under.
-    #[arg(long, default_value = "servers")]
+    #[arg(long, default_value = "servers", value_parser = file_label)]
     label: String,
     /// Remove installations no description pins, then exit.
     #[arg(long)]
     prune: bool,
 }
 
+/// A scenario group's letter, in either case.
+fn group(text: &str) -> Result<char, String> {
+    let mut letters = text.chars().map(|c| c.to_ascii_uppercase());
+    match (letters.next(), letters.next()) {
+        (Some(letter), None) if catalog::CATALOG.iter().any(|s| s.group() == letter) => Ok(letter),
+        _ => Err("the scenario groups are `A` to `Q`".to_string()),
+    }
+}
+
+/// A label the record's file can be named with, checked before a run of
+/// hours has something to save.
+fn file_label(text: &str) -> Result<String, String> {
+    if text.is_empty() || text.contains(['/', '\\']) || text.contains("..") {
+        return Err("a label is a part of a file name".to_string());
+    }
+    Ok(text.to_string())
+}
+
+/// The descriptions `ids` name, or every one when it names none. An id no
+/// description has is an error: a run without the server it was asked for
+/// compares nothing with it.
+fn choose<'a>(all: &'a [Description], ids: &[String]) -> Result<Vec<&'a Description>> {
+    let known = |id: &&String| all.iter().any(|d| d.id == **id);
+    if let Some(unknown) = ids.iter().find(|id| !known(id)) {
+        let known: Vec<&str> = all.iter().map(|d| d.id.as_str()).collect();
+        bail!(
+            "no server description is named `{unknown}`; there are {}",
+            known.join(", ")
+        );
+    }
+    Ok(all
+        .iter()
+        .filter(|d| ids.is_empty() || ids.contains(&d.id))
+        .collect())
+}
+
 /// What every session of one comparison shares.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct Plan {
     pub rounds: usize,
     pub positions: usize,
@@ -113,13 +151,14 @@ pub(crate) fn run(args: &ServersArgs) -> Result<()> {
         );
         return Ok(());
     }
-    let chosen: Vec<&Description> = all
-        .iter()
-        .filter(|d| args.server.is_empty() || args.server.contains(&d.id))
-        .collect();
-    if chosen.is_empty() {
-        bail!("no server description matches {:?}", args.server);
-    }
+    let chosen = choose(&all, &args.server)?;
+    // What was asked for and couldn't be measured: the run goes on with the
+    // rest, records it and fails at the end.
+    let mut skipped = Vec::new();
+    let mut skip = |reason: String| {
+        eprintln!("skipping {reason}");
+        skipped.push(reason);
+    };
     // Installation runs before any clock and counts toward no figure
     // (REQ-3971 to REQ-3974).
     let jdk = install::ensure_jdk()?;
@@ -127,7 +166,7 @@ pub(crate) fn run(args: &ServersArgs) -> Result<()> {
     for desc in &chosen {
         match install::ensure(desc, &root, Some(&jdk)) {
             Ok(dir) => installed.push((*desc, dir)),
-            Err(e) => eprintln!("skipping {}: {e:#}", desc.id),
+            Err(e) => skip(format!("{}: {e:#}", desc.id)),
         }
     }
     if installed.is_empty() {
@@ -145,10 +184,10 @@ pub(crate) fn run(args: &ServersArgs) -> Result<()> {
         None => PROJECTS.iter().map(|p| (*p).to_string()).collect(),
     };
     let plan = Plan {
-        rounds: args.rounds.max(1),
-        positions: args.positions.max(1),
-        groups: args.group.iter().map(char::to_ascii_uppercase).collect(),
-        runs: args.runs,
+        rounds: args.rounds.get(),
+        positions: args.positions.get(),
+        groups: args.group.clone(),
+        runs: args.runs.get(),
         jdk: jdk.clone(),
         heap: args.heap.clone(),
     };
@@ -157,7 +196,7 @@ pub(crate) fn run(args: &ServersArgs) -> Result<()> {
     for name in &names {
         let dir = corpus.join(name);
         if !dir.is_dir() {
-            eprintln!("skipping {name}: {} isn't there", dir.display());
+            skip(format!("{name}: {} isn't there", dir.display()));
             continue;
         }
         // The project's own build runs once, untimed, before javac's facts
@@ -169,7 +208,7 @@ pub(crate) fn run(args: &ServersArgs) -> Result<()> {
         let facts = match facts::derive(&dir, &jdk, args.max_unresolved) {
             Ok(facts) => facts,
             Err(e) => {
-                eprintln!("skipping {name}: {e:#}");
+                skip(format!("{name}: {e:#}"));
                 continue;
             }
         };
@@ -189,12 +228,17 @@ pub(crate) fn run(args: &ServersArgs) -> Result<()> {
                 &facts,
                 &work.join(format!("{}-{name}", desc.id)),
             );
-            servers.push(result);
+            match result {
+                Ok(result) => servers.push(result),
+                Err(e) => skip(format!("{} on {name}: {e:#}", desc.id)),
+            }
         }
-        projects.push(ProjectResult {
-            project: name.clone(),
-            servers,
-        });
+        if !servers.is_empty() {
+            projects.push(ProjectResult {
+                project: name.clone(),
+                servers,
+            });
+        }
     }
     if projects.is_empty() {
         bail!("no project could be measured under {}", corpus.display());
@@ -213,7 +257,7 @@ pub(crate) fn run(args: &ServersArgs) -> Result<()> {
                 facts::positions::rule_description(),
                 plan.positions
             ),
-            runs: args.runs,
+            runs: plan.runs,
         },
         servers: installed
             .iter()
@@ -230,18 +274,29 @@ pub(crate) fn run(args: &ServersArgs) -> Result<()> {
                     Import::Model { .. } => "model",
                 }
                 .to_string(),
+                persisted_state: if d.state.persists {
+                    "keeps state between sessions, deleted before each cold run"
+                } else {
+                    "keeps nothing between sessions"
+                }
+                .to_string(),
             })
             .collect(),
         projects,
+        skipped,
     };
     print!("{}", record.report());
     let path = record.save(&root)?;
     println!();
     println!("saved {}", path.display());
+    if !record.skipped.is_empty() {
+        bail!("not measured: {}", record.skipped.join("; "));
+    }
     Ok(())
 }
 
-/// Every run of one server on one project.
+/// Every run of one server on one project, or why none can start: the
+/// project can't be copied, or the server's earlier state can't be deleted.
 fn measure(
     desc: &Description,
     installed: &Path,
@@ -249,7 +304,7 @@ fn measure(
     project: &Path,
     facts: &Facts,
     work: &Path,
-) -> ServerResult {
+) -> Result<ServerResult> {
     let mut results: Vec<ScenarioResult> = Vec::new();
     let clone = work.join("project");
     let ctx = LaunchContext {
@@ -262,15 +317,8 @@ fn measure(
         port: None,
     };
     let logs = work.join("logs");
-    let _ = std::fs::create_dir_all(&logs);
-    if let Err(e) = scratch_clone(project, &clone) {
-        eprintln!("  {}: can't copy {}: {e:#}", desc.id, project.display());
-        return ServerResult {
-            server: desc.id.clone(),
-            imported: false,
-            scenarios: results,
-        };
-    }
+    std::fs::create_dir_all(&logs).with_context(|| format!("creating {}", logs.display()))?;
+    scratch_clone(project, &clone).with_context(|| format!("copying {}", project.display()))?;
     // A `model` server's model is prepared once, in the clone, so it names
     // the clone's files, and outside every session: its time is its own
     // figure, A7, and part of no milestone (REQ-3939). Every run reuses the
@@ -284,6 +332,9 @@ fn measure(
             "model preparation before the run, read by the server after",
             "cold",
         );
+        if let Ok(o) = &output {
+            let _ = std::fs::write(logs.join("import.log"), &o.stderr);
+        }
         match output {
             Ok(o) if o.status.success() => {
                 results.push(entry.passed(took));
@@ -294,8 +345,12 @@ fn measure(
                         .push(once("A7", "of which the Maven build phase", "cold").passed(phase));
                 }
             }
-            _ => {
-                eprintln!("  {}: preparing the model failed", desc.id);
+            failed => {
+                let why = match failed {
+                    Ok(o) => o.status.to_string(),
+                    Err(e) => e.to_string(),
+                };
+                eprintln!("  {}: preparing the model failed: {why}", desc.id);
                 results.push(entry.failed(Outcome::Error));
             }
         }
@@ -306,9 +361,7 @@ fn measure(
     // before any timed run, and its results are dropped. It starts from no
     // server state at all, so state a killed earlier run left can't reach
     // the runs it primes.
-    for path in desc.state_paths(&ctx) {
-        let _ = std::fs::remove_dir_all(&path).or_else(|_| std::fs::remove_file(&path));
-    }
+    clear_state(desc, &ctx)?;
     let priming = Plan {
         groups: vec!['B'],
         ..plan.clone()
@@ -327,9 +380,14 @@ fn measure(
     for run in 0..plan.runs {
         // Cold: everything warm but the server's own caches, which are
         // deleted (REQ-3935); the page cache holds the project, the
-        // installation and the JDK, read just before (REQ-3936).
-        for path in desc.state_paths(&ctx) {
-            let _ = std::fs::remove_dir_all(&path).or_else(|_| std::fs::remove_file(&path));
+        // installation and the JDK, read just before (REQ-3936). A run that
+        // starts from state it couldn't delete isn't cold, so it is none.
+        if let Err(e) = clear_state(desc, &ctx) {
+            eprintln!("  {}: {e:#}", desc.id);
+            let entry = once("B1", "initialize answer", "cold").failed(Outcome::Error);
+            merge(&mut results, vec![entry], run);
+            imported = false;
+            continue;
         }
         warm_page_cache(&[&clone, &warmed, &plan.jdk]);
         let stderr = logs.join(format!("run{run}-cold.log"));
@@ -349,8 +407,9 @@ fn measure(
         // after the warm session has used the state the cold one left.
         if plan.runs_group('A') {
             let mut kinds = Vec::new();
-            let stderr = logs.join(format!("run{run}-first-files.log"));
             for (kind, site) in first_file_kinds(&rebased) {
+                let file = kind.replace(' ', "-");
+                let stderr = logs.join(format!("run{run}-first-{file}.log"));
                 warm_page_cache(&[&clone, &warmed, &plan.jdk]);
                 first_file_session(desc, &ctx, &rebased, &stderr, &site, kind, &mut kinds);
             }
@@ -358,11 +417,26 @@ fn measure(
         }
     }
     start_from_no_model(&mut results, desc.import_command(&ctx).is_some());
-    ServerResult {
+    Ok(ServerResult {
         server: desc.id.clone(),
         imported,
         scenarios: results,
+    })
+}
+
+/// Delete everything the server keeps between two sessions, so the next one
+/// starts cold (REQ-3935).
+fn clear_state(desc: &Description, ctx: &LaunchContext) -> Result<()> {
+    for path in desc.state_paths(ctx) {
+        let removed = match std::fs::symlink_metadata(&path) {
+            Ok(found) if found.is_dir() => std::fs::remove_dir_all(&path),
+            Ok(_) => std::fs::remove_file(&path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        };
+        removed.with_context(|| format!("deleting the server's state {}", path.display()))?;
     }
+    Ok(())
 }
 
 /// The seconds of the Maven build phase a `vlie sync` reported on standard
@@ -442,20 +516,27 @@ fn session_run(
     state: &'static str,
     scenarios: bool,
 ) -> (Vec<ScenarioResult>, bool) {
-    let mut early = Vec::new();
+    let not_started = |outcome| {
+        let entry = once("B1", "initialize answer", state).failed(outcome);
+        (vec![entry], false)
+    };
     let size_before = state_size(desc, ctx);
     let Some(first) = facts.largest_file(5000) else {
-        return (early, false);
+        return not_started(Outcome::NoSite);
     };
-    let Ok(planted) = milestones::plant(&first.file) else {
-        return (early, false);
+    let planted = match milestones::plant(&first.file) {
+        Ok(planted) => planted,
+        Err(e) => {
+            eprintln!("  planting an error beside {}: {e}", first.file.display());
+            return not_started(Outcome::Error);
+        }
     };
     let mut session = match Session::start(desc, ctx, facts, stderr, state) {
         Ok(session) => session,
         Err(e) => {
             eprintln!("  {}: {e:#}", desc.id);
-            early.push(once("B1", "initialize answer", state).failed(judge::failure(&e)));
-            return (early, false);
+            let _ = std::fs::remove_file(&planted);
+            return not_started(judge::failure(&e));
         }
     };
     milestones::run(&mut session, &first, &planted);
@@ -471,7 +552,7 @@ fn session_run(
         scenarios::run_all(&mut session, plan);
     }
     session.close_all_and_settle();
-    let (mut results, _samples) = session.finish();
+    let mut results = session.finish();
     // M3 needs a server that hasn't indexed yet, so it gets its own session,
     // started after this one ends, on the same clone and the state it left.
     if scenarios && plan.runs_group('M') {
@@ -506,38 +587,33 @@ fn session_run(
     );
     let imported = reached(&results);
     let _ = std::fs::remove_file(&planted);
-    results.extend(early);
     (results, imported)
 }
 
 /// A5: a file opened after the server is indexed, timed from `didOpen` to
-/// its first passing document symbols.
+/// the first byte of its document symbols, when they pass.
 fn opened_after_indexed(session: &mut Session<'_>, facts: &Facts) {
+    const FIGURE: &str = "a file opened after indexed";
     let Some(site) = facts.smallest_class_file() else {
-        return;
-    };
-    let Ok(text) = std::fs::read_to_string(&site.file) else {
-        return;
+        return session.record_once_failed("A5", FIGURE, Outcome::NoSite);
     };
     let uri = session::file_uri(&site.file);
-    let Ok(opened) = session.client.open(&uri, "java", &text) else {
-        return;
+    let opened = std::fs::read_to_string(&site.file)
+        .map_err(anyhow::Error::from)
+        .and_then(|text| session.client.open(&uri, "java", &text));
+    let opened = match opened {
+        Ok(opened) => opened,
+        Err(e) => return session.record_once_failed("A5", FIGURE, judge::failure(&e)),
     };
     let answer = session.request(
         "textDocument/documentSymbol",
         serde_json::json!({"textDocument": {"uri": uri}}),
     );
-    match judge::judge(answer, false, |a| {
+    match judge::judge_from(answer, opened, |a| {
         judge::satisfies("textDocument/documentSymbol", &site.expected, a)
     }) {
-        (Outcome::Passed, Some(_)) => {
-            session.record_once(
-                "A5",
-                "a file opened after indexed",
-                seconds(Instant::now(), opened),
-            );
-        }
-        (outcome, _) => session.record_once_failed("A5", "a file opened after indexed", outcome),
+        (Outcome::Passed, Some(took)) => session.record_once("A5", FIGURE, took),
+        (outcome, _) => session.record_once_failed("A5", FIGURE, outcome),
     }
 }
 
@@ -581,41 +657,23 @@ fn first_file_session(
     kind: &str,
     results: &mut Vec<ScenarioResult>,
 ) {
-    for path in desc.state_paths(ctx) {
-        let _ = std::fs::remove_dir_all(&path).or_else(|_| std::fs::remove_file(&path));
-    }
     let figure = format!("first syntax answer, {kind}");
-    let Ok(mut session) = Session::start(desc, ctx, facts, stderr, "cold") else {
-        results.push(once("A3", &figure, "cold").failed(Outcome::Crashed));
-        return;
+    let started =
+        clear_state(desc, ctx).and_then(|()| Session::start(desc, ctx, facts, stderr, "cold"));
+    let mut session = match started {
+        Ok(session) => session,
+        Err(e) => {
+            eprintln!("  {}: {e:#}", desc.id);
+            results.push(once("A3", &figure, "cold").failed(judge::failure(&e)));
+            return;
+        }
     };
     let spawned = session.spawned;
-    let reached = session.open(&site.file).ok().and_then(|uri| {
-        let deadline = Instant::now() + session::milestone_timeout();
-        while Instant::now() < deadline {
-            let answer = session.request(
-                "textDocument/documentSymbol",
-                serde_json::json!({"textDocument": {"uri": uri}}),
-            );
-            match answer {
-                Ok(r)
-                    if r.result.as_ref().is_ok_and(|a| {
-                        judge::satisfies("textDocument/documentSymbol", &site.expected, a)
-                    }) =>
-                {
-                    return Some(r.first);
-                }
-                Err(_) => return None,
-                _ => std::thread::sleep(std::time::Duration::from_millis(250)),
-            }
-        }
-        None
-    });
-    let (session_results, _) = session.finish();
-    drop(session_results);
+    let reached = milestones::first_symbols(&mut session, site);
+    session.finish();
     results.push(match reached {
-        Some(at) => once("A3", &figure, "cold").passed(seconds(at, spawned)),
-        None => once("A3", &figure, "cold").failed(Outcome::Timeout),
+        Ok(at) => once("A3", &figure, "cold").passed(seconds(at, spawned)),
+        Err(outcome) => once("A3", &figure, "cold").failed(outcome),
     });
 }
 
@@ -793,7 +851,82 @@ fn warm_page_cache(roots: &[&Path]) {
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser;
+
     use super::*;
+
+    #[derive(Parser)]
+    struct Cli {
+        #[command(flatten)]
+        args: ServersArgs,
+    }
+
+    /// A value that measures nothing, or that fails once everything has been
+    /// measured, is refused before anything runs.
+    #[test]
+    fn arguments_that_cannot_give_a_record_are_refused() {
+        for bad in [
+            ["--group", "Z"],
+            ["--runs", "0"],
+            ["--rounds", "0"],
+            ["--positions", "0"],
+            ["--milestone-timeout", "0"],
+            ["--milestone-timeout", "18446744073709551615"],
+            ["--label", ""],
+            ["--label", "a/b"],
+            ["--label", ".."],
+        ] {
+            assert!(
+                Cli::try_parse_from(["bench", bad[0], bad[1]]).is_err(),
+                "{bad:?}"
+            );
+        }
+        let args = Cli::try_parse_from(["bench", "--group", "c,D", "--label", "x-1"]);
+        assert_eq!(args.unwrap().args.group.len(), 2);
+    }
+
+    /// A run without a server it was asked for would pass for one that
+    /// measured it.
+    #[test]
+    fn an_unknown_server_is_refused_beside_a_known_one() {
+        let all = [servers::tests::minimal()];
+        let ids = |ids: &[&str]| -> Vec<String> { ids.iter().map(|i| (*i).to_string()).collect() };
+        assert_eq!(choose(&all, &[]).unwrap().len(), 1);
+        assert_eq!(choose(&all, &ids(&["example"])).unwrap().len(), 1);
+        let error = choose(&all, &ids(&["example", "jdlts"])).unwrap_err();
+        assert!(error.to_string().contains("jdlts"), "{error}");
+    }
+
+    /// REQ-3935: a cold run starts from no state, so state that is still
+    /// there after the attempt to delete it is an error.
+    #[test]
+    fn state_is_deleted_or_the_run_is_not_cold() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = LaunchContext {
+            install: dir.path().to_path_buf(),
+            jdk: None,
+            heap: String::new(),
+            collector: String::new(),
+            state: dir.path().join("state"),
+            project: dir.path().join("project"),
+            port: None,
+        };
+        let mut desc = servers::tests::minimal();
+        desc.state.paths = vec!["{state}".to_string(), "{project}/.example".to_string()];
+        // Neither is there yet.
+        clear_state(&desc, &ctx).unwrap();
+        std::fs::create_dir_all(ctx.state.join("index")).unwrap();
+        std::fs::create_dir(&ctx.project).unwrap();
+        std::fs::write(ctx.project.join(".example"), "").unwrap();
+        clear_state(&desc, &ctx).unwrap();
+        assert!(!ctx.state.exists());
+        assert!(!ctx.project.join(".example").exists());
+        // A path that can't be looked at isn't known to be gone.
+        std::fs::remove_dir(&ctx.project).unwrap();
+        std::fs::write(&ctx.project, "").unwrap();
+        let error = clear_state(&desc, &ctx).unwrap_err().to_string();
+        assert!(error.contains(".example"), "{error}");
+    }
 
     #[test]
     fn merging_keeps_each_runs_samples_apart() {

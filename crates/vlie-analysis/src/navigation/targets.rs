@@ -11,7 +11,7 @@ use vlie_salsa::Db;
 
 use super::declarations::{
     NavTarget, body_class_member_declared_here, declaration_node_at, declaration_spans,
-    header_name, names, type_decl,
+    header_name, header_parameter_declared_here, names, type_decl,
 };
 
 /// The syntax declaration of an anonymous method or property, in collector order.
@@ -274,13 +274,18 @@ pub fn header_parameters(class: &SyntaxNode) -> impl Iterator<Item = SyntaxNode>
         })
 }
 
-/// The property a Kotlin class's initialization body declares as a binding,
-/// when `symbol` is that binding: a property declared in the class body or by
-/// a `val` or `var` parameter of the primary constructor. The body sees such a
-/// property as a local, but every other body names it by the class's member,
-/// so a request that compares symbols reads this one. Any other symbol,
-/// a constructor parameter that declares none or a local of an `init` block,
-/// is its own.
+/// The class member `symbol` stands for, when it is a binding a body has for
+/// one: a property in a Kotlin class's initialization body, or a record
+/// component's field for the parameter of a compact constructor.
+///
+/// A Kotlin class's initialization body declares as a binding each property
+/// declared in the class body or by a `val` or `var` parameter of the primary
+/// constructor, and a compact constructor takes its record's components as
+/// parameters (JLS 8.10.4.2). The body sees such a member as a local, but
+/// every other body names it by the class's member, so a request that
+/// compares symbols reads this one. Any other symbol, such as a constructor
+/// parameter that declares no member or a local of an `init` block, is its
+/// own.
 pub fn class_property<'db>(db: &'db dyn Db, symbol: DefKind<'db>) -> DefKind<'db> {
     let DefKind::Local {
         body_owner,
@@ -295,9 +300,40 @@ pub fn class_property<'db>(db: &'db dyn Db, symbol: DefKind<'db>) -> DefKind<'db
         body_owner.owner(db) == vlie_hir::BodyOwner::ClassInit
     };
     if !class_init {
-        return symbol;
+        let body = vlie_hir::function_body(db, body_owner);
+        if !body.source_map.is_record_component(binding) {
+            return symbol;
+        }
+        return component_field(db, body_owner, &body, binding).unwrap_or(symbol);
     }
     declared_property(db, body_owner, binding).unwrap_or(symbol)
+}
+
+/// The field of the record component that the parameter `binding` of the
+/// compact constructor `body_owner`, whose body is `body`, is written as.
+fn component_field<'db>(
+    db: &'db dyn Db,
+    body_owner: FunctionLoc<'db>,
+    body: &vlie_hir::BodyWithSourceMap<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> Option<DefKind<'db>> {
+    let source = db.lookup_file(body_owner.file(db))?;
+    let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
+    let component =
+        body.source_map
+            .binding_node(binding, &root, vlie_hir::body_base_offset(db, body_owner))?;
+    let name = header_name(&component)?;
+    if body_owner.inner_step(db).is_none() {
+        return header_parameter_declared_here(db, source, &name);
+    }
+    let owner = vlie_hir::inner_class_type_id(db, body_owner)?;
+    let index = vlie_hir::local_or_anon_members(db, owner)?
+        .iter()
+        .position(|member| {
+            matches!(member, vlie_def::MemberItem::Field(f) if names(&name, f.name.as_str()))
+        })?;
+    let index = u32::try_from(index).ok()?;
+    Some(DefKind::Field(vlie_hir::MemberId::new(owner, index)))
 }
 
 fn declared_property<'db>(

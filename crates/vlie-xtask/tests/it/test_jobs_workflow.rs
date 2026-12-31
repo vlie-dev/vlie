@@ -11,6 +11,7 @@ use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 
 use crate::support::repo_root;
+use vlie_test_support::write_executable;
 
 const TESTS: &str = ".github/workflows/build-and-test.yml";
 const BINARIES: &str = ".github/workflows/binaries.yml";
@@ -601,6 +602,48 @@ fn pull_request_and_merge_queue_never_run_release_build_or_training() -> Result<
                 && !workflow_text.contains("pgo:")
                 && !workflow_text.contains("pgo-train"),
             "{name} must not run dist builds or PGO training"
+        );
+    }
+    Ok(())
+}
+
+/// The report says which examples failed, so a run that fails has to keep it.
+#[test]
+fn a_failed_oracle_run_keeps_its_report() -> Result<()> {
+    let jobs = jobs(".github/workflows/oracle.yml")?;
+    let script = text(running(&jobs["oracle"], "--javac-examples")?, "run");
+    for suite in ["javac", "kotlin"] {
+        let dir = tempfile::tempdir()?;
+        let oracle = dir.path().join("vlie-oracle");
+        // Writes its report where `--out` says, or where the examples go
+        // without it, and fails as a run with a difference does.
+        write_executable(
+            &oracle,
+            r#"#!/bin/sh
+out=target/oracle/examples/report.json
+while [ $# -gt 0 ]; do
+  if [ "$1" = --out ]; then out=$2; fi
+  shift
+done
+mkdir -p "$(dirname "$out")"
+echo '{}' > "$out"
+exit 1
+"#,
+        )?;
+        let status = Command::new("bash")
+            .args(["--noprofile", "--norc", "-e", "-c", script])
+            .current_dir(dir.path())
+            .env("VLIE_ORACLE", &oracle)
+            .env("SUITE", suite)
+            .env("SHARD", "1/1")
+            .env("TAG", "tag")
+            .env("SUBPATH", "")
+            .status()?;
+        assert!(!status.success(), "{suite} hides the failure");
+        assert!(dir.path().join("oracle-out/oracle-tag.log").is_file());
+        assert!(
+            dir.path().join("oracle-out/report-tag.json").is_file(),
+            "{suite}"
         );
     }
     Ok(())

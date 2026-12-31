@@ -171,8 +171,8 @@ fn notes(tag: &str, commit: &str, failed: &Failures, url: &str) -> String {
             let _ = writeln!(text, "- `{name}`: {}", failure.name());
         }
         text.push_str(
-            "\nThey compare Vlie with the compilers and measure its performance. The summary of the \
-             run names each finding.\n",
+            "\nThey compare Vlie with the compilers, measure its performance, and fuzz its readers. \
+             The summary of the run names each finding.\n",
         );
     }
     let _ = write!(
@@ -231,12 +231,13 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("didn't"), "{text}");
-        let failed = parts::from_line("corpora=failed memory=cancelled").unwrap();
+        let failed = parts::from_line("corpora=failed fuzz=failed memory=cancelled").unwrap();
         let text = notes(TAG, COMMIT, &failed, url);
         assert!(
-            text.contains("\n\n- `corpora`: failed\n- `memory`: cancelled\n\n"),
+            text.contains("\n\n- `corpora`: failed\n- `fuzz`: failed\n- `memory`: cancelled\n\n"),
             "{text}"
         );
+        assert!(text.contains("fuzz its readers"), "{text}");
         assert!(text.contains("--version nightly-20261231"), "{text}");
     }
 

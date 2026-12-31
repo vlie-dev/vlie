@@ -13,24 +13,21 @@ mod accessors;
 mod emit;
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use ungrammar::Grammar;
 
 use emit::generate;
 
-/// Parse `(lexeme, kind_name, value)` entries from the doc-commented `SyntaxKind`
-/// definitions — e.g. ``/// `class``` above ``CLASS_KW = 0x0408,``.
-fn load_token_map(workspace_root: &Path) -> Result<Vec<(String, String, u32)>> {
-    let path = workspace_root.join("crates/vlie-common/src/syntax_kind/mod.rs");
-    let src =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(parse_token_map(&src))
-}
+use crate::workspace::workspace_root;
+
+/// The hand-maintained `SyntaxKind` enum.
+const SYNTAX_KINDS: &str = "crates/vlie-common/src/syntax_kind/mod.rs";
 
 /// Parse `(lexeme, kind_name, value)` entries from `SyntaxKind` source text.
-/// Split out from [`load_token_map`] so the doc-line parsing is unit-testable.
+/// A kind has a lexeme when its doc comment is only that, such as
+/// ``/// `class` `` above `CLASS_KW = 0x0408,`.
 fn parse_token_map(src: &str) -> Vec<(String, String, u32)> {
     let mut out = Vec::new();
     let mut pending: Option<String> = None;
@@ -118,7 +115,7 @@ fn token_kind_for<'a>(
 /// Whether codegen writes its output or only compares it with the committed
 /// files.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Mode {
+pub(crate) enum Mode {
     /// Write each file whose content changed.
     Write,
     /// Write nothing, and fail naming each file that differs (REQ-9462).
@@ -127,7 +124,7 @@ pub enum Mode {
 
 /// Each grammar and the generated file it produces, relative to the workspace
 /// root.
-const TARGETS: &[(&str, &str, &str)] = &[
+const TARGETS: [(&str, &str, &str); 2] = [
     (
         "java",
         "crates/vlie-parser/src/grammar/java.ungram",
@@ -141,11 +138,20 @@ const TARGETS: &[(&str, &str, &str)] = &[
 ];
 
 /// The core codegen entry point.
-pub fn run(mode: Mode) -> Result<()> {
+pub(crate) fn run(mode: Mode) -> Result<()> {
     let workspace_root = workspace_root()?;
+    let path = workspace_root.join(SYNTAX_KINDS);
+    let kinds =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let declared = parse_declared_kinds(&kinds);
+    let tokens = parse_token_map(&kinds);
     let mut stale = Vec::new();
-    for &(language, ungram_rel, output_rel) in TARGETS {
-        if !generate_language(&workspace_root, language, ungram_rel, output_rel, mode)? {
+    for (language, ungram_rel, output_rel) in TARGETS {
+        let grammar = read_grammar(&workspace_root, language, ungram_rel)?;
+        let is_kotlin = language == "kotlin";
+        let output = generate(&grammar, ungram_rel, &declared, &tokens, is_kotlin)?;
+        let output = reformat(&workspace_root, &output)?;
+        if !write_or_compare(&workspace_root.join(output_rel), &output, mode)? {
             stale.push(output_rel);
         }
     }
@@ -158,38 +164,27 @@ pub fn run(mode: Mode) -> Result<()> {
     Ok(())
 }
 
-/// Generates one language's typed AST. Returns whether the committed file
-/// already matched; in [`Mode::Write`] a mismatch is written and counts as a
-/// match.
-fn generate_language(
-    workspace_root: &Path,
-    language: &str,
-    ungram_rel: &str,
-    output_rel: &str,
-    mode: Mode,
-) -> Result<bool> {
-    let ungram_path = workspace_root.join(ungram_rel);
-    let output_path = workspace_root.join(output_rel);
+/// Whether a change to `path`, relative to the workspace root, can make a
+/// committed file differ from a fresh run.
+pub(crate) fn depends_on(path: &str) -> bool {
+    path.ends_with(".ungram")
+        || path.starts_with("crates/vlie-common/src/syntax_kind/")
+        || path.starts_with("crates/vlie-xtask/src/codegen/")
+        || TARGETS.iter().any(|&(_, _, output)| path == output)
+}
 
-    let ungram_src = std::fs::read_to_string(&ungram_path)
-        .with_context(|| format!("reading {}", ungram_path.display()))?;
-
-    let grammar: Grammar = ungram_src
+fn read_grammar(workspace_root: &Path, language: &str, ungram_rel: &str) -> Result<Grammar> {
+    let path = workspace_root.join(ungram_rel);
+    std::fs::read_to_string(&path)
+        .with_context(|| format!("reading {}", path.display()))?
         .parse()
-        .map_err(|e| anyhow::anyhow!("parsing {}.ungram: {e}", language))?;
+        .map_err(|e| anyhow::anyhow!("parsing {language}.ungram: {e}"))
+}
 
-    let declared_kinds = load_declared_kinds(workspace_root)?;
-    let token_map = load_token_map(workspace_root)?;
-    let output = generate(
-        &grammar,
-        ungram_rel,
-        &declared_kinds,
-        &token_map,
-        language == "kotlin",
-    )?;
-    let output = reformat(&output)?;
-
-    let existing = std::fs::read_to_string(&output_path).unwrap_or_default();
+/// Returns whether the committed file `output_path` already held `output`; in
+/// [`Mode::Write`] a mismatch is written and counts as a match.
+fn write_or_compare(output_path: &Path, output: &str, mode: Mode) -> Result<bool> {
+    let existing = std::fs::read_to_string(output_path).unwrap_or_default();
     if existing == output {
         println!("  Up to date: {}", output_path.display());
         return Ok(true);
@@ -203,7 +198,7 @@ fn generate_language(
             if let Some(parent) = output_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            std::fs::write(&output_path, &output)
+            std::fs::write(output_path, output)
                 .with_context(|| format!("writing {}", output_path.display()))?;
             println!("  Updated: {}", output_path.display());
             Ok(true)
@@ -214,12 +209,14 @@ fn generate_language(
 /// Format generated Rust source through `rustfmt` so the checked-in output is
 /// fmt-clean and the change-detection above stays meaningful (an unformatted
 /// template would otherwise always differ from the fmt-clean file on disk).
-fn reformat(source: &str) -> Result<String> {
+fn reformat(workspace_root: &Path, source: &str) -> Result<String> {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
 
     let mut child = Command::new("rustfmt")
         .args(["--edition", "2024", "--emit", "stdout"])
+        // Its toolchain and its configuration are those of this directory.
+        .current_dir(workspace_root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -247,14 +244,11 @@ fn reformat(source: &str) -> Result<String> {
     String::from_utf8(out.stdout).context("rustfmt produced non-UTF-8 output")
 }
 
-/// Read the hand-maintained `SyntaxKind` enum and collect every declared variant
-/// name (e.g. `TYPE_ARG`, `CLASS_DECL`). Used to tell a real wrapper node (which has
-/// its own kind and is produced by the parser) apart from a pure grouping
+/// Collect every variant name the `SyntaxKind` source text declares (e.g.
+/// `TYPE_ARG`, `CLASS_DECL`). Used to tell a real wrapper node (which has its
+/// own kind and is produced by the parser) apart from a pure grouping
 /// alternation like `Expr`/`Stmt` (which has no kind and is never produced).
-fn load_declared_kinds(workspace_root: &Path) -> Result<BTreeSet<String>> {
-    let path = workspace_root.join("crates/vlie-common/src/syntax_kind/mod.rs");
-    let src =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+fn parse_declared_kinds(src: &str) -> BTreeSet<String> {
     let mut kinds = BTreeSet::new();
     for line in src.lines() {
         // Match `    NAME = 0x....,` enum-variant declarations.
@@ -271,11 +265,7 @@ fn load_declared_kinds(workspace_root: &Path) -> Result<BTreeSet<String>> {
             kinds.insert(name.to_string());
         }
     }
-    Ok(kinds)
-}
-
-fn workspace_root() -> Result<PathBuf> {
-    crate::workspace::workspace_root()
+    kinds
 }
 
 #[cfg(test)]
@@ -293,9 +283,26 @@ mod tests {
 
     #[test]
     fn a_rejected_source_gives_the_message_of_rustfmt() {
-        let error = reformat("fn (").expect_err("no Rust source").to_string();
+        let root = workspace_root().expect("workspace root");
+        let error = reformat(&root, "fn (")
+            .expect_err("no Rust source")
+            .to_string();
         assert!(error.contains("rustfmt failed to format"), "{error}");
         assert!(error.contains("<stdin>:1:5"), "{error}");
+    }
+
+    /// `rustfmt` reads the configuration nearest to the directory it runs in,
+    /// so the output would depend on where codegen was started.
+    #[test]
+    fn the_checkout_formats_the_output_not_the_callers_directory() {
+        let checkout = tempfile::tempdir().expect("a scratch directory");
+        let root = workspace_root().expect("workspace root");
+        let toolchain = "rust-toolchain.toml";
+        std::fs::copy(root.join(toolchain), checkout.path().join(toolchain)).expect("a toolchain");
+        std::fs::write(checkout.path().join("rustfmt.toml"), "hard_tabs = true\n")
+            .expect("a configuration");
+        let formatted = reformat(checkout.path(), "fn f() { g() }").expect("formatted source");
+        assert_eq!(formatted, "fn f() {\n\tg()\n}\n");
     }
 
     // ── Token map: prose doc lines must not steal a lexeme (C1) ───────────

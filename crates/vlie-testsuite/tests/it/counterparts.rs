@@ -15,12 +15,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use vlie_common::{CompilerKeyMap, Counterpart, DiagnosticKind, javac_column_offset};
+use vlie_common::{CompilerKeyMap, Counterpart, DiagnosticKind, Verdict, javac_column_offset};
 use vlie_gold::FixtureHeader;
-use vlie_gold::annotations::{Expectation, parse_annotations};
-use vlie_gold::layer::{collect_fixtures, workspace_root};
+use vlie_gold::annotations::{Expectation, parse_annotations, split_edits};
+use vlie_gold::layer::{collect_fixtures, sidecar, workspace_root};
 
-use crate::markdown::unwrapped;
+use crate::markdown::{java_codes, unwrapped};
 
 /// What the fixtures show for one code.
 #[derive(Default)]
@@ -31,6 +31,68 @@ struct Evidence {
     lines: Vec<(PathBuf, usize, BTreeSet<String>)>,
 }
 
+/// A Java diagnostics fixture with a recorded verdict, before its stated edits,
+/// which the verdict doesn't cover.
+struct JudgedFixture {
+    /// The path from the workspace root.
+    path: PathBuf,
+    source: String,
+    header: FixtureHeader,
+    verdict: Verdict,
+    expectations: Vec<Expectation>,
+    rows: Vec<GoldRow>,
+}
+
+/// Every fixture of `tests/diagnostics/java` that records a verdict.
+///
+/// # Panics
+///
+/// Panics on a fixture or a gold that can't be read or parsed, and when no
+/// fixture records a verdict, because a check would then pass on evidence it
+/// never saw.
+fn judged_fixtures() -> Vec<JudgedFixture> {
+    let root = workspace_root();
+    let judged: Vec<_> = collect_fixtures(&root.join("tests/diagnostics/java"))
+        .into_iter()
+        .filter_map(|fixture| {
+            let path = fixture.strip_prefix(root).unwrap_or(&fixture).to_path_buf();
+            let text = of(&path, vlie_gold::read_fixture(&fixture));
+            let (source, _) = of(&path, split_edits(&text));
+            let mut header = of(&path, FixtureHeader::parse(source));
+            let verdict = header.verdict.take()?;
+            let expectations = of(&path, parse_annotations(source));
+            let gold = of(&path, std::fs::read_to_string(sidecar(&fixture, ".gold")));
+            Some(JudgedFixture {
+                source: source.to_owned(),
+                header,
+                verdict,
+                expectations,
+                rows: gold_rows(&gold),
+                path,
+            })
+        })
+        .collect();
+    assert!(!judged.is_empty(), "no Java fixture records a verdict");
+    judged
+}
+
+/// The value of `result`, or a panic with its error and the path it is about.
+fn of<T>(path: &Path, result: Result<T, impl std::fmt::Display>) -> T {
+    result.unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// The keys a counterpart names. A key narrowed by its fragment,
+/// `key(fragment)`, or by a symbol kind, `key[kind]`, still names `key`
+/// (ADR-0395).
+fn named_keys(counterpart: Counterpart) -> BTreeSet<&'static str> {
+    let Counterpart::Javac(keys) = counterpart else {
+        return BTreeSet::new();
+    };
+    keys.iter()
+        .map(|key| key.split(['(', '[']).next().unwrap_or(key))
+        .collect()
+}
+
 fn bare(key: &str) -> &str {
     key.strip_prefix("compiler.err.")
         .or_else(|| key.strip_prefix("compiler.warn."))
@@ -39,21 +101,16 @@ fn bare(key: &str) -> &str {
 
 #[test]
 fn every_java_code_names_the_key_javac_reports() {
-    let root = workspace_root();
     let mut evidence: BTreeMap<String, Evidence> = BTreeMap::new();
-    for fixture in collect_fixtures(&root.join("tests/diagnostics/java")) {
-        let Ok(source) = vlie_gold::read_fixture(&fixture) else {
-            continue;
-        };
-        let (Ok(header), Ok(expectations)) =
-            (FixtureHeader::parse(&source), parse_annotations(&source))
-        else {
-            continue;
-        };
-        let Some(verdict) = header.verdict else {
-            continue;
-        };
-        let relative = fixture.strip_prefix(root).unwrap_or(&fixture).to_path_buf();
+    for JudgedFixture {
+        path,
+        header,
+        verdict,
+        expectations,
+        rows,
+        ..
+    } in &judged_fixtures()
+    {
         // A position no line can carry is stated with `at:`, and its target
         // is the code a `tests:` line names, because `at:` takes no condition.
         let tested: BTreeSet<&str> = header.tests.iter().map(|(c, _)| c.as_str()).collect();
@@ -63,10 +120,9 @@ fn every_java_code_names_the_key_javac_reports() {
                 .iter()
                 .filter(|e| tested.contains(e.code.as_str())),
         );
-        let rows = fixture_gold_rows(&fixture);
         for expectation in targeted {
             let code = expectation.code.clone();
-            let line = reported_line(expectation, &rows);
+            let line = reported_line(expectation, rows);
             let keys: BTreeSet<String> = verdict
                 .diagnostics
                 .iter()
@@ -80,24 +136,17 @@ fn every_java_code_names_the_key_javac_reports() {
             for key in &keys {
                 *entry.keys.entry(key.clone()).or_default() += 1;
             }
-            entry.lines.push((relative.clone(), line, keys));
+            entry.lines.push((path.clone(), line, keys));
         }
     }
+    assert!(!evidence.is_empty(), "no annotation targets a condition");
 
     let mut problems = Vec::new();
     for kind in DiagnosticKind::ALL {
         let Some(found) = evidence.get(kind.code()) else {
             continue;
         };
-        let named: BTreeSet<&str> = match kind.counterpart() {
-            // A key narrowed by its fragment, `key(fragment)`, or by a
-            // symbol kind, `key[kind]`, still names `key` (ADR-0395).
-            Counterpart::Javac(keys) => keys
-                .iter()
-                .map(|k| k.split(['(', '[']).next().unwrap_or(k))
-                .collect(),
-            _ => BTreeSet::new(),
-        };
+        let named = named_keys(kind.counterpart());
         let missed: Vec<String> = found
             .lines
             .iter()
@@ -133,37 +182,24 @@ fn every_java_code_names_the_key_javac_reports() {
 /// a method's name for javac's `@Override`.
 #[test]
 fn every_java_code_reports_on_the_line_javac_reports() {
-    let root = workspace_root();
     let mut problems = Vec::new();
-    for fixture in collect_fixtures(&root.join("tests/diagnostics/java")) {
-        let Ok(source) = vlie_gold::read_fixture(&fixture) else {
-            continue;
-        };
-        let (Ok(header), Ok(expectations)) =
-            (FixtureHeader::parse(&source), parse_annotations(&source))
-        else {
-            continue;
-        };
-        let Some(verdict) = header.verdict else {
-            continue;
-        };
-        let relative = fixture.strip_prefix(root).unwrap_or(&fixture).to_path_buf();
-        let rows = fixture_gold_rows(&fixture);
+    let mut compared = 0;
+    for JudgedFixture {
+        path,
+        verdict,
+        expectations,
+        rows,
+        ..
+    } in &judged_fixtures()
+    {
         for expectation in expectations.iter().filter(|e| e.condition.is_some()) {
-            let Some(kind) = DiagnosticKind::ALL
-                .iter()
-                .find(|k| k.code() == expectation.code)
-            else {
+            let kind = DiagnosticKind::from_code(&expectation.code);
+            let named = kind.map_or_else(BTreeSet::new, |kind| named_keys(kind.counterpart()));
+            if named.is_empty() {
                 continue;
-            };
-            let Counterpart::Javac(keys) = kind.counterpart() else {
-                continue;
-            };
-            let named: BTreeSet<&str> = keys
-                .iter()
-                .map(|k| k.split(['(', '[']).next().unwrap_or(k))
-                .collect();
-            let line = reported_line(expectation, &rows);
+            }
+            compared += 1;
+            let line = reported_line(expectation, rows);
             let on_line = verdict.diagnostics.iter().any(|d| d.line == line);
             let elsewhere: Vec<usize> = verdict
                 .diagnostics
@@ -174,7 +210,7 @@ fn every_java_code_reports_on_the_line_javac_reports() {
             if !on_line && !elsewhere.is_empty() {
                 problems.push(format!(
                     "{}:{} {} where javac reports it on line {:?}",
-                    relative.display(),
+                    path.display(),
                     line,
                     expectation.code,
                     elsewhere
@@ -182,6 +218,10 @@ fn every_java_code_reports_on_the_line_javac_reports() {
             }
         }
     }
+    assert!(
+        compared > 0,
+        "no annotation targets a code javac has a key for"
+    );
     assert!(
         problems.is_empty(),
         "{} targeted line(s) differ from javac's:\n{}",
@@ -208,15 +248,6 @@ impl GoldRow {
             || (self.start == self.end && position == self.start)
             || self.reported == Some(position)
     }
-}
-
-/// The gold rows, if the fixture has a diagnostic snapshot.
-fn fixture_gold_rows(fixture: &Path) -> Vec<GoldRow> {
-    let mut path = fixture.as_os_str().to_os_string();
-    path.push(".gold");
-    std::fs::read_to_string(path)
-        .map(|gold| gold_rows(&gold))
-        .unwrap_or_default()
 }
 
 /// The position javac reports may differ from the start of the displayed
@@ -250,10 +281,14 @@ fn line_col(text: &str) -> Option<(usize, usize)> {
 
 /// The rows of a gold file's `## Diagnostics` block, with the `reported`
 /// line that follows a row which records javac's position.
+///
+/// # Panics
+///
+/// Panics when the block or a row's range is missing.
 fn gold_rows(gold: &str) -> Vec<GoldRow> {
-    let Some((_, block)) = gold.split_once("## Diagnostics\n") else {
-        return Vec::new();
-    };
+    let (_, block) = gold
+        .split_once("## Diagnostics\n")
+        .expect("a diagnostics gold has a `## Diagnostics` block");
     let mut rows: Vec<GoldRow> = Vec::new();
     for line in block.lines() {
         if line.starts_with("## ") {
@@ -273,17 +308,15 @@ fn gold_rows(gold: &str) -> Vec<GoldRow> {
         else {
             continue;
         };
-        let before_text = line.split(" \"").next().unwrap_or(line);
-        let Some(range) = before_text
+        // The message and the text after the range may both hold quotation
+        // marks, so only its form tells the range.
+        let (start, end) = line
             .split_whitespace()
-            .rev()
-            .find_map(|w| w.split_once(".."))
-        else {
-            continue;
-        };
-        let (Some(start), Some(end)) = (line_col(range.0), line_col(range.1)) else {
-            continue;
-        };
+            .find_map(|word| {
+                let (start, end) = word.split_once("..")?;
+                Some((line_col(start)?, line_col(end)?))
+            })
+            .unwrap_or_else(|| panic!("no range in the gold row {line:?}"));
         rows.push(GoldRow {
             code: code.to_string(),
             start,
@@ -310,23 +343,13 @@ fn supplementary_characters_use_scalar_gold_columns() {
 /// at, or records that position (REQ-5353, ADR-0531).
 #[test]
 fn every_java_range_contains_the_position_javac_reports() {
-    let root = workspace_root();
     let keys = CompilerKeyMap::from_descriptors();
     let mut problems = Vec::new();
-    for fixture in collect_fixtures(&root.join("tests/diagnostics/java")) {
-        let Ok(source) = vlie_gold::read_fixture(&fixture) else {
-            continue;
-        };
-        let mut gold_path = fixture.clone().into_os_string();
-        gold_path.push(".gold");
-        let Ok(gold) = std::fs::read_to_string(&gold_path) else {
-            continue;
-        };
-        let relative = fixture.strip_prefix(root).unwrap_or(&fixture);
+    for fixture in &judged_fixtures() {
         problems.extend(
-            misplaced_ranges(&source, &gold, &keys)
+            misplaced_ranges(fixture, &keys)
                 .into_iter()
-                .map(|problem| format!("{} {problem}", relative.display())),
+                .map(|problem| format!("{} {problem}", fixture.path.display())),
         );
     }
     assert!(
@@ -337,8 +360,8 @@ fn every_java_range_contains_the_position_javac_reports() {
     );
 }
 
-/// The rows of `gold` that miss the position the verdict of the fixture
-/// `source` records for their key.
+/// The gold rows of `fixture` that miss the position its verdict records for
+/// their key.
 ///
 /// For each gold row whose code names javac keys, the verdict's positions of
 /// those keys on the row's lines are its candidates; the row passes when its
@@ -349,16 +372,16 @@ fn every_java_range_contains_the_position_javac_reports() {
 /// A `no-jdk` fixture hides the JDK from Vlie and not from javac, so a name
 /// that Vlie can't resolve for that reason has no position of its own. There,
 /// a position another row holds is that row's and no candidate for the name.
-fn misplaced_ranges(source: &str, gold: &str, keys: &CompilerKeyMap) -> Vec<String> {
-    let Ok(header) = FixtureHeader::parse(source) else {
-        return Vec::new();
-    };
-    let Some(verdict) = &header.verdict else {
-        return Vec::new();
-    };
+fn misplaced_ranges(fixture: &JudgedFixture, keys: &CompilerKeyMap) -> Vec<String> {
+    let JudgedFixture {
+        source,
+        header,
+        verdict,
+        rows,
+        ..
+    } = fixture;
     let hides_the_jdk = header.workspace_classpath.as_deref() == Some("no-jdk");
     let lines: Vec<&str> = source.lines().collect();
-    let rows = gold_rows(gold);
     // The verdict's positions of the row's keys, on any line.
     let positions = |kind: DiagnosticKind| -> Vec<(usize, usize)> {
         if !matches!(kind.counterpart(), Counterpart::Javac(_)) {
@@ -430,6 +453,18 @@ fn a_hidden_jdk_leaves_a_name_without_a_javac_position() {
         )
     };
     let keys = CompilerKeyMap::from_descriptors();
+    let misplaced_ranges = |source: &str, gold: &str, keys: &CompilerKeyMap| {
+        let mut header = FixtureHeader::parse(source).expect("a valid header");
+        let fixture = JudgedFixture {
+            path: PathBuf::from("C.java"),
+            source: source.to_owned(),
+            verdict: header.verdict.take().expect("a verdict"),
+            header,
+            expectations: Vec::new(),
+            rows: gold_rows(gold),
+        };
+        misplaced_ranges(&fixture, keys)
+    };
     let right = gold("3:20..3:27");
     assert_eq!(
         misplaced_ranges(&hidden, &right, &keys),
@@ -448,31 +483,26 @@ fn a_hidden_jdk_leaves_a_name_without_a_javac_position() {
     assert_eq!(misplaced_ranges(&hidden, &wrong, &keys).len(), 2);
 }
 
-/// The diagnostic codes (`J` and five digits) in `text`, each with its byte
-/// offset, in order.
-fn java_codes(text: &str) -> Vec<(usize, String)> {
-    let bytes = text.as_bytes();
-    let mut codes = Vec::new();
-    let mut at = 0;
-    while at + 6 <= bytes.len() {
-        let Some(word) = text.get(at..at + 6) else {
-            at += 1;
-            continue;
-        };
-        let boundary_before = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
-        let boundary_after = at + 6 == bytes.len() || !bytes[at + 6].is_ascii_alphanumeric();
-        if boundary_before
-            && boundary_after
-            && word.starts_with('J')
-            && word[1..].bytes().all(|b| b.is_ascii_digit())
-        {
-            codes.push((at, word.to_string()));
-            at += 6;
-        } else {
-            at += 1;
-        }
-    }
-    codes
+/// A message that quotes the `"""` of a text block doesn't end the part of
+/// the row that holds its range.
+#[test]
+fn a_row_keeps_the_range_after_a_message_with_quotation_marks() {
+    let gold = "## Diagnostics\n  (count: 2)\n\
+                J00019    JIllegalTextBlockOpen     A text-block opener \"\"\" must be followed \
+                by a line break (JLS §3.10.6).  2:22..2:28    \"\"\"\"   \"\n\
+                J00018    JUnterminatedTextBlock    Add \"\"\" on its own line.  5:16..6:1     \
+                \"\"\"\"\\n\"\n";
+    let rows: Vec<_> = gold_rows(gold)
+        .into_iter()
+        .map(|row| (row.code, row.start, row.end))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("J00019".to_owned(), (2, 22), (2, 28)),
+            ("J00018".to_owned(), (5, 16), (6, 1)),
+        ]
+    );
 }
 
 /// The codes `text` introduces by name (`J33005 ObsoleteSourceLevel`) or in a
@@ -486,8 +516,8 @@ fn introduced_codes(text: &str) -> Vec<String> {
             .strip_prefix(' ')
             .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase()));
         let label = text[..at].ends_with("(`") && after.starts_with("`)");
-        if (named || label) && !codes.contains(&code) {
-            codes.push(code);
+        if (named || label) && !codes.iter().any(|known| known == code) {
+            codes.push(code.to_owned());
         }
     }
     codes
@@ -546,13 +576,14 @@ fn line_refs(line: &str, heading_code: Option<&str>) -> Vec<(String, Vec<String>
 /// Each `javac ref:` key a Java theme specification gives for a code, with
 /// the specification it came from. A code owns the refs of its `###` section,
 /// and of a bullet that introduces it before `javac ref:`.
-fn specification_refs(root: &std::path::Path) -> BTreeMap<String, (BTreeSet<String>, String)> {
+///
+/// # Panics
+///
+/// Panics when a specification can't be read or none gives a key.
+fn specification_refs(root: &Path) -> BTreeMap<String, (BTreeSet<String>, String)> {
     let mut refs: BTreeMap<String, (BTreeSet<String>, String)> = BTreeMap::new();
-    let Ok(entries) = std::fs::read_dir(root.join("project/specs")) else {
-        return refs;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
+    for entry in std::fs::read_dir(root.join("project/specs")).expect("reading project/specs") {
+        let path = entry.expect("reading a project/specs entry").path();
         let name = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -561,9 +592,7 @@ fn specification_refs(root: &std::path::Path) -> BTreeMap<String, (BTreeSet<Stri
         if !is_java_specification(&name) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
+        let text = of(&path, std::fs::read_to_string(&path));
         let text = unwrapped(&text);
         let mut heading_code: Option<String> = None;
         for line in text.lines() {
@@ -571,7 +600,7 @@ fn specification_refs(root: &std::path::Path) -> BTreeMap<String, (BTreeSet<Stri
                 heading_code = heading
                     .split_whitespace()
                     .next()
-                    .filter(|w| java_codes(w).len() == 1 && w.len() == 6)
+                    .filter(|w| w.len() == 6 && java_codes(w).next().is_some())
                     .map(str::to_string);
                 continue;
             }
@@ -587,6 +616,7 @@ fn specification_refs(root: &std::path::Path) -> BTreeMap<String, (BTreeSet<Stri
             }
         }
     }
+    assert!(!refs.is_empty(), "no Java specification gives a javac key");
     refs
 }
 

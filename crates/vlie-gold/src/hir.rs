@@ -5,7 +5,7 @@
 //!
 //! Contains:
 //! - `run()` — lower all functions in the primary file, collect diagnostics + sections
-//! - `format_body` / `format_scopes` — standalone formatters (ported from vlie-hir/tests)
+//! - `format_body` / `format_scopes` — the formatters of one function's sections
 //! - Function collectors for Java and Kotlin
 
 use std::fmt::{Debug, Write};
@@ -101,16 +101,11 @@ pub fn collect_java_functions<'a>(
         if let vlie_def::Item::Class(c) = item {
             let class_name = c.name.as_ref().map(|n| n.as_str().to_string());
             for (member_idx, member) in c.members.iter().enumerate() {
-                let (name, is_lowerable) = match member {
-                    vlie_def::MemberItem::Method(f) => (Some(f.name.as_str().to_string()), true),
-                    vlie_def::MemberItem::Constructor(constr) => {
-                        (class_name.clone(), constr.params.len() <= 1)
-                    }
+                let name = match member {
+                    vlie_def::MemberItem::Method(f) => Some(f.name.as_str().to_string()),
+                    vlie_def::MemberItem::Constructor(_) => class_name.clone(),
                     _ => continue,
                 };
-                if !is_lowerable {
-                    continue;
-                }
                 let label = match (&class_name, &name) {
                     (Some(cn), Some(mn)) => format!("{cn}.{mn}"),
                     (None, Some(mn)) => mn.clone(),
@@ -174,7 +169,7 @@ pub fn collect_kotlin_functions<'a>(
 }
 
 // ── Body and scopes formatters ──────────────────────────────────────────────
-// Ported from crates/vlie-hir/tests/common/debug.rs.
+// Ported from crates/vlie-hir/tests/it/common/debug.rs.
 
 fn format_source(ptr: Option<&Option<vlie_hir::CstPtr>>, body_base: rowan::TextSize) -> String {
     match ptr {
@@ -188,7 +183,7 @@ fn format_source(ptr: Option<&Option<vlie_hir::CstPtr>>, body_base: rowan::TextS
     }
 }
 
-pub fn format_body<'db>(
+fn format_body<'db>(
     body: &Body<'db>,
     source_map: &BodySourceMap<'db>,
     body_base: rowan::TextSize,
@@ -282,7 +277,7 @@ pub fn format_body<'db>(
     s
 }
 
-pub fn format_scopes<'db>(scopes: &BodyScopes<'db>) -> String {
+fn format_scopes<'db>(scopes: &BodyScopes<'db>) -> String {
     let mut s = String::new();
     writeln!(s, "Scopes {{").unwrap();
     writeln!(s, "  root: {:?}", scopes.root).unwrap();
@@ -691,5 +686,19 @@ impl<'a, 'db> Debug for ExprDebug<'a, 'db> {
             Expr::PostIncrement { target } => write!(f, "Expr::PostIncrement({:?})", target),
             Expr::PostDecrement { target } => write!(f, "Expr::PostDecrement({:?})", target),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::GoldWriter;
+
+    #[test]
+    fn every_constructor_of_a_java_class_is_rendered() {
+        let source = "class C { C() {} C(int a) {} C(int a, int b) {} }";
+        let writer = GoldWriter::new(source, "C.java", Language::Java);
+        let functions = collect_java_functions(writer.test_db(), writer.primary_file());
+        assert_eq!(functions.len(), 3);
     }
 }

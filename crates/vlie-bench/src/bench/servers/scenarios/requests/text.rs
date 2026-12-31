@@ -71,7 +71,10 @@ pub(super) fn read_range(value: &Value) -> Option<(Pos, Pos)> {
 /// applies them: every range refers to the original text, and edits at one
 /// position apply in their array order. `None` when an edit names a range
 /// outside the text or two edits overlap.
-pub(super) fn apply_edits(text: &str, edits: &[Value]) -> Option<String> {
+pub(in crate::bench::servers::scenarios) fn apply_edits(
+    text: &str,
+    edits: &[Value],
+) -> Option<String> {
     let mut spans = Vec::with_capacity(edits.len());
     for edit in edits {
         let (start, end) = read_range(edit.get("range")?)?;
@@ -155,18 +158,18 @@ pub(super) fn apply_workspace_edit(
 
 /// The text edits a `WorkspaceEdit` makes to `file`, in order.
 pub(super) fn edits_for(edit: &Value, file: &Path) -> Vec<Value> {
+    let file = canonical(file);
     workspace_edits(edit)
         .into_iter()
-        .filter(|(path, _)| same_file(path, file))
+        .filter(|(path, _)| canonical(path) == file)
         .flat_map(|(_, edits)| edits)
         .collect()
 }
 
-pub(super) fn same_file(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => a == b,
-    }
+/// The one spelling of `path` its other spellings are compared by, or `path`
+/// itself when there is no such file.
+pub(super) fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The semantic-token data `previous` with a `SemanticTokensDelta`'s
@@ -288,14 +291,20 @@ fn decoded(uri: &str) -> String {
 /// Whether `uri` names the class whose binary name is `binary`: it holds
 /// the outermost class's simple name as a file name, `.java` or `.class`,
 /// and its package spelled with dots or slashes. A source jar's extracted
-/// file, a `jdt://` URI and a decompiled class file all spell both.
+/// file, a `jdt://` URI and a decompiled class file all spell both. No URI
+/// names a class with an empty name.
 pub(super) fn uri_names_class(uri: &str, binary: &str) -> bool {
     let outer = binary.split('$').next().unwrap_or(binary);
     let (package, simple) = outer.rsplit_once('.').unwrap_or(("", outer));
     let uri = decoded(uri);
-    let named = [".java", ".class"]
-        .iter()
-        .any(|ext| uri.contains(&format!("{simple}{ext}")));
+    let named = !simple.is_empty()
+        && [".java", ".class"].iter().any(|ext| {
+            uri.match_indices(&format!("{simple}{ext}")).any(|(at, _)| {
+                // `HashMap.class` holds `Map.class` and doesn't name `Map`.
+                let before = uri[..at].chars().next_back();
+                !before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$')
+            })
+        });
     let packaged =
         package.is_empty() || uri.contains(package) || uri.contains(&package.replace('.', "/"));
     named && packaged
@@ -433,6 +442,10 @@ mod tests {
         assert!(uri_names_class(decompiled, "java.util.Map"));
         assert!(!uri_names_class(source, "com.fasterxml.jackson.core.Json"));
         assert!(!uri_names_class(decompiled, "java.lang.Map"));
+        // `HashMap` ends in `Map`, and no class at all is in every name.
+        let longer = "file:///tmp/decompiled/java/util/HashMap.class";
+        assert!(!uri_names_class(longer, "java.util.Map"));
+        assert!(!uri_names_class(source, ""));
         assert_eq!(uri_kind(jdt), "jdt");
         assert_eq!(uri_kind(source), "file .java");
         assert_eq!(uri_kind(decompiled), "file .class");
