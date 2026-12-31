@@ -15,9 +15,7 @@ use super::{Class, REQUEST_TIMEOUT, percentile, report, sample, tokens};
 use crate::bench::budgets::Budget;
 use crate::bench::record::{Bound, Figure, Record, Unit};
 use crate::bench::servers::sampler::{Sampler, resident_at};
-use crate::bench::soak::{
-    COMPLETION_EVERY, EDITS, PACE, WINDOW, space_edit,
-};
+use crate::bench::soak::{COMPLETION_EVERY, EDITS, PACE, WINDOW, space_edit};
 use crate::bench::summary;
 use crate::facts::check::completion_has;
 use crate::facts::positions::{Expected, Site};
@@ -34,9 +32,12 @@ fn memory_figure(window: usize) -> String {
     format!("soak RSS window {window}")
 }
 
-/// How far the soak's last RSS window is above its first, in percent. The
-/// figure has no sample when a window is missing.
-fn growth_figure(figures: &[Figure]) -> Figure {
+const GROWTH: &str = "soak RSS growth";
+
+/// How far the last RSS window of one session's soak is above its first, in
+/// percent, or `None` when the session lacks a window. Only the windows of one
+/// session compare, because each starts a server of its own.
+pub(super) fn growth(figures: &[Figure]) -> Option<Figure> {
     let windows: Option<Vec<f64>> = (1..=EDITS / WINDOW)
         .map(|window| {
             let name = memory_figure(window);
@@ -44,31 +45,28 @@ fn growth_figure(figures: &[Figure]) -> Figure {
             figure.samples.first().copied().filter(|&rss| rss > 0.0)
         })
         .collect();
-    let growth = windows
-        .as_deref()
-        .and_then(|windows| Some((windows.first()?, windows.last()?)))
-        .map(|(first, last)| 100.0 * (last - first) / first);
-    Figure::new(
-        "soak RSS growth",
-        Unit::Percent,
-        growth.into_iter().collect(),
-    )
-    .with_budget(Budget::MemoryGrowth.bound())
+    let windows = windows?;
+    let (first, last) = (windows.first()?, windows.last()?);
+    Some(growth_figure(vec![100.0 * (last - first) / first]))
 }
 
-/// Complete the `figures` of a soak with the budgeted ones: the growth of its
-/// memory, and a figure without a sample for each window that it didn't finish,
-/// so a reader of the record sees what is missing.
+fn growth_figure(samples: Vec<f64>) -> Figure {
+    Figure::new(GROWTH, Unit::Percent, samples).with_budget(Budget::MemoryGrowth.bound())
+}
+
+/// Complete the `figures` of all sessions with the budgeted ones of the soak
+/// that no session measured, each without a sample, so a reader of the record
+/// sees what is missing.
 pub(super) fn complete_soak(figures: &mut Vec<Figure>) {
-    for window in 1..=EDITS / WINDOW {
-        let name = completion_figure(window);
-        if !figures.iter().any(|figure| figure.name == name) {
-            figures.push(
-                Figure::new(name, Unit::Seconds, Vec::new()).with_budget(Budget::Typing.bound()),
-            );
+    let windows = (1..=EDITS / WINDOW).map(|window| {
+        Figure::new(completion_figure(window), Unit::Seconds, Vec::new())
+            .with_budget(Budget::Typing.bound())
+    });
+    for figure in windows.chain([growth_figure(Vec::new())]) {
+        if !figures.iter().any(|measured| measured.name == figure.name) {
+            figures.push(figure);
         }
     }
-    figures.push(growth_figure(figures));
 }
 
 /// Run the shared editing schedule on a validated Java or Kotlin member select.
@@ -387,12 +385,17 @@ fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> 
             let measured = project.figure(&name).and_then(Figure::stats).map(|s| s.max);
             latency(&name, measured, Budget::Typing.bound(), false);
         }
-        let growth = growth_figure(&project.figures);
+        // The worst session decides, as for a latency.
+        let growth = project
+            .figure(GROWTH)
+            .and_then(Figure::stats)
+            .map(|s| s.max);
+        let budget = Budget::MemoryGrowth.bound();
         row(
             "soak RSS growth (%)",
-            growth.measured(),
-            Budget::MemoryGrowth.bound().limit,
-            !growth.meets_budget(),
+            growth,
+            budget.limit,
+            growth.is_none_or(|value| !budget.admits(value)),
         );
     }
     for failure in failures {
@@ -402,388 +405,4 @@ fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::bench::record::{Conditions, ProjectRecord};
-
-    fn record(last: f64) -> Record {
-        let mut figures = vec![
-            Figure::new("cold start: syntax answer", Unit::Seconds, vec![0.1]),
-            Figure::new(
-                "keystroke: p95 reparse and syntax answer",
-                Unit::Seconds,
-                vec![0.001],
-            ),
-        ];
-        for &(method, class, _) in sample::METHODS {
-            if class.budget().is_some() {
-                figures.push(Figure::new(
-                    format!("p95 {method}"),
-                    Unit::Seconds,
-                    vec![0.001],
-                ));
-            }
-        }
-        for &(name, budget) in tokens::ROWS {
-            if budget.is_some() {
-                figures.push(Figure::new(
-                    format!("p95 {name}"),
-                    Unit::Seconds,
-                    vec![0.001],
-                ));
-            }
-        }
-        for window in 1..=EDITS / WINDOW {
-            figures.push(Figure::new(
-                format!("soak completion p95 window {window}"),
-                Unit::Seconds,
-                vec![0.001],
-            ));
-            figures.push(Figure::new(
-                memory_figure(window),
-                Unit::Bytes,
-                vec![if window == EDITS / WINDOW {
-                    last
-                } else {
-                    1000.0
-                }],
-            ));
-        }
-        Record {
-            kind: "lsp-gate".into(),
-            label: "test".into(),
-            gated: true,
-            conditions: Conditions::current("release", None, false),
-            projects: vec![ProjectRecord {
-                language: None,
-                invalid_reason: None,
-                name: "test (java)".into(),
-                figures,
-            }],
-        }
-    }
-
-    #[test]
-    fn nightly_gate_rejects_twenty_percent_growth() {
-        assert!(evaluate(&record(1100.0), &[], &[]).0);
-        assert!(!evaluate(&record(1200.0), &[], &[]).0);
-    }
-
-    #[test]
-    fn nightly_gate_omits_only_ineligible_token_rows() {
-        let mut measured = record(1000.0);
-        let project = &mut measured.projects[0];
-        project.figures.retain(|figure| {
-            !tokens::ROWS
-                .iter()
-                .any(|(name, _)| figure.name == format!("p95 {name}"))
-        });
-        let ineligible = vec![project.name.clone()];
-        let (passed, summary) = evaluate(&measured, &[], &ineligible);
-        assert!(passed);
-        for (name, _) in tokens::ROWS {
-            assert!(!summary.contains(name));
-        }
-        let (passed, summary) = evaluate(&measured, &[], &[]);
-        assert!(!passed);
-        for (name, budget) in tokens::ROWS {
-            if budget.is_some() {
-                assert!(summary.contains(&format!("| {name} | missing |")));
-            }
-        }
-    }
-
-    /// Without token rows, a project passes only when its selection read
-    /// every source and none has the size. A selection that failed is a
-    /// failure and exempts nothing.
-    #[test]
-    fn nightly_gate_fails_on_a_failed_source_selection() {
-        let mut measured = record(1000.0);
-        let project = &mut measured.projects[0];
-        project.figures.retain(|figure| {
-            !tokens::ROWS
-                .iter()
-                .any(|(name, _)| figure.name == format!("p95 {name}"))
-        });
-        let project = project.name.clone();
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("Short.java"), "class Short {}\n").unwrap();
-        let missing = tmp.path().join("missing");
-        let select = |dir: &Path, gate: bool| {
-            let mut gaps = Gaps::default();
-            let file = gaps.tokens_file(&project, gate, tokens::tokens_file(dir, "java"));
-            (file, gaps)
-        };
-
-        let (file, gaps) = select(tmp.path(), true);
-        assert_eq!(file.unwrap(), None);
-        assert_eq!(gaps.without_tokens, std::slice::from_ref(&project));
-        assert!(evaluate(&measured, &gaps.failures, &gaps.without_tokens).0);
-
-        let (file, gaps) = select(&missing, true);
-        assert_eq!(file.unwrap(), None);
-        assert!(gaps.without_tokens.is_empty());
-        assert_eq!(gaps.failures.len(), 1, "{:?}", gaps.failures);
-        assert!(gaps.failures[0].starts_with(&project));
-        let (passed, summary) = evaluate(&measured, &gaps.failures, &gaps.without_tokens);
-        assert!(!passed);
-        assert!(summary.contains(&format!("| {} | missing |", tokens::DELTA_WARM)));
-
-        // A run nothing gates has no use for a partial record.
-        assert!(select(&missing, false).0.is_err());
-    }
-
-    #[test]
-    fn nightly_gate_rejects_missing_and_slow_samples() {
-        let mut measured = record(1000.0);
-        let name = format!("p95 {}", tokens::DELTA_WARM);
-        measured.projects[0]
-            .figures
-            .iter_mut()
-            .find(|f| f.name == name)
-            .unwrap()
-            .samples = vec![0.006];
-        assert!(!evaluate(&measured, &[], &[]).0);
-        measured = record(1000.0);
-        let name = format!("p95 {}", tokens::COMPUTE_COLD);
-        let figure = measured.projects[0]
-            .figures
-            .iter_mut()
-            .find(|f| f.name == name)
-            .unwrap();
-        figure.samples = vec![0.019_999];
-        assert!(evaluate(&measured, &[], &[]).0);
-        measured.projects[0]
-            .figures
-            .iter_mut()
-            .find(|f| f.name == name)
-            .unwrap()
-            .samples = vec![0.020];
-        assert!(!evaluate(&measured, &[], &[]).0);
-        measured.projects[0].figures.retain(|f| f.name != name);
-        assert!(!evaluate(&measured, &[], &[]).0);
-        measured = record(1000.0);
-        let name = "p95 textDocument/references (private)";
-        let figures = &mut measured.projects[0].figures;
-        figures.iter_mut().find(|f| f.name == name).unwrap().samples = vec![0.020];
-        assert!(!evaluate(&measured, &[], &[]).0);
-        measured.projects[0].figures.retain(|f| f.name != name);
-        assert!(!evaluate(&measured, &[], &[]).0);
-    }
-
-    #[test]
-    fn documented_rename_refusals_pass_but_real_errors_fail() {
-        use super::sample::tests::test_server;
-        let uri = "file:///Box.java";
-        for (error, passes) in [
-            (
-                json!({"code": -32803,
-                    "message":"can't rename a library declaration or its override"}),
-                true,
-            ),
-            (
-                json!({"code": -32803,"message":"can't rename before the workspace is analyzed"}),
-                false,
-            ),
-            (json!({"code": -32603,"message":"internal error"}), false),
-        ] {
-            let mut first = true;
-            let measured = sample::sample(
-                &mut test_server(move |request| {
-                    if request["method"] == "textDocument/prepareRename" && first {
-                        first = false;
-                        Err(error.clone())
-                    } else {
-                        Ok(serde_json::Value::Null)
-                    }
-                }),
-                uri,
-                "class Box { String name; }",
-                20,
-                &[],
-                Some(uri),
-            )
-            .unwrap();
-            let mut input = record(1000.0);
-            let method = "textDocument/prepareRename";
-            assert_eq!(measured.samples[method].len(), if passes { 3 } else { 2 });
-            input.projects[0].figures.push(Figure::new(
-                report::errors_figure(method),
-                Unit::Count,
-                vec![measured.errors.get(method).copied().unwrap_or(0) as f64],
-            ));
-            assert_eq!(evaluate(&input, &[], &[]).0, passes);
-        }
-    }
-
-    #[test]
-    fn kotlin_and_java_sites_ignore_long_headers() {
-        use super::sample::tests::test_server;
-        let dir = tempfile::tempdir().unwrap();
-        let kotlin = dir.path().join("A.kt");
-        let java = dir.path().join("A.java");
-        let header = format!(
-            "/* https://example.org/license */\npackage demo\nimport {}\n",
-            (0..30)
-                .map(|i| format!("segment{i}"))
-                .collect::<Vec<_>>()
-                .join(".")
-        );
-        let kt = format!("{header}fun test(value: String) {{\n    value.length\n}}\n");
-        let jv = format!(
-            "{}class A {{ void test(String value) {{\n    value.length();\n}} }}\n",
-            header
-                .replace("package demo\n", "package demo;\n")
-                .replace("segment29\n", "segment29;\n")
-        );
-        std::fs::write(&kotlin, &kt).unwrap();
-        std::fs::write(&java, &jv).unwrap();
-        let facts = [
-            json!({"k":"block","file":"A.java","kind":"method","range":[3,34,5,1],"head":[3,10]}),
-            json!({"k":"select","file":"A.java","pos":[4,10],"kind":"member",
-                "receiver":"java.lang.String","receiver_kind":"param","name":"length",
-                "name_range":[4,10,4,16],"members":["length"]}),
-            json!({"k":"summary","project":"test","jdk":"25","files":1,"errors":0,
-                "unresolved":0,"max_unresolved":0}),
-        ]
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("\n");
-        let java_sites = crate::facts::Facts::parse(dir.path(), &facts)
-            .unwrap()
-            .soak_member_sites(20);
-        for (file, sites) in [(&java, java_sites), (&kotlin, kotlin_sites(&kotlin, &kt))] {
-            let mut client = test_server(|request| {
-                assert_eq!(
-                    request["params"]["position"],
-                    json!({"line":4,"character":10})
-                );
-                Ok(json!([{"label":"length"}]))
-            });
-            let target =
-                completion_site(&mut client, &super::super::file_uri(file), &sites).unwrap();
-            assert_eq!(target.position, Pos(4, 10));
-            assert_eq!(target.label, "length");
-        }
-    }
-
-    #[test]
-    fn failed_soak_completion_reports_the_cause() {
-        let now = Instant::now();
-        for (result, expected) in [
-            (
-                Err(json!({"code": -32801, "message": "project changed"})),
-                "project changed",
-            ),
-            (Ok(json!([])), "expected label missing"),
-        ] {
-            let response = Response {
-                result,
-                sent: now,
-                first: now,
-                last: now,
-            };
-            let mut samples = vec![Vec::new()];
-            let error = collect_completions(&mut samples, vec![(0, Ok(response))], "length")
-                .unwrap_err()
-                .to_string();
-            assert!(error.contains(expected), "{error}");
-            assert!(error.contains("window 1 for length"), "{error}");
-            assert!(samples[0].is_empty());
-        }
-    }
-
-    #[test]
-    fn failed_soak_retains_finished_windows() {
-        use super::sample::tests::test_server;
-        let mut client = test_server(|_| Ok(json!([{"label":"length"}])));
-        let target = SoakTarget {
-            uri: "file:///A.java".into(),
-            position: Pos(0, 10),
-            label: "length".into(),
-        };
-        client.open(&target.uri, "java", "value.length()").unwrap();
-        let mut figures = Vec::new();
-        let result = soak_edits(
-            &mut client,
-            &target,
-            Duration::ZERO,
-            WINDOW * 2,
-            |window| {
-                if window == 1 {
-                    Ok(1000)
-                } else {
-                    anyhow::bail!("injected missing RSS")
-                }
-            },
-            &mut figures,
-        );
-        assert!(result.is_err());
-        assert!(figures.iter().any(|f| f.name == memory_figure(1)));
-        assert!(
-            figures
-                .iter()
-                .any(|f| f.name == "soak completion p95 window 1")
-        );
-        assert!(!figures.iter().any(|f| f.name == memory_figure(2)));
-    }
-
-    #[test]
-    fn formatting_hover_and_missing_windows_fail_the_gate() {
-        for (name, value) in [
-            ("p95 textDocument/formatting", 0.100),
-            ("p95 textDocument/hover", 0.101),
-        ] {
-            let mut measured = record(1000.0);
-            measured.projects[0]
-                .figures
-                .iter_mut()
-                .find(|f| f.name == name)
-                .unwrap()
-                .samples = vec![value];
-            assert!(!evaluate(&measured, &[], &[]).0);
-        }
-        let mut measured = record(1000.0);
-        measured.projects[0]
-            .figures
-            .retain(|f| f.name != memory_figure(5));
-        assert!(!evaluate(&measured, &[], &[]).0);
-    }
-
-    #[test]
-    fn full_soak_gates_a_twenty_percent_rss_increase() {
-        use super::sample::tests::test_server;
-        let mut client = test_server(|_| Ok(json!([{"label":"length"}])));
-        let target = SoakTarget {
-            uri: "file:///A.java".into(),
-            position: Pos(0, 10),
-            label: "length".into(),
-        };
-        client.open(&target.uri, "java", "value.length()").unwrap();
-        let mut figures = Vec::new();
-        soak_edits(
-            &mut client,
-            &target,
-            Duration::ZERO,
-            EDITS,
-            |window| Ok(if window == EDITS / WINDOW { 1200 } else { 1000 }),
-            &mut figures,
-        )
-        .unwrap();
-        assert_eq!(figures.len(), 2 * EDITS / WINDOW);
-        let mut measured = record(1000.0);
-        for figure in figures
-            .into_iter()
-            .filter(|figure| figure.unit == Unit::Bytes)
-        {
-            let stored = measured.projects[0]
-                .figures
-                .iter_mut()
-                .find(|f| f.name == figure.name)
-                .unwrap();
-            *stored = figure;
-        }
-        assert!(!evaluate(&measured, &[], &[]).0);
-    }
-}
+mod tests;

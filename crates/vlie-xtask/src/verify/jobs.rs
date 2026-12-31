@@ -90,12 +90,9 @@ impl TestTool {
             Self::Gradle => Some("gradle"),
             Self::Kotlinc => Some("kotlin"),
             Self::Maven => Some("maven"),
-            Self::Android
-            | Self::Gold
-            | Self::Gradle5
-            | Self::Jdk
-            | Self::Jdk11
-            | Self::Rust => None,
+            Self::Android | Self::Gold | Self::Gradle5 | Self::Jdk | Self::Jdk11 | Self::Rust => {
+                None
+            }
         }
     }
 
@@ -298,9 +295,7 @@ fn shared_jobs(name: &str, mut crates: Vec<CrateTests>, most: usize) -> Vec<Crat
     shares
         .into_iter()
         .enumerate()
-        .map(|(index, (_, share))| {
-            CrateJob::new(format!("{name} {} of {count}", index + 1), share)
-        })
+        .map(|(index, (_, share))| CrateJob::new(format!("{name} {} of {count}", index + 1), share))
         .collect()
 }
 
@@ -363,7 +358,10 @@ impl Selected {
     fn reads_gold_jdks(&self) -> bool {
         !self.fixtures.is_empty()
             || self.layers
-            || self.crates.iter().any(|krate| krate.tools.contains(&TestTool::Gold))
+            || self
+                .crates
+                .iter()
+                .any(|krate| krate.tools.contains(&TestTool::Gold))
     }
 }
 
@@ -504,7 +502,8 @@ pub(super) mod tests {
         }
         let of = |krate: &str| {
             let mut jobs = jobs.iter();
-            jobs.find(|job| job.crates == krate).expect("a job of its own")
+            jobs.find(|job| job.crates == krate)
+                .expect("a job of its own")
         };
         let project = of("vlie-project");
         assert_eq!(project.name, "vlie-project");
@@ -558,10 +557,7 @@ pub(super) mod tests {
             names(&tested).into_iter().map(str::to_owned).collect()
         };
         // The client and the engine start each other.
-        assert_eq!(
-            selected(&["src/main.rs"]),
-            ["vlie", "vlied"]
-        );
+        assert_eq!(selected(&["src/main.rs"]), ["vlie", "vlied"]);
         // The benchmarks start the engine through its library.
         assert_eq!(
             selected(&["crates/vlied/src/lib.rs"]),
@@ -595,7 +591,11 @@ pub(super) mod tests {
         };
         for file in ["Cargo.lock", "Cargo.toml"] {
             let selected = select(file);
-            assert_eq!(names(&selected.crates).len(), graph.all_packages.len(), "{file}");
+            assert_eq!(
+                names(&selected.crates).len(),
+                graph.all_packages.len(),
+                "{file}"
+            );
             assert!(!selected.fixtures.is_empty() && selected.layers, "{file}");
         }
         assert!(select("guide/src/SUMMARY.md").crates.is_empty());
@@ -608,7 +608,10 @@ pub(super) mod tests {
         for krate in ["vlie-service", "vlie-test-support"] {
             let scope = scope(&graph, &[&format!("crates/{krate}/src/lib.rs")]);
             assert!(!scope.run_meta_testsuite, "{krate}");
-            assert!(scope.pull_request_crates(&graph).contains("vlie-testsuite"), "{krate}");
+            assert!(
+                scope.pull_request_crates(&graph).contains("vlie-testsuite"),
+                "{krate}"
+            );
         }
     }
 
@@ -625,7 +628,11 @@ pub(super) mod tests {
         assert!(reads("crates/vlie-gold/src/lib.rs"));
         assert!(!reads("crates/vlie-config/src/lib.rs"));
         let alone = Selected {
-            crates: tested_crates(&list, &graph, Some(&BTreeSet::from(["vlie-gold".to_owned()]))),
+            crates: tested_crates(
+                &list,
+                &graph,
+                Some(&BTreeSet::from(["vlie-gold".to_owned()])),
+            ),
             fixtures: BTreeSet::new(),
             layers: false,
         };
@@ -741,10 +748,16 @@ pub(super) mod tests {
         assert_eq!(jobs.len(), GOLD_JOBS);
         let mut dealt: Vec<_> = jobs.iter().flat_map(|(_, share)| share).copied().collect();
         dealt.sort_unstable();
-        assert_eq!(dealt, fixtures.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(
+            dealt,
+            fixtures.iter().map(String::as_str).collect::<Vec<_>>()
+        );
         let sizes = jobs.iter().map(|(_, share)| share.len());
         let (least, most) = (sizes.clone().min(), sizes.max());
-        assert!(most.zip(least).is_some_and(|(most, least)| most - least <= 1));
+        assert!(
+            most.zip(least)
+                .is_some_and(|(most, least)| most - least <= 1)
+        );
     }
 
     #[test]

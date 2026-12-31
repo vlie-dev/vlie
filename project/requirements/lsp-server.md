@@ -1648,7 +1648,7 @@ keystroke, so an edit's cost has to stay with the documents it affects.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Document symbol, folding range, selection range, document link, linked
@@ -1668,7 +1668,7 @@ default I chose.
 - tests: [crates/vlie-bench/src/bench/lsp.rs,
   crates/vlie-bench/src/bench/lsp/tests.rs,
   crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Once the server is at full semantic availability, definition, type
@@ -1687,7 +1687,7 @@ that goal on its own.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp/gate.rs,
+- tests: [crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   crates/vlie-bench/src/bench/lsp/tests.rs,
   crates/vlie-common/tests/scheduler.rs,
   crates/vlie-lsp/src/document/tests.rs, crates/vlie-lsp/src/refresh.rs,
@@ -1806,7 +1806,7 @@ time it runs.
 - verification: evaluation
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-bench/src/bench/lsp.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Within one second of `initialized`, the LSP server MUST answer the

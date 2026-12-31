@@ -21,6 +21,7 @@
 //! - The sizes of the hot syntax, HIR, and type structs: `count` figures of the
 //!   section `struct-sizes`.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -58,6 +59,9 @@ pub(super) struct Report {
     /// Whether a nightly run had nothing to check, because the last night
     /// passed on the same commit.
     pub(super) idle: bool,
+    /// The jobs that the failures come from, and `report` for one that is the
+    /// report's own. Empty when nothing failed.
+    pub(super) failed: BTreeSet<String>,
     /// Everything that needs attention, failures first.
     pub(super) findings: Vec<Finding>,
     pub(super) jobs: Vec<Job>,
@@ -123,6 +127,23 @@ pub(super) struct Finding {
     pub(super) severity: Status,
     pub(super) section: Section,
     pub(super) message: String,
+    #[serde(skip)]
+    pub(super) cause: Cause,
+}
+
+/// Where a finding comes from, which tells whose failure it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Cause {
+    /// The report has no sound input, so it can't vouch for the run.
+    Report,
+    /// The job with this name didn't succeed.
+    Job(String),
+    /// The job of the section measured or compared something, and this is what
+    /// came out.
+    Verdict,
+    /// What the job of the section uploads is missing or malformed. That
+    /// follows from a job that failed, and is unsound after one that didn't.
+    Artifact,
 }
 
 impl Finding {
@@ -139,7 +160,12 @@ impl Finding {
             severity,
             section,
             message: message.into(),
+            cause: Cause::Report,
         }
+    }
+
+    pub(super) fn caused_by(self, cause: Cause) -> Self {
+        Self { cause, ..self }
     }
 }
 

@@ -54,9 +54,8 @@ fn a_slow_or_failed_first_use_fails_the_run() {
 /// compared, and a failed one isn't reported as absent on top.
 #[test]
 fn a_first_use_has_no_comparison() {
-    let with = |trials: &Value| {
-        Artifacts::new().with("first-use-timings", "first-use.json", trials)
-    };
+    let with =
+        |trials: &Value| Artifacts::new().with("first-use-timings", "first-use.json", trials);
     let jobs = json!({"binaries": "skipped"});
     let base = with(&first_use(&json!({})));
     let previous = base.0.path().join("previous.json");

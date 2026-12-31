@@ -117,9 +117,7 @@ fn no_vlie_xtask_rust_source_launches_python3() -> Result<()> {
             // `check_python.rs` tests the search for the word itself.
             if matches!(
                 rel.as_str(),
-                "src/license_headers/tests.rs"
-                    | "src/check_python.rs"
-                    | "tests/it/check_python.rs"
+                "src/license_headers/tests.rs" | "src/check_python.rs" | "tests/it/check_python.rs"
             ) {
                 continue;
             }

@@ -446,20 +446,29 @@ mod tests {
     #[test]
     fn changed_counts_reads_every_run() {
         let errors = |samples: &[f64]| {
-            record("1", vec![Figure::new("errors", Unit::Count, samples.to_vec())])
+            record(
+                "1",
+                vec![Figure::new("errors", Unit::Count, samples.to_vec())],
+            )
         };
         let changed = |before, after| vec![("vavr".into(), "errors".into(), before, after)];
         let (clean, failed) = (errors(&[0.0, 0.0, 0.0]), errors(&[0.0, 0.0, 2.0]));
         assert_eq!(changed_counts(&clean, &failed), changed(0.0, 2.0));
         assert_eq!(changed_counts(&failed, &clean), changed(2.0, 0.0));
-        assert_eq!(changed_counts(&failed, &record("1", vec![])), changed(2.0, 0.0));
+        assert_eq!(
+            changed_counts(&failed, &record("1", vec![])),
+            changed(2.0, 0.0)
+        );
         assert!(changed_counts(&failed, &failed).is_empty());
     }
 
     #[test]
     fn a_base_of_zero_has_no_percentage() {
         let of = |samples: &[f64]| {
-            record("1", vec![Figure::new("wait", Unit::Seconds, samples.to_vec())])
+            record(
+                "1",
+                vec![Figure::new("wait", Unit::Seconds, samples.to_vec())],
+            )
         };
         let row = |base: &[f64]| compare(&of(base), &of(&[0.5])).remove(0).render();
         assert_eq!(

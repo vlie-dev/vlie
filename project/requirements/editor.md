@@ -501,7 +501,8 @@ documentation and the server contract.
 - verification: static
 - tests: [crates/vlie-xtask/src/verify/scope.rs,
   crates/vlie-xtask/tests/it/editor_workflows.rs,
-  editors/vscode/test/assets.test.ts, editors/vscode/test/manifest.test.ts]
+  editors/vscode/test/assets.test.ts,
+  editors/vscode/test/manifest.test.ts]
 
 A pull request MUST run an editor plugin's checks or the grammars'
 checks only when the change modifies that component, or a specification,

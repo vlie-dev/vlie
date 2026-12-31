@@ -241,6 +241,7 @@ jobs:
           path: report/
           overwrite: true
           retention-days: 14
+          if-no-files-found: error
       - env:
           STATUS: ${{ steps.report.outputs.status }}
         run: exit "${STATUS:-2}"

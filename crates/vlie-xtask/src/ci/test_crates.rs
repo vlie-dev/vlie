@@ -50,7 +50,14 @@ pub(crate) fn run(args: &TestCratesArgs) -> Result<ExitCode> {
 fn command(root: &Path, archives: &Path, krate: &str) -> Command {
     let mut command = Command::new("cargo-nextest");
     command
-        .args(["nextest", "run", "--profile", "ci", "--workspace-remap", "."])
+        .args([
+            "nextest",
+            "run",
+            "--profile",
+            "ci",
+            "--workspace-remap",
+            ".",
+        ])
         .arg("--archive-file")
         .arg(archives.join(format!("nextest-{krate}.tar.zst")))
         .current_dir(root);

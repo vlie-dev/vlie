@@ -185,12 +185,7 @@ fn find(args: &FindArgs) -> Result<()> {
 }
 
 /// The run with the newest build `name` that `current` may take.
-fn newest(
-    github: &GitHub,
-    name: &str,
-    current: &Current,
-    time: Timestamp,
-) -> Result<Option<u64>> {
+fn newest(github: &GitHub, name: &str, current: &Current, time: Timestamp) -> Result<Option<u64>> {
     let endpoint = format!("actions/artifacts?name={name}&per_page=100");
     let mut artifacts = github.list(&endpoint, Some("artifacts"))?;
     artifacts.retain(|artifact| artifact["name"] == name && is_fresh(artifact, time));
@@ -279,7 +274,16 @@ fn make(args: &MakeArgs) -> Result<()> {
         cargo.args(["test", "--locked", "--workspace", "--no-run"]);
         names.extend(TEST_PROGRAMS);
     } else {
-        cargo.args(["build", "--locked", "-p", "vlie", "-p", "vlied", "-p", "vlie-xtask"]);
+        cargo.args([
+            "build",
+            "--locked",
+            "-p",
+            "vlie",
+            "-p",
+            "vlied",
+            "-p",
+            "vlie-xtask",
+        ]);
     }
     cargo.arg("--message-format=json-render-diagnostics");
     let messages = captured(cargo, &root, "cargo")?;
@@ -465,7 +469,8 @@ mod tests {
     #[test]
     fn a_build_near_its_expiry_is_not_taken() {
         let time: Timestamp = "2026-12-30T20:00:00Z".parse().expect("a time");
-        let artifact = |created: &str, expired: bool| json!({"created_at": created, "expired": expired});
+        let artifact =
+            |created: &str, expired: bool| json!({"created_at": created, "expired": expired});
         assert!(is_fresh(&artifact("2026-12-30T03:00:00Z", false), time));
         assert!(!is_fresh(&artifact("2026-12-30T01:00:00Z", false), time));
         assert!(!is_fresh(&artifact("2026-12-30T19:00:00Z", true), time));
@@ -554,7 +559,10 @@ mod tests {
         assert_eq!(
             built.programs,
             BTreeMap::from([
-                ("layers".to_owned(), PathBuf::from("/target/layers-test-true")),
+                (
+                    "layers".to_owned(),
+                    PathBuf::from("/target/layers-test-true")
+                ),
                 ("vlie".to_owned(), PathBuf::from("/target/vlie-bin-false")),
             ])
         );

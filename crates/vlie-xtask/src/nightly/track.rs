@@ -160,13 +160,21 @@ mod tests {
     fn the_text_holds_only_names_of_jobs() {
         let text = |part: &str| {
             let needs = json!({ part: {"result": "@someone [x](y)"} }).to_string();
-            failed_text(&parts::failures(&needs).unwrap(), "abc", "https://example.org/1")
+            failed_text(
+                &parts::failures(&needs).unwrap(),
+                "abc",
+                "https://example.org/1",
+            )
         };
         let fuzz = text("fuzz");
         assert!(fuzz.contains("| `fuzz` | failed |"), "{fuzz}");
         assert!(!fuzz.contains('@'), "{fuzz}");
         assert!(fuzz.contains("stops the nightly build"), "{fuzz}");
-        assert!(text("oracle").contains("don't keep the commit"), "{}", text("oracle"));
+        assert!(
+            text("oracle").contains("don't keep the commit"),
+            "{}",
+            text("oracle")
+        );
     }
 
     #[test]

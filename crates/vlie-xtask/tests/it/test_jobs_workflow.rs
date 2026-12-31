@@ -202,9 +202,8 @@ fn a_job_restores_only_the_layers_its_tests_read() -> Result<()> {
 /// under, or no job would find it.
 #[test]
 fn a_layer_is_restored_under_the_key_it_was_saved_with() -> Result<()> {
-    let action: Value = oneyaml::from_str(&read(
-        ".github/actions/setup-test-environment/action.yml",
-    )?)?;
+    let action: Value =
+        oneyaml::from_str(&read(".github/actions/setup-test-environment/action.yml")?)?;
     let keys = |job: &Value| -> Result<Vec<(String, String)>> {
         Ok(steps(job)?
             .iter()
@@ -303,7 +302,10 @@ fn the_required_check_fails_with_any_selected_job() -> Result<()> {
     assert!(text(gate, "if").contains("always()"));
     let verify = running(gate, "ci:verify-gate")?;
     assert_eq!(verify["env"]["NEEDS_JSON"], "${{ toJSON(needs) }}");
-    assert_eq!(verify["env"]["EXPECTED"], "${{ needs.changes.outputs.expected }}");
+    assert_eq!(
+        verify["env"]["EXPECTED"],
+        "${{ needs.changes.outputs.expected }}"
+    );
 
     let needs: Vec<_> = gate["needs"]
         .as_array()
@@ -316,12 +318,18 @@ fn the_required_check_fails_with_any_selected_job() -> Result<()> {
         for name in &needs {
             let result = results.iter().find(|(job, _)| job == name);
             let result = result.map_or("success", |(_, result)| *result);
-            jobs.insert((*name).to_owned(), json!({ "result": result, "outputs": {} }));
+            jobs.insert(
+                (*name).to_owned(),
+                json!({ "result": result, "outputs": {} }),
+            );
         }
         let output = Command::new(crate::xtask())
             .args(["ci", "verify-gate"])
             .env("NEEDS_JSON", Value::from(jobs).to_string())
-            .env("EXPECTED", "changes policies code-checks binaries build-and-test")
+            .env(
+                "EXPECTED",
+                "changes policies code-checks binaries build-and-test",
+            )
             .output()?;
         Ok(output.status.success())
     };
@@ -349,7 +357,10 @@ fn a_text_edit_of_dependabot_checks_nothing() -> Result<()> {
         format!("${{{{ {edit} && 'CI (text edit)' || '' }}}}")
     );
     let group = text(&workflow["concurrency"], "group");
-    assert!(group.contains(&format!("{edit} && github.run_id")), "{group}");
+    assert!(
+        group.contains(&format!("{edit} && github.run_id")),
+        "{group}"
+    );
     let gate = &workflow["jobs"]["ci"];
     assert_eq!(
         gate["name"],
@@ -357,7 +368,10 @@ fn a_text_edit_of_dependabot_checks_nothing() -> Result<()> {
     );
     for name in ["changes", "ci"] {
         let condition = text(&workflow["jobs"][name], "if");
-        assert!(condition.contains(&format!("!({edit})")), "{name}: {condition}");
+        assert!(
+            condition.contains(&format!("!({edit})")),
+            "{name}: {condition}"
+        );
     }
     // Every other job needs an output or the success of `changes`.
     for (name, job) in workflow["jobs"].as_object().context("the jobs")? {
@@ -503,7 +517,10 @@ fn an_exact_build_compiles_nothing_and_is_marked_last() -> Result<()> {
         "cargo fetch",
         "ci:exact-build make",
     ] {
-        assert!(text(running(debug, command)?, "if").contains(miss), "{command}");
+        assert!(
+            text(running(debug, command)?, "if").contains(miss),
+            "{command}"
+        );
     }
     let upload = using(debug, &format!("./{UPLOAD}"))?;
     assert!(text(upload, "if").contains(miss));
@@ -519,7 +536,10 @@ fn an_exact_build_compiles_nothing_and_is_marked_last() -> Result<()> {
     let binaries = named("debug-binaries").context("the upload of the binaries")?;
     assert!(archives < Some(marked) && binaries < marked);
     let mark = &all[marked];
-    assert_eq!(mark["with"]["path"], "${{ runner.temp }}/binaries/build.json");
+    assert_eq!(
+        mark["with"]["path"],
+        "${{ runner.temp }}/binaries/build.json"
+    );
     assert_eq!(mark["with"]["retention-days"], 1);
     assert!(text(mark, "if").contains(miss));
     Ok(())

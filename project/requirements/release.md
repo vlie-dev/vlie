@@ -310,10 +310,13 @@ pre-release when every part passed that has to. A failed corpus check,
 comparison with the compilers or performance measurement MUST NOT stop
 the publication, and one that is cancelled or times out counts as
 failed. A failure of any other part, such as a test, a build or an
-editor, MUST stop it. The text of the pre-release MUST name what failed,
-and the run itself MUST stay failed. The rule is covered by [the tests
-of the nightly
-workflow](../../crates/vlie-xtask/tests/it/nightly_workflow.rs).
+editor, MUST stop it, and so MUST a report that can't read the results
+of the run. The text of the pre-release MUST name what failed, and the
+run itself MUST stay failed. A run MUST delete the builds past the
+newest seven also when it publishes none. The rule is covered by
+[the tests of the nightly workflow](../../crates/vlie-xtask/tests/it/nightly_workflow.rs)
+and
+[those of its commands](../../crates/vlie-xtask/tests/it/nightly_workflow/channel.rs).
 
 The packaging workflow selects the official server archive for each VSIX
 target. Checksums bind the packaged binary to its release archive and

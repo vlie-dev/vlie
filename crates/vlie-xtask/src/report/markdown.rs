@@ -165,7 +165,10 @@ fn render_performance(out: &mut String, performance: &Performance) {
         .figures
         .iter()
         .filter(|figure| {
-            let is_slower = figure.change.as_ref().is_some_and(|change| change.regression);
+            let is_slower = figure
+                .change
+                .as_ref()
+                .is_some_and(|change| change.regression);
             figure.status != Status::Pass || is_slower
         })
         .collect();
@@ -184,9 +187,8 @@ fn render_performance(out: &mut String, performance: &Performance) {
 }
 
 fn figures<'a>(out: &mut String, figures: impl Iterator<Item = &'a FigureReport>) {
-    let percent = |value: Option<f64>| {
-        value.map_or_else(|| "–".to_owned(), |value| format!("{value:.1} %"))
-    };
+    let percent =
+        |value: Option<f64>| value.map_or_else(|| "–".to_owned(), |value| format!("{value:.1} %"));
     let rows = figures.map(|figure| {
         let show = |value: f64| show_value(figure.unit, value);
         let status = match (figure.status, figure.gated || figure.limit.is_none()) {
@@ -309,9 +311,8 @@ fn render_release(out: &mut String, sections: &Sections) {
         });
         table(out, "Attestations", &["Step", "Result"], rows.into_iter());
     }
-    let seconds = |value: Option<f64>| {
-        value.map_or_else(|| "–".to_owned(), |value| format!("{value:.1} s"))
-    };
+    let seconds =
+        |value: Option<f64>| value.map_or_else(|| "–".to_owned(), |value| format!("{value:.1} s"));
     let trials = sections.first_use.iter().map(|trial| {
         vec![
             trial.project.clone(),
@@ -424,12 +425,7 @@ fn megabytes(bytes: u64) -> String {
 }
 
 /// Writes a section with a table, or nothing without a row.
-fn table(
-    out: &mut String,
-    title: &str,
-    header: &[&str],
-    rows: impl Iterator<Item = Vec<String>>,
-) {
+fn table(out: &mut String, title: &str, header: &[&str], rows: impl Iterator<Item = Vec<String>>) {
     let mut rows = rows.peekable();
     if rows.peek().is_some() {
         let _ = writeln!(out, "\n## {title}");

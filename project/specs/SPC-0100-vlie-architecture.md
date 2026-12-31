@@ -700,8 +700,9 @@ The variables `VLIE_XTASK`, `VLIE_CORPUS`, `VLIE_ORACLE` and
 `cargo run`, so a job behind a build compiles nothing. Jobs share these
 parts:
 
-- `.github/actions/setup-mise` installs `mise` and the tools a job
-  names. It is the one place that installs a tool, and gives the job's
+- `.github/actions/setup-mise` installs `mise`, whose program has a
+  pinned SHA-256 for each of the six systems, and the tools a job names.
+  It is the one place that installs a tool, and gives the job's
   read-only token to that step alone, so its GitHub API requests don't
   draw on the anonymous rate limit.
 - `.github/actions/setup-xtask` restores `xtask` from a cache whose key

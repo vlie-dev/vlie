@@ -267,7 +267,10 @@ fn pins(root: &Path, directory: &Path, tool: &str) -> Result<(PathBuf, Vec<Strin
             break;
         }
     }
-    bail!("no mise.toml at or above {} pins {tool}", directory.display())
+    bail!(
+        "no mise.toml at or above {} pins {tool}",
+        directory.display()
+    )
 }
 
 /// The JDKs that `<directory>/mise.toml` pins. The first runs the builds.

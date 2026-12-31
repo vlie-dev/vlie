@@ -129,7 +129,11 @@ fn latency(samples: &[f64]) -> Value {
 /// The severities and messages of a CI run with this record alone.
 fn problems(record: &Value) -> Vec<(Status, String)> {
     let artifacts = Artifacts::new().with("lsp-a", "a.json", record);
-    listed(&artifacts.report(Pipeline::Ci, &json!({"binaries": "skipped"})).0)
+    listed(
+        &artifacts
+            .report(Pipeline::Ci, &json!({"binaries": "skipped"}))
+            .0,
+    )
 }
 
 fn listed(report: &Report) -> Vec<(Status, String)> {
@@ -217,8 +221,16 @@ fn everything() -> Artifacts {
     Artifacts::new()
         .with_text("debug-binaries", "vlie", "client")
         .with_text("debug-binaries", "vlied", "the engine")
-        .with("lsp-a", "a.json", &record("lsp-gate", true, &latency(&[0.01])))
-        .with("lsp-references", "a.json", &record("references", true, &interrupted))
+        .with(
+            "lsp-a",
+            "a.json",
+            &record("lsp-gate", true, &latency(&[0.01])),
+        )
+        .with(
+            "lsp-references",
+            "a.json",
+            &record("references", true, &interrupted),
+        )
         .with("kotlin-probes-a", "a.json", &record("check", false, &check))
         .with("memory-a", "a.json", &record("memory", true, &memory))
         .with(
@@ -231,7 +243,11 @@ fn everything() -> Artifacts {
         )
         .with("oracle-kotlin-1-of-1", "report-kotlin-1-of-1.json", &kotlin)
         .with("oracle-javac-1-of-1", "report-javac-1-of-1.json", &javac)
-        .with("first-use-timings", "first-use.json", &first_use(&json!({})))
+        .with(
+            "first-use-timings",
+            "first-use.json",
+            &first_use(&json!({})),
+        )
         .with(
             "pgo-compare",
             "linux-x64-glibc.json",
@@ -248,7 +264,11 @@ fn everything() -> Artifacts {
                 "signing": {"darwin-arm64": "signed and notarized", "linux-x64-glibc": "unsigned"}
             }),
         )
-        .with_text("verification-darwin-arm64", "darwin-arm64.txt", "accepted\n")
+        .with_text(
+            "verification-darwin-arm64",
+            "darwin-arm64.txt",
+            "accepted\n",
+        )
         .with("cache-use-debug", "cache-use.json", &sccache)
         .with(
             "cache-use-repository",
@@ -448,7 +468,11 @@ fn a_whole_check_is_watched_without_a_budget() {
     let (report, findings) = drift(&check(1.0, 1e8), &check(1.2, 1.2e8));
     assert_eq!(report.performance.figures.len(), 2);
     assert_eq!(findings.len(), 2);
-    assert!(findings.iter().all(|(severity, _)| *severity == Status::Warn));
+    assert!(
+        findings
+            .iter()
+            .all(|(severity, _)| *severity == Status::Warn)
+    );
 }
 
 #[test]
@@ -458,7 +482,10 @@ fn another_processor_of_a_runner_class_compares_with_a_note() {
     new["conditions"]["cpu_model"] = "Xeon".into();
     let (report, findings) = drift(&old, &new);
     let change = "the CPU model changed from EPYC to Xeon";
-    assert_eq!(report.performance.notes, [format!("p (a-lsp-gate): {change}")]);
+    assert_eq!(
+        report.performance.notes,
+        [format!("p (a-lsp-gate): {change}")]
+    );
     assert!(findings[0].1.ends_with(change), "{findings:?}");
 }
 
@@ -478,7 +505,10 @@ fn other_conditions_do_not_compare() {
         assert!(findings.is_empty(), "{condition}: {findings:?}");
         assert_eq!(report.performance.figures[0].change, None);
         let note = &report.performance.notes[0];
-        assert!(note.contains(&format!("isn't compared: the {name} was ")), "{note}");
+        assert!(
+            note.contains(&format!("isn't compared: the {name} was ")),
+            "{note}"
+        );
     }
 }
 
@@ -502,7 +532,10 @@ fn a_previous_snapshot_may_lack_figures_and_records() {
         "name": "p95 completion", "unit": "seconds", "samples": [0.010],
         "budget": {"limit": 0.05, "inclusive": false}
     });
-    both["projects"][0]["figures"].as_array_mut().unwrap().push(completion);
+    both["projects"][0]["figures"]
+        .as_array_mut()
+        .unwrap()
+        .push(completion);
     let (report, findings) = drift(&hover, &both);
     assert_eq!(findings, []);
     let changes = report.performance.figures.iter();
@@ -551,8 +584,14 @@ fn the_summary_shows_which_limits_are_exclusive() {
     figures.as_array_mut().unwrap().push(inclusive);
     let artifacts = Artifacts::new().with("lsp-a", "a.json", &record("lsp-gate", true, &figures));
     let summary = markdown::render(&artifacts.report(Pipeline::Ci, &json!({})).0);
-    assert!(summary.contains("| p95 hover | 10.00 ms | &lt; 50.00 ms |"), "{summary}");
-    assert!(summary.contains("| p95 definition | 10.00 ms | 50.00 ms |"), "{summary}");
+    assert!(
+        summary.contains("| p95 hover | 10.00 ms | &lt; 50.00 ms |"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("| p95 definition | 10.00 ms | 50.00 ms |"),
+        "{summary}"
+    );
 }
 
 #[test]
@@ -591,7 +630,11 @@ fn a_file_that_does_not_parse_is_an_error() {
     let artifacts = Artifacts::new()
         .with_text("lsp-a", "a.json", "{")
         .with_text("lsp-a", "b.json", "[]")
-        .with("lsp-a", "c.json", &record("lsp-gate", true, &latency(&[0.01])))
+        .with(
+            "lsp-a",
+            "c.json",
+            &record("lsp-gate", true, &latency(&[0.01])),
+        )
         .with_text("memory-a", "a.txt", "no record")
         .with_text("debug-binaries", "vlie", "client");
     let (report, _) = artifacts.report(Pipeline::Ci, &json!({"binaries": "success"}));
@@ -641,21 +684,30 @@ fn a_name_from_the_data_stays_in_its_cell() {
     let jobs = json!({"binaries": "skipped", "x|y\nz": "success"});
     let summary = markdown::render(&artifacts.report(Pipeline::Ci, &jobs).0);
     assert!(summary.contains("| x\\|y z | success |"), "{summary}");
-    assert!(summary.contains("| a\\|b # c &lt;img> | p95 hover |"), "{summary}");
+    assert!(
+        summary.contains("| a\\|b # c &lt;img> | p95 hover |"),
+        "{summary}"
+    );
     assert!(summary.contains("- **lsp-budgets**: a\\|b # c &lt;img>, p95 hover"));
     assert!(!summary.contains("\n# c"));
 }
 
 #[test]
 fn a_failure_fails_the_command_after_it_wrote_the_files() {
-    let artifacts = Artifacts::new()
-        .with("lsp-a", "a.json", &record("lsp-gate", true, &latency(&[0.06])));
+    let artifacts = Artifacts::new().with(
+        "lsp-a",
+        "a.json",
+        &record("lsp-gate", true, &latency(&[0.06])),
+    );
     let (error, written) = artifacts.write(Pipeline::Ci, &needs(&json!({"binaries": "skipped"})));
     assert_eq!(error.as_deref(), Some("failures in the report: 1"));
     let report = &written.report;
     assert_eq!(report["schema_version"], 1);
     assert_eq!(report["status"], "fail");
-    assert_eq!(report["run"]["url"], "https://github.com/o/r/actions/runs/7");
+    assert_eq!(
+        report["run"]["url"],
+        "https://github.com/o/r/actions/runs/7"
+    );
     assert_eq!(report["run"]["event"], Value::Null);
     let head = "# CI report\n\n**Failed**: failures: 1";
     assert!(written.summary.starts_with(head));
@@ -683,5 +735,8 @@ fn a_run_that_can_not_be_read_has_a_report_that_says_so() {
     let (report, _) = build(Pipeline::Ci, a_run(), &file, "{}", None);
     let findings = listed(&report);
     assert_eq!(findings[0].0, Status::Fail);
-    assert!(findings[0].1.starts_with("the artifacts can't be read: "), "{findings:?}");
+    assert!(
+        findings[0].1.starts_with("the artifacts can't be read: "),
+        "{findings:?}"
+    );
 }

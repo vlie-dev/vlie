@@ -161,4 +161,4 @@ jobs:
           path: oracle-out/
           overwrite: true
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error

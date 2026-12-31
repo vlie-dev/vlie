@@ -27,8 +27,7 @@ impl GitHub {
 
     /// The repository whose workflow runs.
     pub(crate) fn from_env() -> Result<Self> {
-        let repository =
-            std::env::var("GITHUB_REPOSITORY").context("reading GITHUB_REPOSITORY")?;
+        let repository = std::env::var("GITHUB_REPOSITORY").context("reading GITHUB_REPOSITORY")?;
         Ok(Self::new(repository))
     }
 

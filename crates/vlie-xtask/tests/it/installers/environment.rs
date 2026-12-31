@@ -9,8 +9,8 @@ use std::fs;
 use anyhow::Result;
 use vlie_test_support::write_executable;
 
-use super::{Flavor, InstallerFixture};
 use super::channels::{Make, assert_installed, assert_refused, requests, shell};
+use super::{Flavor, InstallerFixture};
 
 const LIST: &str = "https://api.github.com/repos/vlie-dev/vlie/releases?per_page=30";
 
@@ -56,9 +56,16 @@ fn only_the_release_list_gets_the_token(make: Make) -> Result<()> {
         f.env.insert("TOKEN_STATUS".to_owned(), status.into());
         let res = f.install(&[])?;
         assert_installed(&f, &res, "1.2.3")?;
+        // The user's configuration of curl can name addresses of its own.
+        let with = match f.flavor {
+            Flavor::Shell => " and no configuration",
+            _ => "",
+        };
         assert_eq!(
             sent(&f)?,
-            [format!("sent Bearer secret to {LIST}, following no redirect")],
+            [format!(
+                "sent Bearer secret to {LIST}, following no redirect{with}"
+            )],
             "{variable} {status}"
         );
         // A call without the token follows a failed one, and only then.

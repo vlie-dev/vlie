@@ -20,11 +20,11 @@ states: []
 `.github/dependabot.yml` configures Dependabot version checks on the
 default branch for the following locations.
 
-| Ecosystem      | Locations                                                                                                         |
-| -------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Cargo          | Repository root, `editors/zed/`, and `fuzz/`                                                                      |
+| Ecosystem      | Locations                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Cargo          | Repository root, `editors/zed/`, and `fuzz/`                                                                     |
 | npm            | `.github/actions/upload-files/`, `editors/sublime/`, `editors/vim/coc-vlie/`, `editors/vscode/`, and `grammars/` |
-| GitHub Actions | Repository root, which selects the workflows in `.github/workflows/`, and each action in `.github/actions/`       |
+| GitHub Actions | Repository root, which selects the workflows in `.github/workflows/`, and each action in `.github/actions/`      |
 
 The schedule is Monday at 09:00 UTC for all three ecosystems. Each
 ecosystem has one group for minor and patch version updates. Security

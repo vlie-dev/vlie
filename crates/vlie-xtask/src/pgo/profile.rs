@@ -113,7 +113,10 @@ fn raw_profiles(directory: &Path) -> Result<Vec<PathBuf>> {
     if directory.is_dir() {
         for entry in fs::read_dir(directory)? {
             let path = entry?.path();
-            if path.extension().is_some_and(|extension| extension == "profraw") {
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "profraw")
+            {
                 found.push(path);
             }
         }

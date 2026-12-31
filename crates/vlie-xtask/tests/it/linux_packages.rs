@@ -185,8 +185,14 @@ case "$*" in *"$DOCKER_FAILS"*) exit 1 ;; esac
         String::from_utf8_lossy(&res.stderr)
     );
     let text = fs::read_to_string(&log)?;
-    let runs: Vec<&str> = text.lines().filter(|line| line.starts_with("run ")).collect();
-    let pulls = text.lines().filter(|line| line.starts_with("pull ")).count();
+    let runs: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("run "))
+        .collect();
+    let pulls = text
+        .lines()
+        .filter(|line| line.starts_with("pull "))
+        .count();
     let expected = [
         ("debian:stable@sha256:", "lifecycle deb"),
         ("ubuntu:latest@sha256:", "lifecycle deb"),
@@ -204,7 +210,10 @@ case "$*" in *"$DOCKER_FAILS"*) exit 1 ;; esac
 
     // A container that fails, and a package that isn't the recorded one.
     assert!(!verify("lifecycle rpm")?.status.success());
-    fs::write(dist.join(format!("vlie-{VERSION}-linux-x64.rpm")), "tampered")?;
+    fs::write(
+        dist.join(format!("vlie-{VERSION}-linux-x64.rpm")),
+        "tampered",
+    )?;
     let res = verify("nothing")?;
     assert!(!res.status.success());
     assert!(String::from_utf8_lossy(&res.stderr).contains("does not match SHA256SUMS"));

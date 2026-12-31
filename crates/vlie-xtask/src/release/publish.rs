@@ -112,10 +112,7 @@ pub(super) fn draft(args: &PublishDraftArgs) -> Result<()> {
         }
         let mut upload = release_command(&github, "upload", &target.tag);
         upload.arg("--clobber");
-        run_command(
-            "gh release upload",
-            upload.args(files()),
-        )?;
+        run_command("gh release upload", upload.args(files()))?;
         let mut edit = release_command(&github, "edit", &target.tag);
         edit.arg("--notes-file").arg(&notes_file);
         run_command("gh release edit", &mut edit)?;
@@ -126,10 +123,7 @@ pub(super) fn draft(args: &PublishDraftArgs) -> Result<()> {
         create.arg(format!("Vlie {}", target.version));
         create.arg("--notes-file").arg(&notes_file);
         create.arg(format!("--prerelease={prerelease}"));
-        run_command(
-            "gh release create",
-            create.args(files()),
-        )?;
+        run_command("gh release create", create.args(files()))?;
     }
     verify_download(&root, &github, &target.tag)
 }
@@ -184,10 +178,7 @@ fn verify_download(root: &Path, github: &GitHub, tag: &str) -> Result<()> {
     run_command("gh release download", &mut download)?;
     let mut verify = Command::new(root.join("tools/verify-release.sh"));
     verify.arg(format!("refs/tags/{tag}")).arg(work.path());
-    run_command(
-        "tools/verify-release.sh",
-        verify.arg(github.repository()),
-    )
+    run_command("tools/verify-release.sh", verify.arg(github.repository()))
 }
 
 /// The name and the ID of each asset of the release that is not a local one.
@@ -216,7 +207,9 @@ fn differences(local: &Assets, release: &Value) -> Vec<String> {
         match missing.remove(name) {
             None => problems.push(format!("{name} is not an asset of this run")),
             Some((_, expected)) if digest == format!("sha256:{expected}") => {}
-            Some((_, expected)) => problems.push(format!("{name} has {digest}, not sha256:{expected}")),
+            Some((_, expected)) => {
+                problems.push(format!("{name} has {digest}, not sha256:{expected}"))
+            }
         }
     }
     problems.extend(missing.keys().map(|name| format!("{name} is missing")));
@@ -261,10 +254,11 @@ fn release_notes(
         "\nEvidence: [workflow run]({evidence}). Its verification finished with `{}`. For each `signed` win32 archive, it includes `tools/verify-windows-release.ps1`.",
         args.verify_result
     )?;
-    if ["win32-x64", "win32-arm64"]
-        .iter()
-        .any(|platform| signing.get(*platform).is_some_and(|status| status == "signed"))
-    {
+    if ["win32-x64", "win32-arm64"].iter().any(|platform| {
+        signing
+            .get(*platform)
+            .is_some_and(|status| status == "signed")
+    }) {
         ensure!(!args.signer.is_empty(), "no signer to name in the notes");
         writeln!(text, "\nWindows signer: `{}`", args.signer)?;
     }
@@ -335,7 +329,10 @@ mod tests {
 
         fs::write(&snapshot, "{}").unwrap();
         let assets = target.assets().unwrap();
-        assert_eq!(assets.keys().collect::<Vec<_>>(), ["a.zip", "perf-snapshot.json"]);
+        assert_eq!(
+            assets.keys().collect::<Vec<_>>(),
+            ["a.zip", "perf-snapshot.json"]
+        );
         assert_eq!(assets["perf-snapshot.json"].0, snapshot);
     }
 

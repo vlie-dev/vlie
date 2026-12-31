@@ -59,9 +59,10 @@ vlie ...
 ### Nightly builds
 
 A nightly build holds the newest state of the `main` branch, before it
-is released. [GitHub Releases](https://github.com/vlie-dev/vlie/releases)
-keeps the last seven as pre-releases named `nightly-YYYYMMDD`. Install
-the newest one on Linux or macOS:
+is released.
+[GitHub Releases](https://github.com/vlie-dev/vlie/releases) keeps the
+last seven as pre-releases named `nightly-YYYYMMDD`. Install the newest
+one on Linux or macOS:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vlie-dev/vlie/main/install.sh | sh -s -- --channel nightly

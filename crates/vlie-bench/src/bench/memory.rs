@@ -57,8 +57,7 @@ pub(super) struct MemoryArgs {
 pub(super) fn run(args: &MemoryArgs) -> Result<()> {
     let binary = args.binary.canonicalize().context("locating vlie binary")?;
     println!("## Memory budgets for the {FILES}-file reference workspace");
-    let conditions =
-        Conditions::current(&probe::profile_of(&binary), Some(ANALYSIS_JOBS), true);
+    let conditions = Conditions::current(&probe::profile_of(&binary), Some(ANALYSIS_JOBS), true);
     let mut figures = Vec::new();
     let server = server(&binary, &mut figures);
     let batch = batch(&binary, &mut figures);
@@ -494,7 +493,11 @@ mod tests {
         assert_eq!(
             rows,
             [
-                ("server RSS after indexing", Some(server - 1.0), Some(server)),
+                (
+                    "server RSS after indexing",
+                    Some(server - 1.0),
+                    Some(server)
+                ),
                 ("server peak RSS after indexing", Some(server + 1.0), None),
                 ("query memos after indexing", Some(70.0), None),
                 ("server RSS after 100 edits", Some(server), Some(server)),

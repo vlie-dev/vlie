@@ -103,7 +103,11 @@ fn a_tool_that_is_not_locked_or_not_checked_is_refused() {
     let dir = fixture("zulu");
     let lock = dir.path().join("jdks/zulu/mise.lock");
     let text = fs::read_to_string(&lock).unwrap();
-    fs::write(&lock, text.replace("temurin-17.0.21.1+2", "temurin-17.0.20+8")).unwrap();
+    fs::write(
+        &lock,
+        text.replace("temurin-17.0.21.1+2", "temurin-17.0.20+8"),
+    )
+    .unwrap();
     assert!(problems(dir.path())[0].contains("doesn't lock java temurin-17.0.21.1+2"));
     fs::write(&lock, text.replace("checksum = \"sha256:00\"\n", "")).unwrap();
     assert!(problems(dir.path())[0].contains("has no checksum"));
@@ -166,13 +170,7 @@ fn the_training_jdks_follow_the_root_pin() {
             .unwrap()
             .remove(0)
     };
-    let major = |version: &str| {
-        version
-            .split(['-', '.'])
-            .nth(1)
-            .map(str::to_owned)
-            .unwrap()
-    };
+    let major = |version: &str| version.split(['-', '.']).nth(1).map(str::to_owned).unwrap();
     assert_eq!(first("release"), pinned);
     assert_eq!(major(&first("release-macos-x64")), major(&pinned));
 }

@@ -293,14 +293,26 @@ fn a_preparation_needs_versions_notes_ci_and_a_closed_milestone() -> Result<()> 
     assert!(written.contains("version=0.0.2-pre-alpha\n"), "{written}");
     assert!(written.contains("build_id=prep+"), "{written}");
 
-    refused(&[("CI_RUNS", r#"{"workflow_runs": []}"#)], "no CI run passed")?;
     refused(
-        &[("CI_JOBS", r#"[{"jobs": [{"name": "Code checks", "conclusion": "skipped"}]}]"#)],
+        &[("CI_RUNS", r#"{"workflow_runs": []}"#)],
         "no CI run passed",
     )?;
-    refused(&[("MILESTONES", &closed.replace("closed", "open"))], "is not closed")?;
+    refused(
+        &[(
+            "CI_JOBS",
+            r#"[{"jobs": [{"name": "Code checks", "conclusion": "skipped"}]}]"#,
+        )],
+        "no CI run passed",
+    )?;
+    refused(
+        &[("MILESTONES", &closed.replace("closed", "open"))],
+        "is not closed",
+    )?;
     for (file, message) in [
-        ("editors/sublime/package.json", "editors/sublime/package.json"),
+        (
+            "editors/sublime/package.json",
+            "editors/sublime/package.json",
+        ),
         ("skills/vlie-cli/SKILL.md", "skills/vlie-cli/SKILL.md"),
         ("CHANGELOG.md", version),
     ] {
@@ -312,7 +324,10 @@ fn a_preparation_needs_versions_notes_ci_and_a_closed_milestone() -> Result<()> 
     git(root, &["tag", "v0.0.2"])?;
     refused(&[], "reuses numeric version")?;
     git(root, &["tag", "-d", "v0.0.2"])?;
-    git(root, &["commit", "--allow-empty", "-qm", "fix(cli): not on main"])?;
+    git(
+        root,
+        &["commit", "--allow-empty", "-qm", "fix(cli): not on main"],
+    )?;
     refused(&[], "a release needs a commit of main")
 }
 

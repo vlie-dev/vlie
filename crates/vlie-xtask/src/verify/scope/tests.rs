@@ -193,7 +193,10 @@ fn an_editor_is_checked_for_its_own_files_alone() {
             [name]
         );
     }
-    assert_eq!(editors("project/specs/SPC-0886-vim-integration.md"), ["vim"]);
+    assert_eq!(
+        editors("project/specs/SPC-0886-vim-integration.md"),
+        ["vim"]
+    );
     assert_eq!(editors("project/specs/SPC-0888-zed-extension.md"), ["zed"]);
     assert_eq!(editors("crates/vlie-xtask/src/check_zed.rs"), ["zed"]);
 }

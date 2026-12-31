@@ -150,7 +150,11 @@ mod tests {
             assert_eq!(row["archive"], platform.name);
             assert_eq!(
                 platform.archive("1.2.3"),
-                format!("vlie-1.2.3-{}.{}", platform.name, row["ext"].as_str().unwrap())
+                format!(
+                    "vlie-1.2.3-{}.{}",
+                    platform.name,
+                    row["ext"].as_str().unwrap()
+                )
             );
         }
     }

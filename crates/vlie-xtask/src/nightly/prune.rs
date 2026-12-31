@@ -63,7 +63,9 @@ fn outdated<'a>(releases: &'a [Value], refs: &'a [Value], keep: usize) -> Result
     // A draft is not a build that someone could install, so it doesn't count.
     let mut nightly = Vec::new();
     for release in releases.iter().filter(|release| release["draft"] == false) {
-        let tag = release["tag_name"].as_str().context("the tag of a release")?;
+        let tag = release["tag_name"]
+            .as_str()
+            .context("the tag of a release")?;
         if is_nightly(tag) {
             nightly.push((release["id"].as_u64().context("the id of a release")?, tag));
         }
@@ -158,7 +160,10 @@ mod tests {
 
     #[test]
     fn a_tag_whose_release_is_gone_goes_once_it_is_old() {
-        let releases = [release(1, "nightly-20261229"), release(2, "nightly-20261231")];
+        let releases = [
+            release(1, "nightly-20261229"),
+            release(2, "nightly-20261231"),
+        ];
         let refs = [
             tag("nightly-20261228"),
             tag("nightly-20261229"),

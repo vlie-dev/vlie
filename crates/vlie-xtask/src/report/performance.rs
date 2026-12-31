@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use super::inputs::{Conditions, Figure, Project, Record, Unit};
 use super::schema::{
-    Change, FigureReport, Finding, Performance, Pipeline, Run, SCHEMA_VERSION, Section, Status,
+    Cause, Change, FigureReport, Finding, Performance, Pipeline, Run, SCHEMA_VERSION, Section,
+    Status,
 };
 
 /// The least noise that a comparison assumes (`REQ-3918`).
@@ -117,12 +118,12 @@ pub(super) fn judge(
     {
         if record.projects.is_empty() {
             let message = format!("{} measured nothing", record.label);
-            findings.push(Finding::fail(*section, message));
+            findings.push(Finding::fail(*section, message).caused_by(Cause::Verdict));
         }
         for project in &record.projects {
             if let Some(reason) = &project.invalid_reason {
                 let message = format!("{} wasn't measured: {reason}", project.name);
-                findings.push(Finding::fail(*section, message));
+                findings.push(Finding::fail(*section, message).caused_by(Cause::Verdict));
             }
             let watched: Vec<&Figure> = project
                 .figures
@@ -182,7 +183,9 @@ fn find_base<'a>(
         }
         let Some(reason) = find_difference(&candidate.conditions, &record.conditions) else {
             let processor = processor_change(&candidate.conditions, &record.conditions);
-            let note = processor.as_ref().map(|change| format!("{subject}: {change}"));
+            let note = processor
+                .as_ref()
+                .map(|change| format!("{subject}: {change}"));
             let base = Base {
                 record: candidate,
                 processor,
@@ -319,7 +322,7 @@ fn find_problems(figure: &FigureReport, base: Option<&Base<'_>>) -> Vec<Finding>
     match (figure.value, figure.limit) {
         (None, Some(_)) => {
             let message = format!("{subject}: the budgeted figure is missing");
-            problems.push(Finding::fail(figure.section, message));
+            problems.push(Finding::fail(figure.section, message).caused_by(Cause::Verdict));
         }
         (Some(value), Some(_)) if !figure.met => {
             let message = if is_zero(figure.limit) {
@@ -329,7 +332,8 @@ fn find_problems(figure: &FigureReport, base: Option<&Base<'_>>) -> Vec<Finding>
                 format!("{subject}: {} misses the budget of {limit}", show(value))
             };
             // The status of a missed budget is how severe the miss is.
-            problems.push(Finding::new(figure.status, figure.section, message));
+            let finding = Finding::new(figure.status, figure.section, message);
+            problems.push(finding.caused_by(Cause::Verdict));
         }
         (Some(value), Some(limit)) if is_tight(figure.headroom_percent) => {
             let headroom = figure.headroom_percent.unwrap_or_default();

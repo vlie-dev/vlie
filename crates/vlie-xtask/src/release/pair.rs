@@ -50,10 +50,10 @@ pub(super) fn verify(client: &Path, engine: &Path, version: &str) -> Result<()> 
     }
     let json = capture(Command::new(&client).args(["version", "--json"]))
         .context("vlie version --json failed")?;
-    let client_id = build_id(&json)
-        .with_context(|| format!("{} reported no build ID", client.display()))?;
-    let engine_id = capture(Command::new(&engine).arg("--build-id"))
-        .context("vlied --build-id failed")?;
+    let client_id =
+        build_id(&json).with_context(|| format!("{} reported no build ID", client.display()))?;
+    let engine_id =
+        capture(Command::new(&engine).arg("--build-id")).context("vlied --build-id failed")?;
     ensure!(
         client_id == engine_id,
         "{} reported build '{engine_id}', expected '{client_id}'",
@@ -115,7 +115,10 @@ mod tests {
         let library = " 0x0000000000000001 (NEEDED)  Shared library: [libc.so.6]";
         let interpreter = "  INTERP         0x000318 0x0000000000000318";
         assert_eq!(dynamic_dependency("  LOAD 0x0", "  (FLAGS_1) PIE"), None);
-        assert_eq!(dynamic_dependency("  LOAD 0x0", library), Some(library.trim()));
+        assert_eq!(
+            dynamic_dependency("  LOAD 0x0", library),
+            Some(library.trim())
+        );
         assert_eq!(
             dynamic_dependency(interpreter, ""),
             Some(interpreter.trim())

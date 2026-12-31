@@ -57,13 +57,8 @@ pub(crate) fn run(args: &PackageArgs) -> Result<()> {
     let version = version(&manifest)?;
     let date = jiff::Timestamp::now().strftime("%Y%m%d").to_string();
     let id = build_id(&date, &args.commit)?;
-    ensure!(
-        !args.out.exists(),
-        "{} exists already",
-        args.out.display()
-    );
-    fs::create_dir_all(&args.out)
-        .with_context(|| format!("creating {}", args.out.display()))?;
+    ensure!(!args.out.exists(), "{} exists already", args.out.display());
+    fs::create_dir_all(&args.out).with_context(|| format!("creating {}", args.out.display()))?;
     let mut signing = BTreeMap::new();
     for (build, name) in BUILDS {
         let platform = Platform::find(name)?;

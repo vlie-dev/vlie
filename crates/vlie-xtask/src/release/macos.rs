@@ -82,7 +82,13 @@ fn secrets(values: [String; 5]) -> Result<Option<Secrets>> {
         present == values.len(),
         "only {present} of the 5 Apple signing secrets are set"
     );
-    let [certificate, certificate_password, team, account, app_password] = values;
+    let [
+        certificate,
+        certificate_password,
+        team,
+        account,
+        app_password,
+    ] = values;
     Ok(Some(Secrets {
         certificate,
         certificate_password,
@@ -100,7 +106,13 @@ fn sign_with(secrets: &Secrets, platform: &Platform, binaries: &[PathBuf]) -> Re
         let identity = keychain.identity(&secrets.team)?;
         for binary in binaries {
             let mut command = Command::new("codesign");
-            command.args(["--force", "--options", "runtime", "--timestamp", "--keychain"]);
+            command.args([
+                "--force",
+                "--options",
+                "runtime",
+                "--timestamp",
+                "--keychain",
+            ]);
             command.arg(&keychain.path).args(["--sign", &identity]);
             run_command("codesign --sign", command.arg(binary))?;
             let mut command = Command::new("codesign");
@@ -125,18 +137,24 @@ impl Keychain {
         let path = directory.join("vlie-signing.keychain-db");
         run_command(
             "security create-keychain",
-            security("create-keychain").args(["-p", &password]).arg(&path),
+            security("create-keychain")
+                .args(["-p", &password])
+                .arg(&path),
         )?;
         // From here on, a failure deletes the keychain.
         let keychain = Self { path, searched };
         let path = &keychain.path;
         run_command(
             "security set-keychain-settings",
-            security("set-keychain-settings").args(["-lut", "3600"]).arg(path),
+            security("set-keychain-settings")
+                .args(["-lut", "3600"])
+                .arg(path),
         )?;
         run_command(
             "security unlock-keychain",
-            security("unlock-keychain").args(["-p", &password]).arg(path),
+            security("unlock-keychain")
+                .args(["-p", &password])
+                .arg(path),
         )?;
         let encoded: String = secrets.certificate.split_whitespace().collect();
         let decoded = BASE64_STANDARD
@@ -163,7 +181,9 @@ impl Keychain {
         )?;
         run_command(
             "security list-keychains",
-            security("list-keychains").args(["-d", "user", "-s"]).arg(path),
+            security("list-keychains")
+                .args(["-d", "user", "-s"])
+                .arg(path),
         )?;
         Ok(keychain)
     }
@@ -229,7 +249,10 @@ fn notarize(
     let stage = work.join("notarize");
     fs::create_dir(&stage)?;
     for binary in binaries {
-        fs::copy(binary, stage.join(binary.file_name().context("a file name")?))?;
+        fs::copy(
+            binary,
+            stage.join(binary.file_name().context("a file name")?),
+        )?;
     }
     let submission = work.join("vlie-notarize.zip");
     let mut ditto = Command::new("ditto");
@@ -329,7 +352,10 @@ fn verify_signature(binary: &Path) -> Result<()> {
         .context("running codesign")?;
     // The details go to standard error.
     let details = String::from_utf8_lossy(&display.stderr);
-    ensure!(display.status.success(), "can't read the signature: {details}");
+    ensure!(
+        display.status.success(),
+        "can't read the signature: {details}"
+    );
     println!("{details}");
     check_details(&details)?;
     // A bare executable holds no stapled ticket, so this also asks Apple

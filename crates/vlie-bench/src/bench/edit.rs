@@ -434,9 +434,8 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
         }
         let name = kind.name();
         let budget = (kind == EditKind::Body).then_some(EDIT_BUDGET);
-        figures.push(
-            Figure::new(format!("{name}:file"), Unit::Seconds, to_file).with_budget(budget),
-        );
+        figures
+            .push(Figure::new(format!("{name}:file"), Unit::Seconds, to_file).with_budget(budget));
         figures.push(Figure::new(
             format!("{name}:project"),
             Unit::Seconds,

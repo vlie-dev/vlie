@@ -45,12 +45,7 @@ struct CminArgs {
     #[arg(long, env = "FUZZ_TOOLCHAIN")]
     toolchain: String,
     /// An option of `cargo fuzz` that selects the features of the target.
-    #[arg(
-        long,
-        env = "FEATURES",
-        default_value = "",
-        allow_hyphen_values = true
-    )]
+    #[arg(long, env = "FEATURES", default_value = "", allow_hyphen_values = true)]
     features: String,
     /// The limit of the process's resident memory, which holds the corpus.
     #[arg(long, env = "RSS_LIMIT_MB", default_value_t = 2048)]
@@ -71,8 +66,7 @@ fn collect(root: &Path, target: &str) -> Result<()> {
     let seeds = seeds(root, target)?;
     ensure!(!seeds.is_empty(), "{target} has no seeds");
     let directory = root.join("fuzz/target/seeds").join(target);
-    fs::create_dir_all(&directory)
-        .with_context(|| format!("creating {}", directory.display()))?;
+    fs::create_dir_all(&directory).with_context(|| format!("creating {}", directory.display()))?;
     for (index, seed) in seeds.iter().enumerate() {
         let path = directory.join(index.to_string());
         fs::write(&path, seed).with_context(|| format!("writing {}", path.display()))?;
@@ -149,8 +143,8 @@ fn files(directory: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     let mut pending = vec![directory.to_owned()];
     while let Some(directory) = pending.pop() {
-        let entries = fs::read_dir(&directory)
-            .with_context(|| format!("listing {}", directory.display()))?;
+        let entries =
+            fs::read_dir(&directory).with_context(|| format!("listing {}", directory.display()))?;
         for entry in entries {
             let entry = entry?;
             if entry.file_type()?.is_dir() {

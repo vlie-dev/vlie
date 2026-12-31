@@ -929,9 +929,9 @@ is, so such a record compares only with one that names the same machine.
   above 5 ms, including whole-parse fallback in the timed samples, or
   any declined reparse: the selector saw every edited line reparse
   incrementally, and the minimum of the other samples would hide the
-  fallback. The nightly run calls `mise run bench:keystroke`.
-  Writes `target/bench/<revision>-<label>.json`, with both budgets
-  beside their figures, even when the check fails.
+  fallback. The nightly run calls `mise run bench:keystroke`. Writes
+  `target/bench/<revision>-<label>.json`, with both budgets beside their
+  figures, even when the check fails.
 - **`bench flow`:** Times the four flow passes on every function body
   flow analysis checks in each probe project, in process (a declaration
   with no body is not counted) (`REQ-2727`–`REQ-2730`). It opens the
@@ -1198,24 +1198,26 @@ It validates the expected completion label and runs 5,000 edits with the
 shared soak schedule and memory budget in
 `crates/vlie-bench/src/bench/soak.rs` (SPC-0831). The benchmark records
 process-tree peak and milestone RSS, completion p95 and RSS at each
-500-edit window, and fails if the final RSS exceeds the first by more
-than 10%, a window is missing, or a window’s completion latency exceeds
-the typing budget. If the soak fails, already measured latency figures
-and completed soak windows are retained. A failed completion reports the
-server error or the missing expected completion label. The workflow
-uploads JSON records even on a budget failure and the benchmark writes a
-Markdown budget verdict table to the job summary. The record names the
-machine, its load averages when the run began, and the release profile.
-The gate uses absolute thresholds within its runner class, without
-reading historical measurements from other runners. Gate records have
-kind `lsp-gate` and hold each threshold beside its figure, the RSS
-growth as `soak RSS growth` in percent and an allowance of zero errors
-for each method with a budget. A session that fails leaves its budgeted
-latency and soak figures without samples and records no semantic-token
-figure, which a record also lacks when no file is eligible. A soak that
-stops early leaves the growth and the completion windows that it didn't
-finish without samples. `bench compare` rejects gate records that don't
-compare, instead of warning.
+500-edit window, and fails if in any session the final RSS exceeds the
+first by more than 10%, a window is missing, or a window’s completion
+latency exceeds the typing budget. If the soak fails, already measured
+latency figures and completed soak windows are retained. A failed
+completion reports the server error or the missing expected completion
+label. The workflow uploads JSON records even on a budget failure and
+the benchmark writes a Markdown budget verdict table to the job summary.
+The record names the machine, its load averages when the run began, and
+the release profile. The gate uses absolute thresholds within its runner
+class, without reading historical measurements from other runners. Gate
+records have kind `lsp-gate` and hold each threshold beside its figure,
+the RSS growth as `soak RSS growth` in percent and an allowance of zero
+errors for each method with a budget. A session that fails leaves its
+budgeted latency and soak figures without samples and records no
+semantic-token figure, which a record also lacks when no file is
+eligible. Each session that finished its soak gives the growth one
+sample, from its own first and last window. A session that stops early
+gives none, and a completion window or a growth that no session measured
+is recorded without samples. `bench compare` rejects gate records that
+don't compare, instead of warning.
 
 The `references` job runs `mise run bench:references --gate` on 64-file
 Java and Kotlin projects and a 2,000-file mixed project, each with an
@@ -1267,15 +1269,15 @@ JSON files have `schema_version: 1`.
 `report.json` names the pipeline (`ci`, `nightly`, `prepare` or
 `release`), its `status` (`pass`, `warn` or `fail`), the `run` (commit,
 id, URL, event and time), the `findings` with their severity and
-section, the `jobs` with their results, the `artifacts` with whether
-each was read, missing, skipped or malformed, the sizes of `vlie` and
-`vlied` per platform in `binaries`, `cache` when a job recorded its
-cache use, `sections`, and `performance`. `sections` holds what the
-parts of the run found: `corpus`, `oracle`, `lsp-budgets`,
-`kotlin-probes`, `memory`, `references`, `first-use`, `pgo-compare`,
-`build-info`, `signing` and `attestation`. A part that gave nothing is
-absent. Each benchmark record keeps the conditions it was measured under
-(`REQ-3920`).
+section, the jobs in `failed` that the failures come from, the `jobs`
+with their results, the `artifacts` with whether each was read, missing,
+skipped or malformed, the sizes of `vlie` and `vlied` per platform in
+`binaries`, `cache` when a job recorded its cache use, `sections`, and
+`performance`. `sections` holds what the parts of the run found:
+`corpus`, `oracle`, `lsp-budgets`, `kotlin-probes`, `memory`,
+`references`, `first-use`, `pgo-compare`, `build-info`, `signing` and
+`attestation`. A part that gave nothing is absent. Each benchmark record
+keeps the conditions it was measured under (`REQ-3920`).
 
 `performance.figures` has every figure with a budget, and the figures
 whose change is watched without one: `total` and `peak_rss` of
@@ -1286,19 +1288,27 @@ runs, or the maximum of a count. The headroom is the part of the limit
 that is left; a limit of zero has none. `summary.md` shows a limit that
 a value has to be under with a `<`.
 
-| Severity | Condition                                                                                                                                         |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Failure  | A gated record misses a budget, or any record exceeds a limit of zero                                                                             |
-| Failure  | A budgeted figure has no value, whether its record is gated or not, an input is invalid, or a record measured nothing                             |
-| Failure  | An artifact with figures, or `build-info.json`, is missing although the run needs its job                                                         |
-| Failure  | A file of an artifact doesn't parse, or a binary or an expected record isn't in its artifact                                                      |
-| Failure  | The results of the jobs or the folder of the artifacts can't be read                                                                              |
-| Failure  | A job failed or was cancelled, a corpus project crashed or reported an error outside its baseline, or a first use failed                          |
-| Warning  | A record that isn't gated misses a budget other than zero                                                                                         |
-| Warning  | Less than 20 % of a budget is left                                                                                                                |
-| Warning  | A time or an amount of memory rose by more than the noise and by more than 10 % (`REQ-3919`)                                                      |
-| Warning  | A budgeted figure of the previous snapshot is absent                                                                                              |
-| Warning  | An artifact without figures is missing, a release has an unsigned macOS or Windows binary, or the optimized build isn't faster than the plain one |
+| Severity | Condition                                                                                                                                       |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Failure  | A gated record misses a budget, or any record exceeds a limit of zero                                                                           |
+| Failure  | A budgeted figure has no value, whether its record is gated or not, an input is invalid, or a record measured nothing                           |
+| Failure  | An artifact with figures or with verdicts, or `build-info.json`, is missing although the run needs its job                                      |
+| Failure  | A file of an artifact doesn't parse, or a binary or an expected record isn't in its artifact                                                    |
+| Failure  | The results of the jobs or the folder of the artifacts can't be read                                                                            |
+| Failure  | A job failed or was cancelled, a corpus project crashed or reported an error outside its baseline, or a first use failed                        |
+| Warning  | A record that isn't gated misses a budget other than zero                                                                                       |
+| Warning  | Less than 20 % of a budget is left                                                                                                              |
+| Warning  | A time or an amount of memory rose by more than the noise and by more than 10 % (`REQ-3919`)                                                    |
+| Warning  | A budgeted figure of the previous snapshot is absent                                                                                            |
+| Warning  | An artifact with binaries is missing, a release has an unsigned macOS or Windows binary, or the optimized build isn't faster than the plain one |
+
+`failed` holds the job that a failure comes from: one that didn't
+succeed, one whose figures or comparison failed, and one that didn't
+succeed and left an artifact missing or malformed. Every other failure
+is the report's own and stands there as `report`, because the report
+then can't vouch for the run. `nightly report` also sets the names as
+its output `failed`, from which the nightly run decides on the
+publication (`SPC-0884`).
 
 The noise is the largest of both spreads and 5 %. A rise past it is
 marked as a regression (`REQ-3918`), and only a rise of more than 10 %
@@ -1499,22 +1509,24 @@ execution count when disabled).
 `cargo xtask release-first-use` runs the candidate installer with
 verified local release assets against small Maven, Gradle, and mixed
 Android fixtures (`REQ-2043`). The toolchains and Android SDK are
-provisioned before measurement. Each project first runs with empty
-build-tool caches and then offline with the populated caches. Each trial
-has a fresh home, Vlie daemon directory, project copy, trust store, and
-project model. The benchmark installs the candidate, grants trust, opens
-the project and its Java files over LSP, accepts the first sync prompt,
-and observes the syntax diagnostic and successful sync notification. It
-requires the exact error code, severity, and line for the complete
-semantic diagnostic after sync. Scores are cumulative seconds from the
-start of installation, including installation completion, trust
-completion, sync acceptance, start and completion, first syntax
-diagnostic and first correct semantic diagnostic. The JSON report
-records each run separately with the version, machine load and any
-error. When a sync ends incomplete, the report and error message include
-the reason from `.vlie/project.json` `failed_builds` or the server's
-incomplete-model warning; when a sync fails, they include the server's
-error message from `window/showMessageRequest`, `window/showMessage`, or
+provisioned before measurement, and `tools/install-android-sdk.sh` takes
+the platform and the build tools of the SDK from archives with a pinned
+SHA-256. Each project first runs with empty build-tool caches and then
+offline with the populated caches. Each trial has a fresh home, Vlie
+daemon directory, project copy, trust store, and project model. The
+benchmark installs the candidate, grants trust, opens the project and
+its Java files over LSP, accepts the first sync prompt, and observes the
+syntax diagnostic and successful sync notification. It requires the
+exact error code, severity, and line for the complete semantic
+diagnostic after sync. Scores are cumulative seconds from the start of
+installation, including installation completion, trust completion, sync
+acceptance, start and completion, first syntax diagnostic and first
+correct semantic diagnostic. The JSON report records each run separately
+with the version, machine load and any error. When a sync ends
+incomplete, the report and error message include the reason from
+`.vlie/project.json` `failed_builds` or the server's incomplete-model
+warning; when a sync fails, they include the server's error message from
+`window/showMessageRequest`, `window/showMessage`, or
 `window/logMessage`. Syntax must arrive before sync ends in each trial.
 The cached trial must reach the correct semantic diagnostic within 60
 seconds. Nightly, `first-use.yml` measures the release build that the

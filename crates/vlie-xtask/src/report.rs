@@ -18,7 +18,7 @@ mod schema;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -29,7 +29,13 @@ use serde::Serialize;
 use crate::actions;
 use inputs::NeededJob;
 use performance::Snapshot;
-use schema::{Finding, Pipeline, Report, Run, SCHEMA_VERSION, Section, Status};
+use schema::{Cause, Finding, Pipeline, Report, Run, SCHEMA_VERSION, Section, Status};
+
+/// The job of every pipeline that writes the report, and the name that a report
+/// gives a failure of its own.
+pub(crate) const JOB: &str = "report";
+/// The output of `nightly report` with the jobs that its failures come from.
+pub(crate) const FAILED: &str = "failed";
 
 #[derive(Args)]
 struct ReportArgs {
@@ -127,6 +133,11 @@ fn run(pipeline: Pipeline, args: &ReportArgs) -> Result<()> {
     write(&args.out.join("summary.md"), &summary)?;
     write_json(&args.out.join("perf-snapshot.json"), &snapshot)?;
     actions::summary(&summary)?;
+    // It comes last, so a report that isn't written names nothing.
+    if pipeline == Pipeline::Nightly {
+        let failed: Vec<_> = report.failed.iter().map(String::as_str).collect();
+        actions::output(FAILED, &failed.join(" "))?;
+    }
     let failures = report
         .findings
         .iter()
@@ -173,6 +184,7 @@ fn build(
             .map_or(Status::Pass, |finding| finding.severity),
         run,
         idle: gathered.idle,
+        failed: failed(pipeline, &jobs, &findings),
         findings,
         jobs: gathered.jobs,
         artifacts: gathered.artifacts,
@@ -182,6 +194,29 @@ fn build(
         performance,
     };
     (report, snapshot)
+}
+
+/// The jobs that the failures come from, and [`JOB`] for the report's own.
+fn failed(
+    pipeline: Pipeline,
+    jobs: &BTreeMap<String, NeededJob>,
+    findings: &[Finding],
+) -> BTreeSet<String> {
+    let succeeded = |job: &str| jobs.get(job).is_none_or(|job| job.result == "success");
+    findings
+        .iter()
+        .filter(|finding| finding.severity == Status::Fail)
+        .map(|finding| {
+            let job = expected::job(pipeline, finding.section);
+            match &finding.cause {
+                Cause::Report => JOB,
+                Cause::Job(name) => name,
+                Cause::Verdict => job.unwrap_or(JOB),
+                Cause::Artifact => job.filter(|job| !succeeded(job)).unwrap_or(JOB),
+            }
+            .to_owned()
+        })
+        .collect()
 }
 
 /// The snapshot in `path`, or `None` when there is no such file. A snapshot of

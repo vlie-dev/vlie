@@ -37,10 +37,17 @@ fn text(output: &Output) -> String {
 #[test]
 fn a_failed_command_is_tried_again_and_its_time_is_logged() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let output = attempt(directory.path(), 30, "mkdir tried 2>/dev/null && exit 7; exit 0")?;
+    let output = attempt(
+        directory.path(),
+        30,
+        "mkdir tried 2>/dev/null && exit 7; exit 0",
+    )?;
     let log = text(&output);
     assert!(output.status.success(), "{log}");
-    assert!(log.contains("the tool: failed with status 7 after"), "{log}");
+    assert!(
+        log.contains("the tool: failed with status 7 after"),
+        "{log}"
+    );
     assert!(log.contains("the tool: attempt 2 of 2"), "{log}");
     assert!(log.contains("the tool: done in"), "{log}");
     Ok(())
@@ -52,7 +59,10 @@ fn the_last_failure_names_the_download_and_keeps_its_status() -> Result<()> {
     let output = attempt(directory.path(), 30, "echo x >> tried; exit 7")?;
     assert_eq!(output.status.code(), Some(7));
     assert!(text(&output).contains("::error::the tool: all 2 attempts failed"));
-    assert_eq!(fs::read_to_string(directory.path().join("tried"))?, "x\nx\n");
+    assert_eq!(
+        fs::read_to_string(directory.path().join("tried"))?,
+        "x\nx\n"
+    );
     Ok(())
 }
 
@@ -64,7 +74,10 @@ fn a_command_past_the_limit_is_stopped_with_its_children() -> Result<()> {
     let start = Instant::now();
     let output = attempt(directory.path(), 1, "(sleep 6; echo late > late) & wait")?;
     assert!(!output.status.success());
-    assert!(start.elapsed() < Duration::from_secs(6), "the limit is late");
+    assert!(
+        start.elapsed() < Duration::from_secs(6),
+        "the limit is late"
+    );
     assert!(text(&output).contains("the tool: stopped after"));
     std::thread::sleep(Duration::from_secs(7).saturating_sub(start.elapsed()));
     assert!(!directory.path().join("late").exists());
@@ -171,7 +184,10 @@ fn packages_are_installed_from_checked_files_alone() -> Result<()> {
         root.join("dpkg"),
         "#!/bin/sh\necho \"$1\" >> \"$LOG\"\nshift\nfor file; do echo \"${file##*/} $(cat \"$file\")\" >> \"$LOG\"; done\n",
     )?;
-    write_executable(root.join("apt-get"), "#!/bin/sh\necho \"apt-get $*\" >> \"$LOG\"\n")?;
+    write_executable(
+        root.join("apt-get"),
+        "#!/bin/sh\necho \"apt-get $*\" >> \"$LOG\"\n",
+    )?;
     let mut arguments = Vec::new();
     for name in ["first", "second"] {
         let file = root.join(format!("{name}_1.0_all.deb"));
@@ -200,7 +216,66 @@ fn packages_are_installed_from_checked_files_alone() -> Result<()> {
     assert_eq!(install(&[])?.status.code(), Some(2));
     arguments[4] = "0".repeat(64);
     assert!(!install(&arguments)?.status.success());
-    assert!(!log.exists(), "a package with another checksum is installed");
+    assert!(
+        !log.exists(),
+        "a package with another checksum is installed"
+    );
+    Ok(())
+}
+
+/// The checked archives take the place of what the SDK has, and the rest of it
+/// stays. A failed download leaves the old package.
+#[test]
+fn an_android_package_replaces_the_one_in_the_sdk() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let root = directory.path();
+    let script = root.join("install-android-sdk.sh");
+    copy_executable(tools_dir()?.join("install-android-sdk.sh"), &script)?;
+    write_executable(
+        root.join("download.sh"),
+        "#!/bin/sh\ncase \"$1\" in *\"$REFUSED\"*) exit 1 ;; esac\necho \"$2 $4\" >> \"$LOG\"\necho \"${3##*/}\" > \"$3\"\n",
+    )?;
+    // An archive holds one folder, whose name isn't that of the package.
+    write_executable(
+        root.join("unzip"),
+        "#!/bin/sh\nmkdir \"$4/android-16\"\ncp \"$2\" \"$4/android-16/new\"\n",
+    )?;
+    let sdk = root.join("sdk");
+    let packages = [
+        ("platforms/android-36", "platform-36_r02.zip"),
+        ("build-tools/36.0.0", "build-tools_r36_linux.zip"),
+    ];
+    fs::create_dir_all(sdk.join("platform-tools"))?;
+    fs::create_dir_all(sdk.join(packages[0].0))?;
+    fs::write(sdk.join(packages[0].0).join("old"), "")?;
+    let log = root.join("log");
+    let install = |sdk: &Path, refused: &str| -> Result<Output> {
+        Ok(Command::new(&script)
+            .arg(sdk)
+            .env("PATH", prepend_path(root)?)
+            .env("LOG", &log)
+            .env("REFUSED", refused)
+            .output()?)
+    };
+    assert!(!install(&sdk, "platforms")?.status.success());
+    assert!(sdk.join(packages[0].0).join("old").is_file());
+
+    let output = install(&sdk, "nothing")?;
+    assert!(output.status.success(), "{}", text(&output));
+    for (package, file) in packages {
+        let new = fs::read_to_string(sdk.join(package).join("new"))?;
+        assert_eq!(new.trim(), file);
+        assert_eq!(fs::read_dir(sdk.join(package))?.count(), 1, "{package}");
+    }
+    assert!(sdk.join("platform-tools").is_dir());
+    let pinned =
+        Regex::new(r"^(?:[0-9a-f]{64} https://dl\.google\.com/android/repository/\S+\.zip\n){2}$")?;
+    let log = fs::read_to_string(&log)?;
+    assert!(pinned.is_match(&log), "{log}");
+    assert_eq!(
+        install(&root.join("absent"), "nothing")?.status.code(),
+        Some(2)
+    );
     Ok(())
 }
 
@@ -223,10 +298,12 @@ fn named_packages(script: &str, codename: &str, arch: &str) -> Result<Vec<Vec<St
     let directory = tempfile::tempdir()?;
     let root = directory.path();
     copy_executable(tools_dir()?.join(script), root.join(script))?;
-    let stub = |name: &str, body: &str| {
-        write_executable(root.join(name), format!("#!/bin/sh\n{body}\n"))
-    };
-    stub("install-packages.sh", r#"printf '%s %s %s\n' "$@" > "$LOG""#)?;
+    let stub =
+        |name: &str, body: &str| write_executable(root.join(name), format!("#!/bin/sh\n{body}\n"));
+    stub(
+        "install-packages.sh",
+        r#"printf '%s %s %s\n' "$@" > "$LOG""#,
+    )?;
     stub("lsb_release", &format!("echo {codename}"))?;
     stub("dpkg", &format!("echo {arch}"))?;
     let log = root.join("log");
@@ -244,7 +321,12 @@ fn named_packages(script: &str, codename: &str, arch: &str) -> Result<Vec<Vec<St
 
 /// Checks that `script` names `expected` by their checksums on each of the
 /// runners, and pins nothing that no runner needs.
-fn pins_every_runner(script: &str, runners: &[String], host: &str, expected: &[&str]) -> Result<()> {
+fn pins_every_runner(
+    script: &str,
+    runners: &[String],
+    host: &str,
+    expected: &[&str],
+) -> Result<()> {
     let checksum = Regex::new("^[0-9a-f]{64}$")?;
     let mut needed = BTreeSet::new();
     let mut checksums = BTreeSet::new();
@@ -261,7 +343,10 @@ fn pins_every_runner(script: &str, runners: &[String], host: &str, expected: &[&
                 panic!("{script} on {runner}: {package:?}");
             };
             assert!(checksum.is_match(sum), "{script} on {runner}: {package:?}");
-            assert!(checksums.insert(sum.clone()), "{name} on {runner} repeats {sum}");
+            assert!(
+                checksums.insert(sum.clone()),
+                "{name} on {runner} repeats {sum}"
+            );
             assert!(address.starts_with(host), "{address}");
             let file = address.rsplit('/').next().context("a file")?;
             assert!(file.starts_with(&format!("{name}_")), "{address}");
@@ -270,7 +355,10 @@ fn pins_every_runner(script: &str, runners: &[String], host: &str, expected: &[&
     }
     let source = fs::read_to_string(tools_dir()?.join(script))?;
     let case = Regex::new(r"(?m)^  ([a-z]+-[a-z0-9]+)\)$")?;
-    let pinned: BTreeSet<_> = case.captures_iter(&source).map(|case| case[1].to_owned()).collect();
+    let pinned: BTreeSet<_> = case
+        .captures_iter(&source)
+        .map(|case| case[1].to_owned())
+        .collect();
     assert_eq!(pinned, needed, "{script}");
     Ok(())
 }
@@ -279,7 +367,9 @@ fn pins_every_runner(script: &str, runners: &[String], host: &str, expected: &[&
 fn the_packages_of_every_release_runner_are_pinned_by_checksum() -> Result<()> {
     let build: Value = oneyaml::from_str(&workflow("release-build")?)?;
     let job = &build["jobs"]["build"];
-    let rows = job["strategy"]["matrix"]["include"].as_array().context("the matrix")?;
+    let rows = job["strategy"]["matrix"]["include"]
+        .as_array()
+        .context("the matrix")?;
     let steps = job["steps"].as_array().context("the steps")?;
     let bolt = steps
         .iter()
@@ -322,7 +412,10 @@ fn no_release_step_installs_a_package_by_its_name() -> Result<()> {
         }
     }
     files.retain(|file| {
-        let name = file.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        let name = file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
         (name.starts_with("release") && name.ends_with(".yml"))
             || name == "first-use.yml"
             || name.ends_with(".sh")

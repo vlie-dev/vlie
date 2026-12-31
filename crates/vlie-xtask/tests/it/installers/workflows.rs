@@ -18,7 +18,9 @@ fn script(file: &str, job: &str, name: &str) -> Result<String> {
     let steps = parsed["jobs"][job]["steps"].as_array().context("steps")?;
     let step = steps.iter().find(|step| step["name"] == name);
     let run = step.and_then(|step| step["run"].as_str());
-    Ok(run.with_context(|| format!("{file}/{job}: {name}"))?.to_owned())
+    Ok(run
+        .with_context(|| format!("{file}/{job}: {name}"))?
+        .to_owned())
 }
 
 /// `docker run` downloads an image that is missing, with no time limit and no
@@ -50,7 +52,10 @@ fn the_image_of_the_musl_installer_is_pulled_first() -> Result<()> {
 fn first_use_measures_the_one_archive_for_linux() -> Result<()> {
     let run = script("first-use", "acceptance", "Measure first use")?;
     for (names, version) in [
-        (&["vlie-1.2.3-rc-linux-x64-glibc.tar.gz", "SHA256SUMS"][..], Some("1.2.3-rc")),
+        (
+            &["vlie-1.2.3-rc-linux-x64-glibc.tar.gz", "SHA256SUMS"][..],
+            Some("1.2.3-rc"),
+        ),
         (&["vlie-1.2.3-darwin-x64.tar.gz"], None),
         (
             &[

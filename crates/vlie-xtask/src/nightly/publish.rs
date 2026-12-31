@@ -226,11 +226,17 @@ mod tests {
     fn the_text_names_what_failed() {
         let url = "https://example.org/1";
         let text = notes(TAG, COMMIT, &Failures::new(), url);
-        assert!(text.contains("[The nightly run](https://example.org/1) passed."), "{text}");
+        assert!(
+            text.contains("[The nightly run](https://example.org/1) passed."),
+            "{text}"
+        );
         assert!(!text.contains("didn't"), "{text}");
         let failed = parts::from_line("corpora=failed memory=cancelled").unwrap();
         let text = notes(TAG, COMMIT, &failed, url);
-        assert!(text.contains("\n\n- `corpora`: failed\n- `memory`: cancelled\n\n"), "{text}");
+        assert!(
+            text.contains("\n\n- `corpora`: failed\n- `memory`: cancelled\n\n"),
+            "{text}"
+        );
         assert!(text.contains("--version nightly-20261231"), "{text}");
     }
 
@@ -243,7 +249,10 @@ mod tests {
         assert!(published(&[reference(COMMIT)], &released).unwrap());
         for releases in [&released[..], &[]] {
             let error = published(&[reference("other")], releases).unwrap_err();
-            assert!(error.to_string().contains("is the build of other"), "{error}");
+            assert!(
+                error.to_string().contains("is the build of other"),
+                "{error}"
+            );
         }
         assert!(published(&[], &released).is_err());
     }

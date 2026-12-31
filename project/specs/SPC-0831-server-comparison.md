@@ -493,8 +493,7 @@ and serialize every run:
   `conditions` (revision, profile, machine, runner class, CPU model,
   jobs, cache, load), `comparison` (JDK release, heap, collector,
   page-cache state, network state, position rule, runs), and per-server
-  `id`, `name`, `version`,
-  `settings`, and `import` mode. Saved to
+  `id`, `name`, `version`, `settings`, and `import` mode. Saved to
   `target/bench/<revision>-servers-<label>.json`.
 - **Unit tests:** `vlie-bench` tests verify client byte-level
   timestamping within 1 ms at p50 over TCP sockets, split first-byte vs.

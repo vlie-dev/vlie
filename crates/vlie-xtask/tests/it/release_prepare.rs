@@ -263,11 +263,7 @@ fn tag_without_successful_preparation_stops_release_before_any_build() -> Result
         "[workspace]\n[workspace.package]\nversion = \"0.0.5-pre-alpha\"\n",
     )?;
     git(&["add", "."])?;
-    git(&[
-        "commit",
-        "-qm",
-        "chore: release v0.0.5-pre-alpha",
-    ])?;
+    git(&["commit", "-qm", "chore: release v0.0.5-pre-alpha"])?;
     git(&["update-ref", "refs/remotes/origin/main", "HEAD"])?;
     let commit = String::from_utf8(
         Command::new("git")
@@ -342,11 +338,7 @@ esac
     }
 
     // An API error must propagate its own error instead of reporting a missing preparation.
-    let (out, _) = check_tag(
-        "push",
-        r#"{"workflow_runs":[]}"#,
-        &[("GH_API_FAIL", "1")],
-    )?;
+    let (out, _) = check_tag("push", r#"{"workflow_runs":[]}"#, &[("GH_API_FAIL", "1")])?;
     let combined = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
@@ -385,8 +377,14 @@ esac
         (("TAG_VERIFIED", "false"), "has no verified signature"),
         (("SIGNED_TAG", "v0.0.4"), "signed as tag 'v0.0.4'"),
         (("SIGNED_TYPE", "tag"), "of type 'tag'"),
-        (("SIGNED_COMMIT", "deadbeef"), "the tag of commit 'deadbeef'"),
-        (("GITHUB_REF_NAME", "v0.0.6"), "doesn't name the workspace version"),
+        (
+            ("SIGNED_COMMIT", "deadbeef"),
+            "the tag of commit 'deadbeef'",
+        ),
+        (
+            ("GITHUB_REF_NAME", "v0.0.6"),
+            "doesn't name the workspace version",
+        ),
     ] {
         let (out, outputs) = check_tag("push", &passing.to_string(), &[env])?;
         assert_eq!(out.status.code(), Some(1), "{message}");

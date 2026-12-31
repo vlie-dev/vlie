@@ -202,7 +202,10 @@ fn only_exit_status_1_of_pgrep_means_that_nothing_runs() -> Result<()> {
         match (runs(&pgrep, binary, &nobody), expected) {
             (Ok(found), Some(expected)) => assert_eq!(found, expected, "{body}"),
             (Err(error), None) => {
-                assert!(error.to_string().contains("pgrep failed"), "{body}: {error}");
+                assert!(
+                    error.to_string().contains("pgrep failed"),
+                    "{body}: {error}"
+                );
             }
             (result, _) => bail!("{body}: {result:?}"),
         }

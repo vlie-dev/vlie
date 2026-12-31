@@ -51,7 +51,11 @@ pub(super) fn assert_refused(output: &Output, message: &str) {
     assert!(folded(&stderr).contains(&folded(message)), "{stderr}");
 }
 
-pub(super) fn assert_installed(fixture: &InstallerFixture, output: &Output, version: &str) -> Result<()> {
+pub(super) fn assert_installed(
+    fixture: &InstallerFixture,
+    output: &Output,
+    version: &str,
+) -> Result<()> {
     assert!(
         output.status.success(),
         "{}",
@@ -240,7 +244,10 @@ fn wrong_selections_are_refused(make: Make) -> Result<()> {
     ] {
         assert_refused(&f.install(args)?, message);
     }
-    fs::write(&f.feed, r#"[{"tag_name":"nightly-20261230","draft":false}]"#)?;
+    fs::write(
+        &f.feed,
+        r#"[{"tag_name":"nightly-20261230","draft":false}]"#,
+    )?;
     assert_refused(&f.install(&[])?, "no release is published");
     fs::write(
         f.assets.join("SHA256SUMS"),

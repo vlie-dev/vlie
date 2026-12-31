@@ -91,7 +91,11 @@ mod tests {
             let [client, engine] = platform.binaries();
             write(
                 &dir.path().join(platform.vsix_package("1.2.3")),
-                &[(client, 0o755), (engine, 0o755), ("THIRD-PARTY-NOTICES.txt", 0o644)],
+                &[
+                    (client, 0o755),
+                    (engine, 0o755),
+                    ("THIRD-PARTY-NOTICES.txt", 0o644),
+                ],
             );
         }
         dir

@@ -140,8 +140,8 @@ pub(super) fn sha256(path: &Path) -> Result<String> {
 /// The names in `directory` that end with one of `extensions`, sorted.
 pub(super) fn names(directory: &Path, extensions: &[&str]) -> Result<Vec<String>> {
     let mut names = Vec::new();
-    for entry in fs::read_dir(directory)
-        .with_context(|| format!("listing {}", directory.display()))?
+    for entry in
+        fs::read_dir(directory).with_context(|| format!("listing {}", directory.display()))?
     {
         let name = entry?.file_name().to_string_lossy().into_owned();
         if extensions.iter().any(|extension| name.ends_with(extension)) {
@@ -173,7 +173,10 @@ mod tests {
         let one = fs::read_to_string(dir.path().join("vlie-1.2.3-win32-x64.zip.sha256")).unwrap();
         assert_eq!(
             one,
-            format!("{}  vlie-1.2.3-win32-x64.zip\n", sums["vlie-1.2.3-win32-x64.zip"])
+            format!(
+                "{}  vlie-1.2.3-win32-x64.zip\n",
+                sums["vlie-1.2.3-win32-x64.zip"]
+            )
         );
     }
 

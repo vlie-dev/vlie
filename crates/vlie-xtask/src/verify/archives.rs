@@ -60,7 +60,9 @@ pub(super) fn write(
             .map(|_| scope.spawn(write))
             .collect();
         for worker in workers {
-            let result = worker.join().map_err(|_| anyhow!("an archive thread panicked"))?;
+            let result = worker
+                .join()
+                .map_err(|_| anyhow!("an archive thread panicked"))?;
             held.extend(result?);
         }
         anyhow::Ok(())

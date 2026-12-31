@@ -51,7 +51,10 @@ fn the_search_list_is_read_without_its_quotes() {
 #[test]
 fn a_submission_names_its_status_and_id_also_when_rejected() {
     let (status, id) = submission_result(r#"{"status":"Invalid","id":"7"}"#);
-    assert_eq!((status.as_deref(), id.as_deref()), (Some("Invalid"), Some("7")));
+    assert_eq!(
+        (status.as_deref(), id.as_deref()),
+        (Some("Invalid"), Some("7"))
+    );
     assert_eq!(submission_result("Error: timeout"), (None, None));
     assert_eq!(submission_result(""), (None, None));
 }
@@ -68,6 +71,9 @@ fn a_signature_needs_the_runtime_the_identity_and_a_timestamp() {
         ("Developer ID Application", "Apple Development"),
         ("Timestamp=", "Signed Time="),
     ] {
-        assert!(check_details(&details.replace(part, other)).is_err(), "{part}");
+        assert!(
+            check_details(&details.replace(part, other)).is_err(),
+            "{part}"
+        );
     }
 }

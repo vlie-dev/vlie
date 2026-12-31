@@ -13,7 +13,7 @@ revised: 2026-12-28
 - revised: 2026-12-24
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp/tests.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Find references on a private symbol within a single file MUST answer in
@@ -37,7 +37,7 @@ Type inference for a typical function MUST complete in under 1 ms.
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/format.rs,
   crates/vlie-bench/src/bench/lsp/tests.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Formatting a 1000-line file MUST complete in under 100 ms.
@@ -854,7 +854,7 @@ time measures a server no editor talks to.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-bench/src/bench/servers/scenarios/stress/soak.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 A server comparison MUST run a session of at least 5,000 edits and
@@ -907,7 +907,7 @@ several times a day.
 - verification: behavioural
 - tests: [crates/vlie-bench/src/bench/servers/milestones.rs,
   crates/vlie-bench/src/bench/servers/sampler.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 A server comparison MUST sample the resident memory of each server's
@@ -1578,7 +1578,7 @@ be answered with an operation counter rather than a wall-clock timer.
 - tests: [crates/vlie-lsp/tests/it/invalidation.rs,
   crates/vlie-bench/src/bench/servers/scenarios/stress/soak.rs,
   crates/vlie-lsp/src/idle/tests.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Over an editing session of 5,000 edits to open documents, the language

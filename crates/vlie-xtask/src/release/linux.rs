@@ -72,7 +72,13 @@ pub(crate) struct VerifyLinuxPackagesArgs {
 /// published glibc archives, so nothing is compiled.
 pub(super) fn package(args: &PackageLinuxArgs) -> Result<()> {
     for arch in LINUX_PACKAGE_ARCHITECTURES {
-        package_as(&args.version, arch, &args.version, &args.archives, &args.out)?;
+        package_as(
+            &args.version,
+            arch,
+            &args.version,
+            &args.archives,
+            &args.out,
+        )?;
     }
     Ok(())
 }
@@ -291,7 +297,8 @@ mod tests {
     fn a_binary_needs_only_what_the_packages_declare() {
         let known: String = LIBRARIES.iter().map(|name| needed(name)).collect();
         let dynamic = known + &needed("ld-linux-x86-64.so.2");
-        let symbols = "  0x0010:   Name: GLIBC_2.35  Flags: none\n  Name: GLIBC_2.4  Name: GLIBC_2.2.5";
+        let symbols =
+            "  0x0010:   Name: GLIBC_2.35  Flags: none\n  Name: GLIBC_2.4  Name: GLIBC_2.2.5";
         check_dependencies(&dynamic, symbols).unwrap();
         check_dependencies("", "").unwrap();
         assert!(check_dependencies(&needed("libssl.so.3"), "").is_err());
@@ -319,7 +326,9 @@ mod tests {
             contents
                 .iter()
                 .filter(|entry| {
-                    entry["packager"].as_str().is_none_or(|name| name == packager)
+                    entry["packager"]
+                        .as_str()
+                        .is_none_or(|name| name == packager)
                 })
                 .map(|entry| entry["dst"].as_str().unwrap())
                 .collect::<Vec<_>>()

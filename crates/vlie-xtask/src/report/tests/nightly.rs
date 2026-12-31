@@ -36,7 +36,10 @@ fn a_night_with_nothing_to_check_passes() {
     assert!(snapshot.records.is_empty());
     assert!(report.performance.figures.is_empty());
     let summary = markdown::render(&report);
-    assert!(summary.contains("This night had nothing to check"), "{summary}");
+    assert!(
+        summary.contains("This night had nothing to check"),
+        "{summary}"
+    );
     let mut artifacts = report.artifacts.iter();
     assert!(artifacts.all(|artifact| artifact.status == schema::ArtifactStatus::Skipped));
 
@@ -48,7 +51,7 @@ fn a_night_with_nothing_to_check_passes() {
 
 /// A part whose own needs failed is skipped too, so its figures are missing.
 #[test]
-fn a_night_with_something_to_check_needs_every_figure() {
+fn a_night_with_something_to_check_needs_every_result() {
     for gate in [Some("true"), Some(""), None] {
         let jobs = skipped_night(gate);
         let (report, _) = Artifacts::new().report(Pipeline::Nightly, &jobs);
@@ -62,6 +65,9 @@ fn a_night_with_something_to_check_needs_every_figure() {
         assert_eq!(
             failures,
             [
+                "corpus-report-java",
+                "corpus-report-kotlin",
+                "corpus-report-mixed",
                 "lsp-ubuntu-24.04-hikaricp",
                 "lsp-ubuntu-24.04-kittinunf-result",
                 "lsp-ubuntu-24.04-keystroke",
@@ -71,6 +77,9 @@ fn a_night_with_something_to_check_needs_every_figure() {
                 "kotlin-probes-ubuntu-24.04-retrofit",
                 "memory-budgets",
                 "first-use-timings",
+                "oracle-javac",
+                "oracle-kotlin",
+                "oracle-mixed",
             ],
             "{gate:?}"
         );
@@ -106,6 +115,8 @@ fn a_missing_shard_of_the_oracle_is_reported() {
             ("oracle-mixed", schema::ArtifactStatus::Missing),
         ]
     );
+    let shard = "oracle-kotlin-1-of-3 is missing, and the result of its job oracle is success";
+    assert!(listed(&report).contains(&(Status::Fail, shard.to_owned())));
 }
 
 /// A night is published whatever these parts found, so its report has to fail
@@ -135,8 +146,17 @@ fn a_failed_part_fails_the_report_and_leaves_the_snapshot() {
             });
             let findings = written.report["findings"].as_array().unwrap();
             assert!(findings.contains(&finding), "{findings:?}");
-            assert!(written.summary.starts_with("# Nightly report\n\n**Failed**"));
-            let kinds: Vec<_> = written.snapshot.records.iter().map(|record| &record.kind).collect();
+            assert!(
+                written
+                    .summary
+                    .starts_with("# Nightly report\n\n**Failed**")
+            );
+            let kinds: Vec<_> = written
+                .snapshot
+                .records
+                .iter()
+                .map(|record| &record.kind)
+                .collect();
             assert_eq!(kinds, ["keystroke"]);
         }
     }
@@ -151,8 +171,11 @@ fn a_snapshot_lacks_the_figures_of_a_failed_measurement() {
         {"name": "server RSS ready", "unit": "bytes", "samples": [2e9], "budget": budget},
         {"name": "batch peak RSS", "unit": "bytes", "samples": [], "budget": budget}
     ]);
-    let artifacts =
-        Artifacts::new().with("memory-budgets", "a.json", &record("memory", true, &figures));
+    let artifacts = Artifacts::new().with(
+        "memory-budgets",
+        "a.json",
+        &record("memory", true, &figures),
+    );
     let mut jobs = skipped_night(Some("true"));
     jobs["memory"] = "failure".into();
     let (report, snapshot) = artifacts.report(Pipeline::Nightly, &jobs);
@@ -170,7 +193,10 @@ fn a_missing_artifact_names_the_job_that_makes_it() {
     jobs["platforms"] = "success".into();
     let findings = listed(&Artifacts::new().report(Pipeline::Nightly, &jobs).0);
     let memory = "memory-budgets is missing, and the result of its job memory is failure";
-    assert!(findings.contains(&(Status::Fail, memory.to_owned())), "{findings:?}");
+    assert!(
+        findings.contains(&(Status::Fail, memory.to_owned())),
+        "{findings:?}"
+    );
     for platform in ["linux-arm64-glibc", "darwin-x64", "win32-arm64"] {
         let message = format!(
             "release-binaries-{platform} is missing, and the result of its job platforms is success"

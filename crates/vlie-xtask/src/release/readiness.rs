@@ -47,8 +47,8 @@ pub(super) fn prepare(_args: &CheckPrepareArgs) -> Result<()> {
     let github = GitHub::from_env()?;
     require_full_ci(&github, &commit)?;
     let milestones = github.list("milestones?state=all&per_page=100", None)?;
-    let milestones = serde_json::from_value(Value::Array(milestones))
-        .context("parsing the milestones")?;
+    let milestones =
+        serde_json::from_value(Value::Array(milestones)).context("parsing the milestones")?;
     version::check_milestone(&format!("v{release}"), &[milestones])?;
     actions::output("version", &release.to_string())?;
     actions::output("build_id", &build_id(&root, "prep")?)
@@ -194,7 +194,9 @@ fn ran_full_gate(jobs: &[Value]) -> bool {
 }
 
 fn head(root: &Path) -> Result<String> {
-    Ok(output(root, "git", &["rev-parse", "HEAD"])?.trim().to_owned())
+    Ok(output(root, "git", &["rev-parse", "HEAD"])?
+        .trim()
+        .to_owned())
 }
 
 fn require_main(root: &Path, commit: &str) -> Result<()> {
@@ -309,8 +311,16 @@ mod tests {
         });
         check_signed_tag(&signed, "v1.0.0", "a").unwrap();
         for (field, value, message) in [
-            ("/verification/verified", json!(false), "no verified signature"),
-            ("/verification/verified", json!("true"), "no verified signature"),
+            (
+                "/verification/verified",
+                json!(false),
+                "no verified signature",
+            ),
+            (
+                "/verification/verified",
+                json!("true"),
+                "no verified signature",
+            ),
             ("/tag", json!("v0.9.0"), "signed as tag 'v0.9.0'"),
             ("/tag", Value::Null, "signed as tag ''"),
             // A tag of a tag, whose signature covers no commit.
@@ -345,7 +355,11 @@ mod tests {
     fn the_version_comes_from_the_workspace_manifest() {
         let dir = tempfile::tempdir().unwrap();
         let manifest = dir.path().join("Cargo.toml");
-        fs::write(&manifest, "[workspace.package]\nversion = \"0.1.0-alpha\"\n").unwrap();
+        fs::write(
+            &manifest,
+            "[workspace.package]\nversion = \"0.1.0-alpha\"\n",
+        )
+        .unwrap();
         assert_eq!(
             workspace_version(dir.path()).unwrap().to_string(),
             "0.1.0-alpha"

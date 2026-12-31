@@ -207,9 +207,9 @@ mod tests {
                         known |= matches;
                         !matches
                     });
-                    known |= FAMILIES.iter().any(|(family, _)| {
-                        fixed.starts_with(family) || family.starts_with(fixed)
-                    });
+                    known |= FAMILIES
+                        .iter()
+                        .any(|(family, _)| fixed.starts_with(family) || family.starts_with(fixed));
                     assert!(known, "{}: {key}", file.display());
                 }
             }

@@ -3,7 +3,8 @@
 
 //! `cargo xtask nightly decide`: whether the build of this run is published.
 //!
-//! It is when every part outside [`MAY_FAIL`] passed. A commit that failed runs
+//! It is when every part outside [`MAY_FAIL`] passed, and the report has no
+//! failure but those of the parts in it. A commit that failed runs
 //! again the next night, and is still published once: its builds would push
 //! those of other commits out of the few that are kept.
 
@@ -44,7 +45,14 @@ pub(crate) fn run(args: &DecideArgs) -> Result<()> {
         }
     };
     actions::output("publish", &publish.to_string())?;
-    actions::output("failed", &if publish { parts::to_line(&failures) } else { String::new() })?;
+    actions::output(
+        "failed",
+        &if publish {
+            parts::to_line(&failures)
+        } else {
+            String::new()
+        },
+    )?;
     actions::summary(&reason)
 }
 
@@ -105,9 +113,7 @@ mod tests {
 
     #[test]
     fn a_commit_is_published_once() {
-        let tag = |name: &str, commit: &str| {
-            json!({"ref": format!("refs/tags/{name}"), "object": {"sha": commit}})
-        };
+        let tag = |name: &str, commit: &str| json!({"ref": format!("refs/tags/{name}"), "object": {"sha": commit}});
         let release = |name: &str, draft: bool| json!({"tag_name": name, "draft": draft});
         let tags = [
             tag("nightly-20261230", "abc"),

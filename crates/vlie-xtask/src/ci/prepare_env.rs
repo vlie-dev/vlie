@@ -134,7 +134,10 @@ impl Reference {
                 "KOTLIN_STDLIB",
             ),
             library("kotlinx-coroutines-core-jvm", "KOTLINX_COROUTINES_JAR")?,
-            library("kotlinx-serialization-core-jvm", "KOTLINX_SERIALIZATION_JAR")?,
+            library(
+                "kotlinx-serialization-core-jvm",
+                "KOTLINX_SERIALIZATION_JAR",
+            )?,
         ])
     }
 
@@ -248,7 +251,12 @@ pub(crate) fn run(args: &PrepareEnvArgs) -> Result<()> {
     let [layer] = args.layers.as_slice() else {
         bail!("one layer is filled at a time");
     };
-    fill(&root, &reference, *layer, &args.directory.join(layer.name()))
+    fill(
+        &root,
+        &reference,
+        *layer,
+        &args.directory.join(layer.name()),
+    )
 }
 
 fn fill(root: &Path, reference: &Reference, layer: Layer, directory: &Path) -> Result<()> {

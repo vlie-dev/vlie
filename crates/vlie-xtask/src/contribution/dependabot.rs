@@ -48,8 +48,8 @@ struct Ecosystem {
 impl SupportedFiles {
     pub(super) fn load(root: &Path) -> Result<Self> {
         let path = root.join(CONFIGURATION);
-        let text =
-            std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
         Self::parse(&text).with_context(|| format!("parsing {}", path.display()))
     }
 
@@ -132,9 +132,7 @@ pub(super) fn scope(
     let mut paths = Vec::new();
     for item in files {
         let path = text(item, "filename")?;
-        if text(item, "status")? != "modified"
-            || !supported.contains(path)
-        {
+        if text(item, "status")? != "modified" || !supported.contains(path) {
             bail!("{path} is outside the supported dependency and workflow changes.");
         }
         paths.push(path.to_owned());

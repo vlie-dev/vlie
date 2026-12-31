@@ -99,7 +99,11 @@ fn the_signing_keychain_is_deleted_when_any_step_of_the_signing_fails() -> Resul
     // Before there is a keychain, nothing is deleted or restored.
     let (output, calls, _) = sign("security create-keychain", CERTIFICATE)?;
     assert_eq!(output.status.code(), Some(1));
-    assert!(calls.last().is_some_and(|call| call.starts_with("security create-keychain")));
+    assert!(
+        calls
+            .last()
+            .is_some_and(|call| call.starts_with("security create-keychain"))
+    );
 
     let (output, calls, recorded) = sign("", CERTIFICATE)?;
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -142,7 +146,12 @@ fn draft(releases: &Value, refuses: &str) -> Result<(Output, Vec<String>)> {
     let log = root.join("log");
     let output = Command::new(crate::xtask())
         .args(["release", "publish-draft", "1.2.3", "dist"])
-        .args(["--snapshot", "perf-snapshot.json", "--verification", "verified"])
+        .args([
+            "--snapshot",
+            "perf-snapshot.json",
+            "--verification",
+            "verified",
+        ])
         .current_dir(root)
         .env("PATH", prepend_path(&root.join("bin"))?)
         .env("LOG", &log)
@@ -180,7 +189,10 @@ fn a_retried_draft_loses_the_assets_that_the_run_does_not_have() -> Result<()> {
         "release upload v1.2.3 --repo o/r --clobber dist/a.zip dist/build-info.json perf-snapshot.json"
     );
     assert!(calls[4].starts_with("release edit v1.2.3 "), "{calls:?}");
-    assert!(calls[5].starts_with("release download v1.2.3 "), "{calls:?}");
+    assert!(
+        calls[5].starts_with("release download v1.2.3 "),
+        "{calls:?}"
+    );
     assert_eq!(calls.len(), 6, "{calls:?}");
 
     // A draft that keeps an asset of another run is not completed.

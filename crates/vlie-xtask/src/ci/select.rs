@@ -206,7 +206,11 @@ fn base(root: &Path, args: &SelectArgs) -> Result<String> {
         Event::MergeGroup => git(root, &["merge-base", "origin/main", commit]),
         Event::Push => git(
             root,
-            &["rev-parse", "--verify", &format!("{}^{{commit}}", args.before)],
+            &[
+                "rev-parse",
+                "--verify",
+                &format!("{}^{{commit}}", args.before),
+            ],
         ),
         Event::WorkflowDispatch => bail!("a run by hand has no base"),
     }
@@ -245,9 +249,7 @@ fn queue_run(commit: &str) -> Option<String> {
 
 fn passed_run(runs: &Value, commit: &str) -> Option<String> {
     let run = runs["workflow_runs"].as_array()?.iter().find(|run| {
-        run["head_sha"] == commit
-            && run["event"] == "merge_group"
-            && run["conclusion"] == "success"
+        run["head_sha"] == commit && run["event"] == "merge_group" && run["conclusion"] == "success"
     })?;
     Some(run["html_url"].as_str()?.to_owned())
 }
@@ -296,7 +298,10 @@ mod tests {
     #[test]
     fn a_script_or_a_workflow_runs_the_tests_that_cover_it() {
         for event in [Event::PullRequest, Event::MergeGroup] {
-            for path in ["tools/check-linux-package.sh", ".github/workflows/corpus.yml"] {
+            for path in [
+                "tools/check-linux-package.sh",
+                ".github/workflows/corpus.yml",
+            ] {
                 let selection = select(event, &[path]);
                 assert!(selection.tests, "{path}");
                 assert!(!selection.rust && !selection.full, "{path}");

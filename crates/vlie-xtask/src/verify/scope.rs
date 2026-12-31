@@ -112,8 +112,7 @@ impl Editor {
                 path.starts_with("grammars/")
             }
             Self::Vim => {
-                is_release_workflow(path)
-                    || path == "project/specs/SPC-0886-vim-integration.md"
+                is_release_workflow(path) || path == "project/specs/SPC-0886-vim-integration.md"
             }
             Self::Zed => {
                 path.starts_with("grammars/tree-sitter/")
@@ -163,9 +162,9 @@ fn needs_no_rust(path: &str) -> bool {
     let root_page = path.strip_suffix(".md").is_some_and(|name| {
         !name.is_empty() && name.bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
     });
-    let script = path
-        .strip_prefix("tools/")
-        .is_some_and(|name| !name.contains('/') && (name.ends_with(".sh") || name.ends_with(".ps1")));
+    let script = path.strip_prefix("tools/").is_some_and(|name| {
+        !name.contains('/') && (name.ends_with(".sh") || name.ends_with(".ps1"))
+    });
     root_page
         || script
         || ["editors/", "guide/", "grammars/", ".github/"]
@@ -339,11 +338,7 @@ impl ChangeScope {
         crates
     }
 
-    pub(crate) fn detect(
-        root: &Path,
-        graph: &WorkspaceGraph,
-        base: Option<&str>,
-    ) -> Result<Self> {
+    pub(crate) fn detect(root: &Path, graph: &WorkspaceGraph, base: Option<&str>) -> Result<Self> {
         let (files, git_available) = changed_files(root, base)?;
         Ok(Self::classify(graph, files, git_available))
     }

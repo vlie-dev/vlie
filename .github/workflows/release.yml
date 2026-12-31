@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
+      xtask: ${{ steps.xtask.outcome }}
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
       build_id: ${{ steps.version.outputs.build_id }}
@@ -49,6 +50,16 @@ jobs:
         run: |
           cargo build --locked -p vlie-xtask --bin xtask
           echo "VLIE_XTASK=$PWD/target/debug/xtask" >> "$GITHUB_ENV"
+      # The jobs that compile nothing run this one, the report also after a
+      # check below that failed.
+      - id: xtask
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xtask-tools
+          path: ${{ env.VLIE_XTASK }}
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
       # A tag run requires a signed tag on `main` and a successful Release
       # preparation run on that exact commit before any build starts.
       - id: version
@@ -56,14 +67,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: mise run release:check-tag
       - run: mise run release:check-tools
-      # The jobs that compile nothing run this one.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: xtask-tools
-          path: ${{ env.VLIE_XTASK }}
-          overwrite: true
-          retention-days: 7
-          if-no-files-found: error
 
   build:
     name: Build
@@ -175,12 +178,17 @@ jobs:
   # A failure in the report, such as a missed budget, stops the publication.
   report:
     name: Report
-    # Without `meta` there is no `xtask` to write one, and nothing ran.
     needs: [meta, build, packaging, provenance, sbom, verify]
-    if: ${{ !cancelled() && needs.meta.result == 'success' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      # Nothing can write a report then, and no other job ran.
+      - name: Check that xtask was built
+        if: ${{ needs.meta.outputs.xtask != 'success' }}
+        run: |
+          echo "::error::There is no report, as the first job didn't build and upload xtask"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -193,8 +201,10 @@ jobs:
       - name: Write the report
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: mise run release:report --stage release --artifacts "$RUNNER_TEMP/artifacts" --out "$RUNNER_TEMP/report"
-      - if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/artifacts"
+          mise run release:report --stage release --artifacts "$RUNNER_TEMP/artifacts" --out "$RUNNER_TEMP/report"
+      - if: ${{ !cancelled() && needs.meta.outputs.xtask == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-report

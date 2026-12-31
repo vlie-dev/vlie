@@ -18,8 +18,8 @@ use super::inputs::{
 };
 use super::performance::Measured;
 use super::schema::{
-    Artifact, ArtifactStatus, Attestation, Binary, BuildInfo, CacheUse, CompilerCache, Corpus,
-    Count, Finding, Input, Job, Measurement, Oracle, PgoCompare, Pipeline, RepositoryCache,
+    Artifact, ArtifactStatus, Attestation, Binary, BuildInfo, CacheUse, Cause, CompilerCache,
+    Corpus, Count, Finding, Input, Job, Measurement, Oracle, PgoCompare, Pipeline, RepositoryCache,
     Section, Sections, Signing, Status, Trial,
 };
 
@@ -62,7 +62,9 @@ pub(super) fn gather(
     let mut found = BTreeSet::new();
     let folders = entries(directory).unwrap_or_else(|error| {
         let message = format!("the artifacts can't be read: {error:#}");
-        gathered.findings.push(Finding::fail(Section::Jobs, message));
+        gathered
+            .findings
+            .push(Finding::fail(Section::Jobs, message));
         BTreeMap::new()
     });
     for (name, folder) in folders {
@@ -108,7 +110,9 @@ impl Gathered {
         for (name, job) in jobs {
             if !matches!(job.result.as_str(), "success" | "skipped") {
                 let message = format!("{name} ended with {}", job.result);
-                self.findings.push(Finding::fail(Section::Jobs, message));
+                let cause = Cause::Job(name.clone());
+                self.findings
+                    .push(Finding::fail(Section::Jobs, message).caused_by(cause));
             }
             self.jobs.push(Job {
                 name: name.clone(),
@@ -176,14 +180,19 @@ impl Gathered {
             let files = json_files(folder);
             self.read(name, Section::PgoCompare, files, Self::add_pgo);
         } else if let Some(job) = name.strip_prefix("cache-use-") {
-            self.read(name, Section::Cache, json_files(folder), |this, _, usage| {
-                this.add_cache(job, usage);
-                Ok(())
-            });
+            self.read(
+                name,
+                Section::Cache,
+                json_files(folder),
+                |this, _, usage| {
+                    this.add_cache(job, usage);
+                    Ok(())
+                },
+            );
         } else if let Some(platform) = name.strip_prefix("verification-") {
             let file = folder.join(format!("{platform}.txt"));
-            let text = fs::read_to_string(&file)
-                .with_context(|| format!("reading {}", file.display()));
+            let text =
+                fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()));
             let text = text.map(|text| {
                 verifications.insert(platform.to_owned(), text.trim().to_owned());
             });
@@ -241,7 +250,8 @@ impl Gathered {
 
     fn report_malformed(&mut self, artifact: &str, section: Section, error: &anyhow::Error) {
         let message = format!("the artifact {artifact} is malformed: {error:#}");
-        self.findings.push(Finding::fail(section, message));
+        self.findings
+            .push(Finding::fail(section, message).caused_by(Cause::Artifact));
     }
 
     /// Notes that `artifact` isn't there, which is right when the run didn't
@@ -269,7 +279,8 @@ impl Gathered {
                 |result| format!("the result of its job {name} is {result}"),
             );
             let message = format!("{artifact} is missing, and {job}");
-            self.findings.push(Finding::new(severity, section, message));
+            let finding = Finding::new(severity, section, message);
+            self.findings.push(finding.caused_by(Cause::Artifact));
             ArtifactStatus::Missing
         };
         self.artifacts.push(Artifact {
@@ -295,7 +306,8 @@ impl Gathered {
             if !is_there {
                 artifact.status = ArtifactStatus::Malformed;
                 let message = format!("{} holds no record of `{kind}`", expected.artifact);
-                self.findings.push(Finding::fail(expected.section, message));
+                let finding = Finding::fail(expected.section, message);
+                self.findings.push(finding.caused_by(Cause::Artifact));
             }
         }
     }
@@ -318,8 +330,8 @@ impl Gathered {
                         Pipeline::Nightly,
                         Section::Oracle,
                         &name,
-                        ("oracle", jobs.get("oracle")),
-                        Status::Warn,
+                        (expected::ORACLE, jobs.get(expected::ORACLE)),
+                        Status::Fail,
                     );
                 }
             }
@@ -377,9 +389,7 @@ impl Gathered {
             fixed: sum(|project| project.fixed),
             crashed: names(|project| project.crashed),
             regressed: names(|project| {
-                !project.crashed
-                    && project.has_baseline
-                    && (project.regressed || project.added > 0)
+                !project.crashed && project.has_baseline && (project.regressed || project.added > 0)
             }),
             without_baseline: names(|project| {
                 !project.crashed && !project.has_baseline && project.counted > 0
@@ -389,12 +399,16 @@ impl Gathered {
         for (projects, problem) in [
             (&corpus.crashed, "crashed"),
             (&corpus.regressed, "reported errors that the baseline lacks"),
-            (&corpus.without_baseline, "reported errors and have no baseline"),
+            (
+                &corpus.without_baseline,
+                "reported errors and have no baseline",
+            ),
         ] {
             if !projects.is_empty() {
                 let projects = projects.join(", ");
                 let message = format!("{language} projects that {problem}: {projects}");
-                self.findings.push(Finding::fail(Section::Corpus, message));
+                let finding = Finding::fail(Section::Corpus, message);
+                self.findings.push(finding.caused_by(Cause::Verdict));
             }
         }
         self.sections.corpus.push(corpus);
@@ -419,7 +433,9 @@ impl Gathered {
             ]);
             vec![javac]
         } else {
-            counts = run.summary.context("it has neither `summary` nor `javac`")?;
+            counts = run
+                .summary
+                .context("it has neither `summary` nor `javac`")?;
             let failed = u64::try_from(run.failed_runs.len())?;
             counts.insert("failed_runs".to_owned(), failed);
             run.versions
@@ -478,11 +494,14 @@ impl Gathered {
                 let is_it = |trial: &&Trial| trial.project == project && trial.cache == cache;
                 let problem: &str = match trials.iter().find(is_it) {
                     None => "wasn't measured",
-                    Some(Trial { error: Some(error), .. }) => &format!("failed: {error}"),
+                    Some(Trial {
+                        error: Some(error), ..
+                    }) => &format!("failed: {error}"),
                     Some(_) => continue,
                 };
                 let message = format!("the {cache} first use of {project} {problem}");
-                self.findings.push(Finding::fail(Section::FirstUse, message));
+                let finding = Finding::fail(Section::FirstUse, message);
+                self.findings.push(finding.caused_by(Cause::Verdict));
             }
         }
         let projects: Vec<Project> = trials

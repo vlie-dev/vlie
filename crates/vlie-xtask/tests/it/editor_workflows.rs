@@ -76,7 +76,10 @@ fn only_an_input_adds_the_nightly_neovim() -> Result<()> {
     );
     let gate = load("ci")?;
     let asked = &gate["jobs"]["editors"]["with"]["neovim-nightly"];
-    assert!(asked.is_null() || *asked == false, "ci.yml asks for {asked}");
+    assert!(
+        asked.is_null() || *asked == false,
+        "ci.yml asks for {asked}"
+    );
     Ok(())
 }
 
@@ -109,7 +112,9 @@ fn every_job_that_runs_an_editor_takes_the_pinned_one() -> Result<()> {
         for (job, step) in steps(&value) {
             if sets_up_editor(step) {
                 let editor = text(&step["with"], "editor").to_owned();
-                used.entry(editor).or_default().push(format!("{name}/{job}"));
+                used.entry(editor)
+                    .or_default()
+                    .push(format!("{name}/{job}"));
             }
             let run = text(step, "run");
             assert!(
@@ -198,22 +203,29 @@ fn editors_without_a_server_need_no_build() -> Result<()> {
             .map(|(_, step)| text(&step["with"], "name"))
             .collect();
         let needs = &editors["jobs"][*editor]["needs"];
-        assert_eq!(*needs == "binaries", !downloads.is_empty(), "{editor} needs {needs}");
+        assert_eq!(
+            *needs == "binaries",
+            !downloads.is_empty(),
+            "{editor} needs {needs}"
+        );
         if !downloads.is_empty() {
             serverful.push(*editor);
         }
         if downloads.contains(&"debug-binaries") {
             debug.push(*editor);
         }
-        if downloads.iter().any(|name| name.contains("release-binaries")) {
+        if downloads
+            .iter()
+            .any(|name| name.contains("release-binaries"))
+        {
             release.push(*editor);
         }
     }
     // An input can name several editors, so each is looked up as a word.
     let one_of = |editors: &[&str]| {
-        let words = editors.iter().map(|editor| {
-            format!(" || contains(format(' {{0}} ', inputs.editors), ' {editor} ')")
-        });
+        let words = editors
+            .iter()
+            .map(|editor| format!(" || contains(format(' {{0}} ', inputs.editors), ' {editor} ')"));
         format!("inputs.editors == 'all'{}", words.collect::<String>())
     };
     let binaries = &editors["jobs"]["binaries"];
@@ -245,9 +257,14 @@ fn the_vscode_tasks_test_the_preparation_of_the_end_to_end_project() -> Result<(
     let manifest = fs::read_to_string(root.join("editors/vscode/mise.toml"))?;
     let manifest: toml::Table = toml::from_str(&manifest)?;
     for task in ["test:unit", "test"] {
-        let run = manifest["tasks"][task]["run"].as_array().context("the commands")?;
+        let run = manifest["tasks"][task]["run"]
+            .as_array()
+            .context("the commands")?;
         let command = "cargo test --locked -p vlie-xtask editor_test::prepare";
-        assert!(run.iter().any(|run| run.as_str() == Some(command)), "{task}: {run:?}");
+        assert!(
+            run.iter().any(|run| run.as_str() == Some(command)),
+            "{task}: {run:?}"
+        );
     }
     let checks = load("editor-vscode")?;
     let runs = |(job, step): &(&str, &Value)| {
@@ -261,16 +278,32 @@ fn the_vscode_tasks_test_the_preparation_of_the_end_to_end_project() -> Result<(
 fn setup_editor() -> Result<Vec<Value>> {
     let action = fs::read_to_string(repo_root()?.join(".github/actions/setup-editor/action.yml"))?;
     let action: Value = oneyaml::from_str(&action)?;
-    Ok(action["runs"]["steps"].as_array().context("the steps")?.clone())
+    Ok(action["runs"]["steps"]
+        .as_array()
+        .context("the steps")?
+        .clone())
 }
 
 /// Runs the script of a step of an action, and returns what it wrote to the
 /// file that `written` names.
-fn run_step(step: &Value, bin: &Path, written: &str, env: &[(&str, &str)]) -> Result<(Output, String)> {
+fn run_step(
+    step: &Value,
+    bin: &Path,
+    written: &str,
+    env: &[(&str, &str)],
+) -> Result<(Output, String)> {
     let file = bin.join("written");
     fs::write(&file, "")?;
     let output = Command::new("bash")
-        .args(["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", text(step, "run")])
+        .args([
+            "--noprofile",
+            "--norc",
+            "-e",
+            "-o",
+            "pipefail",
+            "-c",
+            text(step, "run"),
+        ])
         .current_dir(repo_root()?)
         .env("PATH", prepend_path(bin)?)
         .env(written, &file)
@@ -284,12 +317,22 @@ fn run_step(step: &Value, bin: &Path, written: &str, env: &[(&str, &str)]) -> Re
 #[test]
 fn an_editor_is_cached_only_at_its_pins_and_when_asked() -> Result<()> {
     let steps = setup_editor()?;
-    let pin = steps.iter().find(|step| step["id"] == "pin").context("the pins")?;
+    let pin = steps
+        .iter()
+        .find(|step| step["id"] == "pin")
+        .context("the pins")?;
     let directory = tempfile::tempdir()?;
     for (editor, release, cache, system, installed, cached) in [
         ("neovim", "oldest", "true", "Linux", "neovim", "true"),
         ("neovim", "stable", "true", "Linux", "neovim", "true"),
-        ("neovim", "nightly", "true", "Linux", "neovim@nightly", "false"),
+        (
+            "neovim",
+            "nightly",
+            "true",
+            "Linux",
+            "neovim@nightly",
+            "false",
+        ),
         ("neovim", "oldest", "true", "Windows", "neovim", "false"),
         ("vim", "oldest", "false", "Linux", "conda:vim", "false"),
     ] {
@@ -302,7 +345,10 @@ fn an_editor_is_cached_only_at_its_pins_and_when_asked() -> Result<()> {
         let (output, written) = run_step(pin, directory.path(), "GITHUB_OUTPUT", &env)?;
         assert!(output.status.success(), "{editor} {release}");
         for line in [format!("install={installed}"), format!("cached={cached}")] {
-            assert!(written.lines().any(|found| found == line), "no {line} in {written}");
+            assert!(
+                written.lines().any(|found| found == line),
+                "no {line} in {written}"
+            );
         }
     }
 
@@ -406,9 +452,17 @@ esac
             .output()?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.success(), passes, "{silent}: {stdout}{stderr}");
+        assert_eq!(
+            output.status.success(),
+            passes,
+            "{silent}: {stdout}{stderr}"
+        );
         assert_eq!(stdout.contains("coc ran"), passes, "{silent}: {stdout}");
-        assert_eq!(stderr.contains("no result: vim exited"), !passes, "{stderr}");
+        assert_eq!(
+            stderr.contains("no result: vim exited"),
+            !passes,
+            "{stderr}"
+        );
     }
     Ok(())
 }

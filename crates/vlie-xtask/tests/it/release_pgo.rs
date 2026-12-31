@@ -558,7 +558,11 @@ fn compare_reports_both_binaries_and_a_ratio() -> Result<()> {
     let comparison: serde_json::Value = serde_json::from_str(&fs::read_to_string(&json)?)?;
     assert_eq!(comparison["platform"], "fixture");
     assert_eq!(comparison["runs"], 1);
-    assert!(comparison["ratio"].as_f64().is_some_and(|ratio| ratio > 0.0));
+    assert!(
+        comparison["ratio"]
+            .as_f64()
+            .is_some_and(|ratio| ratio > 0.0)
+    );
     Ok(())
 }
 

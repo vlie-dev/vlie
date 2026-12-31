@@ -164,7 +164,11 @@ mod tests {
         assert_eq!(info["version"], VERSION);
         assert_eq!(info["signing"]["darwin-arm64"], "signed and notarized");
         assert_eq!(info["signing"].as_object().unwrap().len(), 8);
-        assert!(checksums::names(dir.path(), &[".signing"]).unwrap().is_empty());
+        assert!(
+            checksums::names(dir.path(), &[".signing"])
+                .unwrap()
+                .is_empty()
+        );
         assert!(dir.path().join("install.sh").is_file());
         assert!(dir.path().join("install.ps1").is_file());
     }

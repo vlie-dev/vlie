@@ -893,7 +893,7 @@ wherever the language specification requires them.
 - revised: 2026-12-24
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp/tokens.rs,
-  crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-bench/src/bench/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.

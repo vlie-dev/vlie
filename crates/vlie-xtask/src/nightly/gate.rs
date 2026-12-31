@@ -25,13 +25,14 @@ pub(crate) struct GateArgs {
 
 /// Sets the output `run`. A run started by hand always runs.
 pub(crate) fn run(args: &GateArgs) -> Result<()> {
-    let needed = args.event != "schedule" || {
-        let runs = GitHub::from_env()?.get(
+    let needed = args.event != "schedule"
+        || {
+            let runs = GitHub::from_env()?.get(
             "actions/workflows/nightly.yml/runs?branch=main&event=schedule&status=completed&per_page=20",
         )?;
-        let runs = runs["workflow_runs"].as_array().context("workflow runs")?;
-        !passed_last(runs, args.run, &args.commit)
-    };
+            let runs = runs["workflow_runs"].as_array().context("workflow runs")?;
+            !passed_last(runs, args.run, &args.commit)
+        };
     if !needed {
         actions::summary(&format!(
             "The last nightly run passed on {}, and `main` hasn't moved since.",

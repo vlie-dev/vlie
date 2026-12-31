@@ -196,26 +196,25 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   platform indexes across its fixtures. Nextest starts one process per
   test and sets
   `slow-timeout = { period = "60s", terminate-after = 5 }`. In
-  `.github/workflows/build-and-test.yml`, the tests of the crates and the
-  gold tests are in different jobs. All of them run prebuilt artifacts
-  and no failure stops another job, so a crate's test failure cannot
-  hide the gold verdict (`REQ-9446`). The section "Test jobs of a CI
-  run" describes how the
-  jobs are chosen. The Gradle model tests, the private-network Gradle
-  test, and the Kotlin test-data oracle integration test share a nextest
-  group (`real-jvm`) limited to four concurrent JVM tool runs, matching
-  the four-core CI runners. Tests wait for an available group slot
-  before their per-test timeout starts. Nextest priority overrides start
-  real Bazel builds first (reserving all runner slots), followed by the
-  private-network tests and the real Gradle and Kotlin test-data JVM
-  tests ahead of fast unit tests. Selected-crate verification includes
-  `vlie` and `vlied` when testing the oracle, whose integration test
-  launches both executables. Missing sibling executables fail
-  immediately in CI and relocated test archives. Only a local developer
-  run can build them inside the test. Gradle model tests in
-  `vlie-project` run offline on Gradle 5.5.1 with JDK 11 and on the
-  current Gradle toolchain. Each Gradle test runs with its own writable
-  `GRADLE_USER_HOME` and never reads the user's home or
+  `.github/workflows/build-and-test.yml`, the tests of the crates and
+  the gold tests are in different jobs. All of them run prebuilt
+  artifacts and no failure stops another job, so a crate's test failure
+  cannot hide the gold verdict (`REQ-9446`). The section "Test jobs of a
+  CI run" describes how the jobs are chosen. The Gradle model tests, the
+  private-network Gradle test, and the Kotlin test-data oracle
+  integration test share a nextest group (`real-jvm`) limited to four
+  concurrent JVM tool runs, matching the four-core CI runners. Tests
+  wait for an available group slot before their per-test timeout starts.
+  Nextest priority overrides start real Bazel builds first (reserving
+  all runner slots), followed by the private-network tests and the real
+  Gradle and Kotlin test-data JVM tests ahead of fast unit tests.
+  Selected-crate verification includes `vlie` and `vlied` when testing
+  the oracle, whose integration test launches both executables. Missing
+  sibling executables fail immediately in CI and relocated test
+  archives. Only a local developer run can build them inside the test.
+  Gradle model tests in `vlie-project` run offline on Gradle 5.5.1 with
+  JDK 11 and on the current Gradle toolchain. Each Gradle test runs with
+  its own writable `GRADLE_USER_HOME` and never reads the user's home or
   `GRADLE_RO_DEP_CACHE`; before running tests, CI prepares one read-only
   Gradle store (`xtask gradle-test-store`, exported as
   `VLIE_TEST_GRADLE_STORE`) holding unpacked native libraries and
@@ -240,12 +239,12 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a Bazel disk cache
   (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture and `mise.toml` so
   unchanged runs reuse compiled `rules_android` tool outputs without
-  recompiling them. The runner's Bazel
-  downloader tries Central's Google-hosted mirror and retains the
-  official repositories as fallback URLs for the same verified
-  artifacts. Every test job that reads a JDK exports `KOTLIN_STDLIB`,
-  the reference `kotlin-stdlib` jar, which CI checks against the SHA-256
-  of `tests/oracle/reference.toml` (`REQ-7908`).
+  recompiling them. The runner's Bazel downloader tries Central's
+  Google-hosted mirror and retains the official repositories as fallback
+  URLs for the same verified artifacts. Every test job that reads a JDK
+  exports `KOTLIN_STDLIB`, the reference `kotlin-stdlib` jar, which CI
+  checks against the SHA-256 of `tests/oracle/reference.toml`
+  (`REQ-7908`).
 - **Integration test binary layout:** Crates with multiple
   standard-harness integration tests combine them into one
   `tests/it/main.rs` binary (`[[test]] name = "it"`) to bound link-time
@@ -1062,13 +1061,13 @@ The edit sequence covers:
   checkout: the Java or Kotlin files under `tests/diagnostics/` for the
   parsers, both with the language selector byte for `full_pipeline`, the
   classes of the `vlie-stubs` test jars for `class_reader`, and
-  `fuzz/seeds/extension_manifest/`.
-  The target starts from the checked-in seeds and from the corpus of the
-  nights before. After the run, `mise run ci:fuzz-cmin` minimizes the
-  corpus with `cargo fuzz cmin`, also when the run found a failure, and
-  a run on `main` saves the result in a cache. `ci retire-caches` keeps
-  the newest corpus of each target. A failed minimization fails the job
-  and saves nothing, so the next night starts from the corpus before. A
+  `fuzz/seeds/extension_manifest/`. The target starts from the
+  checked-in seeds and from the corpus of the nights before. After the
+  run, `mise run ci:fuzz-cmin` minimizes the corpus with
+  `cargo fuzz cmin`, also when the run found a failure, and a run on
+  `main` saves the result in a cache. `ci retire-caches` keeps the
+  newest corpus of each target. A failed minimization fails the job and
+  saves nothing, so the next night starts from the corpus before. A
   crash, hang, or out-of-memory input fails the job and is uploaded as
   the `fuzz-crash-<target>` artifact.
   `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job

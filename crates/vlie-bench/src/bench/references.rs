@@ -349,11 +349,7 @@ fn session(
             ],
         ),
         Figure::new("edit to complete", Unit::Seconds, vec![edit_delay]),
-        Figure::new(
-            INTERRUPTED,
-            Unit::Count,
-            vec![interruptions as f64],
-        ),
+        Figure::new(INTERRUPTED, Unit::Count, vec![interruptions as f64]),
     ];
     for (phase, timing) in [("first", first), ("edited", after_edit)] {
         figures.push(Figure::new(

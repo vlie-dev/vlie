@@ -88,8 +88,8 @@ fn definitions() -> Result<Vec<Definition>> {
     files
         .into_iter()
         .map(|file| {
-            let value = oneyaml::from_str(&fs::read_to_string(&file)?)
-                .with_context(|| file.clone())?;
+            let value =
+                oneyaml::from_str(&fs::read_to_string(&file)?).with_context(|| file.clone())?;
             let path = file.strip_prefix(&prefix).unwrap_or(&file).to_owned();
             Ok(Definition { path, value })
         })
@@ -115,7 +115,9 @@ fn every_step(rule: &str, check: impl Fn(&Step<'_>) -> Vec<String>) -> Result<()
         .flat_map(Definition::steps)
         .flat_map(|step| {
             let found = check(&step);
-            found.into_iter().map(move |what| format!("{}: {what}", step.place))
+            found
+                .into_iter()
+                .map(move |what| format!("{}: {what}", step.place))
         })
         .collect();
     assert!(problems.is_empty(), "{rule}:\n{}", problems.join("\n"));
@@ -159,7 +161,9 @@ fn scripts() -> Result<Vec<Script>> {
         let configuration: toml::Table = toml::from_str(&text).with_context(|| path.clone())?;
         let tasks = configuration.get("tasks").and_then(toml::Value::as_table);
         for (name, task) in tasks.into_iter().flatten() {
-            let commands = ["run", "run_windows"].into_iter().filter_map(|key| task.get(key));
+            let commands = ["run", "run_windows"]
+                .into_iter()
+                .filter_map(|key| task.get(key));
             for command in commands.flat_map(task_commands) {
                 scripts.push(Script {
                     place: format!("{path} task {name}"),
@@ -316,7 +320,11 @@ fn only_one_action_installs_mise_and_its_tools() -> Result<()> {
             return Vec::new();
         }
         let mut problems = Vec::new();
-        for action in ["jdx/mise-action", "actions/setup-node", "actions/setup-python"] {
+        for action in [
+            "jdx/mise-action",
+            "actions/setup-node",
+            "actions/setup-python",
+        ] {
             if step.uses(action) {
                 problems.push(action.to_owned());
             }
@@ -334,6 +342,21 @@ fn only_one_action_installs_mise_and_its_tools() -> Result<()> {
         .find(|definition| definition.path == SETUP_MISE)
         .context("the action")?;
     let steps = action.steps();
+    // One checksum for each kind of runner that a job can have.
+    let mise = steps
+        .iter()
+        .find(|step| step.uses("jdx/mise-action"))
+        .context("mise")?;
+    let sums = mise.value["with"]["sha256"]
+        .as_str()
+        .context("the checksums")?;
+    let sum = Regex::new(r#""((?:Linux|macOS|Windows)-(?:X64|ARM64))": "([0-9a-f]{64})""#)?;
+    let sums: BTreeMap<_, _> = sum
+        .captures_iter(sums)
+        .map(|found| (found[2].to_owned(), found[1].to_owned()))
+        .collect();
+    let systems: BTreeSet<_> = sums.values().collect();
+    assert_eq!((sums.len(), systems.len()), (6, 6), "{sums:?}");
     let install = steps
         .iter()
         .find(|step| step.text("run").contains(" install "))
@@ -380,7 +403,10 @@ fn a_workflow_is_named_after_its_group() -> Result<()> {
             "{} is named {name}, which starts with no group",
             definition.path
         );
-        assert!(names.insert(name.to_owned()), "two workflows are named {name}");
+        assert!(
+            names.insert(name.to_owned()),
+            "two workflows are named {name}"
+        );
         // It tells a run of its own from a called one, and compares nothing
         // after a rename.
         let text = definition.value.to_string();
@@ -400,7 +426,9 @@ fn a_job_has_a_name_that_reads_well_behind_its_caller() -> Result<()> {
         let mut names = BTreeSet::new();
         for (id, job) in definition.jobs() {
             let place = format!("{} {id}", definition.path);
-            let name = job["name"].as_str().with_context(|| format!("{place} has no name"))?;
+            let name = job["name"]
+                .as_str()
+                .with_context(|| format!("{place} has no name"))?;
             assert!(names.insert(name), "{place}: two jobs are named {name}");
             let Some(called) = job["uses"].as_str() else {
                 continue;
@@ -412,7 +440,11 @@ fn a_job_has_a_name_that_reads_well_behind_its_caller() -> Result<()> {
             for (id, job) in callee.jobs() {
                 let inner = job["name"].as_str().unwrap_or_default();
                 let repeats = inner.to_lowercase().starts_with(&name.to_lowercase());
-                assert!(!repeats || job["uses"].is_string(), "{} {id}: {name} / {inner}", callee.path);
+                assert!(
+                    !repeats || job["uses"].is_string(),
+                    "{} {id}: {name} / {inner}",
+                    callee.path
+                );
             }
             // The same part has the same name in CI and at night.
             let pipeline = ["ci.yml", "nightly.yml"]
@@ -471,6 +503,8 @@ fn actions_are_pinned_by_commit() -> Result<()> {
 #[test]
 fn downloads_are_pinned_and_limited() -> Result<()> {
     let fetch = Regex::new(r"(?:^|[\s;&|(])(?:curl|wget|Invoke-WebRequest|iwr)\s")?;
+    // It has a list of checksums, but downloads that one too.
+    let unpinned = Regex::new(r"\bsdkmanager\b")?;
     let bounded = Regex::new(
         r"(?:^|[\s;&|(])(?:rustup (?:toolchain install|component add|target add)|apt-get (?:update|install)|git (?:-\S+ \S+ )*(?:fetch|clone)|npm ci|mise run //\S+:install|docker pull|cargo fetch)\b",
     )?;
@@ -484,6 +518,7 @@ fn downloads_are_pinned_and_limited() -> Result<()> {
         // The caller of a client's task limits it, since people run it too.
         let task = script.path.ends_with("/mise.toml");
         (fetch.is_match(command) && script.path != "tools/download.sh")
+            || unpinned.is_match(command)
             || (bounded.is_match(command) && !task && !command.contains("attempt.sh"))
             || (image.is_match(command) && !command.contains("@sha256:"))
     })
@@ -510,19 +545,30 @@ fn the_cached_xtask_is_keyed_by_every_file_it_is_built_from() -> Result<()> {
         };
         for found in include.captures_iter(&text) {
             let file = path.parent().context("a folder")?.join(&found[1]);
-            let file = file.canonicalize().with_context(|| file.display().to_string())?;
+            let file = file
+                .canonicalize()
+                .with_context(|| file.display().to_string())?;
             let file = file.strip_prefix(root.canonicalize()?)?.to_owned();
             if !file.starts_with("crates/vlie-xtask") {
                 outside.push(file);
             }
         }
     }
-    assert!(!outside.is_empty(), "the scan finds the smoke test's sources");
+    assert!(
+        !outside.is_empty(),
+        "the scan finds the smoke test's sources"
+    );
     for file in outside {
-        let folder = file.parent().context("a folder")?.display().to_string();
-        let keyed = action.contains(&format!("'{folder}/**'"))
-            || action.contains(&format!("'{}'", file.display()));
-        assert!(keyed, "{} is not in the key of the cached xtask", file.display());
+        // The patterns of `hashFiles` have slashes on every system.
+        let names: Option<Vec<_>> = file
+            .components()
+            .map(|part| part.as_os_str().to_str())
+            .collect();
+        let file = names.context("a name in UTF-8")?.join("/");
+        let (folder, _) = file.rsplit_once('/').context("a folder")?;
+        let keyed =
+            action.contains(&format!("'{folder}/**'")) || action.contains(&format!("'{file}'"));
+        assert!(keyed, "{file} is not in the key of the cached xtask");
     }
     Ok(())
 }
@@ -531,12 +577,22 @@ fn the_cached_xtask_is_keyed_by_every_file_it_is_built_from() -> Result<()> {
 #[test]
 fn a_script_is_read_command_by_command() -> Result<()> {
     let run: toml::Table = toml::from_str("run = ['cargo test --locked', 'cargo test']")?;
-    assert_eq!(task_commands(&run["run"]), ["cargo test --locked", "cargo test"]);
+    assert_eq!(
+        task_commands(&run["run"]),
+        ["cargo test --locked", "cargo test"]
+    );
     let run: toml::Table = toml::from_str("run = 'cargo test'")?;
     assert_eq!(task_commands(&run["run"]), ["cargo test"]);
-    assert_eq!(commands("# cargo\ngit \\\n  fetch\necho cargo"), ["git    fetch"]);
+    assert_eq!(
+        commands("# cargo\ngit \\\n  fetch\necho cargo"),
+        ["git    fetch"]
+    );
     let scripts = scripts()?;
-    for path in ["mise.toml", "editors/vscode/mise.toml", "tools/install-bolt.sh"] {
+    for path in [
+        "mise.toml",
+        "editors/vscode/mise.toml",
+        "tools/install-bolt.sh",
+    ] {
         assert!(scripts.iter().any(|script| script.path == path), "{path}");
     }
     Ok(())
@@ -598,11 +654,14 @@ fn locked_tools_have_checksums() -> Result<()> {
     let mut checked = 0;
     for lock in locks.iter().filter(|lock| lock.is_file()) {
         let text = fs::read_to_string(lock)?;
-        for entry in text.split("\n\n").filter(|entry| entry.contains("\nurl = ")) {
+        for entry in text
+            .split("\n\n")
+            .filter(|entry| entry.contains("\nurl = "))
+        {
             checked += 1;
-            let checksum = entry
-                .lines()
-                .any(|line| line.starts_with("checksum = \"sha256:") || line.starts_with("checksum = \"sha512:"));
+            let checksum = entry.lines().any(|line| {
+                line.starts_with("checksum = \"sha256:") || line.starts_with("checksum = \"sha512:")
+            });
             assert!(checksum, "{}: {entry}", lock.display());
         }
     }

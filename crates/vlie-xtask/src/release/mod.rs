@@ -116,7 +116,9 @@ pub(crate) fn report_errors(result: Result<()>) -> ExitCode {
 /// Runs a command whose output goes to the log. `name` stands for it in an
 /// error, because its arguments can hold a password.
 pub(crate) fn run_command(name: &str, command: &mut Command) -> Result<()> {
-    let status = command.status().with_context(|| format!("running {name}"))?;
+    let status = command
+        .status()
+        .with_context(|| format!("running {name}"))?;
     ensure!(status.success(), "{name} failed: {status}");
     Ok(())
 }

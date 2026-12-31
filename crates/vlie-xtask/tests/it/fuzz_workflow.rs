@@ -123,11 +123,20 @@ fn the_fuzz_jobs_take_their_toolchain_from_the_tasks() -> Result<()> {
     let tasks: toml::Table = toml::from_str(&text)?;
     assert!(pin.is_match(&tasks["vars"]["fuzz_toolchain"].to_string()));
     let install = tasks["tasks"]["ci:fuzz-toolchain"]["run"].to_string();
-    assert!(install.contains("FUZZ_TOOLCHAIN={{vars.fuzz_toolchain}}"), "{install}");
-    for path in [".github/workflows/fuzz.yml", ".github/workflows/code-checks.yml"] {
+    assert!(
+        install.contains("FUZZ_TOOLCHAIN={{vars.fuzz_toolchain}}"),
+        "{install}"
+    );
+    for path in [
+        ".github/workflows/fuzz.yml",
+        ".github/workflows/code-checks.yml",
+    ] {
         let workflow = read(path)?;
         assert!(!pin.is_match(&workflow), "{path}");
-        assert!(workflow.contains("run: mise run ci:fuzz-toolchain"), "{path}");
+        assert!(
+            workflow.contains("run: mise run ci:fuzz-toolchain"),
+            "{path}"
+        );
     }
     let steps = steps()?;
     let runs = |part: &str| {
@@ -142,18 +151,22 @@ fn the_fuzz_jobs_take_their_toolchain_from_the_tasks() -> Result<()> {
 #[test]
 fn the_crates_of_the_fuzz_targets_are_checked_without_their_licenses() -> Result<()> {
     let tasks: toml::Table = toml::from_str(&read("mise.toml")?)?;
-    let commands = tasks["tasks"]["deny-parts"]["run"].as_array().context("commands")?;
+    let commands = tasks["tasks"]["deny-parts"]["run"]
+        .as_array()
+        .context("commands")?;
     let check = |manifest: &str| {
         let mut commands = commands.iter().filter_map(toml::Value::as_str);
-        let command = commands.find(|command| {
-            command.contains("cargo deny") && command.contains(manifest)
-        });
+        let command =
+            commands.find(|command| command.contains("cargo deny") && command.contains(manifest));
         command.with_context(|| format!("no check of {manifest}"))
     };
     let fuzz = check("fuzz/Cargo.toml")?;
     assert!(fuzz.ends_with(" check advisories bans sources"), "{fuzz}");
     let zed = check("editors/zed/Cargo.toml")?;
-    assert!(zed.ends_with(" check advisories bans licenses sources"), "{zed}");
+    assert!(
+        zed.ends_with(" check advisories bans licenses sources"),
+        "{zed}"
+    );
     Ok(())
 }
 

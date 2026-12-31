@@ -301,8 +301,7 @@ mod tests {
     }
 
     fn chosen(files: &[&str], core: bool, diff: &str, extra: &str) -> BTreeSet<String> {
-        let graph =
-            WorkspaceGraph::new(Vec::new());
+        let graph = WorkspaceGraph::new(Vec::new());
         let files = files.iter().map(|f| (*f).to_owned()).collect();
         let mut scope = ChangeScope::classify(&graph, files, true);
         scope.run_all_diagnostics = core;
@@ -381,8 +380,7 @@ mod tests {
         let root = crate::workspace::workspace_root().expect("workspace root");
         let script = "tests/diagnostics/kotlin/16-delegation/\
                       UnnamedDelegatedProperty_script_property.kts";
-        let graph =
-            WorkspaceGraph::new(Vec::new());
+        let graph = WorkspaceGraph::new(Vec::new());
         let scope = ChangeScope::classify(&graph, vec![format!("{script}.gold")], true);
         let chosen = select(&root, &scope, "").expect("fixtures");
         assert_eq!(chosen, BTreeSet::from([script.to_owned()]));

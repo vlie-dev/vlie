@@ -81,7 +81,11 @@ pub(crate) fn package(
     signing: &str,
     out: &Path,
 ) -> Result<PathBuf> {
-    ensure!(!signing.is_empty(), "{} has no signing status", platform.name);
+    ensure!(
+        !signing.is_empty(),
+        "{} has no signing status",
+        platform.name
+    );
     let root = workspace_root()?;
     let stage = tempfile::tempdir()?;
     let mut entries = Vec::new();
@@ -130,8 +134,7 @@ fn notices(root: &Path, platform: &Platform) -> Result<Vec<u8>> {
 /// Writes a `.tar.gz` whose files belong to root. The executables get their
 /// mode here, because an artifact download drops it.
 fn create_tar(archive: &Path, stage: &Path, entries: &[PathBuf]) -> Result<()> {
-    let file =
-        File::create(archive).with_context(|| format!("creating {}", archive.display()))?;
+    let file = File::create(archive).with_context(|| format!("creating {}", archive.display()))?;
     let mut tar = tar::Builder::new(GzEncoder::new(file, Compression::default()));
     for entry in entries {
         let mut source = File::open(stage.join(entry))?;
@@ -142,7 +145,9 @@ fn create_tar(archive: &Path, stage: &Path, entries: &[PathBuf]) -> Result<()> {
         header.set_mtime(modified.as_secs());
         header.set_uid(0);
         header.set_gid(0);
-        let text = [LICENSE, NOTICES].iter().any(|name| entry == Path::new(name));
+        let text = [LICENSE, NOTICES]
+            .iter()
+            .any(|name| entry == Path::new(name));
         header.set_mode(if text { 0o644 } else { 0o755 });
         tar.append_data(&mut header, entry, &mut source)
             .with_context(|| format!("adding {}", entry.display()))?;
@@ -364,9 +369,8 @@ mod tests {
 
     #[test]
     fn each_system_has_its_own_word_for_signed() {
-        let signed = |platform: &str, status: &str| {
-            is_signed(Platform::find(platform).unwrap(), status)
-        };
+        let signed =
+            |platform: &str, status: &str| is_signed(Platform::find(platform).unwrap(), status);
         assert!(signed("darwin-x64", "signed and notarized").unwrap());
         assert!(signed("win32-x64", "signed").unwrap());
         assert!(!signed("linux-x64-glibc", "unsigned").unwrap());

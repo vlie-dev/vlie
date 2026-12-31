@@ -9,10 +9,12 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
+use crate::report;
+
 /// The parts of `nightly.yml` that a published build may have failed: the
-/// comparisons with the compilers, the performance measurements, and the report,
-/// which fails for each of them and for a figure outside its limit. Every other
-/// part has to pass.
+/// comparisons with the compilers and the performance measurements. Every other
+/// part has to pass. The report fails for each of these too, and counts as in
+/// [`failures`].
 ///
 /// Without an entry, a build is published only when every part passed.
 pub(super) const MAY_FAIL: &[&str] = &[
@@ -22,7 +24,6 @@ pub(super) const MAY_FAIL: &[&str] = &[
     "lsp-budgets",
     "memory",
     "oracle",
-    "report",
 ];
 
 /// How a part ended that didn't succeed.
@@ -48,10 +49,17 @@ impl Failure {
 pub(super) type Failures = BTreeMap<String, Failure>;
 
 /// Reads the `needs` context of a job.
+///
+/// The report names the parts that its failures come from. When it names no
+/// failure of its own, those parts stand for it: one that ran to its end with a
+/// figure outside its limit has failed as well. A report that was stopped, or
+/// that broke before it named anything, is a failure of its own.
 pub(super) fn failures(needs: &str) -> Result<Failures> {
     #[derive(Deserialize)]
     struct Job {
         result: String,
+        #[serde(default)]
+        outputs: BTreeMap<String, String>,
     }
     let jobs: BTreeMap<String, Job> =
         serde_json::from_str(needs).context("parsing the needed jobs")?;
@@ -65,7 +73,20 @@ pub(super) fn failures(needs: &str) -> Result<Failures> {
             "cancelled" => Failure::Cancelled,
             _ => Failure::Failed,
         };
-        failures.insert(name, failure);
+        let named = job.outputs.get(report::FAILED).map_or("", String::as_str);
+        let named: Vec<_> = named.split_whitespace().collect();
+        if name != report::JOB
+            || failure != Failure::Failed
+            || named.is_empty()
+            || named.contains(&report::JOB)
+        {
+            failures.insert(name, failure);
+            continue;
+        }
+        for part in named {
+            ensure!(is_job(part), "{part:?} is not the name of a job");
+            failures.entry(part.to_owned()).or_insert(Failure::Failed);
+        }
     }
     Ok(failures)
 }
@@ -136,11 +157,43 @@ mod tests {
     }
 
     #[test]
+    fn the_parts_that_the_report_names_stand_for_it() {
+        let line = |result: &str, failed: &str| {
+            let needs = serde_json::json!({
+                "corpora": {"result": "cancelled", "outputs": {}},
+                "memory": {"result": "success", "outputs": {}},
+                "report": {"result": result, "outputs": {"failed": failed}},
+            });
+            failures(&needs.to_string()).map(|failures| to_line(&failures))
+        };
+        assert_eq!(
+            line("failure", "corpora memory").unwrap(),
+            "corpora=cancelled memory=failed"
+        );
+        for (result, failed, own) in [
+            ("failure", "", "failed"),
+            ("failure", "memory report", "failed"),
+            ("cancelled", "memory", "cancelled"),
+            ("skipped", "", "skipped"),
+        ] {
+            let expected = format!("corpora=cancelled report={own}");
+            assert_eq!(line(result, failed).unwrap(), expected, "{result} {failed}");
+        }
+        assert!(line("failure", "a|b").is_err());
+    }
+
+    #[test]
     fn a_line_holds_only_what_may_fail() {
-        for line in ["", "corpora=failed oracle=cancelled report=failed", "memory=skipped"] {
+        for line in ["", "corpora=failed oracle=cancelled", "memory=skipped"] {
             assert_eq!(to_line(&from_line(line).unwrap()), line);
         }
-        for line in ["build-and-test=failed", "corpora", "corpora=@someone", "corpora="] {
+        for line in [
+            "build-and-test=failed",
+            "report=failed",
+            "corpora",
+            "corpora=@someone",
+            "corpora=",
+        ] {
             assert!(from_line(line).is_err(), "{line}");
         }
     }

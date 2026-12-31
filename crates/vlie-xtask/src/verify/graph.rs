@@ -50,8 +50,8 @@ struct Members {
 impl Package {
     fn read(root: &Path, dir: &str) -> Result<Self> {
         let path = root.join(dir).join("Cargo.toml");
-        let text =
-            std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
         Self::parse(dir, &text).with_context(|| format!("parsing {}", path.display()))
     }
 
@@ -112,8 +112,8 @@ pub(crate) struct WorkspaceGraph {
 impl WorkspaceGraph {
     pub(crate) fn load(root: &Path) -> Result<Self> {
         let path = root.join("Cargo.toml");
-        let text =
-            std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
         let workspace: Root =
             toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
         let packages = std::iter::once("")

@@ -198,11 +198,13 @@ so a failure in it stops the publication.
 Release workflows build and install their pinned tools without restoring
 or saving GitHub Actions caches. Jobs exchange their build outputs
 through artifacts of the same run. The `meta` job of each stage builds
-`xtask` once and uploads it as `xtask-tools`, and each native build leg
-uploads `xtask-<platform>`. Every later job takes one of them through
-`.github/actions/release-xtask`, which names it in `VLIE_XTASK` for the
-`mise` tasks, so only `meta`, the native builds, and the source
-installation compile.
+`xtask` once and uploads it as `xtask-tools` before it checks anything,
+and each native build leg uploads `xtask-<platform>`. Every later job
+takes one of them through `.github/actions/release-xtask`, which names
+it in `VLIE_XTASK` for the `mise` tasks, so only `meta`, the native
+builds, and the source installation compile. The `report` job of each
+stage runs after every result, so a tag or a candidate that a check
+rejects has a report too. Without an `xtask` it fails with that reason.
 
 - **Version convention:** `cargo xtask release-version` validates the
   release version, derives its numeric part and stage, and classifies
@@ -412,15 +414,22 @@ commits publishes nothing.
 - `decide` runs `mise run nightly:decide`
   (`crates/vlie-xtask/src/nightly/decide.rs`) after every part and the
   report. The parts `corpora`, `oracle`, `lsp-budgets`, `kotlin-probes`,
-  `first-use` and `memory` may fail, be cancelled or time out, and so
-  may `report`, which fails with each of them and with a budget that a
-  figure misses. Every other part has to pass. `MAY_FAIL` in
+  `first-use` and `memory` may fail, be cancelled or time out. Every
+  other part has to pass. `MAY_FAIL` in
   `crates/vlie-xtask/src/nightly/parts.rs` is the only list of these
   parts, and without an entry every part has to pass. The memory budgets
   are a workflow of their own, `memory.yml`, so a failed test in
   `build-and-test.yml` still stops the publication. A failed night runs
   again on the same commit, and a commit that is published already isn't
   published a second time.
+- The report fails with each failed part, and also for a part that
+  passed with a figure outside its budget. Its output `failed` names the
+  parts that its failures come from (`SPC-0830`), and these count as
+  failed in place of the report. A failure of the report's own stops the
+  publication: malformed results of the jobs, artifacts that can't be
+  read, an artifact that is malformed or missing although its job
+  passed, malformed cache statistics, or a report that was cancelled or
+  broke before it was written.
 - `package-nightly` runs `mise run nightly:package`
   (`crates/vlie-xtask/src/nightly/package.rs`). It packages the builds
   of `binaries.yml` for `linux-x64-glibc`, `darwin-arm64` and
@@ -436,16 +445,18 @@ commits publishes nothing.
 - `attest-nightly` attests every file in `SHA256SUMS`. The job is in
   `nightly.yml` itself, because the installers accept an attestation of
   that workflow on `main` only.
-- `publish-nightly` is the one job with `contents: write`, and it
-  compiles nothing. `mise run nightly:publish` checks each file against
-  `SHA256SUMS` and creates the pre-release, which is never marked as the
-  latest release. Its text names the parts that failed, were cancelled
-  or were skipped, and links the run. A published date is never
-  replaced: a second run is a no-op for the same commit and an error for
-  another one. `mise run nightly:prune --keep 7` then deletes all but
-  the newest seven builds with their tags. It counts and deletes only
-  tags that are `nightly-` and eight digits, so it can't delete a
-  release.
+- `publish-nightly` and `prune-nightly` are the only jobs with
+  `contents: write`, and they compile nothing. In the first,
+  `mise run nightly:publish` checks each file against `SHA256SUMS` and
+  creates the pre-release, which is never marked as the latest release.
+  Its text names the parts that failed, were cancelled or were skipped,
+  and links the run. A published date is never replaced: a second run is
+  a no-op for the same commit and an error for another one.
+- `prune-nightly` runs `mise run nightly:prune --keep 7` after it, which
+  deletes all but the newest seven builds with their tags. It runs
+  whether or not the night publishes a build, so the next night deletes
+  what a failed run left. It counts and deletes only tags that are
+  `nightly-` and eight digits, so it can't delete a release.
 
 The job `track`, the one with `issues: write`, runs
 `mise run nightly:track` after every run on `main`. A run with a failed
@@ -773,24 +784,24 @@ a signed tag run with a passing `release-prepare.yml` run continues to
 
 `tools/verify-release.sh <tag-or-ref> <dir> [<owner/repo>]` checks
 `SHA256SUMS`, requires for each asset the exact record
-`<sha256>  <name>` that `sha256sum` or `shasum -a 256` writes, so a missing or malformed
-line fails, requires 8 archives, 8 VSIX files and 4 Linux packages, and
-for each asset runs `gh attestation verify` (GitHub CLI 2.68 or later)
-against the repository, the `release.yml` signer workflow, and the
-source ref (`refs/tags/<tag>` for a bare tag). It then verifies the
-CycloneDX attestation and requires its predicate to equal the published
-`.cdx.json` file. The `draft` job runs `mise run release:publish-draft`,
-which creates the draft or completes the one that an earlier attempt
-left, deleting the assets that this run doesn't have, and fails for a
-public release. It then downloads the draft assets and runs the script
-on them with `refs/tags/<tag>`. The `verify-installers` job downloads
-`xtask-<platform>` (and `xtask-<musl-platform>` on Linux) and runs
-`xtask installer-smoke` to exercise downloading the installer and
-archive from the draft, verifying the signed attestation, and confirming
-the final installed pair starts on native Linux, macOS and Windows
-runners. The draft's repository is the `--repo` argument, else
-`$GITHUB_REPOSITORY`, else the repository the workspace manifest
-declares. On both Linux architectures,
+`<sha256>  <name>` that `sha256sum` or `shasum -a 256` writes, so a
+missing or malformed line fails, requires 8 archives, 8 VSIX files and 4
+Linux packages, and for each asset runs `gh attestation verify` (GitHub
+CLI 2.68 or later) against the repository, the `release.yml` signer
+workflow, and the source ref (`refs/tags/<tag>` for a bare tag). It then
+verifies the CycloneDX attestation and requires its predicate to equal
+the published `.cdx.json` file. The `draft` job runs
+`mise run release:publish-draft`, which creates the draft or completes
+the one that an earlier attempt left, deleting the assets that this run
+doesn't have, and fails for a public release. It then downloads the
+draft assets and runs the script on them with `refs/tags/<tag>`. The
+`verify-installers` job downloads `xtask-<platform>` (and
+`xtask-<musl-platform>` on Linux) and runs `xtask installer-smoke` to
+exercise downloading the installer and archive from the draft, verifying
+the signed attestation, and confirming the final installed pair starts
+on native Linux, macOS and Windows runners. The draft's repository is
+the `--repo` argument, else `$GITHUB_REPOSITORY`, else the repository
+the workspace manifest declares. On both Linux architectures,
 `xtask installer-smoke --container <image> --container-xtask <binary>`
 also tries the musl archive in Alpine: it downloads `install.sh`,
 `SHA256SUMS` and the archive and verifies the archive's attestation on

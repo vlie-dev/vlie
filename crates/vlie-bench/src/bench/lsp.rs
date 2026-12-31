@@ -642,8 +642,7 @@ fn figures(runs: &[Run], language: &str, gate: bool) -> Vec<Figure> {
         .any(|r| r.sampled.samples.contains_key(PRIVATE_REFERENCES))
     {
         figures.push(
-            Figure::new(FAILED_LOOKUPS, Unit::Count, vec![failed as f64])
-                .with_budget(NO_ERRORS),
+            Figure::new(FAILED_LOOKUPS, Unit::Count, vec![failed as f64]).with_budget(NO_ERRORS),
         );
     }
     for &(method, class, _) in sample::METHODS {
@@ -698,7 +697,8 @@ fn figures(runs: &[Run], language: &str, gate: bool) -> Vec<Figure> {
         );
     }
     for run in runs {
-        for figure in &run.soak {
+        // The growth of a session is taken before its windows join the others'.
+        for figure in run.soak.iter().chain(&gate::growth(&run.soak)) {
             if let Some(existing) = figures.iter_mut().find(|f| f.name == figure.name) {
                 existing.samples.extend(&figure.samples);
             } else {

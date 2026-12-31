@@ -174,7 +174,8 @@ local action to these rules:
 
 - `.github/actions/setup-mise` installs each tool, at the version in a
   `mise.toml` and with the checksum in the `mise.lock` beside it. After
-  a change to a pin, run `mise lock` for all six systems.
+  a change to a pin, run `mise lock` for all six systems. The action
+  pins `mise` itself, with a checksum of its program for each of them.
 - `tools/attempt.sh` runs each download, and `tools/download.sh` fetches
   a file with a pinned SHA-256. A release installs a system package from
   such a file, through `tools/install-packages.sh`, and never by its
@@ -251,11 +252,10 @@ request.
 
 CI accepts GitHub-verified Dependabot commits that modify supported
 dependency manifests, lockfiles, workflows, or local actions, as
-`.github/dependabot.yml` lists them. The metadata
-workflow runs from `main` and prepares the squash title, short body, and
-`Refs` link to the PR itself. The bot's verified identity supplies
-provenance for these generated updates. Human contributions require
-author DCO sign-off.
+`.github/dependabot.yml` lists them. The metadata workflow runs from
+`main` and prepares the squash title, short body, and `Refs` link to the
+PR itself. The bot's verified identity supplies provenance for these
+generated updates. Human contributions require author DCO sign-off.
 
 ## Review
 

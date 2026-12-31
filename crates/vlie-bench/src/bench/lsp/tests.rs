@@ -185,10 +185,7 @@ fn a_failed_session_keeps_its_budgeted_figures() {
         ),
         ("p95 textDocument/hover", Bound::below(0.050)),
         ("p95 textDocument/definition", Bound::at_most(0.050)),
-        (
-            "p95 textDocument/references (private)",
-            Bound::below(0.020),
-        ),
+        ("p95 textDocument/references (private)", Bound::below(0.020)),
         ("errors textDocument/hover", Bound::at_most(0.0)),
         ("soak completion p95 window 1", Bound::at_most(0.050)),
         ("soak completion p95 window 10", Bound::at_most(0.050)),
@@ -206,7 +203,35 @@ fn a_failed_session_keeps_its_budgeted_figures() {
         assert_eq!(java.figure(name).unwrap().budget, None, "{name}");
     }
     // No Kotlin file is asked for private references, so none is missing.
-    assert!(record("kt").figure(&format!("p95 {PRIVATE_REFERENCES}")).is_none());
+    assert!(
+        record("kt")
+            .figure(&format!("p95 {PRIVATE_REFERENCES}"))
+            .is_none()
+    );
+}
+
+/// A session with these figures of its soak.
+fn soaked(soak: Vec<Figure>) -> Run {
+    Run {
+        sampled: Sampled::default(),
+        cold_start: 0.0,
+        warm_up: 0.0,
+        index: 0.0,
+        keystrokes: vec![0.0],
+        tokens: Vec::new(),
+        soak,
+        failures: Vec::new(),
+    }
+}
+
+/// The RSS windows of a soak that starts at `first` bytes and ends at `last`.
+fn windows(first: f64, last: f64) -> Vec<Figure> {
+    (1..=10)
+        .map(|window| {
+            let rss = if window == 10 { last } else { first };
+            Figure::new(format!("soak RSS window {window}"), Unit::Bytes, vec![rss])
+        })
+        .collect()
 }
 
 /// A soak that stopped early keeps the windows it finished, and the record
@@ -214,67 +239,88 @@ fn a_failed_session_keeps_its_budgeted_figures() {
 /// soak to miss.
 #[test]
 fn a_partial_soak_keeps_its_budgeted_figures() {
-    let run = Run {
-        sampled: Sampled::default(),
-        cold_start: 0.0,
-        warm_up: 0.0,
-        index: 0.0,
-        keystrokes: vec![0.0],
-        tokens: Vec::new(),
-        soak: vec![
-            Figure::new("soak RSS window 1", Unit::Bytes, vec![1_000.0]),
-            Figure::new("soak completion p95 window 1", Unit::Seconds, vec![0.01])
-                .with_budget(Bound::at_most(0.050)),
-        ],
-        failures: vec!["soak: the server stopped".to_string()],
-    };
+    let run = soaked(vec![
+        Figure::new("soak RSS window 1", Unit::Bytes, vec![1_000.0]),
+        Figure::new("soak completion p95 window 1", Unit::Seconds, vec![0.01])
+            .with_budget(Bound::at_most(0.050)),
+    ]);
     for language in ["java", "kt"] {
         let figures = figures(std::slice::from_ref(&run), language, true);
-        let soak = figures.iter().filter(|figure| {
-            figure.name.starts_with("soak ") && figure.budget.is_some()
-        });
-        let soak: Vec<_> = soak.map(|figure| (figure.name.as_str(), figure.meets_budget())).collect();
+        let soak = figures
+            .iter()
+            .filter(|figure| figure.name.starts_with("soak ") && figure.budget.is_some());
+        let soak: Vec<_> = soak
+            .map(|figure| (figure.name.as_str(), figure.meets_budget()))
+            .collect();
         assert_eq!(soak.len(), 11, "{soak:?}");
         assert_eq!(soak[0], ("soak completion p95 window 1", true));
         assert_eq!(soak[1], ("soak completion p95 window 2", false));
         assert_eq!(soak[10], ("soak RSS growth", false));
     }
     let ungated = figures(&[], "java", false);
-    assert!(ungated.iter().all(|figure| !figure.name.starts_with("soak ")));
+    assert!(
+        ungated
+            .iter()
+            .all(|figure| !figure.name.starts_with("soak "))
+    );
 }
 
 /// The soak's growth is the last window's share over the first, and a missing
 /// window leaves it without a sample.
 #[test]
 fn soak_growth_compares_the_last_window_with_the_first() {
-    let windows = |last: f64| -> Vec<Figure> {
-        (1..=10)
-            .map(|window| {
-                let rss = if window == 10 { last } else { 1_000.0 };
-                Figure::new(
-                    format!("soak RSS window {window}"),
-                    Unit::Bytes,
-                    vec![rss],
-                )
-            })
-            .collect()
-    };
-    let growth_of = |mut figures: Vec<Figure>| {
-        gate::complete_soak(&mut figures);
-        figures.pop().unwrap()
-    };
-    let growth = growth_of(windows(1_100.0));
-    assert_eq!((growth.unit, growth.measured()), (Unit::Percent, Some(10.0)));
+    let growth_of = |last: f64| gate::growth(&windows(1_000.0, last)).unwrap();
+    let growth = growth_of(1_100.0);
+    assert_eq!(
+        (growth.unit, growth.measured()),
+        (Unit::Percent, Some(10.0))
+    );
     assert_eq!(growth.budget, Some(Bound::at_most(10.0)));
     assert!(growth.meets_budget());
-    assert!(!growth_of(windows(1_101.0)).meets_budget());
-    assert_eq!(growth_of(windows(900.0)).measured(), Some(-10.0));
+    assert!(!growth_of(1_101.0).meets_budget());
+    assert_eq!(growth_of(900.0).measured(), Some(-10.0));
 
-    let mut missing = windows(1_000.0);
+    let mut missing = windows(1_000.0, 1_000.0);
     missing.remove(4);
-    let growth = growth_of(missing);
-    assert!(growth.samples.is_empty());
-    assert!(!growth.meets_budget());
+    assert_eq!(gate::growth(&missing), None);
+}
+
+/// Each session's growth is a sample of its own, and the windows of a session
+/// that stopped early take no part in that of another one.
+#[test]
+fn soak_growth_is_measured_in_each_session() {
+    let complete = |first: f64, last: f64| soaked(windows(first, last));
+    let partial = || soaked(windows(100.0, 100.0)[..3].to_vec());
+    let record = |runs: &[Run]| ProjectRecord {
+        language: None,
+        invalid_reason: None,
+        name: "p".to_string(),
+        figures: figures(runs, "java", true),
+    };
+    for (runs, expected) in [
+        (
+            vec![complete(1_000.0, 1_050.0), complete(2_000.0, 2_400.0)],
+            vec![5.0, 20.0],
+        ),
+        (vec![partial(), complete(1_000.0, 1_050.0)], vec![5.0]),
+        (vec![complete(1_000.0, 1_050.0), partial()], vec![5.0]),
+        (vec![partial(), partial()], vec![]),
+    ] {
+        let record = record(&runs);
+        let growth: Vec<_> = record
+            .figures
+            .iter()
+            .filter(|figure| figure.name == "soak RSS growth")
+            .collect();
+        assert_eq!(growth.len(), 1);
+        assert_eq!(growth[0].samples, expected);
+        assert_eq!(growth[0].budget, Some(Bound::at_most(10.0)));
+        // Every window that a session finished stays in the record.
+        assert_eq!(
+            record.figure("soak RSS window 1").unwrap().samples.len(),
+            runs.len()
+        );
+    }
 }
 
 /// Semantic tokens are measured on the file of the asked language nearest

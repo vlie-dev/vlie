@@ -12,7 +12,8 @@ pub(super) struct Expected {
     pub(super) job: &'static str,
     /// The kinds of benchmark records it holds.
     pub(super) kinds: &'static [&'static str],
-    /// What its absence is: a missing figure fails the run.
+    /// What its absence is: a run without a figure or a verdict fails, as it
+    /// would else count as one that found nothing.
     pub(super) severity: Status,
 }
 
@@ -41,6 +42,11 @@ const fn details(section: Section, artifact: &'static str, job: &'static str) ->
     }
 }
 
+/// What a comparison with other projects or the compilers found.
+const fn verdicts(section: Section, artifact: &'static str, job: &'static str) -> Expected {
+    records(section, artifact, job, &[])
+}
+
 const CI: &[Expected] = &[details(Section::Binaries, "debug-binaries", "binaries")];
 
 const NIGHTLY: &[Expected] = &[
@@ -62,9 +68,9 @@ const NIGHTLY: &[Expected] = &[
         "release-binaries-win32-arm64",
         "platforms",
     ),
-    details(Section::Corpus, "corpus-report-java", "corpora"),
-    details(Section::Corpus, "corpus-report-kotlin", "corpora"),
-    details(Section::Corpus, "corpus-report-mixed", "corpora"),
+    verdicts(Section::Corpus, "corpus-report-java", "corpora"),
+    verdicts(Section::Corpus, "corpus-report-kotlin", "corpora"),
+    verdicts(Section::Corpus, "corpus-report-mixed", "corpora"),
     records(
         Section::LspBudgets,
         "lsp-ubuntu-24.04-hikaricp",
@@ -128,6 +134,20 @@ const RELEASE: &[Expected] = &[
     details(Section::Signing, "verification-darwin-arm64", "verify"),
     records(Section::FirstUse, "first-use-timings", "verify", &[]),
 ];
+
+/// The job of the comparisons with the compilers. The names of its artifacts
+/// have the number of shards, so no list here has them.
+pub(super) const ORACLE: &str = "oracle";
+
+/// The job of `pipeline` that finds what `section` has.
+pub(super) fn job(pipeline: Pipeline, section: Section) -> Option<&'static str> {
+    if section == Section::Oracle {
+        return Some(ORACLE);
+    }
+    artifacts(pipeline)
+        .find(|expected| expected.section == section)
+        .map(|expected| expected.job)
+}
 
 /// The artifacts that a run of `pipeline` has.
 pub(super) fn artifacts(pipeline: Pipeline) -> impl Iterator<Item = &'static Expected> {

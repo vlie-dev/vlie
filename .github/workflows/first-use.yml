@@ -68,9 +68,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/xtask/xtask"
           echo "VLIE_XTASK=$RUNNER_TEMP/xtask/xtask" >> "$GITHUB_ENV"
       - name: Install the Android SDK
-        run: |
-          tools/attempt.sh "Android SDK" \
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+        run: tools/install-android-sdk.sh "$ANDROID_HOME"
       - if: inputs.distribution != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

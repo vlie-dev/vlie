@@ -78,7 +78,11 @@ fn a_release_takes_its_editors_from_their_pins() -> Result<()> {
             .map(|step| &step["with"])
             .collect();
         // Without `release`, that is the oldest pinned one.
-        assert_eq!(setups, [&json!({"editor": editor, "cache": false})], "{name}");
+        assert_eq!(
+            setups,
+            [&json!({"editor": editor, "cache": false})],
+            "{name}"
+        );
     }
     Ok(())
 }
@@ -168,8 +172,13 @@ fn the_apple_secrets_are_read_by_the_signing_step_alone() -> Result<()> {
         assert!(!sign.contains(needle), "sign-macos runs {needle}");
     }
     // Both executables start after they were rewritten (REQ-9962).
-    let signed = sign.find("release:sign-macos").context("the signing step")?;
-    for check in ["release-smoke handoff/vlie", "release:verify-pair handoff/vlie"] {
+    let signed = sign
+        .find("release:sign-macos")
+        .context("the signing step")?;
+    for check in [
+        "release-smoke handoff/vlie",
+        "release:verify-pair handoff/vlie",
+    ] {
         assert!(sign.find(check).context(check)? > signed);
     }
     Ok(())
@@ -177,16 +186,29 @@ fn the_apple_secrets_are_read_by_the_signing_step_alone() -> Result<()> {
 
 /// The report judges the runs, so it is written after a failure too, and it
 /// comes before the publication. The first job builds the `xtask` that writes
-/// it, and nothing runs without that job.
+/// it, and hands it on before a check of its own can fail. Without that build
+/// the report fails and says so.
 #[test]
 fn each_stage_ends_with_a_report() -> Result<()> {
     for (name, stage) in [("release-prepare", "prepare"), ("release", "release")] {
         let parsed: Value = oneyaml::from_str(&workflow(name)?)?;
         let report = &parsed["jobs"]["report"];
-        assert_eq!(
-            report["if"],
-            "${{ !cancelled() && needs.meta.result == 'success' }}"
-        );
+        assert_eq!(report["if"], "${{ !cancelled() }}");
+        let meta = &parsed["jobs"]["meta"];
+        assert_eq!(meta["outputs"]["xtask"], "${{ steps.xtask.outcome }}");
+        let steps = meta["steps"].as_array().context("steps")?;
+        let build = steps
+            .iter()
+            .position(|step| step["name"] == "Build xtask")
+            .context("the build of xtask")?;
+        assert_eq!(steps[build + 1]["id"], "xtask", "{name}");
+        assert_eq!(steps[build + 1]["with"]["name"], "xtask-tools", "{name}");
+        let is_check = |step: &Value| step["run"].to_string().contains("release:check-");
+        assert!(!steps[..build].iter().any(is_check), "{name}");
+        assert!(steps[build..].iter().any(is_check), "{name}");
+        let first = &report["steps"][0];
+        assert_eq!(first["if"], "${{ needs.meta.outputs.xtask != 'success' }}");
+        assert!(first["run"].to_string().contains("exit 1"), "{name}");
         let mut needed: Vec<_> = report["needs"]
             .as_array()
             .context("needs")?
@@ -205,6 +227,50 @@ fn each_stage_ends_with_a_report() -> Result<()> {
         assert_eq!(needed, others, "{name}");
         let command = format!("mise run release:report --stage {stage} ");
         assert!(report["steps"].to_string().contains(&command), "{name}");
+    }
+    Ok(())
+}
+
+/// A release that isn't ready has a report too. No other job ran then, and none
+/// of their artifacts is missing.
+#[test]
+fn a_rejected_release_still_has_a_report() -> Result<()> {
+    for (name, stage) in [("release-prepare", "prepare"), ("release", "release")] {
+        let parsed: Value = oneyaml::from_str(&workflow(name)?)?;
+        let jobs = parsed["jobs"]["report"]["needs"]
+            .as_array()
+            .context("needs")?;
+        let needs: serde_json::Map<String, Value> = jobs
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|job| {
+                let result = if job == "meta" { "failure" } else { "skipped" };
+                (job.to_owned(), json!({"result": result, "outputs": {}}))
+            })
+            .collect();
+        let directory = tempfile::tempdir()?;
+        let artifacts = directory.path().join("artifacts");
+        let out = directory.path().join("report");
+        fs::create_dir(&artifacts)?;
+        let output = Command::new(crate::xtask())
+            .args(["release", "report", "--stage", stage, "--artifacts"])
+            .arg(&artifacts)
+            .arg("--out")
+            .arg(&out)
+            .env("NEEDS_JSON", Value::Object(needs).to_string())
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .output()?;
+        assert_eq!(output.status.code(), Some(1), "{name}");
+        let report: Value = serde_json::from_slice(&fs::read(out.join("report.json"))?)?;
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["status"], "fail");
+        let findings = json!([
+            {"severity": "fail", "section": "jobs", "message": "meta ended with failure"}
+        ]);
+        assert_eq!(report["findings"], findings, "{name}");
+        for file in ["summary.md", "perf-snapshot.json"] {
+            assert!(out.join(file).is_file(), "{name}: {file}");
+        }
     }
     Ok(())
 }
@@ -396,7 +462,11 @@ fi"#;
         (client, "echo another-build", "expected 'fixture-build'"),
         (client, "exit 2", "vlied --build-id failed"),
         (no_id.as_str(), "echo fixture-build", "reported no build ID"),
-        (long_only.as_str(), "echo fixture-build", "vlie --version failed"),
+        (
+            long_only.as_str(),
+            "echo fixture-build",
+            "vlie --version failed",
+        ),
         ("echo 'vlie 9.9.9'", "echo b", "printed 'vlie 9.9.9'"),
     ] {
         let result = verify_pair(client, engine)?;
@@ -1030,7 +1100,8 @@ fn release_coc_vlie_job_publishes_only_tagged_tested_tarball_via_oidc() -> Resul
         assert!(!job.contains(token), "unexpected {token}");
     }
     let tested = r#"run.sh "$RUNNER_TEMP/server/vlie" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz""#;
-    let published = r#"mise run release:publish-npm "$VERSION" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz""#;
+    let published =
+        r#"mise run release:publish-npm "$VERSION" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz""#;
     assert!(job.find(tested).unwrap() < job.find(published).unwrap());
     assert_eq!(job.matches("npm run build").count(), 1);
     Ok(())

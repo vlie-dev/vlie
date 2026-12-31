@@ -643,6 +643,7 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
 
   A grammar job installs what its task uses: the JDK and kotlinc for the
   corpus compilation, and Node.js with the npm tools for the others.
+
 - **Selection:** `ChangeScope::classify` in
   `crates/vlie-xtask/src/verify/scope.rs` decides which editors a change
   is checked in, for `ci.yml` and for `cargo xtask verify` (`REQ-9988`).
@@ -665,16 +666,16 @@ The `end-to-end` jobs of `.github/workflows/editor-vscode.yml` and
 required CI workflow runs them on Linux with a debug build for a change
 that selects the editor, and the nightly run on Linux, macOS, and
 Windows with a release build. Manual dispatch selects one runner, Linux
-by default, or all three. Both open
-fresh copies of the Maven and Gradle projects in
-`editors/vscode/test/e2e/`. Each has a pinned Commons Lang dependency
-and one deliberate Java type mismatch. Maven and Gradle use the mise
-pins and the prepared local Maven repository. The Maven invocation is
-offline during the editor scenarios, and Gradle resolves offline from
-Maven Local. Linux jobs restore the Maven repository from a cache that
-the VS Code job saves on `main`. macOS and Windows jobs prepare the
-repository without it. Every job takes `xtask` from `setup-xtask`, and
-the local packager runs the one that `VLIE_XTASK` names.
+by default, or all three. Both open fresh copies of the Maven and Gradle
+projects in `editors/vscode/test/e2e/`. Each has a pinned Commons Lang
+dependency and one deliberate Java type mismatch. Maven and Gradle use
+the mise pins and the prepared local Maven repository. The Maven
+invocation is offline during the editor scenarios, and Gradle resolves
+offline from Maven Local. Linux jobs restore the Maven repository from a
+cache that the VS Code job saves on `main`. macOS and Windows jobs
+prepare the repository without it. Every job takes `xtask` from
+`setup-xtask`, and the local packager runs the one that `VLIE_XTASK`
+names.
 
 VS Code installs a local VSIX that bundles both binaries in an isolated
 extension directory, accepts workspace trust and the first-sync

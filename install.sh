@@ -123,6 +123,8 @@ fi
 # standard input, where no other user sees it, and curl follows no redirect with
 # it, because an old one repeats the header to any host. A token that GitHub
 # refuses must not block what everyone can read, so the call without one follows.
+# `-q` has to come first: curl then reads no `.curlrc`, whose addresses would get
+# the token too.
 read_releases() {
     list="https://api.github.com/repos/$repo/releases?per_page=30"
     token=${GH_TOKEN:-${GITHUB_TOKEN:-}}
@@ -131,7 +133,7 @@ read_releases() {
     esac
     if [ -n "$token" ]; then
         code=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
-            curl -fs --no-location --config - -w '%{http_code}' -o "$1" "$list") || code=
+            curl -q -fs --no-location --config - -w '%{http_code}' -o "$1" "$list") || code=
         if [ "$code" = 200 ]; then return; fi
     fi
     curl -fsSL -o "$1" "$list"

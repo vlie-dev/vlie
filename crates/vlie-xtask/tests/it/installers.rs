@@ -193,7 +193,8 @@ function Move-Item {
         fixture.stub(
             "curl",
             r#"
-url="" out="" sent="" format="" follows="no redirect"
+url="" out="" sent="" format="" follows="no redirect" curlrc="the user's configuration"
+if [ "$1" = -q ]; then curlrc="no configuration"; shift; fi
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -o) out=$2; shift 2 ;;
@@ -210,7 +211,7 @@ done
 echo "$url" >> "$LOG"
 if [ -n "$sent" ]; then
     sent=${sent#\"Authorization: }
-    echo "sent ${sent%\"} to $url, following $follows" >> "$LOG"
+    echo "sent ${sent%\"} to $url, following $follows and $curlrc" >> "$LOG"
     case "${TOKEN_STATUS:-200}" in
         200) ;;
         3*) echo '{"message":"Moved Permanently"}' > "$out"; printf %s "$TOKEN_STATUS"; exit 0 ;;
@@ -278,7 +279,11 @@ esac
 
     fn install(&self, args: &[&str]) -> Result<Output> {
         let mut cmd = self.installer()?;
-        Ok(cmd.arg("--dir").arg(&self.destination).args(args).output()?)
+        Ok(cmd
+            .arg("--dir")
+            .arg(&self.destination)
+            .args(args)
+            .output()?)
     }
 
     /// The installer in the fixture's environment, with no argument yet.

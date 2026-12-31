@@ -6,8 +6,8 @@
 //! generated programs and for every fixture with a comment, other whitespace
 //! or a cut at each of its token boundaries.
 
-use proptest::prelude::*;
 use crate::support::{fixtures, format_lossless, language, parse};
+use proptest::prelude::*;
 use vlie_common::{Language, SyntaxKind};
 use vlie_formatter::comments::Comments;
 use vlie_formatter::{FormatOptions, IndentStyle, format_source};

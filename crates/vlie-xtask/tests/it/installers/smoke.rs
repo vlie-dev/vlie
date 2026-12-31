@@ -161,10 +161,7 @@ fn installers_xtask_installer_smoke_container_gets_verified_assets_and_no_token(
         String::from_utf8_lossy(&res.stderr)
     );
     let log = fs::read_to_string(&docker_log)?;
-    assert!(
-        log.contains("arguments: run --rm --network none "),
-        "{log}"
-    );
+    assert!(log.contains("arguments: run --rm --network none "), "{log}");
     assert!(
         log.contains(" alpine:test xtask installer-smoke --assets /dist 1.2.3\n"),
         "{log}"
