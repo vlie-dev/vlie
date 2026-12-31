@@ -39,7 +39,7 @@ mod tool;
 
 use std::path::{Path, PathBuf};
 
-pub use build_inputs::BuildInputs;
+pub use build_inputs::{BuildInputs, build_file_for};
 pub use capture_policy::last_capture_mode;
 pub use config::{
     ClasspathItem, CompilationConfig, CompilationReference, CompilerConfig, CompilerOutput,

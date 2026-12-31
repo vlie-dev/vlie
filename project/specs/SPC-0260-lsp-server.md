@@ -769,8 +769,9 @@ Notification and main-loop event handlers alone mutate the writable
 `WorkspaceData::db` on the serialized workspace writer; requests
 (including commands such as `vlie.restart`, which emits a
 `RestartRequested` main-loop event instead of reloading synchronously)
-and background jobs never mutate the database in a request handler and
-read from cloned `VlieDatabase` snapshots (`REQ-1305`) on the bounded
+and background jobs never mutate the database in a request handler.
+Database-reading work uses cloned `VlieDatabase` snapshots
+(`REQ-1305`) on the bounded
 `vlie-analysis` Rayon workers of the scheduler, with `VLIE_STACK_SIZE`
 (`executor.rs`, `REQ-9889`). A daemon session uses the process-wide
 scheduler and async runtime (`SPC-0755`), while a standalone server owns
@@ -811,6 +812,21 @@ a private scheduler and transport runtime:
   The waiting caller owns a drop guard that releases captured
   preparation as soon as the caller stops waiting. A turn whose work is
   gone prepares nothing and takes no snapshot.
+- **Disk-only admission (`executor/jobs.rs`, `REQ-1300`,
+  `REQ-1305`)**. Requests and notifications with owned filesystem
+  inputs can submit work through `on_disk`. The caller waits for a
+  shared background permit outside the writer. The worker holds that
+  permit until it exits, even when the caller cancels. Disk work takes
+  no Salsa snapshot and an edit can proceed while the worker is
+  blocked on the filesystem. Completed work returns to the originating
+  connection's router, where delivery checks the workspace identity,
+  folder membership and generation, and the folder trust decision.
+  Notification work also checks the watch generation. Request
+  cancellation travels with deferred dispatch and is checked before
+  starting work and before delivering a result or editor effect.
+  Dropping the caller prevents delivery as well. A stale request
+  answers `ContentModified`, and client cancellation answers
+  `RequestCancelled`, without publishing a disk result or effect.
 - **Cancellation and reruns (`REQ-1299`, `REQ-1355`, `REQ-8309`,
   `REQ-8311`, `REQ-9816`–`REQ-9818`, `REQ-9922`)**. `SnapshotVersion`
   records internal changes, reloads, database writes, and semantic gates

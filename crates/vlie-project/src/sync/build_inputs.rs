@@ -90,6 +90,39 @@ impl BuildInputs {
     }
 }
 
+/// Find the preferred root build descriptor of the folder holding
+/// `document`, or the first folder with a descriptor if no document was
+/// supplied. Physical identity selects the deepest folder, while the result
+/// retains the caller's root spelling. This only inspects the filesystem.
+#[must_use]
+pub fn build_file_for(roots: &[PathBuf], document: Option<&Path>) -> Option<PathBuf> {
+    let descriptor = |root: &Path| {
+        [
+            "build.gradle.kts", "build.gradle", "pom.xml", "settings.gradle.kts",
+            "settings.gradle", "MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE",
+            "BUILD.bazel", "BUILD",
+        ].into_iter().find_map(|name| {
+            let path = root.join(name);
+            let present = if name == "WORKSPACE" {
+                crate::detector::exact_file_exists(root, name)
+            } else {
+                crate::detector::regular_descriptor_exists(root, name)
+            };
+            present.then_some(path)
+        })
+    };
+    if let Some(document) = document {
+        let document = resolved(document);
+        let root = roots.iter().filter_map(|root| {
+            let physical = resolved(root);
+            document.starts_with(&physical).then_some((physical.components().count(), root))
+        }).max_by_key(|(depth, _)| *depth)?.1;
+        descriptor(root)
+    } else {
+        roots.iter().find_map(|root| descriptor(root))
+    }
+}
+
 /// Whether `path`, inside `tree`, can be a build file the walk of `tree`
 /// from `place` finds, or a directory that brings some. Only a path that no
 /// name decides is looked up on the disk.
@@ -126,5 +159,46 @@ pub(super) fn resolved(path: &Path) -> PathBuf {
         };
         rest.push(last);
         existing = components.as_path();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A descriptor uses root order, then descriptor preference, and a
+    /// document selects its deepest folder even when that folder has no
+    /// descriptor.
+    #[test]
+    fn build_file_for_respects_folder_and_descriptor_precedence() {
+        let temp = tempfile::tempdir().unwrap();
+        let outer = temp.path().join("outer");
+        let inner = outer.join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(outer.join("pom.xml"), "").unwrap();
+        std::fs::write(outer.join("build.gradle.kts"), "").unwrap();
+        let roots = [outer.clone(), inner.clone()];
+        assert_eq!(build_file_for(&roots, None), Some(outer.join("build.gradle.kts")));
+        let document = inner.join("src/Missing.kt");
+        assert_eq!(build_file_for(&roots, Some(&document)), None);
+        std::fs::write(inner.join("BUILD"), "").unwrap();
+        assert_eq!(build_file_for(&roots, Some(&document)), Some(inner.join("BUILD")));
+    }
+
+    /// The physical document path can select a folder named through a link.
+    #[cfg(unix)]
+    #[test]
+    fn build_file_for_preserves_the_linked_folder_spelling() {
+        let temp = tempfile::tempdir().unwrap();
+        let physical = temp.path().join("physical");
+        let logical = temp.path().join("logical");
+        std::fs::create_dir(&physical).unwrap();
+        std::os::unix::fs::symlink(&physical, &logical).unwrap();
+        std::fs::write(physical.join("pom.xml"), "").unwrap();
+        let document = physical.join("src/Missing.java");
+        assert_eq!(
+            build_file_for(std::slice::from_ref(&logical), Some(&document)),
+            Some(logical.join("pom.xml"))
+        );
     }
 }

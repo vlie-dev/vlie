@@ -129,6 +129,11 @@ pub(crate) struct Rebuilds {
 }
 
 impl Rebuilds {
+    /// Identity of the workspace actor, independent of database revisions.
+    pub(super) fn identity(&self) -> Arc<()> {
+        self.identity.clone()
+    }
+
     /// Keep a pending turn while its required scans run, occasionally
     /// purging canceled entries in amortized constant work per insertion.
     fn park(&mut self, parked: Parked) {
@@ -512,7 +517,7 @@ where
 
 /// Releases a dropped request or job's queued snapshot and prevents its
 /// worker from obtaining another one. Captured before the future is polled.
-struct CancelOnDrop(Option<CancelHandle>);
+pub(super) struct CancelOnDrop(pub(super) Option<CancelHandle>);
 
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {

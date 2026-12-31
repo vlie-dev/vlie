@@ -234,6 +234,7 @@ impl WorkspaceActor {
         let runtime = tokio::runtime::Handle::try_current().ok();
         let context = vlie_common::context::current();
         let background = crate::priority::carry_background();
+        let cancellation = crate::concurrency::request_cancellation();
         // Connection teardown can arrive outside the transport's polling
         // scope. Its writer still uses the same process analysis pool.
         let scheduler = Scheduler::current().or_else(|| {
@@ -245,6 +246,7 @@ impl WorkspaceActor {
         self.turns
             .send(Box::new(move |workspace| {
                 let _background = background();
+                let _request = crate::concurrency::enter_request(cancellation);
                 let _scheduler = scheduler.map(|(scheduler, lane)| scheduler.enter(lane));
                 let _tasks = tasks();
                 let _runtime = runtime.as_ref().map(tokio::runtime::Handle::enter);
@@ -386,6 +388,7 @@ impl Service<AnyRequest> for SessionRouter {
                 // acquire a permit for this waiting request. Dispatch it
                 // through the normal permit scope after the disk stage.
                 let background = crate::priority::claim_background_pool();
+                let cancellation = crate::concurrency::request_cancellation();
                 let router = self.router.clone();
                 Box::pin(async move {
                     let mut next = Dispatch::Waiting(wait, request);
@@ -409,6 +412,7 @@ impl Service<AnyRequest> for SessionRouter {
                                     ));
                                 }
                                 let pool = background.clone();
+                                let _request = crate::concurrency::enter_request(cancellation.clone());
                                 next = actor
                                     .turn(router.clone(), move |router| {
                                         dispatch(router, request, pool)

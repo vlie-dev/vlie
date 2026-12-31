@@ -39,6 +39,7 @@ with `-32603 InternalError` and keep serving.
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/concurrency.rs,
   crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/src/executor/jobs.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/priority.rs]
 
@@ -58,6 +59,7 @@ another snapshot.
   crates/vlie-lsp/src/priority/budget.rs,
   crates/vlie-lsp/src/concurrency.rs,
   crates/vlie-lsp/src/delivery/batch.rs,
+  crates/vlie-lsp/src/executor/jobs.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/tests/it/session/middleware.rs,
   crates/vlie-common/src/scheduler.rs, tests/it/daemon/mcp.rs,
@@ -124,10 +126,16 @@ on cross-file writes and memory reclamation.
 - revised: 2026-12-20
 - verification: static
 - tests: [crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/src/executor/jobs.rs,
   crates/vlie-lsp/src/commands.rs]
 
 An LSP request handler MUST NOT mutate the database; only notification
-handlers write, and request handlers run on snapshots.
+and main-loop event handlers write. Database-reading requests run on
+snapshots. Disk-only request and notification work MUST use bounded
+scheduler admission without a snapshot or writer turn. The server
+MUST validate the originating session, folder membership, trust and
+request cancellation or watch generation before delivering a disk
+result or effect.
 
 ## REQ-6045
 
@@ -833,7 +841,8 @@ user why the dependencies stay unknown.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/window.rs,
-  crates/vlie-lsp/tests/it/window.rs]
+  crates/vlie-lsp/tests/it/window.rs,
+  crates/vlie-project/src/sync/build_inputs.rs]
 
 When a command the LSP server executes yields a document for the user to
 see, such as the build file of the current module, the server MUST ask
@@ -1379,7 +1388,8 @@ the specification and the record otherwise leave open.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/server/membership.rs,
+- tests: [crates/vlie-lsp/src/executor/jobs.rs,
+  crates/vlie-lsp/src/server/membership.rs,
   crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/src/watch/registration.rs,

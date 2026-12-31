@@ -400,6 +400,9 @@ pub fn register(router: &mut Router<ServerState>) {
                 .connection_roots
                 .clone()
                 .unwrap_or_else(|| state.roots.clone());
+            if !removed.is_empty() || !params.event.added.is_empty() {
+                state.folder_generation += 1;
+            }
             local.retain(|root| !removed.contains(root));
             for root in &removed {
                 crate::sync::remove_folder(state, root);

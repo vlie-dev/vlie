@@ -3,8 +3,8 @@
 
 //! The server's state and its handlers.
 //!
-//! Notification handlers alone mutate the database; request handlers read
-//! from a snapshot (REQ-1305). The capabilities in the `initialize` result
+//! Notifications and main-loop events mutate the database; requests read
+//! from snapshots or run disk-only work without a snapshot (REQ-1305). The capabilities in the `initialize` result
 //! are exactly the ones the server answers (REQ-9813), and each feature
 //! decision adds its own as it lands.
 
@@ -231,6 +231,8 @@ pub struct WorkspaceData {
     pub(crate) clients: FxHashMap<u64, WorkspaceClient>,
     leader: Option<u64>,
     roots: Vec<PathBuf>,
+    /// Changes to the union of attached folders across connections.
+    pub(crate) root_generation: u64,
 }
 
 impl Default for WorkspaceData {
@@ -273,6 +275,7 @@ impl Default for WorkspaceData {
             clients: FxHashMap::default(),
             leader: None,
             roots: Vec::new(),
+            root_generation: 0,
         }
     }
 }
@@ -297,6 +300,8 @@ pub struct ServerState {
     /// The editor at the other end, for messages that name this session.
     editor_name: Arc<str>,
     pub(crate) connection_roots: Option<Vec<PathBuf>>,
+    /// Changes to this connection's folder attachments invalidate disk work.
+    pub(crate) folder_generation: u64,
     pub(crate) client: Client,
     release_notices: bool,
     /// The workspace folders, in the order the client gave them.
@@ -398,6 +403,7 @@ impl ServerState {
             connection_id: NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             editor_name: Arc::from("an editor"),
             connection_roots: None,
+            folder_generation: 0,
             fixes: Default::default(),
             _log: log,
             client,

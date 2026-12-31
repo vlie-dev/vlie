@@ -298,8 +298,7 @@ pub(crate) fn has_bazel_workspace_marker(root: &Path) -> bool {
 /// directory entry match (safe on case-insensitive filesystems such as macOS
 /// APFS and Windows NTFS).
 pub(crate) fn exact_file_exists(root: &Path, name: &str) -> bool {
-    let path = root.join(name);
-    if check_workspace(&path).is_err() || !path.is_file() {
+    if !regular_descriptor_exists(root, name) {
         return false;
     }
     let Ok(entries) = std::fs::read_dir(root) else {
@@ -308,6 +307,12 @@ pub(crate) fn exact_file_exists(root: &Path, name: &str) -> bool {
     entries
         .flatten()
         .any(|entry| entry.file_name() == std::ffi::OsStr::new(name))
+}
+
+/// Whether the authorized descriptor path names a regular file.
+pub(crate) fn regular_descriptor_exists(root: &Path, name: &str) -> bool {
+    let path = root.join(name);
+    check_workspace(&path).is_ok() && path.is_file()
 }
 
 fn detect_modules(root: &Path, build_system: DetectedBuildSystem) -> Vec<ConventionModule> {

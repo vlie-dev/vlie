@@ -3,11 +3,12 @@
 
 //! The request executor (ADR-0457, SPC-0260).
 //!
-//! Every request runs through `on_snapshot` or `on_document`. The work
-//! is a `Fn` over a database snapshot and runs on a blocking thread, so the
-//! main loop keeps taking notifications (REQ-1305). A change that arrives
-//! while the work runs cancels its snapshot, and the executor decides from
-//! the method and the change what the request answers:
+//! Database-reading requests run through `on_snapshot` or `on_document`.
+//! The work is a `Fn` over a database snapshot and runs on a blocking
+//! thread, so the main loop keeps taking notifications (REQ-1305).
+//! A change that arrives while database-reading work runs cancels its
+//! snapshot, and the executor decides from the method and the change
+//! what the request answers:
 //!
 //! - A request the protocol lets a server cancel, a diagnostic pull or a
 //!   semantic tokens request from a client with `serverCancelSupport`,
@@ -17,6 +18,8 @@
 //!   user has now and never with an error (REQ-9818, REQ-9922).
 //! - One an internal change cancelled, such as a project reload, answers
 //!   `ContentModified` (REQ-9817).
+//!
+//! Disk-only work uses `on_disk`, with owned inputs and no snapshot.
 //!
 //! A semantic gate cancels snapshots and then leaves every input as it was,
 //! so every request but one the client asks again runs again after it, and
@@ -63,10 +66,14 @@ use vlie_salsa::VlieDatabase;
 
 pub(crate) use self::jobs::Jobs;
 pub(crate) use self::jobs::{
-    on_each_job, on_job, on_job_if, spawn_disk_job, spawn_external_job, spawn_job, spawn_prepared,
+    on_disk, on_each_job, on_job, on_job_if, spawn_disk_job, spawn_external_job, spawn_job, spawn_prepared,
     spawn_resuming_job,
 };
-pub(crate) use self::reruns::register;
+/// Register the executor's deferred snapshot and disk delivery turns.
+pub(crate) fn register(router: &mut crate::router::Router<ServerState>) {
+    reruns::register(router);
+    jobs::register(router);
+}
 pub(crate) use self::reruns::{
     PendingTurn, Rebuilds, Reruns, SnapshotVersion, indexed, indexing_failed, resume_waiting,
     workspace_turn,

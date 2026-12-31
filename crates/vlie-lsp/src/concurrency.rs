@@ -12,6 +12,7 @@
 //! while `PriorityLayer`, `SnapshotGuard`, and per-document completion
 //! superseding bound analysis work without blocking the main loop.
 
+use std::cell::RefCell;
 use std::future::Future;
 use std::ops::ControlFlow;
 use std::pin::Pin;
@@ -31,6 +32,29 @@ use tower::{Layer, Service};
 #[derive(Deserialize)]
 struct CancelParams {
     id: RequestId,
+}
+
+thread_local! {
+    static REQUEST: RefCell<Option<AbortHandle>> = const { RefCell::new(None) };
+}
+
+/// The originating request's cancellation, visible during handler dispatch.
+pub(crate) fn request_cancellation() -> Option<AbortHandle> {
+    REQUEST.with_borrow(Clone::clone)
+}
+
+/// Restores the previous request dispatch scope.
+pub(crate) struct RequestScope(Option<AbortHandle>);
+
+impl Drop for RequestScope {
+    fn drop(&mut self) {
+        REQUEST.set(self.0.take());
+    }
+}
+
+/// Bind a request's cancellation during synchronous or deferred dispatch.
+pub(crate) fn enter_request(handle: Option<AbortHandle>) -> RequestScope {
+    RequestScope(REQUEST.replace(handle))
 }
 
 /// Builds [`Concurrency`] layers for tracking in-flight requests and handling
@@ -130,8 +154,11 @@ where
         }
         // Dispatch before registering so a synchronous panic leaves no orphan
         // handle behind.
-        let future = self.inner.call(request);
         let (handle, registration) = AbortHandle::new_pair();
+        let future = {
+            let _scope = enter_request(Some(handle.clone()));
+            self.inner.call(request)
+        };
         let registered = self.ongoing.track(id, handle);
         Box::pin(async move {
             let _registered = registered;

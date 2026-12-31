@@ -563,11 +563,12 @@ async fn an_incomplete_sync_warns_once_about_the_failed_builds() {
 async fn open_build_file_asks_a_capable_client_to_show_it() {
     let capabilities = json!({"window": {"showDocument": {"support": true}}});
     let (mut client, workspace) = session(&[POM], capabilities, false).await;
+    let document = vlie_lsp::uri::from_path(&workspace.path().join("src/A.kt"));
     let ran = client
         .request(
             2,
             "workspace/executeCommand",
-            json!({"command": "vlie.openBuildFile", "arguments": []}),
+            json!({"command": "vlie.openBuildFile", "arguments": [document.0]}),
         )
         .await;
     assert_eq!(ran["result"], Value::Null, "{ran}");
@@ -580,23 +581,27 @@ async fn open_build_file_asks_a_capable_client_to_show_it() {
 /// location as the command's result, and no request it can't answer.
 #[tokio::test]
 async fn open_build_file_answers_a_minimal_client_with_the_location() {
-    let (mut client, workspace) = session(&[POM], json!({}), false).await;
-    let ran = client
-        .request(
-            2,
-            "workspace/executeCommand",
-            json!({"command": "vlie.openBuildFile", "arguments": []}),
-        )
-        .await;
-    let pom = vlie_lsp::uri::from_path(&workspace.path().join("pom.xml"));
-    assert_eq!(ran["result"]["uri"], json!(pom.0), "{ran}");
+    let (mut client, workspace) = session(&[], json!({}), false).await;
+    for (index, name) in [
+        "build.gradle.kts", "build.gradle", "pom.xml", "settings.gradle.kts",
+        "settings.gradle", "MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE",
+        "BUILD.bazel", "BUILD",
+    ].into_iter().enumerate() {
+        let path = workspace.path().join(name);
+        std::fs::write(&path, "").unwrap();
+        let ran = client
+            .request(
+                2 + i64::try_from(index).unwrap(),
+                "workspace/executeCommand",
+                json!({"command": "vlie.openBuildFile", "arguments": []}),
+            )
+            .await;
+        assert_eq!(ran["result"]["uri"], json!(vlie_lsp::uri::from_path(&path).0), "{ran}");
+        std::fs::remove_file(path).unwrap();
+    }
     assert!(
-        client
-            .skipped
-            .iter()
-            .all(|m| m["method"] != "window/showDocument"),
-        "{:?}",
-        client.skipped
+        client.skipped.iter().all(|m| m["method"] != "window/showDocument"),
+        "{:?}", client.skipped
     );
 }
 

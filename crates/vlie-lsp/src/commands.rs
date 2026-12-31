@@ -122,21 +122,29 @@ fn folders_of(
     state: &ServerState,
     arguments: &[Value],
 ) -> Result<Vec<std::path::PathBuf>, ResponseError> {
-    let argument = match arguments {
-        [] => return Ok(state.roots.clone()),
-        [argument] => argument,
-        _ => return Err(ResponseError::new(ErrorCode::INVALID_PARAMS, "expected at most one document URI")),
+    let Some(path) = command_document(arguments)? else {
+        return Ok(state.roots.clone());
     };
-    let path = argument
-        .as_str()
-        .and_then(|uri| crate::uri::to_path(&Uri::from(uri)))
-        .ok_or_else(|| ResponseError::new(
-            ErrorCode::INVALID_PARAMS,
-            "the command's document must be a file URI",
-        ))?;
     Ok(crate::workspace::folder_holding(&state.roots, &path)
         .into_iter()
         .collect())
+}
+
+/// Validate the optional document argument without inspecting the disk.
+fn command_document(arguments: &[Value]) -> Result<Option<std::path::PathBuf>, ResponseError> {
+    let argument = match arguments {
+        [] => return Ok(None),
+        [argument] => argument,
+        _ => return Err(ResponseError::new(ErrorCode::INVALID_PARAMS, "expected at most one document URI")),
+    };
+    argument
+        .as_str()
+        .and_then(|uri| crate::uri::to_path(&Uri::from(uri)))
+        .map(Some)
+        .ok_or_else(|| ResponseError::new(
+            ErrorCode::INVALID_PARAMS,
+            "the command's document must be a file URI",
+        ))
 }
 
 /// `vlie.sync [document]`: sync the project model of the folder holding
@@ -176,66 +184,41 @@ fn show_references(_: &mut ServerState, arguments: &[Value]) -> Ran {
 }
 
 /// `vlie.openBuildFile [document]`: show the build file of the folder
-/// holding the document, or of the first folder (REQ-9825). A client that
+/// holding the document, or the first folder with a build file (REQ-9825).
+/// A client that
 /// declares `window.showDocument` is asked to open it and the command
 /// answers `null`; any other gets the file's location as the command's
 /// result, for it to open itself.
 fn open_build_file(state: &mut ServerState, arguments: &[Value]) -> Ran {
-    let names = [
-        "build.gradle.kts",
-        "build.gradle",
-        "pom.xml",
-        "settings.gradle.kts",
-        "settings.gradle",
-        "MODULE.bazel",
-        "WORKSPACE.bazel",
-        "WORKSPACE",
-        "BUILD.bazel",
-        "BUILD",
-    ];
-    let roots = match folders_of(state, arguments) {
-        Ok(roots) => roots,
+    let document = match command_document(arguments) {
+        Ok(document) => document,
         Err(error) => return done(Err(error)),
     };
-    let found = roots.into_iter().find_map(|root| {
-        names.iter().find_map(|name| {
-            let path = root.join(name);
-            if !path.is_file() {
-                return None;
+    let roots = state.roots.clone();
+    crate::executor::on_disk(
+        state,
+        &state.roots,
+        move || vlie_project::build_file_for(&roots, document.as_deref()),
+        |state, found| {
+            let Some(path) = found else {
+                return Err(ResponseError::new(
+                    ErrorCode::REQUEST_FAILED,
+                    "no build file in the workspace folder",
+                ));
+            };
+            let uri = crate::uri::from_path(&path);
+            if state.client.filter().negotiated().show_document {
+                crate::window::show_document(&state.client, uri);
+                return Ok(Value::Null);
             }
-            if *name == "WORKSPACE" {
-                let exact = std::fs::read_dir(&root)
-                    .ok()
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .any(|entry| entry.file_name() == std::ffi::OsStr::new("WORKSPACE"));
-                if !exact {
-                    return None;
-                }
-            }
-            Some(path)
-        })
-    });
-    let Some(path) = found else {
-        return done(Err(ResponseError::new(
-            ErrorCode::REQUEST_FAILED,
-            "no build file in the workspace folder",
-        )));
-    };
-    let uri = crate::uri::from_path(&path);
-    if state.client.filter().negotiated().show_document {
-        crate::window::show_document(&state.client, uri);
-        return done(Ok(Value::Null));
-    }
-    let location = gen_lsp_types::Location {
-        uri,
-        range: gen_lsp_types::Range::default(),
-    };
-    done(
-        serde_json::to_value(location)
-            .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e.to_string())),
-    )
+            let location = gen_lsp_types::Location {
+                uri,
+                range: gen_lsp_types::Range::default(),
+            };
+            serde_json::to_value(location)
+                .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e.to_string()))
+        },
+    ).boxed()
 }
 
 /// Register the command handler.
@@ -412,25 +395,20 @@ mod tests {
         let _ = loop_task.await;
     }
 
-    #[tokio::test]
-    async fn open_build_file_finds_bazel_workspace_descriptor_and_ignores_workspace_dir() {
+    #[test]
+    fn open_build_file_finds_bazel_workspace_descriptor_and_ignores_workspace_dir() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         std::fs::create_dir(root.join("workspace")).unwrap();
-        let mut state = ServerState::for_test();
-        state.roots = vec![root.to_path_buf()];
-
-        assert!(open_build_file(&mut state, &[]).await.is_err());
-
+        let roots = [root.to_path_buf()];
+        assert!(vlie_project::build_file_for(&roots, None).is_none());
+        std::fs::remove_dir(root.join("workspace")).unwrap();
+        std::fs::write(root.join("workspace"), "").unwrap();
+        assert!(vlie_project::build_file_for(&roots, None).is_none());
         std::fs::write(root.join("MODULE.bazel"), "").unwrap();
-        let loc = open_build_file(&mut state, &[])
-            .await
-            .expect("MODULE.bazel should open");
-        assert!(
-            loc["uri"]
-                .as_str()
-                .is_some_and(|u| u.ends_with("/MODULE.bazel")),
-            "{loc}"
+        assert_eq!(
+            vlie_project::build_file_for(&roots, None),
+            Some(root.join("MODULE.bazel"))
         );
     }
 }

@@ -633,6 +633,12 @@ path (`run_sync`):
   goes: the changed files that exist, or, when every change is a
   removal, the root's `pom.xml`, Gradle build or settings file, else
   `.vlie/project.json`.
+- **Root descriptor discovery (`sync/build_inputs.rs`)**:
+  `build_file_for` selects the deepest containing workspace folder
+  for a document by physical path, or searches folders in caller order
+  when no document is supplied. It finds the preferred regular-file
+  descriptor in that folder, preserving the folder's path spelling
+  for editor commands (`SPC-0268`).
 - **Stale-model diagnostic (`REQ-1132`)**: `J33063 ProjectModelStale`,
   "Project model is stale. Run `vlie sync`.", is an information
   diagnostic at `0:0` of a build file or the model itself. `.vlie.toml`

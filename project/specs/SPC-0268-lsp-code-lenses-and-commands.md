@@ -16,6 +16,7 @@ states:
     REQ-9939,
     REQ-9941,
     REQ-0756,
+    REQ-9825,
   ]
 ---
 
@@ -146,7 +147,7 @@ Editor-specific commands belong to each editor integration under
 | `vlie.sync`                | `[documentUri?]`             | Checks `ServerState::is_folder_trusted` for each target folder: logs the trust refusal with its remedy (`SPC-0160`) and starts no build for untrusted folders (`REQ-0756`); emits `SyncAccepted` for trusted folders and reloads once all syncs finish if at least one publishes a model. Completion notices and retry are defined in `SPC-0264`. |
 | `vlie.restart`             | none                         | Emits `RestartRequested` to re-index from disk on the main loop, preserving open-document overlays                                                                                                                                                                                                                                                |
 | `vlie.showReferences`      | `[uri, position, locations]` | Returns `arguments[2]` (the location array) when invoked on the server                                                                                                                                                                                                                                                                            |
-| `vlie.openBuildFile`       | `[documentUri?]`             | Finds the folder's Gradle/Maven build file and opens it via `window/showDocument` (or fails with `RequestFailed`)                                                                                                                                                                                                                                 |
+| `vlie.openBuildFile`       | `[documentUri?]`             | Finds the folder's Gradle, Maven, or Bazel build descriptor on a disk-only job and opens it via `window/showDocument` or returns its location (REQ-9825)                                                                                                                                                                                                                                 |
 | `vlie.explainActionKind`   | `[codeActionKind]`           | Displays the kind's explanation via `window/showMessage` (`Info`), or returns `InvalidParams` if unsupported                                                                                                                                                                                                                                      |
 | `vlie.applyCodeAction`     | `[ResolveData]`              | Recomputes the validated edit on the current document and sends `workspace/applyEdit` (`REQ-9941`)                                                                                                                                                                                                                                                |
 | `vlie.refactorWithOptions` | `[ResolveData]`              | Asks for the action's options, computes the edit on the current document and sends `workspace/applyEdit` (`SPC-0370`)                                                                                                                                                                                                                             |
@@ -159,6 +160,21 @@ The main-loop handler for `RestartRequested` calls `ServerState::reload`
 one file URI. A supplied non-file URI, non-string argument or extra
 argument returns `-32602 InvalidParams` before selecting any folder.
 Only the omitted argument selects folders without a document.
+
+The disk worker resolves a supplied document to the deepest containing
+folder by physical path. With an omitted argument it searches folders
+in their given order. The preferred regular-file names within each
+folder, in order, are `build.gradle.kts`, `build.gradle`, `pom.xml`,
+`settings.gradle.kts`, `settings.gradle`, `MODULE.bazel`,
+`WORKSPACE.bazel`, `WORKSPACE`, `BUILD.bazel`, and `BUILD`.
+`WORKSPACE` requires an exact-case directory entry. The project crate
+owns discovery and the returned path retains the folder's spelling.
+A missing descriptor answers `RequestFailed`. A capable client
+receives `window/showDocument` and the command answers `null`.
+Other clients receive a location with a zero range. Read-only opening
+is available in untrusted folders. A trust or membership change, or
+request cancellation before delivery, invalidates the disk result
+and prevents opening a document (`SPC-0260`).
 
 ### Server-applied edits (`crates/vlie-lsp/src/actions.rs::apply`, `REQ-9871`, `REQ-9872`)
 

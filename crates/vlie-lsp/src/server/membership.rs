@@ -62,8 +62,11 @@ impl ServerState {
             }
         }
         let changed = self.workspace.roots != roots;
-        if changed && let Some(host) = &self.workspace.host {
-            host.publish_roots(roots.iter().map(|root| Vfs::canonical_path(root)).collect());
+        if changed {
+            self.workspace.root_generation += 1;
+            if let Some(host) = &self.workspace.host {
+                host.publish_roots(roots.iter().map(|root| Vfs::canonical_path(root)).collect());
+            }
         }
         self.workspace.roots = roots.clone();
         self.roots = roots;

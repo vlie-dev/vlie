@@ -74,7 +74,9 @@ configuration across a daemon restart (SPC-0755).
   (`SPC-0260`). The server reindexes all active folders into a fresh
   `VlieDatabase`, preserves open-document overlays, loads each folder's
   persisted LMDB store, re-requests editor configuration, and
-  re-registers file watchers without restarting.
+  re-registers file watchers without restarting. Folder attachment
+  changes invalidate connection-bound disk work, as do changes to the
+  shared workspace's folder union (`SPC-0260`).
 - Outgoing URIs are mapped back under the client's workspace folder
   paths via `UriMapper` (`server.rs`), which converts stored
   `/`-separated logical paths back into native OS paths
