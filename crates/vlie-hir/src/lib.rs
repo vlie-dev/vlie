@@ -240,6 +240,11 @@ pub struct Body<'db> {
     /// discarded value apart from one a context reads: a signature-polymorphic
     /// invocation here is `void` (JLS 15.12.3).
     pub statement_exprs: ExprSet<'db>,
+    /// Integer literal expressions whose source text exceeded the signed
+    /// (`Long.MAX_VALUE`) or unsigned (`ULong.MAX_VALUE`) range. Their HIR
+    /// `LiteralKind` value stays saturated so downstream checks never read
+    /// them as zero or `IntLiteral`, while constant evaluation rejects them.
+    pub overflowing_literals: ExprSet<'db>,
     /// The `let` statement that declares each local whose pattern is a plain
     /// binding, so a reader of one local's declaration finds it without
     /// scanning the body's statements.

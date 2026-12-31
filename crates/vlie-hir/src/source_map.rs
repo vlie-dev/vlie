@@ -271,6 +271,13 @@ pub struct BodySourceMap<'db> {
     /// that writes some. The creation has an expression for such a dimension
     /// and no type to hold them. An unsized one's stay on its element type.
     pub(crate) dimension_annotations: FxHashMap<ExprId<'db>, Box<[Box<[Annotation]>]>>,
+    /// The `case` or `default` that opens a colon-form switch group, keyed by
+    /// the synthetic `Expr::Block` lowered for the group. Keeping the block
+    /// itself synthetic (`None` in `expr_map_back`) preserves the distinction
+    /// between arrow-rule blocks and colon-form groups for completion and flow
+    /// diagnostics while still letting `FlowSkeleton` place local classes
+    /// declared inside a switch group.
+    pub(crate) switch_group_ranges: FxHashMap<ExprId<'db>, TextRange>,
     /// Names that may capture locals in code outside the body's graphs.
     /// These include anonymous and local class members, object literals,
     /// and Kotlin local function parameter defaults.
@@ -342,6 +349,7 @@ impl<'db> BodySourceMap<'db> {
         }
         for map in [
             &mut self.statement_keywords,
+            &mut self.switch_group_ranges,
             &mut self.member_names,
             &mut self.invocation_sites,
             &mut self.selection_sites,
@@ -822,6 +830,21 @@ impl<'db> BodySourceMap<'db> {
             .and_then(|ptr| ptr.as_ref())
             .map(|ptr| ptr.range)
             .unwrap_or_default()
+    }
+
+    /// Within the body, the range used to place local classes inside a block
+    /// expression, falling back to `switch_group_ranges` for synthetic Java
+    /// colon-form switch group blocks.
+    pub(crate) fn block_scope_range_in_body(&self, id: ExprId<'db>) -> TextRange {
+        let range = self.expr_range_in_body(id);
+        if !range.is_empty() {
+            range
+        } else {
+            self.switch_group_ranges
+                .get(&id)
+                .copied()
+                .unwrap_or_default()
+        }
     }
 
     /// Within the body, the range of the node `pat` was lowered from, or an empty range for a

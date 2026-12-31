@@ -614,38 +614,68 @@ fn compiled_bytecode_dsl_markers_handle_plain_nested_literal_dollar_and_java_cla
     )
     .unwrap();
     let kt_jar = tmp.path().join("markers.jar");
-    let kotlinc = std::process::Command::new("kotlinc")
+    let kotlinc = match std::process::Command::new("kotlinc")
         .arg(&kt_src)
         .arg("-d")
         .arg(&kt_jar)
         .status()
-        .expect("kotlinc compiles DSL marker fixtures");
+    {
+        Ok(status) => status,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            vlie_common::testing::lacks("kotlinc", false);
+            return;
+        }
+        Err(err) => panic!("failed to run kotlinc: {err}"),
+    };
     assert!(kotlinc.success(), "kotlinc failed");
 
-    // Also compile a plain Java class annotated with `@p.HtmlDsl` (no Kotlin
-    // metadata, so `decl.annotations(db)` is empty and `class_file_annotations`
-    // must be inspected).
+    // Also compile plain Java classes annotated with `@p.HtmlDsl`,
+    // `@p.Outer.HtmlDsl`, and `@p.My$Dsl` (no Kotlin metadata, so
+    // `decl.annotations(db)` is empty and `class_file_annotations` must be
+    // inspected without mis-splitting literal `$` in binary names).
     let java_src = tmp.path().join("JavaTag.java");
     std::fs::write(&java_src, "package p;\n@HtmlDsl public class JavaTag {}\n").unwrap();
+    let java_nested_src = tmp.path().join("JavaNestedTag.java");
+    std::fs::write(
+        &java_nested_src,
+        "package p;\n@Outer.HtmlDsl public class JavaNestedTag {}\n",
+    )
+    .unwrap();
+    let java_dollar_src = tmp.path().join("JavaDollarTag.java");
+    std::fs::write(
+        &java_dollar_src,
+        "package p;\n@My$Dsl public class JavaDollarTag {}\n",
+    )
+    .unwrap();
     let java_classes = tmp.path().join("java_classes");
     std::fs::create_dir_all(&java_classes).unwrap();
-    let javac = std::process::Command::new("javac")
+    let javac = match std::process::Command::new("javac")
         .arg("-cp")
         .arg(&kt_jar)
         .arg("-d")
         .arg(&java_classes)
-        .arg(&java_src)
+        .args([&java_src, &java_nested_src, &java_dollar_src])
         .status()
-        .expect("javac compiles JavaTag");
+    {
+        Ok(status) => status,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            vlie_common::testing::lacks("javac", false);
+            return;
+        }
+        Err(err) => panic!("failed to run javac: {err}"),
+    };
     assert!(javac.success(), "javac failed");
     let java_jar = tmp.path().join("java_tag.jar");
     {
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&java_jar).unwrap());
         let opts = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored);
-        zip.start_file("p/JavaTag.class", opts).unwrap();
-        let bytes = std::fs::read(java_classes.join("p/JavaTag.class")).unwrap();
-        zip.write_all(&bytes).unwrap();
+        for class_name in ["JavaTag", "JavaNestedTag", "JavaDollarTag"] {
+            let entry = format!("p/{class_name}.class");
+            zip.start_file(&entry, opts).unwrap();
+            let bytes = std::fs::read(java_classes.join(&entry)).unwrap();
+            zip.write_all(&bytes).unwrap();
+        }
         zip.finish().unwrap();
     }
 
@@ -695,5 +725,15 @@ fn compiled_bytecode_dsl_markers_handle_plain_nested_literal_dollar_and_java_cla
         *dsl_markers_of(db, use_sf, resolve_top("JavaTag")),
         [html_dsl],
         "compiled Java class without Kotlin metadata must resolve @DslMarker via class_file_annotations"
+    );
+    assert_eq!(
+        *dsl_markers_of(db, use_sf, resolve_top("JavaNestedTag")),
+        [nested_dsl],
+        "compiled Java class with nested @Outer.HtmlDsl must resolve canonical nested @DslMarker"
+    );
+    assert_eq!(
+        *dsl_markers_of(db, use_sf, resolve_top("JavaDollarTag")),
+        [dollar_mid_dsl],
+        "compiled Java class with literal-dollar @p.My$Dsl must resolve top-level @DslMarker"
     );
 }

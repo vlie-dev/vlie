@@ -5,7 +5,7 @@
 //! and nullness/function-type lowering.
 
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
-use vlie_stubs::kotlin_model::{KotlinClassifier, KotlinType, KotlinTypeProjection, KotlinVariance};
+use vlie_stubs::kotlin_model::{KotlinType, KotlinTypeProjection, KotlinVariance};
 
 use super::*;
 
@@ -451,6 +451,4 @@ fn declared_supertype_matches_map_entry_without_false_dollar_collision() {
         declared_supertype(&mut_stub, "java.util.Map$Entry"),
         Some(&mut_entry)
     );
-    // Ensure `KotlinClassifier` import stays exercised if needed.
-    assert!(matches!(entry.classifier, KotlinClassifier::Class(_)));
 }

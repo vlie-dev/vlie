@@ -13,7 +13,6 @@ use vlie_parser::ast::java;
 use vlie_parser::{AstNode, SyntaxNode};
 
 use crate::scopes::ScopeData;
-use crate::source_map::CstPtr;
 use crate::{BindingId, PatId};
 
 /// The switch scrutinee: the first child that is not a switch-structural node.
@@ -45,7 +44,7 @@ pub(super) struct RawGroup<'db> {
     pub(super) keyword: Option<rowan::TextRange>,
     /// See [`crate::BodySourceMap::binding_pattern_heads`].
     pub(super) pattern_head: Option<(rowan::TextRange, bool)>,
-    pub(super) case_ptr: Option<CstPtr>,
+    pub(super) case_range: Option<rowan::TextRange>,
 }
 
 /// Extract the `when` guard expression from a colon-form SWITCH_CASE, if present.

@@ -958,13 +958,26 @@ fn kotlin_overflowing_2_to_63_literals_do_not_fold_to_long_min_value() {
         top_level(" = -9223372036854775807L - 1L"),
         Some(C::Long(i64::MIN))
     );
-    assert_ne!(top_level(" = 9223372036854775808"), Some(C::Long(i64::MIN)));
-    assert_ne!(
-        top_level(" = -9223372036854775808"),
-        Some(C::Long(i64::MIN))
+    assert_eq!(
+        top_level(" = 9223372036854775807L"),
+        Some(C::Long(i64::MAX))
     );
-    assert_ne!(
-        top_level(" = -9223372036854775808L"),
-        Some(C::Long(i64::MIN))
+    assert_eq!(
+        top_level(" = 18446744073709551615uL"),
+        Some(C::Unsigned(UnsignedConstant::Long(u64::MAX)))
     );
+    for literal in [
+        "9223372036854775808",
+        "-9223372036854775808",
+        "-9223372036854775808L",
+        "99999999999999999999",
+        "99999999999999999999u",
+        "99999999999999999999uL",
+    ] {
+        assert_eq!(
+            top_level(&format!(" = {literal}")),
+            None,
+            "overflowing literal {literal} must not fold"
+        );
+    }
 }

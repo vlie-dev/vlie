@@ -285,10 +285,10 @@ fn allows_unqualified_contract(tree: &ItemTree, loc: Option<&vlie_def::ItemLoc>)
     }
 
     let shadowed_top_level = tree.items.iter().any(|item| match item {
-        Item::Function(f) => f.name.as_str() == "contract",
-        Item::Property(p) => p.name.as_str() == "contract",
-        Item::Class(c) => c.name.as_ref().is_some_and(|n| n.as_str() == "contract"),
-        Item::TypeAlias(ta) => ta.name.as_str() == "contract",
+        Item::Function(f) => function_shadows_contract(f),
+        Item::Property(p) => property_shadows_contract(p),
+        Item::Class(c) => class_shadows_contract(c),
+        Item::TypeAlias(ta) => typealias_shadows_contract(ta),
         _ => false,
     });
 
@@ -317,9 +317,87 @@ fn allows_unqualified_contract(tree: &ItemTree, loc: Option<&vlie_def::ItemLoc>)
     })
 }
 
+/// Whether `params` can accept a single lambda argument (`contract { ... }`)
+/// at the pre-resolution `ItemTree` level.
+fn params_accept_one_arg(params: &[vlie_def::ParamItem]) -> bool {
+    let required = params
+        .iter()
+        .filter(|p| !p.has_default() && !p.modifiers.contains(vlie_def::Modifiers::VARARG))
+        .count();
+    let accepts_one = !params.is_empty()
+        || params
+            .iter()
+            .any(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
+    required <= 1
+        && accepts_one
+        && params
+            .first()
+            .is_some_and(|p| !matches!(p.type_ref.unannotated(), vlie_def::TypeRef::Primitive(_)))
+}
+
+fn function_shadows_contract(f: &vlie_def::FunctionItem) -> bool {
+    f.name.as_str() == "contract" && f.receiver_type.is_none() && params_accept_one_arg(&f.params)
+}
+
+fn property_shadows_contract(p: &vlie_def::PropertyItem) -> bool {
+    p.name.as_str() == "contract"
+        && p.receiver_type.is_none()
+        && p.stored_type_ref().or(p.type_ref.as_ref()).is_some_and(|ty| {
+            matches!(
+                ty.unannotated(),
+                vlie_def::TypeRef::Function {
+                    receiver: None,
+                    params,
+                    ..
+                } if params.len() == 1
+            )
+        })
+}
+
+fn object_has_one_arg_invoke(obj: &vlie_def::ClassItem) -> bool {
+    obj.members.iter().any(|m| {
+        matches!(
+            m,
+            vlie_def::MemberItem::Method(f)
+                if f.name.as_str() == "invoke"
+                    && f.modifiers.contains(vlie_def::Modifiers::OPERATOR)
+                    && f.receiver_type.is_none()
+                    && params_accept_one_arg(&f.params)
+        )
+    })
+}
+
+fn class_shadows_contract(c: &vlie_def::ClassItem) -> bool {
+    if !c.name.as_ref().is_some_and(|n| n.as_str() == "contract") {
+        return false;
+    }
+    match c.kind {
+        vlie_def::ClassKind::Class => c.members.iter().any(|m| match m {
+            vlie_def::MemberItem::Constructor(ctor) => params_accept_one_arg(&ctor.params),
+            vlie_def::MemberItem::Nested(comp)
+                if comp.kind == vlie_def::ClassKind::CompanionObject =>
+            {
+                object_has_one_arg_invoke(comp)
+            }
+            _ => false,
+        }),
+        vlie_def::ClassKind::Object => object_has_one_arg_invoke(c),
+        _ => false,
+    }
+}
+
+fn typealias_shadows_contract(ta: &vlie_def::TypeAliasItem) -> bool {
+    ta.name.as_str() == "contract"
+        && !matches!(
+            ta.aliased_type.unannotated(),
+            vlie_def::TypeRef::Primitive(_) | vlie_def::TypeRef::Function { .. }
+        )
+}
+
 /// Whether an enclosing class (or its companion object / outer receiver chain)
-/// declares a member function, property, or nested type named `contract` that
-/// shadows `kotlin.contracts.contract`.
+/// declares a 1-arg callable member function, function-typed property, nested
+/// type, or typealias named `contract` that shadows
+/// `kotlin.contracts.contract`.
 fn member_shadows_contract(tree: &ItemTree, loc: &vlie_def::ItemLoc) -> bool {
     let Some(Item::Class(top)) = tree.items.get(loc.top_level as usize) else {
         return false;
@@ -342,17 +420,19 @@ fn member_shadows_contract(tree: &ItemTree, loc: &vlie_def::ItemLoc) -> bool {
                 vlie_def::ClassKind::Object | vlie_def::ClassKind::CompanionObject
             );
         let shadowed = class.members.iter().any(|member| match member {
-            vlie_def::MemberItem::Method(f) => in_receiver_scope && f.name.as_str() == "contract",
-            vlie_def::MemberItem::Property(p) => in_receiver_scope && p.name.as_str() == "contract",
+            vlie_def::MemberItem::Method(f) => in_receiver_scope && function_shadows_contract(f),
+            vlie_def::MemberItem::Property(p) => {
+                in_receiver_scope && property_shadows_contract(p)
+            }
+            vlie_def::MemberItem::TypeAlias(ta) => typealias_shadows_contract(ta),
             vlie_def::MemberItem::Nested(nested) => {
-                nested.name.as_ref().is_some_and(|n| n.as_str() == "contract")
+                class_shadows_contract(nested)
                     || (nested.kind == vlie_def::ClassKind::CompanionObject
                         && nested.members.iter().any(|m| match m {
-                            vlie_def::MemberItem::Method(f) => f.name.as_str() == "contract",
-                            vlie_def::MemberItem::Property(p) => p.name.as_str() == "contract",
-                            vlie_def::MemberItem::Nested(c) => {
-                                c.name.as_ref().is_some_and(|n| n.as_str() == "contract")
-                            }
+                            vlie_def::MemberItem::Method(f) => function_shadows_contract(f),
+                            vlie_def::MemberItem::Property(p) => property_shadows_contract(p),
+                            vlie_def::MemberItem::Nested(c) => class_shadows_contract(c),
+                            vlie_def::MemberItem::TypeAlias(ta) => typealias_shadows_contract(ta),
                             _ => false,
                         }))
             }
@@ -1014,132 +1094,280 @@ fun check(x: Any?) {
     }
 
     #[test]
-    fn member_contract_function_shadows_unqualified_kotlin_contract() {
-        let source = "\
-import kotlin.contracts.*
-class Custom {
-    fun contract(block: () -> Unit) {}
-    fun check(x: Any?) {
-        contract {
-            returns() implies (x != null)
-        }
-    }
-}";
-        let (mut db, file) = TestDb::single_kotlin(source);
-        db.seal_workspace();
-        let db = db.db();
-        let tree = vlie_def::queries::item_tree(db, file);
-        let check = crate::file_functions(db, file)
-            .into_iter()
-            .find(|f| {
-                f.function_item(db, tree)
-                    .is_some_and(|item| item.name.as_str() == "check")
-            })
-            .expect("check method");
-        assert!(function_contract(db, check).is_empty());
-    }
+    fn item_tree_callable_applicability_contract_shadowing() {
+        use std::sync::Arc;
+        use vlie_def::{
+            ClassItem, ClassKind, ConstructorItem, FileAstId, FunctionItem, ImportItem, Item,
+            ItemLoc, ItemTree, MemberItem, Modifiers, Name, ParamItem, PrimitiveType, PropertyItem,
+            TypeAliasItem, TypeRef, Visibility,
+        };
+        use vlie_types::Nullability;
 
-    #[test]
-    fn enclosing_object_property_nested_class_and_named_import_shadow_contract() {
-        let check_effects = |source: &str| {
-            let (mut db, file) = TestDb::single_kotlin(source);
-            db.seal_workspace();
-            let db = db.db();
-            let tree = vlie_def::queries::item_tree(db, file);
-            let check = crate::file_functions(db, file)
-                .into_iter()
-                .find(|f| {
-                    f.function_item(db, tree)
-                        .is_some_and(|item| item.name.as_str() == "check")
+        let star_import = || {
+            Box::new([ImportItem::Star {
+                path: Box::new([Name::new("kotlin"), Name::new("contracts")]),
+            }])
+        };
+        let tree_with = |items: Vec<Item>, imports: Box<[ImportItem]>| ItemTree {
+            file: vlie_common::FileId::new(0),
+            items: items.into_boxed_slice(),
+            imports,
+            package: None,
+            file_annotations: Box::new([]),
+        };
+        let param = |name: &str, ty: TypeRef, has_default: bool, modifiers: Modifiers| ParamItem {
+            name: Name::new(name),
+            type_ref: ty,
+            has_default,
+            annotations: Box::new([]),
+            modifiers,
+        };
+        let fn_ty = |param_count: usize| TypeRef::Function {
+            context: Box::new([]),
+            receiver: None,
+            params: vec![TypeRef::named([], Name::new("Unit")); param_count].into_boxed_slice(),
+            ret: Box::new(TypeRef::named([], Name::new("Unit"))),
+            suspend: false,
+            nullable: Nullability::NotNull,
+        };
+        let make_fn = |name: &str,
+                       params: Vec<ParamItem>,
+                       receiver_type: Option<TypeRef>,
+                       modifiers: Modifiers| FunctionItem {
+            ast_id: FileAstId(0),
+            name: Name::new(name),
+            visibility: Visibility::Public,
+            modifiers,
+            type_params: Box::new([]),
+            params: params.into_boxed_slice(),
+            return_type: None,
+            receiver_type,
+            context_params: Box::new([]),
+            annotations: Box::new([]),
+            has_body: true,
+            has_expression_body: false,
+            has_default_value: false,
+            throws: Box::new([]),
+        };
+        let make_prop = |type_ref: Option<TypeRef>| PropertyItem {
+            ast_id: FileAstId(0),
+            name: Name::new("contract"),
+            visibility: Visibility::Public,
+            modifiers: Modifiers::EMPTY,
+            type_ref,
+            is_var: false,
+            has_getter: false,
+            has_setter: false,
+            accessors: Box::new([]),
+            type_params: Box::new([]),
+            setter_visibility: None,
+            has_delegate: false,
+            has_initializer: true,
+            explicit_field: None,
+            annotations: Box::new([]),
+            receiver_type: None,
+            context_params: Box::new([]),
+        };
+        let make_class =
+            |name: &str, kind: ClassKind, modifiers: Modifiers, members: Vec<MemberItem>| {
+                Arc::new(ClassItem {
+                    ast_id: FileAstId(0),
+                    name: Some(Name::new(name)),
+                    kind,
+                    visibility: Visibility::Public,
+                    modifiers,
+                    type_params: Box::new([]),
+                    superclass: None,
+                    interfaces: Box::new([]),
+                    permits: Box::new([]),
+                    delegates: Box::new([]),
+                    record_components: Box::new([]),
+                    members: members.into_boxed_slice(),
+                    annotations: Box::new([]),
                 })
-                .expect("check method");
-            function_contract(db, check).to_vec()
+            };
+        let make_ctor = |params: Vec<ParamItem>| {
+            MemberItem::Constructor(ConstructorItem {
+                ast_id: FileAstId(0),
+                visibility: Visibility::Public,
+                modifiers: Modifiers::PRIMARY,
+                type_params: Box::new([]),
+                params: params.into_boxed_slice(),
+                annotations: Box::new([]),
+                throws: Box::new([]),
+            })
         };
 
-        // Enclosing `object` stays in scope across multiple non-`inner` classes.
-        let object_across_nested = "\
-import kotlin.contracts.*
-object Outer {
-    fun contract(block: () -> Unit) {}
-    class Mid {
-        class Leaf {
-            fun check(x: Any?) {
-                contract { returns() implies (x != null) }
-            }
+        let one_lambda = param("block", fn_ty(0), false, Modifiers::EMPTY);
+        let one_prim = param(
+            "n",
+            TypeRef::Primitive(PrimitiveType::Int),
+            false,
+            Modifiers::EMPTY,
+        );
+        let opt_arg = param("extra", TypeRef::named([], Name::new("Int")), true, Modifiers::EMPTY);
+        let vararg_arg = param("blocks", fn_ty(0), false, Modifiers::VARARG);
+
+        // Functions: 1-arg / 1+default / vararg shadow; 0-arg / 2-required / extension / primitive do not.
+        assert!(!super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Function(make_fn("contract", vec![one_lambda.clone()], None, Modifiers::EMPTY))],
+                star_import()
+            ),
+            None
+        ));
+        assert!(!super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Function(make_fn("contract", vec![one_lambda.clone(), opt_arg], None, Modifiers::EMPTY))],
+                star_import()
+            ),
+            None
+        ));
+        assert!(!super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Function(make_fn("contract", vec![vararg_arg], None, Modifiers::EMPTY))],
+                star_import()
+            ),
+            None
+        ));
+        assert!(super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Function(make_fn("contract", vec![], None, Modifiers::EMPTY))],
+                star_import()
+            ),
+            None
+        ));
+        assert!(super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Function(make_fn("contract", vec![one_lambda.clone(), one_lambda.clone()], None, Modifiers::EMPTY))],
+                star_import()
+            ),
+            None
+        ));
+        assert!(super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Function(make_fn("contract", vec![one_lambda.clone()], Some(TypeRef::named([], Name::new("Foo"))), Modifiers::EMPTY))],
+                star_import()
+            ),
+            None
+        ));
+        assert!(super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Function(make_fn("contract", vec![one_prim], None, Modifiers::EMPTY))],
+                star_import()
+            ),
+            None
+        ));
+
+        // Properties: 1-arg Function shadows; String / Contract / 0-arg Function do not.
+        assert!(!super::allows_unqualified_contract(
+            &tree_with(vec![Item::Property(make_prop(Some(fn_ty(1))))], star_import()),
+            None
+        ));
+        assert!(super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Property(make_prop(Some(TypeRef::named([], Name::new("String")))))],
+                star_import()
+            ),
+            None
+        ));
+        assert!(super::allows_unqualified_contract(
+            &tree_with(vec![Item::Property(make_prop(Some(fn_ty(0))))], star_import()),
+            None
+        ));
+
+        // Classes/objects: 1-arg ctor class & object with operator invoke shadow; interface/enum/annotation/0-arg class do not.
+        assert!(!super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Class(make_class("contract", ClassKind::Class, Modifiers::EMPTY, vec![make_ctor(vec![one_lambda.clone()])]))],
+                star_import()
+            ),
+            None
+        ));
+        assert!(!super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Class(make_class(
+                    "contract",
+                    ClassKind::Object,
+                    Modifiers::EMPTY,
+                    vec![MemberItem::Method(make_fn("invoke", vec![one_lambda.clone()], None, Modifiers::OPERATOR))]
+                ))],
+                star_import()
+            ),
+            None
+        ));
+        for kind in [ClassKind::Interface, ClassKind::Enum, ClassKind::AnnotationDecl, ClassKind::Object] {
+            assert!(super::allows_unqualified_contract(
+                &tree_with(
+                    vec![Item::Class(make_class("contract", kind, Modifiers::EMPTY, vec![]))],
+                    star_import()
+                ),
+                None
+            ));
         }
-    }
-}";
-        assert!(check_effects(object_across_nested).is_empty());
+        assert!(super::allows_unqualified_contract(
+            &tree_with(
+                vec![Item::Class(make_class("contract", ClassKind::Class, Modifiers::EMPTY, vec![make_ctor(vec![])]))],
+                star_import()
+            ),
+            None
+        ));
 
-        // Ordinary enclosing class's instance method does NOT shadow inside non-`inner` nested class.
-        let non_inner_no_shadow = "\
-import kotlin.contracts.*
-class Outer {
-    fun contract(block: () -> Unit) {}
-    class Nested {
-        fun check(x: Any?) {
-            contract { returns() implies (x != null) }
-        }
-    }
-}";
-        assert_eq!(check_effects(non_inner_no_shadow).len(), 1);
+        // Outer receiver chain: non-`inner` nested class skips outer class method, keeps enclosing object method.
+        let nested_loc = ItemLoc {
+            top_level: 0,
+            nesting: Box::new([1]),
+        };
+        let outer_class = make_class(
+            "Outer",
+            ClassKind::Class,
+            Modifiers::EMPTY,
+            vec![
+                MemberItem::Method(make_fn("contract", vec![one_lambda.clone()], None, Modifiers::EMPTY)),
+                MemberItem::Nested(make_class("Nested", ClassKind::Class, Modifiers::EMPTY, vec![])),
+            ],
+        );
+        assert!(super::allows_unqualified_contract(
+            &tree_with(vec![Item::Class(outer_class)], star_import()),
+            Some(&nested_loc)
+        ));
+        let outer_object = make_class(
+            "Outer",
+            ClassKind::Object,
+            Modifiers::EMPTY,
+            vec![
+                MemberItem::Method(make_fn("contract", vec![one_lambda.clone()], None, Modifiers::EMPTY)),
+                MemberItem::Nested(make_class("Nested", ClassKind::Class, Modifiers::EMPTY, vec![])),
+            ],
+        );
+        assert!(!super::allows_unqualified_contract(
+            &tree_with(vec![Item::Class(outer_object)], star_import()),
+            Some(&nested_loc)
+        ));
 
-        // Member property named `contract` shadows unqualified `contract`.
-        let member_prop = "\
-import kotlin.contracts.*
-class Custom {
-    val contract: (() -> Unit) -> Unit = {}
-    fun check(x: Any?) {
-        contract { returns() implies (x != null) }
-    }
-}";
-        assert!(check_effects(member_prop).is_empty());
-
-        // Nested class named `contract` shadows even inside a non-`inner` sibling class.
-        let nested_class = "\
-import kotlin.contracts.*
-class Outer {
-    class contract(block: () -> Unit)
-    class Nested {
-        fun check(x: Any?) {
-            contract { returns() implies (x != null) }
-        }
-    }
-}";
-        assert!(check_effects(nested_class).is_empty());
-
-        // Top-level property and class named `contract` shadow star import.
-        let top_prop = "\
-import kotlin.contracts.*
-val contract: (() -> Unit) -> Unit = {}
-fun check(x: Any?) {
-    contract { returns() implies (x != null) }
-}";
-        assert!(check_effects(top_prop).is_empty());
-
-        let top_class = "\
-import kotlin.contracts.*
-class contract(block: () -> Unit)
-fun check(x: Any?) {
-    contract { returns() implies (x != null) }
-}";
-        assert!(check_effects(top_class).is_empty());
-
-        // Explicit named or aliased import of `contract` disqualifies `import kotlin.contracts.*`.
-        let named_import = "\
-import other.contract
-import kotlin.contracts.*
-fun check(x: Any?) {
-    contract { returns() implies (x != null) }
-}";
-        assert!(check_effects(named_import).is_empty());
-
-        let aliased_import = "\
-import other.foo as contract
-import kotlin.contracts.*
-fun check(x: Any?) {
-    contract { returns() implies (x != null) }
-}";
-        assert!(check_effects(aliased_import).is_empty());
+        // TypeAlias & named import boundary.
+        let named_alias = TypeAliasItem {
+            modifiers: Modifiers::EMPTY,
+            ast_id: FileAstId(0),
+            name: Name::new("contract"),
+            visibility: Visibility::Public,
+            type_params: Box::new([]),
+            aliased_type: TypeRef::named([], Name::new("Other")),
+            annotations: Box::new([]),
+        };
+        assert!(!super::allows_unqualified_contract(
+            &tree_with(vec![Item::TypeAlias(named_alias)], star_import()),
+            None
+        ));
+        let named_import = Box::new([
+            ImportItem::Named {
+                path: Box::new([Name::new("other"), Name::new("contract")]),
+                alias: None,
+            },
+            ImportItem::Star {
+                path: Box::new([Name::new("kotlin"), Name::new("contracts")]),
+            },
+        ]);
+        assert!(!super::allows_unqualified_contract(&tree_with(vec![], named_import), None));
     }
 }

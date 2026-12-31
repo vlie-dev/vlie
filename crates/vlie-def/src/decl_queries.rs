@@ -53,6 +53,14 @@ pub use self::source_index::{
 pub(crate) use self::visibility::{compilation_distance, own_module_closure, sees_other_module};
 pub use self::visibility::{compilation_sees, visible_types};
 
+/// A compilation, interned so per-compilation queries (class views and
+/// same-module visibility closures) share one Salsa key.
+#[salsa::interned(debug)]
+pub(super) struct CompilationKey {
+    #[returns(ref)]
+    pub(super) id: vlie_salsa::CompilationId,
+}
+
 /// Why javac can't read the class file of `tid` in the compilation of the
 /// file `from`, so a use reports `cant.access`, at the file's source level
 /// and with its compiling JDK's javac (see

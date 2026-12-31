@@ -78,6 +78,8 @@ class C {
     void innerSwitchValueAfterDead() { return; n = switch (n) { default -> { n = switch (n) { default -> 1; }; throw new RuntimeException(); } }; }
     void switchYieldPastAbruptFinally() { return; n = switch (n) { default -> { try { yield 1; } finally { throw new RuntimeException(); } } }; }
     void groupAfterDead() { switch (n) { default: return; n++; } }
+    void multiArmGroupAfterDead() { switch (n) { case 1: return; default: return; n++; } }
+    void stmtAfterGroupAfterDead() { switch (n) { default: return; n++; } n++; }
 }
 "#;
 
@@ -334,4 +336,85 @@ fn dead_code_if_preserves_recovery_liveness_symmetrically() {
         method_body_reachability("switchValueInDoCondAfterDead"),
         (false, true, 1)
     );
+}
+
+#[test]
+fn colon_form_switch_group_is_not_treated_as_switch_rule_and_preserves_recovery() {
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_java(SOURCE);
+    db.add_java("package java.lang; public class RuntimeException { }");
+    db.seal_workspace();
+    let db = db.db();
+    let class = vlie_def::resolve_type_id(db, "", "C").unwrap();
+    let fim = file_import_map(db, sf);
+    let exhaustive = FxHashSet::default();
+
+    let inspect = |name: &str| {
+        let member_index = vlie_def::type_decl(db, class)
+            .members(db)
+            .iter()
+            .find(|m| m.name.as_str() == name)
+            .unwrap()
+            .member_index;
+        let func = FunctionLoc::of_member(
+            db,
+            sf.file_id(db),
+            vlie_def::ItemLoc::top_level(0),
+            member_index,
+        );
+        let bwsm = function_body(db, func);
+        let graph = graph_for_body(db, func, &bwsm);
+        let arm_has_source: Vec<bool> = graph
+            .controls()
+            .filter_map(|(_, control)| match control {
+                FlowControl::Match { arms, .. } => Some(arms),
+                _ => None,
+            })
+            .flat_map(|arms| arms.iter())
+            .map(|arm| bwsm.source_map.expr_source(arm.body).is_some_and(Option::is_some))
+            .collect();
+        let reach = body_reachability(db, &fim, func, &bwsm, &exhaustive);
+        let ends_alive = body_ends_alive(db, &fim, func, &bwsm, &exhaustive);
+        (arm_has_source, reach, ends_alive)
+    };
+
+    // Colon-form switch groups must NOT carry an `expr_source` CST pointer,
+    // so `CompletionReader::is_switch_rule` treats them as groups and
+    // preserves `Liveness::Recovery` instead of promoting it to `Alive`.
+    for name in ["groupAfterDead", "multiArmGroupAfterDead"] {
+        let (arm_has_source, reach, ends_alive) = inspect(name);
+        assert!(
+            !arm_has_source.is_empty() && arm_has_source.iter().all(|&has| !has),
+            "{name}: colon-form switch group arm must not be classified as a switch rule, got {arm_has_source:?}"
+        );
+        assert!(!reach.can_complete_normally, "{name}");
+        assert!(
+            !reach.reaches_end,
+            "{name}: colon-form switch group must preserve Recovery rather than promoting to Alive"
+        );
+        assert!(ends_alive, "{name}: revived dead code ends in Recovery, not Dead");
+        assert_eq!(reach.unreachable.len(), 1, "{name}");
+        assert_eq!(reach.reported_unreachable.len(), 1, "{name}");
+    }
+
+    // A statement following a colon-form switch whose group ended in Recovery
+    // is strictly unreachable (2 total) but not re-reported by javac (1
+    // reported), and the method still ends in Recovery (`reaches_end == false`).
+    let (arm_has_source, reach, ends_alive) = inspect("stmtAfterGroupAfterDead");
+    assert_eq!(arm_has_source, vec![false]);
+    assert!(!reach.can_complete_normally);
+    assert!(!reach.reaches_end);
+    assert!(ends_alive);
+    assert_eq!(reach.unreachable.len(), 2);
+    assert_eq!(reach.reported_unreachable.len(), 1);
+
+    // Positive control: an arrow-form switch rule DOES carry an `expr_source`
+    // and promotes revived dead code to `Liveness::Alive` (`reaches_end == true`).
+    let (rule_has_source, rule_reach, rule_ends_alive) = inspect("ruleAfterDead");
+    assert_eq!(rule_has_source, vec![true]);
+    assert!(!rule_reach.can_complete_normally);
+    assert!(rule_reach.reaches_end);
+    assert!(rule_ends_alive);
+    assert_eq!(rule_reach.unreachable.len(), 1);
+    assert_eq!(rule_reach.reported_unreachable.len(), 1);
 }

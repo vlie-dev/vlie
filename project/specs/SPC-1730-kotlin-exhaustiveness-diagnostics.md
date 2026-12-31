@@ -307,6 +307,7 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 | `K22006` | `captured-statement`          | fires       | A statement over the result of a projected receiver, for a compiler from 2.1.20 on.             |
 | `K22006` | `approximated-statement`      | fires       | A local, a branch, an argument or an operator approximates a captured type for each compiler.   |
 | `K22006` | `declared-subject`            | fires       | A subject that the `when` declares has the type of its declaration to cover.                    |
+| `K22006` | `nested-when-in-statement-when` | fires     | A `when` used as the subject or a branch condition of an outer statement `when` is evaluated as an expression and requires exhaustiveness. |
 | `K22007` | `guard-without-subject`       | fires       | A guard in a subjectless `when`.                                                                |
 | `K22007` | `else-guard-without-subject`  | fires       | An `else if` entry in a subjectless `when`.                                                     |
 | `K22007` | `comma-without-subject`       | fires       | Comma-separated conditions without a subject.                                                   |

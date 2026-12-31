@@ -45,6 +45,10 @@ pub struct TypeDecl {
     /// same declaration for another compilation shares them.
     /// Thread-safe via `OnceLock`: initialized once from pure declaration data.
     members: Arc<OnceLock<MemberIndex>>,
+    /// Cached sibling-type-parameter bound indices for every parameter of this
+    /// declaration, indexed by parameter position. Built once in `O(P + B)`
+    /// from pure declaration data and shared across compilation and JVM views.
+    type_param_bound_vars: Arc<OnceLock<Box<[Arc<[u16]>]>>>,
     /// A bytecode declaration's JVM member view, shared by Java readers.
     /// Thread-safe via `OnceLock`: initialized once from immutable stub data.
     jvm_view: OnceLock<Option<Arc<Self>>>,
@@ -292,6 +296,7 @@ impl TypeDecl {
             type_index,
             kind,
             members: Arc::default(),
+            type_param_bound_vars: Arc::default(),
             jvm_view: OnceLock::new(),
         }
     }
@@ -365,16 +370,22 @@ impl TypeDecl {
             .get_or_init(|| {
                 (decl.stub.members.iter().any(|member| member.kotlin_only)
                     || decl
+                        .kotlin_class_visibility()
+                        .is_some_and(|v| v != decl.stub.visibility)
+                    || decl
                         .stub
                         .superclass
                         .iter()
                         .chain(decl.stub.interfaces.iter())
                         .any(|written| decl.restored_supertype(written).is_some()))
                 .then(|| {
-                    Arc::new(Self::of(
-                        self.type_index,
-                        TypeDeclKind::Bytecode(decl.with_java_view()),
-                    ))
+                    Arc::new(Self {
+                        type_index: self.type_index,
+                        kind: TypeDeclKind::Bytecode(decl.with_java_view()),
+                        members: Arc::default(),
+                        type_param_bound_vars: Arc::clone(&self.type_param_bound_vars),
+                        jvm_view: OnceLock::new(),
+                    })
                 })
             })
             .as_ref()
@@ -382,17 +393,47 @@ impl TypeDecl {
     }
 
     /// Returns a declaration scoped to `compilation`, sharing the
-    /// already-cached `MemberIndex` and `ClassStub` with zero stub duplication.
+    /// already-cached `MemberIndex`, bound-var table, and `ClassStub` with
+    /// zero stub duplication.
     pub fn with_compilation(self: &Arc<Self>, compilation: crate::CompilationView) -> Arc<Self> {
         match self.kind.provider().with_compilation(compilation) {
             Some(kind) => Arc::new(Self {
                 type_index: self.type_index,
                 kind,
                 members: Arc::clone(&self.members),
+                type_param_bound_vars: Arc::clone(&self.type_param_bound_vars),
                 jvm_view: OnceLock::new(),
             }),
             None => Arc::clone(self),
         }
+    }
+
+    /// The indices — within this declaration's own type-parameter list — of
+    /// the bounds of the type parameter at `index` that name *another* type
+    /// parameter of the same declaration (a Java `<T, U extends T>` or Kotlin
+    /// `<T, U> where U : T`). These are transitive bounds: `U <: T`, so `U`
+    /// inherits `T`'s bounds. Computed once per declaration in `O(P + B)` and
+    /// cached on [`TypeDecl`].
+    pub fn type_param_bound_vars(&self, _db: &dyn Db, index: usize) -> Arc<[u16]> {
+        let all = self.type_param_bound_vars.get_or_init(|| match &self.kind {
+            TypeDeclKind::Source(decl) => {
+                super::source_supertypes::source_all_type_param_bound_vars(&decl.class.type_params)
+            }
+            TypeDeclKind::MethodTypeParams(decl) => {
+                super::source_supertypes::source_all_type_param_bound_vars(&decl.type_params)
+            }
+            TypeDeclKind::Bytecode(decl) => {
+                super::bytecode::bytecode_all_type_param_bound_vars(&decl.stub.type_params)
+            }
+            TypeDeclKind::BytecodeMethodTypeParams(decl) => {
+                super::bytecode::bytecode_all_type_param_bound_vars(decl.stub_type_params())
+            }
+            TypeDeclKind::KotlinBuiltin(_)
+            | TypeDeclKind::Facade(_)
+            | TypeDeclKind::Schema(_)
+            | TypeDeclKind::Error(_) => Box::default(),
+        });
+        all.get(index).cloned().unwrap_or_else(|| Arc::from([]))
     }
 
     /// Whether any type referenced by this bytecode declaration shares a name

@@ -558,13 +558,19 @@ fn search_tier<'db>(
 ///
 /// An `internal` Kotlin source class is `public` in its class file, and
 /// reading that off the declared view keeps this lookup off the file's JVM
-/// projection, whose own supertypes resolve through it.
+/// projection, whose own supertypes resolve through it. Class-file types keep
+/// `view` (retaining `SourceView::Jvm`) so Java callers see JVM visibility
+/// (`Public` for compiled Kotlin `internal`, `PackagePrivate` for compiled
+/// Kotlin top-level `private`).
 pub(crate) fn is_java_importable_type<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
     package: &str,
 ) -> bool {
+    if matches!(class.origin(db), vlie_salsa::DeclOrigin::Bytecode) {
+        return vlie_def::is_importable_from_in(db, view, class, package);
+    }
     let view = view.declared();
     let internal_source = matches!(class.origin(db), vlie_salsa::DeclOrigin::Source(_))
         && vlie_def::type_decl_in(db, view, class).visibility(db) == vlie_def::Visibility::Internal;

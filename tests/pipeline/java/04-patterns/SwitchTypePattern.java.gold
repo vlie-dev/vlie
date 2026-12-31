@@ -148,9 +148,9 @@ Body {
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["obj"] }) @Some(CstPtr { range: 43..46, kind: NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Break(, value: None) @Some(CstPtr { range: 64..71, kind: BREAK_STMT })
-    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 49..71, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @None
     Idx::<Expr<'_>>(3) = Expr::Break(, value: None) @Some(CstPtr { range: 80..87, kind: BREAK_STMT })
-    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 71..87, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @None
     Idx::<Expr<'_>>(5) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(2), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(4), falls_through: false }]) @Some(CstPtr { range: 34..89, kind: SWITCH_STMT })
     Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 32..91, kind: BLOCK })
   ]
@@ -171,9 +171,9 @@ Scopes {
 ## Inference: Foo.bar
   43..46      "obj"                 Path                Object!
   64..71      " break;"             Break               Nothing
-  49..71      " case String s: break;"  Block               Unit
+  <no range>  <?>                   Block               Unit
   80..87      " break;"             Break               Nothing
-  71..87      " default: break;"    Block               Unit
+  <no range>  <?>                   Block               Unit
   34..89      " switch (obj) { case String s: break; default: break; }"  Match               Unit
   32..91      " { switch (obj) { case String s: break; default: break; } }"  Block               Unit
 

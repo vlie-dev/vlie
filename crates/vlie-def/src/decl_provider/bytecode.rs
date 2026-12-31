@@ -40,49 +40,46 @@ pub struct BytecodeTypeDecl {
     pub java_view: bool,
 }
 
-/// Collect sibling-parameter bound indices from bytecode `TypeParam` bounds.
-pub(super) fn bytecode_type_param_bound_vars(
+/// Precompute sibling-parameter bound indices for every parameter in
+/// `type_params` in `O(P + B)`, fast-returning empty when `type_params` is
+/// empty or no parameter has a `TypeRef::TypeVariable` bound.
+pub(super) fn bytecode_all_type_param_bound_vars(
     type_params: &[vlie_stubs::TypeParam],
-    index: usize,
-) -> Arc<[u16]> {
-    let Some(tp) = type_params.get(index) else {
-        return Arc::from([]);
-    };
-    let var_count = tp
-        .bounds
-        .iter()
-        .filter(|b| matches!(b, vlie_stubs::TypeRef::TypeVariable(_)))
-        .count();
-    if var_count == 0 {
-        return Arc::from([]);
+) -> Box<[Arc<[u16]>]> {
+    if type_params.is_empty()
+        || !type_params.iter().any(|tp| {
+            tp.bounds
+                .iter()
+                .any(|b| matches!(b, vlie_stubs::TypeRef::TypeVariable(_)))
+        })
+    {
+        return Box::default();
     }
-    if var_count > 1 && type_params.len() > 8 {
-        let mut by_name: FxHashMap<&str, u16> =
-            FxHashMap::with_capacity_and_hasher(type_params.len(), Default::default());
-        for (pos, p) in type_params.iter().enumerate() {
-            if let Ok(idx) = u16::try_from(pos) {
-                by_name.entry(p.name.as_str()).or_insert(idx);
-            }
+    let mut by_name: FxHashMap<&str, u16> =
+        FxHashMap::with_capacity_and_hasher(type_params.len(), Default::default());
+    for (pos, p) in type_params.iter().enumerate() {
+        if let Ok(idx) = u16::try_from(pos) {
+            #[cfg(test)]
+            super::record_bound_var_work();
+            by_name.entry(p.name.as_str()).or_insert(idx);
         }
-        return tp
-            .bounds
-            .iter()
-            .filter_map(|bound| {
-                let vlie_stubs::TypeRef::TypeVariable(name) = bound else {
-                    return None;
-                };
-                by_name.get(name.as_str()).copied()
-            })
-            .collect();
     }
-    tp.bounds
+    type_params
         .iter()
-        .filter_map(|bound| {
-            let vlie_stubs::TypeRef::TypeVariable(name) = bound else {
-                return None;
-            };
-            let pos = type_params.iter().position(|p| p.name == *name)?;
-            u16::try_from(pos).ok()
+        .map(|tp| {
+            let vars: Vec<u16> = tp
+                .bounds
+                .iter()
+                .filter_map(|bound| {
+                    let vlie_stubs::TypeRef::TypeVariable(name) = bound else {
+                        return None;
+                    };
+                    #[cfg(test)]
+                    super::record_bound_var_work();
+                    by_name.get(name.as_str()).copied()
+                })
+                .collect();
+            Arc::from(vars)
         })
         .collect()
 }
@@ -110,6 +107,29 @@ impl BytecodeTypeDecl {
             compilation: self.compilation.clone(),
             java_view: true,
         }
+    }
+
+    /// The Kotlin-declared visibility of a compiled Kotlin class (`k = 1` or
+    /// built-in/klib `k = 0`) when its metadata decoded cleanly. File facades
+    /// and synthetic classes (`k = 2, 3, 4, 5`) carry no class-level visibility
+    /// and keep `stub.visibility`.
+    pub(super) fn kotlin_class_visibility(&self) -> Option<vlie_stubs::Visibility> {
+        let info = self.stub.kotlin_info.as_ref()?;
+        if info.metadata_undecoded || info.is_file_facade || !matches!(info.container, 0 | 1) {
+            return None;
+        }
+        Some(match info.visibility {
+            vlie_stubs::kotlin_model::KotlinVisibility::Public => vlie_stubs::Visibility::Public,
+            vlie_stubs::kotlin_model::KotlinVisibility::Internal => {
+                vlie_stubs::Visibility::Internal
+            }
+            vlie_stubs::kotlin_model::KotlinVisibility::Protected => {
+                vlie_stubs::Visibility::Protected
+            }
+            vlie_stubs::kotlin_model::KotlinVisibility::Private
+            | vlie_stubs::kotlin_model::KotlinVisibility::PrivateToThis
+            | vlie_stubs::kotlin_model::KotlinVisibility::Local => vlie_stubs::Visibility::Private,
+        })
     }
 }
 
@@ -161,7 +181,13 @@ impl DeclProvider for BytecodeTypeDecl {
     }
 
     fn visibility(&self, _db: &dyn Db) -> Visibility {
-        map_stub_visibility(self.stub.visibility)
+        let raw = if self.java_view {
+            self.stub.visibility
+        } else {
+            self.kotlin_class_visibility()
+                .unwrap_or(self.stub.visibility)
+        };
+        map_stub_visibility(raw)
     }
 
     fn modifiers(&self, _db: &dyn Db) -> Modifiers {
@@ -375,10 +401,6 @@ impl DeclProvider for BytecodeTypeDecl {
             .filter_map(|b| self.resolve_type_ref(db, b))
             .collect();
         Arc::from(ids)
-    }
-
-    fn type_param_bound_vars(&self, _db: &dyn Db, index: usize) -> Arc<[u16]> {
-        bytecode_type_param_bound_vars(&self.stub.type_params, index)
     }
 
     fn superclass(&self) -> Option<TypeRef> {

@@ -433,6 +433,24 @@ pub(crate) fn decode_function_type_parts<T>(
     })
 }
 
+/// Decodes a raw Kotlin metadata `ClassId` (such as `"p/Outer$1.Inner$2"` or
+/// `".Local$1"`) into `(package_segments, class_segments)`, preserving literal
+/// `$` characters inside class names while splitting packages on `/` and nested
+/// classes on `.`. Returns `None` when no class segment exists.
+pub(crate) fn decode_raw_class_id(raw: &str) -> Option<(Vec<&str>, Vec<&str>)> {
+    let raw = raw.strip_prefix('.').unwrap_or(raw);
+    let (pkg, classes) = match raw.rsplit_once('/') {
+        Some((pkg, classes)) => (pkg, classes),
+        None => ("", raw),
+    };
+    let class_segments: Vec<&str> = classes.split('.').filter(|s| !s.is_empty()).collect();
+    if class_segments.is_empty() {
+        return None;
+    }
+    let pkg_segments: Vec<&str> = pkg.split('/').filter(|s| !s.is_empty()).collect();
+    Some((pkg_segments, class_segments))
+}
+
 /// Converts a decoded Kotlin metadata type to its source-level declaration type.
 pub fn declared(ty: &KotlinType) -> TypeRef {
     let nullable = if ty.flexible_upper_bound.is_some() {
@@ -446,18 +464,14 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
         KotlinClassifier::TypeParameter { name, .. } => (Box::default(), name.as_str()),
         KotlinClassifier::Class(path) | KotlinClassifier::TypeAlias(path) => {
             if let Some(raw) = ty.raw_class_id.as_deref() {
-                let raw = raw.strip_prefix('.').unwrap_or(raw);
-                let (pkg, classes) = match raw.rsplit_once('/') {
-                    Some((pkg, classes)) => (pkg, classes),
-                    None => ("", raw),
-                };
-                let mut class_segments = classes.split('.').filter(|s| !s.is_empty());
-                let Some(simple) = class_segments.next_back() else {
+                let Some((pkg_segments, mut class_segments)) = decode_raw_class_id(raw) else {
                     return TypeRef::Error;
                 };
-                let qualifier: Box<[Name]> = pkg
-                    .split('/')
-                    .filter(|s| !s.is_empty())
+                let Some(simple) = class_segments.pop() else {
+                    return TypeRef::Error;
+                };
+                let qualifier: Box<[Name]> = pkg_segments
+                    .into_iter()
                     .chain(class_segments)
                     .map(Name::new)
                     .collect();

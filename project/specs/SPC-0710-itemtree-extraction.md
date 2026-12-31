@@ -145,9 +145,11 @@ Additional Java and Kotlin rules applied during extraction:
   receive implicit `static`. For a Java `sealed` type or implicitly
   sealed enum (an enum with a constant body) that omits a `permits`
   clause, `fill_implicit_permits` populates `ClassItem::permits` by
-  matching written direct supertype names and enclosing-name suffixes
-  among classes in the same compilation unit. Where the file's target
-  release does not parse sealed classes
+  resolving written direct supertype references against classes in the
+  same compilation unit through lexical scope, inherited compilation-unit
+  member types (cycle-guarded and excluding the subtype's own
+  supertypes), package qualification, and explicit or wildcard imports.
+  Where the file's target release does not parse sealed classes
   (`!JavaFeature::SealedClasses.parsed_in`), `item_tree` clears any
   written `permits` clause and recomputes `ClassItem::permits` via
   `fill_implicit_permits` so every consumer reads the implied list

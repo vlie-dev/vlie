@@ -997,3 +997,87 @@ fn companion_statics_scans_only_companion_appended_members() {
     // 40 base static methods + 80 static overloads = 120.
     assert_eq!(static_m_count, 120);
 }
+
+#[test]
+fn outer_type_params_do_not_leak_into_nested_classes_or_companion_statics() {
+    let p = projection(
+        "class Outer<String, Int> {\n\
+             class Nested {\n\
+                 fun f(x: Int): String = \"\"\n\
+             }\n\
+             inner class Inner {\n\
+                 fun f(x: Int): String = TODO()\n\
+             }\n\
+             companion object {\n\
+                 @JvmField val label: String = \"\"\n\
+                 @JvmStatic fun get(): Int = 1\n\
+             }\n\
+             fun own(x: Int): String = TODO()\n\
+         }\n",
+        None,
+    );
+    let is_java_string = |ty: &TypeRef| {
+        matches!(
+            ty,
+            TypeRef::Named { qualifier, name, .. }
+                if name.as_str() == "String"
+                    && qualifier.iter().map(Name::as_str).eq(["java", "lang"])
+        )
+    };
+    let is_unqualified = |ty: &TypeRef, expected: &str| {
+        matches!(
+            ty,
+            TypeRef::Named { qualifier, name, .. }
+                if qualifier.is_empty() && name.as_str() == expected
+        )
+    };
+
+    let outer = class(&p.tree, "Outer");
+    let nested = outer
+        .members
+        .iter()
+        .find_map(|m| match m {
+            MemberItem::Nested(c) if c.name.as_ref().is_some_and(|n| n.as_str() == "Nested") => {
+                Some(c)
+            }
+            _ => None,
+        })
+        .expect("Nested");
+    let inner = outer
+        .members
+        .iter()
+        .find_map(|m| match m {
+            MemberItem::Nested(c) if c.name.as_ref().is_some_and(|n| n.as_str() == "Inner") => {
+                Some(c)
+            }
+            _ => None,
+        })
+        .expect("Inner");
+
+    // Non-inner nested class sees Kotlin builtins `Int` -> `int`, `String` -> `java.lang.String`.
+    let nested_f = method(nested, "f");
+    assert_eq!(
+        nested_f.params[0].type_ref,
+        TypeRef::Primitive(PrimitiveType::Int)
+    );
+    assert!(is_java_string(nested_f.return_type.as_ref().unwrap()));
+
+    // `inner` class inherits outer type parameters `Int` and `String`.
+    let inner_f = method(inner, "f");
+    assert!(is_unqualified(&inner_f.params[0].type_ref, "Int"));
+    assert!(is_unqualified(inner_f.return_type.as_ref().unwrap(), "String"));
+
+    // Companion statics promoted onto `Outer` do not see `Outer`'s type parameters.
+    let label = field(outer, "label");
+    assert!(label.modifiers.contains(Modifiers::STATIC));
+    assert!(is_java_string(&label.type_ref));
+
+    let get = method(outer, "get");
+    assert!(get.modifiers.contains(Modifiers::STATIC));
+    assert_eq!(get.return_type, Some(TypeRef::Primitive(PrimitiveType::Int)));
+
+    // `Outer`'s own methods still see `Outer`'s type parameters after nested/companion projection.
+    let own = method(outer, "own");
+    assert!(is_unqualified(&own.params[0].type_ref, "Int"));
+    assert!(is_unqualified(own.return_type.as_ref().unwrap(), "String"));
+}

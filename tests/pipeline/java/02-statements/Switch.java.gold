@@ -511,13 +511,13 @@ Body {
     Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 76..78, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(10) }) @Some(CstPtr { range: 67..70, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 60..71, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 52..71, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @None
     Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Int(20) }) @Some(CstPtr { range: 86..89, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(7) = Expr::Return(value: Idx::<Expr<'_>>(6), target: None) @Some(CstPtr { range: 79..90, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 71..90, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @None
     Idx::<Expr<'_>>(9) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 106..108, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(10) = Expr::Return(value: Idx::<Expr<'_>>(9), target: None) @Some(CstPtr { range: 99..109, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 90..109, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @None
     Idx::<Expr<'_>>(12) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(5), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(8), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(11), falls_through: false }]) @Some(CstPtr { range: 39..111, kind: SWITCH_STMT })
     Idx::<Expr<'_>>(13) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @Some(CstPtr { range: 37..113, kind: BLOCK })
   ]
@@ -557,10 +557,10 @@ Body {
     Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 181..183, kind: NAME_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "length", args: [], type_args: []) @Some(CstPtr { range: 181..192, kind: CALL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 174..193, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 159..193, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @None
     Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 209..211, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(6) = Expr::Return(value: Idx::<Expr<'_>>(5), target: None) @Some(CstPtr { range: 202..212, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 193..212, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @None
     Idx::<Expr<'_>>(8) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(4), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(7), falls_through: false }]) @Some(CstPtr { range: 146..214, kind: SWITCH_STMT })
     Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 144..216, kind: BLOCK })
   ]
@@ -656,13 +656,13 @@ Scopes {
   76..78      " 2"                  Literal             Int
   67..70      " 10"                 Literal             Int
   60..71      " return 10;"         Return              Nothing
-  52..71      " case 1: return 10;"  Block               Unit
+  <no range>  <?>                   Block               Unit
   86..89      " 20"                 Literal             Int
   79..90      " return 20;"         Return              Nothing
-  71..90      " case 2: return 20;"  Block               Unit
+  <no range>  <?>                   Block               Unit
   106..108    " 0"                  Literal             Int
   99..109     " return 0;"          Return              Nothing
-  90..109     " default: return 0;"  Block               Unit
+  <no range>  <?>                   Block               Unit
   39..111     " switch (x) { case 1: return 10; case 2: return 20; default: return 0; }"  Match               Unit
   37..113     " { switch (x) { case 1: return 10; case 2: return 20; default: return 0; } }"  Block               Unit
 
@@ -671,10 +671,10 @@ Scopes {
   181..183    " s"                  Path                String!
   181..192    " s.length()"         Call                Int
   174..193    " return s.length();"  Return              Nothing
-  159..193    " case String s: return s.length();"  Block               Unit
+  <no range>  <?>                   Block               Unit
   209..211    " 0"                  Literal             Int
   202..212    " return 0;"          Return              Nothing
-  193..212    " default: return 0;"  Block               Unit
+  <no range>  <?>                   Block               Unit
   146..214    " switch (o) { case String s: return s.length(); default: return 0; }"  Match               Unit
   144..216    " { switch (o) { case String s: return s.length(); default: return 0; } }"  Block               Unit
 

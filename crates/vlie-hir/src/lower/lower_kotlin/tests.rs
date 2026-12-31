@@ -620,3 +620,110 @@ fn supertype_initializer_handles_malformed_by_with_args_and_missing_supertype() 
         assert_eq!(ptr.map(|p| p.kind()), Some(SyntaxKind::ERROR));
     });
 }
+
+#[test]
+fn missing_callable_ref_name_lowers_to_missing_name() {
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_CALLABLE_REF));
+    b.start_node(raw(SyntaxKind::KT_NAME_EXPR));
+    b.start_node(raw(SyntaxKind::KT_NAME_REF));
+    b.token(raw(SyntaxKind::IDENT), "Foo");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::COLON_COLON), "::");
+    b.finish_node();
+    let node = SyntaxNode::new_root(b.finish());
+
+    with_ctx(|ctx| {
+        let id = run_expr(ctx, &node);
+        let Expr::MethodRef {
+            ref method_name, ..
+        } = ctx.exprs[id]
+        else {
+            panic!("expected Expr::MethodRef");
+        };
+        assert_eq!(method_name.as_str(), crate::MISSING_NAME);
+    });
+}
+
+#[test]
+fn malformed_for_missing_iterable_preserves_body_call() {
+    // `for (x in ) { body() }` with missing iterable expression before `)`.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_FOR_STMT));
+    b.token(raw(SyntaxKind::KT_FOR_KW), "for");
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.start_node(raw(SyntaxKind::KT_PARAM));
+    b.start_node(raw(SyntaxKind::KT_NAME));
+    b.token(raw(SyntaxKind::IDENT), "x");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::KT_IN_KW), "in");
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.start_node(raw(SyntaxKind::KT_BLOCK));
+    b.token(raw(SyntaxKind::L_BRACE), "{");
+    b.start_node(raw(SyntaxKind::KT_CALL_EXPR));
+    b.start_node(raw(SyntaxKind::KT_NAME_EXPR));
+    b.start_node(raw(SyntaxKind::KT_NAME_REF));
+    b.token(raw(SyntaxKind::IDENT), "body");
+    b.finish_node();
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::KT_VALUE_ARG_LIST));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_BRACE), "}");
+    b.finish_node();
+    b.finish_node();
+    let node = SyntaxNode::new_root(b.finish());
+
+    with_ctx(|ctx| {
+        let _ = run_stmt_or_expr(ctx, &node);
+        assert!(
+            ctx.exprs.iter().any(|(_, expr)| {
+                matches!(expr, Expr::Call { method_name, .. } if method_name == "body")
+            }),
+            "malformed `for (x in )` must still lower its body call"
+        );
+    });
+}
+
+#[test]
+fn malformed_do_without_while_preserves_loop_step_and_body() {
+    // `do { body() }` without a trailing `while (...)` condition.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::KT_DO_WHILE_STMT));
+    b.token(raw(SyntaxKind::KT_DO_KW), "do");
+    b.start_node(raw(SyntaxKind::KT_BLOCK));
+    b.token(raw(SyntaxKind::L_BRACE), "{");
+    b.start_node(raw(SyntaxKind::KT_CALL_EXPR));
+    b.start_node(raw(SyntaxKind::KT_NAME_EXPR));
+    b.start_node(raw(SyntaxKind::KT_NAME_REF));
+    b.token(raw(SyntaxKind::IDENT), "body");
+    b.finish_node();
+    b.finish_node();
+    b.start_node(raw(SyntaxKind::KT_VALUE_ARG_LIST));
+    b.token(raw(SyntaxKind::L_PAREN), "(");
+    b.token(raw(SyntaxKind::R_PAREN), ")");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::R_BRACE), "}");
+    b.finish_node();
+    b.finish_node();
+    let node = SyntaxNode::new_root(b.finish());
+
+    with_ctx(|ctx| {
+        let id = run_stmt_or_expr(ctx, &node);
+        assert!(
+            matches!(ctx.exprs[id], Expr::Loop { step: Some(_), .. }),
+            "malformed `do` without `while` must lower to Expr::Loop with Some(step)"
+        );
+        assert!(
+            ctx.exprs.iter().any(|(_, expr)| {
+                matches!(expr, Expr::Call { method_name, .. } if method_name == "body")
+            }),
+            "malformed `do` without `while` must preserve its body call"
+        );
+    });
+}

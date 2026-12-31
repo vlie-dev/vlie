@@ -13,7 +13,7 @@ use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 use super::file_types::indexed_file_types;
-use super::{ClassViewKey, class_item_for_fqn};
+use super::{ClassViewKey, CompilationKey, class_item_for_fqn};
 use crate::queries::item_tree;
 
 /// The modules each module sees: for every module whose edges the project
@@ -465,13 +465,6 @@ fn compilation_graph(
         same_module_deps,
         direct_other_module_edges,
     }
-}
-
-/// Interned key identifying a single compilation for lazy closure queries.
-#[salsa::interned(debug)]
-struct CompilationKey {
-    #[returns(ref)]
-    id: vlie_salsa::CompilationId,
 }
 
 /// One compilation's same-module transitive closure, in BFS order.

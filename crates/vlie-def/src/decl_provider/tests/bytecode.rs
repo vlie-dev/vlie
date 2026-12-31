@@ -716,3 +716,165 @@ fn bytecode_member_declares_type_params_checks_jvm_signature_and_kotlin_info() {
     assert!(!decl.member_declares_type_params(db, 6));
     assert!(!decl.member_declares_type_params(db, 99));
 }
+
+#[test]
+fn bytecode_type_param_bound_vars_is_linear_and_cached() {
+    const P: usize = 64;
+    let db = TestDb::new();
+    let mut stub = ClassStub::new("p.Chain".into());
+    stub.type_params = (0..P)
+        .map(|i| TypeParam {
+            name: SmolStr::new(format!("T{i}")),
+            bounds: if i == 0 {
+                vec![StubTypeRef::Single("java.lang.Object".into())]
+            } else {
+                vec![StubTypeRef::TypeVariable(SmolStr::new(format!(
+                    "T{}",
+                    i - 1
+                )))]
+            },
+        })
+        .collect();
+    stub.kotlin_info = Some(KotlinClassInfo {
+        container: 1,
+        visibility: KotlinVisibility::Internal,
+        ..KotlinClassInfo::default()
+    });
+    let decl = Arc::new(TypeDecl::bytecode(
+        Arc::new(stub),
+        DeclOrigin::Bytecode,
+        ClassLocation {
+            jar_index: 0,
+            class_path: "p/Chain.class".into(),
+        },
+    ));
+
+    super::super::reset_bound_var_work();
+    for i in 0..P {
+        let vars = decl.type_param_bound_vars(db.db(), i);
+        if i == 0 {
+            assert!(vars.is_empty());
+        } else {
+            assert_eq!(&*vars, &[(i - 1) as u16]);
+        }
+    }
+    let first_pass = super::super::bound_var_work();
+    assert!(
+        first_pass > 0 && first_pass <= 4 * P,
+        "expected linear O(P + B) work <= {}, got {first_pass}",
+        4 * P
+    );
+
+    super::super::reset_bound_var_work();
+    for i in 0..P {
+        let vars = decl.type_param_bound_vars(db.db(), i);
+        if i == 0 {
+            assert!(vars.is_empty());
+        } else {
+            assert_eq!(&*vars, &[(i - 1) as u16]);
+        }
+    }
+    assert_eq!(
+        super::super::bound_var_work(),
+        0,
+        "second pass must hit the cached table with zero work"
+    );
+
+    // Derived JVM view shares the cached table with zero additional work.
+    let jvm = decl.with_jvm_view();
+    assert_eq!(&*jvm.type_param_bound_vars(db.db(), P - 1), &[(P - 2) as u16]);
+    assert_eq!(super::super::bound_var_work(), 0);
+}
+
+#[test]
+fn bytecode_kotlin_class_visibility_differs_from_jvm_view() {
+    let db = TestDb::new();
+    let db = db.db();
+
+    let make = |fqn: &str, jvm_vis: vlie_stubs::Visibility, info: KotlinClassInfo| {
+        let mut stub = ClassStub::new(fqn.into());
+        stub.visibility = jvm_vis;
+        stub.kotlin_info = Some(info);
+        Arc::new(TypeDecl::bytecode(
+            Arc::new(stub),
+            DeclOrigin::Bytecode,
+            ClassLocation {
+                jar_index: 0,
+                class_path: format!("{}.class", fqn.replace('.', "/")).into(),
+            },
+        ))
+    };
+
+    // Compiled Kotlin `internal` class: ACC_PUBLIC in bytecode, Internal in metadata.
+    let internal = make(
+        "p.InternalBox",
+        vlie_stubs::Visibility::Public,
+        KotlinClassInfo {
+            container: 1,
+            visibility: KotlinVisibility::Internal,
+            ..KotlinClassInfo::default()
+        },
+    );
+    assert_eq!(internal.visibility(db), Visibility::Internal);
+    assert_eq!(internal.with_jvm_view().visibility(db), Visibility::Public);
+
+    // Compiled Kotlin top-level `private` class: package-private in bytecode, Private in metadata.
+    let top_private = make(
+        "p.PrivateBox",
+        vlie_stubs::Visibility::Package,
+        KotlinClassInfo {
+            container: 1,
+            visibility: KotlinVisibility::Private,
+            ..KotlinClassInfo::default()
+        },
+    );
+    assert_eq!(top_private.visibility(db), Visibility::Private);
+    assert_eq!(
+        top_private.with_jvm_view().visibility(db),
+        Visibility::PackagePrivate
+    );
+
+    // Synthetic class (`k = 3`) carries no class-level visibility and keeps `stub.visibility`.
+    let synthetic = make(
+        "p.Synth$1",
+        vlie_stubs::Visibility::Package,
+        KotlinClassInfo {
+            container: 3,
+            visibility: KotlinVisibility::Public,
+            ..KotlinClassInfo::default()
+        },
+    );
+    assert_eq!(synthetic.visibility(db), Visibility::PackagePrivate);
+    assert_eq!(
+        synthetic.with_jvm_view().visibility(db),
+        Visibility::PackagePrivate
+    );
+
+    // File facade (`k = 2`) keeps `stub.visibility`.
+    let facade = make(
+        "p.FileKt",
+        vlie_stubs::Visibility::Public,
+        KotlinClassInfo {
+            container: 2,
+            is_file_facade: true,
+            visibility: KotlinVisibility::Internal,
+            ..KotlinClassInfo::default()
+        },
+    );
+    assert_eq!(facade.visibility(db), Visibility::Public);
+    assert_eq!(facade.with_jvm_view().visibility(db), Visibility::Public);
+
+    // Undecoded metadata keeps `stub.visibility`.
+    let undecoded = make(
+        "p.Undecoded",
+        vlie_stubs::Visibility::Public,
+        KotlinClassInfo {
+            container: 1,
+            metadata_undecoded: true,
+            visibility: KotlinVisibility::Internal,
+            ..KotlinClassInfo::default()
+        },
+    );
+    assert_eq!(undecoded.visibility(db), Visibility::Public);
+    assert_eq!(undecoded.with_jvm_view().visibility(db), Visibility::Public);
+}

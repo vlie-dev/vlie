@@ -172,21 +172,38 @@ pub(crate) fn parse_java_int_literal(text: &str) -> i64 {
     }
 }
 
-/// The value of a signed Kotlin integer literal. Any value past `Long`'s
-/// range — including `9223372036854775808`, which `kotlinc` rejects with
+/// The value of a signed Kotlin integer literal and whether it overflowed
+/// `Long.MAX_VALUE`. Any value past `Long`'s range — including
+/// `9223372036854775808`, which `kotlinc` rejects with
 /// `INT_LITERAL_OUT_OF_RANGE` (`K00016`) even under unary minus — saturates to
-/// `i64::MAX`, so no downstream check reads an overflowed literal as zero or
-/// as `IntLiteral`.
-pub(crate) fn parse_kotlin_int_literal(text: &str) -> i64 {
-    kotlin_integer_value(text)
-        .and_then(|value| i64::try_from(value).ok())
-        .unwrap_or(i64::MAX)
+/// `i64::MAX` with `overflowed = true`, so no downstream check reads an
+/// overflowed literal as zero or as `IntLiteral` while constant evaluation
+/// rejects it via `Body::overflowing_literals`.
+pub(crate) fn parse_kotlin_int_literal_checked(text: &str) -> (i64, bool) {
+    match kotlin_integer_value(text).and_then(|value| i64::try_from(value).ok()) {
+        Some(v) => (v, false),
+        None => (i64::MAX, true),
+    }
 }
 
-/// The value of an unsigned Kotlin integer literal. One past 64 bits, which
-/// Kotlin rejects (K00016), saturates.
+/// The value of an unsigned Kotlin integer literal and whether it overflowed
+/// `ULong.MAX_VALUE`. One past 64 bits, which Kotlin rejects (K00016),
+/// saturates to `u64::MAX` with `overflowed = true`.
+pub(crate) fn parse_kotlin_unsigned_literal_checked(text: &str) -> (u64, bool) {
+    match kotlin_integer_value(text) {
+        Some(v) => (v, false),
+        None => (u64::MAX, true),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn parse_kotlin_int_literal(text: &str) -> i64 {
+    parse_kotlin_int_literal_checked(text).0
+}
+
+#[cfg(test)]
 pub(crate) fn parse_kotlin_unsigned_literal(text: &str) -> u64 {
-    kotlin_integer_value(text).unwrap_or(u64::MAX)
+    parse_kotlin_unsigned_literal_checked(text).0
 }
 
 pub(crate) fn ptr_of(node: &SyntaxNode) -> CstPtr {

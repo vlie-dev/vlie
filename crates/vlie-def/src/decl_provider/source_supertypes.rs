@@ -39,83 +39,37 @@ pub(super) fn push_bound_ids<'db>(
     }
 }
 
-/// Collect sibling-type-parameter bound indices for the parameter at `index`,
-/// fast-returning empty when it has no declared bounds and indexing parameter
-/// names once when both the parameter list and bound count are large.
-pub(super) fn source_type_param_bound_vars(
+/// Precompute sibling-type-parameter bound indices for every parameter in
+/// `type_params` in `O(P + B)`, fast-returning empty when `type_params` is
+/// empty or no parameter declares any bound.
+pub(super) fn source_all_type_param_bound_vars(
     type_params: &[crate::TypeParam],
-    index: usize,
-) -> Arc<[u16]> {
-    let Some(tp) = type_params.get(index) else {
-        return Arc::from([]);
-    };
-    if tp.bounds.is_empty() {
-        return Arc::from([]);
+) -> Box<[Arc<[u16]>]> {
+    if type_params.is_empty() || type_params.iter().all(|tp| tp.bounds.is_empty()) {
+        return Box::default();
     }
-    let mut out: Vec<u16> = Vec::new();
-    let multiple_candidates = tp.bounds.len() > 1
-        || tp
-            .bounds
-            .iter()
-            .any(|b| matches!(b.unannotated(), TypeRef::Intersection(_)));
-    if multiple_candidates && type_params.len() > 8 {
-        let mut by_name: FxHashMap<&str, u16> =
-            FxHashMap::with_capacity_and_hasher(type_params.len(), Default::default());
-        for (i, p) in type_params.iter().enumerate() {
-            if let Ok(idx) = u16::try_from(i) {
-                by_name.entry(p.name.as_str()).or_insert(idx);
-            }
-        }
-        for type_ref in tp.bounds.iter() {
-            push_bound_var_indices_indexed(type_ref, &by_name, &mut out);
-        }
-    } else {
-        for type_ref in tp.bounds.iter() {
-            push_bound_var_indices(type_ref, type_params, &mut out);
+    let mut by_name: FxHashMap<&str, u16> =
+        FxHashMap::with_capacity_and_hasher(type_params.len(), Default::default());
+    for (i, p) in type_params.iter().enumerate() {
+        if let Ok(idx) = u16::try_from(i) {
+            #[cfg(test)]
+            super::record_bound_var_work();
+            by_name.entry(p.name.as_str()).or_insert(idx);
         }
     }
-    Arc::from(out)
-}
-
-/// Collect the sibling-type-parameter indices a bound `TypeRef` names, flattening
-/// intersections. A bound is a sibling reference when it is an unqualified
-/// `Named` whose simple name matches one of `type_params`; its index in
-/// `type_params` is pushed.
-pub(super) fn push_bound_var_indices(
-    type_ref: &TypeRef,
-    type_params: &[crate::TypeParam],
-    out: &mut Vec<u16>,
-) {
-    match type_ref.unannotated() {
-        TypeRef::Intersection(parts) => {
-            if type_params.len() > 8 {
-                let mut by_name: FxHashMap<&str, u16> =
-                    FxHashMap::with_capacity_and_hasher(type_params.len(), Default::default());
-                for (i, p) in type_params.iter().enumerate() {
-                    if let Ok(idx) = u16::try_from(i) {
-                        by_name.entry(p.name.as_str()).or_insert(idx);
-                    }
-                }
-                for part in parts.iter() {
-                    push_bound_var_indices_indexed(part, &by_name, out);
-                }
-                return;
+    type_params
+        .iter()
+        .map(|tp| {
+            if tp.bounds.is_empty() {
+                return Arc::from([]);
             }
-            for part in parts.iter() {
-                push_bound_var_indices(part, type_params, out);
+            let mut out = Vec::new();
+            for type_ref in tp.bounds.iter() {
+                push_bound_var_indices_indexed(type_ref, &by_name, &mut out);
             }
-        }
-        TypeRef::Named {
-            qualifier, name, ..
-        } if qualifier.is_empty() => {
-            if let Some(i) = type_params.iter().position(|p| p.name == *name)
-                && let Ok(index) = u16::try_from(i)
-            {
-                out.push(index);
-            }
-        }
-        _ => {}
-    }
+            Arc::from(out)
+        })
+        .collect()
 }
 
 fn push_bound_var_indices_indexed(
@@ -132,6 +86,8 @@ fn push_bound_var_indices_indexed(
         TypeRef::Named {
             qualifier, name, ..
         } if qualifier.is_empty() => {
+            #[cfg(test)]
+            super::record_bound_var_work();
             if let Some(&index) = by_name.get(name.as_str()) {
                 out.push(index);
             }

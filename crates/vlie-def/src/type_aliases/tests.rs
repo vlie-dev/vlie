@@ -491,3 +491,81 @@ fn library_alias_declarations_preserve_metadata_visibility() {
         Visibility::Internal
     );
 }
+
+#[test]
+fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_aliases() {
+    let mut db = TestDb::new();
+    let (_, file) = db.add_kotlin(
+        "package p\n\
+         class `Foo$Bar`\n\
+         class `Outer$1` {\n\
+             class `Inner$2`\n\
+             typealias `Alias$2` = `Foo$Bar`\n\
+         }\n\
+         typealias `Alias$1` = `Outer$1`.`Inner$2`\n",
+    );
+    db.seal_workspace();
+
+    let view = ClassViewKey::of_file(db.db(), file);
+    let foo_bar = crate::resolve_type_id_from(db.db(), file, "p", "Foo$Bar").expect("p.Foo$Bar");
+    let outer_1 = crate::resolve_type_id_from(db.db(), file, "p", "Outer$1").expect("p.Outer$1");
+    let inner_2 =
+        crate::declared_nested_type_id_in(db.db(), view, outer_1, "Inner$2").expect("Inner$2");
+
+    // 1. Target top-level class with literal `$`: `p/Foo$Bar`.
+    let mut top_kt = KotlinType::class("p.Foo$Bar");
+    top_kt.raw_class_id = Some(SmolStr::new_static("p/Foo$Bar"));
+    let lowered_top =
+        library::lower_kotlin_type_for_test(db.db(), view, file, outer_1, &[], &top_kt);
+    assert!(matches!(
+        lowered_top.as_ref(),
+        ExpandedAliasType::Class { type_id, .. } if *type_id == foo_bar
+    ));
+
+    // 2. Target nested class with literal `$` in both segments: `p/Outer$1.Inner$2`.
+    let mut nested_kt = KotlinType::class("p.Outer$1$Inner$2");
+    nested_kt.raw_class_id = Some(SmolStr::new_static("p/Outer$1.Inner$2"));
+    let lowered_nested =
+        library::lower_kotlin_type_for_test(db.db(), view, file, outer_1, &[], &nested_kt);
+    assert!(matches!(
+        lowered_nested.as_ref(),
+        ExpandedAliasType::Class { type_id, .. } if *type_id == inner_2
+    ));
+
+    // 3. Unresolved class with literal `$` preserves exact segments in fallback FQN.
+    let mut unresolved_kt = KotlinType::class("p.Missing$1$Sub$2");
+    unresolved_kt.raw_class_id = Some(SmolStr::new_static("p/Missing$1.Sub$2"));
+    let lowered_unresolved =
+        library::lower_kotlin_type_for_test(db.db(), view, file, outer_1, &[], &unresolved_kt);
+    match lowered_unresolved.as_ref() {
+        ExpandedAliasType::Class { type_id, .. } => {
+            let fqn = type_id.fqn(db.db());
+            assert_eq!(fqn.package.as_str(), "p");
+            assert_eq!(fqn.class_path.as_ref(), ["Missing$1", "Sub$2"]);
+        }
+        other => panic!("expected unresolved Class fallback, got {other:?}"),
+    }
+
+    // 4. Chaining to package-level typealias with literal `$`: `p/Alias$1`.
+    let mut top_alias_kt = KotlinType {
+        classifier: KotlinClassifier::TypeAlias(SmolStr::new_static("p.Alias$1")),
+        raw_class_id: Some(SmolStr::new_static("p/Alias$1")),
+        ..KotlinType::class("")
+    };
+    let lowered_top_alias =
+        library::lower_kotlin_type_for_test(db.db(), view, file, outer_1, &[], &top_alias_kt);
+    assert!(matches!(
+        lowered_top_alias.as_ref(),
+        ExpandedAliasType::Class { type_id, .. } if *type_id == inner_2
+    ));
+
+    // 5. Chaining to nested member typealias with literal `$`: `p/Outer$1.Alias$2`.
+    top_alias_kt.classifier = KotlinClassifier::TypeAlias(SmolStr::new_static("p.Outer$1$Alias$2"));
+    top_alias_kt.raw_class_id = Some(SmolStr::new_static("p/Outer$1.Alias$2"));
+    let lowered_nested_alias =
+        library::lower_kotlin_type_for_test(db.db(), view, file, outer_1, &[], &top_alias_kt);
+    assert!(matches!(
+        lowered_nested_alias.as_ref(),
+        ExpandedAliasType::Class { type_id, .. } if *type_id == foo_bar
+    ));
+}

@@ -47,6 +47,9 @@ impl Projector<'_> {
     pub(super) fn class(&mut self, class: &ClassItem, loc: &ItemLoc, path: &[Name]) -> ClassItem {
         let saved_wildcards = self.wildcards;
         let saved_scope_len = self.class_scope.len();
+        let inherits_outer_tp =
+            loc.nesting.is_empty() || class.modifiers.contains(Modifiers::INNER);
+        let saved_type_params = (!inherits_outer_tp).then(|| std::mem::take(&mut self.type_params));
         let saved_tp_len = self.type_params.len();
         self.wildcards = self.wildcards.apply(&class.annotations);
         self.class_scope = path.to_vec();
@@ -274,7 +277,11 @@ impl Projector<'_> {
         projected.members = all.into_boxed_slice();
         self.wildcards = saved_wildcards;
         self.class_scope.truncate(saved_scope_len);
-        self.type_params.truncate(saved_tp_len);
+        if let Some(saved) = saved_type_params {
+            self.type_params = saved;
+        } else {
+            self.type_params.truncate(saved_tp_len);
+        }
         projected
     }
 
@@ -293,6 +300,7 @@ impl Projector<'_> {
     ) {
         let saved_wildcards = self.wildcards;
         let saved_scope = std::mem::replace(&mut self.class_scope, path.to_vec());
+        let saved_type_params = std::mem::take(&mut self.type_params);
         self.wildcards = self.wildcards.apply(&companion.annotations);
 
         let companion_loc = outer.clone().nested(index);
@@ -425,6 +433,7 @@ impl Projector<'_> {
         }
         self.wildcards = saved_wildcards;
         self.class_scope = saved_scope;
+        self.type_params = saved_type_params;
     }
 
     /// The facade class `name` holding `tree`'s top-level functions and

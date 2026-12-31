@@ -45,7 +45,7 @@ pub use kotlin_builtins::{
 };
 pub(crate) use kotlin_builtins::{builtin_of, is_kotlin_builtin_named, kotlin_builtin_entries};
 pub use kotlin_types::declared as kotlin_metadata_type_ref;
-pub(crate) use kotlin_types::decode_function_type_parts;
+pub(crate) use kotlin_types::{decode_function_type_parts, decode_raw_class_id};
 pub use kotlin_types::{KotlinDeclaration, KotlinMemberDeclaration};
 pub use mapped_types::{
     is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name, mapped_java_super_signature,
@@ -71,6 +71,26 @@ use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 use crate::item_tree::{Annotation, Modifiers, Name, TypeRef, Visibility};
 
 use types::synthetic_enum_entries_type_ref;
+
+#[cfg(test)]
+thread_local! {
+    static BOUND_VAR_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn record_bound_var_work() {
+    BOUND_VAR_WORK.with(|work| work.set(work.get() + 1));
+}
+
+#[cfg(test)]
+pub(super) fn reset_bound_var_work() {
+    BOUND_VAR_WORK.with(|work| work.set(0));
+}
+
+#[cfg(test)]
+pub(super) fn bound_var_work() -> usize {
+    BOUND_VAR_WORK.with(std::cell::Cell::get)
+}
 
 /// The proof that [`DeclProvider::build_members`] is called by
 /// [`TypeDecl`]'s member cache: no other crate can make one, so no caller
@@ -126,16 +146,6 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// `Comparable<T>` resolves to raw `Comparable`. Providers that carry no
     /// bound information return empty via the default.
     fn type_param_bounds<'db>(&self, _db: &'db dyn Db, _index: usize) -> Arc<[TypeId<'db>]> {
-        Arc::from([])
-    }
-
-    /// The indices — within this declaration's own type-parameter list — of the
-    /// bounds of the type parameter at `index` that name *another* type
-    /// parameter of the same declaration (a Java `<T, U extends T>` or Kotlin
-    /// `<T, U> where U : T`). These are transitive bounds: `U <: T`, so `U`
-    /// inherits `T`'s bounds. Empty by default and whenever no bound names a
-    /// sibling parameter.
-    fn type_param_bound_vars(&self, _db: &dyn Db, _index: usize) -> Arc<[u16]> {
         Arc::from([])
     }
 

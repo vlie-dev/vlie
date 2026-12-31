@@ -453,13 +453,13 @@ Body {
     Idx::<Expr<'_>>(6) = Expr::Call(recv: Idx::<Expr<'_>>(4), method: "println", args: [Idx::<Expr<'_>>(5)], type_args: []) @Some(CstPtr { range: 95..137, kind: CALL_EXPR })
     Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 160..162, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(8) = Expr::Yield(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 138..163, kind: YIELD_STMT })
-    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 75..163, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @None
     Idx::<Expr<'_>>(10) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 205..207, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(11) = Expr::Yield(Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 183..208, kind: YIELD_STMT })
-    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 163..208, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(12) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @None
     Idx::<Expr<'_>>(13) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 251..253, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(14) = Expr::Yield(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 229..254, kind: YIELD_STMT })
-    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @Some(CstPtr { range: 208..254, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(15) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @None
     Idx::<Expr<'_>>(16) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(9), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(12), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(15), falls_through: false }]) @Some(CstPtr { range: 62..264, kind: SWITCH_EXPR })
     Idx::<Expr<'_>>(17) = Expr::Return(value: Idx::<Expr<'_>>(16), target: None) @Some(CstPtr { range: 47..265, kind: RETURN_STMT })
     Idx::<Expr<'_>>(18) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 45..271, kind: BLOCK })
@@ -499,10 +499,10 @@ Body {
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(42) }) @Some(CstPtr { range: 342..345, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(42) }) @Some(CstPtr { range: 352..355, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(3) = Expr::Yield(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 346..356, kind: YIELD_STMT })
-    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 325..356, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @None
     Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 383..385, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(6) = Expr::Yield(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 377..386, kind: YIELD_STMT })
-    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 356..386, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @None
     Idx::<Expr<'_>>(8) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(0), guard: None, body: Idx::<Expr<'_>>(4), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(7), falls_through: false }]) @Some(CstPtr { range: 312..396, kind: SWITCH_EXPR })
     Idx::<Expr<'_>>(9) = Expr::Call(method: "id", args: [Idx::<Expr<'_>>(8)], type_args: []) @Some(CstPtr { range: 308..397, kind: CALL_EXPR })
     Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 290..404, kind: BLOCK })
@@ -558,13 +558,13 @@ Scopes {
   95..137     ""                    Call                Unit
   160..162    " 1"                  Literal             Int
   138..163    ""                    Yield               Nothing
-  75..163     ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   205..207    " 2"                  Literal             Int
   183..208    ""                    Yield               Nothing
-  163..208    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   251..253    " 0"                  Literal             Int
   229..254    ""                    Yield               Nothing
-  208..254    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   62..264     " switch (x) {"       Match               Unit
   47..265     ""                    Return              Nothing
   45..271     " {"                  Block               Unit
@@ -574,10 +574,10 @@ Scopes {
   342..345    " 42"                 Literal             Int
   352..355    " 42"                 Literal             Int
   346..356    " yield 42;"          Yield               Nothing
-  325..356    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   383..385    " 0"                  Literal             Int
   377..386    " yield 0;"           Yield               Nothing
-  356..386    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   312..396    "switch (42) {"       Match               Unit
   308..397    " id(switch (42) {"   Call                Int
   290..404    " {"                  Block               Unit

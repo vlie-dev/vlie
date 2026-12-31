@@ -322,6 +322,59 @@ fn source_type_param_bound_vars_handles_large_param_lists_and_empty_bounds() {
 }
 
 #[test]
+fn source_type_param_bound_vars_is_linear_and_cached() {
+    const P: usize = 64;
+    let mut src = String::from("package p\nclass Chain<");
+    for i in 0..P {
+        if i > 0 {
+            src.push_str(", ");
+        }
+        let _ = write!(src, "T{i}");
+        if i > 0 {
+            let _ = write!(src, " : T{}", i - 1);
+        }
+    }
+    src.push_str(">\n");
+
+    let mut fixture = TestDb::new();
+    fixture.add_kotlin(&src);
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let decl = decl_for_in(db, "p", "Chain");
+
+    super::super::reset_bound_var_work();
+    for i in 0..P {
+        let vars = decl.type_param_bound_vars(db, i);
+        if i == 0 {
+            assert!(vars.is_empty());
+        } else {
+            assert_eq!(&*vars, &[(i - 1) as u16]);
+        }
+    }
+    let first_pass = super::super::bound_var_work();
+    assert!(
+        first_pass > 0 && first_pass <= 4 * P,
+        "expected linear O(P + B) work <= {}, got {first_pass}",
+        4 * P
+    );
+
+    super::super::reset_bound_var_work();
+    for i in 0..P {
+        let vars = decl.type_param_bound_vars(db, i);
+        if i == 0 {
+            assert!(vars.is_empty());
+        } else {
+            assert_eq!(&*vars, &[(i - 1) as u16]);
+        }
+    }
+    assert_eq!(
+        super::super::bound_var_work(),
+        0,
+        "second pass must hit the cached table with zero work"
+    );
+}
+
+#[test]
 fn source_and_facade_generic_member_predicates_and_inline_kinds() {
     let mut fixture = TestDb::new();
     fixture.add_java(

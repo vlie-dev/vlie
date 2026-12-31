@@ -21,7 +21,7 @@ use super::kotlin_api::{
 };
 use super::kotlin_builtins::kotlin_builtin_type_id;
 use super::source_supertypes::{
-    expand_alias_in, push_bound_ids, source_type_param_bound_vars, supertype_type_args_from_refs,
+    expand_alias_in, push_bound_ids, supertype_type_args_from_refs,
 };
 use super::{
     BuildMembersToken, CompanionFact, DeclKind, DeclProvider, InlineParamKind, ItemLoc, MemberDecl,
@@ -353,10 +353,6 @@ impl DeclProvider for SourceTypeDecl {
         ids.into_iter()
             .map(|tid| self.canonicalize(db, tid))
             .collect()
-    }
-
-    fn type_param_bound_vars(&self, _db: &dyn Db, index: usize) -> Arc<[u16]> {
-        source_type_param_bound_vars(&self.class.type_params, index)
     }
 
     fn superclass(&self) -> Option<TypeRef> {

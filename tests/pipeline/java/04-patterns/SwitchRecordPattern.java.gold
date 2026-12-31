@@ -156,7 +156,7 @@ Body {
   exprs: [
     Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["obj"] }) @Some(CstPtr { range: 43..46, kind: NAME_EXPR })
     Idx::<Expr<'_>>(1) = Expr::Break(, value: None) @Some(CstPtr { range: 75..82, kind: BREAK_STMT })
-    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 49..82, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @None
     Idx::<Expr<'_>>(3) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }]) @Some(CstPtr { range: 34..84, kind: SWITCH_STMT })
     Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 32..86, kind: BLOCK })
   ]
@@ -176,7 +176,7 @@ Scopes {
 ## Inference: Foo.bar
   43..46      "obj"                 Path                Object!
   75..82      " break;"             Break               Nothing
-  49..82      " case Point(int x, int y): break;"  Block               Unit
+  <no range>  <?>                   Block               Unit
   34..84      " switch (obj) { case Point(int x, int y): break; }"  Match               Unit
   32..86      " { switch (obj) { case Point(int x, int y): break; } }"  Block               Unit
 

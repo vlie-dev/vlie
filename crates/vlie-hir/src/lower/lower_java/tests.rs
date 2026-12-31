@@ -317,3 +317,53 @@ fn annotated_method_ref_qualifier_site_skips_annotation() {
         .expect("qualifier site");
     assert_eq!(qual.range_in_body(), foo_range);
 }
+
+#[test]
+fn missing_method_ref_name_lowers_to_missing_name_and_preserves_new() {
+    // 1. `Foo::` with no trailing identifier lowers to `MISSING_NAME`.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::METHOD_REF_EXPR));
+    b.start_node(raw(SyntaxKind::CLASS_TYPE));
+    b.start_node(raw(SyntaxKind::NAME_REF));
+    b.token(raw(SyntaxKind::IDENT), "Foo");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::COLON_COLON), "::");
+    b.finish_node();
+    let missing_ref = SyntaxNode::new_root(b.finish());
+
+    with_ctx(|ctx| {
+        let id = run_stmt_or_expr(ctx, &missing_ref);
+        let Expr::MethodRef {
+            ref method_name, ..
+        } = ctx.exprs[id]
+        else {
+            panic!("expected Expr::MethodRef");
+        };
+        assert_eq!(method_name.as_str(), crate::MISSING_NAME);
+    });
+
+    // 2. `Foo::new` preserves `"new"` as `method_name`.
+    let mut b = GreenNodeBuilder::new();
+    b.start_node(raw(SyntaxKind::METHOD_REF_EXPR));
+    b.start_node(raw(SyntaxKind::CLASS_TYPE));
+    b.start_node(raw(SyntaxKind::NAME_REF));
+    b.token(raw(SyntaxKind::IDENT), "Foo");
+    b.finish_node();
+    b.finish_node();
+    b.token(raw(SyntaxKind::COLON_COLON), "::");
+    b.token(raw(SyntaxKind::NEW_KW), "new");
+    b.finish_node();
+    let ctor_ref = SyntaxNode::new_root(b.finish());
+
+    with_ctx(|ctx| {
+        let id = run_stmt_or_expr(ctx, &ctor_ref);
+        let Expr::MethodRef {
+            ref method_name, ..
+        } = ctx.exprs[id]
+        else {
+            panic!("expected Expr::MethodRef");
+        };
+        assert_eq!(method_name.as_str(), "new");
+    });
+}

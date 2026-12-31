@@ -211,10 +211,10 @@ Body {
     Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 97..131, kind: LOCAL_VAR_DECL })
     Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["copy"] }) @Some(CstPtr { range: 154..159, kind: NAME_EXPR })
     Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 131..160, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 77..160, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @None
     Idx::<Expr<'_>>(7) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 204..206, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(8) = Expr::Return(value: Idx::<Expr<'_>>(7), target: None) @Some(CstPtr { range: 181..207, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @Some(CstPtr { range: 160..207, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @None
     Idx::<Expr<'_>>(10) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(6), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(9), falls_through: false }]) @Some(CstPtr { range: 52..217, kind: SWITCH_STMT })
     Idx::<Expr<'_>>(11) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 50..223, kind: BLOCK })
   ]
@@ -240,10 +240,10 @@ Scopes {
   97..131     ""                    Block               Unit
   154..159    " copy"               Path                Int
   131..160    ""                    Return              Nothing
-  77..160     ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   204..206    " 0"                  Literal             Int
   181..207    ""                    Return              Nothing
-  160..207    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   52..217     ""                    Match               Unit
   50..223     " {"                  Block               Unit
 

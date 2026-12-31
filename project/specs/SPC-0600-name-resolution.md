@@ -577,16 +577,20 @@ pub struct FileImportMap<'db> {
   `source_package_members`, and classpath top-level members via
   `classpath_package_members` (from single-file facades and multi-file
   parts, skipping `@Metadata(k = 4)` multi-file facade dispatchers) when
-  no source match is visible. Visibility checks cover `private` in
-  another file, `internal` to a module the file is no friend of, and
-  `PackagePrivate` on cross-package Java source classes; `K04002` is
-  emitted only when every matching source declaration is hidden and no
-  classpath package callable answers (binding the declarations for
-  recovery). A decoded facade contributes its metadata-declared
-  functions and properties. Generated JVM
-  overloads, property accessors and bridges are not separate Kotlin
-  declarations. Structural candidates remain available for recovery when
-  metadata cannot be decoded. Named-import existence is independent of
+  no source match is visible. Visibility checks run through
+  `visible_by_origin` for both source and compiled classes (with
+  `BytecodeTypeDecl::visibility` reading Kotlin metadata visibility for
+  Kotlin callers) and `is_visible` for source top-level callables,
+  covering `private` declarations outside their declaring file,
+  `internal` declarations of a non-friend module or archive, and
+  cross-package Java `PackagePrivate` classes. `K04002` is emitted only
+  when every matching declaration is hidden and no classpath package
+  callable answers (binding the declarations for recovery). A decoded
+  facade contributes its metadata-declared functions and properties.
+  Generated JVM overloads, property accessors and bridges are not
+  separate Kotlin declarations. Structural candidates remain available
+  for recovery when metadata cannot be decoded.
+  Named-import existence is independent of
   Kotlin API availability; a name that has only hidden or future
   callable declarations imports without an unresolved-import diagnostic,
   and its use sites leave the unavailable declarations out. A common
@@ -970,17 +974,20 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   than `+Infinity` and `-0.0 < +0.0`), and simple, qualified, and `.kts`
   script top-level `const val` references (`script_property_constant`,
   with Salsa cycle recovery). Matching kotlinc 2.5.0, negated
-  `-2147483648` folds to `Int.MIN_VALUE`, while overflowing `2^63`
-  literals (`9223372036854775808`, `-9223372036854775808`,
-  `-9223372036854775808L`) are out of range (`K00016`) and do not fold
-  to `Long.MIN_VALUE` (`-9223372036854775807L - 1L` folds to
-  `Long.MIN_VALUE`). Floating-point `==` and `!=` use IEEE 754 equality
-  semantics (where `NaN != NaN` and `-0.0 == +0.0`), while `.equals()`
-  remains bitwise. Extension intrinsics verify declaration identity
-  against written scopes (`resolve_extension_in_written_scopes`) and
-  file imports: shadowing non-stdlib declarations prevent folding,
-  import aliases resolve to their canonical stdlib target, and
-  `kotlin.experimental` extensions require `kotlin.experimental` to be
+  `-2147483648` folds to `Int.MIN_VALUE` and
+  `-9223372036854775807L - 1L` folds to `Long.MIN_VALUE`, whereas
+  overflowing signed (`> Long.MAX_VALUE`, including
+  `9223372036854775808`, `-9223372036854775808`, and
+  `-9223372036854775808L`) and unsigned (`> ULong.MAX_VALUE`) literals
+  are recorded in `Body::overflowing_literals` (`K00016`) and do not
+  fold to a constant value (`None`). Floating-point `==` and `!=` use
+  IEEE 754 equality semantics (where `NaN != NaN` and `-0.0 == +0.0`),
+  while `.equals()` remains bitwise. Extension intrinsics verify
+  declaration identity against written scopes
+  (`resolve_extension_in_written_scopes`) and file imports: shadowing
+  non-stdlib declarations prevent folding, import aliases resolve to
+  their canonical stdlib target, and `kotlin.experimental` extensions
+  require `kotlin.experimental` to be
   imported or the current package. Signed `floorDiv` and `mod` (and
   floating-point `mod`) fold. When
   `IntrinsicConstEvaluation` is enabled for the file (by default from

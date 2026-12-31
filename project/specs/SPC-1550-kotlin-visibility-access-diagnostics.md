@@ -56,10 +56,11 @@ in `SPC-1500`.
   inaccessible members of source top-level owners at resolved field
   accesses and calls (skipping `protected`), and the bare-name fallback
   reports private top-level functions and properties from other files.
-- `vlie-resolve` (`crates/vlie-resolve/src/import_map.rs`):
-  `resolve_kotlin_named_import` reports named imports targeting private
-  top-level declarations in another file or internal ones of a
-  non-friend module, and Java static members the file can't import.
+- `vlie-resolve` (`crates/vlie-resolve/src/import_map/kotlin.rs`):
+  `resolve_kotlin_named_import` reports named imports targeting
+  inaccessible source or compiled top-level declarations (`private`,
+  non-friend `internal`, and cross-package Java `package-private`), and
+  Java static members the file can't import.
 - `K04004` runs in the `vlie-infer` walk
   (`crates/vlie-infer/src/walk/resolve.rs`, `lib.rs`) for bare and
   qualified type references; it is the Kotlin counterpart of Java
@@ -139,10 +140,12 @@ Every code in this theme has `Error` severity and is non-configurable.
   and bound inner constructors. A protected Kotlin constructor can be
   referenced from its declaring class or a subclass.
 - **Import map (`vlie-resolve`)**: `resolve_kotlin_named_import` rejects
-  a named import when every matched source top-level declaration is
-  `private` in another file or `internal` to a module the file is no
-  friend of. It also rejects a named import through a Java class, from
-  source or a class file, when every static member it binds is
+  a named import when every matched source or compiled (class-file)
+  top-level declaration is `private` outside its declaring file,
+  `internal` to a non-friend module or archive, or a cross-package Java
+  `package-private` class (checked through `visible_by_origin` and
+  `is_visible`). It also rejects a named import through a Java class,
+  from source or a class file, when every static member it binds is
   `private`, or package-private in another package (an interface's
   members count only when private). One accessible overload makes the
   import legal, and a `protected` member imports. The import keeps its
@@ -281,6 +284,7 @@ recovery path, or language gate that the fixture checks (`REQ-3435`).
 | `K04001` | -                                                                     | `gate`       | The rule has no language-level or feature check.                                                                                                 |
 | `K04002` | `private-top-level-function-call`                                     | `fires`      | A private top-level function is called from another file of its package.                                                                         |
 | `K04002` | `private-top-level-import`                                            | `fires`      | A named import targets a private top-level declaration in another file.                                                                          |
+| `K04002` | `java-package-private-class-import`                                   | `fires`      | A named import targets a package-private Java class from another package.                                                                        |
 | `K04002` | `private-top-level-property-read`                                     | `fires`      | A private top-level property is read from another file of its package.                                                                           |
 | `K04002` | `object-literal`                                                      | `fires`      | The name resolves in the object literal case, but the resolved declaration is inaccessible.                                                      |
 | `K04002` | `private-callable-constructor`                                        | `fires`      | An unqualified constructor reference resolves only to private constructors outside their declaring class.                                        |

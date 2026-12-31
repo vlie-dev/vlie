@@ -1311,11 +1311,11 @@ Body {
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 568..570, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 544..571, kind: LOCAL_VAR_DECL })
     Idx::<Expr<'_>>(3) = Expr::Break(, value: None) @Some(CstPtr { range: 571..594, kind: BREAK_STMT })
-    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 516..594, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @None
     Idx::<Expr<'_>>(5) = Expr::Break(, value: None) @Some(CstPtr { range: 621..644, kind: BREAK_STMT })
-    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @Some(CstPtr { range: 594..644, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3)], tail: None, ) @None
     Idx::<Expr<'_>>(7) = Expr::Break(, value: None) @Some(CstPtr { range: 665..688, kind: BREAK_STMT })
-    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @Some(CstPtr { range: 644..688, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(4)], tail: None, ) @None
     Idx::<Expr<'_>>(9) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(4), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(6), falls_through: true }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(8), falls_through: false }]) @Some(CstPtr { range: 495..698, kind: SWITCH_STMT })
     Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 493..704, kind: BLOCK })
   ]
@@ -1361,7 +1361,7 @@ Body {
     Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 777..779, kind: LITERAL_EXPR })
     Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 780..832, kind: CLASS_DECL })
     Idx::<Expr<'_>>(3) = Expr::Break(, value: None) @Some(CstPtr { range: 832..855, kind: BREAK_STMT })
-    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 760..855, kind: SWITCH_CASE })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: None, ) @None
     Idx::<Expr<'_>>(5) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(4), falls_through: false }]) @Some(CstPtr { range: 739..865, kind: SWITCH_STMT })
     Idx::<Expr<'_>>(6) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 865..950, kind: CLASS_DECL })
     Idx::<Expr<'_>>(7) = Expr::NewAnonymous(Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, []) @Some(CstPtr { range: 972..1049, kind: NEW_EXPR })
@@ -1459,11 +1459,11 @@ Scopes {
   568..570    " 1"                  Literal             Int
   544..571    ""                    Block               Unit
   571..594    ""                    Break               Nothing
-  516..594    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   621..644    ""                    Break               Nothing
-  594..644    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   665..688    ""                    Break               Nothing
-  644..688    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   495..698    ""                    Match               Unit
   493..704    " {"                  Block               Unit
 
@@ -1472,7 +1472,7 @@ Scopes {
   777..779    " 1"                  Literal             Int
   780..832    ""                    Block               Unit
   832..855    ""                    Break               Nothing
-  760..855    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
   739..865    ""                    Match               Unit
   865..950    ""                    Block               Unit
   972..1049   " new Object() {"     NewAnonymous        <empty>

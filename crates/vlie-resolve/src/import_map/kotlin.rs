@@ -213,64 +213,55 @@ pub(super) fn resolve_kotlin_named_import<'db>(
     // package-private Java class in another package. The import still binds
     // them, so each use reports the same access and navigation keeps the
     // declaration.
-    let hidden_by = |visibility, file| match visibility {
-        Visibility::Private => {
-            (!vlie_salsa::same_declaring_file(db, file, from)).then_some("private")
-        }
-        Visibility::Internal => {
-            (!vlie_salsa::can_read_internal(db, from, file)).then_some("internal")
-        }
-        Visibility::PackagePrivate
-            if db
-                .lookup_file(file)
-                .is_some_and(|sf| sf.language(db) == Language::Java)
-                && owner_package != from_package =>
-        {
-            Some("package-private")
-        }
-        _ => None,
+    let visibility_word = |visibility| match visibility {
+        Visibility::Private => Some("private"),
+        Visibility::Internal => Some("internal"),
+        Visibility::PackagePrivate => Some("package-private"),
+        Visibility::Public | Visibility::Protected => None,
     };
     let hidden: Option<(&'static str, SmolStr)> = match type_id.map(|class| (class, class.origin(db)))
     {
-        Some((class, DeclOrigin::Source(file))) => {
-            hidden_by(vlie_def::type_decl_from(db, from, class).visibility(db), file)
-                .map(|word| (word, declaring_file_name(db, file)))
-        }
-        Some((class, DeclOrigin::Bytecode)) => {
-            let view = vlie_def::ClassViewKey::of_file(db, from);
-            let decl = vlie_def::type_decl_from(db, from, class);
-            vlie_def::declaring_language(db, view, class).and_then(|lang| {
-                let owner_display = if owner_package.is_empty() {
-                    SmolStr::new(last)
-                } else {
-                    SmolStr::new(&owner_package)
-                };
-                match decl.visibility(db) {
-                    Visibility::PackagePrivate
-                        if lang == Language::Java && owner_package != from_package =>
-                    {
-                        Some(("package-private", owner_display))
-                    }
-                    Visibility::Internal if !vlie_def::is_friend_archive(db, view, class) => {
-                        Some(("internal", owner_display))
-                    }
-                    Visibility::Private => Some(("private", owner_display)),
-                    _ => None,
-                }
-            })
+        Some((class, origin @ (DeclOrigin::Source(_) | DeclOrigin::Bytecode))) => {
+            let visibility = vlie_def::type_decl_from(db, from, class).visibility(db);
+            (!crate::resolve::visible_by_origin(db, class, visibility, from, &from_package))
+                .then(|| visibility_word(visibility))
+                .flatten()
+                .map(|word| {
+                    let owner = match origin {
+                        DeclOrigin::Source(file) => declaring_file_name(db, file),
+                        DeclOrigin::Bytecode if owner_package.is_empty() => SmolStr::new(last),
+                        DeclOrigin::Bytecode => SmolStr::new(&owner_package),
+                        _ => unreachable!(),
+                    };
+                    (word, owner)
+                })
         }
         Some(_) => None,
         None if alias.is_some() => None,
         None => source.first().and_then(|first| {
-            Some((
-                hidden_by(first.visibility, first.file)?,
-                declaring_file_name(db, first.file),
+            (!crate::resolve::is_visible(
+                db,
+                first.visibility,
+                first.file,
+                &owner_package,
+                from,
+                &from_package,
             ))
+            .then(|| visibility_word(first.visibility))
+            .flatten()
+            .map(|word| (word, declaring_file_name(db, first.file)))
         }),
     };
-    let all_source_hidden = source
-        .iter()
-        .all(|member| hidden_by(member.visibility, member.file).is_some());
+    let all_source_hidden = source.iter().all(|member| {
+        !crate::resolve::is_visible(
+            db,
+            member.visibility,
+            member.file,
+            &owner_package,
+            from,
+            &from_package,
+        )
+    });
     let mut callables: Vec<ImportTarget<'db>> = source
         .into_iter()
         .map(|member| ImportTarget::Member {

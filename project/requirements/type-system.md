@@ -577,7 +577,7 @@ is relied on.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-def/src/decl_provider.rs]
+- tests: [crates/vlie-def/src/decl_provider/mapped_types.rs]
 
 Each row of the Kotlin-to-JVM mapped-type table SHOULD have its own
 test, because a wrong entry silently equates two unrelated types.

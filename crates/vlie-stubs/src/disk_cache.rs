@@ -140,7 +140,8 @@ use crate::jdk_modules::ModuleDescriptor;
 //     the Kotlin function's one member.
 // 85: retain structural candidates of ambiguous Kotlin function reconciliation.
 // 86: KotlinType records raw_class_id when a class segment contains a literal '$'.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 86;
+// 87: class_annotations preserves '$' in JVM binary annotation names.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 87;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -526,7 +527,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (85, 58, 16_294_048_370_166_181_000)
+            (87, 58, 2_220_775_971_692_611_219)
         );
     }
 

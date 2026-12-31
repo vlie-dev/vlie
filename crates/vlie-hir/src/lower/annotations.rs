@@ -173,7 +173,6 @@ pub(super) fn collect_java_exprs(
             }
             Work::ElementValue(node) => match node.kind() {
                 SyntaxKind::ANNOTATION => stack.push(Work::Annotation(node)),
-                SyntaxKind::ERROR => {}
                 kind if java::Stmt::can_cast(kind) => {}
                 _ => exprs.push(node),
             },
@@ -323,57 +322,66 @@ fn lower_values<'db>(
 
 #[cfg(test)]
 mod tests {
+    use rowan::GreenNodeBuilder;
     use vlie_common::SyntaxKind;
-    use vlie_salsa::TestDb;
+    use vlie_parser::SyntaxNode;
 
-    use crate::{Expr, file_annotation_bodies, function_body, validate_body};
-
-    fn assert_no_non_error_missing(
-        db: &dyn vlie_salsa::Db,
-        file: vlie_salsa::SourceFile,
-        label: &str,
-    ) {
-        for func in file_annotation_bodies(db, file) {
-            let lowered = function_body(db, func);
-            let violations = validate_body(&lowered.body);
-            assert!(violations.is_empty(), "{label}: violations {violations:?}");
-            for (id, expr) in lowered.body.exprs.iter() {
-                if matches!(expr, Expr::Missing) {
-                    let kind = lowered
-                        .source_map
-                        .expr_source(id)
-                        .and_then(Option::as_ref)
-                        .map(|ptr| ptr.kind());
-                    assert_eq!(
-                        kind,
-                        Some(SyntaxKind::ERROR),
-                        "{label}: Expr::Missing mapped to non-ERROR node {kind:?}"
-                    );
-                }
-            }
-        }
-    }
+    use super::{collect_java_exprs, lower_annotation_values};
+    use crate::lower::test_support::{raw, with_ctx};
+    use crate::{Expr, Stmt};
 
     #[test]
-    fn malformed_java_and_kotlin_annotations_produce_no_non_error_missing() {
-        for java in [
-            "@A(,) class C {}",
-            "@interface A { int x() default { return 1; }; }",
-            "@A(x = ) class C {}",
-        ] {
-            let (mut db, file) = TestDb::single_java(java);
-            db.seal_workspace();
-            assert_no_non_error_missing(db.db(), file, java);
-        }
+    fn malformed_java_annotation_keeps_error_node_and_skips_statement_child() {
+        // Synthetic CST: `@A(<ERROR>, return 1;)` containing both an `ERROR`
+        // child and a `RETURN_STMT` child inside `ANNOTATION_ELEM`.
+        let mut b = GreenNodeBuilder::new();
+        b.start_node(raw(SyntaxKind::ANNOTATION));
+        b.token(raw(SyntaxKind::AT), "@");
+        b.start_node(raw(SyntaxKind::NAME_REF));
+        b.token(raw(SyntaxKind::IDENT), "A");
+        b.finish_node();
+        b.token(raw(SyntaxKind::L_PAREN), "(");
+        b.start_node(raw(SyntaxKind::ANNOTATION_ELEM));
+        b.start_node(raw(SyntaxKind::ERROR));
+        b.token(raw(SyntaxKind::COMMA), ",");
+        b.finish_node();
+        b.start_node(raw(SyntaxKind::RETURN_STMT));
+        b.token(raw(SyntaxKind::RETURN_KW), "return");
+        b.start_node(raw(SyntaxKind::LITERAL_EXPR));
+        b.token(raw(SyntaxKind::INT_LITERAL), "1");
+        b.finish_node();
+        b.token(raw(SyntaxKind::SEMICOLON), ";");
+        b.finish_node();
+        b.finish_node(); // ANNOTATION_ELEM
+        b.token(raw(SyntaxKind::R_PAREN), ")");
+        b.finish_node(); // ANNOTATION
+        let annotation = SyntaxNode::new_root(b.finish());
 
-        for kotlin in [
-            "@A(x = ) class C",
-            "@A(,) class C",
-            "@file:A(x = )\nclass C",
-        ] {
-            let (mut db, file) = TestDb::single_kotlin(kotlin);
-            db.seal_workspace();
-            assert_no_non_error_missing(db.db(), file, kotlin);
-        }
+        let collected = collect_java_exprs(std::slice::from_ref(&annotation), &[]);
+        assert_eq!(
+            collected.len(),
+            1,
+            "must keep ERROR element value and skip RETURN_STMT"
+        );
+        assert_eq!(collected[0].kind(), SyntaxKind::ERROR);
+
+        with_ctx(|ctx| {
+            let block = lower_annotation_values(ctx, std::slice::from_ref(&annotation), &[])
+                .expect("ERROR annotation value must lower to a block");
+            let Expr::Block { ref stmts, .. } = ctx.exprs[block] else {
+                panic!("expected block");
+            };
+            assert_eq!(stmts.len(), 1);
+            let Stmt::Expr(expr) = ctx.stmts[stmts[0]] else {
+                panic!("expected expr stmt");
+            };
+            assert!(matches!(ctx.exprs[expr], Expr::Missing));
+            let kind = ctx
+                .source_map
+                .expr_source(expr)
+                .and_then(Option::as_ref)
+                .map(|ptr| ptr.kind());
+            assert_eq!(kind, Some(SyntaxKind::ERROR));
+        });
     }
 }

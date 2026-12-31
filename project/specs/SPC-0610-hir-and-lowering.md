@@ -149,18 +149,28 @@ target. The cached control instructions expose region structure through
 instructions and applies its own reachability policy to loop tests,
 switch arms and cleanup regions. Synthetic bodies compute the same graph
 from their own HIR: `FlowSkeleton::of_body` recovers local class
-`FlowPoint::Class` nodes via an `O((B + L) log B)` sorted sweep
-(matching Java colon-form switch groups whose `Expr::Block` maps to
-`SWITCH_CASE`) and matches unmatched `Expr::NewAnonymous` creations in
-`O(E)` by exact range or largest contained range so nested anonymous
-creations never misattribute an inner class to an outer one. Plain
-signatureless Kotlin local and anonymous functions block non-local jumps
-just like functions with explicit signatures.
+`FlowPoint::Class` nodes via an `O((B + L) log B)` sorted sweep using
+`BodySourceMap::block_scope_range_in_body` (which falls back to
+`BodySourceMap::switch_group_ranges` so Java colon-form switch group
+`Expr::Block` nodes stay synthetic in `expr_map_back` while still
+locating local classes declared inside a switch group) and matches
+unmatched `Expr::NewAnonymous` creations via an `O(A + C)` exact-range
+hash-map fast path followed by an `O((A + C) log^2 (A + C))` sorted
+stack sweep with small-to-large `BinaryHeap` merges for strict
+containment so nested anonymous creations never misattribute an inner
+class to an outer one. Plain signatureless Kotlin local and anonymous
+functions block non-local jumps just like functions with explicit
+signatures. `FlowSkeleton::reachable` and
+`FlowSkeleton::reachable_with_potential_exceptions` return
+`Reachable { points, budget_exhausted }`:
 `FlowSkeleton::reachable_using` bounds nested-`finally` state
-exploration with `MAX_REACHABLE_STATES`, drops the context-sensitive
-visited set upon entering the context-free fallback, shares unchanged
-`FlowContext` route slices without cloning, and guards `FlowContext`
-against cyclic duplicate `(clause, route)` re-entry.
+exploration with `MAX_REACHABLE_STATES`, sets `budget_exhausted` and
+drops the context-sensitive visited set upon entering the context-free
+fallback, shares unchanged `FlowContext` route slices without cloning,
+and guards `FlowContext` against cyclic duplicate `(clause, route)`
+re-entry. Callers such as Kotlin capture analysis can inspect
+`budget_exhausted` to avoid reporting speculative diagnostics from
+infeasible context-free `finally` routes.
 
 ### Source Kotlin contracts
 
@@ -183,13 +193,30 @@ a full parse for files that cannot contain a contract.
   order over declared block-body functions, class methods, and property
   getters without descending into local or anonymous classes.
 - Unqualified `contract { ... }` is disqualified whenever shadowed by a
-  local binding, an enclosing class/object/companion object member
-  function, property, or nested type named `contract` (keeping enclosing
-  `object` and `companion object` receivers in scope across non-`inner`
-  intermediate classes while dropping ordinary class instance receivers
-  at non-`inner` boundaries), a top-level function, property, class, or
-  typealias named `contract`, or a single-name import (or alias) binding
-  `contract` to another target over `import kotlin.contracts.*`.
+  local binding or by a 1-arg callable declaration at the
+  pre-resolution `ItemTree` level:
+  - Enclosing class/object/companion methods (keeping enclosing `object`
+    and `companion object` receivers in scope across non-`inner`
+    intermediate classes while dropping ordinary class instance
+    receivers at non-`inner` boundaries) and top-level functions named
+    `contract` shadow only when `receiver_type.is_none()` and their
+    parameters accept one non-primitive argument (`required <= 1`, with
+    at least one parameter or a `vararg` parameter).
+  - Enclosing or top-level properties named `contract` shadow only when
+    `receiver_type.is_none()` and their syntactic `type_ref` is a
+    non-extension 1-arg `TypeRef::Function` (non-callable properties
+    such as `val contract: String` do not shadow).
+  - Enclosing nested or top-level types named `contract` shadow only
+    when a `ClassKind::Class` declares a 1-arg constructor (or a
+    companion `operator fun invoke` accepting 1 arg) or a
+    `ClassKind::Object` declares a 1-arg `operator fun invoke`
+    (interfaces, enums, annotations, and 0-arg classes do not shadow).
+  - Pre-resolution HIR boundary: top-level or member `typealias
+    contract` aliasing a non-primitive, non-function type and explicit
+    single-name or aliased imports binding `contract` to a target other
+    than `kotlin.contracts.contract` conservatively disqualify
+    `import kotlin.contracts.*`, because cross-file target signatures
+    are resolved downstream.
 
 ### Crate layout
 

@@ -14,11 +14,11 @@ use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 use crate::declaration_resolver::TypeScope;
 use crate::item_tree::{Annotation, FileHeader, Item, ItemTree, Modifiers, Name, Visibility};
 
-use super::bytecode::{BytecodeTypeDecl, bytecode_type_param_bound_vars};
+use super::bytecode::BytecodeTypeDecl;
 use super::bytecode_mapping::stub_type_ref_to_def_type_ref;
 use super::item_nav::class_member;
 use super::source::SourceTypeDecl;
-use super::source_supertypes::{push_bound_ids, source_type_param_bound_vars};
+use super::source_supertypes::push_bound_ids;
 use super::{
     BuildMembersToken, DeclKind, DeclProvider, ItemLoc, MemberDecl, SourceLocation, TypeDeclKind,
     TypeParamDecl,
@@ -45,7 +45,7 @@ pub struct MethodTypeParamsDecl {
     /// The function's name, `<init>` for a constructor, and empty when the
     /// location names no function.
     name: SmolStr,
-    type_params: Box<[crate::TypeParam]>,
+    pub(super) type_params: Box<[crate::TypeParam]>,
     /// The classes lexically enclosing the function, innermost first: its
     /// own class, then that class's ancestors. Empty for a top-level
     /// function.
@@ -199,10 +199,6 @@ impl DeclProvider for MethodTypeParamsDecl {
         Arc::from(ids)
     }
 
-    fn type_param_bound_vars(&self, _db: &dyn Db, index: usize) -> Arc<[u16]> {
-        source_type_param_bound_vars(&self.type_params, index)
-    }
-
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
         Arc::from([])
     }
@@ -240,7 +236,7 @@ impl BytecodeMethodTypeParamsDecl {
         self.class.stub.members.get(self.member_index as usize)
     }
 
-    fn stub_type_params(&self) -> &[vlie_stubs::TypeParam] {
+    pub(super) fn stub_type_params(&self) -> &[vlie_stubs::TypeParam] {
         self.member()
             .map_or(&[], |m| m.signature.type_params.as_slice())
     }
@@ -348,10 +344,6 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
             .filter_map(|b| self.class.resolve_type_ref(db, b))
             .collect::<Vec<_>>()
             .into()
-    }
-
-    fn type_param_bound_vars(&self, _db: &dyn Db, index: usize) -> Arc<[u16]> {
-        bytecode_type_param_bound_vars(self.stub_type_params(), index)
     }
 
     fn type_param_requires_identity(&self, _db: &dyn Db, index: usize) -> bool {

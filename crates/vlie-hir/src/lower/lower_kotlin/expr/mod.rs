@@ -15,7 +15,7 @@ use vlie_parser::lexer::kotlin_literal::kotlin_char_value;
 
 use super::super::{
     LoweringCtx, child_node, kt_value_arg_expr, kt_value_arg_name, node_ident_range,
-    node_ident_text, parse_kotlin_int_literal, parse_kotlin_unsigned_literal,
+    node_ident_text, parse_kotlin_int_literal_checked, parse_kotlin_unsigned_literal_checked,
 };
 use super::kind::kt_type_args;
 use crate::{Expr, ExprId, Literal, LiteralKind, Path};
@@ -35,19 +35,30 @@ pub(super) fn lower_kt_literal_expr<'db>(
     ctx: &mut LoweringCtx<'db>,
     node: &SyntaxNode,
 ) -> ExprId<'db> {
+    let mut overflowed = false;
     let kind = node.children_with_tokens().find_map(|it| match it {
         rowan::NodeOrToken::Token(t) => {
             let text = t.text();
             match t.kind() {
                 SyntaxKind::INT_LITERAL | SyntaxKind::BIG_INT_LITERAL => {
-                    Some(LiteralKind::Int(parse_kotlin_int_literal(text)))
+                    let (v, ov) = parse_kotlin_int_literal_checked(text);
+                    overflowed = ov;
+                    Some(LiteralKind::Int(v))
                 }
-                SyntaxKind::LONG_LITERAL => Some(LiteralKind::Long(parse_kotlin_int_literal(text))),
+                SyntaxKind::LONG_LITERAL => {
+                    let (v, ov) = parse_kotlin_int_literal_checked(text);
+                    overflowed = ov;
+                    Some(LiteralKind::Long(v))
+                }
                 SyntaxKind::UINT_LITERAL => {
-                    Some(LiteralKind::UInt(parse_kotlin_unsigned_literal(text)))
+                    let (v, ov) = parse_kotlin_unsigned_literal_checked(text);
+                    overflowed = ov;
+                    Some(LiteralKind::UInt(v))
                 }
                 SyntaxKind::ULONG_LITERAL => {
-                    Some(LiteralKind::ULong(parse_kotlin_unsigned_literal(text)))
+                    let (v, ov) = parse_kotlin_unsigned_literal_checked(text);
+                    overflowed = ov;
+                    Some(LiteralKind::ULong(v))
                 }
                 SyntaxKind::FLOAT_LITERAL => {
                     Some(LiteralKind::Float(float_literal_value(text).unwrap_or(0.0)))
@@ -66,7 +77,11 @@ pub(super) fn lower_kt_literal_expr<'db>(
         _ => None,
     });
     let kind = kind.unwrap_or(LiteralKind::Null);
-    ctx.alloc_expr_with_ptr(Expr::Literal(Literal { kind }), node)
+    let id = ctx.alloc_expr_with_ptr(Expr::Literal(Literal { kind }), node);
+    if overflowed {
+        ctx.overflowing_literals.push(id);
+    }
+    id
 }
 
 pub(super) fn lower_kt_name_expr<'db>(

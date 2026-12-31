@@ -398,32 +398,25 @@ impl<'a, 'db> Evaluator<'a, 'db> {
 
         let bwsm = self.bwsm;
         Some(match &bwsm.body.exprs[expr] {
-            Expr::Literal(literal) => Value(match literal.kind {
-                // One past `Int` is a `Long`. Any negative signed literal value
-                // represents an overflowing `2^63` literal (K00016), which is
-                // non-constant in kotlinc 2.5.0.
-                LiteralKind::Int(v) => {
-                    if v < 0 {
-                        return None;
-                    }
-                    match i32::try_from(v) {
+            Expr::Literal(literal) => {
+                if bwsm.body.overflowing_literals.contains(&expr) {
+                    return None;
+                }
+                Value(match literal.kind {
+                    // One past `Int` is a `Long`.
+                    LiteralKind::Int(v) => match i32::try_from(v) {
                         Ok(v) => Constant::Int(v),
                         Err(_) => Constant::Long(v),
-                    }
-                }
-                LiteralKind::Long(v) => {
-                    if v < 0 {
-                        return None;
-                    }
-                    Constant::Long(v)
-                }
-                LiteralKind::UInt(v) => Constant::Unsigned(match u32::try_from(v) {
-                    Ok(v) => UnsignedConstant::Int(v),
-                    Err(_) => UnsignedConstant::Long(v),
-                }),
-                LiteralKind::ULong(v) => Constant::Unsigned(UnsignedConstant::Long(v)),
-                _ => super::literal(&literal.kind)?,
-            }),
+                    },
+                    LiteralKind::Long(v) => Constant::Long(v),
+                    LiteralKind::UInt(v) => Constant::Unsigned(match u32::try_from(v) {
+                        Ok(v) => UnsignedConstant::Int(v),
+                        Err(_) => UnsignedConstant::Long(v),
+                    }),
+                    LiteralKind::ULong(v) => Constant::Unsigned(UnsignedConstant::Long(v)),
+                    _ => super::literal(&literal.kind)?,
+                })
+            }
             Expr::UnaryOp { expr: operand, op } => {
                 // `-2147483648` is an `Int` (`Int.MIN_VALUE`) in Kotlin, even
                 // though the bare positive magnitude `2147483648` is a `Long`.

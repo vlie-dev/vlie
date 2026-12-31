@@ -492,7 +492,7 @@ fn block_points<'db>(
     tail: Option<ExprId<'db>>,
 ) -> Vec<(FlowPoint<'db>, FlowPoint<'db>)> {
     let declarations = source
-        .and_then(|source| classes.get(&source.source_map.expr_range_in_body(id)))
+        .and_then(|source| classes.get(&source.source_map.block_scope_range_in_body(id)))
         .map_or(&[][..], Vec::as_slice);
     let mut declarations = declarations.iter().peekable();
     let mut points = Vec::new();

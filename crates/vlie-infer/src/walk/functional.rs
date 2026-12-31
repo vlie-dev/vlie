@@ -413,11 +413,11 @@ fn sam_with_receiver_applies<'db>(ctx: &InferenceContext<'db>, base: TypeId<'db>
     while let Some(&class) = visited.get(next) {
         next += 1;
         let decl = ctx.type_decl(class);
-        if decl
-            .class_file_annotations(ctx.db)
-            .iter()
-            .any(|annotation| configured.contains(annotation))
-        {
+        if decl.class_file_annotations(ctx.db).iter().any(|annotation| {
+            configured
+                .iter()
+                .any(|target| super::assign_plugin::binary_annotation_matches(ctx, annotation, target))
+        }) {
             return true;
         }
         let scope_imports = match class.origin(ctx.db) {

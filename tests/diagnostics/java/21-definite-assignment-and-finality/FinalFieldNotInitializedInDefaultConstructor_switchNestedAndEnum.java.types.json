@@ -1,0 +1,23 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"4c2848cdb1c4da20",
+"files":["FinalFieldNotInitializedInDefaultConstructor_switchNestedAndEnum.java"],
+"records":[
+["10:16-19","e",":int"],
+["10:17-18","e",":int"],
+["11:18-19","e",":int"],
+["22:23-26:10","e","a(java.lang.Object)"],
+["22:23-26:10","s","f(;;:void)"],
+["22:23-26:10","x","java.lang.Object"],
+["30:13-32:10","e","a(LocalClassInits.E)"],
+["30:13-32:10","s","f(;;:void)"],
+["30:13-32:10","x","LocalClassInits.E"]
+],
+"known_differences":[
+["30:9-12","e",[],["a(LocalClassInits.E)"],3801,"The compiler and HIR associate a specialized enum constant’s implicit anonymous creation with different written parts of its declaration."],
+["30:13-32:10","e",["a(LocalClassInits.E)"],[],3799,"A written anonymous-class creation or its body association is attributed only on one side; reconcile the actual anonymous type identity and source site."],
+["30:13-32:10","s",["f(;;:void)"],[],3781,"The invocation-selection facts do not contain the attributed executable signature at this written call site."],
+["30:13-32:10","x",["LocalClassInits.E"],[],3776,"javac attributes an expected type at this written conversion context, but Vlie’s opt-in assignment, functional and invocation target facts omit that context."]
+]
+}

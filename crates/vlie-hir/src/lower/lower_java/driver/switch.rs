@@ -328,7 +328,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 label_scopes: std::mem::take(&mut state.pending_label_scopes),
                 keyword: state.first_keyword.take(),
                 pattern_head: None,
-                case_ptr: None,
+                case_range: None,
             });
         }
         state.guards = Vec::with_capacity(state.raw_cases.len());
@@ -374,7 +374,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 label_scopes: std::mem::take(&mut state.pending_label_scopes),
                 keyword: state.first_keyword.take(),
                 pattern_head,
-                case_ptr: Some(ptr_of(case_node)),
+                case_range: Some(case_node.text_range()),
             });
         }
         self.step_switch_colon_phase1(state);
@@ -470,8 +470,14 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 tail: None,
                 label: None,
             },
-            group.case_ptr.clone(),
+            None,
         );
+        if let Some(range) = group.case_range {
+            self.ctx
+                .source_map
+                .switch_group_ranges
+                .insert(body, range);
+        }
         if let Some(keyword) = group.keyword {
             self.ctx.source_map.statement_keywords.insert(body, keyword);
         }

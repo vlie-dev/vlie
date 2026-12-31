@@ -7,7 +7,7 @@ use vlie_common::{DiagnosticKind, FileId};
 use vlie_salsa::TestDb;
 
 use super::super::*;
-use super::{CORRUPT_CLASS, jar_with_class, minimal_class_bytes, set_classpath, set_classpath_jars};
+use super::{CORRUPT_CLASS, jar_with_class, minimal_class_bytes, set_classpath_jars};
 
 #[test]
 fn named_import_empty_kotlin_path() {
@@ -354,5 +354,147 @@ fn kotlin_compiled_java_package_private_import_emits_invisible_reference() {
         "unloadable bytecode class must not emit spurious K04002, got {:?}",
         broken_map.diagnostics
     );
-    let _ = set_classpath;
+}
+
+#[test]
+fn kotlin_compiled_kotlin_internal_and_private_class_imports_respect_metadata_visibility() {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let kt_src = tmp.path().join("Lib.kt");
+    std::fs::write(
+        &kt_src,
+        "package lib\n\
+         internal class InternalClass\n\
+         private class PrivateClass\n",
+    )
+    .unwrap();
+    let lib_jar = tmp.path().join("lib.jar");
+    let kotlinc = match std::process::Command::new("kotlinc")
+        .arg(&kt_src)
+        .arg("-d")
+        .arg(&lib_jar)
+        .status()
+    {
+        Ok(status) => status,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            vlie_common::testing::lacks("kotlinc", false);
+            return;
+        }
+        Err(err) => panic!("failed to run kotlinc: {err}"),
+    };
+    assert!(kotlinc.success(), "kotlinc failed");
+
+    let mut db = TestDb::new();
+    set_classpath_jars(&mut db, &[&lib_jar]);
+    db.add_java("package java.lang; public class Object {}");
+    let (non_friend_internal, non_friend_internal_id) =
+        db.add_kotlin("package app\nimport lib.InternalClass\nclass Use1\n");
+    let (friend_internal, friend_internal_id) =
+        db.add_kotlin("package app\nimport lib.InternalClass\nclass Use2\n");
+    let (cross_pkg_private, cross_pkg_private_id) =
+        db.add_kotlin("package app\nimport lib.PrivateClass\nclass Use3\n");
+    let (same_pkg_private, same_pkg_private_id) =
+        db.add_kotlin("package lib\nimport lib.PrivateClass\nclass Use4\n");
+    let (_, java_cross_id) = db.add_java("package app;\nimport lib.*;\npublic class JUse1 {}\n");
+    let (_, java_same_id) = db.add_java("package lib;\npublic class JUse2 {}\n");
+    db.seal_workspace();
+
+    let comp_id = |module: &str| vlie_salsa::CompilationId {
+        module: module.into(),
+        name: "main".into(),
+    };
+    let archives: Option<Arc<[std::path::PathBuf]>> = Some(Arc::from([lib_jar.clone()]));
+    let compilations = BTreeMap::from([
+        (
+            comp_id(":app"),
+            vlie_salsa::Compilation {
+                archives: archives.clone(),
+                ..Default::default()
+            },
+        ),
+        (
+            comp_id(":friend"),
+            vlie_salsa::Compilation {
+                archives,
+                kotlinc: Some(Arc::new(vlie_salsa::KotlincOptions {
+                    friend_paths: vec![lib_jar.clone()],
+                    ..Default::default()
+                })),
+                ..Default::default()
+            },
+        ),
+    ]);
+    let by_file = BTreeMap::from([
+        (non_friend_internal_id, comp_id(":app")),
+        (friend_internal_id, comp_id(":friend")),
+        (cross_pkg_private_id, comp_id(":app")),
+        (same_pkg_private_id, comp_id(":app")),
+        (java_cross_id, comp_id(":app")),
+        (java_same_id, comp_id(":app")),
+    ]);
+    let table = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+    vlie_salsa::Db::set_file_compilations(db.db_mut(), table);
+
+    let non_friend_map = file_import_map(db.db(), non_friend_internal);
+    assert!(
+        non_friend_map.diagnostics.iter().any(|d| {
+            d.kind == DiagnosticKind::KInvisibleReference
+                && d.args.get(1).is_some_and(|w| w.as_str() == "internal")
+        }),
+        "non-friend import of compiled Kotlin internal class must emit K04002, got {:?}",
+        non_friend_map.diagnostics
+    );
+
+    let friend_map = file_import_map(db.db(), friend_internal);
+    assert!(
+        friend_map.diagnostics.is_empty(),
+        "friend import of compiled Kotlin internal class must be clean, got {:?}",
+        friend_map.diagnostics
+    );
+
+    let cross_private_map = file_import_map(db.db(), cross_pkg_private);
+    assert!(
+        cross_private_map.diagnostics.iter().any(|d| {
+            d.kind == DiagnosticKind::KInvisibleReference
+                && d.args.get(1).is_some_and(|w| w.as_str() == "private")
+        }),
+        "cross-package import of compiled Kotlin top-level private class must emit K04002, got {:?}",
+        cross_private_map.diagnostics
+    );
+
+    let same_private_map = file_import_map(db.db(), same_pkg_private);
+    assert!(
+        same_private_map.diagnostics.iter().any(|d| {
+            d.kind == DiagnosticKind::KInvisibleReference
+                && d.args.get(1).is_some_and(|w| w.as_str() == "private")
+        }),
+        "same-package import of compiled Kotlin top-level private class must emit K04002, got {:?}",
+        same_private_map.diagnostics
+    );
+
+    // Java on-demand/module imports keep `SourceView::Jvm` for bytecode types:
+    // compiled Kotlin `internal` is JVM `public`, and top-level `private` is
+    // JVM package-private.
+    let java_cross_view = vlie_def::ClassViewKey::of_file(db.db(), java_cross_id);
+    let java_same_view = vlie_def::ClassViewKey::of_file(db.db(), java_same_id);
+    let internal_tid =
+        vlie_def::resolve_type_id_in_view(db.db(), java_cross_view, "lib", "InternalClass")
+            .expect("lib.InternalClass on classpath");
+    let private_tid =
+        vlie_def::resolve_type_id_in_view(db.db(), java_cross_view, "lib", "PrivateClass")
+            .expect("lib.PrivateClass on classpath");
+    assert!(
+        crate::type_imports::is_java_importable_type(db.db(), java_cross_view, internal_tid, "app"),
+        "Java star import must still see compiled Kotlin internal class as JVM public"
+    );
+    assert!(
+        !crate::type_imports::is_java_importable_type(db.db(), java_cross_view, private_tid, "app"),
+        "cross-package Java star import must not see compiled Kotlin top-level private class"
+    );
+    assert!(
+        crate::type_imports::is_java_importable_type(db.db(), java_same_view, private_tid, "lib"),
+        "same-package Java star import must see compiled Kotlin top-level private class as JVM package-private"
+    );
 }
