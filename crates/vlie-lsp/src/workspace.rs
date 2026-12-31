@@ -246,18 +246,18 @@ fn is_user_config(path: &Path) -> bool {
 
 /// Bring source files in line with disk using the same admission and decoding
 /// rules as the native watcher (REQ-1085, REQ-1089, REQ-1090).
-fn sync_sources(state: &mut ServerState, events: Vec<RawFileEvent>) {
+fn sync_sources(state: &mut ServerState, events: &[RawFileEvent]) {
     let mut validated = state
         .workspace
         .vfs
-        .validate_disk_events(&events, |_| FileDurability::Medium);
+        .validate_disk_events(events, |_| FileDurability::Medium);
     // The scan may have changed compilation membership between the original
     // event and this reread, even if the VFS already contains the disk text.
     let mut reported: rustc_hash::FxHashSet<_> =
         validated.changes.iter().map(|change| change.file).collect();
     let unread: rustc_hash::FxHashSet<_> = validated.unread.iter().collect();
     let reader = state.workspace.vfs.disk_reader();
-    for event in &events {
+    for event in events {
         let Some(file) = state.workspace.vfs.lookup(&event.path) else {
             continue;
         };
@@ -340,7 +340,7 @@ fn sync_sources(state: &mut ServerState, events: Vec<RawFileEvent>) {
 pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind) {
     sync_sources(
         state,
-        vec![RawFileEvent {
+        &[RawFileEvent {
             path: path.to_path_buf(),
             kind,
         }],
@@ -355,7 +355,7 @@ pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind
 pub(crate) fn resync_after_indexing(state: &mut ServerState) {
     let mut paths: Vec<PathBuf> = state.workspace.synced_while_indexing.drain().collect();
     paths.sort();
-    let events = paths
+    let events: Vec<_> = paths
         .into_iter()
         .filter(|path| crate::disk_sync::is_source(path))
         .map(|path| {
@@ -368,7 +368,7 @@ pub(crate) fn resync_after_indexing(state: &mut ServerState) {
             RawFileEvent { path, kind }
         })
         .collect();
-    sync_sources(state, events);
+    sync_sources(state, &events);
 }
 
 fn path_of(uri: &Uri) -> Option<PathBuf> {
@@ -551,11 +551,12 @@ mod tests {
         let root = dir.path();
         let mut state = ServerState::for_test();
         state.workspace.vfs = Vfs::new().with_max_file_size(32);
-        vlie_workspace::bootstrap_workspace(
+        let report = vlie_workspace::bootstrap_workspace(
             &mut state.workspace.db,
             &mut state.workspace.vfs,
             root,
         );
+        state.workspace.layout = report.layout;
         std::fs::create_dir(root.join(".git")).unwrap();
         let paths = [
             root.join("Big.java"),
@@ -569,16 +570,32 @@ mod tests {
         for path in &paths[2..] {
             std::fs::write(path, "class Hidden {}").unwrap();
         }
+        let admitted = [
+            (root.join("Admitted.java"), "class Admitted {}"),
+            (root.join("AdmittedKt.kt"), "class AdmittedKt"),
+        ];
+        for (path, text) in &admitted {
+            std::fs::write(path, text).unwrap();
+        }
         state
             .workspace
             .synced_while_indexing
             .extend(paths.iter().cloned());
+        state
+            .workspace
+            .synced_while_indexing
+            .extend(admitted.iter().map(|(path, _)| path.clone()));
         resync_after_indexing(&mut state);
         for path in &paths {
             assert!(
                 state.workspace.vfs.lookup(path).is_none(),
                 "oversized or excluded file {path:?} was interned"
             );
+        }
+        for (path, text) in &admitted {
+            let file = state.workspace.vfs.lookup(path).unwrap();
+            let source = state.workspace.db.lookup_file(file).unwrap();
+            assert_eq!(source.content(&state.workspace.db).as_ref(), *text);
         }
     }
 

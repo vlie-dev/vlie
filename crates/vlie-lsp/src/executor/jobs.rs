@@ -265,6 +265,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
 
 /// Requests use their own cancellation; notifications also belong to a
 /// generation of the active watcher.
+#[derive(Clone, Copy)]
 enum DiskKind {
     Request,
     Notification,

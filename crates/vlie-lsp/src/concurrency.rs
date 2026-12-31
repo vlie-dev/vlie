@@ -189,7 +189,7 @@ where
             match serde_json::from_value::<CancelParams>(notification.params) {
                 Ok(params) => self.ongoing.cancel(&params.id),
                 Err(error) => {
-                    tracing::warn!(%error, "ignored malformed $/cancelRequest; supply a request ID")
+                    tracing::warn!(%error, "ignored malformed $/cancelRequest; supply a request ID");
                 }
             }
             return ControlFlow::Continue(());
