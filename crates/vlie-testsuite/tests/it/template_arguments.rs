@@ -13,11 +13,6 @@
 //! modifier or a connective that a template displays, or the detail of a
 //! failure that a dynamic template forwards.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code: a failed unwrap fails the test"
-)]
-
 use std::collections::BTreeSet;
 
 use crate::sources;
