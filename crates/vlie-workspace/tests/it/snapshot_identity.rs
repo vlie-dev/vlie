@@ -32,19 +32,19 @@ fn git(dir: &Path, args: &[&str]) {
         ])
         .args(args)
         .status()
-        .unwrap();
+        .expect("spawn git");
     assert!(status.success(), "git {args:?} failed: {status}");
 }
 
 fn setup_worktrees(tmp: &Path, file_count: usize, siblings: &[&str]) -> (PathBuf, Vec<PathBuf>) {
     let base_dir = tmp.join("base");
-    fs::create_dir_all(base_dir.join("src/main/java/p")).unwrap();
+    fs::create_dir_all(base_dir.join("src/main/java/p")).expect("create source directory");
     for i in 0..file_count {
         fs::write(
             base_dir.join(format!("src/main/java/p/C{i}.java")),
             format!("package p;\npublic class C{i} {{ int v = {i}; }}\n"),
         )
-        .unwrap();
+        .expect("write java fixture");
     }
     git(&base_dir, &["init", "-q"]);
     git(&base_dir, &["add", "-A"]);
@@ -55,7 +55,13 @@ fn setup_worktrees(tmp: &Path, file_count: usize, siblings: &[&str]) -> (PathBuf
         let dir = tmp.join(name);
         git(
             &base_dir,
-            &["worktree", "add", "-q", "--detach", dir.to_str().unwrap()],
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                dir.to_str().expect("utf-8 worktree path"),
+            ],
         );
         sibling_dirs.push(dir);
     }
