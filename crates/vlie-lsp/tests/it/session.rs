@@ -1015,14 +1015,27 @@ async fn kotlin_structure_requests_answer_an_open_document() {
 #[tokio::test]
 async fn folding_ranges_honor_the_clients_limit() {
     for (name, text) in [
-        ("A.java", "class A {\n void f() {\n  int x = 1;\n }\n}\n"),
-        ("A.kt", "class A {\n fun f() {\n  val x = 1\n }\n}\n"),
+        ("A.java", "/* comment\n continues */\nimport java.util.List;\nimport java.util.Map;\nclass A {\n void f() {\n  int x = 1;\n }\n}\n"),
+        ("A.kt", "/* comment\n continues */\nimport kotlin.collections.List\nimport kotlin.collections.Map\nclass A {\n fun f() {\n  val x = 1\n }\n}\n"),
     ] {
-        for limit in [0, 1, 2] {
-            let caps = json!({"textDocument": {"foldingRange": {
-                "rangeLimit": limit, "lineFoldingOnly": true
-            }}});
+        for limit in [0, 1, 2, 4] {
+            let refresh = limit == 4;
+            let caps = json!({
+                "textDocument": {"foldingRange": {
+                    "rangeLimit": limit, "lineFoldingOnly": true,
+                    "foldingRangeKind": {"valueSet": ["region"]}
+                }},
+                "workspace": {
+                    "foldingRange": {"refreshSupport": refresh},
+                    "inlineValue": {"refreshSupport": true}
+                }
+            });
             let (mut client, _workspace, uris) = session_on(&[(name, text)], caps).await;
+            client.server_request(MARKER).await;
+            if refresh {
+                let request = client.server_request("workspace/foldingRange/refresh").await;
+                assert!(request["params"].is_null(), "{request}");
+            }
             let response = client.request(
                 2, "textDocument/foldingRange",
                 json!({"textDocument": {"uri": uris[0]}})
@@ -1030,6 +1043,12 @@ async fn folding_ranges_honor_the_clients_limit() {
             let folds = response["result"].as_array().unwrap();
             assert_eq!(folds.len(), limit, "{response}");
             assert!(folds.iter().all(|fold| fold.get("startCharacter").is_none()));
+            let kinds: Vec<_> = folds.iter().map(|fold| fold["kind"].as_str()).collect();
+            assert_eq!(kinds, [Some("comment"), Some("imports"), None, None][..limit]);
+            if !refresh {
+                assert!(client.skipped.iter().all(|message| message["method"] != "workspace/foldingRange/refresh"));
+            }
+            finish_session(&mut client, 3).await;
         }
     }
 }
@@ -9046,6 +9065,7 @@ async fn navigation_counts_columns_in_the_negotiated_encoding() {
             let highlighted = client
                 .request(4, "textDocument/documentHighlight", at(uses[1]))
                 .await;
+            assert!(highlighted["result"].as_array().unwrap().iter().all(|highlight| highlight["kind"] == 1));
             let mut marked: Vec<Value> = highlighted["result"]
                 .as_array()
                 .unwrap_or_else(|| panic!("{encoding}: {highlighted}"))
@@ -10541,12 +10561,13 @@ async fn navigation_link_capabilities_are_independent() {
 #[tokio::test]
 async fn structural_ranges_obey_selection_and_linked_editing_contracts() {
     for (name, source, label, call) in [
-        ("A.java", "class A {\n  void f() {\n    outer: for (;;) { if (true) break outer; continue outer; }\n  }\n}\n", "outer:", "break outer"),
-        ("A.kt", "class A {\n  fun f() {\n    outer@ while (true) { if (true) break@outer; continue@outer }\n  }\n}\n", "outer@", "break@outer"),
+        ("A.java", "@Deprecated class A {\n  void f() {\n    outer: for (;;) { if (true) break outer; continue outer; }\n  }\n}\n", "outer:", "break outer"),
+        ("A.kt", "@Deprecated(\"old\") class A {\n  fun f() {\n    outer@ while (true) { if (true) break@outer; continue@outer }\n  }\n}\n", "outer@", "break@outer"),
     ] {
         for hierarchical in [false, true] {
             let caps = json!({"textDocument": {"documentSymbol": {
-                "hierarchicalDocumentSymbolSupport": hierarchical
+                "hierarchicalDocumentSymbolSupport": hierarchical,
+                "tagSupport": {"valueSet": if hierarchical { vec![1] } else { vec![] }}
             }, "foldingRange": {"lineFoldingOnly": hierarchical}}});
             let (mut client, _workspace, uris) = session_on(&[(name, source)], caps).await;
             let doc = json!({"uri": uris[0]});
@@ -10577,6 +10598,9 @@ async fn structural_ranges_obey_selection_and_linked_editing_contracts() {
             assert_eq!(class["name"], "A");
             assert_eq!(class["kind"], 5);
             if hierarchical {
+                assert_eq!(class["tags"], json!([1]));
+                assert!(class.get("deprecated").is_none());
+                assert!(class.get("detail").is_none());
                 assert_range_contains(&class["range"], &class["selectionRange"]);
                 assert_eq!(wire_ascii_text(source, &class["selectionRange"]), "A");
                 let member = &class["children"][0];
@@ -10584,6 +10608,8 @@ async fn structural_ranges_obey_selection_and_linked_editing_contracts() {
                 assert_range_contains(&class["range"], &member["range"]);
                 assert_range_contains(&member["range"], &member["selectionRange"]);
             } else {
+                assert_eq!(class["deprecated"], true);
+                assert!(class.get("tags").is_none());
                 assert_eq!(class["location"]["uri"], uris[0]);
                 assert_eq!(symbols["result"][1]["containerName"], "A");
                 assert!(class.get("children").is_none());
@@ -10692,8 +10718,8 @@ async fn semantic_token_vocabulary_and_coordinates_match_registration() {
 #[tokio::test]
 async fn hierarchy_and_moniker_fields_resolve_across_documents() {
     for files in [
-        [("Base.java", "public class Base { public void run() {} }\n"), ("Child.java", "class Child extends Base { void go() { run(); } }\n")],
-        [("Base.kt", "open class Base { fun run() {} }\n"), ("Child.kt", "class Child : Base() { fun go() { run() } }\n")],
+        [("Base.java", "package p;\npublic class Base { public void run() {} }\n"), ("Child.java", "package p;\nclass Child extends Base { void go() { run(); } }\n")],
+        [("Base.kt", "package p\nopen class Base { fun run() {} }\n"), ("Child.kt", "package p\nclass Child : Base() { fun go() { run() } }\n")],
     ] {
         let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
         let at = |file: usize, needle: &str| json!({"textDocument": {"uri": uris[file]}, "position": position(files[file].1, needle)});
@@ -10706,6 +10732,7 @@ async fn hierarchy_and_moniker_fields_resolve_across_documents() {
             assert!(item["data"].is_object());
             assert_eq!(item["data"]["uri"], uris[file]);
             assert!(item.get("tags").is_none());
+            assert_eq!(item["detail"], if kind == 5 { "p" } else if file == 0 { "p.Base" } else { "p.Child" });
         };
         let base = client.request(2, "textDocument/prepareTypeHierarchy", at(0, "Base")).await;
         let base = &base["result"][0];
@@ -10737,7 +10764,7 @@ async fn hierarchy_and_moniker_fields_resolve_across_documents() {
         for (id, (file, kind)) in [(0, "export"), (1, "import")].into_iter().enumerate() {
             let (response, partial) = client.streamed(9 + id as i64, "textDocument/moniker", at(file, "Base")).await;
             assert!(partial.is_empty());
-            assert_eq!(response["result"], json!([{"scheme":"jvm", "identifier":"Base", "unique":"scheme", "kind": kind}]), "{response}");
+            assert_eq!(response["result"], json!([{"scheme":"jvm", "identifier":"p/Base", "unique":"scheme", "kind": kind}]), "{response}");
         }
         finish_session(&mut client, 11).await;
     }
@@ -10816,7 +10843,7 @@ async fn hover_and_signature_help_wire_forms_follow_capabilities() {
 async fn completion_items_follow_kind_deprecation_and_markup_capabilities() {
     for (name, source) in [
         ("A.java", "class A { /** Old method. */ @Deprecated int oldMethod() { return 0; } void f() { this.oldM } }\n"),
-        ("A.kt", "class A { /** Old method. */ @Deprecated(\"old\") fun oldMethod() = 0\n fun f() { this.oldM } }\n"),
+        ("A.kt", "class A { /** Old method. */ @Deprecated(\"old\") fun oldMethod(): Int = 0\n fun f() { this.oldM } }\n"),
     ] {
         for (tags, deprecated, format) in [(true, true, "markdown"), (false, true, "plaintext"), (false, false, "plaintext")] {
             let caps = json!({"textDocument": {"completion": {
@@ -10835,6 +10862,7 @@ async fn completion_items_follow_kind_deprecation_and_markup_capabilities() {
                 .find(|item| item["label"] == "oldMethod").unwrap_or_else(|| panic!("{result}"));
             assert!(matches!(item["kind"].as_u64(), Some(1 | 6)), "{item}");
             assert_eq!(item["filterText"], "oldMethod");
+            assert_eq!(item["detail"], if name.ends_with(".java") { "int ()" } else { "(): Int" });
             assert!(item["sortText"].is_string());
             assert_eq!(item["insertTextFormat"], 1);
             assert!(item["data"].is_object());
@@ -10918,7 +10946,17 @@ async fn inlay_hint_resolve_property_sets_are_independent() {
             malformed["label"].as_array_mut().unwrap().pop();
             let result = client.request(4, "inlayHint/resolve", malformed.clone()).await;
             assert_eq!(result["result"], malformed);
-            finish_session(&mut client, 5).await;
+            let at = &typed["position"];
+            let narrow = client.request(5, "textDocument/inlayHint", json!({
+                "textDocument": {"uri": uris[0]}, "range": {"start": at, "end": at}
+            })).await;
+            assert_eq!(narrow["result"], json!([typed]), "{narrow}");
+            let eof = json!({"line": files[0].1.lines().count(), "character": 0});
+            let empty = client.request(6, "textDocument/inlayHint", json!({
+                "textDocument": {"uri": uris[0]}, "range": {"start": eof, "end": eof}
+            })).await;
+            assert_eq!(empty["result"], json!([]), "{empty}");
+            finish_session(&mut client, 7).await;
         }
     }
 }
@@ -10997,4 +11035,62 @@ fn assert_semantic_delta(old: &Value, delta: &Value, current: &Value) {
         data.splice(start..start + count, inserted);
     }
     assert_eq!(data, *current["data"].as_array().unwrap());
+}
+
+/// The only semantic token encoding specified in LSP 3.18 is relative.
+/// A legacy client without the capability keeps the provider, but an
+/// explicit list without relative cannot use any of the three requests.
+#[tokio::test]
+async fn semantic_tokens_require_a_mutually_supported_format() {
+    for (name, language) in [("A.java", "java"), ("A.kt", "kotlin")] {
+        let source = "class A {}\n";
+        for (formats, supported) in [
+            (None, true),
+            (Some(json!([])), false),
+            (Some(json!(["future"])), false),
+            (Some(json!(["future", "relative"])), true),
+        ] {
+            let workspace = tempfile::tempdir().unwrap();
+            let path = workspace.path().join(name);
+            std::fs::write(&path, source).unwrap();
+            let root = vlie_lsp::uri::from_path(workspace.path()).0;
+            let uri = vlie_lsp::uri::from_path(&path).0;
+            let (mut client, _server) = start();
+            let mut capabilities = json!({"workspace": {
+                "semanticTokens": {"refreshSupport": true},
+                "inlineValue": {"refreshSupport": true}
+            }});
+            if let Some(formats) = formats {
+                capabilities["textDocument"] = json!({"semanticTokens": {
+                    "formats": formats, "requests": {"full": {"delta": true}, "range": true},
+                    "tokenTypes": ["class"], "tokenModifiers": []
+                }});
+            }
+            let initialized = client.request(1, "initialize", json!({"processId": null, "rootUri": root, "capabilities": capabilities})).await;
+            assert!(initialized.get("error").is_none(), "{initialized}");
+            let provider = initialized["result"]["capabilities"].get("semanticTokensProvider");
+            client.notify("initialized", json!({})).await;
+            client.notify("textDocument/didOpen", json!({"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": source}})).await;
+            client.server_request(MARKER).await;
+            let doc = json!({"uri": uri});
+            let full = client.request(2, "textDocument/semanticTokens/full", json!({"textDocument": doc})).await;
+            let previous = full["result"]["resultId"].as_str().unwrap_or("absent");
+            let delta = client.request(3, "textDocument/semanticTokens/full/delta", json!({"textDocument": doc, "previousResultId": previous})).await;
+            let range = client.request(4, "textDocument/semanticTokens/range", json!({"textDocument": doc, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 10}}})).await;
+            // Collect the advertised and executed contract together: a server
+            // skipping only registration would still fail the method checks.
+            let expected_error = (!supported).then(|| json!(-32803)).unwrap_or(Value::Null);
+            assert_eq!(json!([provider.is_some(), full["error"]["code"], delta["error"]["code"], range["error"]["code"]]),
+                json!([supported, expected_error, expected_error, expected_error]), "{name}: {capabilities}: {full} {delta} {range}");
+            if supported {
+                assert!(full["result"]["data"].is_array());
+                assert!(delta["result"]["edits"].is_array() || delta["result"]["data"].is_array());
+                assert!(range["result"]["data"].is_array());
+                client.server_request("workspace/semanticTokens/refresh").await;
+            } else {
+                assert!(client.skipped.iter().all(|message| message["method"] != "workspace/semanticTokens/refresh"));
+            }
+            finish_session(&mut client, 5).await;
+        }
+    }
 }

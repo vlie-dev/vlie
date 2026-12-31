@@ -505,8 +505,12 @@ share one progress token.
 
 1. The source scan discovers all roots and reports `Indexing: N/M files`
    as the integer percentage changes, clamped to 0–100 even for large file
-   counts (`REQ-8808`). The first installed
-   open buffer enables `OpenFilesParsed` and announces the level. If no
+   counts (`REQ-8808`). Shared sibling attachment discovers one folder
+   at a time. Its message includes the current folder's file counts and
+   ordinal, while the overall percentage includes the completed
+   folders and the fraction of the current folder. It therefore never
+   decreases when another folder starts. The first installed open
+   buffer enables `OpenFilesParsed` and announces the level. If no
    file is open, the main loop advances through this level when it
    receives the scan.
 2. The main loop applies each workspace scan, loads the folder's LMDB
@@ -560,7 +564,11 @@ registration for a feature receive `Lexical` capabilities at
 `initialize` and higher-level capabilities via
 `client/registerCapability` when `registration::level_reached` runs
 (`REQ-1303`); static clients receive all implemented capabilities in
-`initialize` (`REQ-8807`).
+`initialize` (`REQ-8807`). A client explicitly listing semantic token
+formats without `relative` receives no semantic-token provider or
+registration, and its semantic-token requests are refused. A client
+omitting the semantic-token capability receives the legacy relative
+provider.
 
 | Level             | Capabilities declared in `registration::features`                                                                                                                                                     |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -712,4 +712,46 @@ mod wire_tests {
         assert_eq!(warning["params"]["type"], 2);
         assert!(warning["params"]["message"].as_str().unwrap().contains("didn't show a document"));
     }
+
+    #[tokio::test]
+    async fn review_set_trace_updates_message_and_verbose_delivery() {
+        use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+        use serde_json::Value;
+
+        enum TraceProbe {}
+        impl Request for TraceProbe {
+            type Params = Value;
+            type Result = Value;
+            const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/traceProbe");
+            const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+        }
+        let mut wire = Wire::serve(|router| {
+            router.request::<TraceProbe, _>(|state, _| {
+                trace(state, "trace probe", || "verbose detail".to_owned());
+                log_debug(state, "debug probe");
+                log_info(&state.client, "trace barrier");
+                std::future::ready(Ok(Value::Null))
+            });
+        });
+        wire.initialize().await;
+        for (index, level) in ["off", "messages", "verbose", "off"].into_iter().enumerate() {
+            wire.notify("$/setTrace", json!({"value": level})).await;
+            let id = (index as i64) + 1;
+            wire.send_request(id, "test/traceProbe", Value::Null).await;
+            wire.until(|message| message["method"] == "window/logMessage" && message["params"]["message"] == "trace barrier").await;
+            assert_eq!(wire.response(id).await["result"], Value::Null);
+            let trace = wire.seen().iter().find(|message| message["method"] == "$/logTrace" && message["params"]["message"] == "trace probe");
+            let debug = wire.seen().iter().find(|message| message["method"] == "window/logMessage" && message["params"]["message"] == "debug probe");
+            assert_eq!(trace.is_some(), level != "off");
+            assert_eq!(debug.is_some(), level != "off");
+            if let Some(trace) = trace {
+                assert_eq!(trace["params"].get("verbose"), (level == "verbose").then_some(&json!("verbose detail")));
+            }
+            if let Some(debug) = debug {
+                assert_eq!(debug["params"]["type"], 5);
+            }
+            wire.forget_seen();
+        }
+    }
+
 }
