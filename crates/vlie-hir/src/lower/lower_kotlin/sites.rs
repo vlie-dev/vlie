@@ -15,6 +15,7 @@ use crate::IMPLICIT_PARAMETER;
 use crate::KotlinSites;
 use crate::LocalClassScope;
 use crate::ParameterlessLambda;
+use crate::lower::ancestors_in_body;
 use crate::{Body, BodySourceMap, Expr, ExprId, InnerClass};
 
 /// The Kotlin sites of `body`, read from `root`, the syntax tree of its file.
@@ -130,7 +131,7 @@ pub(crate) fn record<'db>(
             continue;
         }
         if let Some(block) = ptr.node_in_file(root, body_base).and_then(|node| {
-            node.ancestors().skip(1).find(|parent| {
+            ancestors_in_body(&node, body_base).skip(1).find(|parent| {
                 matches!(
                     parent.kind(),
                     SyntaxKind::KT_BLOCK | SyntaxKind::KT_LAMBDA_EXPR

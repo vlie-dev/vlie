@@ -22,6 +22,8 @@ use crate::{
     SafeVarargsParameter, SwitchCaseSite,
 };
 
+use crate::lower::ancestors_in_body;
+
 use self::invocation::{record_invocation, record_type_arguments};
 
 /// The Java sites of `body`, read from `root`, the syntax tree of its file.
@@ -472,8 +474,7 @@ fn local_header_start<'db>(
     };
     // A declaration lies within its block, so the walk stops there rather
     // than read the children of every statement's block per local.
-    covering
-        .ancestors()
+    ancestors_in_body(&covering, body_base)
         .take_while(|a| a.kind() != SyntaxKind::BLOCK)
         .find_map(|decl| {
             decl.children()
@@ -801,8 +802,7 @@ fn local_class(
     // group's statements don't see it.
     Some(LocalClassSite {
         declared: node.text_range(),
-        block: node
-            .ancestors()
+        block: ancestors_in_body(&node, body_base)
             .skip(1)
             .find(|a| matches!(a.kind(), SyntaxKind::BLOCK | SyntaxKind::SWITCH_CASE))
             .map(|b| b.text_range()),

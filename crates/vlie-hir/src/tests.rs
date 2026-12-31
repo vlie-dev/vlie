@@ -1702,3 +1702,72 @@ fn script_statement_body_maps_expressions_without_relowering_declarations() {
     );
     assert_eq!(file_functions(db.db(), file).len(), 1);
 }
+
+/// The expression body of a member of a class declared in a body has no
+/// block of its own, so a `when` subject in it records none: the blocks and
+/// lambdas around the class belong to other bodies.
+#[test]
+fn kotlin_sites_record_no_outer_block_for_a_when_subject_in_an_expression_body() {
+    let member = "fun r(v: Int) = when (val x = v) { 1 -> x else -> 0 }";
+    for (source, class) in [
+        (
+            format!("fun f() {{ val o = object {{ {member} }} }}"),
+            InnerClass::Anonymous(0),
+        ),
+        (
+            format!("fun f() {{ class L {{ {member} }} }}"),
+            InnerClass::Local(0),
+        ),
+        (
+            format!("fun f() {{ a {{ object {{ {member} }} }} }}"),
+            InnerClass::Anonymous(0),
+        ),
+    ] {
+        let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(&source);
+        db.seal_workspace();
+        let outer = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+        let func = outer.child(
+            db.db(),
+            InnerStep {
+                class,
+                member: InnerMember::Method(0),
+            },
+        );
+        let bwsm = function_body(db.db(), func);
+        let (subject, _) = bwsm
+            .body
+            .bindings
+            .iter()
+            .find(|(_, binding)| binding.name == "x")
+            .expect("the subject of the `when`");
+        let sites = body_sites(db.db(), func);
+        assert_eq!(
+            sites.kotlin().local_declaration_block_in_body(subject),
+            None,
+            "{source}"
+        );
+    }
+}
+
+/// The sites of a body are relative to it, so text added before it leaves
+/// them equal.
+#[test]
+fn kotlin_sites_of_an_expression_body_ignore_text_before_the_body() {
+    let member = "object { fun r(v: Int) = when (val x = v) { 1 -> x else -> 0 } }";
+    let shorter = format!("fun f() {{ val o = {member} }}");
+    let longer = format!("// a comment\nfun f() {{ val before = 1\n    val o = {member} }}");
+    let lower = |source: &str| {
+        let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+        db.seal_workspace();
+        let outer = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+        let func = outer.child(
+            db.db(),
+            InnerStep {
+                class: InnerClass::Anonymous(0),
+                member: InnerMember::Method(0),
+            },
+        );
+        format!("{:?}", body_sites(db.db(), func).kotlin())
+    };
+    assert_eq!(lower(&shorter), lower(&longer));
+}
