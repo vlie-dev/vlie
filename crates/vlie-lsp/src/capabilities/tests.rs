@@ -242,7 +242,7 @@ fn resolved_actions_filter_diagnostics_and_preference_like_offered_actions() {
     let offered = filtered(
         Some(capabilities.clone()),
         "textDocument/codeAction",
-        json!([action.clone()]),
+        json!([action]),
     );
     let resolved = filtered(Some(capabilities), "codeAction/resolve", action);
     assert_eq!(resolved, offered[0]);
@@ -386,13 +386,13 @@ fn preferred_plaintext_markup_removes_commonmark_syntax() {
     let hover = filtered(
         Some(caps.clone()),
         "textDocument/hover",
-        json!({"contents": markup.clone()}),
+        json!({"contents": markup}),
     );
     assert_eq!(hover["contents"], expected);
     let item = filtered(
         Some(caps.clone()),
         "completionItem/resolve",
-        json!({"documentation": markup.clone()}),
+        json!({"documentation": markup}),
     );
     assert_eq!(item["documentation"], expected);
     let help = filtered(

@@ -217,7 +217,7 @@ mod tests {
     use gen_lsp_types::{InitializeRequest, ShutdownRequest};
     use serde_json::{Value, json};
 
-    fn request(method: &str, params: Value) -> AnyRequest {
+    fn request(method: &str, params: &Value) -> AnyRequest {
         serde_json::from_value(json!({"id": 1, "method": method, "params": params})).unwrap()
     }
 
@@ -277,29 +277,29 @@ mod tests {
         let exit = ExitStatus::default();
         let mut lifecycle = LifecycleLayer::new(exit.clone()).layer(router);
         let error = lifecycle
-            .call(request("initialize", json!({})))
+            .call(request("initialize", &json!({})))
             .await
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::INVALID_PARAMS);
         let error = lifecycle
-            .call(request("shutdown", Value::Null))
+            .call(request("shutdown", &Value::Null))
             .await
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::SERVER_NOT_INITIALIZED);
         let error = lifecycle
             .call(request(
                 "initialize",
-                json!({"processId": -1, "rootUri": null, "capabilities": {}}),
+                &json!({"processId": -1, "rootUri": null, "capabilities": {}}),
             ))
             .await
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::INVALID_PARAMS);
         let initialize = lifecycle.call(request(
             "initialize",
-            json!({"processId": null, "rootUri": null, "capabilities": {}}),
+            &json!({"processId": null, "rootUri": null, "capabilities": {}}),
         ));
         let error = lifecycle
-            .call(request("shutdown", Value::Null))
+            .call(request("shutdown", &Value::Null))
             .await
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::SERVER_NOT_INITIALIZED);
@@ -309,13 +309,13 @@ mod tests {
                 .unwrap();
         assert!(lifecycle.notify(malformed_exit).is_continue());
         let error = lifecycle
-            .call(request("shutdown", json!({"unexpected": true})))
+            .call(request("shutdown", &json!({"unexpected": true})))
             .await
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::INVALID_PARAMS);
         assert_eq!(exit.code(), 1);
         lifecycle
-            .call(request("shutdown", Value::Null))
+            .call(request("shutdown", &Value::Null))
             .await
             .unwrap();
         assert_eq!(exit.code(), 0);

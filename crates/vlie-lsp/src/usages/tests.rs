@@ -152,7 +152,7 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
         })).unwrap();
         state.did_open(open);
         std::fs::remove_file(&b).unwrap();
-        crate::disk_sync::sync_paths(&mut state, [(b.clone(), ChangeKind::Deleted)]);
+        crate::disk_sync::sync_paths(&mut state, [(b, ChangeKind::Deleted)]);
         assert_order(&state, &[c_id, b_id]);
         let close: DidCloseTextDocumentParams = serde_json::from_value(json!({
             "textDocument": {"uri": uri}

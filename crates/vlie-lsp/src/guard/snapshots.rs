@@ -212,7 +212,9 @@ mod tests {
         assert_eq!(guard.unclaimed.len(), 1);
         assert!(guard.unclaimed.capacity() <= 64);
         assert_eq!(guard.purge_at, MAX_OUTSTANDING_SNAPSHOTS);
+        assert_eq!(db.outstanding_snapshots(), 1);
         drop(queued);
+        assert_eq!(db.outstanding_snapshots(), 0);
     }
 
     #[test]
