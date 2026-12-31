@@ -2,7 +2,7 @@
 id: SPC-0264
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-31
 states:
   [
     REQ-8796,
@@ -153,12 +153,13 @@ progress from a lost daemon connection before replaying the editor state
   also run during subscriber delivery.
 - **Trace forwarding (`logging.rs::ClientLog`, `REQ-9956`)**: Every
   other tracing event admitted by the filter — except targets starting
-  with `async_lsp`, which would infinitely re-log `$/logTrace` itself,
-  and the daemon's — is forwarded to the session it belongs to when that
-  session's `SharedTrace` is `Messages` or `Verbose`. Logs forward to
-  `$/logTrace` rather than `window/logMessage` because debug logs would
-  bury `REQ-9822` recovered-failure messages and could not be silenced
-  by the client's trace level. A thread-local `SENDING` guard prevents
+  with `async_lsp` or `vlie_lsp::wire`, which carry each message and
+  would infinitely re-log `$/logTrace` itself, and the daemon's — is
+  forwarded to the session it belongs to when that session's
+  `SharedTrace` is `Messages` or `Verbose`. Logs forward to `$/logTrace`
+  rather than `window/logMessage` because debug logs would bury
+  `REQ-9822` recovered-failure messages and could not be silenced by the
+  client's trace level. A thread-local `SENDING` guard prevents
   recursive logging.
 - `ClientLog` skips event formatting entirely when the event's session
   traces at `Off`, and detaches closed sessions via `Attached` drop
@@ -277,11 +278,11 @@ progress from a lost daemon connection before replaying the editor state
 
 ## Failure paths
 
-| Source                                          | Current behavior                                                                       |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Client refuses `window/workDoneProgress/create` | Work runs immediately with a silent `Progress` (`token: None`)                         |
-| Client lacks `window.workDoneProgress`          | Work runs immediately without progress notifications                                   |
-| Build-file sync prompt unanswered or declined   | The server records `(path, ContentHash)` and asks again when the file content changes. |
-| Failure prompt unanswered or dismissed          | The folder stays in the failed condition until a later sync publishes a model.         |
-| `window/showDocument` fails, is rejected or returns `success: false` | Reported through `window/logMessage` at Warning; command already returned `null` |
-| Invalid `VLIE_LOG` / `RUST_LOG` filter          | Warning printed once to stderr; falls back to `warn`                                   |
+| Source                                                               | Current behavior                                                                       |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Client refuses `window/workDoneProgress/create`                      | Work runs immediately with a silent `Progress` (`token: None`)                         |
+| Client lacks `window.workDoneProgress`                               | Work runs immediately without progress notifications                                   |
+| Build-file sync prompt unanswered or declined                        | The server records `(path, ContentHash)` and asks again when the file content changes. |
+| Failure prompt unanswered or dismissed                               | The folder stays in the failed condition until a later sync publishes a model.         |
+| `window/showDocument` fails, is rejected or returns `success: false` | Reported through `window/logMessage` at Warning; command already returned `null`       |
+| Invalid `VLIE_LOG` / `RUST_LOG` filter                               | Warning printed once to stderr; falls back to `warn`                                   |

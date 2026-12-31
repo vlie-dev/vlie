@@ -85,11 +85,24 @@
 //! | A removed folder cannot start a sync on a delayed progress reply. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::a_sync_finishing_after_folder_removal_ends_progress_without_a_notice` |
 //! | A superseded sync cannot start a build on a delayed progress reply. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::a_superseded_sync_ends_progress_without_starting_its_build` |
 //! | A refused watcher registration is reported to the editor. | an error path that no source file can reach | REQ-9822 | `tests/it/session.rs::watch_coverage_failed_registration_is_reported` |
+//! | A client that does not read stops the session at its limits, and gets every answer once it reads. | concurrency or cancellation | REQ-9812 | `transport::tests::a_client_that_does_not_read_stops_the_session` |
+//! | A cancellation reaches a request that waits behind others. | concurrency or cancellation | REQ-1299 | `transport::tests::cancellation_passes_the_requests_that_wait` |
+//! | A cancellation reaches a request behind output the client does not read. | concurrency or cancellation | REQ-1299 | `transport::tests::cancellation_reaches_a_request_behind_blocked_output` |
+//! | An answer of the client is reached past the limit of requests in flight. | concurrency or cancellation | REQ-9812 | `transport::tests::a_client_answer_is_reached_past_the_limit_and_in_order` |
+//! | An invalid answer ends the server's request it names. | an error path that no source file can reach | REQ-9810 | `transport::tests::an_invalid_answer_ends_the_request_of_the_server` |
+//! | A report that a message could not be read gets no answer. | an error path that no source file can reach | REQ-9810 | `transport::tests::a_report_of_the_client_is_not_answered` |
+//! | A flood of messages that take no room leaves the handlers and the writer their turn. | concurrency or cancellation | REQ-9812 | `transport::tests::an_answer_leaves_during_a_flood_of_cancellations` |
+//! | A server request whose caller stopped waiting is forgotten. | concurrency or cancellation | REQ-9812 | `transport::link::tests::abandoned_requests_are_forgotten` |
+//! | A session ends in bounded time although its client does not read. | concurrency or cancellation | REQ-9959 | `transport::tests::a_session_ends_although_its_client_does_not_read` |
+//! | Reports and logs give way at the output limit, and responses do not. | concurrency or cancellation | REQ-9812 | `transport::tests::reports_and_logs_give_way_at_the_limit` |
+//! | Only the fields LSP types as `uinteger` have its range. | an error path that no source file can reach | REQ-9810 | `router::uinteger::tests::only_a_uinteger_field_has_the_range_of_one` |
 //! | An edit initializing an open source carries its version. | concurrency or cancellation | REQ-9867 | `tests/it/session.rs::did_create_files_versions_open_empty_buffers` |
 //! | An accepted build change checks trust again when the prompt is answered. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::an_accepted_build_change_does_not_sync_after_trust_revocation` |
 //! | Directory file operations settle before later editor requests compute results. | concurrency or cancellation | REQ-9868 | `tests/it/session.rs::directory_file_operations_settle_before_the_next_request` |
 //! | Malformed lifecycle requests do not advance the session phase. | an error path that no source file can reach | REQ-1296 | `lifecycle::tests::malformed_lifecycle_requests_leave_the_phase_unchanged` |
-//! | Flat document symbols use the document capability, and code action resolve uses the offer filter. | configuration, project-model or command-line parsing | REQ-9819 | `capabilities::tests::flat_document_symbols_use_the_document_symbol_capability`, `capabilities::tests::resolved_actions_filter_diagnostics_and_preference_like_offered_actions` |
+//! | A client can repeat an `initialize` request that was refused for the range of an integer. | an error path that no source file can reach | REQ-1296 | `lifecycle::tests::an_initialize_request_past_the_range_of_a_uinteger_can_be_repeated` |
+//! | Flat document symbols use the document symbol capability. | configuration, project-model or command-line parsing | REQ-9819 | `capabilities::tests::flat_document_symbols_use_the_document_symbol_capability` |
+//! | Code action resolve uses the filter of the offer. | configuration, project-model or command-line parsing | REQ-9819 | `capabilities::tests::resolved_actions_filter_diagnostics_and_preference_like_offered_actions` |
 //! | Dynamic registration uses exact feature capability paths. | configuration, project-model or command-line parsing | REQ-8807 | `capabilities::tests::dynamic_registration_is_scoped_to_the_actual_feature_path` |
 //! | Explicit workspace folders override legacy roots. | configuration, project-model or command-line parsing | REQ-9813 | `server::tests::explicit_workspace_folder_selection_takes_precedence_over_legacy_roots` |
 //! | Long UTF-8 lines clamp at byte and character boundaries. | a pure data structure or algorithm | REQ-9815 | `position::tests::utf8_offsets_clamp_on_long_lines` |
@@ -151,6 +164,7 @@ mod staleness;
 pub mod structure;
 mod sync;
 pub mod text_search;
+pub mod transport;
 pub mod uri;
 pub mod usages;
 mod watch;
@@ -160,7 +174,6 @@ pub mod workspace;
 pub use host_link::HostLink;
 use std::sync::Arc;
 
-use async_lsp::MainLoop;
 use async_lsp::client_monitor::ClientProcessMonitorLayer;
 use async_lsp::panic::CatchUnwindLayer;
 use async_lsp::tracing::TracingLayer;
@@ -170,13 +183,13 @@ use tower::ServiceBuilder;
 
 use crate::bridge::Client;
 use crate::cancellation::SalsaCancellationLayer;
-use crate::capabilities::CapabilityFilter;
 use crate::concurrency::ConcurrencyLayer;
 use crate::lifecycle::{ExitStatus, LifecycleLayer};
 use crate::partial::PartialResultsLayer;
 use crate::priority::PriorityLayer;
 use crate::router::Router;
 use crate::server::ServerState;
+use crate::transport::Session;
 
 /// The text a panic carried, for a log line or an error message.
 pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
@@ -195,9 +208,12 @@ pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 /// Why the server stopped other than by `exit`.
 #[derive(Debug, thiserror::Error)]
 pub enum ServerError {
-    /// The transport failed or the client broke the protocol.
+    /// The transport failed or the client left without `exit`.
     #[error("language server transport: {0}")]
     Transport(#[from] async_lsp::Error),
+    /// The client's messages can't be told apart any further.
+    #[error("language server transport: {0}")]
+    Framing(#[from] transport::FrameError),
     /// The runtime couldn't start, or stdio couldn't be taken.
     #[error("language server runtime: {0}")]
     Io(#[from] std::io::Error),
@@ -269,15 +285,14 @@ async fn serve_with_priority(
     let exit = ExitStatus::default();
     let lifecycle = LifecycleLayer::new(exit.clone());
     let private = session::WorkspaceActor::new()?;
-    let (main_loop, _) = MainLoop::new_server(|socket| {
-        let client = Client::new(socket, Arc::new(CapabilityFilter::new()));
+    let (session, _) = Session::new(|client| {
         ServiceBuilder::new()
             .layer(TracingLayer::default())
             .layer(lifecycle)
             .layer(ClientProcessMonitorLayer::new(client.socket().clone()))
             .layer(PartialResultsLayer::new(client.clone()))
             .layer(CatchUnwindLayer::default())
-            .layer(ConcurrencyLayer)
+            .layer(ConcurrencyLayer::new(&client))
             .layer(SalsaCancellationLayer::new(client.clone()))
             .layer(priority.clone())
             .service({
@@ -287,7 +302,7 @@ async fn serve_with_priority(
                 session::SessionRouter::new(router, private)
             })
     });
-    main_loop.run(input, output).await?;
+    session.run(input, output).await?;
     Ok(exit.code())
 }
 

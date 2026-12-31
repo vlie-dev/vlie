@@ -20,13 +20,17 @@ use std::task::{Context, Poll};
 use async_lsp::{AnyEvent, AnyNotification, AnyRequest, ErrorCode, LspService, ResponseError};
 use gen_lsp_types::{LspNotificationMethod, LspRequestMethod, Notification, Request, Uri};
 use rustc_hash::FxHashMap;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use tower::Service;
 
 use crate::capabilities::CapabilityFilter;
 
+mod uinteger;
+
 type BoxResponse = Pin<Box<dyn Future<Output = Result<Value, ResponseError>> + Send>>;
-type RequestHandler<St> = Box<dyn Fn(&mut St, AnyRequest, Option<Refusal<St>>) -> BoxResponse + Send>;
+type RequestHandler<St> =
+    Box<dyn Fn(&mut St, AnyRequest, Option<Refusal<St>>) -> BoxResponse + Send>;
 type NotificationHandler<St> =
     Box<dyn Fn(&mut St, AnyNotification) -> ControlFlow<async_lsp::Result<()>> + Send>;
 type Refusal<St> = fn(&mut St, &Uri) -> Option<ResponseError>;
@@ -104,7 +108,7 @@ impl<St: Send + 'static> Router<St> {
                 let target = refusal.and_then(|check| {
                     request_document(method, &request.params).map(|uri| (check, uri))
                 });
-                match serde_json::from_value::<R::Params>(request.params) {
+                match decode::<R::Params>(request.params) {
                     Ok(params) => {
                         if let Some((check, uri)) = target
                             && let Some(error) = check(state, &uri)
@@ -150,7 +154,7 @@ impl<St: Send + 'static> Router<St> {
                     tracing::warn!(method, "dropping a notification with non-object parameters");
                     return ControlFlow::Continue(());
                 }
-                match serde_json::from_value::<N::Params>(notification.params) {
+                match decode::<N::Params>(notification.params) {
                     Ok(params) => handler(state, params),
                     Err(e) => {
                         tracing::warn!(method, "dropping a notification that doesn't decode: {e}");
@@ -196,6 +200,24 @@ impl<St: Send + 'static> Router<St> {
     pub fn state_mut(&mut self) -> &mut St {
         &mut self.state
     }
+}
+
+/// Why a message can't have its typed parameters.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum Undecodable {
+    #[error(transparent)]
+    Shape(#[from] serde_json::Error),
+    #[error(transparent)]
+    Range(#[from] uinteger::OutOfRange),
+}
+
+/// The typed parameters of a message, from its JSON value or a reference to it.
+pub(crate) fn decode<'de, T: Deserialize<'de> + Serialize>(
+    params: impl Deserializer<'de, Error = serde_json::Error>,
+) -> Result<T, Undecodable> {
+    let params = T::deserialize(params)?;
+    uinteger::check(&params)?;
+    Ok(params)
 }
 
 /// Standard LSP parameters are named. The transport represents omitted
@@ -305,29 +327,54 @@ mod tests {
             "array": [null, true, false, -2147483648i64, 2147483647, 0, 0.125, "é😀"],
             "object": {"name": "漢字"}
         });
-        for id in [json!(-2147483648i64), json!(2147483647), json!("漢字😀") ] {
-            wire.send(json!({"jsonrpc": "2.0", "id": id, "method": "test/echo", "params": payload})).await;
+        for id in [json!(-2147483648i64), json!(2147483647), json!("漢字😀")] {
+            wire.send(
+                json!({"jsonrpc": "2.0", "id": id, "method": "test/echo", "params": payload}),
+            )
+            .await;
             let response = wire.until(|message| message.get("id") == Some(&id)).await;
-            assert_eq!(response, json!({"jsonrpc": "2.0", "id": id, "result": payload}));
+            assert_eq!(
+                response,
+                json!({"jsonrpc": "2.0", "id": id, "result": payload})
+            );
         }
-        wire.send(json!({"jsonrpc": "2.0", "id": 10, "method": "test/echo"})).await;
-        assert_eq!(wire.response(10).await, json!({"jsonrpc": "2.0", "id": 10, "result": null}));
-        wire.send_request(11, "test/echo", json!(["custom", 42])).await;
+        wire.send(json!({"jsonrpc": "2.0", "id": 10, "method": "test/echo"}))
+            .await;
+        assert_eq!(
+            wire.response(10).await,
+            json!({"jsonrpc": "2.0", "id": 10, "result": null})
+        );
+        wire.send_request(11, "test/echo", json!(["custom", 42]))
+            .await;
         assert_eq!(wire.response(11).await["result"], json!(["custom", 42]));
 
         let named = json!({"textDocument": {"uri": "file:///A.java"}, "position": {"line": 0, "character": 0}});
         for (id, method, params, code) in [
             (12, "test/Echo", Value::Null, -32601),
             (13, "$/custom", named.clone(), -32601),
-            (14, "textDocument/hover", json!([named["textDocument"], named["position"]]), -32602),
-            (15, "textDocument/hover", json!({"textDocument": named["textDocument"]}), -32602),
+            (
+                14,
+                "textDocument/hover",
+                json!([named["textDocument"], named["position"]]),
+                -32602,
+            ),
+            (
+                15,
+                "textDocument/hover",
+                json!({"textDocument": named["textDocument"]}),
+                -32602,
+            ),
         ] {
             wire.send_request(id, method, params).await;
             let response = wire.response(id).await;
             assert_eq!(response["jsonrpc"], "2.0");
             assert_eq!(response["id"], id);
             assert_eq!(response["error"]["code"], code);
-            assert!(response["error"]["message"].as_str().is_some_and(|s| !s.is_empty()));
+            assert!(
+                response["error"]["message"]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty())
+            );
             assert!(response.get("result").is_none());
             assert!(response.get("method").is_none());
         }
@@ -339,7 +386,16 @@ mod tests {
         let mut extra = named;
         extra["unknownField"] = json!("ignored");
         wire.send_request(16, "textDocument/hover", extra).await;
-        assert_eq!(wire.response(16).await, json!({"jsonrpc": "2.0", "id": 16, "result": null}));
-        assert!(wire.seen().iter().all(|message| message.get("method").is_some()), "notifications answered: {:?}", wire.seen());
+        assert_eq!(
+            wire.response(16).await,
+            json!({"jsonrpc": "2.0", "id": 16, "result": null})
+        );
+        assert!(
+            wire.seen()
+                .iter()
+                .all(|message| message.get("method").is_some()),
+            "notifications answered: {:?}",
+            wire.seen()
+        );
     }
 }

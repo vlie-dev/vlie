@@ -125,15 +125,22 @@ fn folders_of(
     let argument = match arguments {
         [] => return Ok(state.roots.clone()),
         [argument] => argument,
-        _ => return Err(ResponseError::new(ErrorCode::INVALID_PARAMS, "expected at most one document URI")),
+        _ => {
+            return Err(ResponseError::new(
+                ErrorCode::INVALID_PARAMS,
+                "expected at most one document URI",
+            ));
+        }
     };
     let path = argument
         .as_str()
         .and_then(|uri| crate::uri::to_path(&Uri::from(uri)))
-        .ok_or_else(|| ResponseError::new(
-            ErrorCode::INVALID_PARAMS,
-            "the command's document must be a file URI",
-        ))?;
+        .ok_or_else(|| {
+            ResponseError::new(
+                ErrorCode::INVALID_PARAMS,
+                "the command's document must be a file URI",
+            )
+        })?;
     Ok(crate::workspace::folder_holding(&state.roots, &path)
         .into_iter()
         .collect())
@@ -259,7 +266,6 @@ pub fn register(router: &mut Router<ServerState>) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use serde_json::json;
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
@@ -278,8 +284,17 @@ mod tests {
             vec![json!("https://example.invalid/Document.java")],
             vec![json!("file:///workspace/A.java"), json!("extra")],
         ] {
-            assert_eq!(sync(&mut state, &arguments).await.unwrap_err().code, ErrorCode::INVALID_PARAMS);
-            assert_eq!(open_build_file(&mut state, &arguments).await.unwrap_err().code, ErrorCode::INVALID_PARAMS);
+            assert_eq!(
+                sync(&mut state, &arguments).await.unwrap_err().code,
+                ErrorCode::INVALID_PARAMS
+            );
+            assert_eq!(
+                open_build_file(&mut state, &arguments)
+                    .await
+                    .unwrap_err()
+                    .code,
+                ErrorCode::INVALID_PARAMS
+            );
         }
         assert_eq!(folders_of(&state, &[]).unwrap(), state.roots);
     }
@@ -326,9 +341,8 @@ mod tests {
         let snapshot_tx = parking_lot::Mutex::new(Some(snapshot_tx));
         let (client_io, server_io) = tokio::io::duplex(1 << 16);
         let (server_read, server_write) = tokio::io::split(server_io);
-        let (main_loop, socket) = async_lsp::MainLoop::new_server(|socket| {
-            let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-            let client = crate::bridge::Client::new(socket, filter.clone());
+        let (session, client) = crate::transport::Session::new(|client| {
+            let filter = client.filter().clone();
             let mut state = ServerState::new(client);
             apply_vfs_changes(
                 &mut state.workspace.db,
@@ -365,7 +379,7 @@ mod tests {
             router
         });
         let loop_task = tokio::spawn(async move {
-            let _ = main_loop
+            let _ = session
                 .run(
                     futures::io::BufReader::new(server_read.compat()),
                     server_write.compat_write(),
@@ -389,7 +403,7 @@ mod tests {
         });
 
         let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-        socket.emit(RunRestart(done_tx)).unwrap();
+        client.emit(RunRestart(done_tx)).unwrap();
         let (internal_after, file_present, building) =
             tokio::time::timeout(std::time::Duration::from_secs(10), done_rx)
                 .await

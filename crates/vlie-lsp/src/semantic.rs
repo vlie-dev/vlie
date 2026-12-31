@@ -150,11 +150,9 @@ fn encode(
         } else {
             text.line_pieces(token.range)
         };
-        let inside = pieces
-            .into_iter()
-            .filter(|piece| {
-                within.is_none_or(|w| w.start() < piece.end() && piece.start() < w.end())
-            });
+        let inside = pieces.into_iter().filter(|piece| {
+            within.is_none_or(|w| w.start() < piece.end() && piece.start() < w.end())
+        });
         for piece in inside {
             let range = text.range(piece);
             // A multi-line token's length counts its line breaks too.
@@ -225,9 +223,17 @@ fn multiline(state: &ServerState) -> bool {
 }
 
 fn unsupported_format(state: &ServerState) -> Option<ResponseError> {
-    state.client.filter().negotiated().semantic_format_unsupported.then(|| {
-        ResponseError::new(ErrorCode::REQUEST_FAILED, "the client declares no supported semantic token format")
-    })
+    state
+        .client
+        .filter()
+        .negotiated()
+        .semantic_format_unsupported
+        .then(|| {
+            ResponseError::new(
+                ErrorCode::REQUEST_FAILED,
+                "the client declares no supported semantic token format",
+            )
+        })
 }
 
 /// Register the semantic token handlers.
@@ -240,19 +246,24 @@ pub fn register(router: &mut Router<ServerState>) {
         let cache = state.semantic.clone();
         let multiline = multiline(state);
         let key = uri.clone();
-        Either::Right(on_document::<SemanticTokensRequest, _, _>(state, &uri, None, move |db, document, text| {
-            let started = Instant::now();
-            let data: Arc<[u32]> = encode(db, document, text, None, multiline).into();
-            let micros = started.elapsed().as_micros();
-            let result_id = cache.store(&key, data.clone());
-            // The computation alone, without the wait for the request or
-            // the protocol, which `bench lsp` reads by result id (REQ-8385).
-            tracing::debug!("semantic tokens {result_id} computed in {micros} us");
-            Some(SemanticTokens {
-                result_id: Some(result_id),
-                data: groups(&data),
-            })
-        }))
+        Either::Right(on_document::<SemanticTokensRequest, _, _>(
+            state,
+            &uri,
+            None,
+            move |db, document, text| {
+                let started = Instant::now();
+                let data: Arc<[u32]> = encode(db, document, text, None, multiline).into();
+                let micros = started.elapsed().as_micros();
+                let result_id = cache.store(&key, data.clone());
+                // The computation alone, without the wait for the request or
+                // the protocol, which `bench lsp` reads by result id (REQ-8385).
+                tracing::debug!("semantic tokens {result_id} computed in {micros} us");
+                Some(SemanticTokens {
+                    result_id: Some(result_id),
+                    data: groups(&data),
+                })
+            },
+        ))
     });
 
     router.request::<SemanticTokensDeltaRequest, _>(|state, params| {

@@ -145,7 +145,8 @@ application of a staged batch MUST use its staged reads.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/src/scanner.rs, crates/vlie-vfs/src/watcher.rs,
+- tests: [crates/vlie-vfs/src/scanner.rs,
+  crates/vlie-vfs/src/watcher.rs,
   crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlied/src/watch/session.rs]

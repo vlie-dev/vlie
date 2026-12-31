@@ -16,7 +16,8 @@ use gen_lsp_types::Uri;
 
 /// Whether the URI names the file scheme, including malformed file URIs.
 pub fn is_file_uri(uri: &str) -> bool {
-    uri.split_once(':').is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("file"))
+    uri.split_once(':')
+        .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("file"))
 }
 
 /// The absolute path `uri` names, or `None` for any URI that isn't a valid
@@ -82,7 +83,9 @@ fn absolute_uri_path(uri: &Uri, scheme: &str, local_authority: Option<&str>) -> 
         rest
     };
     if !path.starts_with('/')
-        || path.bytes().any(|byte| matches!(byte, b'?' | b'#' | b' ' | b'\\') || byte.is_ascii_control())
+        || path
+            .bytes()
+            .any(|byte| matches!(byte, b'?' | b'#' | b' ' | b'\\') || byte.is_ascii_control())
     {
         return None;
     }
@@ -296,7 +299,10 @@ mod review_tests {
             to_client_path(&Uri::from("file:/a/A%3F%23.java")).as_deref(),
             Some(Path::new("/a/A?#.java"))
         );
-        assert_eq!(library_path(&Uri::from("vlie-lib:/a/A%3F%23.kt")).as_deref(), Some("/a/A?#.kt"));
+        assert_eq!(
+            library_path(&Uri::from("vlie-lib:/a/A%3F%23.kt")).as_deref(),
+            Some("/a/A?#.kt")
+        );
     }
 
     #[cfg(unix)]

@@ -1190,15 +1190,24 @@ async fn a_declined_show_document_reports_the_failure() {
     let caps = json!({"window": {"showDocument": {"support": true}}});
     let (mut client, _workspace) = session(&[POM], caps, false).await;
     client.withheld.push("window/showDocument".to_owned());
-    let response = client.request(2, "workspace/executeCommand", json!({
-        "command": "vlie.openBuildFile", "arguments": []
-    })).await;
+    let response = client
+        .request(
+            2,
+            "workspace/executeCommand",
+            json!({
+                "command": "vlie.openBuildFile", "arguments": []
+            }),
+        )
+        .await;
     assert_eq!(response["result"], Value::Null);
     let request = client.server_request("window/showDocument").await;
     client.answer(&request, &json!({"success": false}));
     loop {
         let notice = client.notification("window/logMessage").await;
-        if notice["params"]["message"].as_str().is_some_and(|message| message.contains("didn't show a document")) {
+        if notice["params"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("didn't show a document"))
+        {
             assert_eq!(notice["params"]["type"], 2);
             break;
         }

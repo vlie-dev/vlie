@@ -99,5 +99,4 @@ impl Overlays {
                 .map(move |(&owner, buffer)| (owner, path.as_path(), buffer))
         })
     }
-
 }

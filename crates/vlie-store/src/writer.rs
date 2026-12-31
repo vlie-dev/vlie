@@ -250,7 +250,9 @@ pub(crate) fn retain_prefix(
     prefix: &[u8],
     mut keep: impl FnMut(&[u8]) -> bool,
 ) -> Result<(), StoreError> {
-    let mut keys = db.remap_data_type::<DecodeIgnore>().prefix_iter_mut(txn, prefix)?;
+    let mut keys = db
+        .remap_data_type::<DecodeIgnore>()
+        .prefix_iter_mut(txn, prefix)?;
     while let Some(entry) = keys.next() {
         let (key, ()) = entry?;
         if !keep(key) {

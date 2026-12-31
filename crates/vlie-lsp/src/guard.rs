@@ -156,9 +156,8 @@ impl SnapshotGuard {
     /// can drop it while the run waits for a thread.
     pub(crate) fn hand_off(&mut self, snapshot: VlieDatabase) -> Claim {
         if self.unclaimed.len() >= self.purge_at {
-            self.unclaimed.retain(|slot| {
-                slot.upgrade().is_some_and(|slot| slot.lock().is_some())
-            });
+            self.unclaimed
+                .retain(|slot| slot.upgrade().is_some_and(|slot| slot.lock().is_some()));
             if self.unclaimed.len().saturating_mul(4) < self.unclaimed.capacity() {
                 self.unclaimed.shrink_to_fit();
             }
@@ -303,7 +302,6 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::bridge::Client;
-    use crate::capabilities::CapabilityFilter;
 
     /// How long one wait for a wire message lasts before the test fails.
     const PATIENCE: Duration = Duration::from_secs(30);
@@ -338,17 +336,16 @@ pub(crate) mod tests {
         pub(crate) fn capture() -> (Client, Wire) {
             let (client_io, server_io) = tokio::io::duplex(1 << 16);
             let (server_read, server_write) = tokio::io::split(server_io);
-            let (main_loop, socket) =
-                async_lsp::MainLoop::new_server(|_| async_lsp::router::Router::new(()));
+            let (session, client) =
+                crate::transport::Session::new(|_| async_lsp::router::Router::new(()));
             tokio::spawn(async move {
-                let _ = main_loop
+                let _ = session
                     .run(
                         futures::io::BufReader::new(server_read.compat()),
                         server_write.compat_write(),
                     )
                     .await;
             });
-            let client = Client::new(socket, Arc::new(CapabilityFilter::new()));
             (client, Wire::over(client_io))
         }
 
@@ -588,7 +585,7 @@ pub(crate) mod tests {
         }
         assert_eq!(purges, 5);
         drop(live);
-        let queued = guard.hand_off(db.clone());
+        let queued = guard.hand_off(db);
         assert_eq!(guard.unclaimed.len(), 1);
         assert_eq!(guard.purge_at, MAX_OUTSTANDING_SNAPSHOTS);
         drop(queued);

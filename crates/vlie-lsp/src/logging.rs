@@ -343,12 +343,17 @@ pub fn is_unscoped_panic(metadata: &tracing::Metadata<'_>) -> bool {
 /// in the daemon's log.
 pub const DAEMON_TARGET: &str = "vlied::daemon";
 
+/// Whether `target` is of the events the transport logs each message under.
+fn is_wire(target: &str) -> bool {
+    target.starts_with("async_lsp") || target == crate::transport::WIRE_TARGET
+}
+
 /// The `window/logMessage` type the log layer sends `metadata`'s event as,
 /// or `None` for an event that stays on stderr and the trace: below
 /// warning, the transport's own, a panic's and the daemon's.
 fn typed_kind(metadata: &tracing::Metadata<'_>) -> Option<MessageType> {
     let target = metadata.target();
-    if target.starts_with("async_lsp")
+    if is_wire(target)
         || target == PANIC_TARGET
         || target == DAEMON_TARGET
         || target == RECORD_TARGET
@@ -424,7 +429,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
         // client, each `$/logTrace` would be logged as written and sent
         // again without end, and the client has its own protocol trace.
         let metadata = event.metadata();
-        if metadata.target().starts_with("async_lsp")
+        if is_wire(metadata.target())
             || metadata.target() == crate::window::CLIENT_LOG_TARGET
             || metadata.target() == DAEMON_TARGET
             || metadata.target() == RECORD_TARGET
@@ -456,10 +461,13 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
         if let Some(kind) = kind {
             let message = format!("{}{}", fields.message, fields.rest);
             for (client, trace) in &sessions {
-                if client.notify::<LogMessageNotification>(LogMessageParams {
-                    kind,
-                    message: message.clone(),
-                }).is_err() {
+                if client
+                    .notify::<LogMessageNotification>(LogMessageParams {
+                        kind,
+                        message: message.clone(),
+                    })
+                    .is_err()
+                {
                     disconnected.push(trace);
                 }
             }
@@ -480,18 +488,21 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
                     Trace::Messages => None,
                     Trace::Verbose => Some(verbose.clone()),
                 };
-                if client.notify::<LogTraceNotification>(LogTraceParams {
-                    message: message.clone(),
-                    verbose,
-                }).is_err() {
+                if client
+                    .notify::<LogTraceNotification>(LogTraceParams {
+                        message: message.clone(),
+                        verbose,
+                    })
+                    .is_err()
+                {
                     disconnected.push(trace);
                 }
             }
         }
         if !disconnected.is_empty() {
-            SESSIONS.lock().retain(|session| {
-                !disconnected.iter().any(|trace| session.trace.is(trace))
-            });
+            SESSIONS
+                .lock()
+                .retain(|session| !disconnected.iter().any(|trace| session.trace.is(trace)));
         }
     }
 }
@@ -589,10 +600,7 @@ mod tests {
     /// the log when its state drops, not at a failed send.
     #[test]
     fn a_session_leaves_the_log_when_it_ends() {
-        let client = Client::new(
-            async_lsp::ClientSocket::new_closed(),
-            Arc::new(CapabilityFilter::new()),
-        );
+        let client = Client::closed(Arc::new(CapabilityFilter::new()));
         let trace = SharedTrace::default();
         let guard = attach(client, trace.clone());
         assert!(attached(&trace));
@@ -639,10 +647,7 @@ mod tests {
                 lines.lock().clone()
             };
             assert_eq!(emit(), ["window", "routine", "failure", "panic", "note"]);
-            let client = Client::new(
-                async_lsp::ClientSocket::new_closed(),
-                Arc::new(CapabilityFilter::new()),
-            );
+            let client = Client::closed(Arc::new(CapabilityFilter::new()));
             let guard = attach(client, SharedTrace::default());
             assert_eq!(emit(), ["panic", "note"]);
             drop(guard);
@@ -656,10 +661,7 @@ mod tests {
         if std::env::var_os(CHILD).is_some() {
             use tracing_subscriber::layer::SubscriberExt;
             enable_json_fallback();
-            let client = Client::new(
-                async_lsp::ClientSocket::new_closed(),
-                Arc::new(CapabilityFilter::new()),
-            );
+            let client = Client::closed(Arc::new(CapabilityFilter::new()));
             let _guard = attach(client.clone(), SharedTrace::default());
             let subscriber = tracing_subscriber::registry().with(ClientLog);
             tracing::subscriber::with_default(subscriber, || {
@@ -724,7 +726,11 @@ mod tests {
         struct CheckRegistry;
         impl io::Write for CheckRegistry {
             fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                assert!(SESSIONS.try_lock_for(std::time::Duration::from_secs(5)).is_some());
+                assert!(
+                    SESSIONS
+                        .try_lock_for(std::time::Duration::from_secs(5))
+                        .is_some()
+                );
                 Ok(bytes.len())
             }
 
@@ -734,10 +740,7 @@ mod tests {
         }
 
         let _entered = Scope::new(CheckRegistry).context().enter();
-        let client = Client::new(
-            async_lsp::ClientSocket::new_closed(),
-            Arc::new(CapabilityFilter::new()),
-        );
+        let client = Client::closed(Arc::new(CapabilityFilter::new()));
         let _attached = attach(client, SharedTrace::default());
         let subscriber = tracing_subscriber::registry().with(ClientLog);
         tracing::subscriber::with_default(subscriber, || {
@@ -758,10 +761,7 @@ mod tests {
             let entered = scope.context().enter();
             // A closed client takes no event, so one sent to it ends its
             // session's place in the log.
-            let client = Client::new(
-                async_lsp::ClientSocket::new_closed(),
-                Arc::new(CapabilityFilter::new()),
-            );
+            let client = Client::closed(Arc::new(CapabilityFilter::new()));
             let guard = attach(client, trace.clone());
             drop(entered);
             (scope, trace, guard)
@@ -828,10 +828,7 @@ mod tests {
             let stderr = Sink::default();
             let _entered = Scope::new(stderr.clone()).context().enter();
             // Its client is closed, so what it is sent goes to its stderr.
-            let client = Client::new(
-                async_lsp::ClientSocket::new_closed(),
-                Arc::new(CapabilityFilter::new()),
-            );
+            let client = Client::closed(Arc::new(CapabilityFilter::new()));
             let _attached = attach(client, SharedTrace::default());
             let mut db = vlie_salsa::TestDb::new();
             let units = ["A", "B", "C", "D"].map(|name| {

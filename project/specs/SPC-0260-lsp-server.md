@@ -2,7 +2,7 @@
 id: SPC-0260
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-1296,
@@ -151,28 +151,30 @@ exit code 1.
   temporarily replace divergent inputs on the main loop, including all
   compilation views, and restore them before another message can run.
   `vlie-lsp` pairs `gen-lsp-types` (LSP 3.18.0 metaModel) with
-  `async-lsp`'s transport/main loop and untyped Tower layers through a
-  Vlie-owned typed `Router<ServerState>`
-  (`crates/vlie-lsp/src/router.rs`) and zero-sized `bridge::Client`
-  adapter (`crates/vlie-lsp/src/bridge.rs`). This keeps `lsp-types` 0.95
-  confined to the transport boundary without maintaining a fork of
-  `async-lsp` or giving up per-request Tower futures
-  (`tower-lsp-server`) or the Tower middleware stack (`lsp-server`).
-  Vlie owns `LifecycleLayer` and `ConcurrencyLayer` to avoid upstream
-  lifecycle and main-loop `poll_ready` deadlock defects. The conformance
-  suite (`crates/vlie-lsp/tests/it/conformance.rs`) verifies against
+  `async-lsp`'s main loop and untyped Tower layers through a Vlie-owned
+  typed `Router<ServerState>` (`crates/vlie-lsp/src/router.rs`), the
+  typed `bridge::Client` (`crates/vlie-lsp/src/bridge.rs`) and a
+  Vlie-owned transport (see Transport). This keeps the `lsp-types` of
+  `async-lsp` out of the server without maintaining a fork of it or
+  giving up per-request Tower futures (`tower-lsp-server`) or the Tower
+  middleware stack (`lsp-server`). Vlie owns `LifecycleLayer` and
+  `ConcurrencyLayer` to avoid upstream lifecycle and main-loop
+  `poll_ready` deadlock defects. The conformance suite
+  (`crates/vlie-lsp/tests/it/conformance.rs`) verifies against
   `tests/data/lsp-3.18-messages.json` that every incoming 3.18.0 message
   has a registered handler and every advertised capability has handlers
   for the messages it gates (`REQ-9813`). The router looks up the method
   first and returns `MethodNotFound` for unknown or `$/` requests. It
   validates and decodes the registered method's parameter shape before
-  checking document refusal on the URI field that the method reads.
-  Unknown notification methods are ignored, and malformed known
-  notification parameters are logged and dropped. LSP batches are
-  prohibited by the protocol. Standing LSP version-tracking
-  policy (`REQ-9811`): when the LSP specification publishes a newer
-  release beyond 3.18.0, record an adoption or deferral decision within
-  the next Vlie minor release.
+  checking document refusal on the URI field that the method reads. A
+  number past 2147483647 in a field that LSP types as `uinteger` makes
+  the parameters invalid, and a position up to there that lies outside
+  the document is clamped as the position codec describes. Unknown
+  notification methods are ignored, and malformed known notification
+  parameters are logged and dropped. LSP batches are prohibited by the
+  protocol. Standing LSP version-tracking policy (`REQ-9811`): when the
+  LSP specification publishes a newer release beyond 3.18.0, record an
+  adoption or deferral decision within the next Vlie minor release.
 - **Daemon recovery:** The daemon bridge mirrors the editor session and
   restores it on daemon loss, including unsaved document text and
   negotiated position encoding (SPC-0755).
@@ -185,34 +187,115 @@ exit code 1.
   `REQ-9926`)**: Client capabilities are negotiated once at `initialize`
   into typed fields on `vlie_lsp::capabilities::Negotiated` (LSP does
   not allow client capabilities to change afterward). The typed fields
-  and the capability JSON used for filtering are published together,
-  and no handler looks up raw client capability JSON paths directly.
-  Dynamic registration checks only the exact capability paths of the
-  feature registry.
-  `CapabilityFilter::apply` in `Router` (and through `bridge::Client`
-  for server-to-client messages) is the single wire-downgrade boundary.
-  Hover, signature help, completion documentation and inlay-hint
-  tooltips honor the first supported markup format in the client's
-  preference list. Markdown converts to plain text when that is the
-  preferred or default format. Values of `SymbolKind` and
-  `CompletionItemKind` outside the client's `valueSet` (or LSP 3.0 baseline `1..=18`) map to nearest
-  baseline kinds, or to the first valid kind in a restricted set if the
-  nearest fallback is absent. Known numeric capability sets are
-  deduplicated at initialization, retaining client preference order.
-  Markup preferences and resource operation membership are also
-  negotiated once.
+  and the capability JSON used for filtering are published together, and
+  no handler looks up raw client capability JSON paths directly. Dynamic
+  registration checks only the exact capability paths of the feature
+  registry. `CapabilityFilter::apply` in `Router` (and through
+  `bridge::Client` for server-to-client messages) is the single
+  wire-downgrade boundary. Hover, signature help, completion
+  documentation and inlay-hint tooltips honor the first supported markup
+  format in the client's preference list. Markdown converts to plain
+  text when that is the preferred or default format. Values of
+  `SymbolKind` and `CompletionItemKind` outside the client's `valueSet`
+  (or LSP 3.0 baseline `1..=18`) map to nearest baseline kinds, or to
+  the first valid kind in a restricted set if the nearest fallback is
+  absent. Known numeric capability sets are deduplicated at
+  initialization, retaining client preference order. Markup preferences
+  and resource operation membership are also negotiated once.
   `deprecated: true` upgrades to `tags: [1]` when supported,
-  `InsertReplaceEdit` degrades to plain `TextEdit`,
-  `documentChanges` degrades to `changes`, and `CodeAction` degrades to
-  `Command`. Completion items omit unadvertised edit modes, preselect
-  and commit characters. Flat and hierarchical document symbols use the
-  same document-symbol capability, independently of workspace symbols.
+  `InsertReplaceEdit` degrades to plain `TextEdit`, `documentChanges`
+  degrades to `changes`, and `CodeAction` degrades to `Command`.
+  Completion items omit unadvertised edit modes, preselect and commit
+  characters. Flat and hierarchical document symbols use the same
+  document-symbol capability, independently of workspace symbols.
   Offered and resolved code actions use the same diagnostic, preference
   and data gates. Push diagnostics carry a version only when the client
   declares `versionSupport`. Diagnostic markup is used only for pull
   clients declaring `markupMessageSupport` (SPC-0262).
 
 ## Behavior
+
+### Transport
+
+`vlie_lsp::transport::Session` (`crates/vlie-lsp/src/transport.rs`)
+serves a client's two byte streams, for a direct session and for one in
+the daemon alike. It owns the read loop: it frames, validates and admits
+what the client sends, and it queues and writes what the server sends.
+`async-lsp`'s `MainLoop` stays as the dispatcher. It polls the request
+futures, calls the Tower stack, and delivers the server's own events.
+Its reader gets only messages the transport has admitted, and its writer
+appends to the transport's queue, so it touches no client stream.
+
+`MainLoop` can't own the client's streams. It allocates what a header
+declares, ends the session at the first body it can't decode, takes
+server messages from an unbounded channel, and reads no cancellation
+while it writes. Its reader and writer are its only extension points for
+these, and Tower layers see a message after it is decoded.
+
+**Framing** (`vlie_ipc::jsonrpc`). `FrameDecoder` splits the stream and
+`Envelope` reads the top-level members of a message without decoding its
+payloads. The client bridge and the path translator of the daemon use
+the same two (`SPC-0755`).
+
+- A header holds up to 8 KiB without its delimiter, and a body up to 64
+  MiB. Both limits hold before the body is stored: the decoder grows
+  with the bytes that arrive, never with the declared length.
+- Header names are case-insensitive. A frame has exactly one
+  `Content-Length`, in decimal digits. `Content-Type` may name the
+  charset `utf-8`, or `utf8` for older clients.
+- An envelope is one JSON object with `"jsonrpc": "2.0"` and no repeated
+  member. A request ID is a string or a signed 32-bit integer.
+
+**Recovery (`REQ-9810`).** A message that is framed well but can't be
+taken is logged and answered, and the session goes on:
+
+| Message                                                                  | Answer                                     |
+| ------------------------------------------------------------------------ | ------------------------------------------ |
+| No JSON, no UTF-8, or another charset declared                           | `-32700 ParseError`, ID `null`             |
+| No object, a batch, a wrong version, a repeated member, or an invalid ID | `-32600 InvalidRequest`                    |
+| A payload nested too deeply to decode                                    | `-32600 InvalidRequest`                    |
+| A request whose ID is in flight                                          | `-32600 InvalidRequest`                    |
+| An unknown request method                                                | `-32601 MethodNotFound`                    |
+| A response without exactly one of a result and a valid error             | `-32600 InvalidRequest`, ID `null`         |
+| A response to no open request, or an error response with ID `null`       | None, because it could be answered in turn |
+
+The answer carries the ID of the request when that can be read. An
+invalid response also fails the server's request that it names, which
+gets no other answer. Broken framing leaves no place to go on from: a
+malformed or too large header, a missing or invalid length, a length
+past the limit, or a stream that ends inside a message. The session
+answers what came before, ends with `ServerError::Framing`, which names
+the reason on standard error, and exits with code 1.
+
+**Admission.** Messages wait in the order they came. The transport stops
+reading at 256 waiting messages or 16 MiB of them, so the client's pipe
+fills and holds the client back. After at most 256 steps of reading, the
+handlers and the writer get their turn, also when the client sends
+without a pause messages that take no room. At most 1024 requests are in
+flight, and the next one waits. `$/cancelRequest` is the exception to
+the order: the transport handles it as it reads it, so it reaches a
+request that runs and one that waits, and the latter gets its
+`RequestCancelled` at once (`REQ-1299`). `initialize` and `shutdown`
+can't be cancelled. An answer of the client that has been read is always
+reached, because a request in flight may wait for it. If the server
+waits for an answer that hasn't been read while both limits hold, the
+first waiting request is answered with `-32803 RequestFailed` to make
+room. Notifications and answers are never refused, and
+`textDocument/didChange` keeps its place among the messages of its
+document.
+
+**Output.** Responses, notifications and server requests leave in the
+order they were queued, so a response follows the partial results of its
+request. At 1024 queued messages or 16 MiB of them the transport hands
+the handlers no further message until the client reads. Requests in
+flight still finish and queue their responses, and none is dropped. A
+server request whose caller has stopped waiting is forgotten, whether or
+not the client answers it. What the server sends by itself gives way at
+the limit: a newer `textDocument/publishDiagnostics` replaces the queued
+one of its document, a newer work-done report replaces the queued one of
+its token, and log messages, traces and telemetry are dropped, with one
+warning that counts them once the client reads again. A session that
+ends gives its client two seconds to take the rest.
 
 ### Middleware pipeline
 
@@ -239,18 +322,19 @@ flowchart LR
    notifications, and rejects duplicate `initialize` or post-`shutdown`
    requests with `-32600 InvalidRequest`. Malformed initialize or
    shutdown parameters are rejected with `-32602 InvalidParams` before
-   changing lifecycle state; a non-null process ID must be positive.
-   Omitted nullable `processId` and `rootUri` are accepted as null. After
-   the successful initialize response the server waits for one valid
-   object-shaped `initialized` notification. Malformed or repeated
-   `initialized` notifications are dropped. Other requests while
-   waiting receive `InvalidRequest`, except shutdown for cleanup. A
-   shutdown before startup skips store flushing for a never-started
-   workspace; an already-started shared writer still flushes normally.
-   A failed well-formed initialization returns `InitializeError` with
-   `retry: false` and admits no further work. A valid
-   `exit` records `ExitStatus` (`0` after a valid `shutdown`, `1`
-   otherwise); an exit carrying parameters is dropped.
+   changing lifecycle state, by the decoder of the router, which also
+   checks the range of each `uinteger`; a non-null process ID must be
+   positive. Omitted nullable `processId` and `rootUri` are accepted as
+   null. After the successful initialize response the server waits for
+   one valid object-shaped `initialized` notification. Malformed or
+   repeated `initialized` notifications are dropped. Other requests
+   while waiting receive `InvalidRequest`, except shutdown for cleanup.
+   A shutdown before startup skips store flushing for a never-started
+   workspace; an already-started shared writer still flushes normally. A
+   failed well-formed initialization returns `InitializeError` with
+   `retry: false` and admits no further work. A valid `exit` records
+   `ExitStatus` (`0` after a valid `shutdown`, `1` otherwise); an exit
+   carrying parameters is dropped.
 3. **Client-process monitor (`ClientProcessMonitorLayer`, `REQ-8794`,
    `REQ-9959`)**: terminates the server if the parent `processId` exits
    or stdio closes. On exit, `serve_stdio` calls
@@ -267,28 +351,27 @@ flowchart LR
    in-flight token receives `InvalidParams`. Each worker holds the
    request's own sender, which filters and enqueues progress while the
    stream is open. The layer closes it for every response, including
-   cancellation or a caught panic, and inserts a loopback event after
-   all queued progress. The main loop sends the response after reaching
-   that event. The request ID and token remain reserved through this
-   barrier. A stale worker cannot report after the response or send
-   on a token used by a later request. A chunk-send failure reaches the
-   request. Unknown fields on methods without partial results are
-   ignored.
+   cancellation or a caught panic. The output queue keeps its order, so
+   the client gets all progress before the response. A stale worker
+   cannot report after the response or send on a token used by a later
+   request. A chunk-send failure reaches the request. Unknown fields on
+   methods without partial results are ignored.
 5. **Catch-unwind (`CatchUnwindLayer`, `REQ-1297`)**: turns unexpected
    panics into `-32603 InternalError` so the server stays alive.
 6. **Concurrency (`ConcurrencyLayer`, `concurrency.rs`, `REQ-1299`,
-   `REQ-1300`)**: tracks in-flight request futures by id and aborts them
-   on `$/cancelRequest` (`-32800 RequestCancelled`). Malformed cancel
-   parameters are logged and dropped, and the request ID's string or
-   integer type is preserved. `poll_ready` always
-   forwards to the inner service without returning `Poll::Pending`,
-   because `async-lsp`'s `MainLoop::run` does not poll in-flight request
-   futures, loopback events or job results while awaiting `poll_ready`,
-   so a layer that held requests there would stop the requests it waits
-   on. The layer caps no request count. Each future removes its own
-   registration when it finishes or drops. A duplicate in-flight ID
-   receives `-32600 InvalidRequest` before dispatch, and its original
-   request remains cancellable. A geometrically spaced shrink of the
+   `REQ-1300`)**: tracks in-flight request futures by id. The transport
+   reads `$/cancelRequest` and aborts them through this registration
+   (`-32800 RequestCancelled`). Malformed cancel parameters are logged
+   and dropped, and the request ID's string or integer type is
+   preserved. `poll_ready` always forwards to the inner service without
+   returning `Poll::Pending`, because `async-lsp`'s `MainLoop::run` does
+   not poll in-flight request futures, loopback events or job results
+   while awaiting `poll_ready`, so a layer that held requests there
+   would stop the requests it waits on. The transport caps the request
+   count instead. Each future removes its own registration when it
+   finishes or drops. A duplicate in-flight ID receives
+   `-32600 InvalidRequest` before dispatch, and its original request
+   remains cancellable. A geometrically spaced shrink of the
    registration map releases the capacity of a burst as its requests
    finish, with amortized O(1) work per request. The limits on analysis
    work are narrower, and each has its own scope:
@@ -392,8 +475,8 @@ While a document is poisoned:
 
 - the router answers `-32801 ContentModified`, without running the
   handler, to a well-formed request whose method reads its URI from
-  `textDocument`, `item`, `data` or a command's first argument, so `vlie.applyCodeAction` sends no
-  `workspace/applyEdit`;
+  `textDocument`, `item`, `data` or a command's first argument, so
+  `vlie.applyCodeAction` sends no `workspace/applyEdit`;
 - its `didChange` notifications are dropped, because a ranged change
   means nothing against an unknown text;
 - its `didClose` runs as usual (`REQ-8799`) and leaves it poisoned;
@@ -437,7 +520,7 @@ diagnostic reports for workspace pulls live in the shared
 
 | Cache                                          | Owning module                                         | Lifetime                                                                                                                                                         | Purpose                                                                                                                                                                           |
 | ---------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `semantic: SemanticCache` | `semantic.rs` | Last result per URI, at most 128 documents and 4,000,000 encoded integers. Oldest evicted; cleared on `didClose` | Last `full` encoded token array and `result_id` for `full/delta` |
+| `semantic: SemanticCache`                      | `semantic.rs`                                         | Last result per URI, at most 128 documents and 4,000,000 encoded integers. Oldest evicted; cleared on `didClose`                                                 | Last `full` encoded token array and `result_id` for `full/delta`                                                                                                                  |
 | `completions: executor::Superseding`           | `executor/superseding.rs`                             | Request lifetime / `didClose`                                                                                                                                    | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`)                                                                                               |
 | `delivery.published` / `published_descriptors` | `delivery.rs`                                         | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
 | `open` (`OpenDocument::version`)               | `server.rs`                                           | Open to `didClose`                                                                                                                                               | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                                                                                                              |
@@ -504,15 +587,15 @@ level, and it always ends at `FullSemantic` (`REQ-9910`). Two disk jobs
 share one progress token.
 
 1. The source scan discovers all roots and reports `Indexing: N/M files`
-   as the integer percentage changes, clamped to 0–100 even for large file
-   counts (`REQ-8808`). Shared sibling attachment discovers one folder
-   at a time. Its message includes the current folder's file counts and
-   ordinal, while the overall percentage includes the completed
-   folders and the fraction of the current folder. It therefore never
-   decreases when another folder starts. The first installed open
-   buffer enables `OpenFilesParsed` and announces the level. If no
-   file is open, the main loop advances through this level when it
-   receives the scan.
+   as the integer percentage changes, clamped to 0–100 even for large
+   file counts (`REQ-8808`). Shared sibling attachment discovers one
+   folder at a time. Its message includes the current folder's file
+   counts and ordinal, while the overall percentage includes the
+   completed folders and the fraction of the current folder. It
+   therefore never decreases when another folder starts. The first
+   installed open buffer enables `OpenFilesParsed` and announces the
+   level. If no file is open, the main loop advances through this level
+   when it receives the scan.
 2. The main loop applies each workspace scan, loads the folder's LMDB
    indexes, reapplies project settings and editor overlays, sets and
    announces `FullyParsed` and schedules open-file diagnostics. The
@@ -559,9 +642,8 @@ deriving both `advertised` (for `initialize`) and `register_options`
 Rename and code action providers use boolean static advertisements when
 prepare-rename or code action literals, respectively, are unsupported.
 Code action documentation is included only with documentation support.
-Clients declaring dynamic
-registration for a feature receive `Lexical` capabilities at
-`initialize` and higher-level capabilities via
+Clients declaring dynamic registration for a feature receive `Lexical`
+capabilities at `initialize` and higher-level capabilities via
 `client/registerCapability` when `registration::level_reached` runs
 (`REQ-1303`); static clients receive all implemented capabilities in
 `initialize` (`REQ-8807`). A client explicitly listing semantic token
@@ -608,15 +690,14 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   `REQ-9815`, `REQ-9911`)**: Internal offsets are UTF-8 bytes.
   `Encoding::negotiate` picks the first supported encoding in order
   UTF-8, UTF-32, UTF-16, defaulting to UTF-16 when none is listed;
-  UTF-8-first negotiation avoids counting preceding code units for clients
-  such as Neovim and Helix; UTF-8 columns clamp directly to the line and
-  back up at most three bytes to a character boundary. `PositionCodec`
-  performs all boundary conversions
-  and clamps out-of-range lines and columns to end while mapping
-  positions inside a multi-unit character or UTF-16 surrogate pair to
-  the character's start. Byte offsets within a UTF-8 character also map
-  to its start, and offsets within a CRLF break map to the end of its
-  preceding line.
+  UTF-8-first negotiation avoids counting preceding code units for
+  clients such as Neovim and Helix; UTF-8 columns clamp directly to the
+  line and back up at most three bytes to a character boundary.
+  `PositionCodec` performs all boundary conversions and clamps
+  out-of-range lines and columns to end while mapping positions inside a
+  multi-unit character or UTF-16 surrogate pair to the character's
+  start. Byte offsets within a UTF-8 character also map to its start,
+  and offsets within a CRLF break map to the end of its preceding line.
 - **Empty-file, EOF, and empty-result safety (`REQ-8801`)**: Every LSP
   request handler answers cleanly for an empty file, a cursor at EOF,
   and no results, enforced by `PositionCodec::offset` clamping
@@ -759,9 +840,9 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   walk collects each node's significant-token bounds from its direct
   tokens and finished children, and folds the comment runs in token
   order. A client's `rangeLimit` bounds the number returned. The walk
-  uses an explicit stack and avoids traversing each
-  enclosing block's descendants again. `refresh.rs` sends
-  `workspace/foldingRange/refresh` on `Cause::Indexed` (`REQ-9835`).
+  uses an explicit stack and avoids traversing each enclosing block's
+  descendants again. `refresh.rs` sends `workspace/foldingRange/refresh`
+  on `Cause::Indexed` (`REQ-9835`).
 
 ### Request execution, cancellation, and background jobs
 
@@ -803,14 +884,14 @@ a private scheduler and transport runtime:
   indexing and reacquires one before asking for a snapshot. A turn that
   parks while indexing or membership discovery runs stays associated
   with its original connection. A peer completing a scan queues that
-  turn back to the original connection's router. Every deferred
-  snapshot ask also names its originating workspace identity, so the
-  turn ends if the connection has moved to another workspace, even
-  when the two workspaces' revision counters agree. A panic during
-  deferred preparation reaches its request as `-32603 InternalError`.
-  The waiting caller owns a drop guard that releases captured
-  preparation as soon as the caller stops waiting. A turn whose work is
-  gone prepares nothing and takes no snapshot.
+  turn back to the original connection's router. Every deferred snapshot
+  ask also names its originating workspace identity, so the turn ends if
+  the connection has moved to another workspace, even when the two
+  workspaces' revision counters agree. A panic during deferred
+  preparation reaches its request as `-32603 InternalError`. The waiting
+  caller owns a drop guard that releases captured preparation as soon as
+  the caller stops waiting. A turn whose work is gone prepares nothing
+  and takes no snapshot.
 - **Cancellation and reruns (`REQ-1299`, `REQ-1355`, `REQ-8309`,
   `REQ-8311`, `REQ-9816`–`REQ-9818`, `REQ-9922`)**. `SnapshotVersion`
   records internal changes, reloads, database writes, and semantic gates
@@ -848,8 +929,8 @@ a private scheduler and transport runtime:
   `-32800 RequestCancelled`. Each executor run shares a cancellation
   handle with the future. Dropping the future releases its unclaimed
   snapshot at once and prevents its resuming worker from obtaining
-  further snapshots. A request cancelled while waiting for a permit
-  uses no snapshot or analysis thread.
+  further snapshots. A request cancelled while waiting for a permit uses
+  no snapshot or analysis thread.
 - **Completion superseding (`REQ-1355`)**. `ServerState::completions`
   tracks one in-flight `textDocument/completion` per document across
   reruns. The key is the canonical file path, the decoded library path,
@@ -914,14 +995,14 @@ a private scheduler and transport runtime:
   answers. Its rerun asks through `SnapshotWanted`, which the main loop
   handles only after the write, once every snapshot of the old revision
   has dropped. The guard keeps weak slots and purges expired slots when
-  the list doubles what its last purge kept (at least 16), so a burst
-  of handoffs does linear total bookkeeping. Dropping the guard releases
+  the list doubles what its last purge kept (at least 16), so a burst of
+  handoffs does linear total bookkeeping. Dropping the guard releases
   the queued snapshots without waiting for analysis threads. Document
-  and disk changes check before they write:
-  `set_text`/`set_disk_text` (`didChange`, existing-file `didOpen`,
-  `didClose`) filter with `VfsChange::writes`, and
-  `workspace::sync_sources` admits files through the shared VFS disk
-  boundary and checks `vlie_workspace::PendingChanges::writes` across every compilation view
+  and disk changes check before they write: `set_text`/`set_disk_text`
+  (`didChange`, existing-file `didOpen`, `didClose`) filter with
+  `VfsChange::writes`, and `workspace::sync_sources` admits files
+  through the shared VFS disk boundary and checks
+  `vlie_workspace::PendingChanges::writes` across every compilation view
   and the workspace file list before it advances `internal_changes`. A
   change that leaves every view's text hash and `undecodable` record as
   they are, and supplies no `new_language`, writes nothing once the
@@ -1082,29 +1163,28 @@ a private scheduler and transport runtime:
   receive separate compilation reports (`SPC-0262`).
 - **Push order**. Pull clients never receive `publishDiagnostics`. Push
   debounces edits for 200 ms (`REQ-8803`, `REQ-8262`) with a single
-  resettable session timer. The main loop
-  checks open versions and skips unchanged reports (`REQ-1302`,
-  `REQ-8805`). After publishing open files, cross-file checks process
-  the closed files of the working set with prior diagnostics in batches
-  of up to 16 per tick (`REQ-8804`, `REQ-9907`). Each tick requires the
-  current generation. The queue drains without an idle timer. The same
-  driver selects the current startup level for editor requests.
+  resettable session timer. The main loop checks open versions and skips
+  unchanged reports (`REQ-1302`, `REQ-8805`). After publishing open
+  files, cross-file checks process the closed files of the working set
+  with prior diagnostics in batches of up to 16 per tick (`REQ-8804`,
+  `REQ-9907`). Each tick requires the current generation. The queue
+  drains without an idle timer. The same driver selects the current
+  startup level for editor requests.
 - **Partial result streaming (`REQ-9827`)**: `workspace/diagnostic`
   streams chunks of 64 reports (`PARTIAL_CHUNK`) via `$/progress` when
   `partialResultToken` is present. `textDocument/references`,
   `workspace/symbol`, `callHierarchy/incomingCalls`, and
-  `callHierarchy/outgoingCalls` deliver their results via a request-bound
-  `PartialSender` and pass their chunks through
-  the same method-specific capability filter as their ordinary response.
-  They return an empty final list when a `partialResultToken` is
-  supplied. `PartialResultsLayer` sends
-  every partial result before the response. When an internal change
-  interrupts a request that has streamed, references retry on the
-  current snapshot and deduplicate previously streamed locations. If a
-  location from an earlier attempt is absent from the complete answer,
-  the error response ends its token and the client discards those
-  results. Other interrupted streaming requests end their token with an
-  error.
+  `callHierarchy/outgoingCalls` deliver their results via a
+  request-bound `PartialSender` and pass their chunks through the same
+  method-specific capability filter as their ordinary response. They
+  return an empty final list when a `partialResultToken` is supplied.
+  `PartialResultsLayer` sends every partial result before the response.
+  When an internal change interrupts a request that has streamed,
+  references retry on the current snapshot and deduplicate previously
+  streamed locations. If a location from an earlier attempt is absent
+  from the complete answer, the error response ends its token and the
+  client discards those results. Other interrupted streaming requests
+  end their token with an error.
 
 ### Shared mechanisms
 
@@ -1168,25 +1248,24 @@ a private scheduler and transport runtime:
   `TextRange` results into LSP `Location` and `LocationLink` values
   using `UriMapper` and `PositionCodec`. It caches each workspace file's
   and library document's URI and `LineIndex` for the lifetime of a
-  single request. The converter resolves each ID to its source input once
-  and the URI mapper indexes open compilation views by file ID. It serves
-  every place-returning feature (definition,
-  declaration, type definition, implementation, references, workspace
-  symbols, type and call hierarchies, workspace edits, rename,
-  completion imports, code lenses, and inlay hints). Every declaration
-  converts with `full_range` as declaration range and `focus_range` (its
-  name) as selection range, and `LocationLink.originSelectionRange` is
-  the range of the name the request was made on (`name_at` or
-  `library_symbol_at`). Every `file:` and `vlie-lib:` URI is constructed
-  through `vlie_lsp::uri` alone (never by string concatenation in
-  handlers), with `from_path` stripping Windows verbatim prefixes
-  (`\\?\` and `\\?\UNC\`) and preserving literal POSIX backslashes.
-  Both URI schemes accept absolute paths with an empty or omitted
-  authority (file URIs also accept localhost), case-insensitively. Raw
-  query or fragment delimiters, spaces, control characters, backslashes,
-  invalid escapes, non-UTF-8 paths, and NUL bytes cannot name documents.
-  An encoded delimiter remains part of the path. Location conversion
-  lives in `vlie-lsp`
+  single request. The converter resolves each ID to its source input
+  once and the URI mapper indexes open compilation views by file ID. It
+  serves every place-returning feature (definition, declaration, type
+  definition, implementation, references, workspace symbols, type and
+  call hierarchies, workspace edits, rename, completion imports, code
+  lenses, and inlay hints). Every declaration converts with `full_range`
+  as declaration range and `focus_range` (its name) as selection range,
+  and `LocationLink.originSelectionRange` is the range of the name the
+  request was made on (`name_at` or `library_symbol_at`). Every `file:`
+  and `vlie-lib:` URI is constructed through `vlie_lsp::uri` alone
+  (never by string concatenation in handlers), with `from_path`
+  stripping Windows verbatim prefixes (`\\?\` and `\\?\UNC\`) and
+  preserving literal POSIX backslashes. Both URI schemes accept absolute
+  paths with an empty or omitted authority (file URIs also accept
+  localhost), case-insensitively. Raw query or fragment delimiters,
+  spaces, control characters, backslashes, invalid escapes, non-UTF-8
+  paths, and NUL bytes cannot name documents. An encoded delimiter
+  remains part of the path. Location conversion lives in `vlie-lsp`
   rather than `vlie-service` because `vlie-service` is unaware of URIs
   and the negotiated position encoding. Semantic token positions encode
   relative deltas and bypass `Converter`.
@@ -1357,11 +1436,10 @@ exit.
 After the initialized notification, a system language server starts a
 background release check (`REQ-0797`) carrying the session log context.
 A thread-start failure is logged as a warning. A successful check sends
-an informational
-`window/showMessage` if a newer release in its channel has not already
-been announced to the user. The shared CLI state limits the request and
-notice frequency (`SPC-0884`). Offline roots, bundled servers, CI and
-user opt-outs suppress the check.
+an informational `window/showMessage` if a newer release in its channel
+has not already been announced to the user. The shared CLI state limits
+the request and notice frequency (`SPC-0884`). Offline roots, bundled
+servers, CI and user opt-outs suppress the check.
 
 ## Failure paths
 
@@ -1376,6 +1454,9 @@ user opt-outs suppress the check.
 | Handler panic                                                          | `-32603 InternalError`; server continues serving (`REQ-1297`); a panic inside `vlie_service::completion` instead answers an empty incomplete list (`SPC-0300`)                                                                                                                              |
 | Notification or loopback event handler panic                           | Reported through `window/logMessage` and `window/showMessage`; server continues serving; a document whose change didn't finish answers `-32801 ContentModified` until a `didOpen` of it returns (`REQ-9942`)                                                                                |
 | Panic propagated from a Salsa cycle head                               | `-32603 InternalError`; first panic logged once (`REQ-8309`, `REQ-8311`); inside `vlie_service::completion` an empty incomplete list unless the revision was cancelled (`SPC-0300`)                                                                                                         |
+| Malformed body, invalid envelope, batch or invalid response            | Answered with `-32700` or `-32600`; session continues (`REQ-9810`)                                                                                                                                                                                                                          |
+| Broken framing, a length past 64 MiB, or a stream ending mid-message   | Reason on standard error; exit `1` (`REQ-9810`)                                                                                                                                                                                                                                             |
+| Client sends but doesn't read                                          | Reading stops at the limits of the transport; every request is answered once the client reads                                                                                                                                                                                               |
 | Request before `initialize`                                            | `-32002 ServerNotInitialized` (`REQ-1296`)                                                                                                                                                                                                                                                  |
 | Duplicate `initialize` or request after `shutdown`                     | `-32600 InvalidRequest` (`REQ-1296`)                                                                                                                                                                                                                                                        |
 | Client sends `exit`                                                    | Exit `0` after `shutdown`, `1` otherwise                                                                                                                                                                                                                                                    |

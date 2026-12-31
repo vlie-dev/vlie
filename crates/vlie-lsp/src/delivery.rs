@@ -25,12 +25,11 @@ use std::time::Duration;
 use async_lsp::ResponseError;
 use gen_lsp_types::{
     DocumentDiagnosticReport, DocumentDiagnosticRequest, FullDocumentDiagnosticReport,
-    PublishDiagnosticsNotification, PublishDiagnosticsParams,
-    RelatedFullDocumentDiagnosticReport, RelatedUnchangedDocumentDiagnosticReport,
-    UnchangedDocumentDiagnosticReport, Uri, WorkspaceDiagnosticParams, WorkspaceDiagnosticReport,
-    WorkspaceDiagnosticReportPartialResult, WorkspaceDiagnosticRequest,
-    WorkspaceDocumentDiagnosticReport, WorkspaceFullDocumentDiagnosticReport,
-    WorkspaceUnchangedDocumentDiagnosticReport,
+    PublishDiagnosticsNotification, PublishDiagnosticsParams, RelatedFullDocumentDiagnosticReport,
+    RelatedUnchangedDocumentDiagnosticReport, UnchangedDocumentDiagnosticReport, Uri,
+    WorkspaceDiagnosticParams, WorkspaceDiagnosticReport, WorkspaceDiagnosticReportPartialResult,
+    WorkspaceDiagnosticRequest, WorkspaceDocumentDiagnosticReport,
+    WorkspaceFullDocumentDiagnosticReport, WorkspaceUnchangedDocumentDiagnosticReport,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_analysis::DriverEvent;
@@ -41,8 +40,8 @@ use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
 use crate::diagnostics::{FileReport, Rendering, descriptor_reports_in, file_diagnostics};
 use crate::executor::{on_snapshot_prepared, on_snapshot_resuming};
-use crate::router::Router;
 use crate::partial::PartialSender;
+use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
 
@@ -809,7 +808,9 @@ fn workspace_pull(
     let batch = Batch::new(state, ordered);
     let cache = state.workspace.diagnostics.clone();
     let generation = cache.lock().generation();
-    let stream = params.partial_result_params.partial_result_token
+    let stream = params
+        .partial_result_params
+        .partial_result_token
         .and_then(|token| state.client.partial_sender(token));
     let client = state.client.clone();
     let answered = on_snapshot_resuming::<WorkspaceDiagnosticRequest, _, _>(
@@ -828,7 +829,12 @@ fn workspace_pull(
             // without holding the cache mutex across any Salsa query.
             let available: Vec<bool> = ordered
                 .iter()
-                .map(|target| target.views.iter().any(|&id| first.lookup_file(id).is_some()))
+                .map(|target| {
+                    target
+                        .views
+                        .iter()
+                        .any(|&id| first.lookup_file(id).is_some())
+                })
                 .collect();
             let mut cached_slots: Vec<Option<Vec<CachedReport>>> = vec![None; ordered.len()];
             let mut uncached: Vec<Target> = Vec::new();
@@ -976,7 +982,11 @@ fn workspace_pull(
                 pulled.emit(uri::from_path(&path), None, report);
             }
             pulled.clear_unreported();
-            Some(pulled.finish().map(|items| WorkspaceDiagnosticReport { items }))
+            Some(
+                pulled
+                    .finish()
+                    .map(|items| WorkspaceDiagnosticReport { items }),
+            )
         },
     );
     async move { answered.await? }
@@ -1132,13 +1142,18 @@ mod tests {
         let missing_uri = uri::from_path(&missing);
         let mut wire = crate::guard::tests::Wire::serve(move |router| {
             router.request::<MissingSource, _>(move |state, _| {
-                let file = state.workspace.vfs.intern_file(&missing, FileLanguage::Java);
+                let file = state
+                    .workspace
+                    .vfs
+                    .intern_file(&missing, FileLanguage::Java);
                 state.internal_change();
                 state.before_db_mutation(crate::guard::Update::Disk);
                 let workspace = state.workspace.db.workspace().unwrap();
                 let mut files = workspace.files(&state.workspace.db).to_vec();
                 files.insert(0, file);
-                workspace.set_files(&mut state.workspace.db).to(files.into());
+                workspace
+                    .set_files(&mut state.workspace.db)
+                    .to(files.into());
                 std::future::ready(Ok(Value::Null))
             });
         });
@@ -1147,22 +1162,34 @@ mod tests {
             "rootUri": uri::from_path(root.path()),
             "capabilities": {"textDocument": {"diagnostic": {}}},
             "trace": "messages"
-        })).await;
+        }))
+        .await;
         wire.wait_for_usage_collection().await;
-        wire.send_request(1, "test/missingSource", Value::Null).await;
+        wire.send_request(1, "test/missingSource", Value::Null)
+            .await;
         assert!(wire.response(1).await.get("result").is_some());
-        wire.send_request(2, "workspace/diagnostic", json!({
-            "previousResultIds": [{"uri": missing_uri, "value": "previous"}]
-        })).await;
+        wire.send_request(
+            2,
+            "workspace/diagnostic",
+            json!({
+                "previousResultIds": [{"uri": missing_uri, "value": "previous"}]
+            }),
+        )
+        .await;
         let response = wire.response(2).await;
-        let items = response["result"]["items"].as_array().expect("full workspace result");
+        let items = response["result"]["items"]
+            .as_array()
+            .expect("full workspace result");
         assert_eq!(items[0]["uri"], json!(missing_uri));
         assert_eq!(items[0]["items"], json!([]));
         for path in [&java, &kotlin] {
             let uri = json!(uri::from_path(path));
-            assert!(items.iter().any(|item| {
-                item["uri"] == uri && item["items"].as_array().is_some_and(|d| !d.is_empty())
-            }), "missing later diagnostics for {path:?}: {response}");
+            assert!(
+                items.iter().any(|item| {
+                    item["uri"] == uri && item["items"].as_array().is_some_and(|d| !d.is_empty())
+                }),
+                "missing later diagnostics for {path:?}: {response}"
+            );
         }
     }
 
@@ -1218,13 +1245,16 @@ mod tests {
 
         let (client, mut wire) = crate::guard::tests::Wire::capture();
         let token = gen_lsp_types::ProgressToken::Int(1);
-        let _guard = client.partials().register(
-            token.clone(),
-            "workspace/diagnostic",
-            async_lsp::RequestId::Number(1),
-        ).unwrap();
+        let _guard = client
+            .partials()
+            .register(token.clone(), "workspace/diagnostic")
+            .unwrap();
         let stream = client.partial_sender(token).unwrap();
-        stream.send(&WorkspaceDiagnosticReportPartialResult { items: vec![workspace] }).unwrap();
+        stream
+            .send(&WorkspaceDiagnosticReportPartialResult {
+                items: vec![workspace],
+            })
+            .unwrap();
         let progress = tokio::time::timeout(
             std::time::Duration::from_secs(5),
             wire.until(|message| message["method"] == "$/progress"),
@@ -1243,13 +1273,11 @@ mod tests {
 
     #[tokio::test]
     async fn internal_errors_for_both_languages_reach_the_client_log() {
-        use std::sync::Arc;
         use tokio::io::{AsyncBufReadExt, BufReader};
         use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
-        let filter = Arc::new(CapabilityFilter::new());
-        let (server, socket) = async_lsp::MainLoop::new_server(|_| Router::new((), filter.clone()));
-        let client = Client::new(socket, filter);
+        let (server, client) =
+            crate::transport::Session::new(|client| Router::new((), client.filter().clone()));
         let mut errors = report(2);
         for (item, code) in errors.items.iter_mut().zip(["J90001", "K90001"]) {
             item.code = Some(gen_lsp_types::Code::String(code.into()));
@@ -1286,7 +1314,7 @@ mod tests {
             }
         };
         tokio::select! {
-            result = server.run_buffered(read.compat(), write.compat_write()) => panic!("{result:?}"),
+            result = server.run(futures::io::BufReader::new(read.compat()), write.compat_write()) => panic!("{result:?}"),
             () = read_messages => {}
         }
     }
@@ -1654,12 +1682,8 @@ mod tests {
     /// without a token answers with every report.
     #[test]
     fn a_pull_streams_full_chunks_and_answers_the_rest() {
-        use std::sync::Arc;
-
-        let filter = Arc::new(CapabilityFilter::new());
-        let (_server, socket) =
-            async_lsp::MainLoop::new_server(|_| Router::new((), filter.clone()));
-        let client = Client::new(socket, filter);
+        let (_server, client) =
+            crate::transport::Session::new(|client| Router::new((), client.filter().clone()));
         let previous = FxHashMap::default();
         let uri = |i: usize| Uri(format!("file:///F{i}.java"));
 
@@ -1670,11 +1694,10 @@ mod tests {
         assert_eq!(pulled.finish().unwrap().len(), PARTIAL_CHUNK + 1);
 
         let token = gen_lsp_types::ProgressToken::Int(1);
-        let _guard = client.partials().register(
-            token.clone(),
-            "workspace/diagnostic",
-            async_lsp::RequestId::Number(1),
-        ).unwrap();
+        let _guard = client
+            .partials()
+            .register(token.clone(), "workspace/diagnostic")
+            .unwrap();
         let stream = client.partial_sender(token).unwrap();
         let mut pulled = Pulled::new(&client, Some(&stream), &previous);
         for i in 0..=PARTIAL_CHUNK {
@@ -1682,7 +1705,10 @@ mod tests {
         }
         // The first chunk went out, and the last file waits for the next.
         assert_eq!(pulled.items.len(), 1);
-        assert!(pulled.finish().unwrap().is_empty(), "the last chunk streamed");
+        assert!(
+            pulled.finish().unwrap().is_empty(),
+            "the last chunk streamed"
+        );
     }
 }
 
@@ -1711,41 +1737,66 @@ mod protocol_tests {
                 ("p/Helper.java", "package p; public class Helper {}"),
                 ("p/KHelper.kt", "package p\nclass KHelper"),
                 ("A.java", "import p.Helper;\nclass A { Missing m; }"),
-                ("K.kt", "import p.KHelper\nclass K { val m: Missing? = null }"),
+                (
+                    "K.kt",
+                    "import p.KHelper\nclass K { val m: Missing? = null }",
+                ),
             ] {
                 std::fs::write(root.path().join(path), text).unwrap();
             }
             let java = uri::from_path(&root.path().join("A.java"));
             let kotlin = uri::from_path(&root.path().join("K.kt"));
             let mut wire = Wire::serve(|_| {});
-            let init = request(&mut wire, 0, "initialize", json!({
-                "processId": null, "rootUri": uri::from_path(root.path()), "trace": "messages",
-                "capabilities": {"textDocument": {"diagnostic": {
-                    "dynamicRegistration": supported,
-                    "relatedDocumentSupport": supported,
-                    "relatedInformation": supported,
-                    "tagSupport": {"valueSet": if supported {vec![1, 2]} else {vec![2]}},
-                    "codeDescriptionSupport": supported,
-                    "dataSupport": supported,
-                    "markupMessageSupport": supported
-                }}}
-            })).await;
+            let init = request(
+                &mut wire,
+                0,
+                "initialize",
+                json!({
+                    "processId": null, "rootUri": uri::from_path(root.path()), "trace": "messages",
+                    "capabilities": {"textDocument": {"diagnostic": {
+                        "dynamicRegistration": supported,
+                        "relatedDocumentSupport": supported,
+                        "relatedInformation": supported,
+                        "tagSupport": {"valueSet": if supported {vec![1, 2]} else {vec![2]}},
+                        "codeDescriptionSupport": supported,
+                        "dataSupport": supported,
+                        "markupMessageSupport": supported
+                    }}}
+                }),
+            )
+            .await;
             let provider = &init["result"]["capabilities"]["diagnosticProvider"];
             wire.notify("initialized", json!({})).await;
             let options = if supported {
                 assert!(provider.is_null());
-                let registration = wire.until(|message| {
-                    message["method"] == "client/registerCapability" && message["params"]["registrations"]
-                        .as_array().is_some_and(|items| items.iter().any(|r| r["method"] == "textDocument/diagnostic"))
-                }).await;
-                let entry = registration["params"]["registrations"].as_array().unwrap().iter()
-                    .find(|r| r["method"] == "textDocument/diagnostic").unwrap();
+                let registration = wire
+                    .until(|message| {
+                        message["method"] == "client/registerCapability"
+                            && message["params"]["registrations"]
+                                .as_array()
+                                .is_some_and(|items| {
+                                    items
+                                        .iter()
+                                        .any(|r| r["method"] == "textDocument/diagnostic")
+                                })
+                    })
+                    .await;
+                let entry = registration["params"]["registrations"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|r| r["method"] == "textDocument/diagnostic")
+                    .unwrap();
                 assert_eq!(entry["id"], "vlie:textDocument/diagnostic");
-                assert_eq!(entry["registerOptions"]["documentSelector"], json!([
-                    {"language":"java"}, {"language":"kotlin"}, {"scheme":"file","pattern":"**/*.{java,kt,kts}"}
-                ]));
+                assert_eq!(
+                    entry["registerOptions"]["documentSelector"],
+                    json!([
+                        {"language":"java"}, {"language":"kotlin"}, {"scheme":"file","pattern":"**/*.{java,kt,kts}"}
+                    ])
+                );
                 let options = entry["registerOptions"].clone();
-                wire.send(json!({"jsonrpc":"2.0", "id":registration["id"], "result":null})).await;
+                wire.send(json!({"jsonrpc":"2.0", "id":registration["id"], "result":null}))
+                    .await;
                 options
             } else {
                 provider.clone()
@@ -1754,13 +1805,22 @@ mod protocol_tests {
             assert_eq!(options["interFileDependencies"], true);
             assert_eq!(options["workspaceDiagnostics"], true);
             assert!(options.get("workDoneProgress").is_none());
-            wire.until(|message| message["method"] == "$/logTrace" && message["params"]["message"]
-                .as_str().is_some_and(|text| text.starts_with("indexed "))).await;
+            wire.until(|message| {
+                message["method"] == "$/logTrace"
+                    && message["params"]["message"]
+                        .as_str()
+                        .is_some_and(|text| text.starts_with("indexed "))
+            })
+            .await;
             wire.wait_for_usage_collection().await;
-            wire.notify("textDocument/didOpen", json!({"textDocument": {
-                "uri": java, "languageId":"java", "version":17,
-                "text": "import p.Helper;\nclass A { Missing m; }"
-            }})).await;
+            wire.notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {
+                    "uri": java, "languageId":"java", "version":17,
+                    "text": "import p.Helper;\nclass A { Missing m; }"
+                }}),
+            )
+            .await;
             wire.wait_for_usage_collection().await;
 
             for (id, uri, code) in [(1, &java, "J50001"), (4, &kotlin, "K50001")] {
@@ -1771,17 +1831,31 @@ mod protocol_tests {
                 assert_eq!(report["kind"], "full", "{full}");
                 assert!(report.get("relatedDocuments").is_none());
                 let result_id = report["resultId"].as_str().unwrap();
-                let diagnostic = report["items"].as_array().unwrap().iter()
-                    .find(|item| item["code"] == code).unwrap_or_else(|| panic!("missing {code}: {full}"));
+                let diagnostic = report["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|item| item["code"] == code)
+                    .unwrap_or_else(|| panic!("missing {code}: {full}"));
                 assert_eq!(diagnostic["source"], "vlie");
-                assert!(diagnostic["severity"].as_u64().is_some_and(|severity| (1..=4).contains(&severity)));
+                assert!(
+                    diagnostic["severity"]
+                        .as_u64()
+                        .is_some_and(|severity| (1..=4).contains(&severity))
+                );
                 let range = &diagnostic["range"];
                 assert_eq!(range["start"]["line"], 0);
                 assert_eq!(range["end"]["line"], 0);
-                assert!(range["end"]["character"].as_u64().unwrap() > range["start"]["character"].as_u64().unwrap());
+                assert!(
+                    range["end"]["character"].as_u64().unwrap()
+                        > range["start"]["character"].as_u64().unwrap()
+                );
                 if supported {
                     assert_eq!(diagnostic["tags"], json!([1]));
-                    assert_eq!(diagnostic["codeDescription"]["href"], format!("https://vlie.dev/diagnostics/{code}"));
+                    assert_eq!(
+                        diagnostic["codeDescription"]["href"],
+                        format!("https://vlie.dev/diagnostics/{code}")
+                    );
                     assert_eq!(diagnostic["message"]["kind"], "markdown");
                     assert!(!diagnostic["message"]["value"].as_str().unwrap().is_empty());
                 } else {
@@ -1789,20 +1863,46 @@ mod protocol_tests {
                     assert!(diagnostic.get("codeDescription").is_none());
                     assert!(!diagnostic["message"].as_str().unwrap().is_empty());
                 }
-                assert!(diagnostic.get("data").is_none(), "complete report has no partial marker");
-                let unchanged = request(&mut wire, id+1, "textDocument/diagnostic", json!({
-                    "textDocument":{"uri":uri}, "previousResultId":result_id
-                })).await;
-                assert_eq!(unchanged["result"], json!({"kind":"unchanged", "resultId":result_id}));
-                let wrong = request(&mut wire, id+2, "textDocument/diagnostic", json!({
-                    "textDocument":{"uri":uri}, "identifier":"other"
-                })).await;
+                assert!(
+                    diagnostic.get("data").is_none(),
+                    "complete report has no partial marker"
+                );
+                let unchanged = request(
+                    &mut wire,
+                    id + 1,
+                    "textDocument/diagnostic",
+                    json!({
+                        "textDocument":{"uri":uri}, "previousResultId":result_id
+                    }),
+                )
+                .await;
+                assert_eq!(
+                    unchanged["result"],
+                    json!({"kind":"unchanged", "resultId":result_id})
+                );
+                let wrong = request(
+                    &mut wire,
+                    id + 2,
+                    "textDocument/diagnostic",
+                    json!({
+                        "textDocument":{"uri":uri}, "identifier":"other"
+                    }),
+                )
+                .await;
                 assert_eq!(wrong["error"]["code"], -32602, "{wrong}");
             }
-            let full = request(&mut wire, 7, "workspace/diagnostic", json!({
-                "identifier":"vlie", "previousResultIds":[]
-            })).await;
-            let reports = full["result"]["items"].as_array().expect("full workspace reports");
+            let full = request(
+                &mut wire,
+                7,
+                "workspace/diagnostic",
+                json!({
+                    "identifier":"vlie", "previousResultIds":[]
+                }),
+            )
+            .await;
+            let reports = full["result"]["items"]
+                .as_array()
+                .expect("full workspace reports");
             for (uri, version) in [(&java, json!(17)), (&kotlin, Value::Null)] {
                 let report = reports.iter().find(|r| r["uri"] == json!(uri)).unwrap();
                 assert_eq!(report["kind"], "full");
@@ -1810,26 +1910,55 @@ mod protocol_tests {
                 assert!(report.get("version").is_some());
                 assert!(report["resultId"].is_string());
             }
-            let previous: Vec<_> = reports.iter().map(|r| json!({"uri":r["uri"], "value":r["resultId"]})).collect();
-            let streamed = request(&mut wire, 8, "workspace/diagnostic", json!({
-                "previousResultIds":previous, "partialResultToken":"workspace-pull"
-            })).await;
+            let previous: Vec<_> = reports
+                .iter()
+                .map(|r| json!({"uri":r["uri"], "value":r["resultId"]}))
+                .collect();
+            let streamed = request(
+                &mut wire,
+                8,
+                "workspace/diagnostic",
+                json!({
+                    "previousResultIds":previous, "partialResultToken":"workspace-pull"
+                }),
+            )
+            .await;
             assert_eq!(streamed["result"]["items"], json!([]));
-            let progress = wire.until(|m| m["method"] == "$/progress" && m["params"]["token"] == "workspace-pull").await;
+            let progress = wire
+                .until(|m| m["method"] == "$/progress" && m["params"]["token"] == "workspace-pull")
+                .await;
             let items = progress["params"]["value"]["items"].as_array().unwrap();
             for (uri, version) in [(&java, json!(17)), (&kotlin, Value::Null)] {
                 let report = items.iter().find(|r| r["uri"] == json!(uri)).unwrap();
                 assert_eq!(report["kind"], "unchanged");
                 assert_eq!(report["version"], version);
                 assert!(report.get("items").is_none());
-                assert_eq!(report["resultId"], reports.iter().find(|r| r["uri"] == json!(uri)).unwrap()["resultId"]);
+                assert_eq!(
+                    report["resultId"],
+                    reports.iter().find(|r| r["uri"] == json!(uri)).unwrap()["resultId"]
+                );
             }
-            let wrong = request(&mut wire, 9, "workspace/diagnostic", json!({
-                "identifier":"other", "previousResultIds":[]
-            })).await;
+            let wrong = request(
+                &mut wire,
+                9,
+                "workspace/diagnostic",
+                json!({
+                    "identifier":"other", "previousResultIds":[]
+                }),
+            )
+            .await;
             assert_eq!(wrong["error"]["code"], -32602, "{wrong}");
-            assert!(wire.seen().iter().all(|m| m["method"] != "textDocument/publishDiagnostics"));
-            assert!(wire.seen().iter().all(|m| m["method"] != "$/progress" || !m["params"]["token"].as_str().is_some_and(|t| t.starts_with("doc-"))));
+            assert!(
+                wire.seen()
+                    .iter()
+                    .all(|m| m["method"] != "textDocument/publishDiagnostics")
+            );
+            assert!(wire.seen().iter().all(|m| {
+                m["method"] != "$/progress"
+                    || !m["params"]["token"]
+                        .as_str()
+                        .is_some_and(|t| t.starts_with("doc-"))
+            }));
         }
     }
 
@@ -1837,9 +1966,11 @@ mod protocol_tests {
     /// client declares them, and are omitted under the opposite negotiation.
     #[tokio::test]
     async fn review_protocol_diagnostic_optional_fields_follow_delivery_scope() {
-        use gen_lsp_types::{Diagnostic, ProgressToken, PublishDiagnosticsNotification,
-            PublishDiagnosticsParams, Uri, WorkspaceDiagnosticReportPartialResult};
         use super::{FileReport, workspace_item};
+        use gen_lsp_types::{
+            Diagnostic, ProgressToken, PublishDiagnosticsNotification, PublishDiagnosticsParams,
+            Uri, WorkspaceDiagnosticReportPartialResult,
+        };
 
         let uri = Uri::from("file:///A.java");
         let range = json!({"start":{"line":1,"character":2},"end":{"line":1,"character":4}});
@@ -1849,36 +1980,59 @@ mod protocol_tests {
             "range":range, "severity":2, "code":"J29002", "source":"vlie", "message":"cast",
             "codeDescription":{"href":"https://vlie.dev/diagnostics/J29002"},
             "tags":[1], "relatedInformation":[detail], "data":data
-        })).unwrap();
+        }))
+        .unwrap();
         // Deliberately give the push and pull capability sets opposite values.
         for push_supported in [false, true] {
-            let flags = |supported| json!({"relatedInformation":supported,"codeDescriptionSupport":supported,
-                "tagSupport":{"valueSet":if supported {vec![1]} else {vec![2]}},"dataSupport":supported});
+            let flags = |supported| {
+                json!({"relatedInformation":supported,"codeDescriptionSupport":supported,
+                "tagSupport":{"valueSet":if supported {vec![1]} else {vec![2]}},"dataSupport":supported})
+            };
             let (client, mut wire) = Wire::capture();
             let mut push = flags(push_supported);
             push["versionSupport"] = json!(push_supported);
             client.filter().set_client(json!({"textDocument":{
                 "publishDiagnostics":push,"diagnostic":flags(!push_supported)
             }}));
-            client.notify::<PublishDiagnosticsNotification>(PublishDiagnosticsParams {
-                uri: uri.clone(), version: Some(12), diagnostics: vec![item.clone()],
-            }).unwrap();
-            let published = wire.until(|m| m["method"] == "textDocument/publishDiagnostics").await;
+            client
+                .notify::<PublishDiagnosticsNotification>(PublishDiagnosticsParams {
+                    uri: uri.clone(),
+                    version: Some(12),
+                    diagnostics: vec![item.clone()],
+                })
+                .unwrap();
+            let published = wire
+                .until(|m| m["method"] == "textDocument/publishDiagnostics")
+                .await;
             let token = ProgressToken::Int(7);
-            let _guard = client.partials().register(token.clone(), "workspace/diagnostic", async_lsp::RequestId::Number(1)).unwrap();
+            let _guard = client
+                .partials()
+                .register(token.clone(), "workspace/diagnostic")
+                .unwrap();
             let report = FileReport {
-                items: vec![item.clone()], sources: Vec::new(), partial:true,
-                result_id: "report".to_owned()
+                items: vec![item.clone()],
+                sources: Vec::new(),
+                partial: true,
+                result_id: "report".to_owned(),
             };
             let workspace = workspace_item(uri.clone(), Some(12), report, None).unwrap();
-            client.partial_sender(token).unwrap().send(&WorkspaceDiagnosticReportPartialResult {items: vec![workspace]}).unwrap();
+            client
+                .partial_sender(token)
+                .unwrap()
+                .send(&WorkspaceDiagnosticReportPartialResult {
+                    items: vec![workspace],
+                })
+                .unwrap();
             let streamed = wire.until(|m| m["method"] == "$/progress").await;
             let workspace = &streamed["params"]["value"]["items"][0];
             assert_eq!(streamed["params"]["token"], 7);
             assert_eq!(published["params"]["uri"], json!(uri));
             assert_eq!(workspace["uri"], json!(uri));
             assert_eq!(workspace["version"], 12);
-            assert_eq!(published["params"].get("version"), push_supported.then_some(&json!(12)));
+            assert_eq!(
+                published["params"].get("version"),
+                push_supported.then_some(&json!(12))
+            );
             for (supported, diagnostic) in [
                 (push_supported, &published["params"]["diagnostics"][0]),
                 (!push_supported, &workspace["items"][0]),
@@ -1890,11 +2044,14 @@ mod protocol_tests {
                 assert_eq!(diagnostic["message"], "cast");
                 if supported {
                     assert_eq!(diagnostic["tags"], json!([1]));
-                    assert_eq!(diagnostic["codeDescription"]["href"], "https://vlie.dev/diagnostics/J29002");
+                    assert_eq!(
+                        diagnostic["codeDescription"]["href"],
+                        "https://vlie.dev/diagnostics/J29002"
+                    );
                     assert_eq!(diagnostic["relatedInformation"], json!([detail]));
                     assert_eq!(diagnostic["data"], data);
                 } else {
-                    for field in ["tags","codeDescription","relatedInformation","data"] {
+                    for field in ["tags", "codeDescription", "relatedInformation", "data"] {
                         assert!(diagnostic.get(field).is_none(), "{field}: {diagnostic}");
                     }
                 }

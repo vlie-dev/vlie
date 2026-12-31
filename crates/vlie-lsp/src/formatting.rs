@@ -118,23 +118,6 @@ impl WorkspaceFormats {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_missing_config_check_preserves_a_replacement_notice() {
-        let replaced = PathBuf::from("/w/.vlie.toml");
-        let gone = PathBuf::from("/w/sub/.vlie.toml");
-        let mut warned = Warned::default();
-        warned.paths.insert(replaced.clone(), 2);
-        warned.paths.insert(gone.clone(), 3);
-        warned.remove_missing(vec![(replaced.clone(), 1), (gone.clone(), 3)]);
-        assert_eq!(warned.paths.get(&replaced), Some(&2));
-        assert!(!warned.paths.contains_key(&gone));
-    }
-}
-
 /// What a formatting request needs to resolve its document's settings.
 /// Building it reads nothing; [`FormatRequest::options`] reads the
 /// `.vlie.toml` and `.editorconfig` files and runs on the request's worker,
@@ -375,4 +358,21 @@ pub fn register(router: &mut Router<ServerState>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_config_check_preserves_a_replacement_notice() {
+        let replaced = PathBuf::from("/w/.vlie.toml");
+        let gone = PathBuf::from("/w/sub/.vlie.toml");
+        let mut warned = Warned::default();
+        warned.paths.insert(replaced.clone(), 2);
+        warned.paths.insert(gone.clone(), 3);
+        warned.remove_missing(vec![(replaced.clone(), 1), (gone.clone(), 3)]);
+        assert_eq!(warned.paths.get(&replaced), Some(&2));
+        assert!(!warned.paths.contains_key(&gone));
+    }
 }

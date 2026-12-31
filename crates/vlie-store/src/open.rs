@@ -14,8 +14,8 @@ use parking_lot::RwLock;
 
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks};
 use crate::{
-    Db, OPEN_STORES, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError, StoreHandles, StorePathGuard, Table,
-    Tables, doubled_map_size, sys,
+    Db, OPEN_STORES, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError, StoreHandles,
+    StorePathGuard, Table, Tables, doubled_map_size, sys,
 };
 
 /// The map size an environment opens with.

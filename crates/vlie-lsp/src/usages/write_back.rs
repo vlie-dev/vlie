@@ -104,10 +104,16 @@ impl IndexWrite {
     pub(crate) fn new(state: &ServerState) -> Self {
         Self {
             // The main loop can install another scan while this job runs.
-            stores: state.workspace.usages.stores.iter().map(|folder| FolderSnapshot {
-                store: folder.store.clone(),
-                files: folder.files.iter().copied().collect(),
-            }).collect(),
+            stores: state
+                .workspace
+                .usages
+                .stores
+                .iter()
+                .map(|folder| FolderSnapshot {
+                    store: folder.store.clone(),
+                    files: folder.files.iter().copied().collect(),
+                })
+                .collect(),
             permits: Permits::new(state.workspace.usages.local_gate.clone(), &state.roots),
             turns: state.workspace.usages.turns.clone(),
             reader: state.workspace.vfs.disk_reader(),

@@ -561,7 +561,8 @@ mod tests {
             PathBuf::from("/w/src/main/kotlin"),
         ];
         assert_eq!(
-            new_file_text_in_workspace(&state, Path::new("/w/src/main/java/com/acme/Foo.java")).as_deref(),
+            new_file_text_in_workspace(&state, Path::new("/w/src/main/java/com/acme/Foo.java"))
+                .as_deref(),
             Some("package com.acme;\n\npublic class Foo {\n}\n")
         );
         assert_eq!(
@@ -569,7 +570,8 @@ mod tests {
             Some("public class Top {\n}\n")
         );
         assert_eq!(
-            new_file_text_in_workspace(&state, Path::new("/w/src/main/kotlin/com/acme/Util.kt")).as_deref(),
+            new_file_text_in_workspace(&state, Path::new("/w/src/main/kotlin/com/acme/Util.kt"))
+                .as_deref(),
             Some("package com.acme\n")
         );
         assert_eq!(
@@ -608,7 +610,9 @@ mod tests {
         let mut state = ServerState::for_test();
         state.workspace.source_roots = vec![canonical_root];
         assert_eq!(
-            destination_package(&state, &aliased_file).map(|(name, _)| name.raw().to_owned()).as_deref(),
+            destination_package(&state, &aliased_file)
+                .map(|(name, _)| name.raw().to_owned())
+                .as_deref(),
             Some("com.acme")
         );
         assert_eq!(
@@ -638,7 +642,9 @@ mod tests {
         ];
         let canonical_file = Vfs::canonical_path(&real_root).join("com/acme/Foo.java");
         assert_eq!(
-            destination_package(&state, &canonical_file).map(|(name, _)| name.raw().to_owned()).as_deref(),
+            destination_package(&state, &canonical_file)
+                .map(|(name, _)| name.raw().to_owned())
+                .as_deref(),
             Some("com.acme")
         );
     }
@@ -684,11 +690,15 @@ mod tests {
             .join("acme")
             .join("New.java");
         assert_eq!(
-            destination_package(&state, &verbatim_file).map(|(name, _)| name.raw().to_owned()).as_deref(),
+            destination_package(&state, &verbatim_file)
+                .map(|(name, _)| name.raw().to_owned())
+                .as_deref(),
             Some("com.acme")
         );
         assert_eq!(
-            destination_package(&state, &flipped_file).map(|(name, _)| name.raw().to_owned()).as_deref(),
+            destination_package(&state, &flipped_file)
+                .map(|(name, _)| name.raw().to_owned())
+                .as_deref(),
             Some("com.acme")
         );
     }

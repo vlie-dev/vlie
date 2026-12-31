@@ -220,7 +220,10 @@ fn apply_changes(
             state.workspace.usages.track(&state.workspace.vfs, file);
         }
     }
-    state.workspace.usages.retire(&state.workspace.db, &state.workspace.vfs, &summary);
+    state
+        .workspace
+        .usages
+        .retire(&state.workspace.db, &state.workspace.vfs, &summary);
     Some(summary)
 }
 
@@ -300,7 +303,10 @@ fn discovered(
     );
     state.workspace.layout = discovery.into_layout();
     state.workspace.membership.arrived = std::mem::take(&mut summary.arrived);
-    state.workspace.usages.retire(&state.workspace.db, &state.workspace.vfs, &summary);
+    state
+        .workspace
+        .usages
+        .retire(&state.workspace.db, &state.workspace.vfs, &summary);
     for &file in &summary.added {
         state.workspace.usages.track(&state.workspace.vfs, file);
     }

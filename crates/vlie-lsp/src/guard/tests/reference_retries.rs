@@ -19,8 +19,6 @@ use vlie_salsa::{AvailabilityLevel, Db, VfsChange, VlieDatabase, Workspace, appl
 use vlie_vfs::{FileLanguage, Vfs};
 
 use super::Wire;
-use crate::bridge::Client;
-use crate::capabilities::CapabilityFilter;
 use crate::guard::Update;
 use crate::router::Router;
 use crate::server::{OpenDocument, ServerState};
@@ -200,9 +198,14 @@ async fn document_requests_retry_across_model_changes() {
             let observed = gate.clone();
             let (client_io, server_io) = tokio::io::duplex(1 << 16);
             let (server_read, server_write) = tokio::io::split(server_io);
-            let (main_loop, socket) = async_lsp::MainLoop::new_server(move |socket| {
-                let filter = Arc::new(CapabilityFilter::new());
-                let mut state = ServerState::new(Client::new(socket, filter.clone()));
+            let (session, client) = crate::transport::Session::new(move |client| {
+                let filter = client.filter().clone();
+                if method == "codeLens/resolve" {
+                    filter.set_client(json!({"textDocument": {"codeLens": {
+                        "resolveSupport": {"properties": ["command"]}
+                    }}}));
+                }
+                let mut state = ServerState::new(client);
                 state.workspace.db =
                     VlieDatabase::with_event_hook(move |event| observed.event(&event));
                 install(&mut state, &initial_root, false);
@@ -221,7 +224,7 @@ async fn document_requests_retry_across_model_changes() {
                 let _ = scheduler
                     .scope(
                         vlie_common::scheduler::Lane::Interactive,
-                        main_loop.run(
+                        session.run(
                             futures::io::BufReader::new(server_read.compat()),
                             server_write.compat_write(),
                         ),
@@ -238,9 +241,12 @@ async fn document_requests_retry_across_model_changes() {
                     wire.send_request(1, "textDocument/codeLens", document.clone())
                         .await;
                     let listed = wire.response(1).await;
-                    let mut lens = reference_lens(&listed["result"], "1 reference").clone();
-                    lens.as_object_mut().unwrap().remove("command");
-                    lens
+                    let lenses = listed["result"].as_array().unwrap();
+                    lenses
+                        .iter()
+                        .find(|lens| lens["data"]["item"]["counts"] == "references")
+                        .unwrap_or_else(|| panic!("a lens that counts references: {listed}"))
+                        .clone()
                 }
                 _ => document,
             };
@@ -250,7 +256,7 @@ async fn document_requests_retry_across_model_changes() {
                 .await
                 .expect("request started")
                 .unwrap();
-            socket
+            client
                 .emit(Replace {
                     change,
                     root: canonical_root,

@@ -15,9 +15,7 @@ use crate::encoding::SourceEncoding;
 use crate::exclusion::ExclusionSet;
 use crate::reader::{DiskRead, DiskReader};
 use crate::scanner::{KnownFile, ScanSnapshot};
-use crate::types::{
-    ChangeEvent, ChangeKind, FileContent, FileLanguage, RawFileEvent, VfsEntry,
-};
+use crate::types::{ChangeEvent, ChangeKind, FileContent, FileLanguage, RawFileEvent, VfsEntry};
 
 mod identity;
 
@@ -434,7 +432,10 @@ impl Vfs {
     pub fn load_file(&mut self, file: FileId) -> std::io::Result<()> {
         let file = self.file_of(file);
         if !self.contains_file(file) {
-            return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "file id is not registered in the VFS"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "file id is not registered in the VFS",
+            ));
         }
         let path = self.id_to_path[file.index() as usize].clone();
         let read = self.disk_reader().read(&path)?;
@@ -443,7 +444,9 @@ impl Vfs {
     }
 
     fn contains_file(&self, file: FileId) -> bool {
-        self.entries.get(file.index() as usize).is_some_and(Option::is_some)
+        self.entries
+            .get(file.index() as usize)
+            .is_some_and(Option::is_some)
     }
 
     /// A reader with this VFS's file size limit, exclusions, trusted roots

@@ -1022,11 +1022,12 @@ exit codes of file-based mode.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlied/src/check/tests.rs,
-  crates/vlied/src/daemon/call.rs, crates/vlied/src/load/tests.rs,
-  crates/vlied/src/main.rs, crates/vlied/src/streams.rs,
-  crates/vlied/src/watch/tests.rs, crates/vlied/src/waves/tests.rs,
-  src/atomic_output.rs, tests/it/daemon/management.rs,
-  tests/it/exit_codes.rs, tests/it/smoke.rs]
+  crates/vlied/src/daemon/call/streams.rs,
+  crates/vlied/src/load/tests.rs, crates/vlied/src/main.rs,
+  crates/vlied/src/streams.rs, crates/vlied/src/watch/tests.rs,
+  crates/vlied/src/waves/tests.rs, src/atomic_output.rs,
+  tests/it/daemon/management.rs, tests/it/exit_codes.rs,
+  tests/it/smoke.rs]
 
 `vlie check` MUST exit with `2` on a configuration error, invalid
 arguments, a missing required file, an unreadable workspace source file

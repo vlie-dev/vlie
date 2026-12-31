@@ -215,11 +215,11 @@ before the last expression of its body (`REQ-8493`):
   `"label.location"` under
   `textDocument.inlayHint.resolveSupport.properties`,
   `textDocument/inlayHint` resolves both eagerly in the list response. A
-  resolve request from such a client returns the incoming hint unchanged. A
-  request reuses the converted locations and tooltip for hints with the
-  same sequence of label identities. The list and the resolve response
-  construct typed LSP hints directly, with each hint retaining its own
-  label text, position, and resolve data.
+  resolve request from such a client returns the incoming hint
+  unchanged. A request reuses the converted locations and tooltip for
+  hints with the same sequence of label identities. The list and the
+  resolve response construct typed LSP hints directly, with each hint
+  retaining its own label text, position, and resolve data.
 - `CapabilityFilter::apply` downgrades tooltip Markdown to plain text
   using `textDocument.hover.contentFormat`.
 
@@ -231,6 +231,6 @@ before the last expression of its body (`REQ-8493`):
   returns an empty slice for that body so other bodies in the file still
   produce hints.
 - An undecodable `ResolveData` payload, a URI without a supported file
-  language, or a label with a different number of parts returns the hint unchanged; any
-  `SymbolId` that does not resolve in the current revision simply omits
-  its `location`.
+  language, or a label with a different number of parts returns the hint
+  unchanged; any `SymbolId` that does not resolve in the current
+  revision simply omits its `location`.

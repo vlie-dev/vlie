@@ -723,7 +723,11 @@ mod tests {
         for name in ["one", "two"] {
             let root = directory.path().join(name);
             std::fs::create_dir(&root).unwrap();
-            std::fs::write(root.join(".vlie.toml"), "[lint]\nbaseline = \"baseline.jsonl\"\n").unwrap();
+            std::fs::write(
+                root.join(".vlie.toml"),
+                "[lint]\nbaseline = \"baseline.jsonl\"\n",
+            )
+            .unwrap();
             std::fs::write(root.join("baseline.jsonl"), "").unwrap();
             state.roots.push(root);
         }
@@ -733,7 +737,8 @@ mod tests {
             std::fs::write(
                 root.join("baseline.jsonl"),
                 "{\"file\":\"A.java\",\"code\":\"J08001\",\"message\":\"new\"}\n",
-            ).unwrap();
+            )
+            .unwrap();
         }
         assert!(state.reload_baselines_under(directory.path()));
         assert_eq!(state.workspace.internal_changes, before + 1);
@@ -741,5 +746,4 @@ mod tests {
             assert!(config.baseline(&state.workspace.db).is_some());
         }
     }
-
 }

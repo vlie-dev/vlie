@@ -4,6 +4,7 @@
 //! A persistent editor connection over replaceable daemon calls.
 
 use std::collections::BTreeMap;
+use std::io;
 use std::path::Path;
 use std::time::Duration;
 
@@ -11,9 +12,10 @@ use serde_json::{Value, json, value::RawValue};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use vlie::daemon::{self, CALL_ID, Call, Method, Outcome};
+use vlie_ipc::jsonrpc::{Envelope, Frame, FrameDecoder, INTERNAL_ERROR, Rejection, encode};
 use vlie_ipc::{Channel, Message, StreamKind};
 
-use super::mirror::{Frames, Mirror, WireMessage, frame, frame_bytes};
+use super::mirror::{Mirror, frame, with_id};
 use super::{
     Chunk, End, Forwarding, INPUT_END, INTERRUPT_PATIENCE, daemon_log_hint, end_of, interrupts,
     lost_output, read_input_notifying, until, write_output,
@@ -22,7 +24,7 @@ use crate::client::connect;
 
 mod connection;
 mod lifetime;
-use connection::{Connection, Failures, Phase};
+use connection::{Connection, Failures, Phase, Unsent};
 use lifetime::Signals;
 
 /// A replacement must remain healthy for a minute to end its recovery.
@@ -34,6 +36,18 @@ const REPLAY_TIMEOUT: Duration = Duration::from_secs(20);
 /// Exit after three failed replacements in the rolling retry window.
 const RETRY_LIMIT: usize = 3;
 const REPLAY_ID: &str = "vlie-bridge-replay";
+/// How much output waits for an editor that doesn't read before the bridge
+/// takes no more from the daemon, which then holds its server back. The grants
+/// for the editor's input come the same way, so until then all of it passes.
+const MAX_UNSENT: usize = 16 * 1024 * 1024;
+/// How many of the bridge's own answers to invalid messages wait for the editor
+/// before the bridge reads no more of its input. They count for themselves, so
+/// that the editor can use the input it has been granted, as for a
+/// cancellation, however much of the server's output waits.
+const ANSWERS: usize = 64 * 1024;
+/// How much input is read ahead while a replacement starts, beside what one
+/// more read brings.
+const MAX_HELD: usize = 16 * 1024 * 1024;
 
 /// The bridge keeps its stdin reader and stdout writer through all daemon calls.
 pub(in crate::client) async fn relay(
@@ -104,7 +118,8 @@ struct RelayContext<'a> {
 struct Bridge {
     mirror: Mirror,
     input: Option<mpsc::Receiver<Vec<u8>>>,
-    editor_frames: Frames,
+    editor_frames: FrameDecoder,
+    unsent: Unsent,
     eof: bool,
     started: bool,
     // Server request IDs belong to one daemon call. The editor sees unique
@@ -133,6 +148,13 @@ enum CallEnd {
 
 impl Bridge {
     async fn run(&mut self, channel: Channel, context: &mut RelayContext<'_>) -> End {
+        let end = self.serve(channel, context).await;
+        // The writer reports an output that closed.
+        self.flush(context.output).await.ok();
+        end
+    }
+
+    async fn serve(&mut self, channel: Channel, context: &mut RelayContext<'_>) -> End {
         let mut next = Some(channel);
         let mut method = Method::Lsp;
         let mut draining = false;
@@ -143,13 +165,7 @@ impl Bridge {
                     Ok(channel) => self.converse(channel, method, context).await,
                     Err(end) => {
                         if let CallEnd::Lost(_) = &end {
-                            drop(
-                                log(
-                                    context.output,
-                                    "vlie: reconnecting the language server to the daemon",
-                                )
-                                .await,
-                            );
+                            self.log("vlie: reconnecting the language server to the daemon");
                         }
                         end
                     }
@@ -162,7 +178,7 @@ impl Bridge {
             let reason = match end {
                 CallEnd::Draining => {
                     if !draining {
-                        drop(log(context.output, "vlie: waiting for the daemon to drain").await);
+                        self.log("vlie: waiting for the daemon to drain");
                         draining = true;
                     }
                     continue;
@@ -207,13 +223,7 @@ impl Bridge {
                     daemon_log_hint()
                 ));
             }
-            drop(
-                log(
-                    context.output,
-                    &format!("vlie: language server disconnected: {reason}"),
-                )
-                .await,
-            );
+            self.log(&format!("vlie: language server disconnected: {reason}"));
             method = Method::LspReconnect;
             self.failures.begin_attempt();
         }
@@ -222,6 +232,10 @@ impl Bridge {
     /// Keep reading editor input while the replacement is being started.
     async fn reconnect(&mut self, context: &mut RelayContext<'_>) -> Result<Channel, CallEnd> {
         let engine = context.engine.to_owned();
+        // The editor has all that belongs to the old connection first.
+        if self.flush(context.output).await.is_err() {
+            return Err(CallEnd::Editor("vlie: editor output closed".into()));
+        }
         let mut connect = std::pin::pin!(async {
             tokio::time::sleep(RETRY_DELAY).await;
             let probe =
@@ -239,8 +253,8 @@ impl Bridge {
                 () = interrupted(&mut context.interrupt) => {
                     return Err(CallEnd::Editor("editor interrupted".into()));
                 }
-                chunk = super::next(&mut self.input), if self.input.is_some() => {
-                    if let Some(bytes) = chunk { self.editor_frames.extend(&bytes); }
+                chunk = super::next(&mut self.input), if self.input.is_some() && self.has_room() => {
+                    if let Some(bytes) = chunk { self.editor_frames.push(&bytes); }
                     else {
                         self.eof = true;
                         return Err(CallEnd::Editor("editor input closed".into()));
@@ -255,7 +269,45 @@ impl Bridge {
         output: &mpsc::Sender<Chunk>,
     ) -> Result<(), vlie_ipc::Error> {
         for response in self.mirror.cancel_pending() {
-            send_editor(output, &response).await?;
+            self.send_editor(&response);
+        }
+        self.flush(output).await
+    }
+
+    /// Whether more of the editor's input may be held back.
+    fn has_room(&self) -> bool {
+        self.editor_frames.buffered() < MAX_HELD
+    }
+
+    fn log(&mut self, message: &str) {
+        self.unsent
+            .push(StreamKind::Stderr, format!("{message}\n").into_bytes());
+    }
+
+    fn send_editor(&mut self, message: &Value) {
+        self.unsent.push(StreamKind::Stdout, frame(message));
+    }
+
+    /// Hand the editor what it takes without waiting for it.
+    fn offer(&mut self, output: &mpsc::Sender<Chunk>) -> Result<(), vlie_ipc::Error> {
+        while !self.unsent.is_empty() {
+            match output.try_reserve() {
+                Ok(room) => self.unsent.send(room),
+                Err(mpsc::error::TrySendError::Full(())) => break,
+                Err(mpsc::error::TrySendError::Closed(())) => return Err(vlie_ipc::Error::Closed),
+            }
+        }
+        Ok(())
+    }
+
+    /// Hand the editor everything.
+    async fn flush(&mut self, output: &mpsc::Sender<Chunk>) -> Result<(), vlie_ipc::Error> {
+        while !self.unsent.is_empty() {
+            let room = output
+                .reserve()
+                .await
+                .map_err(|_| vlie_ipc::Error::Closed)?;
+            self.unsent.send(room);
         }
         Ok(())
     }
@@ -264,29 +316,26 @@ impl Bridge {
     /// daemon can register its own capabilities and create its progress tokens.
     async fn retire_server(&mut self, output: &mpsc::Sender<Chunk>) -> Result<(), vlie_ipc::Error> {
         for (id, _) in std::mem::take(&mut self.server_requests) {
-            send_editor(
-                output,
+            self.send_editor(
                 &json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":id}}),
-            )
-            .await?;
+            );
         }
         if !self.registrations.is_empty() {
             let registrations: Vec<_> = std::mem::take(&mut self.registrations)
                 .into_values()
                 .collect();
-            send_editor(
-                output,
-                &json!({"jsonrpc":"2.0","id":self.fresh_id(),"method":"client/unregisterCapability",
+            let id = self.fresh_id();
+            self.send_editor(
+                &json!({"jsonrpc":"2.0","id":id,"method":"client/unregisterCapability",
                 "params":{"unregisterations":registrations}}),
-            )
-            .await?;
+            );
         }
         for token in std::mem::take(&mut self.progress) {
             let message = json!({"jsonrpc":"2.0","method":"$/progress",
                 "params":{"token":token,"value":{"kind":"end"}}});
-            send_editor(output, &message).await?;
+            self.send_editor(&message);
         }
-        Ok(())
+        self.flush(output).await
     }
 
     fn record_server_message(&mut self, message: &mut Value) {
@@ -361,13 +410,7 @@ impl Bridge {
             Err(error) => CallEnd::Lost(error.to_string()),
         };
         if connection.phase == Phase::Starting && !matches!(end, CallEnd::Draining) {
-            drop(
-                log(
-                    context.output,
-                    "vlie: reconnecting the language server to the daemon",
-                )
-                .await,
-            );
+            self.log("vlie: reconnecting the language server to the daemon");
         }
         end
     }
@@ -390,37 +433,46 @@ impl Bridge {
                 .await,
         );
         let mut cancelled = false;
+        let output = context.output;
         loop {
-            if connection.phase == Phase::Live && connection.outgoing.is_empty() && !self.eof {
+            self.offer(output)?;
+            let takes_editor = connection.outgoing.is_empty() && self.unsent.answers < ANSWERS;
+            if connection.phase == Phase::Live && takes_editor && !self.eof {
                 match self.queue_editor(connection, context.signals) {
                     Ok(true) => continue,
                     Ok(false) => {}
                     Err(error) => {
-                        return Ok(CallEnd::Editor(format!(
-                            "vlie: invalid editor frame: {error}"
-                        )));
+                        // The messages before this one still count, as they do for a server that
+                        // reads its own input.
+                        self.log(&format!("vlie: invalid editor frame: {error}"));
+                        self.eof = true;
+                        self.input = None;
+                        drop(sender.send(&INPUT_END).await);
                     }
                 }
             }
             let read_editor = self.input.is_some()
-                && (connection.phase != Phase::Live || connection.outgoing.is_empty());
+                && if connection.phase == Phase::Live {
+                    takes_editor
+                } else {
+                    self.has_room()
+                };
             let can_send = connection.credit > 0 && !connection.outgoing.is_empty();
             let replaying = connection.phase != Phase::Live;
             tokio::select! {
-                message = receiver.receive() => {
+                message = receiver.receive(), if self.unsent.output < MAX_UNSENT => {
                     match message?.ok_or(vlie_ipc::Error::Closed)? {
                         Message::Progress { payload, .. } => {
-                            self.credit(connection, &payload, context).await?;
+                            self.credit(connection, &payload, context)?;
                         }
                         Message::Stream { kind: StreamKind::Stdout, bytes, .. } => {
-                            connection.frames.extend(&bytes);
-                            if let Some(end) = self.stdout_messages(connection, context).await? {
+                            connection.frames.push(&bytes);
+                            if let Some(end) = self.stdout_messages(connection, context)? {
                                 return Ok(end);
                             }
                         }
                         Message::Stream { kind, bytes, .. } => {
-                            context.output.send((kind, bytes)).await
-                                .map_err(|_| vlie_ipc::Error::Closed)?;
+                            self.unsent.push(kind, bytes);
                         }
                         Message::StreamEnd { .. } => {}
                         Message::Response { payload, .. } => {
@@ -430,18 +482,33 @@ impl Bridge {
                             {
                                 return Ok(CallEnd::Draining);
                             }
+                            // A session that ends as the editor asked can leave output unfinished.
+                            if !self.mirror.closing
+                                && !self.eof
+                                && let Err(error) = connection.frames.finish()
+                            {
+                                return Ok(CallEnd::Lost(error.to_string()));
+                            }
                             return Ok(CallEnd::Outcome(outcome));
                         }
                         _ => return Err(vlie_ipc::Error::InvalidFrame),
                     }
                 }
+                room = output.reserve(), if !self.unsent.is_empty() => {
+                    let room = room.map_err(|_| vlie_ipc::Error::Closed)?;
+                    self.unsent.send(room);
+                }
                 chunk = super::next(&mut self.input), if read_editor => {
-                    if let Some(bytes) = chunk { self.editor_frames.extend(&bytes); }
+                    if let Some(bytes) = chunk { self.editor_frames.push(&bytes); }
                     else {
                         self.eof = true;
                         self.input = None;
                         if connection.phase != Phase::Live {
                             return Ok(CallEnd::Editor("editor input closed".into()));
+                        }
+                        // The whole messages before the end have been taken by now.
+                        if let Err(error) = self.editor_frames.finish() {
+                            self.log(&format!("vlie: invalid editor frame: {error}"));
                         }
                         drop(sender.send(&INPUT_END).await);
                     }
@@ -466,17 +533,30 @@ impl Bridge {
         &mut self,
         connection: &mut Connection,
         signals: &Signals,
-    ) -> std::io::Result<bool> {
-        let Some(message) = self.editor_frames.next()? else {
+    ) -> Result<bool, vlie_ipc::jsonrpc::FrameError> {
+        let Some(message) = self.editor_frames.next_frame()? else {
             return Ok(false);
         };
-        if let Some(bytes) = self.editor_message(message, signals)? {
-            connection.outgoing.push_back(bytes);
-        }
+        let bytes = match Envelope::read(&message) {
+            Ok(envelope) => self.editor_message(&message, envelope, signals),
+            Err(rejection) => self.refuse_editor(rejection),
+        };
+        connection.outgoing.extend(bytes);
         Ok(true)
     }
 
-    async fn credit(
+    /// Answer an invalid message of the editor as the server would, and end the
+    /// server's request it was meant to answer.
+    fn refuse_editor(&mut self, mut rejection: Rejection) -> Option<Vec<u8>> {
+        self.unsent.answer(encode(&rejection.answer()));
+        let id = rejection.response_to.take()?;
+        let request = self.server_requests.remove(id.as_str()?)?;
+        rejection.response_to = Some(request.id);
+        let failure = rejection.failure(rejection.code)?;
+        Some(encode(&failure))
+    }
+
+    fn credit(
         &mut self,
         connection: &mut Connection,
         payload: &[u8],
@@ -490,12 +570,8 @@ impl Bridge {
         if connection.phase == Phase::Starting
             && let Some(initialize) = &self.mirror.initialize
         {
-            log(
-                context.output,
-                "vlie: reconnecting the language server to the daemon",
-            )
-            .await?;
             let mut initialize = initialize.clone();
+            self.log("vlie: reconnecting the language server to the daemon");
             initialize["id"] = json!(REPLAY_ID);
             connection.queue(&initialize);
             connection.phase = Phase::Initializing;
@@ -503,40 +579,58 @@ impl Bridge {
         Ok(())
     }
 
-    async fn stdout_messages(
+    fn stdout_messages(
         &mut self,
         connection: &mut Connection,
         context: &RelayContext<'_>,
     ) -> Result<Option<CallEnd>, vlie_ipc::Error> {
-        while let Some(message) = connection.frames.next()? {
-            let envelope = message.envelope()?;
-            let id = envelope.id()?;
-            if envelope.method.is_none()
-                && id.as_ref().is_some_and(|id| id == REPLAY_ID)
-                && connection.phase != Phase::Live
-            {
-                if envelope.error.is_some() {
-                    return Ok(Some(CallEnd::Lost(
-                        "replacement initialization or replay failed".into(),
-                    )));
+        while let Some(message) = connection.frames.next_frame().map_err(io::Error::other)? {
+            let envelope = match Envelope::read(&message) {
+                Ok(envelope) => envelope,
+                Err(rejection)
+                    if connection.phase != Phase::Live
+                        && rejection
+                            .response_to
+                            .as_ref()
+                            .is_some_and(|id| id == REPLAY_ID) =>
+                {
+                    return Ok(Some(replay_failed()));
                 }
-                self.replay_answer(connection, context).await?;
-            } else if let Some(bytes) = self.server_message(message, connection)? {
-                context
-                    .output
-                    .send((StreamKind::Stdout, bytes))
-                    .await
-                    .map_err(|_| vlie_ipc::Error::Closed)?;
+                Err(rejection) => {
+                    self.refuse_server(&rejection);
+                    continue;
+                }
+            };
+            if let Envelope::Response { id, outcome } = &envelope
+                && connection.phase != Phase::Live
+                && id.to_value() == REPLAY_ID
+            {
+                if outcome.is_err() {
+                    return Ok(Some(replay_failed()));
+                }
+                self.replay_answer(connection, context);
+            } else if let Some(bytes) = self.server_message(&message, envelope, connection)? {
+                self.unsent.push(StreamKind::Stdout, bytes);
             }
         }
         Ok(None)
     }
 
-    async fn replay_answer(
-        &mut self,
-        connection: &mut Connection,
-        context: &RelayContext<'_>,
-    ) -> Result<(), vlie_ipc::Error> {
+    /// Report an invalid message of the server, and give the editor's request
+    /// it was meant to answer an error.
+    fn refuse_server(&mut self, rejection: &Rejection) {
+        self.log(&format!(
+            "vlie: the language server sent an invalid message: {rejection}"
+        ));
+        if let (Some(id), Some(failure)) =
+            (&rejection.response_to, rejection.failure(INTERNAL_ERROR))
+        {
+            self.mirror.answer(&json!({"id":id}));
+            self.unsent.push(StreamKind::Stdout, encode(&failure));
+        }
+    }
+
+    fn replay_answer(&mut self, connection: &mut Connection, context: &RelayContext<'_>) {
         if connection.phase == Phase::Initializing {
             for message in self.mirror.replay() {
                 connection.queue(&message);
@@ -546,7 +640,7 @@ impl Bridge {
                     &json!({"jsonrpc":"2.0","id":REPLAY_ID,"method":"vlie/metrics","params":null}),
                 );
                 connection.phase = Phase::Replaying;
-                return Ok(());
+                return;
             }
         }
         let initialized = connection.phase == Phase::Replaying;
@@ -554,68 +648,62 @@ impl Bridge {
         self.failures.replayed(Instant::now());
         context.signals.recovering.send_replace(false);
         if !initialized {
-            return Ok(());
+            return;
         }
         for method in self.mirror.refresh_methods().collect::<Vec<_>>() {
             let id = format!("{}-refresh", self.fresh_id());
-            send_editor(
-                context.output,
-                &json!({"jsonrpc":"2.0","id":id,"method":method}),
-            )
-            .await?;
+            self.send_editor(&json!({"jsonrpc":"2.0","id":id,"method":method}));
         }
-        log(
-            context.output,
-            "vlie: language server reconnected and editor state replayed",
-        )
-        .await
+        self.log("vlie: language server reconnected and editor state replayed");
     }
 
     fn server_message(
         &mut self,
-        message: WireMessage,
+        message: &Frame,
+        envelope: Envelope<'_>,
         connection: &mut Connection,
-    ) -> std::io::Result<Option<Vec<u8>>> {
-        let envelope = message.envelope()?;
-        let id = envelope.id()?;
-        let Some(method) = envelope.method.as_deref() else {
-            if let Some(id) = id {
+    ) -> io::Result<Option<Vec<u8>>> {
+        let (id, method, params) = match envelope {
+            Envelope::Request { id, method, params } => (Some(id), method, params),
+            Envelope::Notification { method, params } => (None, method, params),
+            Envelope::Response { id, .. } => {
+                let id = id.to_value();
                 if self.mirror.initializing(&id) {
-                    self.mirror.answer(&message.value()?);
+                    self.mirror.answer(&serde_json::from_slice(&message.body)?);
                 } else {
                     self.mirror.answer(&json!({"id":id}));
                 }
+                return Ok(Some(encode(&message.body)));
             }
-            return Ok(Some(message.into_bytes()));
+            Envelope::Report { .. } => return Ok(Some(encode(&message.body))),
         };
         // Progress can also carry arbitrary partial results. Inspect only the
         // work-done shape and leave other payloads untouched.
         if method == "$/progress" {
-            if let Some(params) = envelope.params
+            if let Some(params) = params
                 && let Ok(progress) = serde_json::from_str::<Progress>(params.get())
             {
                 self.record_server_message(&mut json!({"method":method,
                     "params":{"token":progress.token,"value":{"kind":progress.value.kind}}}));
             }
         } else if matches!(
-            method,
+            method.as_str(),
             "client/registerCapability"
                 | "client/unregisterCapability"
                 | "window/workDoneProgress/create"
                 | "$/cancelRequest"
         ) {
-            let mut value = message.value()?;
+            let mut value = serde_json::from_slice(&message.body)?;
             self.record_server_message(&mut value);
             if method == "$/cancelRequest" {
                 return Ok(Some(frame(&value)));
             }
         }
         let Some(id) = id else {
-            return Ok(Some(message.into_bytes()));
+            return Ok(Some(encode(&message.body)));
         };
         let configuration = if method == "workspace/configuration" {
-            let params = envelope
-                .params
+            let params = params
                 .map(|params| serde_json::from_str(params.get()))
                 .transpose()?
                 .unwrap_or(Value::Null);
@@ -625,10 +713,10 @@ impl Bridge {
             {
                 let body = format!(
                     r#"{{"jsonrpc":"2.0","id":{},"result":{}}}"#,
-                    id,
+                    id.raw(),
                     result.get()
                 );
-                connection.outgoing.push_back(frame_bytes(body.as_bytes()));
+                connection.outgoing.push_back(encode(body.as_bytes()));
                 return Ok(None);
             }
             Some((self.configuration_version, params))
@@ -636,9 +724,15 @@ impl Bridge {
             None
         };
         let external = self.fresh_id();
-        self.server_requests
-            .insert(external.clone(), ServerRequest { id, configuration });
-        Ok(Some(message.with_id(&json!(external))?))
+        let forwarded = with_id(message, id, &json!(external));
+        self.server_requests.insert(
+            external,
+            ServerRequest {
+                id: id.to_value(),
+                configuration,
+            },
+        );
+        Ok(Some(forwarded))
     }
 
     fn fresh_id(&mut self) -> String {
@@ -646,40 +740,34 @@ impl Bridge {
         format!("vlie-bridge-{}", self.next_id)
     }
 
+    /// What the daemon gets of a message of the editor.
     fn editor_message(
         &mut self,
-        message: WireMessage,
+        message: &Frame,
+        envelope: Envelope<'_>,
         signals: &Signals,
-    ) -> std::io::Result<Option<Vec<u8>>> {
-        let envelope = message.envelope()?;
-        let id = envelope.id()?;
-        let Some(method) = envelope.method.as_deref() else {
-            let Some(id) = id.as_ref().and_then(Value::as_str) else {
-                return Ok(None);
-            };
-            let Some(request) = self.server_requests.remove(id) else {
-                return Ok(None);
-            };
-            if let Some((version, params)) = request.configuration
-                && version == self.configuration_version
-                && let Some(result) = envelope.result
-            {
-                self.configuration = Some((params, result.to_owned()));
+    ) -> Option<Vec<u8>> {
+        let (id, method) = match envelope {
+            Envelope::Request { id, method, .. } => (Some(id.to_value()), method),
+            Envelope::Notification { method, .. } => (None, method),
+            Envelope::Response { id, outcome } => {
+                let request = self.server_requests.remove(id.to_value().as_str()?)?;
+                if let Some((version, params)) = request.configuration
+                    && version == self.configuration_version
+                    && let Ok(result) = outcome
+                    && serde_json::from_str::<Value>(result.get()).is_ok()
+                {
+                    self.configuration = Some((params, result.to_owned()));
+                }
+                return Some(with_id(message, id, &request.id));
             }
-            return Ok(Some(message.with_id(&request.id)?));
+            Envelope::Report { .. } => return Some(encode(&message.body)),
         };
         if method == "exit" {
             signals.exiting.send_replace(true);
         }
-        if matches!(
-            method,
-            "workspace/didChangeConfiguration" | "workspace/didChangeWorkspaceFolders"
-        ) {
-            self.configuration_version += 1;
-            self.configuration = None;
-        }
-        if matches!(
-            method,
+        let mirrored = matches!(
+            method.as_str(),
             "initialize"
                 | "initialized"
                 | "$/setTrace"
@@ -688,8 +776,21 @@ impl Bridge {
                 | "textDocument/didClose"
                 | "workspace/didChangeConfiguration"
                 | "workspace/didChangeWorkspaceFolders"
-        ) {
-            let value = message.value()?;
+        );
+        if !mirrored {
+            let mut summary = json!({"method":method});
+            if let Some(id) = id {
+                summary["id"] = id;
+            }
+            self.mirror.record(&summary);
+        } else if let Ok(value) = serde_json::from_slice::<Value>(&message.body) {
+            if matches!(
+                method.as_str(),
+                "workspace/didChangeConfiguration" | "workspace/didChangeWorkspaceFolders"
+            ) {
+                self.configuration_version += 1;
+                self.configuration = None;
+            }
             if method == "initialize"
                 && self.mirror.initialize.is_none()
                 && let Some(pid) = value["params"]["processId"]
@@ -700,15 +801,16 @@ impl Bridge {
                 signals.monitor(pid);
             }
             self.mirror.record(&value);
-        } else {
-            let mut summary = json!({"method":method});
-            if let Some(id) = id {
-                summary["id"] = id;
-            }
-            self.mirror.record(&summary);
+        } else if let Some(id) = id {
+            // The server refuses what can't be decoded, so only its answer is awaited.
+            self.mirror.await_answer(id);
         }
-        Ok(Some(message.into_bytes()))
+        Some(encode(&message.body))
     }
+}
+
+fn replay_failed() -> CallEnd {
+    CallEnd::Lost("replacement initialization or replay failed".into())
 }
 
 #[derive(serde::Deserialize)]
@@ -724,20 +826,6 @@ struct ProgressValue {
 
 async fn interrupted(requested: &mut watch::Receiver<bool>) {
     drop(requested.wait_for(|requested| *requested).await);
-}
-
-async fn log(output: &mpsc::Sender<Chunk>, message: &str) -> Result<(), vlie_ipc::Error> {
-    output
-        .send((StreamKind::Stderr, format!("{message}\n").into_bytes()))
-        .await
-        .map_err(|_| vlie_ipc::Error::Closed)
-}
-
-async fn send_editor(output: &mpsc::Sender<Chunk>, message: &Value) -> Result<(), vlie_ipc::Error> {
-    output
-        .send((StreamKind::Stdout, frame(message)))
-        .await
-        .map_err(|_| vlie_ipc::Error::Closed)
 }
 
 #[cfg(test)]

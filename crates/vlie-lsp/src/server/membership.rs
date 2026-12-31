@@ -172,7 +172,9 @@ impl WorkspaceData {
 /// The editor's own name and process, from `initialize`. The name reaches
 /// terminals and logs, so it keeps no control characters.
 pub(super) fn editor_name(params: &InitializeParams) -> Arc<str> {
-    let name: String = params.client_info.as_ref()
+    let name: String = params
+        .client_info
+        .as_ref()
         .map_or("", |info| info.name.as_str())
         .chars()
         .filter(|c| !c.is_control())
@@ -213,9 +215,8 @@ mod tests {
         departed.join_host(host.clone());
         let (mut client_io, server_io) = tokio::io::duplex(1 << 16);
         let (read, write) = tokio::io::split(server_io);
-        let (main_loop, _) = async_lsp::MainLoop::new_server(|socket| {
-            let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-            let client = crate::bridge::Client::new(socket, filter.clone());
+        let (session, _) = crate::transport::Session::new(|client| {
+            let filter = client.filter().clone();
             let mut state = super::ServerState::new(client);
             state.workspace.host = Some(host.clone());
             state
@@ -236,7 +237,7 @@ mod tests {
             router
         });
         let running = tokio::spawn(async move {
-            let _ = main_loop
+            let _ = session
                 .run(
                     futures::io::BufReader::new(read.compat()),
                     write.compat_write(),

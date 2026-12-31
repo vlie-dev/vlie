@@ -14,9 +14,11 @@ use vlie_testsuite::{
 
 use crate::daemon::{Home, LOG_FILTER};
 
+mod backpressure;
 mod overlays;
 mod recovery;
 mod scheduling;
+mod transport;
 
 /// How long the server has to exit once its client is gone (REQ-9959).
 const EXIT_BOUND: Duration = Duration::from_secs(5);

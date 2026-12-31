@@ -8,12 +8,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use vlie::daemon::{
-    CHUNK, Call, Control, ControlReply, INPUT_WINDOW, Method, Outcome, RequestId, input_credit,
+    Call, Control, ControlReply, INPUT_WINDOW, Method, Outcome, RequestId, input_credit,
 };
 use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 use vlie_lsp::logging::DAEMON_TARGET;
@@ -26,6 +25,10 @@ use super::pipes::{Input, Output};
 use super::session::Session;
 use super::trace::RequestTrace;
 use super::worker::Worker;
+
+mod streams;
+
+use streams::{ANSWERS, ClientStream, OutputTranslation, feed, pump};
 
 /// Messages that wait for a slow client. A full queue stops the call's
 /// output, as a full pipe would.
@@ -579,6 +582,10 @@ async fn conduct(
         input,
         outputs,
     } = running;
+    // The feeder answers an invalid message on the stream the call's own output uses, so the pump
+    // of that stream sends the answer between two messages.
+    let (answers, answered) = mpsc::channel(ANSWERS);
+    let mut answered = Some(answered);
     let lsp_paths = method.is_lsp().then(|| paths.clone()).flatten();
     let (chunks, queue) = mpsc::channel(INPUT_WINDOW);
     let mut chunks = Some(chunks);
@@ -588,7 +595,7 @@ async fn conduct(
         messages.clone(),
         lsp_paths
             .as_ref()
-            .map(|paths| LspStream::new(paths.clone(), Direction::Incoming)),
+            .map(|paths| (LspStream::new(paths.clone(), Direction::Incoming), answers)),
     ));
     let mut feeding = true;
     let (ended, has_ended) = watch::channel(false);
@@ -610,13 +617,20 @@ async fn conduct(
                 .filter(|paths| !paths.map().is_empty())
                 .map(|paths| OutputTranslation::Display(DisplayStream::new(paths.clone())))
         });
+        let client = ClientStream {
+            messages: messages.clone(),
+            id,
+            kind,
+        };
+        let answered = matches!(translator, Some(OutputTranslation::Lsp(_)))
+            .then(|| answered.take())
+            .flatten();
         pumps.spawn(pump(
             output,
-            kind,
-            id,
-            messages.clone(),
+            client,
             has_ended.clone(),
             translator,
+            answered,
         ));
     }
 
@@ -713,127 +727,6 @@ async fn until(deadline: Option<Instant>) {
     }
 }
 
-/// Writes the client's input to the call, and tells the client of each chunk
-/// that left the queue.
-async fn feed(
-    mut input: Input,
-    mut queue: mpsc::Receiver<Vec<u8>>,
-    messages: mpsc::Sender<Message>,
-    mut translator: Option<LspStream>,
-) -> std::io::Result<()> {
-    let mut open = true;
-    while let Some(bytes) = queue.recv().await {
-        // A call may close its input early, and the client doesn't learn of
-        // it, as a writer into its pipe would only on the next write.
-        if open {
-            let frames = match &mut translator {
-                Some(translator) => translator.push(&bytes)?,
-                None => vec![bytes],
-            };
-            for frame in frames {
-                open = input.write_all(&frame).await.is_ok() && input.flush().await.is_ok();
-                if !open {
-                    break;
-                }
-            }
-        }
-        let Ok(credit) = input_credit(1) else {
-            return Ok(());
-        };
-        if messages.send(credit).await.is_err() {
-            return Ok(());
-        }
-    }
-    if let Some(translator) = translator {
-        translator.finish()?;
-    }
-    Ok(())
-}
-
-enum OutputTranslation {
-    Lsp(LspStream),
-    Display(DisplayStream),
-}
-
-impl OutputTranslation {
-    fn push(&mut self, bytes: &[u8]) -> std::io::Result<Vec<Vec<u8>>> {
-        match self {
-            Self::Lsp(stream) => stream.push(bytes),
-            Self::Display(stream) => stream.push(bytes),
-        }
-    }
-
-    fn finish(self) -> std::io::Result<Vec<u8>> {
-        match self {
-            Self::Lsp(stream) => {
-                stream.finish()?;
-                Ok(Vec::new())
-            }
-            Self::Display(stream) => stream.finish(),
-        }
-    }
-}
-
-/// Sends `output` to the client until it ends, or stays silent after the call
-/// has `ended`.
-async fn pump(
-    mut output: Output,
-    kind: StreamKind,
-    id: u64,
-    messages: mpsc::Sender<Message>,
-    ended: watch::Receiver<bool>,
-    mut translator: Option<OutputTranslation>,
-) -> std::io::Result<()> {
-    let mut buffer = vec![0; CHUNK];
-    loop {
-        let read = tokio::select! {
-            read = output.read(&mut buffer) => read,
-            () = silence(ended.clone()) => break,
-        };
-        // A read failure is a failed call; only EOF ends the stream normally.
-        let read = read?;
-        if read == 0 {
-            break;
-        }
-        let frames = match &mut translator {
-            Some(translator) => translator.push(&buffer[..read])?,
-            None => vec![buffer[..read].to_vec()],
-        };
-        for frame in frames {
-            for chunk in frame.chunks(CHUNK) {
-                if messages
-                    .send(Message::Stream {
-                        id,
-                        kind,
-                        bytes: chunk.to_vec(),
-                    })
-                    .await
-                    .is_err()
-                {
-                    return Ok(());
-                }
-            }
-        }
-    }
-    if let Some(translator) = translator {
-        let remaining = translator.finish()?;
-        for chunk in remaining.chunks(CHUNK) {
-            if messages
-                .send(Message::Stream {
-                    id,
-                    kind,
-                    bytes: chunk.to_vec(),
-                })
-                .await
-                .is_err()
-            {
-                break;
-            }
-        }
-    }
-    Ok(())
-}
-
 async fn report_stream_error(id: u64, messages: &mpsc::Sender<Message>, error: &std::io::Error) {
     drop(
         messages
@@ -846,55 +739,11 @@ async fn report_stream_error(id: u64, messages: &mpsc::Sender<Message>, error: &
     );
 }
 
-async fn silence(mut ended: watch::Receiver<bool>) {
-    // The sender outlives every pump.
-    drop(ended.wait_for(|ended| *ended).await);
-    tokio::time::sleep(SILENCE).await;
-}
-
 async fn send_all(mut client: Sender, mut outbox: mpsc::Receiver<Message>) {
     while let Some(message) = outbox.recv().await {
         // The receiving side learns that the client left.
         if client.send(&message).await.is_err() {
             return;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io;
-    use std::pin::Pin;
-    use std::task::{Context, Poll};
-    use tokio::io::{AsyncRead, ReadBuf};
-
-    struct UnreadableOutput;
-
-    impl AsyncRead for UnreadableOutput {
-        fn poll_read(
-            self: Pin<&mut Self>,
-            _cx: &mut Context<'_>,
-            _buffer: &mut ReadBuf<'_>,
-        ) -> Poll<io::Result<()>> {
-            Poll::Ready(Err(io::Error::other("output stream failed")))
-        }
-    }
-
-    #[tokio::test]
-    async fn unreadable_output_is_a_stream_failure() {
-        let (messages, _receiver) = mpsc::channel(OUTBOX);
-        let (_ended, ended) = watch::channel(false);
-        let error = pump(
-            Box::new(UnreadableOutput),
-            StreamKind::Stdout,
-            1,
-            messages,
-            ended,
-            None,
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(error.to_string(), "output stream failed");
     }
 }

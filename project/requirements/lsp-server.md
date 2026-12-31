@@ -14,7 +14,8 @@ revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/lifecycle.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/tests/it/session.rs,
+  tests/it/lsp_process/transport.rs]
 
 The LSP server MUST reject a request that arrives before `initialize`
 completes.
@@ -34,13 +35,14 @@ with `-32603 InternalError` and keep serving.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/concurrency.rs,
-  crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/executor.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
-  crates/vlie-lsp/src/priority.rs]
+  crates/vlie-lsp/src/priority.rs,
+  crates/vlie-lsp/src/transport/tests.rs,
+  tests/it/lsp_process/backpressure.rs]
 
 When the client sends `$/cancelRequest` for an in-flight request, the
 LSP server MUST drop the request future and answer
@@ -408,7 +410,8 @@ cursor at end of file, and a request with no results.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-service/src/structure/folding.rs,
-  crates/vlie-service/src/structure.rs, crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-service/src/structure.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 The server MUST provide folding ranges for blocks, import groups, and
 comments from the CST, and document highlights for occurrences of the
@@ -493,12 +496,19 @@ falling back to lexical classification for unresolved identifiers.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs,
-  crates/vlie-lsp/src/uri.rs,
+- tests: [tests/it/daemon/address/mapped.rs, tests/it/lsp_process.rs,
+  tests/it/lsp_process/transport.rs,
+  crates/vlie-ipc/src/jsonrpc/envelope.rs,
+  crates/vlie-ipc/src/jsonrpc/frame.rs,
+  crates/vlie-lsp/src/lifecycle.rs,
+  crates/vlie-lsp/src/router/uinteger.rs,
+  crates/vlie-lsp/src/transport/tests.rs, crates/vlie-lsp/src/uri.rs,
   crates/vlie-lsp/tests/it/conformance.rs,
-  crates/vlied/src/daemon/path_stream.rs]
+  crates/vlied/src/daemon/call/streams.rs,
+  crates/vlied/src/daemon/path_stream.rs, src/client/relay/lsp/tests.rs,
+  src/client/relay/mirror.rs]
 
 The LSP server MUST implement the Language Server Protocol version
 3.18.0 over stdin/stdout JSON-RPC.
@@ -527,11 +537,15 @@ time.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/bridge.rs,
   crates/vlie-lsp/src/poison/tests.rs, crates/vlie-lsp/src/router.rs,
-  crates/vlie-lsp/tests/it/conformance.rs]
+  crates/vlie-lsp/src/transport/link.rs,
+  crates/vlie-lsp/src/transport/tests.rs,
+  crates/vlie-lsp/tests/it/conformance.rs,
+  crates/vlied/src/daemon/call/streams.rs,
+  src/client/relay/lsp/tests.rs, tests/it/lsp_process/backpressure.rs]
 
 The LSP server MUST handle every request and notification that the LSP
 [3.18 metaModel](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#metaModel)
@@ -565,7 +579,8 @@ like a broken editor.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/position.rs, crates/vlie-lsp/src/registration.rs]
+- tests: [crates/vlie-lsp/src/position.rs,
+  crates/vlie-lsp/src/registration.rs]
 
 When a client declares no position encodings, or declares only encodings
 the server doesn't support, the LSP server MUST use UTF-16 positions.
@@ -580,8 +595,7 @@ default when a client sends no `positionEncodings`.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/assist.rs,
-  crates/vlie-lsp/src/position.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/src/position.rs, crates/vlie-lsp/tests/it/session.rs]
 
 Internal source positions MUST be byte offsets, converted to and from
 the position encoding negotiated at `initialize` only at the LSP
@@ -1531,8 +1545,8 @@ broke. Returning no edit is the default I chose.
 
 `workspace/executeCommand` MUST run every command the LSP server lists
 in its `executeCommandProvider`, and answer any other command with
-`-32602 InvalidParams`. A provided malformed folder URI MUST receive
-the same error before any workspace folder is selected.
+`-32602 InvalidParams`. A provided malformed folder URI MUST receive the
+same error before any workspace folder is selected.
 
 ## REQ-9871
 
@@ -2660,9 +2674,10 @@ refuses with `MethodNotFound`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs]
+- tests: [crates/vlie-lsp/src/transport/tests.rs,
+  tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs]
 
 When the process that `initialize`'s `processId` names exits, or the
 server's input closes, before the client sends `exit`, the `vlie lsp`
@@ -2781,7 +2796,8 @@ the descriptor holds the options that cause it.
 - verification: behavioural
 - tests: [crates/vlie-service/tests/it/semantic_token_modifiers.rs,
   crates/vlie-service/tests/it/editor_legend.rs,
-  crates/vlie-lsp/tests/it/semantic_tokens.rs, crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/tests/it/semantic_tokens.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/semanticTokens` MUST mark Kotlin extension functions and
 properties `extension`, and each Kotlin use of a nullable or platform

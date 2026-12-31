@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 use std::task::Poll;
 
-use async_lsp::{AnyNotification, AnyRequest, ClientSocket, ErrorCode, LspService};
+use async_lsp::{AnyNotification, AnyRequest, ErrorCode, LspService};
 use gen_lsp_types::{LspNotificationMethod, LspRequestMethod};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -49,7 +49,7 @@ fn meta_model() -> MetaModel {
 
 fn router() -> vlie_lsp::router::Router<vlie_lsp::server::ServerState> {
     let filter = std::sync::Arc::new(CapabilityFilter::new());
-    vlie_lsp::router(Client::new(ClientSocket::new_closed(), filter))
+    vlie_lsp::router(Client::closed(filter))
 }
 
 fn handled() -> BTreeSet<String> {
@@ -208,16 +208,40 @@ async fn malformed_and_unknown_messages_leave_router_available() {
         serde_json::from_value(json!({"method": method, "params": params})).unwrap()
     };
     assert_eq!(
-        router.call(request("unknown/request", Value::Null)).await.unwrap_err().code,
+        router
+            .call(request("unknown/request", Value::Null))
+            .await
+            .unwrap_err()
+            .code,
         ErrorCode::METHOD_NOT_FOUND
     );
     assert_eq!(
-        router.call(request("textDocument/hover", json!({}))).await.unwrap_err().code,
+        router
+            .call(request("textDocument/hover", json!({})))
+            .await
+            .unwrap_err()
+            .code,
         ErrorCode::INVALID_PARAMS
     );
-    assert!(router.notify(notification("unknown/notification", Value::Null)).is_continue());
-    assert!(router.notify(notification("textDocument/didOpen", json!({}))).is_continue());
-    assert!(router.call(request("initialize", json!({
-        "processId": null, "capabilities": {}, "unknownField": 7
-    }))).await.is_ok());
+    assert!(
+        router
+            .notify(notification("unknown/notification", Value::Null))
+            .is_continue()
+    );
+    assert!(
+        router
+            .notify(notification("textDocument/didOpen", json!({})))
+            .is_continue()
+    );
+    assert!(
+        router
+            .call(request(
+                "initialize",
+                json!({
+                    "processId": null, "capabilities": {}, "unknownField": 7
+                })
+            ))
+            .await
+            .is_ok()
+    );
 }

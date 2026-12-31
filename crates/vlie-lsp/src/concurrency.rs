@@ -24,19 +24,31 @@ use async_lsp::{
 use futures::future::{AbortHandle, Abortable};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
-use serde::Deserialize;
 use tower::{Layer, Service};
 
-/// Parameters of a `$/cancelRequest` notification.
-#[derive(Deserialize)]
-struct CancelParams {
-    id: RequestId,
+use crate::bridge::Client;
+
+/// Builds [`Concurrency`] layers for tracking in-flight requests.
+#[derive(Clone)]
+pub struct ConcurrencyLayer {
+    ongoing: Ongoing,
 }
 
-/// Builds [`Concurrency`] layers for tracking in-flight requests and handling
-/// `$/cancelRequest`.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct ConcurrencyLayer;
+impl ConcurrencyLayer {
+    /// A layer that tracks the requests of `client`, whose transport cancels
+    /// them.
+    pub fn new(client: &Client) -> Self {
+        Self {
+            ongoing: client.ongoing().clone(),
+        }
+    }
+}
+
+/// Whether a client can cancel a request for `method`. The lifecycle depends on
+/// how these two end.
+pub(crate) fn is_cancellable(method: &str) -> bool {
+    !matches!(method, "initialize" | "shutdown")
+}
 
 impl<S> Layer<S> for ConcurrencyLayer {
     type Service = Concurrency<S>;
@@ -44,13 +56,13 @@ impl<S> Layer<S> for ConcurrencyLayer {
     fn layer(&self, inner: S) -> Self::Service {
         Concurrency {
             inner,
-            ongoing: Ongoing::default(),
+            ongoing: self.ongoing.clone(),
         }
     }
 }
 
-/// Middleware that tracks in-flight requests by id and aborts them on
-/// `$/cancelRequest` without stalling `MainLoop` in `poll_ready`.
+/// Middleware that tracks in-flight requests by id, so that the transport can
+/// count and abort them, without stalling `MainLoop` in `poll_ready`.
 pub struct Concurrency<S> {
     inner: S,
     ongoing: Ongoing,
@@ -59,16 +71,21 @@ pub struct Concurrency<S> {
 /// Abort handles for requests that are still in flight. A request future
 /// owns its registration, so finishing or dropping it removes the handle.
 #[derive(Clone, Default)]
-struct Ongoing(Arc<Mutex<FxHashMap<RequestId, AbortHandle>>>);
+pub(crate) struct Ongoing(Arc<Mutex<FxHashMap<RequestId, Option<AbortHandle>>>>);
 
 impl Ongoing {
+    /// How many requests are in flight.
+    pub(crate) fn len(&self) -> usize {
+        self.0.lock().len()
+    }
+
     /// Whether a client already has a request in flight with this ID.
     fn contains(&self, id: &RequestId) -> bool {
         self.0.lock().contains_key(id)
     }
 
     /// Register a request with an unused ID until the returned guard drops.
-    fn track(&self, id: RequestId, handle: AbortHandle) -> Registered {
+    fn track(&self, id: RequestId, handle: Option<AbortHandle>) -> Registered {
         self.0.lock().insert(id.clone(), handle);
         Registered {
             ongoing: self.clone(),
@@ -76,13 +93,17 @@ impl Ongoing {
         }
     }
 
-    /// Abort a request if it is in flight. Keep it registered until its
-    /// future drops, so another request cannot replace its ID prematurely.
-    fn cancel(&self, id: &RequestId) {
-        let handle = self.0.lock().get(id).cloned();
+    /// Abort a request if it is in flight, and return whether it is. Keep it
+    /// registered until its future drops, so another request cannot replace
+    /// its ID prematurely.
+    pub(crate) fn cancel(&self, id: &RequestId) -> bool {
+        let Some(handle) = self.0.lock().get(id).cloned() else {
+            return false;
+        };
         if let Some(handle) = handle {
             handle.abort();
         }
+        true
     }
 }
 
@@ -130,8 +151,10 @@ where
         }
         // Dispatch before registering so a synchronous panic leaves no orphan
         // handle behind.
+        let cancellable = is_cancellable(&request.method);
         let future = self.inner.call(request);
         let (handle, registration) = AbortHandle::new_pair();
+        let handle = cancellable.then_some(handle);
         let registered = self.ongoing.track(id, handle);
         Box::pin(async move {
             let _registered = registered;
@@ -152,17 +175,6 @@ where
     S::Future: Send + 'static,
 {
     fn notify(&mut self, notification: AnyNotification) -> ControlFlow<async_lsp::Result<()>> {
-        if notification.method == "$/cancelRequest" {
-            if !notification.params.is_object() {
-                tracing::warn!("ignored malformed $/cancelRequest; supply an object with a request ID");
-                return ControlFlow::Continue(());
-            }
-            match serde_json::from_value::<CancelParams>(notification.params) {
-                Ok(params) => self.ongoing.cancel(&params.id),
-                Err(error) => tracing::warn!(%error, "ignored malformed $/cancelRequest; supply a request ID"),
-            }
-            return ControlFlow::Continue(());
-        }
         self.inner.notify(notification)
     }
 
@@ -210,16 +222,20 @@ mod tests {
         let mut live = Vec::new();
         for id in 0..1_000 {
             let (handle, registration) = AbortHandle::new_pair();
-            live.push((ongoing.track(async_lsp::RequestId::Number(id), handle), registration));
+            live.push((
+                ongoing.track(async_lsp::RequestId::Number(id), Some(handle)),
+                registration,
+            ));
         }
         assert_eq!(ongoing.0.lock().len(), 1_000);
         let (first, registration) = live.pop().unwrap();
         let id = first.id.clone();
-        ongoing.cancel(&id);
+        assert!(ongoing.cancel(&id));
         assert!(registration.handle().is_aborted());
         assert!(ongoing.contains(&id));
         drop(first);
         assert!(!ongoing.contains(&id));
+        assert!(!ongoing.cancel(&id));
         drop(live);
         let handles = ongoing.0.lock();
         assert!(handles.is_empty());
@@ -244,13 +260,22 @@ mod tests {
         });
         wire.initialize().await;
         wire.send_request(1, "test/wait", json!(null)).await;
-        tokio::time::timeout(Duration::from_secs(10), waiting).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .unwrap()
+            .unwrap();
         wire.send_request(1, "test/ping", json!(null)).await;
         let duplicate = wire.response(1).await;
-        assert_eq!(duplicate["error"]["code"], json!(async_lsp::ErrorCode::INVALID_REQUEST.0));
+        assert_eq!(
+            duplicate["error"]["code"],
+            json!(async_lsp::ErrorCode::INVALID_REQUEST.0)
+        );
         wire.notify("$/cancelRequest", json!({"id": 1})).await;
         let original = wire.response(1).await;
-        assert_eq!(original["error"]["code"], json!(async_lsp::ErrorCode::REQUEST_CANCELLED.0));
+        assert_eq!(
+            original["error"]["code"],
+            json!(async_lsp::ErrorCode::REQUEST_CANCELLED.0)
+        );
         wire.send_request(1, "test/ping", json!(null)).await;
         assert_eq!(wire.response(1).await["result"], json!("ping"));
     }
@@ -268,18 +293,25 @@ mod tests {
                 .request::<PingRequest, _>(|_, _| std::future::ready(Ok(json!("ping"))));
         });
         wire.initialize().await;
-        wire.send(json!({"jsonrpc": "2.0", "id": "1", "method": "test/wait"})).await;
+        wire.send(json!({"jsonrpc": "2.0", "id": "1", "method": "test/wait"}))
+            .await;
         wire.send_request(1, "test/wait", Value::Null).await;
         wire.notify("$/cancelRequest", json!(["1"])).await;
         wire.notify("$/cancelRequest", json!({"id": 1})).await;
         let cancelled = wire.response(1).await;
-        assert_eq!(cancelled["error"]["code"], async_lsp::ErrorCode::REQUEST_CANCELLED.0);
+        assert_eq!(
+            cancelled["error"]["code"],
+            async_lsp::ErrorCode::REQUEST_CANCELLED.0
+        );
         wire.send_request(2, "test/ping", Value::Null).await;
         assert_eq!(wire.response(2).await["result"], "ping");
         assert!(!wire.seen().iter().any(|message| message["id"] == "1"));
         wire.notify("$/cancelRequest", json!({"id": "1"})).await;
         let cancelled = wire.until(|message| message["id"] == "1").await;
-        assert_eq!(cancelled["error"]["code"], async_lsp::ErrorCode::REQUEST_CANCELLED.0);
+        assert_eq!(
+            cancelled["error"]["code"],
+            async_lsp::ErrorCode::REQUEST_CANCELLED.0
+        );
     }
 
     /// REQ-1299, REQ-1300: many concurrent in-flight requests (more than

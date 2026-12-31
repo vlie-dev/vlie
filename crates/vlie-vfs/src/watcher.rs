@@ -223,7 +223,9 @@ mod tests {
         let (tx, rx) = crate::channel::disk_channel(64);
         let mut watcher = NativeWatcher::forwarding(tx, |_| true).unwrap();
         watcher.watch(&root).unwrap();
-        (watcher.handler)(Ok(notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan)));
+        (watcher.handler)(Ok(
+            notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan)
+        ));
         let event = rx.try_recv_event().unwrap();
         assert_eq!(event.path, root);
         assert_eq!(event.kind, ChangeKind::Created);

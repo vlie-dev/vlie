@@ -58,7 +58,9 @@ impl BufferSnapshot {
         self.disk_reads.fetch_add(1, Ordering::Relaxed);
         match self.reader.read(path) {
             Ok(vlie_vfs::DiskRead::Loaded {
-                hash, undecodable: None, ..
+                hash,
+                undecodable: None,
+                ..
             }) => Some(hash),
             _ => None,
         }
@@ -487,7 +489,10 @@ mod tests {
         let snapshot = Arc::new(BufferSnapshot::new(&state.workspace));
         let actor = WorkspaceActor::new().unwrap();
         *actor.buffers.lock() = Some(snapshot.clone());
-        assert_eq!(actor.unsaved_buffers(), [(path.clone(), Arc::from("newer"))]);
+        assert_eq!(
+            actor.unsaved_buffers(),
+            [(path.clone(), Arc::from("newer"))]
+        );
         assert_eq!(snapshot.disk_reads.load(Ordering::Relaxed), 1);
         let overlays = actor.unsaved_overlays();
         assert_eq!(overlays.len(), 2);

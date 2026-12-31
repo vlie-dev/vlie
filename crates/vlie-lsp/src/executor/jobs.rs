@@ -332,9 +332,8 @@ mod tests {
         let delivered = parking_lot::Mutex::new(Some(delivered));
         let (client_io, server_io) = tokio::io::duplex(1 << 16);
         let (server_read, server_write) = tokio::io::split(server_io);
-        let (main_loop, socket) = async_lsp::MainLoop::new_server(|socket| {
-            let filter = std::sync::Arc::new(crate::capabilities::CapabilityFilter::new());
-            let client = crate::bridge::Client::new(socket, filter.clone());
+        let (session, client) = crate::transport::Session::new(|client| {
+            let filter = client.filter().clone();
             let mut router = Router::new(ServerState::new(client), filter);
             on_job::<Result<(), String>>(&mut router, move |_, outcome| {
                 if let Err(message) = outcome
@@ -355,14 +354,14 @@ mod tests {
             router
         });
         let loop_task = tokio::spawn(async move {
-            let _ = main_loop
+            let _ = session
                 .run(
                     futures::io::BufReader::new(server_read.compat()),
                     server_write.compat_write(),
                 )
                 .await;
         });
-        socket.emit(()).unwrap();
+        client.emit(()).unwrap();
         let message = tokio::time::timeout(std::time::Duration::from_secs(10), wait_delivered)
             .await
             .expect("the panicking disk job delivered no terminal outcome")

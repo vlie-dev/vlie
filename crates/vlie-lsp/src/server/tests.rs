@@ -187,9 +187,8 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
 
     let (client_io, server_io) = tokio::io::duplex(1 << 16);
     let (server_read, server_write) = tokio::io::split(server_io);
-    let (main_loop, socket) = async_lsp::MainLoop::new_server(|socket| {
-        let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-        let client = Client::new(socket, filter.clone());
+    let (session, client) = crate::transport::Session::new(|client| {
+        let filter = client.filter().clone();
         let mut router = Router::new(ServerState::new(client), filter);
         crate::executor::register(&mut router);
         crate::executor::on_job::<Scanned>(&mut router, ServerState::scanned);
@@ -228,7 +227,7 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
         router
     });
     let loop_task = tokio::spawn(async move {
-        let _ = main_loop
+        let _ = session
             .run(
                 futures::io::BufReader::new(server_read.compat()),
                 server_write.compat_write(),
@@ -242,7 +241,7 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
         (true, async_lsp::ErrorCode::INTERNAL_ERROR),
     ] {
         let (answer, waited) = oneshot::channel();
-        socket.emit(Reindex { panics, answer }).unwrap();
+        client.emit(Reindex { panics, answer }).unwrap();
         let waited = tokio::time::timeout(patience, waited)
             .await
             .expect("the waiting rename hung")
@@ -260,7 +259,7 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
         }
 
         let (answer, later) = oneshot::channel();
-        socket.emit(Rename(answer)).unwrap();
+        client.emit(Rename(answer)).unwrap();
         let (building, later) = tokio::time::timeout(patience, later)
             .await
             .expect("the later rename hung")
@@ -723,9 +722,9 @@ async fn background_usage_collection_runs_no_full_parses() {
     std::fs::write(root.path().join("K.kt"), "class K { fun f() = 1 }").unwrap();
     let (client_io, server_io) = tokio::io::duplex(1 << 16);
     let (server_read, server_write) = tokio::io::split(server_io);
-    let (main_loop, socket) = async_lsp::MainLoop::new_server(|socket| {
-        let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-        let mut state = ServerState::new(Client::new(socket, filter.clone()));
+    let (session, client) = crate::transport::Session::new(|client| {
+        let filter = client.filter().clone();
+        let mut state = ServerState::new(client);
         let logs = log_queries(&mut state);
         let mut router = Router::new(state, filter);
         register(&mut router);
@@ -755,18 +754,18 @@ async fn background_usage_collection_runs_no_full_parses() {
         router
     });
     let task = tokio::spawn(async move {
-        let _ = main_loop
+        let _ = session
             .run(
                 futures::io::BufReader::new(server_read.compat()),
                 server_write.compat_write(),
             )
             .await;
     });
-    socket.emit(Begin(root.path().to_path_buf())).unwrap();
+    client.emit(Begin(root.path().to_path_buf())).unwrap();
     let parsed = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             let (answer, received) = oneshot::channel();
-            socket.emit(Check(answer)).unwrap();
+            client.emit(Check(answer)).unwrap();
             if let Some(parsed) = received.await.unwrap() {
                 break parsed;
             }
@@ -1016,12 +1015,18 @@ fn uri_mapper_maps_database_logical_paths_under_client_roots() {
     let mapper = state.uri_mapper();
     // Outer file chooses `connection_roots` spelling over `state.roots` on tie.
     assert_eq!(
-        mapper.source_uri(&state.workspace.db, state.workspace.db.lookup_file(outer_id).unwrap()),
+        mapper.source_uri(
+            &state.workspace.db,
+            state.workspace.db.lookup_file(outer_id).unwrap()
+        ),
         uri::from_path(&client_outer.join("Outer.java"))
     );
     // Inner file chooses the deepest matching root (`client_inner`), not `client_outer`.
     assert_eq!(
-        mapper.source_uri(&state.workspace.db, state.workspace.db.lookup_file(inner_id).unwrap()),
+        mapper.source_uri(
+            &state.workspace.db,
+            state.workspace.db.lookup_file(inner_id).unwrap()
+        ),
         uri::from_path(&client_inner.join("src").join("App.java"))
     );
 
@@ -1063,12 +1068,17 @@ fn explicit_workspace_folder_selection_takes_precedence_over_legacy_roots() {
     for folders in [json!([]), serde_json::Value::Null] {
         let params: InitializeParams = serde_json::from_value(json!({
             "processId": null, "capabilities": {},
-            "rootUri": uri.clone(), "workspaceFolders": folders
-        })).unwrap();
+            "rootUri": uri, "workspaceFolders": folders
+        }))
+        .unwrap();
         assert!(initialization_roots(&params).is_empty());
     }
     let params: InitializeParams = serde_json::from_value(json!({
         "processId": null, "capabilities": {}, "rootPath": root.path()
-    })).unwrap();
-    assert_eq!(initialization_roots(&params), vec![root.path().to_path_buf()]);
+    }))
+    .unwrap();
+    assert_eq!(
+        initialization_roots(&params),
+        vec![root.path().to_path_buf()]
+    );
 }

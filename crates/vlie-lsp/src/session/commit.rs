@@ -159,7 +159,10 @@ impl WorkspaceData {
         self.commit_buffers_named(&self.session_names())
     }
 
-    pub(super) fn commit_buffers_named(&self, names: &rustc_hash::FxHashMap<u64, String>) -> Vec<OpenBuffer> {
+    pub(super) fn commit_buffers_named(
+        &self,
+        names: &rustc_hash::FxHashMap<u64, String>,
+    ) -> Vec<OpenBuffer> {
         let mut buffers: Vec<_> = self
             .overlays
             .documents()

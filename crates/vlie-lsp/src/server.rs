@@ -722,7 +722,10 @@ impl ServerState {
 }
 
 /// Modern workspace folders take precedence over the legacy root fields.
-#[expect(deprecated, reason = "initialize accepts the legacy rootUri and rootPath fields")]
+#[expect(
+    deprecated,
+    reason = "initialize accepts the legacy rootUri and rootPath fields"
+)]
 fn initialization_roots(params: &InitializeParams) -> Vec<PathBuf> {
     match &params.workspace_folders_initialize_params.workspace_folders {
         Some(WorkspaceFolders::WorkspaceFolderList(folders)) => folders
@@ -855,7 +858,7 @@ impl ServerState {
     /// A server whose client is gone, for tests that drive the state alone.
     pub(crate) fn for_test() -> ServerState {
         let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
-        ServerState::new(Client::new(async_lsp::ClientSocket::new_closed(), filter))
+        ServerState::new(Client::closed(filter))
     }
 }
 
